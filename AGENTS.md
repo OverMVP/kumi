@@ -6,6 +6,7 @@
 - Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`.
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
 - Run the relevant typecheck and linters. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.
+- Start work from `develop` and target it with development pull requests. Build a release on `release/<version>` from `develop`, merge it into `main`, then merge `main` back into `develop`.
 - Update this file in every change. Keep the current implementation summary and relevant constraints accurate. Use the commit format in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Current implementation: scoped WoW events, typed frame creation, and client-derived API types are verified against Retail 12.1.5.70783. The CLI compares signatures with `wow-api --diff`. Host applications supply the event transport and their build hooks.

@@ -20,6 +20,17 @@ fix(wow): preserve nilable event arguments
 
 Review the staged diff before committing. Keep extracts, generated declarations, build output, game binaries, credentials, and unrelated assets out of the index. If a secret is ever committed, rotate it immediately and coordinate removal with the maintainer.
 
+## Branches and releases
+
+`develop` is the integration branch. Start feature, fix, chore, and release branches from its current tip. Open development pull requests against `develop`.
+
+`main` holds the released history. To ship a version:
+
+1. Create `release/<version>` from `develop`.
+2. Prepare the version, run checks, and build the release from that branch.
+3. Merge the release branch into `main` with its commit history and tag the merge on `main`.
+4. Merge `main` back into `develop` so release fixes and version changes are part of the next development cycle.
+
 ## Updating WoW API support
 
-Keep the previous declarations in `build/types` and run `kumi-pack wow-api --diff` after the client updates. Review removed signatures, changed payload positions, and new restrictions first. Typecheck against the new build. If the generator and adapter already support it, downstream addons can rebuild directly. Use a small `chore(wow)` commit for baseline or compatibility updates and `fix(wow)` for changes to the generator or runtime behavior. Record the client build and the relevant changes in the commit body.
+Keep the previous declarations in `build/types` and run `kumi-pack wow-api --diff` after the client updates. Review removed signatures, changed payload positions, and new restrictions first. Typecheck against the new build. If the generator and adapter already support it, downstream addons can rebuild directly. Start a branch from `develop` for a small `chore(wow)` compatibility update or a `fix(wow)` change to the generator or runtime. Record the client build and the relevant changes in the commit body.
