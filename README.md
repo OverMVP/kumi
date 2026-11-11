@@ -13,6 +13,7 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 - [Start an addon project](docs/getting-started.md) covers folder layout, TypeScriptToLua configuration, the host renderer, and the build hooks.
 - [File-based routing](docs/routing.md) shows route groups, nested layouts, typed services, navigation, and cleanup.
 - [Components and forms](docs/components.md) shows native WoW JSX, local and shared state, validation, transitions, and result pipelines.
+- [Experimental TypeScript compiler](docs/compiler.md) documents the Rust Lua backend and supported syntax.
 - [API reference](docs/api.md) covers elements and controls, reactive state, routines, themes, and the WoW adapter.
 
 ## Write a settings page

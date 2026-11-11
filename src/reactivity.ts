@@ -1,5 +1,5 @@
 import type { Cancel, Job, Scheduler } from "./scheduler";
-import { fail, ok, type Failure, type Result } from "./result";
+import { fail, ok, type Failure, type Protect, type Result } from "./result";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -34,15 +34,13 @@ function unlink(observer: Observer) {
     observer.dependencies.clear();
 }
 
-function collect<T>(observer: Observer, read: (this: void) => T): T {
+function collect<T>(observer: Observer, read: (this: void) => T, protect: Protect): Result<T> {
     unlink(observer);
     const previous = active;
     active = observer;
-    try {
-        return read();
-    } finally {
-        active = previous;
-    }
+    const result = protect(read);
+    active = previous;
+    return result;
 }
 
 class Signal<T> implements Ref<T> {
@@ -78,7 +76,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
     private stopped = false;
     private cached: Result<T> = closed;
 
-    constructor(private readonly read: (this: void) => Result<T>, readonly name?: string) {}
+    constructor(private readonly read: (this: void) => Result<T>, private readonly protect: Protect, readonly name?: string) {}
 
     get value(): Result<T> {
         // Keep even the closing edge so either side of a failed cycle can invalidate it.
@@ -97,15 +95,11 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
         this.dirty = false;
         this.evaluating = true;
         computations.push(this);
-        try {
-            this.cached = collect(this.observer, this.read);
-        } catch (error) {
-            this.cached = fail(String(error));
-        } finally {
-            computations.pop();
-            this.evaluating = false;
-            if (this.stopped) unlink(this.observer);
-        }
+        const result = collect(this.observer, this.read, this.protect);
+        this.cached = result.ok ? result.value : result;
+        computations.pop();
+        this.evaluating = false;
+        if (this.stopped) unlink(this.observer);
     }
 
     stop() {
@@ -116,6 +110,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
 }
 
 export function createScope(scheduler: Scheduler) {
+    const { protect } = scheduler;
     const cleanup = new Set<Cancel>();
     let disposed = false;
 
@@ -127,7 +122,7 @@ export function createScope(scheduler: Scheduler) {
 
     function computedResult<T>(read: (this: void) => Result<T>, name?: string): ReadonlyRef<Result<T>> {
         if (disposed) return ref<Result<T>>(closed);
-        const value = new Computed(read, name);
+        const value = new Computed(read, protect, name);
         cleanup.add(() => value.stop());
         return value;
     }
@@ -142,7 +137,9 @@ export function createScope(scheduler: Scheduler) {
         const observer: Observer = { dependencies: new Set(), invalidate: () => scheduler.queue(run) };
 
         function run() {
-            if (!stopped) return collect(observer, effect);
+            if (stopped) return;
+            const result = collect(observer, effect, protect);
+            return result.ok ? result.value : result;
         }
 
         function stop() {
@@ -152,15 +149,10 @@ export function createScope(scheduler: Scheduler) {
         }
 
         cleanup.add(stop);
-        try {
-            const result = run();
-            if (result) {
-                stop();
-                return result;
-            }
-        } catch (error) {
+        const result = run();
+        if (result) {
             stop();
-            return fail(String(error));
+            return result;
         }
         return ok(stop);
     }
@@ -170,7 +162,8 @@ export function createScope(scheduler: Scheduler) {
         disposed = true;
         let failure: Failure | undefined;
         for (const stop of [...cleanup]) {
-            try { stop(); } catch (error) { failure ??= fail(String(error)); }
+            const result = protect(stop);
+            if (!result.ok) failure ??= result;
         }
         cleanup.clear();
         return failure ?? ok(undefined);
@@ -190,13 +183,11 @@ export function createScope(scheduler: Scheduler) {
             if (!notifyChange) return;
             const observer = active;
             active = undefined;
-            try {
-                return change(value, before);
-            } finally {
-                active = observer;
-            }
+            const result = protect(() => change(value, before));
+            active = observer;
+            return result.ok ? result.value : result;
         });
     }
 
-    return { computed, computedResult, watchEffect, watch, onDispose, dispose, isActive: () => !disposed };
+    return { computed, computedResult, watchEffect, watch, onDispose, dispose, protect, isActive: () => !disposed };
 }

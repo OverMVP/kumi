@@ -50,7 +50,7 @@ The host evaluates `requires` against a boolean field and renders any hint or tr
 | API | Behavior |
 | --- | --- |
 | `ref(value)` | Read or write `.value`. Reads inside a watcher or computed establish dependencies. Reassign object or array values to notify subscribers. |
-| `createRuntime(clock, onError?)` | Create a scheduler for one host. The clock takes seconds and returns a cancellation function. Queued failures are available via `runtime.errors.value` and `onError`. |
+| `createRuntime(clock, onError?, protect?)` | Create a scheduler for one host. The clock takes seconds and returns a cancellation function. Queued failures are available via `runtime.errors.value` and `onError`. Pass the host's `Protect` adapter to capture errors raised by native or foreign code. |
 | `runtime.scope()` | Create a scope for one mounted view, route, or service. |
 | `scope.computed(read, name?)` | Cache a derived `Result`. Recompute on the next read after a dependency changes. The optional name appears in cycle diagnostics. |
 | `scope.computedResult(read, name?)` | Cache the result of a function that already returns `Result`. Use it to propagate failures across computed dependencies. |
@@ -99,7 +99,7 @@ A computed that reads itself through a dependency chain returns a failure with t
 
 ## Forms and results
 
-`createForm(defaults, validate?)` provides typed fields, reactive error and dirty state, and `submit(save)`. Use `fromSchema(schema)` to validate with a synchronous `safeParse` implementation in a compatible host. `ok`, `fail`, `attempt`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
+`createForm(defaults, validate?, protect?)` provides typed fields, reactive error and dirty state, and `submit(save)`. The save callback can return a failure. Use `fromSchema(schema)` to validate with a synchronous `safeParse` implementation in a compatible host. `ok`, `fail`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
 
 ## Themes
 
@@ -129,6 +129,7 @@ if (built.ok) {
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
+| `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |

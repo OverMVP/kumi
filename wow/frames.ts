@@ -1,7 +1,7 @@
 import type {
     Cooldown, GameTooltip, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
-    SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
+    SimpleMaskTexture, SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
 
@@ -65,16 +65,19 @@ type Texture = Omit<SimpleTexture, "SetTexture"> & LayeredRegion & {
 };
 
 type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
-    Omit<T, "SetPoint" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
-        | "CreateAnimationGroup" | "CreateTexture" | "CreateFontString"> & {
+    Omit<T, "SetPoint" | "SetParent" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
+        | "CreateAnimationGroup" | "CreateTexture" | "CreateFontString" | "CreateMaskTexture"> & {
         CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
         CreateTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateTexture"]>[1],
             template?: string, subLevel?: number): Texture;
         CreateFontString(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateFontString"]>[1],
             template?: string, subLevel?: number): FontString;
+        CreateMaskTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateMaskTexture"]>[1],
+            template?: string, subLevel?: number): SimpleMaskTexture & LayeredRegion;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, x: number, y: number): void;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, relativeTo?: FrameParent | string,
             relativePoint?: Point, x?: number, y?: number): void;
+        SetParent(this: object, parent?: FrameParent): void;
         SetScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K,
             handler?: (this: void, frame: NativeFrame<T, Scripts>, ...args: Scripts[K]) => void): void;
         HookScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K,

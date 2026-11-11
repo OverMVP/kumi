@@ -8,6 +8,7 @@ export type { FrameMap, FrameType, FrameParent } from "./frames";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
 export { mountNative } from "./view";
+export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { rawField, weakKeys } from "./lua-table";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";

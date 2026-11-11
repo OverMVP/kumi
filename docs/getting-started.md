@@ -70,24 +70,24 @@ Import kumi as `UI` in TSX files so the JSX factory is in scope. Run `wow-api` b
 ## Connect a view to the host
 
 ```ts
-import { createRuntime, type RuntimeScope, type UIElement } from "@kumi/core"
-import { clock } from "@kumi/wow"
+import { createRuntime, type Cancel, type Result, type RuntimeScope, type UIElement } from "@kumi/core"
+import { clock, protect } from "@kumi/wow"
 
-const runtime = createRuntime(clock)
+const runtime = createRuntime(clock, undefined, protect)
 
-export function openView(view: UIElement, mount: (tree: UIElement, scope: RuntimeScope) => () => void) {
+export function openView(view: UIElement, mount: (this: void, tree: UIElement, scope: RuntimeScope) => Cancel): Result<Cancel> {
     const scope = runtime.scope()
-    try {
-        scope.onDispose(mount(view, scope))
-    } catch (error) {
+    const mounted = protect(() => mount(view, scope))
+    if (!mounted.ok) {
         scope.dispose()
-        throw error
+        return mounted
     }
-    return scope.dispose
+    scope.onDispose(mounted.value)
+    return { ok: true, value: () => { scope.dispose() } }
 }
 ```
 
-The host's `mount` creates controls from `tree.kind` and `tree.props`, then walks `tree.children`. It uses `scope` for bindings and returns a function that removes its frames. Call the function returned by `openView` when the window closes. [UI element shapes](../src/elements.ts), [runtime scope](api.md#state-and-lifetimes)
+The host's `mount` creates controls from `tree.kind` and `tree.props`, then walks `tree.children`. It uses `scope` for bindings and returns a function that removes its frames. On success, call the function inside the result when the window closes. [UI element shapes](../src/elements.ts), [runtime scope](api.md#state-and-lifetimes)
 
 ## Build hooks
 

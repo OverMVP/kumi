@@ -38,6 +38,6 @@ const form = createForm({ alias: "" }, fromSchema<z.input<typeof schema>>(schema
 
 ## Explicit errors
 
-[result-pipe.ts](../examples/result-pipe.ts) shows parsing, a fallible transformation, a successful-value transformation, and folding both outcomes. `chain` runs a function returning another Result. `map` wraps a successful value. `fold` converts either branch to an output. `attempt` is available at boundaries where another API can throw.
+[result-pipe.ts](../examples/result-pipe.ts) shows parsing, a fallible transformation, a successful-value transformation, and folding both outcomes. `chain` runs a function returning another Result. `map` wraps a successful value. `fold` converts either branch to an output. WoW hosts can pass `protect` from `@kumi/wow` to `createRuntime(clock, onError, protect)`. It uses Lua's `pcall` and returns a Result. Without a host adapter, callbacks must report errors as values.
 
 `runtime.errors` exposes the most recent queued failure. Pass an error callback to `createRuntime(clock, onError)` when the host should log or display it. Synchronous failures, such as invalid input to `mountNative` or a failed form submission, are returned to the caller.

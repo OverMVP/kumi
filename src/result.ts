@@ -18,12 +18,11 @@ export function fail(reason: string): Failure {
     return { ok: false, reason };
 }
 
-export function attempt<Value>(run: (this: void) => Value): Result<Value> {
-    try {
-        return ok(run());
-    } catch (error) {
-        return fail(String(error));
-    }
+export type Protect = <Value>(this: void, run: (this: void) => Value) => Result<Value>;
+
+/** For callbacks which already report errors as values. Hosts may inject a protected boundary. */
+export function direct<Value>(run: (this: void) => Value): Result<Value> {
+    return ok(run());
 }
 
 export function chain<A, B>(next: (this: void, value: A) => Result<B>) {

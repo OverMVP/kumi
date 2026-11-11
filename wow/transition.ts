@@ -1,7 +1,7 @@
 import type { RuntimeScope } from "../src/runtime";
-import { fail } from "../src/result";
 import { transitionProgress, type TransitionOptions } from "../src/transition";
 import { createFrame, type FrameParent } from "./frames";
+import { protect } from "./protect";
 
 type Region = {
     SetAlpha(this: object, alpha: number): void;
@@ -70,14 +70,13 @@ export function animateVisibility(region: Region, parent: FrameParent, scope: Ru
             let progress = elapsed / duration;
             const timing = motion.timing;
             if (typeof timing === "function") {
-                try {
-                    progress = transitionProgress(timing, progress);
-                } catch (error) {
+                const result = protect(() => transitionProgress(timing, progress));
+                if (!result.ok) {
                     finish();
-                    const failure = fail(String(error));
-                    scope.nextTick(() => failure);
+                    scope.nextTick(() => result);
                     return;
                 }
+                progress = result.value;
             } else {
                 progress = transitionProgress(timing, progress);
             }

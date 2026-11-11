@@ -11,11 +11,11 @@ export const validateAlias: UI.FormValidator<AliasValues> = ({ alias }) => alias
 
 interface AliasFormProps {
     scope: UI.RuntimeScope;
-    save(this: void, values: AliasValues): void;
+    save(this: void, values: AliasValues): void | UI.Failure;
 }
 
 export function AliasForm({ scope, save }: AliasFormProps) {
-    const form = UI.createForm({ alias: "" }, validateAlias);
+    const form = UI.createForm({ alias: "" }, validateAlias, scope.protect);
     const alias = form.field("alias");
     const feedback = UI.ref("");
     const message = scope.computed(() => alias.error.value ?? feedback.value);

@@ -1,6 +1,7 @@
 import type { Cancel } from "../src";
 import { fail, ok } from "../src/result";
 import type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
+import { protect } from "./protect";
 
 export type Subscribe = <E extends WoWEvent>(
     this: void, owner: EventScope, event: E, handler: (this: void, event: E, ...payload: WoWEventMap[E]) => void,
@@ -22,14 +23,17 @@ export function createEvents(subscribe: Subscribe): EventApi {
                 unlink();
                 cancel?.();
             }
-            try {
-                cancel = subscribe(scope, event, (_, ...payload) => {
-                    if (active) handler(...payload);
-                }, options);
-                if (!active) cancel();
-            } catch (error) {
+            const result = protect(() => subscribe(scope, event, (_, ...payload) => {
+                if (active) handler(...payload);
+            }, options));
+            if (!result.ok) {
                 stop();
-                return fail(String(error));
+                return result;
+            }
+            cancel = result.value;
+            if (!active) {
+                const canceled = protect(cancel);
+                if (!canceled.ok) return canceled;
             }
             return ok(stop);
         },

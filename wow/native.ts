@@ -32,7 +32,7 @@ interface LegacyGlobals {
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     readonly TooltipDataProcessor?: {
         readonly AllTypes?: unknown;
-        AddTooltipPostCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown) => void): void;
+        AddTooltipPostCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown, data: unknown) => void): void;
     };
     AcceptQuest?(this: void): void;
     CompleteQuest?(this: void): void;

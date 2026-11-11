@@ -1,5 +1,5 @@
 import { ref, type ReadonlyRef } from "./reactivity";
-import { fail, ok, type Result } from "./result";
+import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 
 export interface FormIssue {
     path: readonly PropertyKey[];
@@ -19,7 +19,7 @@ export interface FormField<Value> {
 
 type Key<State> = keyof State & string;
 
-export function createForm<State extends object>(defaults: State, validate?: FormValidator<State>) {
+export function createForm<State extends object>(defaults: State, validate?: FormValidator<State>, protect: Protect = direct) {
     const initial = { ...defaults };
     const issues = ref<readonly FormIssue[]>([]);
     const attempted = ref(false);
@@ -42,12 +42,8 @@ export function createForm<State extends object>(defaults: State, validate?: For
     }
 
     function check(snapshot = values()) {
-        let next: readonly FormIssue[];
-        try {
-            next = validate?.(snapshot) ?? [];
-        } catch (error) {
-            next = [{ path: [], message: String(error) }];
-        }
+        const result = protect(() => validate?.(snapshot) ?? []);
+        const next = result.ok ? result.value : [{ path: [], message: result.reason }];
         issues.value = next;
         for (const [key, state] of fields) state.setError(errorsFor(key, next));
         return next.length === 0;
@@ -85,16 +81,13 @@ export function createForm<State extends object>(defaults: State, validate?: For
         return binding as FormField<State[K]>;
     }
 
-    function submit(save: (this: void, values: State) => void): Result<State> {
+    function submit(save: (this: void, values: State) => void | Failure): Result<State> {
         attempted.value = true;
         const snapshot = values();
         if (!check(snapshot)) return fail(issues.value[0]?.message ?? "The form has validation errors");
-        try {
-            save(snapshot);
-            return ok(snapshot);
-        } catch (error) {
-            return fail(String(error));
-        }
+        const result = protect(() => save(snapshot));
+        if (!result.ok) return result;
+        return result.value ?? ok(snapshot);
     }
 
     function reset() {

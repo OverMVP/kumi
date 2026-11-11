@@ -2,6 +2,7 @@ import type { Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElem
 import { fail, ok, type Failure } from "../src/result";
 import { createFrame, type FrameMap, type FrameParent } from "./frames";
 import { reveal } from "./native";
+import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 
 type Frame = FrameMap["Frame"];
@@ -108,39 +109,27 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, motion?
 /** Build one WoW frame tree and bind reactive props for its mounted lifetime. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement) {
     const scope = runtime.scope();
-    try {
+    const result = protect(() => {
         let tree = render(scope);
         let motion: TransitionOptions | undefined;
         while (tree.kind === "transition") {
             motion = tree.props;
             const child = onlyChild(tree);
-            if (!child) {
-                scope.dispose();
-                return fail("Transition expects exactly one child");
-            }
+            if (!child) return fail("Transition expects exactly one child");
             tree = child;
         }
-        if (tree.kind !== "frame") {
-            scope.dispose();
-            return fail("A native view must return a frame");
-        }
+        if (tree.kind !== "frame") return fail("A native view must return a frame");
         const frame = createFrame("Frame", undefined, parent);
         scope.onDispose(() => frame.Hide());
         const placed = place(frame, parent, tree.props, scope, motion);
-        if (placed) {
-            scope.dispose();
-            return placed;
-        }
+        if (placed) return placed;
         for (const child of tree.children) {
             const failure = mountChild(frame, child, scope);
-            if (failure) {
-                scope.dispose();
-                return failure;
-            }
+            if (failure) return failure;
         }
         return ok({ frame, dispose: scope.dispose });
-    } catch (error) {
-        scope.dispose();
-        return fail(String(error));
-    }
+    });
+    const mounted = result.ok ? result.value : result;
+    if (!mounted.ok) protect(scope.dispose);
+    return mounted;
 }

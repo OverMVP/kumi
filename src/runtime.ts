@@ -1,13 +1,13 @@
 import { createScope, ref, type ReadonlyRef } from "./reactivity";
-import { fail, type Failure } from "./result";
+import { direct, fail, type Failure, type Protect } from "./result";
 import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep } from "./scheduler";
 
-export function createRuntime(clock: Clock, onError?: (this: void, failure: Failure) => void) {
+export function createRuntime(clock: Clock, onError?: (this: void, failure: Failure) => void, protect: Protect = direct) {
     const errors = ref<Failure | undefined>(undefined);
     const scheduler = createScheduler(clock, failure => {
         errors.value = failure;
         onError?.(failure);
-    });
+    }, protect);
 
     function scope() {
         const reactive = createScope(scheduler);
