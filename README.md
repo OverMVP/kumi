@@ -1,0 +1,45 @@
+# kumi
+
+kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a platform-independent UI runtime and a typed adapter for WoW Lua. Host applications choose their renderer, event transport, and packaging.
+
+| Directory | Responsibility |
+| --- | --- |
+| `src/` | JSX, scoped reactivity, routines, themes, and route matching |
+| `wow/` | WoW API access, typed frames, and scoped event subscriptions |
+| `builder/` | Rust `kumi-pack` CLI and Blizzard documentation reader |
+
+## Generate WoW types
+
+Install Rust and Node.js. The CLI can read an export produced by the client or extract the documentation from the installed client with [CASCConsole](https://github.com/WoW-Tools/CASCExplorer/releases).
+
+```powershell
+cargo run --locked --manifest-path builder/Cargo.toml -- wow-api --docs "D:\WoW\BlizzardInterfaceCode"
+# Or read the installed client. Supply the extractor path once per environment.
+cargo run --locked --manifest-path builder/Cargo.toml -- wow-api --wow "D:\WoW" --extractor "D:\Tools\CASCConsole.exe"
+npm ci
+npm run check
+```
+
+The CLI reads the active build from `.build.info`. Its extraction cache is keyed by product, version, and build key. With an installed client, a new build triggers a new extraction. `--product` selects the client flavor, `--listfile` accepts a local FileDataID CSV, and `--dev` selects `.kumi/types` for output. CI can supply an exported snapshot through `--docs`. Generation verifies the source TOC before replacing a declaration. Add `--diff` to compare the new declarations with the ones already in the output folder.
+
+## Use the adapter
+
+```ts
+import { api, createFrame, reveal } from "@kumi/wow"
+
+const panel = createFrame("Frame")
+const button = createFrame("Button", undefined, panel)
+button.SetSize(112, 24)
+button.SetScript("OnClick", (self, mouseButton) => {
+    if (mouseButton === "LeftButton") self.Disable()
+})
+
+const [name] = api.UnitName("player")
+const visibleName = reveal(name)
+```
+
+Configure `@kumi/core` to point to `src/index.ts`, `@kumi/wow` to `wow/index.ts`, and `@kumi/wow-generated` to the generated declarations. Compile game code with TypeScriptToLua. The declaration types describe Lua values and preserve multiple returns. APIs with secret values or combat restrictions still follow the client's rules.
+
+Use `createEvents(subscribe)` to bind a host's event service. A subscription takes a runtime scope and is cancelled when that scope closes. Event names and payload positions come from the selected client's documentation.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for validation and commit conventions.

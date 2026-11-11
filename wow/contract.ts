@@ -1,0 +1,36 @@
+import type { Cancel } from "../src";
+import type { WoWEventMap } from "@kumi/wow-generated";
+
+export interface PartyApi {
+    inGroup: (this: void, category?: number) => boolean;
+    isLeader: (this: void) => boolean;
+    isAssistant: (this: void) => boolean;
+    readyCheck: (this: void) => void;
+    countdown: (this: void, seconds: number) => boolean;
+}
+
+export interface WoWApi {
+    now: (this: void) => number;
+    inCombat: (this: void) => boolean;
+    spellIcon: (this: void, spellId: number) => number | undefined;
+    party: PartyApi;
+}
+
+export type { WoWEventMap };
+export type WoWEvent = keyof WoWEventMap;
+
+export interface EventScope {
+    onDispose: (this: void, stop: Cancel) => (this: void) => boolean;
+    isActive: (this: void) => boolean;
+}
+
+export interface EventOptions {
+    label?: string;
+    unit?: string;
+    units?: string[];
+}
+
+export interface EventApi {
+    on: <E extends WoWEvent>(this: void, scope: EventScope, event: E,
+        handler: (this: void, ...payload: WoWEventMap[E]) => void, options?: EventOptions) => Cancel;
+}

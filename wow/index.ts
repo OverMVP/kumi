@@ -1,0 +1,33 @@
+import type { Clock } from "../src";
+import type { WoWApi } from "./contract";
+import { api, isSecret, reveal } from "./native";
+export { api, reveal } from "./native";
+export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
+export { createFrame } from "./frames";
+export type { FrameMap, FrameType, FrameParent } from "./frames";
+export { createEvents } from "./events";
+export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
+
+declare const DoReadyCheck: ((this: void) => void) | undefined;
+
+export const clock: Clock = (seconds, callback) => {
+    const timer = api.C_Timer.NewTimer(seconds, callback);
+    return () => timer.Cancel();
+};
+
+export const wow: WoWApi = {
+    now: () => api.GetTime(),
+    inCombat: () => api.InCombatLockdown() === true,
+    spellIcon: spellId => {
+        if (isSecret(spellId) || !api.C_Spell) return undefined;
+        const [icon] = api.C_Spell.GetSpellTexture(spellId);
+        return reveal(icon);
+    },
+    party: {
+        inGroup: category => api.IsInGroup(category) === true,
+        isLeader: () => api.UnitIsGroupLeader("player") === true,
+        isAssistant: () => api.UnitIsGroupAssistant?.("player") === true,
+        readyCheck: () => { (api.C_PartyInfo?.DoReadyCheck ?? DoReadyCheck)?.(); },
+        countdown: seconds => api.C_PartyInfo?.DoCountdown?.(seconds) === true,
+    },
+};
