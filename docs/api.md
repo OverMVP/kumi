@@ -139,7 +139,7 @@ if (built.ok) {
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
-| `wow` | Small service contract for time, combat status, spell icons, and party operations. Implement the same `WoWApi` interface in a preview. |
+| `wow` | Service contract for time, combat status, spell icons, party operations, and typed CVars. Implement the same `WoWApi` interface in a preview. |
 
 ```ts
 import { createRuntime } from "@kumi/core"
@@ -153,6 +153,26 @@ export function watchEnteringWorld(subscribe: Subscribe, onEnter: (this: void) =
 ```
 
 Configure the `@kumi/wow/events` alias to `wow/events.ts` for the transport type in this example. The host's transport registers the game event and returns a function that unregisters it. `createEvents` removes the event name before passing the payload to your handler. [Adapter exports](../wow/index.ts), [frame types](../wow/frames.ts), [events](../wow/events.ts), [shared contracts](../wow/contract.ts)
+
+### Console variables
+
+`cvars` uses each variable's name to infer its value type. A read returns `undefined` when the client has no readable value or the value is outside the schema. Writes and registration return `Result<void>`.
+
+```ts
+import { cvar, defineCVars } from "@kumi/core"
+import { cvars, createWoWCVars } from "@kumi/wow"
+
+const density = cvars.read("graphicsSpellDensity") // 0 | 1 | 2 | undefined
+const defaultQueue = cvars.readDefault("SpellQueueWindow") // number | undefined
+const changed = cvars.write("graphicsProjectedTextures", true)
+
+const addonCVars = createWoWCVars(defineCVars({
+    MyAddon_ShowHints: cvar.boolean,
+}))
+const registered = addonCVars.register("MyAddon_ShowHints", true)
+```
+
+The client's generated API describes CVar values as strings. Kumi maintains a schema for known variables with codecs for booleans, text, numbers, bounded integers, and enumerated choices. Use `rawCVars.list()` and `rawCVars.readInfo(name)` for tools that discover names at runtime. Use `createCVars(wowCVarSchema, transport)` to share the typed contract with a preview or test host. [Core codecs](../src/cvars.ts), [WoW schema](../wow/cvar-schema.ts), [WoW transport](../wow/cvars.ts)
 
 ### Textures and animations
 

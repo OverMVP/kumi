@@ -1,5 +1,5 @@
-import type { RuntimeScope } from "../src";
-import { api, createFrame, reveal, type EventApi } from "../wow";
+import { cvar, defineCVars, type RuntimeScope } from "../src";
+import { api, cvars, createFrame, createWoWCVars, reveal, type EventApi } from "../wow";
 
 export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     const [name] = api.UnitName("player");
@@ -17,12 +17,12 @@ export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     const text = panel.CreateFontString(undefined, "OVERLAY");
     text.SetText(readable ?? "");
 
-    const subscription = events.on(scope, "UNIT_SPELLCAST_SUCCEEDED", (unit, _cast, spell, bar) => {
+    const cancel = events.on(scope, "UNIT_SPELLCAST_SUCCEEDED", (unit, _cast, spell, bar) => {
         const unitToken: string | undefined = reveal(unit);
         const spellID: number | undefined = reveal(spell);
         if (unitToken === "player" && spellID === bar) button.Enable();
     }, { unit: "player" });
-    if (subscription.ok) subscription.value();
+    if (cancel.ok) cancel.value();
     // @ts-expect-error The event name must appear in the client documentation.
     events.on(scope, "UNIT_UNKNOWN_KUMI_EVENT", () => {});
     // @ts-expect-error OnClick belongs to buttons.
@@ -31,4 +31,21 @@ export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     events.on(scope, "UNIT_SPELLCAST_SUCCEEDED", (_unit, _cast, spell) => spell + 1);
 
     return texture;
+}
+
+export function checkCVarTypes() {
+    const density: 0 | 1 | 2 | undefined = cvars.read("graphicsSpellDensity");
+    const queue: number | undefined = cvars.readDefault("SpellQueueWindow");
+    const local = createWoWCVars(defineCVars({ addonCompactMode: cvar.boolean }));
+    local.register("addonCompactMode", true);
+    cvars.write("graphicsProjectedTextures", false);
+    // @ts-expect-error Misspelled client CVar names are rejected.
+    cvars.read("SpellQueueWindo");
+    // @ts-expect-error Setters accept the selected CVar's value type.
+    cvars.write("SpellQueueWindow", "100");
+    // @ts-expect-error Spell density has exactly three supported values.
+    cvars.write("graphicsSpellDensity", 3);
+    // @ts-expect-error The addon setting is a boolean.
+    local.write("addonCompactMode", 1);
+    return { density, queue };
 }

@@ -1,12 +1,17 @@
 import type { Clock } from "../src";
 import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
+import { cvars } from "./cvars";
 export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
 export type { FrameMap, FrameType, FrameParent } from "./frames";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
+export { createWoWCVars, cvars, rawCVars } from "./cvars";
+export type { WoWCVarEntry, WoWCVarInfo, WoWRawCVars } from "./cvars";
+export { wowCVarSchema } from "./cvar-schema";
+export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 export { mountNative } from "./view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
@@ -21,6 +26,7 @@ export const clock: Clock = (seconds, callback) => {
 };
 
 export const wow: WoWApi = {
+    cvars,
     now: () => api.GetTime(),
     inCombat: () => api.InCombatLockdown() === true,
     spellIcon: spellId => {

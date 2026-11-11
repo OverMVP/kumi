@@ -1,5 +1,9 @@
-import type { Cancel, Result } from "../src";
+import type { Cancel, CVars, Result } from "../src";
 import type { WoWEventMap } from "@kumi/wow-generated";
+import type { WoWCVarSchema } from "./cvar-schema";
+
+export { wowCVarSchema } from "./cvar-schema";
+export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 
 export interface PartyApi {
     inGroup: (this: void, category?: number) => boolean;
@@ -13,6 +17,7 @@ export interface WoWApi {
     now: (this: void) => number;
     inCombat: (this: void) => boolean;
     spellIcon: (this: void, spellId: number) => number | undefined;
+    cvars: CVars<WoWCVarSchema>;
     party: PartyApi;
 }
 
