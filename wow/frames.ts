@@ -58,7 +58,7 @@ interface AnchoredRegion {
 }
 type LayeredRegion = AnchoredRegion
     & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
-    & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
+    & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
 type FontString = SimpleFontString & LayeredRegion;
 type Texture = Omit<SimpleTexture, "SetTexture"> & LayeredRegion & {
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
@@ -71,7 +71,7 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
         CreateTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateTexture"]>[1],
             template?: string, subLevel?: number): Texture;
         CreateFontString(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateFontString"]>[1],
-            template?: string): FontString;
+            template?: string, subLevel?: number): FontString;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, x: number, y: number): void;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, relativeTo?: FrameParent | string,
             relativePoint?: Point, x?: number, y?: number): void;

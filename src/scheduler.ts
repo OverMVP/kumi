@@ -1,5 +1,7 @@
+import { fail, ok, type Failure, type Result } from "./result";
+
 export type Cancel = (this: void) => void;
-export type Job = (this: void) => void;
+export type Job = (this: void) => void | Failure;
 export type Clock = (this: void, seconds: number, job: Job) => Cancel;
 
 export interface Scheduler {
@@ -8,18 +10,19 @@ export interface Scheduler {
     nextTick: (this: void, job: Job) => void;
 }
 
-export function createScheduler(clock: Clock): Scheduler {
+export function createScheduler(clock: Clock, onError?: (this: void, error: Failure) => void): Scheduler {
     const jobs = new Set<Job>();
     let callbacks: Job[] = [];
     let pending = false;
 
     function flush() {
-        let failure: { error: unknown } | undefined;
+        let failure: Failure | undefined;
         function run(job: Job) {
             try {
-                job();
+                const result = job();
+                if (result) failure ??= result;
             } catch (error) {
-                failure ??= { error };
+                failure ??= fail(String(error));
             }
         }
 
@@ -28,7 +31,7 @@ export function createScheduler(clock: Clock): Scheduler {
             while (jobs.size > 0) {
                 if (++passes > 100) {
                     jobs.clear();
-                    failure ??= { error: new Error("Reactive updates did not settle within one tick") };
+                    failure ??= fail("Reactive updates did not settle within one tick");
                     break;
                 }
                 for (const job of [...jobs]) {
@@ -42,17 +45,33 @@ export function createScheduler(clock: Clock): Scheduler {
         const afterBatch = callbacks;
         callbacks = [];
         for (const callback of afterBatch) run(callback);
-        if (failure) throw failure.error;
+        if (failure) onError?.(failure);
     }
 
     function requestFlush() {
         if (pending) return;
         pending = true;
-        clock(0, flush);
+        try {
+            clock(0, flush);
+        } catch (error) {
+            pending = false;
+            onError?.(fail(String(error)));
+        }
+    }
+
+    function after(seconds: number, job: Job) {
+        return clock(seconds, () => {
+            try {
+                const result = job();
+                if (result) onError?.(result);
+            } catch (error) {
+                onError?.(fail(String(error)));
+            }
+        });
     }
 
     return {
-        after: clock,
+        after,
         queue: job => {
             jobs.add(job);
             requestFlush();
@@ -80,18 +99,19 @@ export function createRoutine(scheduler: Scheduler, steps: readonly RoutineStep[
         cancelWait = undefined;
     }
 
-    function start() {
+    function start(): Result<void> {
         cancel();
         const run = generation;
         let index = 0;
 
-        function advance() {
+        function advance(): void | Failure {
             if (run !== generation) return;
             cancelWait = undefined;
             while (run === generation && index < steps.length) {
                 const step = steps[index++];
                 if (typeof step === "function") {
-                    step();
+                    const result = step();
+                    if (result) return result;
                 } else {
                     cancelWait = scheduler.after(step.wait, advance);
                     return;
@@ -99,7 +119,12 @@ export function createRoutine(scheduler: Scheduler, steps: readonly RoutineStep[
             }
         }
 
-        advance();
+        try {
+            return advance() ?? ok(undefined);
+        } catch (error) {
+            cancel();
+            return fail(String(error));
+        }
     }
 
     return { start, cancel };

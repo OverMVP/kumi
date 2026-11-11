@@ -1,4 +1,6 @@
 import type { RuntimeScope } from "./runtime";
+import type { UIElement } from "./elements";
+import { fail, ok, type Result } from "./result";
 
 export interface RouteContext<Services extends object> {
     path: string;
@@ -13,8 +15,15 @@ type Files<Page, Layout> = {
     layouts: Record<string, Layout>;
 };
 
-export function collectRoutes<Page, Layout>(files: Files<Page, Layout>) {
-    const routes = new Map<string, { page: Page; layouts: Layout[] }>();
+export interface RouteLayoutProps<Context> {
+    context: Context;
+    children: UIElement;
+}
+
+type Routes<Page, Layout> = Map<string, { page: Page; layouts: Layout[] }>;
+
+export function collectRoutes<Page, Layout>(files: Files<Page, Layout>): Result<Routes<Page, Layout>> {
+    const routes: Routes<Page, Layout> = new Map();
     for (const [file, page] of Object.entries(files.pages)) {
         const dirs = (file.startsWith("./") ? file.slice(2) : file).split("/");
         dirs.pop();
@@ -36,8 +45,8 @@ export function collectRoutes<Page, Layout>(files: Files<Page, Layout>) {
             addLayout();
         }
         const path = `/${segments.join("/")}`;
-        if (routes.has(path)) throw new Error(`Duplicate route ${path} from ${file}`);
+        if (routes.has(path)) return fail(`Duplicate route ${path} from ${file}`);
         routes.set(path, { page, layouts });
     }
-    return routes;
+    return ok(routes);
 }

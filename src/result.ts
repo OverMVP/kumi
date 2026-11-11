@@ -1,0 +1,59 @@
+export interface Failure {
+    readonly ok: false;
+    readonly reason: string;
+}
+
+export interface Success<Value> {
+    readonly ok: true;
+    readonly value: Value;
+}
+
+export type Result<Value> = Success<Value> | Failure;
+
+export function ok<Value>(value: Value): Success<Value> {
+    return { ok: true, value };
+}
+
+export function fail(reason: string): Failure {
+    return { ok: false, reason };
+}
+
+export function attempt<Value>(run: (this: void) => Value): Result<Value> {
+    try {
+        return ok(run());
+    } catch (error) {
+        return fail(String(error));
+    }
+}
+
+export function chain<A, B>(next: (this: void, value: A) => Result<B>) {
+    return (result: Result<A>): Result<B> => result.ok ? next(result.value) : result;
+}
+
+export function map<A, B>(transform: (this: void, value: A) => B) {
+    return (result: Result<A>): Result<B> => result.ok ? ok(transform(result.value)) : result;
+}
+
+export function fold<A, B, C>(onFailure: (this: void, reason: string) => B, onSuccess: (this: void, value: A) => C) {
+    return (result: Result<A>): B | C => result.ok ? onSuccess(result.value) : onFailure(result.reason);
+}
+
+type Step<A, B> = (this: void, value: A) => B;
+
+export function pipe<A>(value: A): A;
+export function pipe<A, B>(value: A, first: Step<A, B>): B;
+export function pipe<A, B, C>(value: A, first: Step<A, B>, second: Step<B, C>): C;
+export function pipe<A, B, C, D>(value: A, first: Step<A, B>, second: Step<B, C>, third: Step<C, D>): D;
+export function pipe<A, B, C, D, E>(value: A, first: Step<A, B>, second: Step<B, C>, third: Step<C, D>,
+    fourth: Step<D, E>): E;
+export function pipe<A, B, C, D, E, F>(value: A, first: Step<A, B>, second: Step<B, C>, third: Step<C, D>,
+    fourth: Step<D, E>, fifth: Step<E, F>): F;
+export function pipe(value: unknown, first?: Step<never, unknown>, second?: Step<never, unknown>,
+    third?: Step<never, unknown>, fourth?: Step<never, unknown>, fifth?: Step<never, unknown>): unknown {
+    if (first) value = first(value as never);
+    if (second) value = second(value as never);
+    if (third) value = third(value as never);
+    if (fourth) value = fourth(value as never);
+    if (fifth) value = fifth(value as never);
+    return value;
+}

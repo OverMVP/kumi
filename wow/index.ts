@@ -7,6 +7,9 @@ export { createFrame } from "./frames";
 export type { FrameMap, FrameType, FrameParent } from "./frames";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
+export { mountNative } from "./view";
+export { luaString } from "./lua-string";
+export { rawField, weakKeys } from "./lua-table";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;

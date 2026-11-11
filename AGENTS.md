@@ -2,13 +2,17 @@
 
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain, keep failed dependency reads eligible for invalidation, and let unrelated jobs finish before reporting a scheduler error.
+- Use `Result` for public operations that can fail. Keep `pipe` and its steps safe to transpile to Lua. Use `attempt` when adapting a callback that may raise an error.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
+- Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
 - Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`. Add declarations missing from the client export in `wow/native.ts` and leave generated types untouched.
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
-- Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
+- Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), [component examples](docs/components.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
 - Run the relevant typecheck and linters. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.
 - Start work from `develop` and target it with development pull requests. Build a release on `release/<version>` from `develop`, merge it into `main`, then merge `main` back into `develop`.
 - Update this file in every change. Keep the current implementation summary and relevant constraints accurate. Use the commit format in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Current implementation: scoped WoW events, typed frame creation, and client-derived API types target Retail 12.1.5.70783. Frame wrappers include typed alpha, scale, and translation animations, font and texture regions, and numeric texture file IDs. The WoW adapter can look up a registered slash command by alias. The CLI compares signatures with `wow-api --diff`. Host applications supply the event transport and their build hooks.
+
+Native WoW JSX supports frame, text, button, and editbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.

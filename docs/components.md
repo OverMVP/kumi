@@ -1,0 +1,43 @@
+# Components and forms
+
+Use `@kumi/core` for component definitions and state, and `@kumi/wow` to mount a frame in WoW. Configure `jsxFactory` as `UI.createElement` and include `src/jsx.d.ts`. Custom component names use PascalCase. The native tags are `<frame>`, `<text>`, `<button>`, and `<editbox>`.
+
+## State inside and outside a component
+
+[Counter.tsx](../examples/Counter.tsx) keeps the click count inside the component and accepts a shared limit from its caller. Each mount creates its own click count. The limit can live in a model, store, or parent component.
+
+```ts
+const limit = UI.ref(5)
+const mounted = mountCounter(api.UIParent, runtime, limit)
+
+if (mounted.ok) {
+    limit.value = 10
+    // Call mounted.value.dispose() when removing the view.
+}
+```
+
+Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` while building JSX takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
+
+Use `anchor={{ point: "TOP", y: -10 }}` to place a widget relative to its parent. `width` and `height` are in WoW UI units. Pass a boolean ref to `shown` and wrap the widget in `Transition` to animate visibility changes. `dispose()` removes subscriptions and handlers and hides the root immediately. Keep the same mounted frame while showing and hiding it frequently. WoW retains its frame objects until reload.
+
+## Form state and validation
+
+[AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `createForm(defaults, validate)` creates fields by typed key. A field exposes `value`, `error`, `touched` and `dirty` as refs. Bind `value={field.value}`, `onChange={field.set}`, and `onBlur={field.blur}` on an edit box. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.
+
+`form.submit(save)` returns `{ ok: true, value }` after calling `save`, or `{ ok: false, reason }` on failure. `form.issues` includes all validation issues, including form-level issues with an empty path. `form.reset()` restores the starting values and clears errors, dirty flags, and touched flags.
+
+For a browser host with Zod installed, `fromSchema` accepts its synchronous `safeParse` result. In WoW use a TypeScript validation function that compiles to Lua, as in the alias example. The adapter validates the input snapshot. Submission receives that snapshot even when the schema declares transforms. [Zod safeParse](https://zod.dev/basics?id=handling-errors)
+
+```ts
+import * as z from "zod"
+import { createForm, fromSchema } from "@kumi/core"
+
+const schema = z.object({ alias: z.string().min(2) })
+const form = createForm({ alias: "" }, fromSchema<z.input<typeof schema>>(schema))
+```
+
+## Explicit errors
+
+[result-pipe.ts](../examples/result-pipe.ts) shows parsing, a fallible transformation, a successful-value transformation, and folding both outcomes. `chain` runs a function returning another Result. `map` wraps a successful value. `fold` converts either branch to an output. `attempt` is available at boundaries where another API can throw.
+
+`runtime.errors` exposes the most recent queued failure. Pass an error callback to `createRuntime(clock, onError)` when the host should log or display it. Synchronous failures, such as invalid input to `mountNative` or a failed form submission, are returned to the caller.

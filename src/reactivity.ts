@@ -1,4 +1,5 @@
 import type { Cancel, Job, Scheduler } from "./scheduler";
+import { fail, ok, type Failure, type Result } from "./result";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -16,6 +17,7 @@ interface Observer {
 
 let active: Observer | undefined;
 const computations: { readonly name?: string }[] = [];
+const closed = fail("The reactive scope has been disposed");
 
 function track(dependency: Dependency) {
     if (!active || dependency.has(active)) return;
@@ -64,7 +66,7 @@ export function ref<T>(value: T): Ref<T> {
     return new Signal(value);
 }
 
-class Computed<T> implements ReadonlyRef<T> {
+class Computed<T> implements ReadonlyRef<Result<T>> {
     private readonly observers: Dependency = new Set();
     private readonly observer: Observer = { dependencies: new Set(), invalidate: () => {
         if (this.dirty) return;
@@ -74,39 +76,31 @@ class Computed<T> implements ReadonlyRef<T> {
     private dirty = true;
     private evaluating = false;
     private stopped = false;
-    private cached!: T;
-    private failure?: { error: unknown };
+    private cached: Result<T> = closed;
 
-    constructor(private readonly read: (this: void) => T, readonly name?: string) {}
+    constructor(private readonly read: (this: void) => Result<T>, readonly name?: string) {}
 
-    get value(): T {
+    get value(): Result<T> {
         // Keep even the closing edge so either side of a failed cycle can invalidate it.
-        if (!this.stopped) track(this.observers);
+        if (this.stopped) return closed;
+        track(this.observers);
         if (this.evaluating) {
             const cycle = computations.slice(computations.indexOf(this));
             cycle.push(this);
-            throw new Error("Circular computed dependency: " + cycle.map(node => node.name ?? "<computed>").join(" -> "));
+            return fail("Circular computed dependency: " + cycle.map(node => node.name ?? "<computed>").join(" -> "));
         }
-        if (this.stopped || this.dirty) return this.evaluate();
-        if (this.failure) throw this.failure.error;
+        if (this.dirty) this.evaluate();
         return this.cached;
     }
 
-    private evaluate(): T {
-        const tracked = !this.stopped;
+    private evaluate() {
         this.dirty = false;
         this.evaluating = true;
         computations.push(this);
         try {
-            const value = tracked ? collect(this.observer, this.read) : this.read();
-            if (tracked) {
-                this.cached = value;
-                this.failure = undefined;
-            }
-            return value;
+            this.cached = collect(this.observer, this.read);
         } catch (error) {
-            if (tracked) this.failure = { error };
-            throw error;
+            this.cached = fail(String(error));
         } finally {
             computations.pop();
             this.evaluating = false;
@@ -126,25 +120,29 @@ export function createScope(scheduler: Scheduler) {
     let disposed = false;
 
     function onDispose(stop: Cancel) {
-        if (disposed) throw new Error("The reactive scope has been disposed");
+        if (disposed) return closed;
         cleanup.add(stop);
-        return () => cleanup.delete(stop);
+        return ok(() => cleanup.delete(stop));
     }
 
-    function computed<T>(read: (this: void) => T, name?: string): ReadonlyRef<T> {
-        if (disposed) throw new Error("The reactive scope has been disposed");
+    function computedResult<T>(read: (this: void) => Result<T>, name?: string): ReadonlyRef<Result<T>> {
+        if (disposed) return ref<Result<T>>(closed);
         const value = new Computed(read, name);
         cleanup.add(() => value.stop());
         return value;
     }
 
-    function watchEffect(effect: Job): Cancel {
-        if (disposed) throw new Error("The reactive scope has been disposed");
+    function computed<T>(read: (this: void) => T, name?: string): ReadonlyRef<Result<T>> {
+        return computedResult(() => ok(read()), name);
+    }
+
+    function watchEffect(effect: Job): Result<Cancel> {
+        if (disposed) return closed;
         let stopped = false;
         const observer: Observer = { dependencies: new Set(), invalidate: () => scheduler.queue(run) };
 
         function run() {
-            if (!stopped) collect(observer, effect);
+            if (!stopped) return collect(observer, effect);
         }
 
         function stop() {
@@ -155,23 +153,31 @@ export function createScope(scheduler: Scheduler) {
 
         cleanup.add(stop);
         try {
-            run();
+            const result = run();
+            if (result) {
+                stop();
+                return result;
+            }
         } catch (error) {
             stop();
-            throw error;
+            return fail(String(error));
         }
-        return stop;
+        return ok(stop);
     }
 
-    function dispose() {
-        if (disposed) return;
+    function dispose(): Result<void> {
+        if (disposed) return ok(undefined);
         disposed = true;
-        for (const stop of [...cleanup]) stop();
+        let failure: Failure | undefined;
+        for (const stop of [...cleanup]) {
+            try { stop(); } catch (error) { failure ??= fail(String(error)); }
+        }
         cleanup.clear();
+        return failure ?? ok(undefined);
     }
 
-    function watch<T>(read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void,
-        immediate = false): Cancel {
+    function watch<T>(read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
+        immediate = false): Result<Cancel> {
         let initialized = false;
         let previous: T | undefined;
         return watchEffect(() => {
@@ -185,12 +191,12 @@ export function createScope(scheduler: Scheduler) {
             const observer = active;
             active = undefined;
             try {
-                change(value, before);
+                return change(value, before);
             } finally {
                 active = observer;
             }
         });
     }
 
-    return { computed, watchEffect, watch, onDispose, dispose, isActive: () => !disposed };
+    return { computed, computedResult, watchEffect, watch, onDispose, dispose, isActive: () => !disposed };
 }

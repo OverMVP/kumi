@@ -29,6 +29,10 @@ interface LegacyGlobals {
     readonly LE_PARTY_CATEGORY_HOME?: number;
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
+    readonly TooltipDataProcessor?: {
+        readonly AllTypes?: unknown;
+        AddTooltipPostCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown) => void): void;
+    };
     CanMerchantRepair?(this: void): boolean;
     CanGuildBankRepair?(this: void): boolean;
     GetGuildBankMoney?(this: void): number;
@@ -37,9 +41,13 @@ interface LegacyGlobals {
     GetMoneyString?(this: void, copper: number, separateThousands?: boolean): string;
     GetRepairAllCost?(this: void): LuaMultiReturn<[cost: number, canRepair: boolean]>;
     RepairAllItems?(this: void, guildBank?: boolean): void;
+    geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_PartyInfo" | "C_Timer" | "IsInGroup"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "IsInGroup"> & LegacyGlobals & {
+    readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
+        GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
+    };
     readonly C_PartyInfo: WoWGlobals["C_PartyInfo"] & { InitiateRolePoll?(this: void): boolean | void };
     readonly C_Timer: TimerApi;
     readonly UIParent: FrameParent;

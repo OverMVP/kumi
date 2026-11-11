@@ -1,4 +1,4 @@
-import type { Cancel } from "../src";
+import type { Cancel, Result } from "../src";
 import type { WoWEventMap } from "@kumi/wow-generated";
 
 export interface PartyApi {
@@ -20,7 +20,7 @@ export type { WoWEventMap };
 export type WoWEvent = keyof WoWEventMap;
 
 export interface EventScope {
-    onDispose: (this: void, stop: Cancel) => (this: void) => boolean;
+    onDispose: (this: void, stop: Cancel) => Result<(this: void) => boolean>;
     isActive: (this: void) => boolean;
 }
 
@@ -28,9 +28,10 @@ export interface EventOptions {
     label?: string;
     unit?: string;
     units?: string[];
+    coalesce?: "frame" | number;
 }
 
 export interface EventApi {
     on: <E extends WoWEvent>(this: void, scope: EventScope, event: E,
-        handler: (this: void, ...payload: WoWEventMap[E]) => void, options?: EventOptions) => Cancel;
+        handler: (this: void, ...payload: WoWEventMap[E]) => void, options?: EventOptions) => Result<Cancel>;
 }

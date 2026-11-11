@@ -14,7 +14,7 @@ Use `@kumi/core` for UI descriptions and reactive state. Use `@kumi/wow` for cal
 | `Select.Root`, `.Trigger`, `.Content`, `.Item` | Describe a selector with a placeholder and choices. Pass `items` directly for a simple list. |
 | `ColorPicker` | Describe an RGB field. The renderer resolves the color source. |
 | `Note`, `Position`, `NativeSlot` | Add text, a position-settings entry, or a named slot for a host-owned control. |
-| `Transition` | Describe duration and entry/exit offsets for a host animation. |
+| `Transition` | Wrap a child with entry and exit motion. Set `enter`, `exit`, `duration`, offsets, and a named easing or `timing(progress)` callback. |
 | `fieldsFor<Settings>()` | Get field components that validate field keys against a settings type. |
 
 ```tsx
@@ -50,13 +50,14 @@ The host evaluates `requires` against a boolean field and renders any hint or tr
 | API | Behavior |
 | --- | --- |
 | `ref(value)` | Read or write `.value`. Reads inside a watcher or computed establish dependencies. Reassign object or array values to notify subscribers. |
-| `createRuntime(clock)` | Create the scheduler for one host. The clock takes a delay in seconds and returns a cancellation function. |
+| `createRuntime(clock, onError?)` | Create a scheduler for one host. The clock takes seconds and returns a cancellation function. Queued failures are available via `runtime.errors.value` and `onError`. |
 | `runtime.scope()` | Create a scope for one mounted view, route, or service. |
-| `scope.computed(read, name?)` | Cache a derived value. Recompute on the next read after a dependency changes. The optional name appears in cycle diagnostics. |
-| `scope.watchEffect(effect)` | Run immediately and again after tracked values change. Returns a stop function. |
-| `scope.watch(read, change, immediate?)` | Run `change(value, previous)` when the result changes. Pass `true` to notify on the first read. |
+| `scope.computed(read, name?)` | Cache a derived `Result`. Recompute on the next read after a dependency changes. The optional name appears in cycle diagnostics. |
+| `scope.computedResult(read, name?)` | Cache the result of a function that already returns `Result`. Use it to propagate failures across computed dependencies. |
+| `scope.watchEffect(effect)` | Run immediately and again after tracked values change. Returns `Result<Cancel>`. |
+| `scope.watch(read, change, immediate?)` | Run `change(value, previous)` when the result changes. Pass `true` to notify on the first read. Returns `Result<Cancel>`. |
 | `scope.nextTick(job)` | Run after queued work if the scope is still active. Use `runtime.nextTick(job)` for work owned by the host. |
-| `scope.onDispose(cleanup)` | Register cleanup and return a function that unregisters it. |
+| `scope.onDispose(cleanup)` | Register cleanup and return a `Result` containing the function that unregisters it. |
 | `scope.dispose()`, `.isActive()` | End the scope and cancel its subscriptions, or check whether it is still active. |
 | `createStore<Settings>(read)` | Expose an existing profile as read-only refs. Use `.field(key)` to read a ref and `.sync(key?)` after external writes or a profile switch. |
 
@@ -71,12 +72,16 @@ const store = createStore<typeof profile>(key => profile[key])
 const visible = store.field("visible")
 const status = scope.computed(() => visible.value ? "Visible" : "Hidden")
 
-export function bindStatus(setText: (value: string) => void) {
-    return scope.watchEffect(() => setText(status.value))
+export function bindStatus(setText: (this: void, value: string) => void) {
+    return scope.watchEffect(() => {
+        const next = status.value
+        if (!next.ok) return next
+        setText(next.value)
+    })
 }
 
 export function hideAfterPreview() {
-    scope.createRoutine([
+    return scope.createRoutine([
         wait(0.2),
         () => {
             profile.visible = false
@@ -90,26 +95,32 @@ export const dispose = scope.dispose
 
 The runtime batches watcher updates on the supplied clock. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay. For a custom scheduler, `createScheduler(clock)` exposes `.after`, `.queue`, and `.nextTick`. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
 
-A computed that reads itself through a dependency chain throws `Circular computed dependency`. A later change to a tracked input can break a conditional cycle and let the computation run again. The scheduler finishes other queued jobs and `nextTick` callbacks in the batch before it reports the first error.
+A computed that reads itself through a dependency chain returns a failure with the cycle path. A later change to a tracked input can break a conditional cycle and let the computation run again. The scheduler finishes other queued jobs and `nextTick` callbacks in the batch before it reports the first error.
+
+## Forms and results
+
+`createForm(defaults, validate?)` provides typed fields, reactive error and dirty state, and `submit(save)`. Use `fromSchema(schema)` to validate with a synchronous `safeParse` implementation in a compatible host. `ok`, `fail`, `attempt`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
 
 ## Themes
 
 ```ts
 import { ThemeBuilder } from "@kumi/core"
 
-const theme = new ThemeBuilder({ accent: "#ff8395", gap: 12 })
+const built = new ThemeBuilder({ accent: "#ff8395", gap: 12 })
     .add("Slate", { accent: "#8acfe0" })
     .build()
 
-theme.select("Slate")
-const tokens = theme.tokens.value
+if (built.ok) {
+    const selected = built.value.select("Slate")
+    if (selected.ok) applyTokens(built.value.tokens.value)
+}
 ```
 
-`.add(name, tokens)` takes an override for existing token names and value types. `.build()` returns reactive `.tokens` and `.name` plus `.select(name)`. Select `"Default"` to use the original values. The host applies the tokens to WoW frames or to browser styles. [Theme types](../src/theme.ts)
+`.add(name, tokens)` takes an override for existing token names and value types. On success, `.build()` gives you reactive `.tokens` and `.name` plus `.select(name)`. Select `"Default"` to use the original values. The host applies the tokens to WoW frames or to browser styles. [Theme types](../src/theme.ts)
 
 ## Routing
 
-`collectRoutes({ pages, layouts })` returns a map of static paths and their associated layouts. A host uses `RouteContext<Services>` to pass the current path, scope, services, navigation, and translation to page and layout functions. [Full route example](routing.md), [router source](../src/router.ts)
+`kumi-pack routes` generates imports for `page.tsx` and `layout.tsx` files. `collectRoutes({ pages, layouts })` returns a `Result` containing the route map. Pages receive `RouteContext<Services>`. Layouts receive `{ context, children }`. [Full route example](routing.md), [router source](../src/router.ts)
 
 ## WoW adapter
 
@@ -119,7 +130,8 @@ const tokens = theme.tokens.value
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
-| `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns a stop function, and unsubscribes on scope disposal. |
+| `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
+| `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
 | `wow` | Small service contract for time, combat status, spell icons, and party operations. Implement the same `WoWApi` interface in a preview. |
 
@@ -128,10 +140,9 @@ import { createRuntime } from "@kumi/core"
 import { clock, createEvents } from "@kumi/wow"
 import type { Subscribe } from "@kumi/wow/events"
 
-export function watchEnteringWorld(subscribe: Subscribe, onEnter: () => void) {
+export function watchEnteringWorld(subscribe: Subscribe, onEnter: (this: void) => void) {
     const scope = createRuntime(clock).scope()
-    createEvents(subscribe).on(scope, "PLAYER_ENTERING_WORLD", onEnter)
-    return scope.dispose
+    return createEvents(subscribe).on(scope, "PLAYER_ENTERING_WORLD", onEnter)
 }
 ```
 

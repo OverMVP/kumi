@@ -1,3 +1,7 @@
+import type { ReadonlyRef } from "./reactivity";
+import type { Result } from "./result";
+import type { TransitionOptions } from "./transition";
+
 export type ColumnCount = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export interface Style {
@@ -26,9 +30,35 @@ export interface Anchor {
     y?: number;
 }
 
-interface Props {
+export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
+
+interface NativeLayout {
+    width?: number;
+    height?: number;
+    anchor?: Anchor;
+    shown?: Binding<boolean>;
+}
+
+interface NativeProps {
+    frame: NativeLayout;
+    text: NativeLayout & { value: Binding<string>; font?: string; align?: "LEFT" | "CENTER" | "RIGHT" };
+    button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
+    editbox: NativeLayout & {
+        value: Binding<string>;
+        maxLetters?: number;
+        onChange?(this: void, value: string): void;
+        onBlur?(this: void): void;
+    };
+}
+
+export type NativeTag = keyof NativeProps;
+export interface NativeIntrinsicElements extends NativeProps {
+    frame: NativeProps["frame"] & Children;
+}
+
+interface Props extends NativeProps {
     page: { title: string; subtitle: string; preview?: UIElement };
-    transition: { duration?: number; enterOffset?: number; exitOffset?: number };
+    transition: TransitionOptions;
     preview: { title: string; style: Style; footer?: string };
     tab: Choice;
     section: { key: string; title: string; style?: Style };
@@ -59,13 +89,23 @@ export interface Element<K extends Kind> {
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
 type Children = { children?: UIElement | UIElement[] };
 
+export function createElement<K extends NativeTag>(
+    this: void, component: K, props: NativeProps[K] | undefined, ...children: UIElement[]
+): Element<K>;
 export function createElement<P, E extends UIElement>(
     this: void,
     component: (this: void, props: P) => E,
     props: P | undefined,
     ...children: UIElement[]
-): E {
+): E;
+export function createElement<P>(
+    this: void,
+    component: NativeTag | ((this: void, props: P) => UIElement),
+    props: P | undefined,
+    ...children: UIElement[]
+): UIElement {
     const inputs = props === undefined ? {} as P : props;
+    if (typeof component === "string") return { kind: component, props: inputs, children } as UIElement;
     return component({ ...inputs, children });
 }
 

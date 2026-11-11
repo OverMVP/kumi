@@ -17,12 +17,12 @@ export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     const text = panel.CreateFontString(undefined, "OVERLAY");
     text.SetText(readable ?? "");
 
-    const cancel = events.on(scope, "UNIT_SPELLCAST_SUCCEEDED", (unit, _cast, spell, bar) => {
+    const subscription = events.on(scope, "UNIT_SPELLCAST_SUCCEEDED", (unit, _cast, spell, bar) => {
         const unitToken: string | undefined = reveal(unit);
         const spellID: number | undefined = reveal(spell);
         if (unitToken === "player" && spellID === bar) button.Enable();
     }, { unit: "player" });
-    cancel();
+    if (subscription.ok) subscription.value();
     // @ts-expect-error The event name must appear in the client documentation.
     events.on(scope, "UNIT_UNKNOWN_KUMI_EVENT", () => {});
     // @ts-expect-error OnClick belongs to buttons.

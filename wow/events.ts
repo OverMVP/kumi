@@ -1,4 +1,5 @@
 import type { Cancel } from "../src";
+import { fail, ok } from "../src/result";
 import type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 export type Subscribe = <E extends WoWEvent>(
@@ -9,10 +10,12 @@ export type Subscribe = <E extends WoWEvent>(
 export function createEvents(subscribe: Subscribe): EventApi {
     return {
         on: (scope, event, handler, options) => {
-            if (!scope.isActive()) throw new Error("Cannot subscribe after the scope has been disposed");
+            if (!scope.isActive()) return fail("Cannot subscribe after the scope has been disposed");
             let active = true;
             let cancel: Cancel | undefined;
-            const unlink = scope.onDispose(stop);
+            const subscription = scope.onDispose(stop);
+            if (!subscription.ok) return subscription;
+            const unlink = subscription.value;
             function stop() {
                 if (!active) return;
                 active = false;
@@ -26,9 +29,9 @@ export function createEvents(subscribe: Subscribe): EventApi {
                 if (!active) cancel();
             } catch (error) {
                 stop();
-                throw error;
+                return fail(String(error));
             }
-            return stop;
+            return ok(stop);
         },
     };
 }
