@@ -6,6 +6,7 @@ export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
 export type { FrameMap, FrameType, FrameParent } from "./frames";
 export { createEvents } from "./events";
+export { findSlashCommand } from "./commands";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;

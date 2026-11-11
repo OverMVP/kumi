@@ -1,6 +1,8 @@
 import type {
-    Cooldown, GameTooltip, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFrame, SimpleHTML, SimpleMessageFrame,
-    SimpleModel, SimpleObject, SimpleScrollFrame, SimpleSlider, SimpleStatusBar,
+    Cooldown, GameTooltip, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimScaleAPI,
+    SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
+    SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
+    SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
 
 type CommonScripts = {
@@ -40,8 +42,36 @@ type ScrollScripts = CommonScripts & {
 
 type Point = "TOP" | "BOTTOM" | "LEFT" | "RIGHT" | "CENTER" | "TOPLEFT" | "TOPRIGHT" | "BOTTOMLEFT" | "BOTTOMRIGHT";
 
+type AnimationTypes = {
+    Alpha: SimpleAnimAlphaAPI;
+    Scale: SimpleAnimScaleAPI;
+    Translation: SimpleAnimTranslationAPI;
+};
+type AnimationGroup = Omit<SimpleAnimGroupAPI, "CreateAnimation"> & {
+    CreateAnimation<K extends keyof AnimationTypes>(this: object, kind: K, name?: string, template?: string):
+        SimpleAnimAPI & AnimationTypes[K];
+    CreateAnimation(this: object, kind?: string, name?: string, template?: string): SimpleAnimAPI;
+};
+interface AnchoredRegion {
+    SetPoint(this: object, point: Point, x: number, y: number): void;
+    SetPoint(this: object, point: Point, relativeTo?: FrameParent | string, relativePoint?: Point, x?: number, y?: number): void;
+}
+type LayeredRegion = AnchoredRegion
+    & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
+    & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
+type FontString = SimpleFontString & LayeredRegion;
+type Texture = Omit<SimpleTexture, "SetTexture"> & LayeredRegion & {
+    SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
+};
+
 type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
-    Omit<T, "SetPoint" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"> & {
+    Omit<T, "SetPoint" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
+        | "CreateAnimationGroup" | "CreateTexture" | "CreateFontString"> & {
+        CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
+        CreateTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateTexture"]>[1],
+            template?: string, subLevel?: number): Texture;
+        CreateFontString(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateFontString"]>[1],
+            template?: string): FontString;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, x: number, y: number): void;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, relativeTo?: FrameParent | string,
             relativePoint?: Point, x?: number, y?: number): void;

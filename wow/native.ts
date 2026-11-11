@@ -1,4 +1,5 @@
-import type { SecretValue, WoWGlobals } from "@kumi/wow-generated";
+import type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
+import type { FrameParent } from "./frames";
 
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
 
@@ -13,8 +14,35 @@ type TimerApi = Omit<WoWGlobals["C_Timer"], "NewTimer" | "NewTicker"> & {
     NewTicker(this: void, seconds: number, callback: (this: void, timer: TimerHandle) => void, iterations?: number): TimerHandle;
 };
 
-declare const _G: Omit<WoWGlobals, "C_Timer" | "IsInGroup"> & {
+interface MerchantApi {
+    GetNumJunkItems?(this: void): number;
+    IsSellAllJunkEnabled?(this: void): boolean;
+    SellAllJunkItems?(this: void): void;
+}
+
+// Native globals omitted by Blizzard's generated API documentation.
+interface LegacyGlobals {
+    readonly C_MerchantFrame?: MerchantApi;
+    readonly NUM_BAG_SLOTS?: number;
+    readonly NUM_TOTAL_EQUIPPED_BAG_SLOTS?: number;
+    readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
+    readonly LE_PARTY_CATEGORY_HOME?: number;
+    readonly LE_PARTY_CATEGORY_INSTANCE?: number;
+    readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
+    CanMerchantRepair?(this: void): boolean;
+    CanGuildBankRepair?(this: void): boolean;
+    GetGuildBankMoney?(this: void): number;
+    GetGuildBankWithdrawMoney?(this: void): number;
+    GetMerchantNumItems?(this: void): number;
+    GetMoneyString?(this: void, copper: number, separateThousands?: boolean): string;
+    GetRepairAllCost?(this: void): LuaMultiReturn<[cost: number, canRepair: boolean]>;
+    RepairAllItems?(this: void, guildBank?: boolean): void;
+}
+
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_PartyInfo" | "C_Timer" | "IsInGroup"> & LegacyGlobals & {
+    readonly C_PartyInfo: WoWGlobals["C_PartyInfo"] & { InitiateRolePoll?(this: void): boolean | void };
     readonly C_Timer: TimerApi;
+    readonly UIParent: FrameParent;
     IsInGroup(this: void, category?: number): boolean;
 };
 declare const issecretvalue: ((this: void, value: unknown) => boolean) | undefined;

@@ -116,6 +116,7 @@ const tokens = theme.tokens.value
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns a stop function, and unsubscribes on scope disposal. |
 | `clock` | WoW timer adapter for `createRuntime`. |
 | `wow` | Small service contract for time, combat status, spell icons, and party operations. Implement the same `WoWApi` interface in a preview. |
@@ -133,3 +134,25 @@ export function watchEnteringWorld(subscribe: Subscribe, onEnter: () => void) {
 ```
 
 Configure the `@kumi/wow/events` alias to `wow/events.ts` for the transport type in this example. The host's transport registers the game event and returns a function that unregisters it. `createEvents` removes the event name before passing the payload to your handler. [Adapter exports](../wow/index.ts), [frame types](../wow/frames.ts), [events](../wow/events.ts), [shared contracts](../wow/contract.ts)
+
+### Textures and animations
+
+```ts
+import { api, createFrame } from "@kumi/wow"
+
+const panel = createFrame("Frame", undefined, api.UIParent)
+panel.SetSize(32, 32)
+const icon = panel.CreateTexture(undefined, "ARTWORK")
+icon.SetPoint("CENTER")
+icon.SetSize(32, 32)
+icon.SetTexture(134400)
+
+const group = panel.CreateAnimationGroup()
+const fade = group.CreateAnimation("Alpha")
+fade.SetFromAlpha(0)
+fade.SetToAlpha(1)
+fade.SetDuration(0.2)
+group.Play()
+```
+
+Textures accept a path or a numeric file ID. Font strings and textures have typed anchors, size, and visibility methods. `CreateAnimation` returns the matching method set for `Alpha`, `Scale`, and `Translation`. [Frame types](../wow/frames.ts)
