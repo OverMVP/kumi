@@ -14,25 +14,35 @@ export function createScheduler(clock: Clock): Scheduler {
     let pending = false;
 
     function flush() {
+        let failure: { error: unknown } | undefined;
+        function run(job: Job) {
+            try {
+                job();
+            } catch (error) {
+                failure ??= { error };
+            }
+        }
+
         try {
             let passes = 0;
             while (jobs.size > 0) {
-                if (++passes > 100) throw new Error("Reactive updates did not settle within one tick");
+                if (++passes > 100) {
+                    jobs.clear();
+                    failure ??= { error: new Error("Reactive updates did not settle within one tick") };
+                    break;
+                }
                 for (const job of [...jobs]) {
                     jobs.delete(job);
-                    job();
+                    run(job);
                 }
             }
-        } catch (error) {
-            jobs.clear();
-            callbacks = [];
-            throw error;
         } finally {
             pending = false;
         }
         const afterBatch = callbacks;
         callbacks = [];
-        for (const callback of afterBatch) callback();
+        for (const callback of afterBatch) run(callback);
+        if (failure) throw failure.error;
     }
 
     function requestFlush() {
