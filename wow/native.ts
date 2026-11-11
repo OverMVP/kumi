@@ -29,6 +29,8 @@ interface LegacyGlobals {
     readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
     readonly LE_PARTY_CATEGORY_HOME?: number;
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
+    GetNumGroupMembers(this: void, category?: number): number;
+    IsInRaid(this: void, category?: number): boolean;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     readonly TooltipDataProcessor?: {
         readonly AllTypes?: unknown;
@@ -88,6 +90,6 @@ export function isSecret(value: unknown): boolean {
     return issecretvalue?.(value) === true;
 }
 
-export function reveal<T>(value: T | SecretValue<T>): T | undefined {
+export function reveal<T>(value: T | SecretValue<T> | undefined): T | undefined {
     return isSecret(value) ? undefined : value as T;
 }
