@@ -2,6 +2,7 @@ import type { LuaMultiReturn } from "@kumi/wow-generated";
 
 declare const string: {
     char(this: void, ...bytes: number[]): string;
+    format(this: void, template: string, ...values: (string | number)[]): string;
     find(this: void, value: string, pattern: string, start?: number, plain?: boolean):
         LuaMultiReturn<[first?: number, last?: number]>;
     match(this: void, value: string, pattern: string, start?: number): string | undefined;

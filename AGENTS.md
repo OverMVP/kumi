@@ -24,6 +24,8 @@ The WoW adapter includes typed legacy group, quest, loot, role check, and cinema
 
 `rawField` reads string or numeric Lua keys without invoking a metatable.
 
+Settings previews can specify `tab` for hosts to render them only on a matching tab. Use `luaString.format` for WoW display strings that need Lua's numeric formatting.
+
 `kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
 `defineModule` builds one public export object from explicitly supplied imports. Setup and routes read services through `ModuleContext`.

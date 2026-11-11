@@ -45,6 +45,8 @@ export function Controls() {
 
 The host evaluates `requires` against a boolean field and renders any hint or transition. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
 
+`SettingsPage.Preview` accepts an optional `tab` key. Hosts can use it to reserve preview space only for the tab that displays the sample.
+
 ## State and lifetimes
 
 | API | Behavior |

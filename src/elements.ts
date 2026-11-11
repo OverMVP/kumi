@@ -59,7 +59,7 @@ export interface NativeIntrinsicElements extends NativeProps {
 interface Props extends NativeProps {
     page: { title: string; subtitle: string; preview?: UIElement };
     transition: TransitionOptions;
-    preview: { title: string; style: Style; footer?: string };
+    preview: { title: string; style: Style; footer?: string; tab?: string };
     tab: Choice;
     section: { key: string; title: string; style?: Style };
     row: { key?: string };
