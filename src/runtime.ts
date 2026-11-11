@@ -1,13 +1,14 @@
 import { createScope, ref, type ReadonlyRef } from "./reactivity";
 import { direct, fail, type Failure, type Protect } from "./result";
-import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep } from "./scheduler";
+import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep, type SchedulerOptions } from "./scheduler";
 
-export function createRuntime(clock: Clock, onError?: (this: void, failure: Failure) => void, protect: Protect = direct) {
+export function createRuntime(clock: Clock, onError?: (this: void, failure: Failure) => void, protect: Protect = direct,
+    options?: SchedulerOptions) {
     const errors = ref<Failure | undefined>(undefined);
     const scheduler = createScheduler(clock, failure => {
         errors.value = failure;
         onError?.(failure);
-    }, protect);
+    }, protect, options);
 
     function scope() {
         const reactive = createScope(scheduler);
@@ -25,7 +26,7 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
         };
     }
 
-    return { scope, nextTick: scheduler.nextTick, errors: errors as ReadonlyRef<Failure | undefined> };
+    return { scope, frameJobs: scheduler.frames, nextTick: scheduler.nextTick, errors: errors as ReadonlyRef<Failure | undefined> };
 }
 
 export type Runtime = ReturnType<typeof createRuntime>;

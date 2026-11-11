@@ -1,7 +1,7 @@
 import type { Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
 import { fail, ok, type Failure } from "../src/result";
 import { createFrame, type FrameMap, type FrameParent } from "./frames";
-import { reveal } from "./native";
+import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 
@@ -14,11 +14,15 @@ function bind<T extends string | boolean>(scope: RuntimeScope, value: Binding<T>
         apply(value);
         return;
     }
+    let previous: T | undefined;
     const subscription = scope.watchEffect(() => {
         const next = value.value;
-        if (typeof next !== "object") apply(next);
-        else if (next.ok) apply(next.value);
-        else return next;
+        if (typeof next === "object" && !next.ok) return next;
+        const current = typeof next === "object" ? next.value : next;
+        const readable = !isSecret(current);
+        if (readable && previous === current) return;
+        apply(current);
+        previous = readable ? current : undefined;
     });
     if (!subscription.ok) return subscription;
 }

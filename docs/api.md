@@ -52,13 +52,13 @@ The host evaluates `requires` against a boolean field by default. Pass `equals` 
 | API | Behavior |
 | --- | --- |
 | `ref(value)` | Read or write `.value`. Reads inside a watcher or computed establish dependencies. Reassign object or array values to notify subscribers. |
-| `createRuntime(clock, onError?, protect?)` | Create a scheduler for one host. The clock takes seconds and returns a cancellation function. Queued failures are available via `runtime.errors.value` and `onError`. Pass the host's `Protect` adapter to capture errors raised by native or foreign code. |
+| `createRuntime(clock, onError?, protect?, options?)` | Create the runtime for one host. The clock takes seconds and returns a cancellation function. `options.driver` can share the host's existing frame budget. Queued failures are available via `runtime.errors.value` and `onError`. |
 | `runtime.scope()` | Create a scope for one mounted view, route, or service. |
 | `scope.computed(read, name?)` | Cache a derived `Result`. Recompute on the next read after a dependency changes. The optional name appears in cycle diagnostics. |
 | `scope.computedResult(read, name?)` | Cache the result of a function that already returns `Result`. Use it to propagate failures across computed dependencies. |
 | `scope.watchEffect(effect)` | Run immediately and again after tracked values change. Returns `Result<Cancel>`. |
 | `scope.watch(read, change, immediate?)` | Run `change(value, previous)` when the result changes. Pass `true` to notify on the first read. Returns `Result<Cancel>`. |
-| `scope.nextTick(job)` | Run after queued work if the scope is still active. Use `runtime.nextTick(job)` for work owned by the host. |
+| `scope.nextTick(job)` | Run after pending reactive work settles if the scope is still active. Work can take several frames. Use `runtime.nextTick(job)` for work owned by the host. |
 | `scope.onDispose(cleanup)` | Register cleanup and return a `Result` containing the function that unregisters it. |
 | `scope.dispose()`, `.isActive()` | End the scope and cancel its subscriptions, or check whether it is still active. |
 | `createStore<Settings>(read)` | Expose an existing profile as read-only refs. Use `.field(key)` to read a ref and `.sync(key?)` after external writes or a profile switch. |
@@ -95,9 +95,38 @@ export function hideAfterPreview() {
 export const dispose = scope.dispose
 ```
 
-The runtime batches watcher updates on the supplied clock. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay. For a custom scheduler, `createScheduler(clock)` exposes `.after`, `.queue`, and `.nextTick`. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
+The runtime batches watcher updates and applies them through the frame scheduler. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay and pending watcher updates. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
 
-A computed that reads itself through a dependency chain returns a failure with the cycle path. A later change to a tracked input can break a conditional cycle and let the computation run again. The scheduler finishes other queued jobs and `nextTick` callbacks in the batch before it reports the first error.
+A computed that reads itself through a dependency chain returns a failure with the cycle path. A later change to a tracked input can break a conditional cycle and let the computation run again. A failed job is reported independently of other queued work.
+
+### Frame jobs and native updates
+
+Use one runtime per addon. Reactive bindings already use its frame queue. In a native JSX view, pass the ref itself to a property such as `value`, `shown`, or `disabled`. The mounted property updates when its resolved value changes.
+
+```tsx
+import * as UI from "@kumi/core"
+import { clock, frameDriver, mountNative, protect } from "@kumi/wow"
+import type { FrameParent } from "@kumi/wow"
+
+const runtime = UI.createRuntime(clock, undefined, protect, { driver: frameDriver })
+const text = UI.ref("Ready")
+
+export function mountStatus(parent: FrameParent) {
+    return mountNative(parent, runtime, () => (
+        <frame width={180} height={28}>
+            <text value={text} />
+        </frame>
+    ))
+}
+
+export function showStatus(value: string) {
+    text.value = value
+}
+```
+
+Use `runtime.frameJobs.queue(key, job, { lane, label })` for scheduled work outside JSX. Queuing the same key replaces the pending callback and keeps its highest priority. The lanes run in `user`, `normal`, `idle` order. A task that returns `true` continues on a later frame. Use `remainingMs()` to decide when a task should yield between atomic operations. `cancel(key)` also cancels a task's pending continuation.
+
+The defaults are six jobs per frame, with a time budget of 4 ms outside combat and 2 ms in combat when the driver supplies a clock. At least one ready job can run in each frame. A single native operation runs to completion. Idle jobs wait until combat ends or they have waited five seconds. Call `runtime.frameJobs.combatChanged()` from the host's combat-end handler to wake idle work promptly. The driver schedules work only while jobs are waiting. [Frame scheduler](../src/frame-scheduler.ts), [native renderer](../wow/view.ts)
 
 ## Forms and results
 
@@ -139,6 +168,7 @@ if (built.ok) {
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
+| `frameDriver` | WoW frame driver with a high-resolution clock and combat-aware time budgets. |
 | `wow` | Service contract for time, combat status, spell icons, party operations, and typed CVars. Implement the same `WoWApi` interface in a preview. |
 
 ```ts

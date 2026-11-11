@@ -1,7 +1,8 @@
-import type { Clock } from "../src";
+import { createFrameDriver, type Clock } from "../src";
 import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
+import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
@@ -25,10 +26,17 @@ export const clock: Clock = (seconds, callback) => {
     return () => timer.Cancel();
 };
 
+const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
+export const frameTiming = {
+    nowMs: () => profileClock?.() ?? api.GetTime() * 1000,
+    inCombat: () => api.InCombatLockdown() === true,
+};
+export const frameDriver = createFrameDriver(clock, frameTiming);
+
 export const wow: WoWApi = {
     cvars,
     now: () => api.GetTime(),
-    inCombat: () => api.InCombatLockdown() === true,
+    inCombat: frameTiming.inCombat,
     spellIcon: spellId => {
         if (isSecret(spellId) || !api.C_Spell) return undefined;
         const [icon] = api.C_Spell.GetSpellTexture(spellId);

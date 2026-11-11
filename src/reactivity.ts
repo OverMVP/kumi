@@ -11,7 +11,9 @@ export interface Ref<T> extends ReadonlyRef<T> {
 
 type Dependency = Set<Observer>;
 interface Observer {
-    dependencies: Set<Dependency>;
+    dependencies: Dependency[];
+    seen: Map<Dependency, number>;
+    revision: number;
     invalidate: Job;
 }
 
@@ -19,27 +21,49 @@ let active: Observer | undefined;
 const computations: { readonly name?: string }[] = [];
 const closed = fail("The reactive scope has been disposed");
 
+function createObserver(invalidate: Job): Observer {
+    return { dependencies: [], seen: new Map(), revision: 0, invalidate };
+}
+
 function track(dependency: Dependency) {
-    if (!active || dependency.has(active)) return;
-    dependency.add(active);
-    active.dependencies.add(dependency);
+    if (!active) return;
+    const seen = active.seen.get(dependency);
+    if (seen === active.revision) return;
+    if (seen === undefined) {
+        dependency.add(active);
+        active.dependencies.push(dependency);
+    }
+    active.seen.set(dependency, active.revision);
 }
 
 function notify(dependency: Dependency) {
-    for (const observer of [...dependency]) observer.invalidate();
+    // Invalidation marks computed values dirty and queues observers. Reads collect dependencies later.
+    for (const observer of dependency) observer.invalidate();
 }
 
 function unlink(observer: Observer) {
     for (const dependency of observer.dependencies) dependency.delete(observer);
-    observer.dependencies.clear();
+    observer.dependencies.length = 0;
+    observer.seen.clear();
 }
 
 function collect<T>(observer: Observer, read: (this: void) => T, protect: Protect): Result<T> {
-    unlink(observer);
     const previous = active;
     active = observer;
+    const revision = ++observer.revision;
     const result = protect(read);
     active = previous;
+    // Keep stable subscriptions and remove only dependencies the latest run stopped reading.
+    const { dependencies, seen } = observer;
+    let retained = 0;
+    for (const dependency of dependencies) {
+        if (seen.get(dependency) === revision) dependencies[retained++] = dependency;
+        else {
+            dependency.delete(observer);
+            seen.delete(dependency);
+        }
+    }
+    dependencies.length = retained;
     return result;
 }
 
@@ -66,11 +90,11 @@ export function ref<T>(value: T): Ref<T> {
 
 class Computed<T> implements ReadonlyRef<Result<T>> {
     private readonly observers: Dependency = new Set();
-    private readonly observer: Observer = { dependencies: new Set(), invalidate: () => {
+    private readonly observer = createObserver(() => {
         if (this.dirty) return;
         this.dirty = true;
         notify(this.observers);
-    } };
+    });
     private dirty = true;
     private evaluating = false;
     private stopped = false;
@@ -134,16 +158,18 @@ export function createScope(scheduler: Scheduler) {
     function watchEffect(effect: Job): Result<Cancel> {
         if (disposed) return closed;
         let stopped = false;
-        const observer: Observer = { dependencies: new Set(), invalidate: () => scheduler.queue(run) };
+        const observer = createObserver(() => scheduler.queue(run));
 
         function run() {
             if (stopped) return;
             const result = collect(observer, effect, protect);
+            if (stopped) unlink(observer);
             return result.ok ? result.value : result;
         }
 
         function stop() {
             stopped = true;
+            scheduler.cancel(run);
             unlink(observer);
             cleanup.delete(stop);
         }

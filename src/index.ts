@@ -1,11 +1,12 @@
 export * from "./elements";
 export * from "./cvars";
 export * from "./form";
+export * from "./frame-scheduler";
 export * from "./module";
 export * from "./reactivity";
 export * from "./result";
 export { createScheduler, wait } from "./scheduler";
-export type { Cancel, Clock, Job, RoutineStep, Scheduler } from "./scheduler";
+export type { Cancel, Clock, Job, RoutineStep, Scheduler, SchedulerOptions } from "./scheduler";
 export * from "./runtime";
 export * from "./router";
 export * from "./store";
