@@ -3,6 +3,7 @@
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
 - Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries.
+- Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.
@@ -10,6 +11,7 @@
 - Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
 - Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
+- Process local image imports at build time. The Rust encoder writes RGBA TGA files. The host packages the files listed in the per-bundle manifests.
 - Use the shared `renderRoute` to apply nested layouts in WoW and browser hosts. Keep route scope ownership in the host.
 - Compose modules with explicit `imports` and `exports`. Share the typed `ModuleContext` with the router and keep service ownership in the host.
 - Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
@@ -21,6 +23,8 @@
 - Update this file in every change. Keep the current implementation summary and relevant constraints accurate. Use the commit format in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Current implementation: scoped WoW events, typed frame creation, and client-derived API types target Retail 12.1.5.70783. Frame wrappers include typed alpha, scale, and translation animations, font and texture regions, and numeric texture file IDs. The WoW adapter can look up a registered slash command by alias. The CLI compares signatures with `wow-api --diff`. Host applications supply the event transport and their build hooks.
+
+`Image` accepts PNG, JPEG, and WebP imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies the original URL for the browser.
 
 Native WoW JSX supports frame, text, button, and editbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
 

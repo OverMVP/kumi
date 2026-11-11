@@ -1,4 +1,6 @@
-import type { Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
+import { bindValue } from "../src/bindings";
+import { imageSize } from "../src/images";
 import { fail, ok, type Failure } from "../src/result";
 import { createFrame, type FrameMap, type FrameParent } from "./frames";
 import { isSecret, reveal } from "./native";
@@ -6,36 +8,45 @@ import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 
 type Frame = FrameMap["Frame"];
-type Region = Pick<ReturnType<Frame["CreateFontString"]>, "SetWidth" | "SetHeight" | "SetPoint" | "SetShown" | "SetAlpha">;
+type Region = Pick<ReturnType<Frame["CreateFontString"]>, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetPoint" | "SetShown" | "SetAlpha">;
 type Layout = Element<"frame">["props"];
 
-function bind<T extends string | boolean>(scope: RuntimeScope, value: Binding<T>, apply: (this: void, value: T) => void) {
-    if (typeof value !== "object") {
-        apply(value);
-        return;
-    }
-    let previous: T | undefined;
-    const subscription = scope.watchEffect(() => {
-        const next = value.value;
-        if (typeof next === "object" && !next.ok) return next;
-        const current = typeof next === "object" ? next.value : next;
-        const readable = !isSecret(current);
-        if (readable && previous === current) return;
-        apply(current);
-        previous = readable ? current : undefined;
-    });
-    if (!subscription.ok) return subscription;
+function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
+    apply: (this: void, value: T) => void) {
+    return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
 }
 
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions) {
-    const anchor = props.anchor;
-    const point = anchor?.point ?? "CENTER";
-    const x = anchor?.x ?? 0;
-    const y = anchor?.y ?? 0;
-    region.SetPoint(point, parent, point, x, y);
-    if (props.width !== undefined) region.SetWidth(props.width);
-    if (props.height !== undefined) region.SetHeight(props.height);
-    const show = motion ? animateVisibility(region, parent, scope, motion, offset => region.SetPoint(point, parent, point, x, y + offset))
+    let point: Anchor["point"] | undefined;
+    let x = 0, y = 0, motionOffset = 0;
+    let opacity = 1, motionAlpha = 1;
+    const layoutFailure = bind(scope, props.anchor ?? { point: "CENTER" }, next => {
+        const nextX = next.x ?? 0, nextY = next.y ?? 0;
+        if (point === next.point && x === nextX && y === nextY) return;
+        if (point !== undefined && point !== next.point) region.ClearAllPoints();
+        point = next.point;
+        x = nextX;
+        y = nextY;
+        region.SetPoint(point, parent, point, x, y + motionOffset);
+    }) ?? (props.width !== undefined ? bind(scope, props.width, value => region.SetWidth(value)) : undefined)
+        ?? (props.height !== undefined ? bind(scope, props.height, value => region.SetHeight(value)) : undefined)
+        ?? (props.opacity !== undefined ? bind(scope, props.opacity, value => {
+            opacity = value;
+            region.SetAlpha(opacity * motionAlpha);
+        }) : undefined);
+    if (layoutFailure) return layoutFailure;
+    const visibilityTarget = motion && props.opacity !== undefined ? {
+        SetShown(this: object, shown: boolean) { region.SetShown(shown); },
+        SetAlpha(this: object, alpha: number) {
+            motionAlpha = alpha;
+            region.SetAlpha(opacity * motionAlpha);
+        },
+    } : region;
+    const show = motion ? animateVisibility(visibilityTarget, parent, scope, motion, offset => {
+        motionOffset = offset;
+        const anchor = point ?? "CENTER";
+        region.SetPoint(anchor, parent, anchor, x, y + offset);
+    })
         : (shown: boolean) => region.SetShown(shown);
     if (motion || props.shown !== undefined) return bind(scope, props.shown ?? true, show);
 }
@@ -67,6 +78,17 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, motion?
             if (placed) return placed;
             if (align) text.SetJustifyH(align);
             return bind(scope, value, next => text.SetText(next));
+        }
+        case "image": {
+            const { src, width, height } = node.props;
+            const size = imageSize(src, width, height);
+            if (size.width === undefined || size.height === undefined || size.width <= 0 || size.height <= 0) {
+                return fail("Image requires positive dimensions in WoW");
+            }
+            const texture = parent.CreateTexture(undefined, "ARTWORK");
+            texture.SetTexture(src.path);
+            texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
+            return place(texture, parent, { ...node.props, ...size }, scope, motion);
         }
         case "button": {
             const { value, disabled, onClick } = node.props;

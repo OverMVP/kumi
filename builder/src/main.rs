@@ -4,6 +4,7 @@ use std::io::{self, Write};
 use std::path::{absolute, Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
+mod assets;
 mod compiler;
 mod lua_data;
 mod routes;
@@ -36,6 +37,8 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut routes_only = false;
     let mut routes_dir = None;
     let mut compile_source = None;
+    let mut image_source = None;
+    let mut image_output = None;
     let mut packager = None;
     let mut source = wow_client::Source {
         docs: wow_client::path_option("KUMI_WOW_DOCS"),
@@ -52,6 +55,8 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "wow-api" => api_only = true,
             "routes" => routes_only = true,
             "compile" => compile_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "image" => image_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--image-output" => image_output = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--routes-dir" => routes_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--check" => check = true,
             "--diff" => diff = true,
@@ -73,6 +78,19 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         }
     }
     let output = workspace.join(if dev { ".kumi" } else { "build" });
+    if let Some(input) = image_source {
+        let output = image_output.ok_or("Expected --image-output for image")?;
+        let source = if input == Path::new("-") {
+            input
+        } else {
+            workspace.join(input)
+        };
+        assets::build(&source, &workspace.join(output), check)?;
+        return Ok(true);
+    }
+    if image_output.is_some() {
+        return Err("--image-output requires the image command".into());
+    }
     if let Some(input) = compile_source {
         let input = absolute(workspace.join(input))?;
         let stem = input.file_stem().and_then(|stem| stem.to_str()).ok_or("Invalid TypeScript filename")?;
@@ -106,6 +124,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         return Err("No module configurations found".into());
     }
 
+    let executable = env::current_exe()?;
     let mut children = Vec::new();
     for module in selected {
         let mut command = Command::new("node");
@@ -113,6 +132,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             .current_dir(&root)
             .args(["scripts/build.mjs", &module])
             .env("KUMI_OUTPUT", &output)
+            .env("KUMI_PACK_BIN", &executable)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if check {

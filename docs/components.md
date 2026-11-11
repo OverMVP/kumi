@@ -18,7 +18,26 @@ if (mounted.ok) {
 
 Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` while building JSX takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
 
-Use `anchor={{ point: "TOP", y: -10 }}` to place a widget relative to its parent. `width` and `height` are in WoW UI units. Pass a boolean ref to `shown` and wrap the widget in `Transition` to animate visibility changes. `dispose()` removes subscriptions and handlers and hides the root immediately. Keep the same mounted frame while showing and hiding it frequently. WoW retains its frame objects until reload.
+Use `anchor={{ point: "TOP", y: -10 }}` to place a widget relative to its parent. The `Frame` and `Text` components
+also accept refs or computed values for `width`, `height`, `anchor`, `opacity`, and `shown`. Sizes are in WoW UI
+units. Wrap the widget in `Transition` to animate visibility changes. `dispose()` removes subscriptions and handlers
+and hides the root immediately. Keep the same mounted frame while showing and hiding it frequently. WoW retains its
+frame objects until reload.
+
+```tsx
+const compact = UI.ref(false)
+const width = scope.computed(() => compact.value ? 120 : 240)
+const anchor = scope.computed<UI.Anchor>(() => ({
+    point: "TOP",
+    y: compact.value ? -8 : -20,
+}))
+
+return <UI.Frame width={width} height={40} anchor={anchor}>
+    <UI.Text value="Player menu" />
+</UI.Frame>
+```
+
+Pass arrays of child elements directly in JSX to build a list. Use [Image](assets.md) to render local PNG, JPEG, or WebP files.
 
 ## Form state and validation
 

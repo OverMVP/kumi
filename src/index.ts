@@ -1,8 +1,11 @@
+/// <reference path="./image-imports.d.ts" />
 export * from "./elements";
+export * from "./bindings";
 export * from "./cvars";
 export * from "./form";
 export * from "./frame-scheduler";
 export * from "./module";
+export * from "./images";
 export * from "./reactivity";
 export * from "./result";
 export { createScheduler, wait } from "./scheduler";

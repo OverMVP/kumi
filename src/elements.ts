@@ -1,3 +1,4 @@
+import type { ImageAsset } from "./images";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
 import type { TransitionOptions } from "./transition";
@@ -36,14 +37,17 @@ export interface Anchor {
 export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
 
 interface NativeLayout {
-    width?: number;
-    height?: number;
-    anchor?: Anchor;
+    width?: Binding<number>;
+    height?: Binding<number>;
+    anchor?: Binding<Anchor>;
     shown?: Binding<boolean>;
+    opacity?: Binding<number>;
+    className?: string;
 }
 
 interface NativeProps {
     frame: NativeLayout;
+    image: Omit<NativeLayout, "width" | "height"> & { src: ImageAsset; width?: number; height?: number; alt?: string };
     text: NativeLayout & { value: Binding<string>; font?: string; align?: "LEFT" | "CENTER" | "RIGHT" };
     button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
     editbox: NativeLayout & {
@@ -91,25 +95,35 @@ export interface Element<K extends Kind> {
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
 type Children = { children?: UIElement | UIElement[] };
+type Child = UIElement | readonly Child[] | false | undefined;
+
+function flatten(children: readonly Child[], result: UIElement[]) {
+    for (const child of children) {
+        if (Array.isArray(child)) flatten(child, result);
+        else if (child) result.push(child as UIElement);
+    }
+    return result;
+}
 
 export function createElement<K extends NativeTag>(
-    this: void, component: K, props: NativeProps[K] | undefined, ...children: UIElement[]
+    this: void, component: K, props: NativeProps[K] | undefined, ...children: Child[]
 ): Element<K>;
 export function createElement<P, E extends UIElement>(
     this: void,
     component: (this: void, props: P) => E,
     props: P | undefined,
-    ...children: UIElement[]
+    ...children: Child[]
 ): E;
 export function createElement<P>(
     this: void,
     component: NativeTag | ((this: void, props: P) => UIElement),
     props: P | undefined,
-    ...children: UIElement[]
+    ...children: Child[]
 ): UIElement {
     const inputs = props === undefined ? {} as P : props;
-    if (typeof component === "string") return { kind: component, props: inputs, children } as UIElement;
-    return component({ ...inputs, children });
+    const nodes = children.some(child => !child || Array.isArray(child)) ? flatten(children, []) : children as UIElement[];
+    if (typeof component === "string") return { kind: component, props: inputs, children: nodes } as UIElement;
+    return component({ ...inputs, children: nodes });
 }
 
 function define<K extends Kind>(kind: K) {
@@ -157,6 +171,9 @@ export const Carousel = define("tiles");
 export const ColorPicker = define("color");
 export const Note = define("note");
 export const Position = define("position");
+export const Frame = define("frame");
+export const Text = define("text");
+export const Image = define("image");
 export const NativeSlot = define("custom");
 
 type KeysOfType<State, Value> = {
