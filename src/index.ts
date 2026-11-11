@@ -1,5 +1,6 @@
 export * from "./elements";
 export * from "./form";
+export * from "./module";
 export * from "./reactivity";
 export * from "./result";
 export { createScheduler, wait } from "./scheduler";

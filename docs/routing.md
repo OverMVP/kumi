@@ -47,7 +47,7 @@ export default function Layout({ children }: UI.RouteLayoutProps<UI.RouteContext
 }
 ```
 
-`RouteContext` carries the active path, a scope for subscriptions, typed services, navigation, and the host's translation function. A layout receives `{ context, children }`. The same `Transition` can wrap one native widget anywhere in a mounted WoW tree. A native widget starts its exit transition when its `shown` binding becomes false.
+`RouteContext` carries the active path, a scope for subscriptions, typed services, navigation, and the host's translation function. Its `services` field follows `ModuleContext<Services>`, so the host can supply the public exports of a module. A layout receives `{ context, children }`. The same `Transition` can wrap one native widget anywhere in a mounted WoW tree. A native widget starts its exit transition when its `shown` binding becomes false. [Module dependencies](modules.md)
 
 ## Discover routes
 

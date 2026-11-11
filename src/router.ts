@@ -1,11 +1,11 @@
 import type { RuntimeScope } from "./runtime";
 import type { UIElement } from "./elements";
+import type { ModuleContext } from "./module";
 import { fail, ok, type Result } from "./result";
 
-export interface RouteContext<Services extends object> {
+export interface RouteContext<Services extends object> extends ModuleContext<Services> {
     path: string;
     scope: RuntimeScope;
-    services: Services;
     navigate: (this: void, path: string) => void;
     t: (this: void, key: string) => string;
 }

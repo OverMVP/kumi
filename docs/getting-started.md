@@ -15,16 +15,19 @@ addon-project/
   scripts/
     build.mjs
   src/
-    core-entry.ts
-    settings/
-      entry.ts
-    domains/
-      group/
-        leader-tools/
-          model/
-            settings.ts
-          ui/
-            View.tsx
+    app/
+      core.ts
+      settings.ts
+    modules/
+      leader-tools/
+        model/
+          settings.ts
+        ui/
+          View.tsx
+        wow/
+          install.ts
+    shared/
+      styles/
   preview/
     routes/
       (settings)/
@@ -35,7 +38,7 @@ addon-project/
     kumi/
 ```
 
-Put state types and rules in `model/`. Keep view composition and styling in `ui/`. Entry points supply host services, bind the profile store, and decide when views are mounted. Split manifests by the addon or plugin that will load the compiled Lua. Route files are optional for a single screen. [Routing guide](routing.md)
+Put state types and rules in `model/`, view composition and styling in `ui/`, and game integration in `wow/`. Entry points use `defineModule` to supply host services, bind the profile store, and decide when views are mounted. Split manifests by the addon or plugin that will load the compiled Lua. Route files are optional for a single screen. [Module dependencies](modules.md), [routing guide](routing.md)
 
 ## TypeScript and Lua
 
