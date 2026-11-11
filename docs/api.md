@@ -43,7 +43,7 @@ export function Controls() {
 }
 ```
 
-The host evaluates `requires` against a boolean field and renders any hint or transition. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
+The host evaluates `requires` against a boolean field by default. Pass `equals` to require a specific value, for example `requires={{ field: "mode", equals: "custom", text: "Choose Custom first" }}`. Typed controls validate the comparison against the field type. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
 
 `SettingsPage.Preview` accepts an optional `tab` key. Hosts can use it to reserve preview space only for the tab that displays the sample.
 

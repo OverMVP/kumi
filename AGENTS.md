@@ -26,6 +26,8 @@ The WoW adapter includes typed legacy group, quest, loot, role check, and cinema
 
 Settings previews can specify `tab` for hosts to render them only on a matching tab. Use `luaString.format` for WoW display strings that need Lua's numeric formatting.
 
+Field requirements may compare another field with an explicit `equals` value. Typed controls check that the value belongs to that field. Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
+
 `kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
 `defineModule` builds one public export object from explicitly supplied imports. Setup and routes read services through `ModuleContext`.

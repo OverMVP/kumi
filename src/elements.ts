@@ -16,12 +16,15 @@ export interface Choice {
     label: string;
 }
 
+type ConditionValue = boolean | string | number;
+type Requirement = { field: string; text: string; equals?: ConditionValue; transition?: "fast" | "base" };
+
 interface FieldProps {
     label: string;
     field: string;
     hint?: string;
     info?: string;
-    requires?: { field: string; text: string; transition?: "fast" | "base" };
+    requires?: Requirement;
 }
 
 export interface Anchor {
@@ -160,10 +163,15 @@ type KeysOfType<State, Value> = {
     [K in keyof State & string]-?: NonNullable<State[K]> extends Value ? K : never;
 }[keyof State & string];
 
+type FieldRequirement<State> = Omit<Requirement, "field" | "equals"> & (
+    { field: KeysOfType<State, boolean>; equals?: undefined }
+    | { [K in KeysOfType<State, ConditionValue>]: { field: K; equals: NonNullable<State[K]> } }[KeysOfType<State, ConditionValue>]
+);
+
 type BoundProps<State, K extends "toggle" | "slider" | "segmented" | "select" | "input" | "tiles" | "color", Value> =
     Props[K] & Children & {
         field: KeysOfType<State, Value>;
-        requires?: { field: KeysOfType<State, boolean>; text: string; transition?: "fast" | "base" };
+        requires?: FieldRequirement<State>;
     };
 
 export function fieldsFor<State extends object>() {

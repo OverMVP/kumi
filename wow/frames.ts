@@ -1,5 +1,5 @@
 import type {
-    Cooldown, GameTooltip, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimScaleAPI,
+    Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
     SimpleMaskTexture, SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
@@ -59,7 +59,9 @@ interface AnchoredRegion {
 type LayeredRegion = AnchoredRegion
     & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
     & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
-type FontString = SimpleFontString & LayeredRegion;
+type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
+    SetText(this: object, text?: string | SecretValue<string>): void;
+};
 type Texture = Omit<SimpleTexture, "SetTexture"> & LayeredRegion & {
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
 };
