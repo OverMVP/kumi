@@ -169,6 +169,7 @@ if (built.ok) {
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
 | `frameDriver` | WoW frame driver with a high-resolution clock and combat-aware time budgets. |
+| `luaString` | Typed Lua string operations. `gmatch<[string, number]>(text, pattern)` describes capture types in a native loop. `gsub` accepts a Lua replacement string or callback. |
 | `wow` | Service contract for time, combat status, spell icons, party operations, and typed CVars. Implement the same `WoWApi` interface in a preview. |
 
 ```ts
