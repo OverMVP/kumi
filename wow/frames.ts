@@ -1,7 +1,7 @@
 import type {
     Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
-    SimpleMaskTexture, SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
+    SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
 
@@ -67,10 +67,16 @@ type Texture = Omit<SimpleTexture, "SetTexture" | "SetTexCoord"> & LayeredRegion
     SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
     SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;
 };
+type Line = SimpleLine & Pick<LayeredRegion, "Hide" | "Show" | "SetShown" | "IsShown" | "IsVisible">;
+type PlayerModel = SimpleModel & {
+    SetUnit(this: object, unit: string): void;
+    SetAnimation(this: object, animation: number): void;
+    SetDisplayInfo(this: object, displayId: number): void;
+};
 
 type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
     Omit<T, "SetPoint" | "SetParent" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
-        | "CreateAnimationGroup" | "CreateTexture" | "CreateFontString" | "CreateMaskTexture"> & {
+        | "CreateAnimationGroup" | "CreateTexture" | "CreateFontString" | "CreateMaskTexture" | "CreateLine"> & {
         CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
         CreateTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateTexture"]>[1],
             template?: string, subLevel?: number): Texture;
@@ -78,6 +84,8 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
             template?: string, subLevel?: number): FontString;
         CreateMaskTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateMaskTexture"]>[1],
             template?: string, subLevel?: number): SimpleMaskTexture & LayeredRegion;
+        CreateLine(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateLine"]>[1],
+            template?: string, subLevel?: number): Line;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, x: number, y: number): void;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, relativeTo?: FrameParent | string,
             relativePoint?: Point, x?: number, y?: number): void;
@@ -99,6 +107,7 @@ export interface FrameMap {
     ScrollFrame: NativeFrame<SimpleScrollFrame, ScrollScripts>;
     MessageFrame: NativeFrame<SimpleMessageFrame, CommonScripts>;
     Model: NativeFrame<SimpleModel, CommonScripts>;
+    PlayerModel: NativeFrame<PlayerModel, CommonScripts>;
     SimpleHTML: NativeFrame<SimpleHTML, CommonScripts>;
     Cooldown: NativeFrame<Cooldown, CommonScripts & { OnCooldownDone: [] }>;
     GameTooltip: NativeFrame<GameTooltip, CommonScripts>;

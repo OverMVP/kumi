@@ -224,4 +224,4 @@ fade.SetDuration(0.2)
 group.Play()
 ```
 
-Textures accept a path or a numeric file ID. Font strings and textures have typed anchors, size, and visibility methods. `CreateAnimation` returns the matching method set for `Alpha`, `Scale`, and `Translation`. [Frame types](../wow/frames.ts)
+Textures accept a path or a numeric file ID. Font strings and textures have typed anchors, size, and visibility methods. `CreateLine` returns a region with endpoint and visibility methods. `createFrame("PlayerModel")` supports the legacy unit, display ID, and animation methods. `CreateAnimation` returns the matching method set for `Alpha`, `Scale`, and `Translation`. [Frame types](../wow/frames.ts)
