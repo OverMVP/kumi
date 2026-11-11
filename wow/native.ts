@@ -23,6 +23,7 @@ interface MerchantApi {
 // Native globals omitted by Blizzard's generated API documentation.
 interface LegacyGlobals {
     readonly C_MerchantFrame?: MerchantApi;
+    readonly C_PetBattles?: WoWGlobals["C_PetBattles"] & { CancelPVPDuel?(this: void): void };
     readonly NUM_BAG_SLOTS?: number;
     readonly NUM_TOTAL_EQUIPPED_BAG_SLOTS?: number;
     readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
@@ -33,6 +34,31 @@ interface LegacyGlobals {
         readonly AllTypes?: unknown;
         AddTooltipPostCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown) => void): void;
     };
+    AcceptQuest?(this: void): void;
+    CompleteQuest?(this: void): void;
+    IsQuestCompletable?(this: void): boolean;
+    GetNumQuestChoices?(this: void): number;
+    GetQuestReward?(this: void, choice: number): void;
+    GetNumLootItems?(this: void): number;
+    LootSlot?(this: void, slot: number): void;
+    GetLFGRoleUpdate?(this: void): LuaMultiReturn<[
+        active: boolean | SecretValue<boolean>, firstRole: unknown, secondRole: unknown, thirdRole: unknown,
+        fourthRole: unknown, isPvP?: boolean | SecretValue<boolean>,
+    ]>;
+    LFDRoleCheckPopup_GetRolesChecked?(this: void): LuaMultiReturn<[
+        tank: boolean | SecretValue<boolean>, healer: boolean | SecretValue<boolean>, damage: boolean | SecretValue<boolean>,
+    ]>;
+    CompleteLFGRoleCheck?(this: void, accepted: boolean): boolean | undefined;
+    GetLFGRoles?(this: void): LuaMultiReturn<[
+        leader: boolean | SecretValue<boolean>, tank: boolean, healer: boolean, damage: boolean,
+    ]>;
+    SetLFGRoles?(this: void, leader: boolean, tank: boolean, healer: boolean, damage: boolean): void;
+    SetPVPRoles?(this: void, tank: boolean, healer: boolean, damage: boolean): void;
+    IsGuildMember?(this: void, guid: string): boolean;
+    AcceptGroup?(this: void): void;
+    CancelDuel?(this: void): void;
+    CanCancelScene?(this: void): boolean;
+    CancelScene?(this: void): void;
     CanMerchantRepair?(this: void): boolean;
     CanGuildBankRepair?(this: void): boolean;
     GetGuildBankMoney?(this: void): number;

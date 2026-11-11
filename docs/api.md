@@ -128,6 +128,7 @@ if (built.ok) {
 | --- | --- |
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
+| `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |

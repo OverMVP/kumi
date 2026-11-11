@@ -1,7 +1,7 @@
 import type { Clock } from "../src";
 import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
-export { api, reveal } from "./native";
+export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
 export type { FrameMap, FrameType, FrameParent } from "./frames";
