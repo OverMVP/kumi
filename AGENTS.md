@@ -6,6 +6,7 @@
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
 - Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
+- Use the shared `renderRoute` to apply nested layouts in WoW and browser hosts. Keep route scope ownership in the host.
 - Compose modules with explicit `imports` and `exports`. Share the typed `ModuleContext` with the router and keep service ownership in the host.
 - Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
 - Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`. Add declarations missing from the client export in `wow/native.ts` and leave generated types untouched.

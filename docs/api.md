@@ -120,7 +120,7 @@ if (built.ok) {
 
 ## Routing
 
-`kumi-pack routes` generates imports for `page.tsx` and `layout.tsx` files. `collectRoutes({ pages, layouts })` returns a `Result` containing the route map. Pages receive `RouteContext<Services>`. Layouts receive `{ context, children }`. [Full route example](routing.md), [router source](../src/router.ts)
+`kumi-pack routes` generates imports for `page.tsx` and `layout.tsx` files. `collectRoutes({ pages, layouts })` returns a `Result` containing the route map. Pages receive `RouteContext<Services>`. Layouts receive `{ context, children }`. `renderRoute` evaluates the page and applies those layouts in both hosts. [Full route example](routing.md), [router source](../src/router.ts)
 
 `defineModule({ imports, exports })` passes the declared imports to the export factory as `context.services` and returns `{ exports }`. `ModuleContext<Services>` is the shared dependency contract for module setup and route pages. [Module dependencies](modules.md), [module source](../src/module.ts)
 

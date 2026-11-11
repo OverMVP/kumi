@@ -20,6 +20,17 @@ export interface RouteLayoutProps<Context> {
     children: UIElement;
 }
 
+type PageFactory<Context> = (this: void, context: Context) => UIElement;
+type LayoutFactory<Context> = (this: void, props: RouteLayoutProps<Context>) => UIElement;
+
+export function renderRoute<Context>(page: PageFactory<Context>, layouts: readonly LayoutFactory<Context>[], context: Context) {
+    let children = page(context);
+    for (let index = layouts.length - 1; index >= 0; index--) {
+        children = layouts[index]({ context, children });
+    }
+    return children;
+}
+
 type Routes<Page, Layout> = Map<string, { page: Page; layouts: Layout[] }>;
 
 export function collectRoutes<Page, Layout>(files: Files<Page, Layout>): Result<Routes<Page, Layout>> {
