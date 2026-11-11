@@ -1,0 +1,135 @@
+# API reference
+
+Use `@kumi/core` for UI descriptions and reactive state. Use `@kumi/wow` for calls in the game and type imports from `@kumi/wow/contract` for shared services and mocks.
+
+## Elements and controls
+
+| API | Purpose |
+| --- | --- |
+| `createElement(Component, props, ...children)` | JSX factory. Calls the component and returns its `UIElement`. |
+| `SettingsPage.Root`, `.Tab`, `.Section`, `.Preview` | Compose a page with tabs, groups of settings, and a preview slot. `Page`, `Tab`, `Section`, and `Preview` are also available directly. |
+| `Row`, `Grid`, `Panel` | Describe a row, a grid with 1–10 columns, or a section with the `Panel` alias. |
+| `Toggle`, `Slider`, `Input` | Bind a boolean, number, or string setting. |
+| `Segmented`, `Carousel` | Select a string key from labeled choices. Carousel entries can also carry a thumbnail and description. |
+| `Select.Root`, `.Trigger`, `.Content`, `.Item` | Describe a selector with a placeholder and choices. Pass `items` directly for a simple list. |
+| `ColorPicker` | Describe an RGB field. The renderer resolves the color source. |
+| `Note`, `Position`, `NativeSlot` | Add text, a position-settings entry, or a named slot for a host-owned control. |
+| `Transition` | Describe duration and entry/exit offsets for a host animation. |
+| `fieldsFor<Settings>()` | Get field components that validate field keys against a settings type. |
+
+```tsx
+import * as UI from "@kumi/core"
+
+type Settings = { enabled: boolean; scale: number; direction: string }
+const { Toggle, Slider, Select } = UI.fieldsFor<Settings>()
+
+export function Controls() {
+    return (
+        <UI.Section key="display" title="Display">
+            <UI.Grid columns={2}>
+                <Toggle field="enabled" label="Enabled" default={true} />
+                <Slider field="scale" label="Scale" default={100} min={50} max={150} unit="%"
+                    requires={{ field: "enabled", text: "Enable the panel first" }} />
+            </UI.Grid>
+            <Select.Root field="direction" label="Direction" default="left">
+                <Select.Trigger placeholder="Select a direction" />
+                <Select.Content>
+                    <Select.Item value="left" label="Left" />
+                    <Select.Item value="right" label="Right" />
+                </Select.Content>
+            </Select.Root>
+        </UI.Section>
+    )
+}
+```
+
+The host evaluates `requires` against a boolean field and renders any hint or transition. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
+
+## State and lifetimes
+
+| API | Behavior |
+| --- | --- |
+| `ref(value)` | Read or write `.value`. Reads inside a watcher or computed establish dependencies. Reassign object or array values to notify subscribers. |
+| `createRuntime(clock)` | Create the scheduler for one host. The clock takes a delay in seconds and returns a cancellation function. |
+| `runtime.scope()` | Create a scope for one mounted view, route, or service. |
+| `scope.computed(read)` | Cache a derived value. Recompute on the next read after a dependency changes. |
+| `scope.watchEffect(effect)` | Run immediately and again after tracked values change. Returns a stop function. |
+| `scope.watch(read, change, immediate?)` | Run `change(value, previous)` when the result changes. Pass `true` to notify on the first read. |
+| `scope.nextTick(job)` | Run after queued work if the scope is still active. Use `runtime.nextTick(job)` for work owned by the host. |
+| `scope.onDispose(cleanup)` | Register cleanup and return a function that unregisters it. |
+| `scope.dispose()`, `.isActive()` | End the scope and cancel its subscriptions, or check whether it is still active. |
+| `createStore<Settings>(read)` | Expose an existing profile as read-only refs. Use `.field(key)` to read a ref and `.sync(key?)` after external writes or a profile switch. |
+
+```ts
+import { createRuntime, createStore, wait } from "@kumi/core"
+import { clock } from "@kumi/wow"
+
+const runtime = createRuntime(clock)
+const scope = runtime.scope()
+const profile = { visible: true }
+const store = createStore<typeof profile>(key => profile[key])
+const visible = store.field("visible")
+const status = scope.computed(() => visible.value ? "Visible" : "Hidden")
+
+export function bindStatus(setText: (value: string) => void) {
+    return scope.watchEffect(() => setText(status.value))
+}
+
+export function hideAfterPreview() {
+    scope.createRoutine([
+        wait(0.2),
+        () => {
+            profile.visible = false
+            store.sync("visible")
+        },
+    ]).start()
+}
+
+export const dispose = scope.dispose
+```
+
+The runtime batches watcher updates on the supplied clock. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay. For a custom scheduler, `createScheduler(clock)` exposes `.after`, `.queue`, and `.nextTick`. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
+
+## Themes
+
+```ts
+import { ThemeBuilder } from "@kumi/core"
+
+const theme = new ThemeBuilder({ accent: "#ff8395", gap: 12 })
+    .add("Slate", { accent: "#8acfe0" })
+    .build()
+
+theme.select("Slate")
+const tokens = theme.tokens.value
+```
+
+`.add(name, tokens)` takes an override for existing token names and value types. `.build()` returns reactive `.tokens` and `.name` plus `.select(name)`. Select `"Default"` to use the original values. The host applies the tokens to WoW frames or to browser styles. [Theme types](../src/theme.ts)
+
+## Routing
+
+`collectRoutes({ pages, layouts })` returns a map of static paths and their associated layouts. A host uses `RouteContext<Services>` to pass the current path, scope, services, navigation, and translation to page and layout functions. [Full route example](routing.md), [router source](../src/router.ts)
+
+## WoW adapter
+
+| API | Purpose |
+| --- | --- |
+| `api` | Typed Blizzard globals and namespaces from the selected client build. |
+| `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
+| `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns a stop function, and unsubscribes on scope disposal. |
+| `clock` | WoW timer adapter for `createRuntime`. |
+| `wow` | Small service contract for time, combat status, spell icons, and party operations. Implement the same `WoWApi` interface in a preview. |
+
+```ts
+import { createRuntime } from "@kumi/core"
+import { clock, createEvents } from "@kumi/wow"
+import type { Subscribe } from "@kumi/wow/events"
+
+export function watchEnteringWorld(subscribe: Subscribe, onEnter: () => void) {
+    const scope = createRuntime(clock).scope()
+    createEvents(subscribe).on(scope, "PLAYER_ENTERING_WORLD", onEnter)
+    return scope.dispose
+}
+```
+
+Configure the `@kumi/wow/events` alias to `wow/events.ts` for the transport type in this example. The host's transport registers the game event and returns a function that unregisters it. `createEvents` removes the event name before passing the payload to your handler. [Adapter exports](../wow/index.ts), [frame types](../wow/frames.ts), [events](../wow/events.ts), [shared contracts](../wow/contract.ts)

@@ -4,9 +4,41 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/` | JSX, scoped reactivity, routines, themes, and route matching |
-| `wow/` | WoW API access, typed frames, and scoped event subscriptions |
-| `builder/` | Rust `kumi-pack` CLI and Blizzard documentation reader |
+| [`src/`](src) | JSX, scoped reactivity, routines, themes, and route matching |
+| [`wow/`](wow) | WoW API access, typed frames, and scoped event subscriptions |
+| [`builder/`](builder) | Rust `kumi-pack` CLI and Blizzard documentation reader |
+
+## Guides
+
+- [Start an addon project](docs/getting-started.md) covers folder layout, TypeScriptToLua configuration, the host renderer, and the build hooks.
+- [File-based routing](docs/routing.md) shows route groups, nested layouts, typed services, navigation, and cleanup.
+- [API reference](docs/api.md) covers elements and controls, reactive state, routines, themes, and the WoW adapter.
+
+## Write a settings page
+
+```tsx
+import * as UI from "@kumi/core"
+
+interface Settings {
+    roleCheck: boolean
+    pullSeconds: number
+}
+
+const { Toggle, Slider } = UI.fieldsFor<Settings>()
+
+export function LeaderToolsPage() {
+    return (
+        <UI.SettingsPage.Root title="Leader tools" subtitle="Ready checks and pull timers">
+            <UI.SettingsPage.Section key="group" title="Group">
+                <Toggle field="roleCheck" label="Role check" default={true} />
+                <Slider field="pullSeconds" label="Pull timer" min={1} max={60} default={10} />
+            </UI.SettingsPage.Section>
+        </UI.SettingsPage.Root>
+    )
+}
+```
+
+This component returns a typed tree. A host mounts the tree and connects the controls to its settings store. A browser preview can render the same tree with mock game services. [Elements and field types](src/elements.ts)
 
 ## Generate WoW types
 
@@ -42,4 +74,4 @@ Configure `@kumi/core` to point to `src/index.ts`, `@kumi/wow` to `wow/index.ts`
 
 Use `createEvents(subscribe)` to bind a host's event service. A subscription takes a runtime scope and is cancelled when that scope closes. Event names and payload positions come from the selected client's documentation.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for validation and commit conventions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for validation, commits, and release branches.

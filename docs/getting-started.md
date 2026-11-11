@@ -1,0 +1,106 @@
+# Start an addon project
+
+A kumi application has an entry point, TSX views, and a host that mounts them. The core produces element trees and handles state and scheduling. In WoW, the host creates frames, binds settings, and updates the UI. A browser host uses its own renderer and can supply mock services.
+
+## Suggested layout
+
+```text
+addon-project/
+  tsconfig.json
+  modules/
+    core.module.json
+    core.tsconfig.json
+    settings.module.json
+    settings.tsconfig.json
+  scripts/
+    build.mjs
+  src/
+    core-entry.ts
+    settings/
+      entry.ts
+    domains/
+      group/
+        leader-tools/
+          model/
+            settings.ts
+          ui/
+            View.tsx
+  preview/
+    routes/
+      (settings)/
+        layout.tsx
+        leader-tools/
+          page.tsx
+  vendor/
+    kumi/
+```
+
+Put state types and rules in `model/`. Keep view composition and styling in `ui/`. Entry points supply host services, bind the profile store, and decide when views are mounted. Split manifests by the addon or plugin that will load the compiled Lua. Route files are optional for a single screen. [Routing guide](routing.md)
+
+## TypeScript and Lua
+
+Install TypeScript and TypeScriptToLua in the host project. Add these options to its configuration.
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "jsx": "react",
+    "jsxFactory": "UI.createElement",
+    "paths": {
+      "@kumi/core": ["./vendor/kumi/src/index.ts"],
+      "@kumi/wow": ["./vendor/kumi/wow/index.ts"],
+      "@kumi/wow/contract": ["./vendor/kumi/wow/contract.ts"],
+      "@kumi/wow-generated": ["./build/types/wow-api.d.ts"]
+    }
+  },
+  "tstl": {
+    "luaTarget": "5.1",
+    "noImplicitSelf": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "vendor/kumi/src/jsx.d.ts"]
+}
+```
+
+Import kumi as `UI` in TSX files so the JSX factory is in scope. Run `wow-api` before typechecking code that imports the WoW adapter. List the compiled entry files in your addon's `.toc`, with shared code loaded before its consumers. [Generate WoW types](../README.md#generate-wow-types)
+
+## Connect a view to the host
+
+```ts
+import { createRuntime, type RuntimeScope, type UIElement } from "@kumi/core"
+import { clock } from "@kumi/wow"
+
+const runtime = createRuntime(clock)
+
+export function openView(view: UIElement, mount: (tree: UIElement, scope: RuntimeScope) => () => void) {
+    const scope = runtime.scope()
+    try {
+        scope.onDispose(mount(view, scope))
+    } catch (error) {
+        scope.dispose()
+        throw error
+    }
+    return scope.dispose
+}
+```
+
+The host's `mount` creates controls from `tree.kind` and `tree.props`, then walks `tree.children`. It uses `scope` for bindings and returns a function that removes its frames. Call the function returned by `openView` when the window closes. [UI element shapes](../src/elements.ts), [runtime scope](api.md#state-and-lifetimes)
+
+## Build hooks
+
+Run `kumi-pack` from the directory that contains `modules/` and `scripts/build.mjs`. The CLI generates WoW types, discovers module names from `*.module.json`, and calls `node scripts/build.mjs <module>` for each selected module. The host defines the contents of those manifests and implements compilation in its script. The CLI passes the resolved artifact directory in `KUMI_OUTPUT`.
+
+| Option | Behavior |
+| --- | --- |
+| `build` | Build all discovered modules |
+| `build <module>` | Build the named module |
+| `--workspace <path>` | Set the root for generated declarations and build output |
+| `--dev` | Write artifacts under `.kumi/` |
+| `--check` | Forward `--check` to the host compiler to verify its output |
+| `--lua-only` | Build without calling the packager |
+| `--packager <script>` | Call the host's packaging script after a full build |
+
+Ordinary builds write under `build/`. The packaging script can use the Lua bundles to assemble addon folders. [CLI implementation](../builder/src/main.rs)
