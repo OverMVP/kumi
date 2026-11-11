@@ -28,6 +28,8 @@ Settings previews can specify `tab` for hosts to render them only on a matching 
 
 Field requirements may compare another field with an explicit `equals` value. Typed controls check that the value belongs to that field. Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
 
+Use the typed anchor and texture-coordinate APIs to capture and restore native regions.
+
 `kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
 `defineModule` builds one public export object from explicitly supplied imports. Setup and routes read services through `ModuleContext`.

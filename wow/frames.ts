@@ -57,13 +57,15 @@ interface AnchoredRegion {
     SetPoint(this: object, point: Point, relativeTo?: FrameParent | string, relativePoint?: Point, x?: number, y?: number): void;
 }
 type LayeredRegion = AnchoredRegion
-    & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
-    & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
+    & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetSize" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
+    & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "GetNumPoints" | "GetPoint" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
 type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
     SetText(this: object, text?: string | SecretValue<string>): void;
 };
-type Texture = Omit<SimpleTexture, "SetTexture"> & LayeredRegion & {
+type Texture = Omit<SimpleTexture, "SetTexture" | "SetTexCoord"> & LayeredRegion & {
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
+    SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
+    SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;
 };
 
 type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
