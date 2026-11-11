@@ -15,6 +15,7 @@ interface Observer {
 }
 
 let active: Observer | undefined;
+const computations: { readonly name?: string }[] = [];
 
 function track(dependency: Dependency) {
     if (!active || dependency.has(active)) return;
@@ -71,19 +72,46 @@ class Computed<T> implements ReadonlyRef<T> {
         notify(this.observers);
     } };
     private dirty = true;
+    private evaluating = false;
     private stopped = false;
     private cached!: T;
+    private failure?: { error: unknown };
 
-    constructor(private readonly read: (this: void) => T) {}
+    constructor(private readonly read: (this: void) => T, readonly name?: string) {}
 
     get value(): T {
-        if (this.stopped) return this.read();
-        if (this.dirty) {
-            this.cached = collect(this.observer, this.read);
-            this.dirty = false;
+        // Keep even the closing edge so either side of a failed cycle can invalidate it.
+        if (!this.stopped) track(this.observers);
+        if (this.evaluating) {
+            const cycle = computations.slice(computations.indexOf(this));
+            cycle.push(this);
+            throw new Error("Circular computed dependency: " + cycle.map(node => node.name ?? "<computed>").join(" -> "));
         }
-        track(this.observers);
+        if (this.stopped || this.dirty) return this.evaluate();
+        if (this.failure) throw this.failure.error;
         return this.cached;
+    }
+
+    private evaluate(): T {
+        const tracked = !this.stopped;
+        this.dirty = false;
+        this.evaluating = true;
+        computations.push(this);
+        try {
+            const value = tracked ? collect(this.observer, this.read) : this.read();
+            if (tracked) {
+                this.cached = value;
+                this.failure = undefined;
+            }
+            return value;
+        } catch (error) {
+            if (tracked) this.failure = { error };
+            throw error;
+        } finally {
+            computations.pop();
+            this.evaluating = false;
+            if (this.stopped) unlink(this.observer);
+        }
     }
 
     stop() {
@@ -103,9 +131,9 @@ export function createScope(scheduler: Scheduler) {
         return () => cleanup.delete(stop);
     }
 
-    function computed<T>(read: (this: void) => T): ReadonlyRef<T> {
+    function computed<T>(read: (this: void) => T, name?: string): ReadonlyRef<T> {
         if (disposed) throw new Error("The reactive scope has been disposed");
-        const value = new Computed(read);
+        const value = new Computed(read, name);
         cleanup.add(() => value.stop());
         return value;
     }

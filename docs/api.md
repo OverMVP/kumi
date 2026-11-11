@@ -52,7 +52,7 @@ The host evaluates `requires` against a boolean field and renders any hint or tr
 | `ref(value)` | Read or write `.value`. Reads inside a watcher or computed establish dependencies. Reassign object or array values to notify subscribers. |
 | `createRuntime(clock)` | Create the scheduler for one host. The clock takes a delay in seconds and returns a cancellation function. |
 | `runtime.scope()` | Create a scope for one mounted view, route, or service. |
-| `scope.computed(read)` | Cache a derived value. Recompute on the next read after a dependency changes. |
+| `scope.computed(read, name?)` | Cache a derived value. Recompute on the next read after a dependency changes. The optional name appears in cycle diagnostics. |
 | `scope.watchEffect(effect)` | Run immediately and again after tracked values change. Returns a stop function. |
 | `scope.watch(read, change, immediate?)` | Run `change(value, previous)` when the result changes. Pass `true` to notify on the first read. |
 | `scope.nextTick(job)` | Run after queued work if the scope is still active. Use `runtime.nextTick(job)` for work owned by the host. |
@@ -89,6 +89,8 @@ export const dispose = scope.dispose
 ```
 
 The runtime batches watcher updates on the supplied clock. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay. For a custom scheduler, `createScheduler(clock)` exposes `.after`, `.queue`, and `.nextTick`. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
+
+A computed that reads itself through a dependency chain throws `Circular computed dependency`. A later change to a tracked input can break a conditional cycle and let the computation run again. The scheduler finishes other queued jobs and `nextTick` callbacks in the batch before it reports the first error.
 
 ## Themes
 
