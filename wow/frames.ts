@@ -73,6 +73,9 @@ type PlayerModel = SimpleModel & {
     SetAnimation(this: object, animation: number): void;
     SetDisplayInfo(this: object, displayId: number): void;
 };
+type ScriptHandler<Frame, Args extends unknown[]> = {
+    callback(this: void, frame: Frame, ...args: Args): void;
+}["callback"];
 
 type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
     Omit<T, "SetPoint" | "SetParent" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
@@ -92,6 +95,8 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
         SetParent(this: object, parent?: FrameParent): void;
         SetScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K,
             handler?: (this: void, frame: NativeFrame<T, Scripts>, ...args: Scripts[K]) => void): void;
+        GetScript<K extends keyof Scripts>(this: object, script: K):
+            ScriptHandler<NativeFrame<T, Scripts>, Scripts[K]> | undefined;
         HookScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K,
             handler: (this: void, frame: NativeFrame<T, Scripts>, ...args: Scripts[K]) => void): void;
         HasScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K): boolean;
@@ -115,6 +120,8 @@ export interface FrameMap {
 
 export type FrameType = keyof FrameMap;
 export type FrameParent = Pick<SimpleObject, "GetObjectType">;
+/** For adapters that restore event subscriptions on a Blizzard-owned frame. */
+export type FrameEventRegistration = Pick<SimpleFrame, "RegisterEvent" | "UnregisterEvent" | "IsEventRegistered">;
 
 declare function CreateFrame<T extends FrameType>(
     this: void, kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,

@@ -6,7 +6,7 @@ import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
-export type { FrameMap, FrameType, FrameParent } from "./frames";
+export type { FrameEventRegistration, FrameMap, FrameType, FrameParent } from "./frames";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";

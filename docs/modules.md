@@ -1,25 +1,56 @@
 # Module dependencies
 
-Use `defineModule` in an entry point to supply the services a module needs and list the values it exposes. The `exports` callback runs once per call to `defineModule` and receives the declared imports as `context.services`. TypeScript infers both the service names and the public export types.
+Place a feature's declaration in `<feature>.module.ts`. The declaration names the imported modules and host inputs, builds local providers, and exposes a public API. The host creates the container and supplies environment-specific values.
 
 ```ts
-import { defineModule } from "@kumi/core"
+// clock/clock.module.ts
+import { defineModule, moduleInput } from "@kumi/core"
 
-const clock = defineModule({
-    imports: { now: () => 120 },
-    exports: ({ services }) => ({ now: services.now }),
-})
+export const ClockInput = moduleInput<{ now(): number }>("example/clock/host")
 
-const pullTimer = defineModule({
-    imports: { now: clock.exports.now, duration: 10 },
-    exports: ({ services }) => ({
-        endsAt: () => services.now() + services.duration,
+export const ClockModule = defineModule({
+    id: "example/clock",
+    imports: () => ({ host: ClockInput }),
+    providers: ({ services }) => ({
+        now: () => services.host.now(),
+        minute: () => Math.floor(services.host.now() / 60),
     }),
+    exports: ({ now }) => ({ now }),
 })
-
-pullTimer.exports.endsAt() // 130
 ```
 
-Create provider modules before consumers. Each consumer selects the exported services it needs and gets its own typed context. Host applications can pass a WoW adapter in game and a mock in the browser. `RouteContext<Services>` includes the same `ModuleContext<Services>`, so route pages also read their dependencies through `context.services`.
+```ts
+// pull-timer/pull-timer.module.ts
+import { defineModule } from "@kumi/core"
+import { ClockModule } from "../clock/clock.module"
 
-`defineModule` handles composition. Pass a runtime scope as a service when a module owns subscriptions, timers, or cleanup, and let the host dispose the scope at the end of its lifetime. Build manifests determine which Lua bundle contains the module. [Routing](routing.md)
+export const PullTimerModule = defineModule({
+    id: "example/pull-timer",
+    imports: () => ({ clock: ClockModule }),
+    providers: ({ services }) => ({
+        endsAt: (duration: number) => services.clock.now() + duration,
+    }),
+    exports: ({ endsAt }) => ({ endsAt }),
+})
+```
+
+```ts
+// app.ts
+import { createModuleContainer } from "@kumi/core"
+import { ClockInput } from "./clock/clock.module"
+import { PullTimerModule } from "./pull-timer/pull-timer.module"
+
+const modules = createModuleContainer()
+modules.bind(ClockInput, { now: () => 120 })
+
+const timer = modules.resolve(PullTimerModule)
+if (timer.ok) timer.value.endsAt(10) // 130
+```
+
+- `imports` is a function so dependencies are read during resolution. The keys become the names in `context.services`. A module sees only the exports of its direct imports. Use the second argument of `exports` to explicitly re-export an imported service.
+- `providers` builds the local objects. `exports` selects their public fields. In the example, only `ClockModule` can read `minute`.
+- `resolve` creates a module the first time it is needed. Every consumer in the same container receives the same public object. Use unique, namespaced IDs for modules and inputs. Bind host values before resolving consumers.
+- `resolve` returns a `Result` for missing inputs and cycles. The cycle error contains the dependency path. A host may supply `Protect` to convert native factory errors to `Result`. Failed resolutions can be retried.
+- Keep subscriptions and timers under a host-owned runtime scope. Pass service functions and public types down into UI and gameplay code. Route pages use the same `ModuleContext` contract via `RouteContext`. [Routing](routing.md)
+
+The build manifest determines which addon bundle owns a module. When a host uses multiple bundles, bind that bundle's inputs after its dependencies load. A shared container can reuse a resolved module across bundles when they use the same declaration ID.
