@@ -28,7 +28,7 @@ export interface Services {
 
 export default function Page({ services, t }: RouteContext<Services>) {
     const subtitle = services.group.isLeader() ? t("Manage the group") : t("Group settings")
-    return <UI.SettingsPage.Root title={t("Leader tools")} subtitle={subtitle} />
+    return <UI.Page title={t("Leader tools")} subtitle={subtitle} />
 }
 ```
 

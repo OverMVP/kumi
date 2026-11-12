@@ -164,7 +164,6 @@ export const Page = define("page");
 export const Preview = define("preview");
 export const Tab = define("tab");
 export const Section = define("section");
-export const SettingsPage = { Root: Page, Preview, Tab, Section };
 export const Transition = define("transition");
 export const Panel = Section;
 export const Row = define("row");
