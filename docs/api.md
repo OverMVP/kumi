@@ -166,6 +166,8 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `canAccessRegion(region)` | Narrow an optional or secret region to a readable region that the client reports as non-forbidden. |
+| `setFrameEventListening(frame, event, enabled)` | Change one native subscription when its current state is readable. Returns a `Result`. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
@@ -186,6 +188,8 @@ export function watchEnteringWorld(subscribe: Subscribe, onEnter: (this: void) =
 ```
 
 Configure the `@kumi/wow/events` alias to `wow/events.ts` for the transport type in this example. The host's transport registers the game event and returns a function that unregisters it. `createEvents` removes the event name before passing the payload to your handler. [Adapter exports](../wow/index.ts), [frame types](../wow/frames.ts), [events](../wow/events.ts), [shared contracts](../wow/contract.ts)
+
+Import `Frame`, `Button`, `Texture`, `FontString`, and `AnimationGroup` from `@kumi/wow` for native UI code. Use `FrameMap` to get the type for a specific `createFrame` kind. For Blizzard templates, extend the native type with the template's own fields. The client still decides whether it allows protected operations.
 
 ### Console variables
 

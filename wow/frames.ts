@@ -48,7 +48,7 @@ type AnimationTypes = {
     Scale: SimpleAnimScaleAPI;
     Translation: SimpleAnimTranslationAPI;
 };
-type AnimationGroup = Omit<SimpleAnimGroupAPI, "CreateAnimation"> & {
+export type AnimationGroup = Omit<SimpleAnimGroupAPI, "CreateAnimation"> & {
     CreateAnimation<K extends keyof AnimationTypes>(this: object, kind: K, name?: string, template?: string):
         SimpleAnimAPI & AnimationTypes[K];
     CreateAnimation(this: object, kind?: string, name?: string, template?: string): SimpleAnimAPI;
@@ -60,10 +60,10 @@ interface AnchoredRegion {
 type LayeredRegion = AnchoredRegion
     & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetSize" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
     & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "GetNumPoints" | "GetPoint" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
-type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
+export type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
     SetText(this: object, text?: string | SecretValue<string>): void;
 };
-type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetTexture" | "SetTexCoord"> & LayeredRegion & {
+export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetTexture" | "SetTexCoord"> & LayeredRegion & {
     CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
     SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
@@ -125,6 +125,8 @@ export interface FrameMap {
     GameTooltip: NativeFrame<Tooltip, CommonScripts>;
 }
 
+export type Frame = FrameMap["Frame"];
+export type Button = FrameMap["Button"];
 export type FrameType = keyof FrameMap;
 export type FrameParent = Pick<SimpleObject, "GetObjectType">;
 /** For adapters that restore event subscriptions on a Blizzard-owned frame. */
