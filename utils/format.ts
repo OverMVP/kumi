@@ -1,0 +1,21 @@
+export type DurationRounding = "nearest" | "up" | "down";
+
+export function formatDuration(this: void, seconds: number, rounding: DurationRounding = "nearest"): string {
+    const duration = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    const whole = rounding === "up" ? Math.ceil(duration) : rounding === "down" ? Math.floor(duration) : Math.round(duration);
+    const remainder = whole % 60;
+    return `${Math.floor(whole / 60)}:${remainder < 10 ? "0" : ""}${remainder}`;
+}
+
+export function formatInteger(this: void, value: number, separator = ","): string {
+    let remaining = Math.abs(value);
+    if (remaining > 9_007_199_254_740_991 || !Number.isInteger(remaining)) return String(value);
+
+    let tail = "";
+    while (remaining >= 1000) {
+        const group = "00" + String(remaining % 1000);
+        tail = separator + group.slice(-3) + tail;
+        remaining = Math.floor(remaining / 1000);
+    }
+    return (value < 0 ? "-" : "") + String(remaining) + tail;
+}

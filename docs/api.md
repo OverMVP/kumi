@@ -2,14 +2,25 @@
 
 Use `@kumi/core` for UI descriptions and reactive state. Use `@kumi/wow` for calls in the game and type imports from `@kumi/wow/contract` for shared services and mocks.
 
-## Format values
+## Text, numbers, and formatting
 
-Import `formatDuration` from `@kumi/utils` to display a duration as `m:ss`. The default rounding is `nearest`.
-Use `up` for remaining time or `down` for elapsed time. Negative and non-finite values display as `0:00`.
+Import these helpers from `@kumi/utils`. They accept ordinary values and require no UI runtime or host. Use `reveal` from `@kumi/wow` before applying them to a restricted native value.
+
+| API | Behavior |
+| --- | --- |
+| `clamp(value, minimum, maximum)` | Keeps a number within the given bounds. Pass `minimum <= maximum`. |
+| `isFiniteNumber(value)` | Narrows an unknown value to a finite number without coercing it. |
+| `replaceFirst(text, search, replacement)` | Replaces the first literal match and inserts the replacement verbatim. An empty search prepends it. |
+| `formatInteger(value, separator?)` | Groups the digits of a safe integer with a comma or the supplied separator. Other values use ordinary string conversion. |
+| `formatDuration(seconds, rounding?)` | Formats `m:ss`. Rounds to the nearest second by default. Use `up` for remaining time or `down` for elapsed time. Negative and non-finite values display as `0:00`. |
 
 ```ts
-import { formatDuration } from "@kumi/utils"
+import { clamp, formatDuration, formatInteger, isFiniteNumber, replaceFirst } from "@kumi/utils"
 
+clamp(120, 0, 100) // 100
+isFiniteNumber("120") // false
+replaceFirst("Gold: %s", "%s", formatInteger(42000)) // "Gold: 42,000"
+formatInteger(-42000, " ") // "-42 000"
 formatDuration(119.5) // "2:00"
 formatDuration(119.5, "down") // "1:59"
 ```
