@@ -8,7 +8,7 @@
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
 - Keep the backdrop mixin methods on `BackdropFrame`. The literal `"BackdropTemplate"` overload preserves the original frame kind.
-- Keep tooltip ownership and optional item ID methods in the native GameTooltip type.
+- Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.
 - Use the typed legacy group size and inventory calls in `wow/native.ts`. Reveal both optional durability values before arithmetic. Equipped item textures can be file IDs or paths, and may be unavailable or restricted.
 - Pass restricted numeric values directly to native status bar setters. Read them through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
 - Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.

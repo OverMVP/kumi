@@ -93,8 +93,16 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     }
     if let Some(input) = compile_source {
         let input = absolute(workspace.join(input))?;
-        let stem = input.file_stem().and_then(|stem| stem.to_str()).ok_or("Invalid TypeScript filename")?;
-        compiler::compile(&root, &input, &output.join("compiler").join(format!("{stem}.lua")), check)?;
+        let stem = input
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .ok_or("Invalid TypeScript filename")?;
+        compiler::compile(
+            &root,
+            &input,
+            &output.join("compiler").join(format!("{stem}.lua")),
+            check,
+        )?;
         return Ok(true);
     }
     if routes_only || routes_dir.is_some() {

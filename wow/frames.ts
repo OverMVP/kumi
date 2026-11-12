@@ -82,6 +82,8 @@ type PlayerModel = SimpleModel & {
 };
 type Tooltip = Omit<GameTooltip, "SetText"> & {
     SetOwner(this: object, owner: FrameParent, anchor: string, x?: number, y?: number): void;
+    IsOwned(this: object, owner: FrameParent): boolean;
+    SetItemByID?(this: object, itemId: number): void;
     SetText(this: object, text: string | SecretValue<string>, r?: number, g?: number, b?: number,
         alpha?: number | SecretValue<number>, wrap?: boolean | SecretValue<boolean>): void;
 };

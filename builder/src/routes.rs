@@ -46,7 +46,10 @@ pub fn generate(
     let base = root
         .strip_prefix(workspace)
         .map_err(|_| "The route directory must be inside the workspace")?;
-    if base.components().any(|part| !matches!(part, Component::Normal(_))) {
+    if base
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
         return Err(
             "The route directory must use a workspace-relative path without parent segments".into(),
         );
