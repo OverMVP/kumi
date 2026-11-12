@@ -28,6 +28,10 @@ interface LegacyGlobals {
     readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
     readonly LE_PARTY_CATEGORY_HOME?: number;
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
+    GetNumSubgroupMembers?(this: void, category?: number): number;
+    GetInventoryItemDurability?(this: void, slot: number): LuaMultiReturn<[
+        current?: number | SecretValue<number>, maximum?: number | SecretValue<number>,
+    ]>;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     CanMerchantRepair?(this: void): boolean;
     CanGuildBankRepair?(this: void): boolean;

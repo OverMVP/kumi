@@ -1,5 +1,7 @@
 # Working on kumi
 
+Use the typed legacy group size and inventory durability calls in `wow/native.ts`. Durability returns two optional values. Reveal each value before comparing or doing arithmetic.
+
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain, keep failed dependency reads eligible for invalidation, and let unrelated jobs finish before reporting a scheduler error.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
