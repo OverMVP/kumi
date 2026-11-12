@@ -18,6 +18,20 @@ if (mounted.ok) {
 
 Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` while building JSX takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
 
+## Work with RGB colors
+
+`@kumi/ui/colors` works in both hosts and can be used before the UI runtime is installed.
+
+```ts
+import { copyRGB, isRGB, mixRGB, type RGB } from "@kumi/ui/colors"
+
+const accent: RGB = [0.95, 0.46, 0.51]
+const color = isRGB(savedColor) ? copyRGB(savedColor) : copyRGB(accent)
+const shadow = mixRGB(color, [0, 0, 0], 0.3)
+```
+
+`isRGB` checks the first three channels for finite numbers. `mixRGB` interpolates each channel without clamping.
+
 Use `anchor={{ point: "TOP", y: -10 }}` to place a widget relative to its parent. The `Frame` and `Text` components
 also accept refs or computed values for `width`, `height`, `anchor`, `opacity`, and `shown`. Sizes are in WoW UI
 units. Wrap the widget in `Transition` to animate visibility changes. `dispose()` removes subscriptions and handlers
