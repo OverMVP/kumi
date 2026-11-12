@@ -1,21 +1,17 @@
-import * as UI from "@kumi/core";
-import { For } from "@kumi/ui";
+/** @jsx createElement */
+import { createElement, type ReadonlyRef } from "@kumi/core";
 
 interface Member {
     id: number;
     name: string;
 }
 
-export function Roster({ members }: { members: UI.ReadonlyRef<readonly Member[]> }) {
+export function Roster({ members }: { members: ReadonlyRef<readonly Member[]> }) {
     return (
         <box width={220} height={120}>
-            <For each={members} keyBy={member => member.id}>
-                {(member, index, scope) => {
-                    const name = scope.computed(() => member.value.name);
-                    const anchor = scope.computed<UI.Anchor>(() => ({ point: "TOPLEFT", x: 8, y: -8 - index.value * 20 }));
-                    return <text value={name} anchor={anchor} />;
-                }}
-            </For>
+            {members.value.map((member, index) => (
+                <text key={member.id} value={member.name} anchor={{ point: "TOPLEFT", x: 8, y: -8 - index * 20 }} />
+            ))}
         </box>
     );
 }
