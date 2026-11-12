@@ -189,7 +189,9 @@ export function watchEnteringWorld(subscribe: Subscribe, onEnter: (this: void) =
 
 Configure the `@kumi/wow/events` alias to `wow/events.ts` for the transport type in this example. The host's transport registers the game event and returns a function that unregisters it. `createEvents` removes the event name before passing the payload to your handler. [Adapter exports](../wow/index.ts), [frame types](../wow/frames.ts), [events](../wow/events.ts), [shared contracts](../wow/contract.ts)
 
-Import `Frame`, `Button`, `Texture`, `FontString`, and `AnimationGroup` from `@kumi/wow` for native UI code. Use `FrameMap` to get the type for a specific `createFrame` kind. For Blizzard templates, extend the native type with the template's own fields. The client still decides whether it allows protected operations.
+Import `Frame`, `Button`, `StatusBar`, `Texture`, `FontString`, and `AnimationGroup` from `@kumi/wow` for native UI code. Use `FrameMap` to get the type for a specific `createFrame` kind. For Blizzard templates, extend the native type with the template's own fields. The client still decides whether it allows protected operations.
+
+`StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
 
 ### Console variables
 

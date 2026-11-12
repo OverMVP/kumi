@@ -80,6 +80,11 @@ type Tooltip = Omit<GameTooltip, "SetText"> & {
     SetText(this: object, text: string | SecretValue<string>, r?: number, g?: number, b?: number,
         alpha?: number | SecretValue<number>, wrap?: boolean | SecretValue<boolean>): void;
 };
+type NativeStatusBar = Omit<SimpleStatusBar, "SetValue" | "SetMinMaxValues"> & {
+    SetValue(this: object, value: number | SecretValue<number>, interpolation?: Parameters<SimpleStatusBar["SetValue"]>[1]): void;
+    SetMinMaxValues(this: object, minValue: number | SecretValue<number>, maxValue: number | SecretValue<number>,
+        interpolation?: Parameters<SimpleStatusBar["SetMinMaxValues"]>[2]): void;
+};
 type ScriptHandler<Frame, Args extends unknown[]> = {
     callback(this: void, frame: Frame, ...args: Args): void;
 }["callback"];
@@ -115,7 +120,7 @@ export interface FrameMap {
     CheckButton: NativeFrame<SimpleCheckbox, ButtonScripts>;
     EditBox: NativeFrame<SimpleEditBox, EditBoxScripts>;
     Slider: NativeFrame<SimpleSlider, CommonScripts & { OnValueChanged: [value: number, userInput: boolean] }>;
-    StatusBar: NativeFrame<SimpleStatusBar, CommonScripts & { OnValueChanged: [value: number] }>;
+    StatusBar: NativeFrame<NativeStatusBar, CommonScripts & { OnValueChanged: [value: number | SecretValue<number>] }>;
     ScrollFrame: NativeFrame<SimpleScrollFrame, ScrollScripts>;
     MessageFrame: NativeFrame<SimpleMessageFrame, CommonScripts>;
     Model: NativeFrame<SimpleModel, CommonScripts>;
@@ -127,6 +132,7 @@ export interface FrameMap {
 
 export type Frame = FrameMap["Frame"];
 export type Button = FrameMap["Button"];
+export type StatusBar = FrameMap["StatusBar"];
 export type FrameType = keyof FrameMap;
 export type FrameParent = Pick<SimpleObject, "GetObjectType">;
 /** For adapters that restore event subscriptions on a Blizzard-owned frame. */
