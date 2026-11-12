@@ -1,5 +1,5 @@
 import { cvar, defineCVars, type RuntimeScope } from "../src";
-import { api, asTexture, cvars, createFrame, createWoWCVars, reveal, type EventApi, type Texture } from "../wow";
+import { api, asTexture, cvars, createFrame, createWoWCVars, reveal, setRawField, type EventApi, type Texture } from "../wow";
 
 export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     const [name] = api.UnitName("player");
@@ -54,4 +54,11 @@ export function checkCVarTypes() {
     // @ts-expect-error The addon setting is a boolean.
     local.write("addonCompactMode", 1);
     return { density, queue };
+}
+
+export function checkRawFieldTypes(table: object) {
+    setRawField(table, "enabled", false);
+    setRawField(table, 71, undefined);
+    // @ts-expect-error Only Lua tables can hold raw fields.
+    setRawField(3, "enabled", true);
 }

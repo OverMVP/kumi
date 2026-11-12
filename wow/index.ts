@@ -19,7 +19,7 @@ export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 export { mountNative } from "./view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
-export { rawField, weakKeys } from "./lua-table";
+export { rawField, setRawField, weakKeys } from "./lua-table";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;

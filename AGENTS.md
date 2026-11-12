@@ -36,7 +36,8 @@ Native WoW JSX supports frame, text, button, and editbox nodes with reactive bin
 
 The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.
 
-`rawField` reads string or numeric Lua keys without invoking a metatable.
+`rawField` reads string or numeric Lua keys without invoking a metatable. Use `setRawField` for writes
+that must bypass the metatable, and pass `undefined` to clear a key.
 
 Settings previews can specify `tab` for hosts to render them only on a matching tab. Use `luaString.format` for WoW display strings that need Lua's numeric formatting.
 
