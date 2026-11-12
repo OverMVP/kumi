@@ -6,8 +6,8 @@ import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
-export type { AnimationGroup, Button, FontString, Frame, FrameEventRegistration, FrameMap, FrameType, FrameParent,
-    Region, StatusBar, Texture } from "./frames";
+export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
+    FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
