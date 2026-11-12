@@ -47,3 +47,5 @@ Frame wrappers expose typed `GetScript` for saving native handlers. Adapters tha
 Frame and texture animation groups share typed Alpha, Rotation, Scale, and Translation animation methods.
 
 GameTooltip wrappers expose native ownership and optional text colors while preserving the generated secret-value types.
+
+The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Keep addon macro templates and slot-selection policies in the host project.

@@ -69,15 +69,24 @@ interface LegacyGlobals {
     GetMoneyString?(this: void, copper: number, separateThousands?: boolean): string;
     GetRepairAllCost?(this: void): LuaMultiReturn<[cost: number, canRepair: boolean]>;
     RepairAllItems?(this: void, guildBank?: boolean): void;
+    GetNumMacros?(this: void): LuaMultiReturn<[account: number, character: number]>;
+    GetMacroIndexByName?(this: void, name: string): number;
+    GetMacroInfo?(this: void, macro: number | string): LuaMultiReturn<[name?: string, icon?: number, body?: string]>;
+    CreateMacro?(this: void, name: string, icon: number | string, body: string, perCharacter: boolean): number | undefined;
+    EditMacro?(this: void, index: number, name?: string, icon?: number | string, body?: string): number | undefined;
+    PickupMacro?(this: void, macro: number | string): void;
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "IsInGroup"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup"> & LegacyGlobals & {
     readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
         GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
     };
     readonly C_PartyInfo: WoWGlobals["C_PartyInfo"] & { InitiateRolePoll?(this: void): boolean | void };
     readonly C_Timer: TimerApi;
+    readonly Constants: Omit<WoWGlobals["Constants"], "MacroConsts"> & {
+        readonly MacroConsts?: { readonly MAX_ACCOUNT_MACROS?: number; readonly MAX_CHARACTER_MACROS?: number };
+    };
     readonly UIParent: FrameParent;
     IsInGroup(this: void, category?: number): boolean;
 };
