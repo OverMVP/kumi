@@ -5,6 +5,8 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 | Directory | Responsibility |
 | --- | --- |
 | [`src/`](src) | JSX, scoped reactivity, routines, themes, and route matching |
+| [`ui/`](ui) | `@kumi/ui` components and the automatic JavaScript JSX runtime |
+| [`motion/`](motion) | `@kumi/motion` transitions and timing |
 | [`wow/`](wow) | WoW API access, typed frames, and scoped event subscriptions |
 | [`builder/`](builder) | Rust `kumi-pack` CLI and Blizzard documentation reader |
 
@@ -18,31 +20,27 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 - [Experimental TypeScript compiler](docs/compiler.md) documents the Rust Lua backend and supported syntax.
 - [API reference](docs/api.md) covers elements and controls, reactive state, routines, themes, and the WoW adapter.
 
-## Write a settings page
+## Compose a view
 
 ```tsx
 import * as UI from "@kumi/core"
+import { Box, Button, Text } from "@kumi/ui"
 
-interface Settings {
-    roleCheck: boolean
-    pullSeconds: number
+interface ReadyPanelProps {
+    onReady: () => void
 }
 
-const { Toggle, Slider } = UI.fieldsFor<Settings>()
-
-export function LeaderToolsPage() {
+export function ReadyPanel({ onReady }: ReadyPanelProps) {
     return (
-        <UI.SettingsPage.Root title="Leader tools" subtitle="Ready checks and pull timers">
-            <UI.SettingsPage.Section key="group" title="Group">
-                <Toggle field="roleCheck" label="Role check" default={true} />
-                <Slider field="pullSeconds" label="Pull timer" min={1} max={60} default={10} />
-            </UI.SettingsPage.Section>
-        </UI.SettingsPage.Root>
+        <Box width={220} height={74}>
+            <Text value="Group" anchor={{ point: "TOP", y: -8 }} />
+            <Button value="Ready check" width={144} height={26} anchor={{ point: "BOTTOM", y: 8 }} onClick={onReady} />
+        </Box>
     )
 }
 ```
 
-This component returns a typed tree. A host mounts the tree and connects the controls to its settings store. A browser preview can render the same tree with mock game services. [Elements and field types](src/elements.ts)
+The same component can receive a real ready-check callback in WoW and a mock callback in a browser. The addon owns its settings page, field labels, and placement. [Component examples](docs/components.md)
 
 ## Generate WoW types
 

@@ -23,6 +23,7 @@
 - Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
 - Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`. Add declarations missing from the client export in `wow/native.ts` and leave generated types untouched.
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
+- Put reusable host-independent widgets in `ui/` and the animation entry point in `motion/`. Both depend on the core. Keep project-specific page composition in the addon. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
 - Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), [component examples](docs/components.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
 - Run the relevant typecheck and linters. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.
 - Start work from `develop` and target it with development pull requests. Build a release on `release/<version>` from `develop`, merge it into `main`, then merge `main` back into `develop`.
@@ -35,6 +36,8 @@ Current implementation: scoped WoW events, typed frame creation, and client-deri
 Native WoW JSX supports frame, text, button, and editbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
 
 Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `Box` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
+
+The `@kumi/ui` source package exposes native component nodes and the automatic JavaScript JSX runtime. Lua builds use classic JSX with TypeScriptToLua. The `@kumi/motion` source package exposes transitions and timing.
 
 The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.
 

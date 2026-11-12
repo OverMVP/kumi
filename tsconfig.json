@@ -10,8 +10,9 @@
     "noEmit": true,
     "types": [],
     "paths": {
+      "@kumi/core": ["./src/index.ts"],
       "@kumi/wow-generated": ["./build/types/wow-api.d.ts", "./.kumi/types/wow-api.d.ts"]
     }
   },
-  "include": ["src/**/*.ts", "wow/**/*.ts", "tests/**/*.ts", "examples/**/*.ts", "examples/**/*.tsx"]
+  "include": ["src/**/*.ts", "wow/**/*.ts", "ui/**/*.ts", "motion/**/*.ts", "tests/**/*.ts", "examples/**/*.ts", "examples/**/*.tsx"]
 }

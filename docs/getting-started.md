@@ -54,7 +54,11 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
     "jsx": "react",
     "jsxFactory": "UI.createElement",
     "paths": {
+      "@/*": ["./src/*"],
       "@kumi/core": ["./vendor/kumi/src/index.ts"],
+      "@kumi/ui": ["./vendor/kumi/ui/index.ts"],
+      "@kumi/ui/*": ["./vendor/kumi/ui/*"],
+      "@kumi/motion": ["./vendor/kumi/motion/index.ts"],
       "@kumi/wow": ["./vendor/kumi/wow/index.ts"],
       "@kumi/wow/contract": ["./vendor/kumi/wow/contract.ts"],
       "@kumi/wow-generated": ["./build/types/wow-api.d.ts"]
@@ -69,6 +73,13 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
 ```
 
 Import kumi as `UI` in TSX files so the JSX factory is in scope. Run `wow-api` before typechecking code that imports the WoW adapter. List the compiled entry files in your addon's `.toc`, with shared code loaded before its consumers. [Generate WoW types](../README.md#generate-wow-types)
+
+Projects that inherit paths can extend `vendor/kumi/tsconfig.app.json` for the `@/` alias. In Vite, add
+`viteProjectAliases()` from `vendor/kumi/builder/vite-project.mjs` to resolve the same alias to `src/`.
+
+JavaScript hosts can set `jsx: "react-jsx"` and `jsxImportSource: "@kumi/ui"` without importing a JSX factory in
+each view. Configure the Vite JSX transform to use the same import source. For the Lua build, use the classic JSX
+configuration above with the current TypeScriptToLua version.
 
 ## Connect a view to the host
 
