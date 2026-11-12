@@ -20,6 +20,9 @@ export const wowCVarSchema = defineCVars({
     weatherDensity: cvar.oneOf(0, 1, 2, 3),
     ffxGlow: cvar.boolean,
     ffxDeath: cvar.boolean,
+    colorblindMode: cvar.boolean,
+    colorblindSimulator: cvar.oneOf(0, 1, 2, 3),
+    colorblindWeaknessFactor: cvar.number,
     showToastWindow: cvar.boolean,
     toastDuration: cvar.number,
 });

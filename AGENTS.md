@@ -11,6 +11,7 @@
 - Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.
 - Use the typed `luaString` adapter for Lua pattern iteration and native byte ranges.
 - Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
+- The WoW CVar schema covers colorblind mode, the simulator filter and its numeric strength.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
 - Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
 - Process local image imports at build time. The Rust encoder writes RGBA TGA files. The host packages the files listed in the per-bundle manifests.
