@@ -10,6 +10,7 @@ import { animateVisibility } from "./transition";
 type Frame = FrameMap["Frame"];
 type Region = Pick<ReturnType<Frame["CreateFontString"]>, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetPoint" | "SetShown" | "SetAlpha">;
 type Layout = Element<"frame">["props"];
+const headingSizes = [24, 20, 18, 16, 14, 12] as const;
 export interface NativeViewOptions {
     frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
@@ -25,6 +26,9 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     let point: Anchor["point"] | undefined;
     let x = 0, y = 0, motionOffset = 0;
     let opacity = 1, motionAlpha = 1;
+    const width = props.width ?? props.style?.width;
+    const height = props.height ?? props.style?.height;
+    const baseOpacity = props.opacity ?? props.style?.opacity;
     const anchor = (at: Anchor["point"], x: number, y: number) => {
         if (!props.fullWidth) {
             region.SetPoint(at, parent, at, x, y);
@@ -43,14 +47,14 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         x = nextX;
         y = nextY;
         anchor(point, x, y + motionOffset);
-    }) ?? (!props.fullWidth && props.width !== undefined ? bind(scope, props.width, value => region.SetWidth(value)) : undefined)
-        ?? (props.height !== undefined ? bind(scope, props.height, value => region.SetHeight(value)) : undefined)
-        ?? (props.opacity !== undefined ? bind(scope, props.opacity, value => {
+    }) ?? (!props.fullWidth && width !== undefined ? bind(scope, width, value => region.SetWidth(value)) : undefined)
+        ?? (height !== undefined ? bind(scope, height, value => region.SetHeight(value)) : undefined)
+        ?? (baseOpacity !== undefined ? bind(scope, baseOpacity, value => {
             opacity = value;
             region.SetAlpha(opacity * motionAlpha);
         }) : undefined);
     if (layoutFailure) return layoutFailure;
-    const visibilityTarget = motion && props.opacity !== undefined ? {
+    const visibilityTarget = motion && baseOpacity !== undefined ? {
         SetShown(this: object, shown: boolean) { region.SetShown(shown); },
         SetAlpha(this: object, alpha: number) {
             motionAlpha = alpha;
@@ -83,6 +87,13 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options?: NativeViewOptions,
     motion?: TransitionOptions): Failure | undefined {
     switch (node.kind) {
+        case "fragment": {
+            for (const child of node.children) {
+                const failure = mountChild(parent, child, scope, options, motion);
+                if (failure) return failure;
+            }
+            return;
+        }
         case "transition": {
             const child = onlyChild(node);
             return child ? mountChild(parent, child, scope, options, node.props) : fail("Transition expects exactly one child");
@@ -95,17 +106,19 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return place(widget, parent, node.props, scope, motion);
         }
         case "text": {
-            const { value, align, font } = node.props;
+            const { value, align, font, heading, style } = node.props;
             const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal");
             const placed = place(text, parent, node.props, scope, motion);
             if (placed) return placed;
+            const fontSize = style?.fontSize ?? (heading === undefined ? undefined : headingSizes[heading - 1]);
+            if (fontSize !== undefined) text.SetTextHeight(fontSize);
             options?.text?.(text, node.props, scope);
             if (align) text.SetJustifyH(align);
             return bind(scope, value, next => text.SetText(next));
         }
         case "image": {
-            const { src, width, height } = node.props;
-            const size = imageSize(src, width, height);
+            const { src, width, height, style } = node.props;
+            const size = imageSize(src, width ?? style?.width, height ?? style?.height);
             if (size.width === undefined || size.height === undefined || size.width <= 0 || size.height <= 0) {
                 return fail("Image requires positive dimensions in WoW");
             }
@@ -235,10 +248,10 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
     const result = protect(() => {
         let tree = render(scope);
         let motion: TransitionOptions | undefined;
-        while (tree.kind === "transition") {
-            motion = tree.props;
-            const child = onlyChild(tree);
-            if (!child) return fail("Transition expects exactly one child");
+        while (tree.kind === "transition" || tree.kind === "fragment") {
+            if (tree.kind === "transition") motion = tree.props;
+            const child = tree.children.length === 1 ? tree.children[0] : undefined;
+            if (!child) return fail("A native view must return one root frame");
             tree = child;
         }
         if (tree.kind !== "frame") return fail("A native view must return a frame");

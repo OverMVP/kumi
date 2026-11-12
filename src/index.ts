@@ -1,4 +1,5 @@
 /// <reference path="./image-imports.d.ts" />
+/// <reference path="./jsx.d.ts" />
 export * from "./elements";
 export * from "./bindings";
 export * from "./cvars";

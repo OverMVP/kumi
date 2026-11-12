@@ -35,6 +35,17 @@ export interface Anchor {
 }
 
 export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+type HeadingTag = `h${HeadingLevel}`;
+const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
+export type ElementKey = string | number;
+
+export interface NativeStyle {
+    width?: number;
+    height?: number;
+    fontSize?: number;
+    opacity?: number;
+}
 
 interface NativeLayout {
     width?: Binding<number>;
@@ -44,12 +55,13 @@ interface NativeLayout {
     shown?: Binding<boolean>;
     opacity?: Binding<number>;
     className?: string;
+    style?: NativeStyle;
 }
 
 interface NativeProps {
     frame: NativeLayout & { part?: string };
     image: Omit<NativeLayout, "width" | "height"> & { src: ImageAsset; width?: number; height?: number; alt?: string };
-    text: NativeLayout & { value: Binding<string>; font?: string; align?: "LEFT" | "CENTER" | "RIGHT" };
+    text: NativeLayout & { value: Binding<string>; font?: string; align?: "LEFT" | "CENTER" | "RIGHT"; heading?: HeadingLevel };
     button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
     editbox: NativeLayout & {
         value: Binding<string>;
@@ -82,15 +94,28 @@ interface NativeProps {
     };
 }
 
-export type NativeTag = keyof NativeProps;
-export interface NativeIntrinsicElements extends NativeProps {
+type LabelProps<Props> = Omit<Props, "value"> & {
+    value?: Binding<string>;
+    children?: string | number | readonly (string | number)[];
+};
+
+type HeadingElements = Record<HeadingTag, LabelProps<Omit<NativeProps["text"], "heading">>>;
+
+interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingElements {
     frame: PropsWithChildren<NativeProps["frame"]>;
+    box: PropsWithChildren<NativeProps["frame"]>;
+    text: LabelProps<NativeProps["text"]>;
+    button: LabelProps<NativeProps["button"]>;
 }
 
+export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: IntrinsicProps[Tag] & { key?: ElementKey } };
+export type NativeTag = keyof NativeIntrinsicElements;
+export type NativeKind<Tag extends NativeTag> = Tag extends "box" ? "frame" : Tag extends HeadingTag ? "text" : Tag;
+
 interface Props extends NativeProps {
-    page: { title: string; subtitle: string; preview?: UIElement };
+    fragment: Record<never, never>;
+    page: { title: string; subtitle: string };
     transition: TransitionOptions;
-    preview: { title: string; style: Style; footer?: string; tab?: string };
     tab: Choice;
     section: { key: string; title: string; style?: Style };
     row: { key?: string };
@@ -114,6 +139,7 @@ interface Props extends NativeProps {
 type Kind = keyof Props;
 export interface Element<K extends Kind> {
     kind: K;
+    key?: ElementKey;
     props: Props[K];
     children: UIElement[];
 }
@@ -138,14 +164,17 @@ function appendChild(child: UINode, result: UIElement[]): void {
     } else if (typeof child === "string" || typeof child === "number") {
         result.push({ kind: "text", props: { value: String(child) }, children: [] });
     } else if (child != null && typeof child !== "boolean") {
-        result.push(child);
+        if (child.kind === "fragment" && child.key === undefined) {
+            for (const node of child.children) result.push(node);
+        } else result.push(child);
     }
 }
 
 function normalizeChildren(children?: UINode): UIElement[] {
     if (isNodeList(children)) {
         if (Object.keys(children).length === children.length
-            && !children.some(child => child == null || typeof child !== "object" || isNodeList(child))) {
+            && !children.some(child => child == null || typeof child !== "object" || isNodeList(child)
+                || child.kind === "fragment" && child.key === undefined)) {
             return children as UIElement[];
         }
     }
@@ -155,8 +184,8 @@ function normalizeChildren(children?: UINode): UIElement[] {
 }
 
 export function createElement<K extends NativeTag>(
-    this: void, component: K, props: PropsWithChildren<NativeProps[K]> | undefined, ...children: UINode[]
-): Element<K>;
+    this: void, component: K, props: NativeIntrinsicElements[K] | undefined, ...children: UINode[]
+): Element<NativeKind<K>>;
 export function createElement<P, E extends UIElement>(
     this: void,
     component: (this: void, props: P) => E,
@@ -170,10 +199,26 @@ export function createElement<P>(
     ...children: UINode[]
 ): UIElement {
     const inputs = props === undefined ? {} as P : props;
+    const { key } = inputs as { key?: ElementKey };
     const positional = normalizeChildren(children);
     const nodes = positional.length > 0 || children.length > 0 ? positional : normalizeChildren((inputs as Children).children);
-    if (typeof component === "string") return { kind: component, props: inputs, children: nodes } as UIElement;
-    return component({ ...inputs, children: nodes });
+    if (typeof component === "string") {
+        if (component === "box") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
+        const heading = headingLevels[component as HeadingTag];
+        if (component === "text" || component === "button" || heading !== undefined) {
+            const kind = component === "button" ? "button" : "text";
+            const label = (inputs as { value?: Binding<string> }).value;
+            if (label !== undefined && heading === undefined) return { kind, key, props: inputs, children: nodes } as UIElement;
+            let text = "";
+            if (label === undefined) {
+                for (const node of nodes) if (node.kind === "text" && typeof node.props.value === "string") text += node.props.value;
+            }
+            return { kind, key, props: { ...inputs, value: label ?? text, heading }, children: [] } as UIElement;
+        }
+        return { kind: component, key, props: inputs, children: nodes } as UIElement;
+    }
+    const element = component({ ...inputs, children: nodes });
+    return key === undefined || element.key === key ? element : { ...element, key };
 }
 
 function define<K extends Kind>(kind: K) {
@@ -184,7 +229,7 @@ function define<K extends Kind>(kind: K) {
 }
 
 export const Page = define("page");
-export const Preview = define("preview");
+export const Fragment = define("fragment");
 export const Tab = define("tab");
 export const Section = define("section");
 export const Transition = define("transition");

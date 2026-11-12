@@ -34,7 +34,7 @@ The following table describes the settings schema exports of `@kumi/core`.
 | API | Purpose |
 | --- | --- |
 | `createElement(Component, props, ...children)` | JSX factory. Calls the component and returns its `UIElement`. |
-| `Page`, `Tab`, `Section`, `Preview` | Describe a page, its tabs, grouped content, and a preview slot. Applications compose these into their own settings UI. |
+| `Page`, `Tab`, `Section` | Describe a page, its tabs, and grouped content. Applications compose these into their own settings UI. |
 | `Row`, `Grid`, `Panel` | Describe a row, a grid with 1–10 columns, or a section with the `Panel` alias. |
 | `Toggle`, `Slider`, `Input` | Bind a boolean, number, or string setting. |
 | `Segmented`, `Carousel` | Select a string key from labeled choices. Carousel entries can also carry a thumbnail and description. |
@@ -71,8 +71,6 @@ export function Controls() {
 ```
 
 The host evaluates `requires` against a boolean field by default. Pass `equals` to require a specific value, for example `requires={{ field: "mode", equals: "custom", text: "Choose Custom first" }}`. Typed controls validate the comparison against the field type. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
-
-`Preview` accepts an optional `tab` key. Hosts can use it to reserve preview space only for the tab that displays the sample.
 
 ## State and lifetimes
 

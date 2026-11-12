@@ -48,7 +48,9 @@ The WoW adapter includes typed legacy group, quest, loot, role check, and cinema
 `rawField` reads string or numeric Lua keys without invoking a metatable. Use `setRawField` for writes
 that must bypass the metatable, and pass `undefined` to clear a key.
 
-Applications compose their settings pages with the page and field nodes. `Preview` can specify `tab` for hosts to render it only on a matching tab. Use `luaString.format` for WoW display strings that need Lua's numeric formatting.
+Applications own their page composition and preview widgets. Build them from native primitives and keep their slots, state, and appearance in the application. Use `luaString.format` for WoW display strings that need Lua's numeric formatting.
+
+Classic and automatic JSX support `box`, `text`, `button`, `h1` through `h6`, and `Fragment`. The renderer maps them to host regions. `style` accepts portable dimensions, opacity, and text size. Keep tag layout and heading defaults general. Preserve explicit JSX keys on element nodes for renderers that reconcile children.
 
 Field requirements may compare another field with an explicit `equals` value. Typed controls check that the value belongs to that field. Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
 

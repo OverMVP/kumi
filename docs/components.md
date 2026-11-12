@@ -1,6 +1,14 @@
 # Components and forms
 
-Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount a frame in WoW. Configure `jsxFactory` as `UI.createElement` and include `src/jsx.d.ts`. Custom component names use PascalCase. Native tags include `<frame>`, `<text>`, `<image>`, `<button>`, `<editbox>`, `<checkbox>`, `<range>`, and `<listbox>`.
+Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount a frame in WoW. With classic JSX, set `jsxFactory` to `UI.createElement` and `jsxFragmentFactory` to `UI.Fragment`, and include `src/jsx.d.ts`. The automatic JSX runtime is available from `@kumi/ui`. Custom component names use PascalCase.
+
+## Intrinsic elements
+
+[Panel.tsx](../examples/Panel.tsx) uses `<box>`, `<h2>`, `<text>`, and `<button>`. Text, headings, and buttons accept a text child or a `value` binding. Use `<image>` for imported assets and `<editbox>`, `<checkbox>`, `<range>`, and `<listbox>` for native controls. `<frame>` remains available as another spelling of `<box>`.
+
+`<>…</>` and `<Fragment>` group children without adding a frame. A mounted WoW view owns one root frame, so a fragment used at the root must contain that one frame. Use a string or number `key` for a stable identity on a child. The JSX runtime records the key on the element. Native views currently bind properties on mount and do not reconcile whole child lists.
+
+Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties are `width`, `height`, `opacity`, and `fontSize` on text. Explicit size and opacity props take precedence and can be reactive. The host can apply additional rules from `className` through its style adapter.
 
 ## State inside and outside a component
 
