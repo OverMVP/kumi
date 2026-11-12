@@ -2,6 +2,7 @@ import type { Anchor, Binding, Element, Runtime, RuntimeScope, TransitionOptions
 import { bindValue } from "../src/bindings";
 import { imageSize } from "../src/images";
 import { fail, ok, type Failure } from "../src/result";
+import { hexToRGB } from "../utils/colors";
 import { createFrame, type FontString, type FrameMap, type FrameParent } from "./frames";
 import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
@@ -14,6 +15,7 @@ const headingSizes = [24, 20, 18, 16, 14, 12] as const;
 export interface NativeViewOptions {
     frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
+    fontSize?(this: void, text: FontString, size: number): void;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
 }
 
@@ -120,15 +122,22 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return place(widget, parent, node.props, scope, motion);
         }
         case "text": {
-            const { value, align, font, heading, style } = node.props;
+            const { value, align, font, fontSize, color, heading, style } = node.props;
             const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal");
             const placed = place(text, parent, node.props, scope, motion);
             if (placed) return placed;
-            const fontSize = style?.fontSize ?? (heading === undefined ? undefined : headingSizes[heading - 1]);
-            if (fontSize !== undefined) text.SetTextHeight(fontSize);
             options?.text?.(text, node.props, scope);
             if (align) text.SetJustifyH(align);
-            return bind(scope, value, next => text.SetText(next));
+            const size = fontSize ?? style?.fontSize ?? (heading === undefined ? undefined : headingSizes[heading - 1]);
+            return (size === undefined ? undefined : bind(scope, size, next => {
+                if (isSecret(next) || !Number.isFinite(next) || next <= 0) return;
+                if (options?.fontSize) options.fontSize(text, next);
+                else text.SetTextHeight(next);
+            })) ?? (color === undefined ? undefined : bind(scope, color, next => {
+                if (isSecret(next)) return;
+                const channels = hexToRGB(next);
+                if (channels) text.SetTextColor(channels[0], channels[1], channels[2], 1);
+            })) ?? bind(scope, value, next => text.SetText(next));
         }
         case "image": {
             const { src, width, height, style } = node.props;

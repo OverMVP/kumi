@@ -62,7 +62,14 @@ interface NativeLayout {
 interface NativeProps {
     frame: NativeLayout & { part?: string };
     image: Omit<NativeLayout, "width" | "height"> & { src: ImageAsset; width?: number; height?: number; alt?: string };
-    text: NativeLayout & { value: Binding<string>; font?: string; align?: "LEFT" | "CENTER" | "RIGHT"; heading?: HeadingLevel };
+    text: NativeLayout & {
+        value: Binding<string>;
+        font?: string;
+        fontSize?: Binding<number>;
+        color?: Binding<string>;
+        align?: "LEFT" | "CENTER" | "RIGHT";
+        heading?: HeadingLevel;
+    };
     button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
     editbox: NativeLayout & {
         value: Binding<string>;

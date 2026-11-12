@@ -10,6 +10,8 @@ Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount 
 
 Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties are `width`, `height`, `opacity`, and `fontSize` on text. Explicit size and opacity props take precedence and can be reactive. The host can apply additional rules from `className` through its style adapter.
 
+Text and heading nodes also take `color` and `fontSize` bindings. Use `#rrggbb` for color and a positive size in UI units. These props update the mounted text only. In WoW, `mountNative` accepts a `fontSize(region, size)` option when the host needs to pick a font object for that size.
+
 ## Render a keyed list
 
 [KeyedList.tsx](../examples/KeyedList.tsx) renders rows from a ref. `For` accepts a readonly array, a ref, or a computed result as `each`. `keyBy` returns a unique string or finite number for each item. Use a stable identifier so each retained row keeps its frame and local state across inserts and reordering.
@@ -40,10 +42,10 @@ Pass `items` directly to `Select.Root` or compose it with `Select.Trigger`, `Sel
 
 ## Work with RGB colors
 
-`@kumi/ui/colors` works in both hosts and can be used before the UI runtime is installed.
+`@kumi/utils` exports color operations that work in both hosts and can be used before the UI runtime is installed. The `@kumi/ui/colors` entry point also exports them.
 
 ```ts
-import { copyRGB, isRGB, mixRGB, type RGB } from "@kumi/ui/colors"
+import { copyRGB, isRGB, mixRGB, type RGB } from "@kumi/utils"
 
 const accent: RGB = [0.95, 0.46, 0.51]
 const color = isRGB(savedColor) ? copyRGB(savedColor) : copyRGB(accent)

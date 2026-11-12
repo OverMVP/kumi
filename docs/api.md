@@ -13,6 +13,7 @@ Import these helpers from `@kumi/utils`. They accept ordinary values and require
 | `replaceFirst(text, search, replacement)` | Replaces the first literal match and inserts the replacement verbatim. An empty search prepends it. |
 | `formatInteger(value, separator?)` | Groups the digits of a safe integer with a comma or the supplied separator. Other values use ordinary string conversion. |
 | `formatDuration(seconds, rounding?)` | Formats `m:ss`. Rounds to the nearest second by default. Use `up` for remaining time or `down` for elapsed time. Negative and non-finite values display as `0:00`. |
+| `rgbToHex(color)`, `hexToRGB(value)` | Convert normalized RGB channels to and from six hex digits. `hexToRGB` returns `undefined` for malformed text. |
 
 ```ts
 import { clamp, formatDuration, formatInteger, isFiniteNumber, replaceFirst } from "@kumi/utils"
