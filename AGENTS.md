@@ -45,3 +45,5 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
 
 Frame and texture animation groups share typed Alpha, Rotation, Scale, and Translation animation methods.
+
+GameTooltip wrappers expose native ownership and optional text colors while preserving the generated secret-value types.

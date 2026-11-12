@@ -75,6 +75,11 @@ type PlayerModel = SimpleModel & {
     SetAnimation(this: object, animation: number): void;
     SetDisplayInfo(this: object, displayId: number): void;
 };
+type Tooltip = Omit<GameTooltip, "SetText"> & {
+    SetOwner(this: object, owner: FrameParent, anchor: string, x?: number, y?: number): void;
+    SetText(this: object, text: string | SecretValue<string>, r?: number, g?: number, b?: number,
+        alpha?: number | SecretValue<number>, wrap?: boolean | SecretValue<boolean>): void;
+};
 type ScriptHandler<Frame, Args extends unknown[]> = {
     callback(this: void, frame: Frame, ...args: Args): void;
 }["callback"];
@@ -117,7 +122,7 @@ export interface FrameMap {
     PlayerModel: NativeFrame<PlayerModel, CommonScripts>;
     SimpleHTML: NativeFrame<SimpleHTML, CommonScripts>;
     Cooldown: NativeFrame<Cooldown, CommonScripts & { OnCooldownDone: [] }>;
-    GameTooltip: NativeFrame<GameTooltip, CommonScripts>;
+    GameTooltip: NativeFrame<Tooltip, CommonScripts>;
 }
 
 export type FrameType = keyof FrameMap;
