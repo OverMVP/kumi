@@ -63,6 +63,10 @@ type FontString = SimpleFontString & LayeredRegion;
 type Texture = Omit<SimpleTexture, "SetTexture"> & LayeredRegion & {
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
 };
+type Tooltip = GameTooltip & {
+    IsOwned(this: object, owner: FrameParent): boolean;
+    SetItemByID?(this: object, itemId: number): void;
+};
 
 type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
     Omit<T, "SetPoint" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
@@ -94,7 +98,7 @@ export interface FrameMap {
     Model: NativeFrame<SimpleModel, CommonScripts>;
     SimpleHTML: NativeFrame<SimpleHTML, CommonScripts>;
     Cooldown: NativeFrame<Cooldown, CommonScripts & { OnCooldownDone: [] }>;
-    GameTooltip: NativeFrame<GameTooltip, CommonScripts>;
+    GameTooltip: NativeFrame<Tooltip, CommonScripts>;
 }
 
 export type FrameType = keyof FrameMap;
