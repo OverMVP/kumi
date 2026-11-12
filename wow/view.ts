@@ -1,9 +1,9 @@
 import type { Anchor, Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
-import { imageSize } from "../src/images";
+import { bindImageSize, positiveImageDimension } from "../src/images";
 import { fail, ok, type Failure } from "../src/result";
 import { hexToRGB } from "../utils/colors";
-import { createFrame, type FontString, type FrameMap, type FrameParent } from "./frames";
+import { createFrame, type FontString, type FrameMap, type FrameParent, type Texture } from "./frames";
 import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
@@ -16,6 +16,7 @@ export interface NativeViewOptions {
     frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     fontSize?(this: void, text: FontString, size: number): void;
+    image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
 }
 
@@ -141,14 +142,18 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         }
         case "image": {
             const { src, width, height, style } = node.props;
-            const size = imageSize(src, width ?? style?.width, height ?? style?.height);
-            if (size.width === undefined || size.height === undefined || size.width <= 0 || size.height <= 0) {
-                return fail("Image requires positive dimensions in WoW");
-            }
+            const size = bindImageSize(scope, src, width ?? style?.width, height ?? style?.height);
+            const imageWidth = positiveImageDimension(scope, size.width);
+            if (!imageWidth.ok) return imageWidth;
+            const imageHeight = positiveImageDimension(scope, size.height);
+            if (!imageHeight.ok) return imageHeight;
             const texture = parent.CreateTexture(undefined, "ARTWORK");
             texture.SetTexture(src.path);
             texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
-            return place(texture, parent, { ...node.props, ...size }, scope, motion);
+            const placed = place(texture, parent, { ...node.props, width: imageWidth.value, height: imageHeight.value }, scope, motion);
+            if (placed) return placed;
+            options?.image?.(texture, parent, node.props);
+            return;
         }
         case "button": {
             const { value, disabled, onClick } = node.props;

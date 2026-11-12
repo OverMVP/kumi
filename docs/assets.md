@@ -17,6 +17,8 @@ export function PlayerPortrait() {
 
 Omit both dimensions to use the original image size. Set either dimension to keep the aspect ratio. Set both to control the rendered width and height independently. The image can take the same `anchor` and reactive `shown` props as a native frame. The browser renderer uses `alt` for accessible text.
 
+`width` and `height` also accept refs and computed bindings. When only one dimension is bound, the other tracks it using the source aspect ratio. In WoW, `mountNative` accepts an `image(texture, parent, props)` hook to style the mounted texture, for example by attaching a mask.
+
 Use static default imports for PNG, JPG, JPEG, WebP, and TGA. A source can live anywhere inside the workspace. Native textures support dimensions up to 4096 pixels per side. Uncompressed RGB or RGBA TGA files with power-of-two dimensions are copied byte-for-byte. Other decoded images are exported as uncompressed RGBA TGA and padded to power-of-two dimensions when needed. The descriptor carries texture coordinates that keep the padding outside the displayed rectangle.
 
 ## Integrate the build

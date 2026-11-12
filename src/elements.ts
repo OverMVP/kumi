@@ -61,7 +61,7 @@ interface NativeLayout {
 
 interface NativeProps {
     frame: NativeLayout & { part?: string };
-    image: Omit<NativeLayout, "width" | "height"> & { src: ImageAsset; width?: number; height?: number; alt?: string };
+    image: NativeLayout & { src: ImageAsset; alt?: string };
     text: NativeLayout & {
         value: Binding<string>;
         font?: string;

@@ -39,6 +39,8 @@ Current implementation: scoped WoW events, typed frame creation, and client-deri
 
 `Image` accepts PNG, JPEG, WebP, and TGA imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies browser-readable URLs.
 
+Image dimensions accept bindings. Preserve the intrinsic aspect ratio when one dimension is omitted. The WoW host can apply texture-specific styling through the native image hook.
+
 Native WoW JSX supports frame, text, image, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `@kumi/ui` exposes the last three controls as `Switch`, `Slider`, and `Select`. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
 
 Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `Box` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
