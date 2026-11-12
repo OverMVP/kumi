@@ -39,6 +39,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut compile_source = None;
     let mut image_source = None;
     let mut image_output = None;
+    let mut image_input_tga = false;
     let mut packager = None;
     let mut source = wow_client::Source {
         docs: wow_client::path_option("KUMI_WOW_DOCS"),
@@ -57,6 +58,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "compile" => compile_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "image" => image_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-output" => image_output = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--image-input-tga" => image_input_tga = true,
             "--routes-dir" => routes_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--check" => check = true,
             "--diff" => diff = true,
@@ -85,11 +87,14 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         } else {
             workspace.join(input)
         };
-        assets::build(&source, &workspace.join(output), check)?;
+        assets::build(&source, &workspace.join(output), check, image_input_tga)?;
         return Ok(true);
     }
     if image_output.is_some() {
         return Err("--image-output requires the image command".into());
+    }
+    if image_input_tga {
+        return Err("--image-input-tga requires the image command".into());
     }
     if let Some(input) = compile_source {
         let input = absolute(workspace.join(input))?;

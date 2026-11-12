@@ -17,7 +17,7 @@ export function PlayerPortrait() {
 
 Omit both dimensions to use the original image size. Set either dimension to keep the aspect ratio. Set both to control the rendered width and height independently. The image can take the same `anchor` and reactive `shown` props as a native frame. The browser renderer uses `alt` for accessible text.
 
-The supported source formats are PNG, JPG, JPEG, and WebP. A source can live anywhere inside the workspace. Use a static default import, including the file extension. Native textures use lossless RGBA, up to 4096 pixels per side. Images with non-power-of-two dimensions are padded and the generated texture coordinates keep the padding outside the displayed rectangle.
+Use static default imports for PNG, JPG, JPEG, WebP, and TGA. A source can live anywhere inside the workspace. Native textures support dimensions up to 4096 pixels per side. Uncompressed RGB or RGBA TGA files with power-of-two dimensions are copied byte-for-byte. Other decoded images are exported as uncompressed RGBA TGA and padded to power-of-two dimensions when needed. The descriptor carries texture coordinates that keep the padding outside the displayed rectangle.
 
 ## Integrate the build
 
@@ -25,6 +25,6 @@ Call `prepareLuaImages` from [builder/lua-assets.mjs](../builder/lua-assets.mjs)
 
 The generated Lua carries the texture path, intrinsic dimensions, and texture coordinates. Source files with identical bytes share one TGA. The packager copies the entries from `assets/<bundle>.json` out of the staged `lua/` tree into the addon whose name you passed to the builder. Paths are relative to that addon's folder. The generated textures live in `KumiGenerated/Assets` alongside the shipped Lua. A development build uses `.kumi` and a production build uses `build`.
 
-Use [viteImageAssets](../builder/vite-assets.mjs) in a Vite preview. The plugin exposes the original image URL through the same typed descriptor. Imports that explicitly use `?url` remain normal Vite URL imports. If the preview uses TypeScript's Vite ambient types, include `vite/types/importMeta.d.ts` in place of `vite/client` so the framework can declare the image import types.
+Use [viteImageAssets](../builder/vite-assets.mjs) in a Vite preview. PNG, JPEG, and WebP imports expose the source URL. For TGA, configure `viteImageAssets({ pack, cacheDir })` with the kumi-pack executable and a cache directory. The plugin generates a PNG for the browser and watches the TGA source for changes. Imports that explicitly use `?url` remain normal Vite URL imports. If the preview uses TypeScript's Vite ambient types, include `vite/types/importMeta.d.ts` in place of `vite/client` so the framework can declare the image import types.
 
-For a single conversion, run `kumi-pack image ./portrait.webp --image-output ./build/portrait.tga`. Adding `--check` verifies the generated output.
+For a single conversion, run `kumi-pack image ./portrait.webp --image-output ./build/portrait.tga`. Use a `.png` output for browser assets. When piping a TGA to the command on standard input, pass `--image-input-tga`. Adding `--check` verifies the generated output.

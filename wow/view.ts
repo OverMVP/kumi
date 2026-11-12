@@ -2,7 +2,7 @@ import type { Anchor, Binding, Element, Runtime, RuntimeScope, TransitionOptions
 import { bindValue } from "../src/bindings";
 import { imageSize } from "../src/images";
 import { fail, ok, type Failure } from "../src/result";
-import { createFrame, type FrameMap, type FrameParent } from "./frames";
+import { createFrame, type FontString, type FrameMap, type FrameParent } from "./frames";
 import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
@@ -10,6 +10,11 @@ import { animateVisibility } from "./transition";
 type Frame = FrameMap["Frame"];
 type Region = Pick<ReturnType<Frame["CreateFontString"]>, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetPoint" | "SetShown" | "SetAlpha">;
 type Layout = Element<"frame">["props"];
+export interface NativeViewOptions {
+    frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
+    text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
+    slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
+}
 
 function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void) {
@@ -20,6 +25,16 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     let point: Anchor["point"] | undefined;
     let x = 0, y = 0, motionOffset = 0;
     let opacity = 1, motionAlpha = 1;
+    const anchor = (at: Anchor["point"], x: number, y: number) => {
+        if (!props.fullWidth) {
+            region.SetPoint(at, parent, at, x, y);
+            return;
+        }
+        const left = at.startsWith("TOP") ? "TOPLEFT" : at.startsWith("BOTTOM") ? "BOTTOMLEFT" : "LEFT";
+        const right = at.startsWith("TOP") ? "TOPRIGHT" : at.startsWith("BOTTOM") ? "BOTTOMRIGHT" : "RIGHT";
+        region.SetPoint(left, parent, left, x, y);
+        region.SetPoint(right, parent, right, x, y);
+    };
     const layoutFailure = bind(scope, props.anchor ?? { point: "CENTER" }, next => {
         const nextX = next.x ?? 0, nextY = next.y ?? 0;
         if (point === next.point && x === nextX && y === nextY) return;
@@ -27,8 +42,8 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         point = next.point;
         x = nextX;
         y = nextY;
-        region.SetPoint(point, parent, point, x, y + motionOffset);
-    }) ?? (props.width !== undefined ? bind(scope, props.width, value => region.SetWidth(value)) : undefined)
+        anchor(point, x, y + motionOffset);
+    }) ?? (!props.fullWidth && props.width !== undefined ? bind(scope, props.width, value => region.SetWidth(value)) : undefined)
         ?? (props.height !== undefined ? bind(scope, props.height, value => region.SetHeight(value)) : undefined)
         ?? (props.opacity !== undefined ? bind(scope, props.opacity, value => {
             opacity = value;
@@ -44,8 +59,7 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     } : region;
     const show = motion ? animateVisibility(visibilityTarget, parent, scope, motion, offset => {
         motionOffset = offset;
-        const anchor = point ?? "CENTER";
-        region.SetPoint(anchor, parent, anchor, x, y + offset);
+        anchor(point ?? "CENTER", x, y + offset);
     })
         : (shown: boolean) => region.SetShown(shown);
     if (motion || props.shown !== undefined) return bind(scope, props.shown ?? true, show);
@@ -55,27 +69,37 @@ function onlyChild(node: Element<"transition">) {
     return node.children.length === 1 ? node.children[0] : undefined;
 }
 
-function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, motion?: TransitionOptions): Failure | undefined {
+function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
+    options?: NativeViewOptions, motion?: TransitionOptions): Failure | undefined {
+    const placed = place(frame, parent, node.props, scope, motion);
+    if (placed) return placed;
+    options?.frame?.(frame, node.props, scope);
+    for (const child of node.children) {
+        const failure = mountChild(frame, child, scope, options);
+        if (failure) return failure;
+    }
+}
+
+function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options?: NativeViewOptions,
+    motion?: TransitionOptions): Failure | undefined {
     switch (node.kind) {
         case "transition": {
             const child = onlyChild(node);
-            return child ? mountChild(parent, child, scope, node.props) : fail("Transition expects exactly one child");
+            return child ? mountChild(parent, child, scope, options, node.props) : fail("Transition expects exactly one child");
         }
-        case "frame": {
-            const frame = createFrame("Frame", undefined, parent);
-            const placed = place(frame, parent, node.props, scope, motion);
-            if (placed) return placed;
-            for (const child of node.children) {
-                const failure = mountChild(frame, child, scope);
-                if (failure) return failure;
-            }
-            return;
+        case "frame":
+            return mountFrame(createFrame("Frame", undefined, parent), parent, node, scope, options, motion);
+        case "slot": {
+            const widget = options?.slot?.(parent, node.props.name, scope);
+            if (!widget) return fail(`No native widget for slot '${node.props.name}'`);
+            return place(widget, parent, node.props, scope, motion);
         }
         case "text": {
             const { value, align, font } = node.props;
             const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal");
             const placed = place(text, parent, node.props, scope, motion);
             if (placed) return placed;
+            options?.text?.(text, node.props, scope);
             if (align) text.SetJustifyH(align);
             return bind(scope, value, next => text.SetText(next));
         }
@@ -133,7 +157,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, motion?
 }
 
 /** Build one WoW frame tree and bind reactive props for its mounted lifetime. */
-export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement) {
+export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
+    options?: NativeViewOptions) {
     const scope = runtime.scope();
     const result = protect(() => {
         let tree = render(scope);
@@ -147,12 +172,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         if (tree.kind !== "frame") return fail("A native view must return a frame");
         const frame = createFrame("Frame", undefined, parent);
         scope.onDispose(() => frame.Hide());
-        const placed = place(frame, parent, tree.props, scope, motion);
-        if (placed) return placed;
-        for (const child of tree.children) {
-            const failure = mountChild(frame, child, scope);
-            if (failure) return failure;
-        }
+        const failure = mountFrame(frame, parent, tree, scope, options, motion);
+        if (failure) return failure;
         return ok({ frame, dispose: scope.dispose });
     });
     const mounted = result.ok ? result.value : result;

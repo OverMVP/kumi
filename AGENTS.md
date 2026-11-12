@@ -17,7 +17,7 @@
 - The WoW CVar schema covers colorblind mode, the simulator filter and its numeric strength.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
 - Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
-- Process local image imports at build time. The Rust encoder writes RGBA TGA files. The host packages the files listed in the per-bundle manifests.
+- Process local image imports at build time. Preserve ready-made WoW TGA bytes and normalize other textures in the Rust builder. The host packages the per-bundle manifest. The Vite adapter caches PNGs for TGA sources.
 - Use the shared `renderRoute` to apply nested layouts in WoW and browser hosts. Keep route scope ownership in the host.
 - Declare feature dependencies in `<feature>.module.ts` with `imports`, `providers`, and `exports`. Keep host input bindings and the container in the application.
 - Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
@@ -30,9 +30,11 @@
 
 Current implementation: scoped WoW events, typed frame creation, and client-derived API types target Retail 12.1.5.70783. Frame wrappers include typed alpha, scale, and translation animations, font and texture regions, and numeric texture file IDs. The WoW adapter can look up a registered slash command by alias. The CLI compares signatures with `wow-api --diff`. Host applications supply the event transport and their build hooks.
 
-`Image` accepts PNG, JPEG, and WebP imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies the original URL for the browser.
+`Image` accepts PNG, JPEG, WebP, and TGA imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies browser-readable URLs.
 
 Native WoW JSX supports frame, text, button, and editbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
+
+Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `Box` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
 
 The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.
 

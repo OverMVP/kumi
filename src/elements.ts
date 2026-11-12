@@ -39,6 +39,7 @@ export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
 interface NativeLayout {
     width?: Binding<number>;
     height?: Binding<number>;
+    fullWidth?: boolean;
     anchor?: Binding<Anchor>;
     shown?: Binding<boolean>;
     opacity?: Binding<number>;
@@ -46,7 +47,7 @@ interface NativeLayout {
 }
 
 interface NativeProps {
-    frame: NativeLayout;
+    frame: NativeLayout & { part?: string };
     image: Omit<NativeLayout, "width" | "height"> & { src: ImageAsset; width?: number; height?: number; alt?: string };
     text: NativeLayout & { value: Binding<string>; font?: string; align?: "LEFT" | "CENTER" | "RIGHT" };
     button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
@@ -60,7 +61,7 @@ interface NativeProps {
 
 export type NativeTag = keyof NativeProps;
 export interface NativeIntrinsicElements extends NativeProps {
-    frame: NativeProps["frame"] & Children;
+    frame: PropsWithChildren<NativeProps["frame"]>;
 }
 
 interface Props extends NativeProps {
@@ -84,6 +85,7 @@ interface Props extends NativeProps {
     note: { text: string };
     position: { title: string; text: string };
     custom: { slot: string; label?: string; anchor?: Anchor };
+    slot: NativeLayout & { name: string };
 }
 
 type Kind = keyof Props;
@@ -94,41 +96,66 @@ export interface Element<K extends Kind> {
 }
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
-type Children = { children?: UIElement | UIElement[] };
-type Child = UIElement | readonly Child[] | false | undefined;
+export type UINode = UIElement | readonly UINode[] | string | number | boolean | null | undefined;
+type Children = { children?: UINode };
+export type PropsWithChildren<Props extends object = object> = Props & Children;
+export type FC<Props extends object = object, Output extends UIElement = UIElement> =
+    (this: void, props: PropsWithChildren<Props>) => Output;
 
-function flatten(children: readonly Child[], result: UIElement[]) {
-    for (const child of children) {
-        if (Array.isArray(child)) flatten(child, result);
-        else if (child) result.push(child as UIElement);
+function isNodeList(node: UINode): node is readonly UINode[] {
+    return node != null && typeof node === "object" && !("kind" in node);
+}
+
+function appendChild(child: UINode, result: UIElement[]): void {
+    if (isNodeList(child)) {
+        // Lua's nil entries can leave holes in a JSX list. Keep the remaining children in order.
+        const entries = Object.entries(child);
+        entries.sort((left, right) => Number(left[0]) - Number(right[0]));
+        for (const [, item] of entries) appendChild(item, result);
+    } else if (typeof child === "string" || typeof child === "number") {
+        result.push({ kind: "text", props: { value: String(child) }, children: [] });
+    } else if (child != null && typeof child !== "boolean") {
+        result.push(child);
     }
-    return result;
+}
+
+function normalizeChildren(children?: UINode): UIElement[] {
+    if (isNodeList(children)) {
+        if (Object.keys(children).length === children.length
+            && !children.some(child => child == null || typeof child !== "object" || isNodeList(child))) {
+            return children as UIElement[];
+        }
+    }
+    const nodes: UIElement[] = [];
+    appendChild(children, nodes);
+    return nodes;
 }
 
 export function createElement<K extends NativeTag>(
-    this: void, component: K, props: NativeProps[K] | undefined, ...children: Child[]
+    this: void, component: K, props: PropsWithChildren<NativeProps[K]> | undefined, ...children: UINode[]
 ): Element<K>;
 export function createElement<P, E extends UIElement>(
     this: void,
     component: (this: void, props: P) => E,
     props: P | undefined,
-    ...children: Child[]
+    ...children: UINode[]
 ): E;
 export function createElement<P>(
     this: void,
     component: NativeTag | ((this: void, props: P) => UIElement),
     props: P | undefined,
-    ...children: Child[]
+    ...children: UINode[]
 ): UIElement {
     const inputs = props === undefined ? {} as P : props;
-    const nodes = children.some(child => !child || Array.isArray(child)) ? flatten(children, []) : children as UIElement[];
+    const positional = normalizeChildren(children);
+    const nodes = positional.length > 0 || children.length > 0 ? positional : normalizeChildren((inputs as Children).children);
     if (typeof component === "string") return { kind: component, props: inputs, children: nodes } as UIElement;
     return component({ ...inputs, children: nodes });
 }
 
 function define<K extends Kind>(kind: K) {
     return (props: Props[K] & Children): Element<K> => {
-        const children = Array.isArray(props.children) ? props.children : props.children ? [props.children] : [];
+        const children = normalizeChildren(props.children);
         return { kind, props, children };
     };
 }
@@ -172,9 +199,11 @@ export const ColorPicker = define("color");
 export const Note = define("note");
 export const Position = define("position");
 export const Frame = define("frame");
+export const Box = Frame;
 export const Text = define("text");
 export const Image = define("image");
 export const NativeSlot = define("custom");
+export const Slot = define("slot");
 
 type KeysOfType<State, Value> = {
     [K in keyof State & string]-?: NonNullable<State[K]> extends Value ? K : never;

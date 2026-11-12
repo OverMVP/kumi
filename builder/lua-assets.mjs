@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const imageExtension = /\.(?:png|jpe?g|webp)$/;
+const imageExtension = /\.(?:png|jpe?g|webp|tga)$/;
 const textureDirectory = "KumiGenerated/Assets";
 
 export async function prepareLuaImages({ ts, program, workspace, output, module, addon, pack, check, writeOutput }) {
@@ -23,7 +23,8 @@ export async function prepareLuaImages({ ts, program, workspace, output, module,
         const texture = `${textureDirectory}/${hash}.tga`;
         const filename = join(output, "asset-modules", module, hash + ".lua");
         const target = join(output, "lua", texture);
-        const conversion = run(pack, ["image", "-", "--image-output", target, ...(check ? ["--check"] : [])],
+        const conversion = run(pack, ["image", "-", "--image-output", target,
+            ...(path.endsWith(".tga") ? ["--image-input-tga"] : []), ...(check ? ["--check"] : [])],
             { windowsHide: true });
         conversion.child.stdin.on("error", () => {});
         conversion.child.stdin.end(data);

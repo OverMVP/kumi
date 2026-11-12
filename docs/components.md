@@ -37,7 +37,41 @@ return <UI.Frame width={width} height={40} anchor={anchor}>
 </UI.Frame>
 ```
 
-Pass arrays of child elements directly in JSX to build a list. Use [Image](assets.md) to render local PNG, JPEG, or WebP files.
+## Compose components with props and slots
+
+`FC<Props>` describes a function component with typed props and optional `children`. Use `PropsWithChildren<Props>`
+when declaring the function directly. `UINode` describes content passed through a prop or between opening and closing
+tags. It accepts elements, text, numbers, nested arrays, and empty conditional entries.
+
+```tsx
+import * as UI from "@kumi/core"
+
+interface NoticeProps {
+    heading: string
+    footer?: UI.UINode
+}
+
+const Notice: UI.FC<NoticeProps> = ({ heading, footer, children }) => (
+    <UI.Box width={240} height={80} anchor={{ point: "TOP", y: -16 }}>
+        <UI.Text value={heading} anchor={{ point: "TOP", y: -8 }} />
+        {children}
+        {footer}
+    </UI.Box>
+)
+
+export const NoticeExample = () => (
+    <Notice heading="Mythic+" footer={<UI.Text value="Ready" anchor={{ point: "BOTTOM", y: 8 }} />}>
+        <UI.Text value="Algeth’ar Academy" />
+    </Notice>
+)
+```
+
+`Box` mounts a frame. Set `fullWidth` to span its parent and use `anchor` for the offset. The WoW host can receive
+typed frame handles through the optional `frame` callback on `mountNative`. Set `part` on a Box to identify it
+to that callback. Use a `Slot` node for a host-owned widget. The `slot` callback receives its parent, name, and scope
+and returns a frame or font string. kumi applies the slot's layout and bindings to the returned region.
+
+Use [Image](assets.md) to render local PNG, JPEG, WebP, or TGA files.
 
 ## Form state and validation
 
