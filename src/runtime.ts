@@ -1,6 +1,15 @@
 import { createScope, ref, type ReadonlyRef } from "./reactivity";
-import { direct, fail, type Failure, type Protect } from "./result";
+import { direct, fail, type Failure, type Protect, type Result } from "./result";
 import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep, type SchedulerOptions } from "./scheduler";
+
+export interface RuntimeScope extends ReturnType<typeof createScope> {
+    fork(this: void): RuntimeScope;
+    nextTick(this: void, job: Job): void;
+    createRoutine(this: void, steps: readonly RoutineStep[]): {
+        start(this: void): Result<void>;
+        cancel(this: void): void;
+    };
+}
 
 export function createRuntime(clock: Clock, onError?: (this: void, failure: Failure) => void, protect: Protect = direct,
     options?: SchedulerOptions) {
@@ -10,10 +19,17 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
         onError?.(failure);
     }, protect, options);
 
-    function scope() {
+    function scope(): RuntimeScope {
         const reactive = createScope(scheduler);
         return {
             ...reactive,
+            fork: () => {
+                const child = scope();
+                const linked = reactive.onDispose(child.dispose);
+                if (linked.ok) child.onDispose(linked.value);
+                else child.dispose();
+                return child;
+            },
             nextTick: (job: Job) => scheduler.nextTick(() => { if (reactive.isActive()) return job(); }),
             createRoutine: (steps: readonly RoutineStep[]) => {
                 const routine = createRoutine(scheduler, steps);
@@ -30,4 +46,3 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
 }
 
 export type Runtime = ReturnType<typeof createRuntime>;
-export type RuntimeScope = ReturnType<Runtime["scope"]>;

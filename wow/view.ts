@@ -94,6 +94,20 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             return;
         }
+        case "keyedList":
+            return node.props.mount(scope, {
+                mount: (tree, rowScope) => {
+                    const row = createFrame("Frame", undefined, parent);
+                    row.Hide();
+                    rowScope.onDispose(() => row.Hide());
+                    row.SetAllPoints(parent);
+                    const failure = mountChild(row, tree, rowScope, options, motion);
+                    return failure ?? ok(row);
+                },
+                order: rows => {
+                    for (const row of rows) if (!row.IsShown()) row.Show();
+                },
+            });
         case "transition": {
             const child = onlyChild(node);
             return child ? mountChild(parent, child, scope, options, node.props) : fail("Transition expects exactly one child");

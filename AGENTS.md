@@ -25,6 +25,7 @@
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
 - Put reusable host-independent widgets in `ui/` and the animation entry point in `motion/`. Both depend on the core. Keep project-specific page composition in the addon. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
 - Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
+- Reconcile `For` rows by stable keys in the core and mount them through the host. Update retained item and index refs. Validate keys before changing mounted rows. Child scopes release their host regions on removal or parent disposal.
 - Keep pure color operations in `ui/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
 - Keep portable formatting and value helpers in `utils/`. They work without a host, DOM, or UI runtime. Put game-localized formatting and restricted value reads in the host adapter.
 - Keep the `@kumi/utils` entry point as named exports. Put text, number, and formatting implementations in `utils/text.ts`, `utils/number.ts`, and `utils/format.ts`. Use platform-compatible string operations and document rounding and separators explicitly.

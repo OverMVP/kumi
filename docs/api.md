@@ -86,6 +86,7 @@ The host evaluates `requires` against a boolean field by default. Pass `equals` 
 | `scope.nextTick(job)` | Run after pending reactive work settles if the scope is still active. Work can take several frames. Use `runtime.nextTick(job)` for work owned by the host. |
 | `scope.onDispose(cleanup)` | Register cleanup and return a `Result` containing the function that unregisters it. |
 | `scope.dispose()`, `.isActive()` | End the scope and cancel its subscriptions, or check whether it is still active. |
+| `scope.fork()` | Create a child scope using the same scheduler. Disposing the parent also disposes the child. |
 | `createStore<Settings>(read)` | Expose an existing profile as read-only refs. Use `.field(key)` to read a ref and `.sync(key?)` after external writes or a profile switch. |
 
 ```ts

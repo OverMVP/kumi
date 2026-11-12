@@ -1,4 +1,5 @@
 import type { ImageAsset } from "./images";
+import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
 import type { TransitionOptions } from "./transition";
@@ -114,6 +115,7 @@ export type NativeKind<Tag extends NativeTag> = Tag extends "box" ? "frame" : Ta
 
 interface Props extends NativeProps {
     fragment: Record<never, never>;
+    keyedList: { mount: MountKeyedList };
     page: { title: string; subtitle: string };
     transition: TransitionOptions;
     tab: Choice;
@@ -146,6 +148,7 @@ export interface Element<K extends Kind> {
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
 export type UINode = UIElement | readonly UINode[] | string | number | boolean | null | undefined;
+type RenderChild = (this: void, ...args: never[]) => UIElement;
 type Children = { children?: UINode };
 export type PropsWithChildren<Props extends object = object> = Props & Children;
 export type FC<Props extends object = object, Output extends UIElement = UIElement> =
@@ -190,18 +193,22 @@ export function createElement<P, E extends UIElement>(
     this: void,
     component: (this: void, props: P) => E,
     props: P | undefined,
-    ...children: UINode[]
+    ...children: (UINode | RenderChild)[]
 ): E;
 export function createElement<P>(
     this: void,
     component: NativeTag | ((this: void, props: P) => UIElement),
     props: P | undefined,
-    ...children: UINode[]
+    ...children: (UINode | RenderChild)[]
 ): UIElement {
     const inputs = props === undefined ? {} as P : props;
     const { key } = inputs as { key?: ElementKey };
-    const positional = normalizeChildren(children);
-    const nodes = positional.length > 0 || children.length > 0 ? positional : normalizeChildren((inputs as Children).children);
+    const supplied = (inputs as { children?: UINode | RenderChild }).children;
+    const child = children.length === 1 ? children[0] : children.length === 0 ? supplied : undefined;
+    if (typeof component !== "string" && typeof child === "function") {
+        return assignKey(component({ ...inputs, children: child }), key);
+    }
+    const nodes = normalizeChildren(children.length > 0 ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
         if (component === "box") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
         const heading = headingLevels[component as HeadingTag];
@@ -217,7 +224,10 @@ export function createElement<P>(
         }
         return { kind: component, key, props: inputs, children: nodes } as UIElement;
     }
-    const element = component({ ...inputs, children: nodes });
+    return assignKey(component({ ...inputs, children: nodes }), key);
+}
+
+function assignKey(element: UIElement, key: ElementKey | undefined): UIElement {
     return key === undefined || element.key === key ? element : { ...element, key };
 }
 

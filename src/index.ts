@@ -7,6 +7,7 @@ export * from "./form";
 export * from "./frame-scheduler";
 export * from "./module";
 export * from "./images";
+export * from "./keyed-list";
 export * from "./reactivity";
 export * from "./result";
 export { createScheduler, wait } from "./scheduler";
