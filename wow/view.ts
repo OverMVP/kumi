@@ -151,6 +151,78 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             });
             return;
         }
+        case "checkbox": {
+            const { checked, disabled, label, onChange } = node.props;
+            const check = createFrame("CheckButton", undefined, parent, "UICheckButtonTemplate");
+            const caption = check.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
+            caption.SetPoint("LEFT", check, "RIGHT", 4, 0);
+            caption.SetText(label);
+            let current = false;
+            const failure = place(check, parent, node.props, scope, motion) ?? bind(scope, checked, value => {
+                if (isSecret(value)) return;
+                current = value;
+                check.SetChecked(value);
+            }) ?? bind(scope, disabled ?? false, value => check.SetEnabled(!value && onChange !== undefined));
+            if (failure || !onChange) return failure;
+            check.SetScript("OnClick", () => {
+                if (!scope.isActive()) return;
+                const next = check.GetChecked();
+                check.SetChecked(current);
+                if (next !== current) onChange(next);
+            });
+            scope.onDispose(() => check.SetScript("OnClick", undefined));
+            return;
+        }
+        case "range": {
+            const { value, disabled, label, min, max, step = 1, onChange } = node.props;
+            if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(step) || max <= min || step <= 0) {
+                return fail("Invalid slider range");
+            }
+            const slider = createFrame("Slider", undefined, parent, "OptionsSliderTemplate");
+            slider.SetOrientation("HORIZONTAL");
+            slider.SetMinMaxValues(min, max);
+            slider.SetValueStep(step);
+            slider.SetObeyStepOnDrag(true);
+            const caption = slider.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
+            caption.SetPoint("BOTTOM", slider, "TOP", 0, 4);
+            caption.SetText(label);
+            let current = min;
+            const failure = place(slider, parent, node.props, scope, motion) ?? bind(scope, value, next => {
+                if (isSecret(next) || !Number.isFinite(next)) return;
+                slider.SetValue(next, false);
+                current = reveal(slider.GetValue()) ?? min;
+            }) ?? bind(scope, disabled ?? false, next => slider.SetEnabled(!next && onChange !== undefined));
+            if (failure || !onChange) return failure;
+            slider.SetScript("OnValueChanged", (_, raw, userInput) => {
+                if (!userInput || !scope.isActive()) return;
+                const next = reveal(raw);
+                if (next === undefined || next === current) return;
+                slider.SetValue(current, false);
+                onChange(next);
+            });
+            scope.onDispose(() => slider.SetScript("OnValueChanged", undefined));
+            return;
+        }
+        case "listbox": {
+            const { value, disabled, label, items = [], placeholder = label, onChange } = node.props;
+            const dropdown = createFrame("DropdownButton", undefined, parent, "WowStyle1DropdownTemplate");
+            let current: string | undefined;
+            const failure = place(dropdown, parent, node.props, scope, motion) ?? bind(scope, disabled ?? false,
+                next => dropdown.SetEnabled(!next && onChange !== undefined));
+            if (failure) return failure;
+            dropdown.SetupMenu((_, menu) => {
+                for (const { key, label } of items) menu.CreateRadio(label, () => current === key, () => {
+                    if (scope.isActive() && dropdown.IsEnabled() && current !== key) onChange?.(key);
+                });
+            });
+            scope.onDispose(() => dropdown.SetupMenu(() => {}));
+            return bind(scope, value, next => {
+                if (isSecret(next)) return;
+                current = next;
+                dropdown.SetDefaultText(items.find(item => item.key === next)?.label ?? placeholder);
+                dropdown.GenerateMenu();
+            });
+        }
         default:
             return fail(`Cannot mount '${node.kind}' inside a native frame`);
     }

@@ -57,6 +57,29 @@ interface NativeProps {
         onChange?(this: void, value: string): void;
         onBlur?(this: void): void;
     };
+    checkbox: NativeLayout & {
+        checked: Binding<boolean>;
+        disabled?: Binding<boolean>;
+        label: string;
+        onChange?(this: void, checked: boolean): void;
+    };
+    range: NativeLayout & {
+        value: Binding<number>;
+        disabled?: Binding<boolean>;
+        label: string;
+        min: number;
+        max: number;
+        step?: number;
+        onChange?(this: void, value: number): void;
+    };
+    listbox: NativeLayout & {
+        value: Binding<string>;
+        disabled?: Binding<boolean>;
+        label: string;
+        items?: readonly Choice[];
+        placeholder?: string;
+        onChange?(this: void, value: string): void;
+    };
 }
 
 export type NativeTag = keyof NativeProps;
@@ -173,8 +196,7 @@ export const Slider = define("slider");
 export const Segmented = define("segmented");
 const SelectElement = define("select");
 
-function SelectRoot(props: Props["select"] & Children) {
-    const root = SelectElement(props);
+function withSelectParts<K extends "select" | "listbox">(root: Element<K>): Element<K> {
     const trigger = root.children.find(child => child.kind === "selectTrigger");
     const content = root.children.find(child => child.kind === "selectContent");
     const items = content?.children.flatMap(child => child.kind === "selectItem"
@@ -182,8 +204,12 @@ function SelectRoot(props: Props["select"] & Children) {
         : []);
     return {
         ...root,
-        props: { ...props, placeholder: trigger?.props.placeholder ?? props.placeholder, items: items ?? props.items },
+        props: { ...root.props, placeholder: trigger?.props.placeholder ?? root.props.placeholder, items: items ?? root.props.items },
     };
+}
+
+function SelectRoot(this: void, props: PropsWithChildren<Props["select"]>) {
+    return withSelectParts(SelectElement(props));
 }
 
 export const Select = {
@@ -192,6 +218,9 @@ export const Select = {
     Content: define("selectContent"),
     Item: define("selectItem"),
 };
+export function Listbox(this: void, props: PropsWithChildren<Props["listbox"]>) {
+    return withSelectParts(createElement("listbox", props));
+}
 export const Input = define("input");
 export const Carousel = define("tiles");
 export const ColorPicker = define("color");

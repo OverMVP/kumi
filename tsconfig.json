@@ -11,6 +11,7 @@
     "types": [],
     "paths": {
       "@kumi/core": ["./src/index.ts"],
+      "@kumi/ui": ["./ui/index.ts"],
       "@kumi/wow-generated": ["./build/types/wow-api.d.ts", "./.kumi/types/wow-api.d.ts"]
     }
   },

@@ -1,6 +1,6 @@
 # Components and forms
 
-Use `@kumi/core` for component definitions and state, and `@kumi/wow` to mount a frame in WoW. Configure `jsxFactory` as `UI.createElement` and include `src/jsx.d.ts`. Custom component names use PascalCase. The native tags are `<frame>`, `<text>`, `<button>`, and `<editbox>`.
+Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount a frame in WoW. Configure `jsxFactory` as `UI.createElement` and include `src/jsx.d.ts`. Custom component names use PascalCase. Native tags include `<frame>`, `<text>`, `<image>`, `<button>`, `<editbox>`, `<checkbox>`, `<range>`, and `<listbox>`.
 
 ## State inside and outside a component
 
@@ -17,6 +17,12 @@ if (mounted.ok) {
 ```
 
 Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` while building JSX takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
+
+## Compose native controls
+
+[DisplayControls.tsx](../examples/DisplayControls.tsx) shows a switch, slider, and compound select with local refs. `checked` and `value` determine what the control displays. Write the requested value back to the ref in `onChange` to apply it. Pass `disabled` as a boolean or binding. A control without an `onChange` handler displays its value in a disabled state.
+
+Pass `items` directly to `Select.Root` or compose it with `Select.Trigger`, `Select.Content`, and `Select.Item`. Select items use distinct string keys. Provide a `placeholder` for a value with no matching choice. In WoW the select uses the client's retail dropdown template.
 
 ## Work with RGB colors
 

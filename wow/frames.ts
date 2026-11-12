@@ -74,6 +74,14 @@ type ButtonTextureGetter = "GetNormalTexture" | "GetPushedTexture" | "GetHighlig
 type NativeButton = Omit<SimpleButton, ButtonTextureGetter> & {
     [Key in ButtonTextureGetter]: (this: object) => Texture | undefined;
 };
+type MenuDescription = {
+    CreateRadio(this: object, label: string, isSelected: (this: void) => boolean, select: (this: void) => void): void;
+};
+type DropdownButton = NativeButton & {
+    SetDefaultText(this: object, text: string): void;
+    SetupMenu(this: object, generate: (this: void, owner: FrameParent, menu: MenuDescription) => void): void;
+    GenerateMenu(this: object): void;
+};
 type Line = SimpleLine & Pick<LayeredRegion, "Hide" | "Show" | "SetShown" | "IsShown" | "IsVisible">;
 type PlayerModel = SimpleModel & {
     SetUnit(this: object, unit: string): void;
@@ -126,6 +134,7 @@ export interface FrameMap {
     Frame: NativeFrame<SimpleFrame, CommonScripts>;
     Button: NativeFrame<NativeButton, ButtonScripts>;
     CheckButton: NativeFrame<SimpleCheckbox, ButtonScripts>;
+    DropdownButton: NativeFrame<DropdownButton, ButtonScripts>;
     EditBox: NativeFrame<SimpleEditBox, EditBoxScripts>;
     Slider: NativeFrame<SimpleSlider, CommonScripts & { OnValueChanged: [value: number, userInput: boolean] }>;
     StatusBar: NativeFrame<NativeStatusBar, CommonScripts & { OnValueChanged: [value: number | SecretValue<number>] }>;
