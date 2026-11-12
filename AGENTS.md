@@ -48,4 +48,4 @@ Frame and texture animation groups share typed Alpha, Rotation, Scale, and Trans
 
 GameTooltip wrappers expose native ownership and optional text colors while preserving the generated secret-value types.
 
-The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Keep addon macro templates and slot-selection policies in the host project.
+The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Use `macroBook` to read slots and apply out-of-combat writes as Results. Keep addon macro templates and slot-selection policies in the host project.

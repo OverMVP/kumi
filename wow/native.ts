@@ -75,6 +75,7 @@ interface LegacyGlobals {
     CreateMacro?(this: void, name: string, icon: number | string, body: string, perCharacter: boolean): number | undefined;
     EditMacro?(this: void, index: number, name?: string, icon?: number | string, body?: string): number | undefined;
     PickupMacro?(this: void, macro: number | string): void;
+    IsPlayerSpell?(this: void, spellID: number): boolean;
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 

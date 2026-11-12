@@ -207,6 +207,23 @@ const registered = addonCVars.register("MyAddon_ShowHints", true)
 
 The client's generated API describes CVar values as strings. Kumi maintains a schema for known variables with codecs for booleans, text, numbers, bounded integers, and enumerated choices. Use `rawCVars.list()` and `rawCVars.readInfo(name)` for tools that discover names at runtime. Use `createCVars(wowCVarSchema, transport)` to share the typed contract with a preview or test host. [Core codecs](../src/cvars.ts), [WoW schema](../wow/cvar-schema.ts), [WoW transport](../wow/cvars.ts)
 
+### Macro book
+
+`macroBook.index(name)` finds an existing slot. `read(slot)` returns its name, icon and body. `freeSlots()` reports the account and character counts separately. `create`, `edit`, and `pickup` return a `Result` and guard against combat lockdown.
+
+```ts
+import { macroBook } from "@kumi/wow"
+
+const name = "My Macro"
+const body = "#showtooltip\n/use Hearthstone"
+const slot = macroBook.index(name)
+const result = slot === undefined
+    ? macroBook.create(name, 134400, body, true)
+    : macroBook.edit(slot, name, undefined, body)
+```
+
+`create` takes an explicit per-character flag. The host chooses where to put a new macro. [Macro book source](../wow/macro-book.ts)
+
 ### Textures and animations
 
 ```ts

@@ -9,6 +9,7 @@ export { createFrame } from "./frames";
 export type { FrameEventRegistration, FrameMap, FrameType, FrameParent } from "./frames";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
+export { macroBook } from "./macro-book";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";
 export type { WoWCVarEntry, WoWCVarInfo, WoWRawCVars } from "./cvars";
 export { wowCVarSchema } from "./cvar-schema";
