@@ -6,17 +6,42 @@ Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount 
 
 [Panel.tsx](../examples/Panel.tsx) uses `<box>`, `<h2>`, `<text>`, and `<button>`. Text, headings, and buttons accept a text child or a `value` binding. Use `<image>` for imported assets and `<input>` and `<select>` for native controls. `<span>` accepts the same text props as `<text>`. `<frame>` remains available as another spelling of `<box>`.
 
-`<>…</>` and `<Fragment>` group children without adding a frame. A mounted WoW view owns one root frame, so a fragment used at the root must contain that one frame. JSX records a string or number `key` on the element. Use `For` when a list can change after mount.
+`<>…</>` and `<Fragment>` group children without adding a frame. A mounted WoW view owns one root frame, so a fragment used at the root must contain that one frame. JSX records a string or number `key` on the element.
 
 Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties are `width`, `height`, `opacity`, and `fontSize` on text. Explicit size and opacity props take precedence and can be reactive. The host can apply additional rules from `className` through its style adapter.
 
 Text and heading nodes also take `color` and `fontSize` bindings. Use `#rrggbb` for color and a positive size in UI units. These props update the mounted text only. In WoW, `mountNative` accepts a `fontSize(region, size)` option when the host needs to pick a font object for that size.
 
-## Render a keyed list
+## Lists
 
-[KeyedList.tsx](../examples/KeyedList.tsx) renders rows from a ref. `For` accepts a readonly array, a ref, or a computed result as `each`. `keyBy` returns a unique string or finite number for each item. Use a stable identifier so each retained row keeps its frame and local state across inserts and reordering.
+Render lists with `map` and a stable `key`. Put `members.value.map(...)` directly in JSX to subscribe that list to changes. A selector such as `visibleMembers().map(...)` tracks refs read by the selector. Replace the ref's array to add, remove, or reorder members. An ordinary array works with the same syntax and renders its current contents. See [KeyedList.tsx](../examples/KeyedList.tsx).
 
-The row function receives the item ref, zero-based index ref, and row scope. Read the refs inside computed values or handlers. Replace the source array to publish inserts, edits, and removals. Bind the row anchor to its index for placement in WoW. Removing a key ends the row scope and removes or hides its view. WoW retains the underlying frame until reload, so use `For` for bounded lists. A duplicate key reports a failure before any mounted row changes.
+```tsx
+import type { ReadonlyRef } from "@kumi/core"
+
+interface Member {
+  id: string
+  name: string
+}
+
+export function Roster({ members }: { members: ReadonlyRef<readonly Member[]> }) {
+  return (
+    <box width={220} height={120}>
+      {members.value.map((member, index) => (
+        <text
+          key={member.id}
+          value={member.name}
+          anchor={{ point: "TOPLEFT", x: 8, y: -8 - index * 20 }}
+        />
+      ))}
+    </box>
+  )
+}
+```
+
+The key stays with the member when its position changes. Compatible rows keep their native controls and update values, anchors, and other bound props. Rows removed from the array release their subscriptions. Keys must be unique strings or finite numbers within a list. WoW retains allocated frames until reload, so use lists with a bounded number of row changes.
+
+For a custom packager, pass TSX source through [`transformJsxLists`](../builder/jsx-lists.mjs) before compiling it to Lua. A Vite preview can add `viteJsxLists(ts)` from the same module. Both use the same JSX source.
 
 ## State inside and outside a component
 
@@ -32,7 +57,7 @@ if (mounted.ok) {
 }
 ```
 
-Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` while building JSX takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
+Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` in a scalar prop takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
 
 ## Compose native controls
 

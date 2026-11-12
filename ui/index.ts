@@ -1,6 +1,6 @@
 import { createElement, Listbox, Select as SelectParts, type Element } from "@kumi/core";
 
-export { Box, For, Fragment, Image, Slot, Text } from "@kumi/core";
+export { Box, Fragment, Image, Slot, Text } from "@kumi/core";
 export type { FC, PropsWithChildren, UINode } from "@kumi/core";
 export { copyRGB, hexToRGB, isRGB, mixRGB, rgbToHex, type RGB } from "./colors";
 
