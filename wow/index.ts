@@ -4,7 +4,7 @@ import { api, isSecret, reveal } from "./native";
 export { api, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
-export type { FrameMap, FrameType, FrameParent } from "./frames";
+export type { BackdropFrame, BackdropInfo, FrameMap, FrameType, FrameParent } from "./frames";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";

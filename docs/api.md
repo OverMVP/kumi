@@ -118,6 +118,8 @@ const tokens = theme.tokens.value
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
+| `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns a stop function, and unsubscribes on scope disposal. |
 | `clock` | WoW timer adapter for `createRuntime`. |

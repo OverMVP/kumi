@@ -100,10 +100,34 @@ export interface FrameMap {
 export type FrameType = keyof FrameMap;
 export type FrameParent = Pick<SimpleObject, "GetObjectType">;
 
+export interface BackdropInfo {
+    bgFile?: string | number;
+    edgeFile?: string | number;
+    edgeSize?: number;
+    tile?: boolean;
+    tileEdge?: boolean;
+    tileSize?: number;
+    insets?: { left?: number; right?: number; top?: number; bottom?: number };
+}
+
+/** Methods provided by Blizzard's BackdropTemplate mixin. */
+export type BackdropFrame<T extends FrameType = "Frame"> = FrameMap[T] & {
+    SetBackdrop(this: object, info?: BackdropInfo): void;
+    GetBackdrop(this: object): BackdropInfo | undefined;
+    SetBackdropColor(this: object, red: number, green: number, blue: number, alpha?: number): void;
+    SetBackdropBorderColor(this: object, red: number, green: number, blue: number, alpha?: number): void;
+};
+
 declare function CreateFrame<T extends FrameType>(
     this: void, kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
 ): FrameMap[T];
 
+export function createFrame<T extends FrameType>(
+    kind: T, name: string | undefined, parent: FrameParent | undefined, template: "BackdropTemplate", id?: number,
+): BackdropFrame<T>;
+export function createFrame<T extends FrameType>(
+    kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
+): FrameMap[T];
 export function createFrame<T extends FrameType>(
     kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
 ): FrameMap[T] {

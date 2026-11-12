@@ -70,6 +70,14 @@ const [name] = api.UnitName("player")
 const visibleName = reveal(name)
 ```
 
+Pass `"BackdropTemplate"` to `createFrame` to get typed backdrop and border methods.
+
+```ts
+const card = createFrame("Frame", undefined, panel, "BackdropTemplate")
+card.SetBackdrop({ bgFile: "Interface\\Buttons\\WHITE8X8" })
+card.SetBackdropColor(0.08, 0.08, 0.10, 0.9)
+```
+
 Configure `@kumi/core` to point to `src/index.ts`, `@kumi/wow` to `wow/index.ts`, and `@kumi/wow-generated` to the generated declarations. Compile game code with TypeScriptToLua. The declaration types describe Lua values and preserve multiple returns. APIs with secret values or combat restrictions still follow the client's rules.
 
 Use `createEvents(subscribe)` to bind a host's event service. A subscription takes a runtime scope and is cancelled when that scope closes. Event names and payload positions come from the selected client's documentation.
