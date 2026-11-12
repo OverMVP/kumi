@@ -21,12 +21,13 @@ export interface Choice {
 type ConditionValue = boolean | string | number;
 type Requirement = { field: string; text: string; equals?: ConditionValue; transition?: "fast" | "base" };
 
-interface FieldProps {
+interface FieldProps<Value> {
     label: string;
     field: string;
     hint?: string;
     info?: string;
     requires?: Requirement;
+    onChange?(this: void, value: Value): void;
 }
 
 export interface Anchor {
@@ -129,16 +130,16 @@ interface Props extends NativeProps {
     section: { key: string; title: string; style?: Style };
     row: { key?: string };
     grid: { columns: ColumnCount };
-    toggle: FieldProps & { default: boolean };
-    slider: FieldProps & { default: number; min: number; max: number; unit?: string; step?: number };
-    segmented: FieldProps & { default: string; items: Choice[] };
-    select: FieldProps & { default: string; items?: Choice[]; placeholder?: string };
+    toggle: FieldProps<boolean> & { default: boolean };
+    slider: FieldProps<number> & { default: number; min: number; max: number; unit?: string; step?: number };
+    segmented: FieldProps<string> & { default: string; items: Choice[] };
+    select: FieldProps<string> & { default: string; items?: Choice[]; placeholder?: string };
     selectTrigger: { placeholder?: string };
     selectContent: { key?: string };
     selectItem: { value: string; label: string };
-    input: FieldProps & { default?: string; placeholder?: string; maxLetters?: number };
-    tiles: FieldProps & { default: string; items: (Choice & { thumb?: number | string; description?: string })[] };
-    color: FieldProps & { source: string };
+    input: FieldProps<string> & { default?: string; placeholder?: string; maxLetters?: number };
+    tiles: FieldProps<string> & { default: string; items: (Choice & { thumb?: number | string; description?: string })[] };
+    color: FieldProps<readonly [number, number, number]> & { source: string };
     note: { text: string };
     position: { title: string; text: string };
     custom: { slot: string; label?: string; anchor?: Anchor };

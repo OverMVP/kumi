@@ -51,7 +51,7 @@ import * as UI from "@kumi/core"
 type Settings = { enabled: boolean; scale: number; direction: string }
 const { Toggle, Slider, Select } = UI.fieldsFor<Settings>()
 
-export function Controls() {
+export function Controls({ onDirectionChange }: { onDirectionChange: (this: void, value: string) => void }) {
     return (
         <UI.Section key="display" title="Display">
             <UI.Grid columns={2}>
@@ -59,7 +59,7 @@ export function Controls() {
                 <Slider field="scale" label="Scale" default={100} min={50} max={150} unit="%"
                     requires={{ field: "enabled", text: "Enable the panel first" }} />
             </UI.Grid>
-            <Select.Root field="direction" label="Direction" default="left">
+            <Select.Root field="direction" label="Direction" default="left" onChange={onDirectionChange}>
                 <Select.Trigger placeholder="Select a direction" />
                 <Select.Content>
                     <Select.Item value="left" label="Left" />
@@ -70,6 +70,8 @@ export function Controls() {
     )
 }
 ```
+
+Field descriptors support an optional `onChange(value)` callback. A settings host writes the field first, then calls the handler for edits made through the control. Switches pass a boolean, sliders pass a number, text and choice controls pass a string, and color pickers pass an RGB tuple with channels from 0 to 1.
 
 The host evaluates `requires` against a boolean field by default. Pass `equals` to require a specific value, for example `requires={{ field: "mode", equals: "custom", text: "Choose Custom first" }}`. Typed controls validate the comparison against the field type. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
 
