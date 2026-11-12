@@ -1,0 +1,161 @@
+import type { Anchor, Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
+import { bindValue } from "../src/bindings";
+import { imageSize } from "../src/images";
+import { fail, ok, type Failure } from "../src/result";
+import { createFrame, type FrameMap, type FrameParent } from "./frames";
+import { isSecret, reveal } from "./native";
+import { protect } from "./protect";
+import { animateVisibility } from "./transition";
+
+type Frame = FrameMap["Frame"];
+type Region = Pick<ReturnType<Frame["CreateFontString"]>, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetPoint" | "SetShown" | "SetAlpha">;
+type Layout = Element<"frame">["props"];
+
+function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
+    apply: (this: void, value: T) => void) {
+    return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
+}
+
+function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions) {
+    let point: Anchor["point"] | undefined;
+    let x = 0, y = 0, motionOffset = 0;
+    let opacity = 1, motionAlpha = 1;
+    const layoutFailure = bind(scope, props.anchor ?? { point: "CENTER" }, next => {
+        const nextX = next.x ?? 0, nextY = next.y ?? 0;
+        if (point === next.point && x === nextX && y === nextY) return;
+        if (point !== undefined && point !== next.point) region.ClearAllPoints();
+        point = next.point;
+        x = nextX;
+        y = nextY;
+        region.SetPoint(point, parent, point, x, y + motionOffset);
+    }) ?? (props.width !== undefined ? bind(scope, props.width, value => region.SetWidth(value)) : undefined)
+        ?? (props.height !== undefined ? bind(scope, props.height, value => region.SetHeight(value)) : undefined)
+        ?? (props.opacity !== undefined ? bind(scope, props.opacity, value => {
+            opacity = value;
+            region.SetAlpha(opacity * motionAlpha);
+        }) : undefined);
+    if (layoutFailure) return layoutFailure;
+    const visibilityTarget = motion && props.opacity !== undefined ? {
+        SetShown(this: object, shown: boolean) { region.SetShown(shown); },
+        SetAlpha(this: object, alpha: number) {
+            motionAlpha = alpha;
+            region.SetAlpha(opacity * motionAlpha);
+        },
+    } : region;
+    const show = motion ? animateVisibility(visibilityTarget, parent, scope, motion, offset => {
+        motionOffset = offset;
+        const anchor = point ?? "CENTER";
+        region.SetPoint(anchor, parent, anchor, x, y + offset);
+    })
+        : (shown: boolean) => region.SetShown(shown);
+    if (motion || props.shown !== undefined) return bind(scope, props.shown ?? true, show);
+}
+
+function onlyChild(node: Element<"transition">) {
+    return node.children.length === 1 ? node.children[0] : undefined;
+}
+
+function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, motion?: TransitionOptions): Failure | undefined {
+    switch (node.kind) {
+        case "transition": {
+            const child = onlyChild(node);
+            return child ? mountChild(parent, child, scope, node.props) : fail("Transition expects exactly one child");
+        }
+        case "frame": {
+            const frame = createFrame("Frame", undefined, parent);
+            const placed = place(frame, parent, node.props, scope, motion);
+            if (placed) return placed;
+            for (const child of node.children) {
+                const failure = mountChild(frame, child, scope);
+                if (failure) return failure;
+            }
+            return;
+        }
+        case "text": {
+            const { value, align, font } = node.props;
+            const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal");
+            const placed = place(text, parent, node.props, scope, motion);
+            if (placed) return placed;
+            if (align) text.SetJustifyH(align);
+            return bind(scope, value, next => text.SetText(next));
+        }
+        case "image": {
+            const { src, width, height } = node.props;
+            const size = imageSize(src, width, height);
+            if (size.width === undefined || size.height === undefined || size.width <= 0 || size.height <= 0) {
+                return fail("Image requires positive dimensions in WoW");
+            }
+            const texture = parent.CreateTexture(undefined, "ARTWORK");
+            texture.SetTexture(src.path);
+            texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
+            return place(texture, parent, { ...node.props, ...size }, scope, motion);
+        }
+        case "button": {
+            const { value, disabled, onClick } = node.props;
+            const button = createFrame("Button", undefined, parent, "UIPanelButtonTemplate");
+            const failure = place(button, parent, node.props, scope, motion) ??
+                bind(scope, value, next => button.SetText(next)) ??
+                (disabled === undefined ? undefined : bind(scope, disabled, next => button.SetEnabled(!next)));
+            if (failure) return failure;
+            if (onClick) {
+                button.SetScript("OnClick", () => { if (scope.isActive()) onClick(); });
+                scope.onDispose(() => button.SetScript("OnClick", undefined));
+            }
+            return;
+        }
+        case "editbox": {
+            const { value, maxLetters, onChange, onBlur } = node.props;
+            const edit = createFrame("EditBox", undefined, parent, "InputBoxTemplate");
+            const placed = place(edit, parent, node.props, scope, motion);
+            if (placed) return placed;
+            edit.SetAutoFocus(false);
+            if (maxLetters !== undefined) edit.SetMaxLetters(maxLetters);
+            const bound = bind(scope, value, next => { if (reveal(edit.GetText()) !== next) edit.SetText(next); });
+            if (bound) return bound;
+            if (onChange) {
+                edit.SetScript("OnTextChanged", (_, userInput) => {
+                    if (!userInput || !scope.isActive()) return;
+                    const text = reveal(edit.GetText());
+                    if (text !== undefined) onChange(text);
+                });
+            }
+            if (onBlur) edit.SetScript("OnEditFocusLost", () => { if (scope.isActive()) onBlur(); });
+            scope.onDispose(() => {
+                edit.SetScript("OnTextChanged", undefined);
+                edit.SetScript("OnEditFocusLost", undefined);
+                edit.ClearFocus();
+            });
+            return;
+        }
+        default:
+            return fail(`Cannot mount '${node.kind}' inside a native frame`);
+    }
+}
+
+/** Build one WoW frame tree and bind reactive props for its mounted lifetime. */
+export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement) {
+    const scope = runtime.scope();
+    const result = protect(() => {
+        let tree = render(scope);
+        let motion: TransitionOptions | undefined;
+        while (tree.kind === "transition") {
+            motion = tree.props;
+            const child = onlyChild(tree);
+            if (!child) return fail("Transition expects exactly one child");
+            tree = child;
+        }
+        if (tree.kind !== "frame") return fail("A native view must return a frame");
+        const frame = createFrame("Frame", undefined, parent);
+        scope.onDispose(() => frame.Hide());
+        const placed = place(frame, parent, tree.props, scope, motion);
+        if (placed) return placed;
+        for (const child of tree.children) {
+            const failure = mountChild(frame, child, scope);
+            if (failure) return failure;
+        }
+        return ok({ frame, dispose: scope.dispose });
+    });
+    const mounted = result.ok ? result.value : result;
+    if (!mounted.ok) protect(scope.dispose);
+    return mounted;
+}

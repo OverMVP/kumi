@@ -1,26 +1,32 @@
-import { createScope } from "./reactivity";
-import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep } from "./scheduler";
+import { createScope, ref, type ReadonlyRef } from "./reactivity";
+import { direct, fail, type Failure, type Protect } from "./result";
+import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep, type SchedulerOptions } from "./scheduler";
 
-export function createRuntime(clock: Clock) {
-    const scheduler = createScheduler(clock);
+export function createRuntime(clock: Clock, onError?: (this: void, failure: Failure) => void, protect: Protect = direct,
+    options?: SchedulerOptions) {
+    const errors = ref<Failure | undefined>(undefined);
+    const scheduler = createScheduler(clock, failure => {
+        errors.value = failure;
+        onError?.(failure);
+    }, protect, options);
 
     function scope() {
         const reactive = createScope(scheduler);
         return {
             ...reactive,
-            nextTick: (job: Job) => scheduler.nextTick(() => { if (reactive.isActive()) job(); }),
+            nextTick: (job: Job) => scheduler.nextTick(() => { if (reactive.isActive()) return job(); }),
             createRoutine: (steps: readonly RoutineStep[]) => {
                 const routine = createRoutine(scheduler, steps);
                 reactive.onDispose(routine.cancel);
                 return {
-                    start: () => { if (reactive.isActive()) routine.start(); },
+                    start: () => reactive.isActive() ? routine.start() : fail("The reactive scope has been disposed"),
                     cancel: routine.cancel,
                 };
             },
         };
     }
 
-    return { scope, nextTick: scheduler.nextTick };
+    return { scope, frameJobs: scheduler.frames, nextTick: scheduler.nextTick, errors: errors as ReadonlyRef<Failure | undefined> };
 }
 
 export type Runtime = ReturnType<typeof createRuntime>;

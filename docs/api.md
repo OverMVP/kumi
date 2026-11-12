@@ -14,7 +14,7 @@ Use `@kumi/core` for UI descriptions and reactive state. Use `@kumi/wow` for cal
 | `Select.Root`, `.Trigger`, `.Content`, `.Item` | Describe a selector with a placeholder and choices. Pass `items` directly for a simple list. |
 | `ColorPicker` | Describe an RGB field. The renderer resolves the color source. |
 | `Note`, `Position`, `NativeSlot` | Add text, a position-settings entry, or a named slot for a host-owned control. |
-| `Transition` | Describe duration and entry/exit offsets for a host animation. |
+| `Transition` | Wrap a child with entry and exit motion. Set `enter`, `exit`, `duration`, offsets, and a named easing or `timing(progress)` callback. |
 | `fieldsFor<Settings>()` | Get field components that validate field keys against a settings type. |
 
 ```tsx
@@ -43,20 +43,23 @@ export function Controls() {
 }
 ```
 
-The host evaluates `requires` against a boolean field and renders any hint or transition. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
+The host evaluates `requires` against a boolean field by default. Pass `equals` to require a specific value, for example `requires={{ field: "mode", equals: "custom", text: "Choose Custom first" }}`. Typed controls validate the comparison against the field type. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
+
+`SettingsPage.Preview` accepts an optional `tab` key. Hosts can use it to reserve preview space only for the tab that displays the sample.
 
 ## State and lifetimes
 
 | API | Behavior |
 | --- | --- |
 | `ref(value)` | Read or write `.value`. Reads inside a watcher or computed establish dependencies. Reassign object or array values to notify subscribers. |
-| `createRuntime(clock)` | Create the scheduler for one host. The clock takes a delay in seconds and returns a cancellation function. |
+| `createRuntime(clock, onError?, protect?, options?)` | Create the runtime for one host. The clock takes seconds and returns a cancellation function. `options.driver` can share the host's existing frame budget. Queued failures are available via `runtime.errors.value` and `onError`. |
 | `runtime.scope()` | Create a scope for one mounted view, route, or service. |
-| `scope.computed(read, name?)` | Cache a derived value. Recompute on the next read after a dependency changes. The optional name appears in cycle diagnostics. |
-| `scope.watchEffect(effect)` | Run immediately and again after tracked values change. Returns a stop function. |
-| `scope.watch(read, change, immediate?)` | Run `change(value, previous)` when the result changes. Pass `true` to notify on the first read. |
-| `scope.nextTick(job)` | Run after queued work if the scope is still active. Use `runtime.nextTick(job)` for work owned by the host. |
-| `scope.onDispose(cleanup)` | Register cleanup and return a function that unregisters it. |
+| `scope.computed(read, name?)` | Cache a derived `Result`. Recompute on the next read after a dependency changes. The optional name appears in cycle diagnostics. |
+| `scope.computedResult(read, name?)` | Cache the result of a function that already returns `Result`. Use it to propagate failures across computed dependencies. |
+| `scope.watchEffect(effect)` | Run immediately and again after tracked values change. Returns `Result<Cancel>`. |
+| `scope.watch(read, change, immediate?)` | Run `change(value, previous)` when the result changes. Pass `true` to notify on the first read. Returns `Result<Cancel>`. |
+| `scope.nextTick(job)` | Run after pending reactive work settles if the scope is still active. Work can take several frames. Use `runtime.nextTick(job)` for work owned by the host. |
+| `scope.onDispose(cleanup)` | Register cleanup and return a `Result` containing the function that unregisters it. |
 | `scope.dispose()`, `.isActive()` | End the scope and cancel its subscriptions, or check whether it is still active. |
 | `createStore<Settings>(read)` | Expose an existing profile as read-only refs. Use `.field(key)` to read a ref and `.sync(key?)` after external writes or a profile switch. |
 
@@ -71,12 +74,16 @@ const store = createStore<typeof profile>(key => profile[key])
 const visible = store.field("visible")
 const status = scope.computed(() => visible.value ? "Visible" : "Hidden")
 
-export function bindStatus(setText: (value: string) => void) {
-    return scope.watchEffect(() => setText(status.value))
+export function bindStatus(setText: (this: void, value: string) => void) {
+    return scope.watchEffect(() => {
+        const next = status.value
+        if (!next.ok) return next
+        setText(next.value)
+    })
 }
 
 export function hideAfterPreview() {
-    scope.createRoutine([
+    return scope.createRoutine([
         wait(0.2),
         () => {
             profile.visible = false
@@ -88,28 +95,67 @@ export function hideAfterPreview() {
 export const dispose = scope.dispose
 ```
 
-The runtime batches watcher updates on the supplied clock. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay. For a custom scheduler, `createScheduler(clock)` exposes `.after`, `.queue`, and `.nextTick`. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
+The runtime batches watcher updates and applies them through the frame scheduler. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay and pending watcher updates. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
 
-A computed that reads itself through a dependency chain throws `Circular computed dependency`. A later change to a tracked input can break a conditional cycle and let the computation run again. The scheduler finishes other queued jobs and `nextTick` callbacks in the batch before it reports the first error.
+A computed that reads itself through a dependency chain returns a failure with the cycle path. A later change to a tracked input can break a conditional cycle and let the computation run again. A failed job is reported independently of other queued work.
+
+### Frame jobs and native updates
+
+Use one runtime per addon. Reactive bindings already use its frame queue. In a native JSX view, pass the ref itself to a property such as `value`, `shown`, or `disabled`. The mounted property updates when its resolved value changes.
+
+```tsx
+import * as UI from "@kumi/core"
+import { clock, frameDriver, mountNative, protect } from "@kumi/wow"
+import type { FrameParent } from "@kumi/wow"
+
+const runtime = UI.createRuntime(clock, undefined, protect, { driver: frameDriver })
+const text = UI.ref("Ready")
+
+export function mountStatus(parent: FrameParent) {
+    return mountNative(parent, runtime, () => (
+        <frame width={180} height={28}>
+            <text value={text} />
+        </frame>
+    ))
+}
+
+export function showStatus(value: string) {
+    text.value = value
+}
+```
+
+Use `runtime.frameJobs.queue(key, job, { lane, label })` for scheduled work outside JSX. Queuing the same key replaces the pending callback and keeps its highest priority. The lanes run in `user`, `normal`, `idle` order. A task that returns `true` continues on a later frame. Use `remainingMs()` to decide when a task should yield between atomic operations. `cancel(key)` also cancels a task's pending continuation.
+
+The defaults are six jobs per frame, with a time budget of 4 ms outside combat and 2 ms in combat when the driver supplies a clock. At least one ready job can run in each frame. A single native operation runs to completion. Idle jobs wait until combat ends or they have waited five seconds. Call `runtime.frameJobs.combatChanged()` from the host's combat-end handler to wake idle work promptly. The driver schedules work only while jobs are waiting. [Frame scheduler](../src/frame-scheduler.ts), [native renderer](../wow/view.ts)
+
+## Forms and results
+
+`createForm(defaults, validate?, protect?)` provides typed fields, reactive error and dirty state, and `submit(save)`. The save callback can return a failure. Use `fromSchema(schema)` to validate with a synchronous `safeParse` implementation in a compatible host. `ok`, `fail`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
 
 ## Themes
 
 ```ts
 import { ThemeBuilder } from "@kumi/core"
 
-const theme = new ThemeBuilder({ accent: "#ff8395", gap: 12 })
+const built = new ThemeBuilder({ accent: "#ff8395", gap: 12 })
     .add("Slate", { accent: "#8acfe0" })
     .build()
 
-theme.select("Slate")
-const tokens = theme.tokens.value
+if (built.ok) {
+    const selected = built.value.select("Slate")
+    if (selected.ok) applyTokens(built.value.tokens.value)
+}
 ```
 
-`.add(name, tokens)` takes an override for existing token names and value types. `.build()` returns reactive `.tokens` and `.name` plus `.select(name)`. Select `"Default"` to use the original values. The host applies the tokens to WoW frames or to browser styles. [Theme types](../src/theme.ts)
+`.add(name, tokens)` takes an override for existing token names and value types. On success, `.build()` gives you reactive `.tokens` and `.name` plus `.select(name)`. Select `"Default"` to use the original values. The host applies the tokens to WoW frames or to browser styles. [Theme types](../src/theme.ts)
 
 ## Routing
 
-`collectRoutes({ pages, layouts })` returns a map of static paths and their associated layouts. A host uses `RouteContext<Services>` to pass the current path, scope, services, navigation, and translation to page and layout functions. [Full route example](routing.md), [router source](../src/router.ts)
+`kumi-pack routes` generates imports for `page.tsx` and `layout.tsx` files. `collectRoutes({ pages, layouts })` returns a `Result` containing the route map. Pages receive `RouteContext<Services>`. Layouts receive `{ context, children }`. `renderRoute` evaluates the page and applies those layouts in both hosts. [Full route example](routing.md), [router source](../src/router.ts)
+
+## Module dependencies
+
+Declare `imports`, `providers`, and `exports` with `defineModule`. A container created by `createModuleContainer` resolves public exports once per module ID and passes them to consumers through `context.services`. Bind typed environment inputs with `moduleInput` and `container.bind`. `container.resolve` returns a `Result`. `ModuleContext<Services>` also types the route context. [Module examples](modules.md), [module source](../src/module.ts)
 
 ## WoW adapter
 
@@ -117,25 +163,76 @@ const tokens = theme.tokens.value
 | --- | --- |
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
+| `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
+| `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `asTexture(region)` | Read a `Texture` from a mixed native region list. Returns `undefined` for absent, secret, forbidden, or non-texture regions. |
+| `canAccessRegion(region)` | Narrow an optional or secret region to a readable region that the client reports as non-forbidden. |
+| `setFrameEventListening(frame, event, enabled)` | Change one native subscription when its current state is readable. Returns a `Result`. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
-| `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns a stop function, and unsubscribes on scope disposal. |
+| `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
+| `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
-| `wow` | Small service contract for time, combat status, spell icons, and party operations. Implement the same `WoWApi` interface in a preview. |
+| `frameDriver` | WoW frame driver with a high-resolution clock and combat-aware time budgets. |
+| `luaString` | Typed Lua string operations. `gmatch<[string, number]>(text, pattern)` describes capture types in a native loop. `gsub` accepts a Lua replacement string or callback. |
+| `wow` | Service contract for time, combat status, spell icons, party operations, and typed CVars. Implement the same `WoWApi` interface in a preview. |
 
 ```ts
 import { createRuntime } from "@kumi/core"
 import { clock, createEvents } from "@kumi/wow"
 import type { Subscribe } from "@kumi/wow/events"
 
-export function watchEnteringWorld(subscribe: Subscribe, onEnter: () => void) {
+export function watchEnteringWorld(subscribe: Subscribe, onEnter: (this: void) => void) {
     const scope = createRuntime(clock).scope()
-    createEvents(subscribe).on(scope, "PLAYER_ENTERING_WORLD", onEnter)
-    return scope.dispose
+    return createEvents(subscribe).on(scope, "PLAYER_ENTERING_WORLD", onEnter)
 }
 ```
 
 Configure the `@kumi/wow/events` alias to `wow/events.ts` for the transport type in this example. The host's transport registers the game event and returns a function that unregisters it. `createEvents` removes the event name before passing the payload to your handler. [Adapter exports](../wow/index.ts), [frame types](../wow/frames.ts), [events](../wow/events.ts), [shared contracts](../wow/contract.ts)
+
+Import `Frame`, `Button`, `StatusBar`, `Texture`, `FontString`, and `AnimationGroup` from `@kumi/wow` for native UI code. Use `FrameMap` to get the type for a specific `createFrame` kind. For Blizzard templates, extend the native type with the template's own fields. The client still decides whether it allows protected operations.
+
+Button and status bar texture getters return `Texture | undefined`. For mixed native regions, use
+`asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
+
+`StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+
+### Console variables
+
+`cvars` uses each variable's name to infer its value type. A read returns `undefined` when the client has no readable value or the value is outside the schema. Writes and registration return `Result<void>`.
+
+```ts
+import { cvar, defineCVars } from "@kumi/core"
+import { cvars, createWoWCVars } from "@kumi/wow"
+
+const density = cvars.read("graphicsSpellDensity") // 0 | 1 | 2 | undefined
+const defaultQueue = cvars.readDefault("SpellQueueWindow") // number | undefined
+const changed = cvars.write("graphicsProjectedTextures", true)
+
+const addonCVars = createWoWCVars(defineCVars({
+    MyAddon_ShowHints: cvar.boolean,
+}))
+const registered = addonCVars.register("MyAddon_ShowHints", true)
+```
+
+The client's generated API describes CVar values as strings. Kumi maintains a schema for known variables with codecs for booleans, text, numbers, bounded integers, and enumerated choices. Use `rawCVars.list()` and `rawCVars.readInfo(name)` for tools that discover names at runtime. Use `createCVars(wowCVarSchema, transport)` to share the typed contract with a preview or test host. [Core codecs](../src/cvars.ts), [WoW schema](../wow/cvar-schema.ts), [WoW transport](../wow/cvars.ts)
+
+### Macro book
+
+`macroBook.index(name)` finds an existing slot. `read(slot)` returns its name, icon and body. `freeSlots()` reports the account and character counts separately. `create`, `edit`, and `pickup` return a `Result` and guard against combat lockdown.
+
+```ts
+import { macroBook } from "@kumi/wow"
+
+const name = "My Macro"
+const body = "#showtooltip\n/use Hearthstone"
+const slot = macroBook.index(name)
+const result = slot === undefined
+    ? macroBook.create(name, 134400, body, true)
+    : macroBook.edit(slot, name, undefined, body)
+```
+
+`create` takes an explicit per-character flag. The host chooses where to put a new macro. [Macro book source](../wow/macro-book.ts)
 
 ### Textures and animations
 
@@ -157,4 +254,4 @@ fade.SetDuration(0.2)
 group.Play()
 ```
 
-Textures accept a path or a numeric file ID. Font strings and textures have typed anchors, size, and visibility methods. `CreateAnimation` returns the matching method set for `Alpha`, `Scale`, and `Translation`. [Frame types](../wow/frames.ts)
+Textures accept a path or a numeric file ID. Font strings and textures have typed anchors, size, and visibility methods. `CreateLine` returns a region with endpoint and visibility methods. `createFrame("PlayerModel")` supports the legacy unit, display ID, and animation methods. `CreateAnimation` returns the matching method set for `Alpha`, `Scale`, and `Translation`. [Frame types](../wow/frames.ts)

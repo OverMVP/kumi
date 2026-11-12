@@ -23,12 +23,44 @@ interface MerchantApi {
 // Native globals omitted by Blizzard's generated API documentation.
 interface LegacyGlobals {
     readonly C_MerchantFrame?: MerchantApi;
+    readonly C_PetBattles?: WoWGlobals["C_PetBattles"] & { CancelPVPDuel?(this: void): void };
     readonly NUM_BAG_SLOTS?: number;
     readonly NUM_TOTAL_EQUIPPED_BAG_SLOTS?: number;
     readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
     readonly LE_PARTY_CATEGORY_HOME?: number;
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
+    GetNumGroupMembers(this: void, category?: number): number;
+    IsInRaid(this: void, category?: number): boolean;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
+    readonly TooltipDataProcessor?: {
+        readonly AllTypes?: unknown;
+        AddTooltipPostCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown, data: unknown) => void): void;
+    };
+    AcceptQuest?(this: void): void;
+    CompleteQuest?(this: void): void;
+    IsQuestCompletable?(this: void): boolean;
+    GetNumQuestChoices?(this: void): number;
+    GetQuestReward?(this: void, choice: number): void;
+    GetNumLootItems?(this: void): number;
+    LootSlot?(this: void, slot: number): void;
+    GetLFGRoleUpdate?(this: void): LuaMultiReturn<[
+        active: boolean | SecretValue<boolean>, firstRole: unknown, secondRole: unknown, thirdRole: unknown,
+        fourthRole: unknown, isPvP?: boolean | SecretValue<boolean>,
+    ]>;
+    LFDRoleCheckPopup_GetRolesChecked?(this: void): LuaMultiReturn<[
+        tank: boolean | SecretValue<boolean>, healer: boolean | SecretValue<boolean>, damage: boolean | SecretValue<boolean>,
+    ]>;
+    CompleteLFGRoleCheck?(this: void, accepted: boolean): boolean | undefined;
+    GetLFGRoles?(this: void): LuaMultiReturn<[
+        leader: boolean | SecretValue<boolean>, tank: boolean, healer: boolean, damage: boolean,
+    ]>;
+    SetLFGRoles?(this: void, leader: boolean, tank: boolean, healer: boolean, damage: boolean): void;
+    SetPVPRoles?(this: void, tank: boolean, healer: boolean, damage: boolean): void;
+    IsGuildMember?(this: void, guid: string): boolean;
+    AcceptGroup?(this: void): void;
+    CancelDuel?(this: void): void;
+    CanCancelScene?(this: void): boolean;
+    CancelScene?(this: void): void;
     CanMerchantRepair?(this: void): boolean;
     CanGuildBankRepair?(this: void): boolean;
     GetGuildBankMoney?(this: void): number;
@@ -37,11 +69,25 @@ interface LegacyGlobals {
     GetMoneyString?(this: void, copper: number, separateThousands?: boolean): string;
     GetRepairAllCost?(this: void): LuaMultiReturn<[cost: number, canRepair: boolean]>;
     RepairAllItems?(this: void, guildBank?: boolean): void;
+    GetNumMacros?(this: void): LuaMultiReturn<[account: number, character: number]>;
+    GetMacroIndexByName?(this: void, name: string): number;
+    GetMacroInfo?(this: void, macro: number | string): LuaMultiReturn<[name?: string, icon?: number, body?: string]>;
+    CreateMacro?(this: void, name: string, icon: number | string, body: string, perCharacter: boolean): number | undefined;
+    EditMacro?(this: void, index: number, name?: string, icon?: number | string, body?: string): number | undefined;
+    PickupMacro?(this: void, macro: number | string): void;
+    IsPlayerSpell?(this: void, spellID: number): boolean;
+    geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_PartyInfo" | "C_Timer" | "IsInGroup"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup"> & LegacyGlobals & {
+    readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
+        GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
+    };
     readonly C_PartyInfo: WoWGlobals["C_PartyInfo"] & { InitiateRolePoll?(this: void): boolean | void };
     readonly C_Timer: TimerApi;
+    readonly Constants: Omit<WoWGlobals["Constants"], "MacroConsts"> & {
+        readonly MacroConsts?: { readonly MAX_ACCOUNT_MACROS?: number; readonly MAX_CHARACTER_MACROS?: number };
+    };
     readonly UIParent: FrameParent;
     IsInGroup(this: void, category?: number): boolean;
 };
@@ -54,6 +100,6 @@ export function isSecret(value: unknown): boolean {
     return issecretvalue?.(value) === true;
 }
 
-export function reveal<T>(value: T | SecretValue<T>): T | undefined {
+export function reveal<T>(value: T | SecretValue<T> | undefined): T | undefined {
     return isSecret(value) ? undefined : value as T;
 }

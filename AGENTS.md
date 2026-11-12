@@ -1,14 +1,55 @@
 # Working on kumi
 
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
-- Keep computed evaluation lazy. Report re-entry with the dependency chain, keep failed dependency reads eligible for invalidation, and let unrelated jobs finish before reporting a scheduler error.
+- Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
+- Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries.
+- Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
+- Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
+- Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
+- Pass restricted numeric values directly to native status bar setters. Read them through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
+- Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.
+- Use the typed `luaString` adapter for Lua pattern iteration and native byte ranges.
+- Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
+- The WoW CVar schema covers colorblind mode, the simulator filter and its numeric strength.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
+- Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
+- Process local image imports at build time. The Rust encoder writes RGBA TGA files. The host packages the files listed in the per-bundle manifests.
+- Use the shared `renderRoute` to apply nested layouts in WoW and browser hosts. Keep route scope ownership in the host.
+- Declare feature dependencies in `<feature>.module.ts` with `imports`, `providers`, and `exports`. Keep host input bindings and the container in the application.
+- Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
 - Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`. Add declarations missing from the client export in `wow/native.ts` and leave generated types untouched.
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
-- Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
+- Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), [component examples](docs/components.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
 - Run the relevant typecheck and linters. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.
 - Start work from `develop` and target it with development pull requests. Build a release on `release/<version>` from `develop`, merge it into `main`, then merge `main` back into `develop`.
 - Update this file in every change. Keep the current implementation summary and relevant constraints accurate. Use the commit format in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Current implementation: scoped WoW events, typed frame creation, and client-derived API types target Retail 12.1.5.70783. Frame wrappers include typed alpha, scale, and translation animations, font and texture regions, and numeric texture file IDs. The WoW adapter can look up a registered slash command by alias. The CLI compares signatures with `wow-api --diff`. Host applications supply the event transport and their build hooks.
+
+`Image` accepts PNG, JPEG, and WebP imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies the original URL for the browser.
+
+Native WoW JSX supports frame, text, button, and editbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
+
+The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.
+
+`rawField` reads string or numeric Lua keys without invoking a metatable.
+
+Settings previews can specify `tab` for hosts to render them only on a matching tab. Use `luaString.format` for WoW display strings that need Lua's numeric formatting.
+
+Field requirements may compare another field with an explicit `equals` value. Typed controls check that the value belongs to that field. Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
+
+Use the typed anchor and texture-coordinate APIs to capture and restore native regions.
+
+`kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
+
+`createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`.
+
+Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
+Button and status bar texture getters return `Texture | undefined`. Use `asTexture` to narrow a region returned by `GetRegions` after checking native access.
+
+Frame and texture animation groups share typed Alpha, Rotation, Scale, and Translation animation methods.
+
+GameTooltip wrappers expose native ownership and optional text colors while preserving the generated secret-value types.
+
+The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Use `macroBook` to read slots and apply out-of-combat writes as Results. Keep addon macro templates and slot-selection policies in the host project.

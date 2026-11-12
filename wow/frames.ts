@@ -1,7 +1,7 @@
 import type {
-    Cooldown, GameTooltip, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimScaleAPI,
+    Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
-    SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
+    SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
 
@@ -44,10 +44,11 @@ type Point = "TOP" | "BOTTOM" | "LEFT" | "RIGHT" | "CENTER" | "TOPLEFT" | "TOPRI
 
 type AnimationTypes = {
     Alpha: SimpleAnimAlphaAPI;
+    Rotation: SimpleAnimRotationAPI;
     Scale: SimpleAnimScaleAPI;
     Translation: SimpleAnimTranslationAPI;
 };
-type AnimationGroup = Omit<SimpleAnimGroupAPI, "CreateAnimation"> & {
+export type AnimationGroup = Omit<SimpleAnimGroupAPI, "CreateAnimation"> & {
     CreateAnimation<K extends keyof AnimationTypes>(this: object, kind: K, name?: string, template?: string):
         SimpleAnimAPI & AnimationTypes[K];
     CreateAnimation(this: object, kind?: string, name?: string, template?: string): SimpleAnimAPI;
@@ -57,26 +58,63 @@ interface AnchoredRegion {
     SetPoint(this: object, point: Point, relativeTo?: FrameParent | string, relativePoint?: Point, x?: number, y?: number): void;
 }
 type LayeredRegion = AnchoredRegion
-    & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
-    & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
-type FontString = SimpleFontString & LayeredRegion;
-type Texture = Omit<SimpleTexture, "SetTexture"> & LayeredRegion & {
-    SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
+    & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetSize" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
+    & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "GetNumPoints" | "GetPoint" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
+export type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
+    SetText(this: object, text?: string | SecretValue<string>): void;
 };
+export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetTexture" | "SetTexCoord"> & LayeredRegion & {
+    CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
+    SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
+    SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
+    SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;
+};
+export type Region = SimpleRegion;
+type ButtonTextureGetter = "GetNormalTexture" | "GetPushedTexture" | "GetHighlightTexture" | "GetDisabledTexture";
+type NativeButton = Omit<SimpleButton, ButtonTextureGetter> & {
+    [Key in ButtonTextureGetter]: (this: object) => Texture | undefined;
+};
+type Line = SimpleLine & Pick<LayeredRegion, "Hide" | "Show" | "SetShown" | "IsShown" | "IsVisible">;
+type PlayerModel = SimpleModel & {
+    SetUnit(this: object, unit: string): void;
+    SetAnimation(this: object, animation: number): void;
+    SetDisplayInfo(this: object, displayId: number): void;
+};
+type Tooltip = Omit<GameTooltip, "SetText"> & {
+    SetOwner(this: object, owner: FrameParent, anchor: string, x?: number, y?: number): void;
+    SetText(this: object, text: string | SecretValue<string>, r?: number, g?: number, b?: number,
+        alpha?: number | SecretValue<number>, wrap?: boolean | SecretValue<boolean>): void;
+};
+type NativeStatusBar = Omit<SimpleStatusBar, "SetValue" | "SetMinMaxValues" | "GetStatusBarTexture"> & {
+    GetStatusBarTexture(this: object): Texture | undefined;
+    SetValue(this: object, value: number | SecretValue<number>, interpolation?: Parameters<SimpleStatusBar["SetValue"]>[1]): void;
+    SetMinMaxValues(this: object, minValue: number | SecretValue<number>, maxValue: number | SecretValue<number>,
+        interpolation?: Parameters<SimpleStatusBar["SetMinMaxValues"]>[2]): void;
+};
+type ScriptHandler<Frame, Args extends unknown[]> = {
+    callback(this: void, frame: Frame, ...args: Args): void;
+}["callback"];
 
 type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
-    Omit<T, "SetPoint" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
-        | "CreateAnimationGroup" | "CreateTexture" | "CreateFontString"> & {
+    Omit<T, "SetPoint" | "SetParent" | "SetScript" | "GetScript" | "HookScript" | "HasScript" | "RegisterEvent" | "RegisterUnitEvent"
+        | "CreateAnimationGroup" | "CreateTexture" | "CreateFontString" | "CreateMaskTexture" | "CreateLine"> & {
         CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
         CreateTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateTexture"]>[1],
             template?: string, subLevel?: number): Texture;
         CreateFontString(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateFontString"]>[1],
-            template?: string): FontString;
+            template?: string, subLevel?: number): FontString;
+        CreateMaskTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateMaskTexture"]>[1],
+            template?: string, subLevel?: number): SimpleMaskTexture & LayeredRegion;
+        CreateLine(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateLine"]>[1],
+            template?: string, subLevel?: number): Line;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, x: number, y: number): void;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, relativeTo?: FrameParent | string,
             relativePoint?: Point, x?: number, y?: number): void;
+        SetParent(this: object, parent?: FrameParent): void;
         SetScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K,
             handler?: (this: void, frame: NativeFrame<T, Scripts>, ...args: Scripts[K]) => void): void;
+        GetScript<K extends keyof Scripts>(this: object, script: K):
+            ScriptHandler<NativeFrame<T, Scripts>, Scripts[K]> | undefined;
         HookScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K,
             handler: (this: void, frame: NativeFrame<T, Scripts>, ...args: Scripts[K]) => void): void;
         HasScript<K extends keyof Scripts>(this: NativeFrame<T, Scripts>, script: K): boolean;
@@ -84,21 +122,27 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
 
 export interface FrameMap {
     Frame: NativeFrame<SimpleFrame, CommonScripts>;
-    Button: NativeFrame<SimpleButton, ButtonScripts>;
+    Button: NativeFrame<NativeButton, ButtonScripts>;
     CheckButton: NativeFrame<SimpleCheckbox, ButtonScripts>;
     EditBox: NativeFrame<SimpleEditBox, EditBoxScripts>;
     Slider: NativeFrame<SimpleSlider, CommonScripts & { OnValueChanged: [value: number, userInput: boolean] }>;
-    StatusBar: NativeFrame<SimpleStatusBar, CommonScripts & { OnValueChanged: [value: number] }>;
+    StatusBar: NativeFrame<NativeStatusBar, CommonScripts & { OnValueChanged: [value: number | SecretValue<number>] }>;
     ScrollFrame: NativeFrame<SimpleScrollFrame, ScrollScripts>;
     MessageFrame: NativeFrame<SimpleMessageFrame, CommonScripts>;
     Model: NativeFrame<SimpleModel, CommonScripts>;
+    PlayerModel: NativeFrame<PlayerModel, CommonScripts>;
     SimpleHTML: NativeFrame<SimpleHTML, CommonScripts>;
     Cooldown: NativeFrame<Cooldown, CommonScripts & { OnCooldownDone: [] }>;
-    GameTooltip: NativeFrame<GameTooltip, CommonScripts>;
+    GameTooltip: NativeFrame<Tooltip, CommonScripts>;
 }
 
+export type Frame = FrameMap["Frame"];
+export type Button = FrameMap["Button"];
+export type StatusBar = FrameMap["StatusBar"];
 export type FrameType = keyof FrameMap;
 export type FrameParent = Pick<SimpleObject, "GetObjectType">;
+/** For adapters that restore event subscriptions on a Blizzard-owned frame. */
+export type FrameEventRegistration = Pick<SimpleFrame, "RegisterEvent" | "UnregisterEvent" | "IsEventRegistered">;
 
 declare function CreateFrame<T extends FrameType>(
     this: void, kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,

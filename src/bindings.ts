@@ -1,0 +1,25 @@
+import type { Anchor, Binding } from "./elements";
+import type { RuntimeScope } from "./runtime";
+import type { Failure } from "./result";
+
+type BoundValue = string | boolean | number | Anchor;
+
+/** Apply a static property once or subscribe to one reactive property for the mount's lifetime. */
+export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Binding<T>,
+    apply: (this: void, value: T) => void,
+    equals: (this: void, previous: T | undefined, current: T) => boolean = (previous, current) => previous === current): Failure | undefined {
+    if (typeof value !== "object" || "point" in value) {
+        apply(value as T);
+        return;
+    }
+    let previous: T | undefined;
+    const subscription = scope.watchEffect(() => {
+        const next = value.value;
+        if (typeof next === "object" && "ok" in next && !next.ok) return next;
+        const current = typeof next === "object" && "ok" in next ? next.value : next;
+        if (equals(previous, current)) return;
+        apply(current);
+        previous = current;
+    });
+    return subscription.ok ? undefined : subscription;
+}

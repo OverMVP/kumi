@@ -1,6 +1,6 @@
 # File-based routing
 
-`collectRoutes` pairs pages with the layouts above them. Pass paths relative to a common route directory and use forward slashes.
+Add a `page.tsx` to the route directory to create a route. A `layout.tsx` wraps its descendants.
 
 ```text
 routes/
@@ -37,71 +37,37 @@ export default function Page({ services, t }: RouteContext<Services>) {
 import * as UI from "@kumi/core"
 import type { Services } from "./leader-tools/page"
 
-export default function Layout(_context: UI.RouteContext<Services>, page: UI.UIElement) {
-    return <UI.Transition duration={0.18} enterOffset={4}>{page}</UI.Transition>
+export default function Layout({ children }: UI.RouteLayoutProps<UI.RouteContext<Services>>) {
+    return (
+        <UI.Transition duration={0.18} enter="fade-in" exit="fade-out" enterOffset={4}
+            timing={progress => 1 - (1 - progress) ** 3}>
+            {children}
+        </UI.Transition>
+    )
 }
 ```
 
-`RouteContext` carries the active path, a scope for subscriptions, typed services, navigation, and the host's translation function. The host interprets `Transition` and applies the appropriate animation for its renderer.
+`RouteContext` carries the active path, a scope for subscriptions, typed services, navigation, and the host's translation function. Its `services` field follows `ModuleContext<Services>`, so the host can supply the public exports of a module. A layout receives `{ context, children }`. The same `Transition` can wrap one native widget anywhere in a mounted WoW tree. A native widget starts its exit transition when its `shown` binding becomes false. [Module dependencies](modules.md)
 
-## Register and render
+## Discover routes
+
+Run `kumi-pack routes` to discover `routes/**/page.tsx` and `routes/**/layout.tsx`. It writes a manifest to `build/routes/index.ts`. Use `--routes-dir app/routes` for a different workspace-relative route directory, `--dev` for `.kumi/routes/index.ts`, and `--check` to verify that an existing manifest is current. The same `--routes-dir` option can be supplied to a full build to regenerate the manifest before compiling modules.
 
 ```ts
-import { collectRoutes, type RouteContext, type UIElement } from "@kumi/core"
-import LeaderTools, { type Services } from "./routes/(settings)/leader-tools/page"
-import SettingsLayout from "./routes/(settings)/layout"
+import { collectRoutes, renderRoute, type RouteContext, type UIElement } from "@kumi/core"
+import { pages, layouts } from "./build/routes"
+import type { Services } from "./routes/(settings)/leader-tools/page"
 
-const routes = collectRoutes({
-    pages: { "./(settings)/leader-tools/page.tsx": LeaderTools },
-    layouts: { "./(settings)/layout.tsx": SettingsLayout },
-})
+const registry = collectRoutes({ pages, layouts })
 
 export function resolvePage(context: RouteContext<Services>): UIElement | undefined {
-    const route = routes.get(context.path)
+    if (!registry.ok) return undefined
+    const route = registry.value.get(context.path)
     if (!route) return undefined
-    return route.layouts.reduceRight((page, layout) => layout(context, page), route.page(context))
+    return renderRoute(route.page.default, route.layouts, context)
 }
 ```
 
-The host creates a runtime scope when opening a route and disposes it on departure. In a Vite preview, use `import.meta.glob` to gather page and layout modules, strip the route directory prefix from the resulting keys, and call `collectRoutes`. In WoW, use a static registry or build-time discovery. URLs, browser history, screen mounting, and state persistence belong to the host. The current router supports static paths, groups, and nested layouts.
-
-## Mount routes in a host
-
-Given the `resolvePage` function above, this host replaces the active view after resolving a path. Its renderer returns a cleanup function.
-
-```ts
-import { createRuntime, type Clock, type RouteContext, type UIElement } from "@kumi/core"
-import type { Services } from "./routes/(settings)/leader-tools/page"
-import { resolvePage } from "./routes"
-
-type Mount = (page: UIElement, context: RouteContext<Services>) => () => void
-
-export function createNavigation(clock: Clock, services: Services, t: RouteContext<Services>["t"], mount: Mount) {
-    const runtime = createRuntime(clock)
-    let dispose = () => {}
-
-    function navigate(path: string) {
-        const scope = runtime.scope()
-        const context = { path, scope, services, navigate, t }
-        try {
-            const page = resolvePage(context)
-            if (!page) {
-                scope.dispose()
-                return
-            }
-            dispose()
-            scope.onDispose(mount(page, context))
-            dispose = scope.dispose
-        } catch (error) {
-            scope.dispose()
-            throw error
-        }
-    }
-
-    return { navigate, close: () => dispose() }
-}
-```
-
-Call `navigate("/leader-tools")` to open the first page. Connect sidebar selection and any host link to `navigate`. Call `close()` when the settings window is destroyed. If page state should survive navigation, keep it in the host's store and use the route scope for subscriptions.
+`renderRoute` evaluates the page once and applies layouts from the nearest layout to the root. The browser and the Lua host can call it with the same route types. In Vite, use `import.meta.glob` to discover files. For Lua, pass the manifest generated by `kumi-pack`. The host creates the scope and disposes it when it unmounts the page or evicts it from its cache. Duplicate public paths, including collisions between groups, return a failure from `collectRoutes`. The router supports static paths, groups, and nested layouts.
 
 [Route types and matching](../src/router.ts) · [UI elements](../src/elements.ts) · [Scoped runtime](../src/runtime.ts)

@@ -1,5 +1,7 @@
 import type { Cancel } from "../src";
+import { fail, ok } from "../src/result";
 import type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
+import { protect } from "./protect";
 
 export type Subscribe = <E extends WoWEvent>(
     this: void, owner: EventScope, event: E, handler: (this: void, event: E, ...payload: WoWEventMap[E]) => void,
@@ -9,26 +11,31 @@ export type Subscribe = <E extends WoWEvent>(
 export function createEvents(subscribe: Subscribe): EventApi {
     return {
         on: (scope, event, handler, options) => {
-            if (!scope.isActive()) throw new Error("Cannot subscribe after the scope has been disposed");
+            if (!scope.isActive()) return fail("Cannot subscribe after the scope has been disposed");
             let active = true;
             let cancel: Cancel | undefined;
-            const unlink = scope.onDispose(stop);
+            const subscription = scope.onDispose(stop);
+            if (!subscription.ok) return subscription;
+            const unlink = subscription.value;
             function stop() {
                 if (!active) return;
                 active = false;
                 unlink();
                 cancel?.();
             }
-            try {
-                cancel = subscribe(scope, event, (_, ...payload) => {
-                    if (active) handler(...payload);
-                }, options);
-                if (!active) cancel();
-            } catch (error) {
+            const result = protect(() => subscribe(scope, event, (_, ...payload) => {
+                if (active) handler(...payload);
+            }, options));
+            if (!result.ok) {
                 stop();
-                throw error;
+                return result;
             }
-            return stop;
+            cancel = result.value;
+            if (!active) {
+                const canceled = protect(cancel);
+                if (!canceled.ok) return canceled;
+            }
+            return ok(stop);
         },
     };
 }

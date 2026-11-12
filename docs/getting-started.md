@@ -15,16 +15,19 @@ addon-project/
   scripts/
     build.mjs
   src/
-    core-entry.ts
-    settings/
-      entry.ts
-    domains/
-      group/
-        leader-tools/
-          model/
-            settings.ts
-          ui/
-            View.tsx
+    app/
+      core.ts
+      settings.ts
+    modules/
+      leader-tools/
+        model/
+          settings.ts
+        ui/
+          View.tsx
+        wow/
+          install.ts
+    shared/
+      styles/
   preview/
     routes/
       (settings)/
@@ -35,7 +38,7 @@ addon-project/
     kumi/
 ```
 
-Put state types and rules in `model/`. Keep view composition and styling in `ui/`. Entry points supply host services, bind the profile store, and decide when views are mounted. Split manifests by the addon or plugin that will load the compiled Lua. Route files are optional for a single screen. [Routing guide](routing.md)
+Put state types and rules in `model/`, view composition and styling in `ui/`, and game integration in `wow/`. A feature's `<feature>.module.ts` declares imports, local providers, and public exports. Entry points bind host services and resolve the module through `createModuleContainer`. Split manifests by the addon or plugin that loads the compiled Lua. Route files are optional for a single screen. [Module dependencies](modules.md), [routing guide](routing.md)
 
 ## TypeScript and Lua
 
@@ -70,24 +73,24 @@ Import kumi as `UI` in TSX files so the JSX factory is in scope. Run `wow-api` b
 ## Connect a view to the host
 
 ```ts
-import { createRuntime, type RuntimeScope, type UIElement } from "@kumi/core"
-import { clock } from "@kumi/wow"
+import { createRuntime, type Cancel, type Result, type RuntimeScope, type UIElement } from "@kumi/core"
+import { clock, protect } from "@kumi/wow"
 
-const runtime = createRuntime(clock)
+const runtime = createRuntime(clock, undefined, protect)
 
-export function openView(view: UIElement, mount: (tree: UIElement, scope: RuntimeScope) => () => void) {
+export function openView(view: UIElement, mount: (this: void, tree: UIElement, scope: RuntimeScope) => Cancel): Result<Cancel> {
     const scope = runtime.scope()
-    try {
-        scope.onDispose(mount(view, scope))
-    } catch (error) {
+    const mounted = protect(() => mount(view, scope))
+    if (!mounted.ok) {
         scope.dispose()
-        throw error
+        return mounted
     }
-    return scope.dispose
+    scope.onDispose(mounted.value)
+    return { ok: true, value: () => { scope.dispose() } }
 }
 ```
 
-The host's `mount` creates controls from `tree.kind` and `tree.props`, then walks `tree.children`. It uses `scope` for bindings and returns a function that removes its frames. Call the function returned by `openView` when the window closes. [UI element shapes](../src/elements.ts), [runtime scope](api.md#state-and-lifetimes)
+The host's `mount` creates controls from `tree.kind` and `tree.props`, then walks `tree.children`. It uses `scope` for bindings and returns a function that removes its frames. On success, call the function inside the result when the window closes. [UI element shapes](../src/elements.ts), [runtime scope](api.md#state-and-lifetimes)
 
 ## Build hooks
 
