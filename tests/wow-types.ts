@@ -1,5 +1,5 @@
 import { cvar, defineCVars, type RuntimeScope } from "../src";
-import { api, cvars, createFrame, createWoWCVars, reveal, type EventApi } from "../wow";
+import { api, asTexture, cvars, createFrame, createWoWCVars, reveal, type EventApi, type Texture } from "../wow";
 
 export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     const [name] = api.UnitName("player");
@@ -16,6 +16,12 @@ export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     });
     const text = panel.CreateFontString(undefined, "OVERLAY");
     text.SetText(readable ?? "");
+    const normal: Texture | undefined = button.GetNormalTexture();
+    const barFill: Texture | undefined = createFrame("StatusBar", undefined, panel).GetStatusBarTexture();
+    const [region] = panel.GetRegions();
+    asTexture(region)?.SetTexture(texture);
+    normal?.SetTexture(texture);
+    barFill?.SetTexture(texture);
 
     const cancel = events.on(scope, "UNIT_SPELLCAST_SUCCEEDED", (unit, _cast, spell, bar) => {
         const unitToken: string | undefined = reveal(unit);

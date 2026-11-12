@@ -1,7 +1,7 @@
 import type {
     Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
-    SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
+    SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
 
@@ -69,6 +69,11 @@ export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetTexture" 
     SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
     SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;
 };
+export type Region = SimpleRegion;
+type ButtonTextureGetter = "GetNormalTexture" | "GetPushedTexture" | "GetHighlightTexture" | "GetDisabledTexture";
+type NativeButton = Omit<SimpleButton, ButtonTextureGetter> & {
+    [Key in ButtonTextureGetter]: (this: object) => Texture | undefined;
+};
 type Line = SimpleLine & Pick<LayeredRegion, "Hide" | "Show" | "SetShown" | "IsShown" | "IsVisible">;
 type PlayerModel = SimpleModel & {
     SetUnit(this: object, unit: string): void;
@@ -80,7 +85,8 @@ type Tooltip = Omit<GameTooltip, "SetText"> & {
     SetText(this: object, text: string | SecretValue<string>, r?: number, g?: number, b?: number,
         alpha?: number | SecretValue<number>, wrap?: boolean | SecretValue<boolean>): void;
 };
-type NativeStatusBar = Omit<SimpleStatusBar, "SetValue" | "SetMinMaxValues"> & {
+type NativeStatusBar = Omit<SimpleStatusBar, "SetValue" | "SetMinMaxValues" | "GetStatusBarTexture"> & {
+    GetStatusBarTexture(this: object): Texture | undefined;
     SetValue(this: object, value: number | SecretValue<number>, interpolation?: Parameters<SimpleStatusBar["SetValue"]>[1]): void;
     SetMinMaxValues(this: object, minValue: number | SecretValue<number>, maxValue: number | SecretValue<number>,
         interpolation?: Parameters<SimpleStatusBar["SetMinMaxValues"]>[2]): void;
@@ -116,7 +122,7 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
 
 export interface FrameMap {
     Frame: NativeFrame<SimpleFrame, CommonScripts>;
-    Button: NativeFrame<SimpleButton, ButtonScripts>;
+    Button: NativeFrame<NativeButton, ButtonScripts>;
     CheckButton: NativeFrame<SimpleCheckbox, ButtonScripts>;
     EditBox: NativeFrame<SimpleEditBox, EditBoxScripts>;
     Slider: NativeFrame<SimpleSlider, CommonScripts & { OnValueChanged: [value: number, userInput: boolean] }>;
