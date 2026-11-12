@@ -2,6 +2,18 @@
 
 Use `@kumi/core` for UI descriptions and reactive state. Use `@kumi/wow` for calls in the game and type imports from `@kumi/wow/contract` for shared services and mocks.
 
+## Format values
+
+Import `formatDuration` from `@kumi/utils` to display a duration as `m:ss`. The default rounding is `nearest`.
+Use `up` for remaining time or `down` for elapsed time. Negative and non-finite values display as `0:00`.
+
+```ts
+import { formatDuration } from "@kumi/utils"
+
+formatDuration(119.5) // "2:00"
+formatDuration(119.5, "down") // "1:59"
+```
+
 ## Elements and controls
 
 | API | Purpose |

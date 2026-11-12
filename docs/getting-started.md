@@ -59,6 +59,7 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
       "@kumi/ui": ["./vendor/kumi/ui/index.ts"],
       "@kumi/ui/*": ["./vendor/kumi/ui/*"],
       "@kumi/motion": ["./vendor/kumi/motion/index.ts"],
+      "@kumi/utils": ["./vendor/kumi/utils/index.ts"],
       "@kumi/wow": ["./vendor/kumi/wow/index.ts"],
       "@kumi/wow/contract": ["./vendor/kumi/wow/contract.ts"],
       "@kumi/wow-generated": ["./build/types/wow-api.d.ts"]

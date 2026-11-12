@@ -7,6 +7,7 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 | [`src/`](src) | JSX, scoped reactivity, routines, themes, and route matching |
 | [`ui/`](ui) | `@kumi/ui` components and the automatic JavaScript JSX runtime |
 | [`motion/`](motion) | `@kumi/motion` transitions and timing |
+| [`utils/`](utils) | `@kumi/utils` portable formatters |
 | [`wow/`](wow) | WoW API access, typed frames, and scoped event subscriptions |
 | [`builder/`](builder) | Rust `kumi-pack` CLI and Blizzard documentation reader |
 

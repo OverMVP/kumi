@@ -31,6 +31,8 @@ const shadow = mixRGB(color, [0, 0, 0], 0.3)
 ```
 
 `isRGB` checks the first three channels for finite numbers. `mixRGB` interpolates each channel without clamping.
+`rgbToHex` converts normalized channels to `#rrggbb`. `hexToRGB` accepts six hex digits with an optional `#`
+and returns `undefined` for malformed input.
 
 Use `anchor={{ point: "TOP", y: -10 }}` to place a widget relative to its parent. The `Frame` and `Text` components
 also accept refs or computed values for `width`, `height`, `anchor`, `opacity`, and `shown`. Sizes are in WoW UI
