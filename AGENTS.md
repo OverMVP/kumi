@@ -1,6 +1,6 @@
 # Working on kumi
 
-Use the typed legacy group size and inventory durability calls in `wow/native.ts`. Durability returns two optional values. Reveal each value before comparing or doing arithmetic.
+Use the typed legacy group size and inventory calls in `wow/native.ts`. Durability returns two optional values. Reveal each value before comparing or doing arithmetic. The equipped item texture can be a file ID or a path, and it may be unavailable or restricted.
 
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain, keep failed dependency reads eligible for invalidation, and let unrelated jobs finish before reporting a scheduler error.

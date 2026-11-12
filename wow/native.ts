@@ -32,6 +32,7 @@ interface LegacyGlobals {
     GetInventoryItemDurability?(this: void, slot: number): LuaMultiReturn<[
         current?: number | SecretValue<number>, maximum?: number | SecretValue<number>,
     ]>;
+    GetInventoryItemTexture?(this: void, unit: string, slot: number): number | string | SecretValue<number | string> | undefined;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     CanMerchantRepair?(this: void): boolean;
     CanGuildBankRepair?(this: void): boolean;
