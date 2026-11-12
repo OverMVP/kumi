@@ -31,6 +31,11 @@ interface LegacyGlobals {
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
     GetNumGroupMembers(this: void, category?: number): number;
     IsInRaid(this: void, category?: number): boolean;
+    GetNumSubgroupMembers?(this: void, category?: number): number;
+    GetInventoryItemDurability?(this: void, slot: number): LuaMultiReturn<[
+        current?: number | SecretValue<number>, maximum?: number | SecretValue<number>,
+    ]>;
+    GetInventoryItemTexture?(this: void, unit: string, slot: number): number | string | SecretValue<number | string> | undefined;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     readonly TooltipDataProcessor?: {
         readonly AllTypes?: unknown;
