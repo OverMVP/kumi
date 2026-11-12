@@ -1,5 +1,5 @@
 import type {
-    Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimScaleAPI,
+    Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
     SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
@@ -44,6 +44,7 @@ type Point = "TOP" | "BOTTOM" | "LEFT" | "RIGHT" | "CENTER" | "TOPLEFT" | "TOPRI
 
 type AnimationTypes = {
     Alpha: SimpleAnimAlphaAPI;
+    Rotation: SimpleAnimRotationAPI;
     Scale: SimpleAnimScaleAPI;
     Translation: SimpleAnimTranslationAPI;
 };
@@ -62,7 +63,8 @@ type LayeredRegion = AnchoredRegion
 type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
     SetText(this: object, text?: string | SecretValue<string>): void;
 };
-type Texture = Omit<SimpleTexture, "SetTexture" | "SetTexCoord"> & LayeredRegion & {
+type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetTexture" | "SetTexCoord"> & LayeredRegion & {
+    CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
     SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
     SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;

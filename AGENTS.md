@@ -43,3 +43,5 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 `createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`.
 
 Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
+
+Frame and texture animation groups share typed Alpha, Rotation, Scale, and Translation animation methods.
