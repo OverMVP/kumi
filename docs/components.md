@@ -4,7 +4,7 @@ Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount 
 
 ## Intrinsic elements
 
-[Panel.tsx](../examples/Panel.tsx) uses `<box>`, `<h2>`, `<text>`, and `<button>`. Text, headings, and buttons accept a text child or a `value` binding. Use `<image>` for imported assets and `<editbox>`, `<checkbox>`, `<range>`, and `<listbox>` for native controls. `<frame>` remains available as another spelling of `<box>`.
+[Panel.tsx](../examples/Panel.tsx) uses `<box>`, `<h2>`, `<text>`, and `<button>`. Text, headings, and buttons accept a text child or a `value` binding. Use `<image>` for imported assets and `<input>` and `<select>` for native controls. `<span>` accepts the same text props as `<text>`. `<frame>` remains available as another spelling of `<box>`.
 
 `<>…</>` and `<Fragment>` group children without adding a frame. A mounted WoW view owns one root frame, so a fragment used at the root must contain that one frame. JSX records a string or number `key` on the element. Use `For` when a list can change after mount.
 
@@ -35,6 +35,8 @@ if (mounted.ok) {
 Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` while building JSX takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
 
 ## Compose native controls
+
+[IntrinsicControls.tsx](../examples/IntrinsicControls.tsx) shows native JSX controls. Text, search and password inputs take a string `value`. A checkbox takes boolean `checked`, and a range takes numeric `value`, `min` and `max`. A select takes a string `value` and `<option value="key">Label</option>` children or an `items` array. Each `onChange` receives the next value with its inferred type.
 
 [DisplayControls.tsx](../examples/DisplayControls.tsx) shows a switch, slider, and compound select with local refs. `checked` and `value` determine what the control displays. Write the requested value back to the ref in `onChange` to apply it. Pass `disabled` as a boolean or binding. A control without an `onChange` handler displays its value in a disabled state.
 

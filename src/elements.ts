@@ -73,6 +73,10 @@ interface NativeProps {
     button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
     editbox: NativeLayout & {
         value: Binding<string>;
+        type?: "text" | "search" | "password";
+        label?: string;
+        placeholder?: string;
+        disabled?: Binding<boolean>;
         maxLetters?: number;
         onChange?(this: void, value: string): void;
         onBlur?(this: void): void;
@@ -109,16 +113,27 @@ type LabelProps<Props> = Omit<Props, "value"> & {
 
 type HeadingElements = Record<HeadingTag, LabelProps<Omit<NativeProps["text"], "heading">>>;
 
+type TextInput = NativeProps["editbox"] & { type?: "text" | "search" | "password" };
+type CheckboxInput = NativeProps["checkbox"] & { type: "checkbox"; value?: never };
+type RangeInput = NativeProps["range"] & { type: "range"; checked?: never };
+
 interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingElements {
     frame: PropsWithChildren<NativeProps["frame"]>;
     box: PropsWithChildren<NativeProps["frame"]>;
     text: LabelProps<NativeProps["text"]>;
+    span: LabelProps<NativeProps["text"]>;
     button: LabelProps<NativeProps["button"]>;
+    input: (TextInput & { checked?: never }) | CheckboxInput | RangeInput;
+    select: PropsWithChildren<NativeProps["listbox"]>;
+    option: { value: string; children?: string | number };
 }
 
 export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: IntrinsicProps[Tag] & { key?: ElementKey } };
 export type NativeTag = keyof NativeIntrinsicElements;
-export type NativeKind<Tag extends NativeTag> = Tag extends "box" ? "frame" : Tag extends HeadingTag ? "text" : Tag;
+export type NativeKind<Tag extends NativeTag> = Tag extends "box" ? "frame"
+    : Tag extends HeadingTag | "span" ? "text"
+        : Tag extends "input" ? "editbox" | "checkbox" | "range"
+            : Tag extends "select" ? "listbox" : Tag extends "option" ? "selectItem" : Tag;
 
 interface Props extends NativeProps {
     fragment: Record<never, never>;
@@ -193,6 +208,12 @@ function normalizeChildren(children?: UINode): UIElement[] {
     return nodes;
 }
 
+function textChildren(nodes: UIElement[]): string {
+    let text = "";
+    for (const node of nodes) if (node.kind === "text" && typeof node.props.value === "string") text += node.props.value;
+    return text;
+}
+
 export function createElement<K extends NativeTag>(
     this: void, component: K, props: NativeIntrinsicElements[K] | undefined, ...children: UINode[]
 ): Element<NativeKind<K>>;
@@ -218,16 +239,26 @@ export function createElement<P>(
     const nodes = normalizeChildren(children.length > 0 ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
         if (component === "box") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
+        if (component === "input") {
+            const { type } = inputs as NativeIntrinsicElements["input"];
+            const kind = type === "checkbox" || type === "range" ? type : "editbox";
+            return { kind, key, props: inputs, children: [] } as UIElement;
+        }
+        if (component === "option") {
+            const { value } = inputs as NativeIntrinsicElements["option"];
+            return { kind: "selectItem", key, props: { value, label: textChildren(nodes) || value }, children: [] };
+        }
+        if (component === "select") {
+            const items = nodes.flatMap(node => node.kind === "selectItem" ? [{ key: node.props.value, label: node.props.label }] : []);
+            const props = inputs as NativeIntrinsicElements["select"];
+            return { kind: "listbox", key, props: { ...props, items: props.items ?? items }, children: [] };
+        }
         const heading = headingLevels[component as HeadingTag];
-        if (component === "text" || component === "button" || heading !== undefined) {
+        if (component === "text" || component === "span" || component === "button" || heading !== undefined) {
             const kind = component === "button" ? "button" : "text";
             const label = (inputs as { value?: Binding<string> }).value;
             if (label !== undefined && heading === undefined) return { kind, key, props: inputs, children: nodes } as UIElement;
-            let text = "";
-            if (label === undefined) {
-                for (const node of nodes) if (node.kind === "text" && typeof node.props.value === "string") text += node.props.value;
-            }
-            return { kind, key, props: { ...inputs, value: label ?? text, heading }, children: [] } as UIElement;
+            return { kind, key, props: { ...inputs, value: label ?? textChildren(nodes), heading }, children: [] } as UIElement;
         }
         return { kind: component, key, props: inputs, children: nodes } as UIElement;
     }
