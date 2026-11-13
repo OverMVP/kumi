@@ -4,11 +4,10 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 
 | Directory | Responsibility |
 | --- | --- |
-| [`src/`](src) | JSX, reactive runtime, routines, and themes |
+| [`src/`](src) | JSX primitives, automatic JSX runtime, reactivity, routines, and themes |
 | [`state/`](state) | `@kumi/state` reactive primitives and stores |
 | [`form/`](form) | `@kumi/form` typed fields and validation |
 | [`router/`](router) | `@kumi/router` matches and renders file-based routes in either host |
-| [`ui/`](ui) | `@kumi/ui` components and the automatic JavaScript JSX runtime |
 | [`motion/`](motion) | `@kumi/motion` transitions and timing |
 | [`utils/`](utils) | `@kumi/utils` text, number, and formatting helpers for Lua and the browser |
 | [`wow/`](wow) | WoW API access, typed frames, and scoped event subscriptions |
@@ -28,7 +27,6 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 
 ```tsx
 import * as UI from "@kumi/core"
-import { Box, Button, Text } from "@kumi/ui"
 
 interface ReadyPanelProps {
     onReady: () => void
@@ -36,10 +34,10 @@ interface ReadyPanelProps {
 
 export function ReadyPanel({ onReady }: ReadyPanelProps) {
     return (
-        <Box width={220} height={74}>
-            <Text value="Group" anchor={{ point: "TOP", y: -8 }} />
-            <Button value="Ready check" width={144} height={26} anchor={{ point: "BOTTOM", y: 8 }} onClick={onReady} />
-        </Box>
+        <div width={220} height={74}>
+            <span value="Group" anchor={{ point: "TOP", y: -8 }} />
+            <button value="Ready check" width={144} height={26} anchor={{ point: "BOTTOM", y: 8 }} onClick={onReady} />
+        </div>
     )
 }
 ```

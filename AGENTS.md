@@ -29,11 +29,11 @@
 - Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
 - Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`. Add declarations missing from the client export in `wow/native.ts` and leave generated types untouched.
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
-- Put reusable host-independent widgets in `ui/` and the animation entry point in `motion/`. Both depend on the core. Keep project-specific page composition in the addon. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
+- Keep intrinsic JSX tags and both JSX runtimes in the core. Put the animation entry point in `motion/`. Keep styled and compound controls in the consuming project's UI kit. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
 - Normalize browser-like intrinsic tags in the JSX factory. `span` maps to text, `input` dispatches by `type`, and `select` maps to a listbox with string options. Keep value and callback types on the native node contract.
 - Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
 - Write lists with `map` and stable JSX keys. The TSX build defers direct map children over refs and selectors. Reconcile compatible native rows by key, update their bindings, and dispose removed row scopes.
-- Keep pure color operations in `utils/colors.ts`, which has no dependency on the runtime. `ui/colors.ts` re-exports those utilities. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
+- Keep pure color operations in `utils/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
 - Bind text color and font size on the text region. Validate plain hex colors before applying them. A native host may resolve font size to a font object to apply its own font and accessibility rules.
 - Keep portable formatting and value helpers in `utils/`. They work without a host, DOM, or UI runtime. Put game-localized formatting and restricted value reads in the host adapter.
 - Keep the `@kumi/utils` entry point as named exports. Put text, number, and formatting implementations in `utils/text.ts`, `utils/number.ts`, and `utils/format.ts`. Use platform-compatible string operations and document rounding and separators explicitly.
@@ -44,15 +44,15 @@
 
 Current implementation: scoped WoW events, typed frame creation, and client-derived API types target Retail 12.1.5.70783. Frame wrappers include typed alpha, scale, and translation animations, font and texture regions, and numeric texture file IDs. The WoW adapter can look up a registered slash command by alias. The CLI compares signatures with `wow-api --diff`. Host applications supply the event transport and their build hooks.
 
-`Image` accepts PNG, JPEG, WebP, and TGA imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies browser-readable URLs.
+`<image>` accepts PNG, JPEG, WebP, and TGA imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies browser-readable URLs.
 
 Image dimensions accept bindings. Preserve the intrinsic aspect ratio when one dimension is omitted. The WoW host can apply texture-specific styling through the native image hook.
 
-Native WoW JSX supports frame, text, image, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `@kumi/ui` exposes the last three controls as `Switch`, `Slider`, and `Select`. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
+Native WoW JSX supports frame, text, image, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
 
-Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `Box` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
+Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `<div>` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
 
-The `@kumi/ui` source package exposes native component nodes and the automatic JavaScript JSX runtime. Lua builds use classic JSX with TypeScriptToLua. The `@kumi/motion` source package exposes transitions and timing.
+Use `@kumi/core/jsx-runtime` for the automatic JavaScript JSX runtime. Lua builds use classic JSX with TypeScriptToLua. The `@kumi/motion` source package exposes transitions and timing.
 
 The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.
 
@@ -63,7 +63,7 @@ Applications own their page composition and preview widgets. Build them from nat
 
 Classic and automatic JSX support `box`, `text`, `button`, `h1` through `h6`, and `Fragment`. The renderer maps them to host regions. `style` accepts portable dimensions, opacity, and text size. Keep tag layout and heading defaults general. Preserve explicit JSX keys on element nodes for renderers that reconcile children.
 
-Field requirements may compare another field with an explicit `equals` value. Typed controls check that the value belongs to that field. Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
+Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
 
 Use the typed anchor and texture-coordinate APIs to capture and restore native regions.
 

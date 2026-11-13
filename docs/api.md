@@ -28,52 +28,19 @@ formatDuration(119.5, "down") // "1:59"
 
 ## Elements and controls
 
-`@kumi/ui` exposes `Button`, `Input`, `Switch`, `Slider`, and `Select` for native views. Use the `Switch` `checked` prop or the `Slider` and `Select.Root` `value` prop with a ref and an `onChange` handler. See [native controls](components.md#compose-native-controls) for composition and layout.
-
-JSX exposes typed native `box`, `span`, `h1`–`h6`, `button`, `image`, `input`, `select` and `option` tags. The input's `type` determines its binding and callback types. [Intrinsic elements](components.md#intrinsic-elements)
-
-The following table describes the settings schema exports of `@kumi/core`.
+JSX exposes typed `div`, `span`, `h1`–`h6`, `button`, `image`, `input`, `select`, and `option` tags.
+The input's `type` determines its binding and callback types. Build styled controls by composing these tags in your app.
+[Intrinsic elements](components.md#intrinsic-elements)
 
 | API | Purpose |
 | --- | --- |
 | `createElement(Component, props, ...children)` | JSX factory. Calls the component and returns its `UIElement`. |
-| `createNode(kind, props)` | Build a typed node. Extend `CustomElements` to define application-specific page and layout descriptors. |
-| `Row`, `Grid` | Describe a row or a grid with 1–10 columns for settings renderers. |
-| `Toggle`, `Slider`, `Input` | Bind a boolean, number, or string setting. |
-| `Segmented`, `Carousel` | Select a string key from labeled choices. Carousel entries can also carry a thumbnail and description. |
-| `Select.Root`, `.Trigger`, `.Content`, `.Item` | Describe a selector with a placeholder and choices. Pass `items` directly for a simple list. |
-| `ColorPicker` | Describe an RGB field. The renderer resolves the color source. |
-| `Note`, `Position`, `NativeSlot` | Add text, a position-settings entry, or a named slot for a host-owned control. |
+| `createNode(kind, props)` | Build a typed node. Extend `CustomElements` to define application-specific descriptors and handle them in your renderer. |
+| `Fragment` | Group JSX children without creating a host region. |
+| `Slot` | Mount a named, host-owned region. |
 | `Transition` | Wrap a child with entry and exit motion. Set `enter`, `exit`, `duration`, offsets, and a named easing or `timing(progress)` callback. |
-| `fieldsFor<Settings>()` | Get field components that validate field keys against a settings type. |
 
-```tsx
-import * as UI from "@kumi/core"
-
-type Settings = { enabled: boolean; scale: number; direction: string }
-const { Toggle, Slider, Select } = UI.fieldsFor<Settings>()
-
-export function Controls() {
-    return (
-        <UI.Fragment>
-            <UI.Grid columns={2}>
-                <Toggle field="enabled" label="Enabled" default={true} />
-                <Slider field="scale" label="Scale" default={100} min={50} max={150} unit="%"
-                    requires={{ field: "enabled", text: "Enable the panel first" }} />
-            </UI.Grid>
-            <Select.Root field="direction" label="Direction" default="left">
-                <Select.Trigger placeholder="Select a direction" />
-                <Select.Content>
-                    <Select.Item value="left" label="Left" />
-                    <Select.Item value="right" label="Right" />
-                </Select.Content>
-            </Select.Root>
-        </UI.Fragment>
-    )
-}
-```
-
-The host evaluates `requires` against a boolean field by default. Pass `equals` to require a specific value, for example `requires={{ field: "mode", equals: "custom", text: "Choose Custom first" }}`. Typed controls validate the comparison against the field type. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
+[Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
 
 ## State and lifetimes
 

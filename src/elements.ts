@@ -18,17 +18,6 @@ export interface Choice {
     label: string;
 }
 
-type ConditionValue = boolean | string | number;
-type Requirement = { field: string; text: string; equals?: ConditionValue; transition?: "fast" | "base" };
-
-interface FieldProps {
-    label: string;
-    field: string;
-    hint?: string;
-    info?: string;
-    requires?: Requirement;
-}
-
 export interface Anchor {
     point: "TOP" | "BOTTOM" | "LEFT" | "RIGHT" | "CENTER" | "TOPLEFT" | "TOPRIGHT" | "BOTTOMLEFT" | "BOTTOMRIGHT";
     x?: number;
@@ -128,6 +117,7 @@ type RangeInput = NativeProps["range"] & { type: "range"; checked?: never };
 interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingElements {
     frame: PropsWithChildren<NativeProps["frame"]>;
     box: PropsWithChildren<NativeProps["frame"]>;
+    div: PropsWithChildren<NativeProps["frame"]>;
     text: LabelProps<NativeProps["text"]>;
     span: LabelProps<NativeProps["text"]>;
     button: Omit<NativeProps["button"], "value"> & { value?: Binding<string>; children?: UINode };
@@ -138,7 +128,7 @@ interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingEl
 
 export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: IntrinsicProps[Tag] & { key?: ElementKey } };
 export type NativeTag = keyof NativeIntrinsicElements;
-export type NativeKind<Tag extends NativeTag> = Tag extends "box" ? "frame"
+export type NativeKind<Tag extends NativeTag> = Tag extends "box" | "div" ? "frame"
     : Tag extends HeadingTag | "span" ? "text"
         : Tag extends "input" ? "editbox" | "checkbox" | "range"
             : Tag extends "select" ? "listbox" : Tag extends "option" ? "selectItem" : Tag;
@@ -149,21 +139,7 @@ interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
     keyedList: { mount: MountKeyedList };
     transition: TransitionOptions;
-    row: { key?: string };
-    grid: { columns: ColumnCount };
-    toggle: FieldProps & { default: boolean };
-    slider: FieldProps & { default: number; min: number; max: number; unit?: string; step?: number };
-    segmented: FieldProps & { default: string; items: Choice[] };
-    select: FieldProps & { default: string; items?: Choice[]; placeholder?: string };
-    selectTrigger: { placeholder?: string };
-    selectContent: { key?: string };
     selectItem: { value: string; label: string };
-    input: FieldProps & { default?: string; placeholder?: string; maxLetters?: number };
-    tiles: FieldProps & { default: string; items: (Choice & { thumb?: number | string; description?: string })[] };
-    color: FieldProps & { source: string };
-    note: { text: string };
-    position: { title: string; text: string };
-    custom: { slot: string; label?: string; anchor?: Anchor };
     slot: NativeLayout & { name: string };
 }
 
@@ -246,7 +222,7 @@ export function createElement<P>(
     }
     const nodes = normalizeChildren(children.length > 0 ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
-        if (component === "box") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
+        if (component === "box" || component === "div") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
         if (component === "input") {
             const { type } = inputs as NativeIntrinsicElements["input"];
             const kind = type === "checkbox" || type === "range" ? type : "editbox";
@@ -290,76 +266,4 @@ function define<K extends Kind>(kind: K) {
 
 export const Fragment = define("fragment");
 export const Transition = define("transition");
-export const Row = define("row");
-export const Grid = define("grid");
-export const Toggle = define("toggle");
-export const Slider = define("slider");
-export const Segmented = define("segmented");
-const SelectElement = define("select");
-
-function withSelectParts<K extends "select" | "listbox">(root: Element<K>): Element<K> {
-    const trigger = root.children.find(child => child.kind === "selectTrigger");
-    const content = root.children.find(child => child.kind === "selectContent");
-    const items = content?.children.flatMap(child => child.kind === "selectItem"
-        ? [{ key: child.props.value, label: child.props.label }]
-        : []);
-    return {
-        ...root,
-        props: { ...root.props, placeholder: trigger?.props.placeholder ?? root.props.placeholder, items: items ?? root.props.items },
-    };
-}
-
-function SelectRoot(this: void, props: PropsWithChildren<Props["select"]>) {
-    return withSelectParts(SelectElement(props));
-}
-
-export const Select = {
-    Root: SelectRoot,
-    Trigger: define("selectTrigger"),
-    Content: define("selectContent"),
-    Item: define("selectItem"),
-};
-export function Listbox(this: void, props: PropsWithChildren<Props["listbox"]>) {
-    return withSelectParts(createElement("listbox", props));
-}
-export const Input = define("input");
-export const Carousel = define("tiles");
-export const ColorPicker = define("color");
-export const Note = define("note");
-export const Position = define("position");
-export const Frame = define("frame");
-export const Box = Frame;
-export const Text = define("text");
-export const Image = define("image");
-export const NativeSlot = define("custom");
 export const Slot = define("slot");
-
-type KeysOfType<State, Value> = {
-    [K in keyof State & string]-?: NonNullable<State[K]> extends Value ? K : never;
-}[keyof State & string];
-
-type FieldRequirement<State> = Omit<Requirement, "field" | "equals"> & (
-    { field: KeysOfType<State, boolean>; equals?: undefined }
-    | { [K in KeysOfType<State, ConditionValue>]: { field: K; equals: NonNullable<State[K]> } }[KeysOfType<State, ConditionValue>]
-);
-
-type BoundProps<State, K extends "toggle" | "slider" | "segmented" | "select" | "input" | "tiles" | "color", Value> =
-    Props[K] & Children & {
-        field: KeysOfType<State, Value>;
-        requires?: FieldRequirement<State>;
-    };
-
-export function fieldsFor<State extends object>() {
-    return {
-        Toggle: Toggle as (this: void, props: BoundProps<State, "toggle", boolean>) => Element<"toggle">,
-        Slider: Slider as (this: void, props: BoundProps<State, "slider", number>) => Element<"slider">,
-        Segmented: Segmented as (this: void, props: BoundProps<State, "segmented", string>) => Element<"segmented">,
-        Select: {
-            ...Select,
-            Root: SelectRoot as (this: void, props: BoundProps<State, "select", string>) => Element<"select">,
-        },
-        Input: Input as (this: void, props: BoundProps<State, "input", string>) => Element<"input">,
-        Carousel: Carousel as (this: void, props: BoundProps<State, "tiles", string>) => Element<"tiles">,
-        ColorPicker: ColorPicker as (this: void, props: BoundProps<State, "color", readonly [number, number, number]>) => Element<"color">,
-    };
-}

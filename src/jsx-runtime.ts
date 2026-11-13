@@ -1,6 +1,6 @@
-import { createElement, type Element, type ElementKey, type NativeIntrinsicElements, type NativeKind, type NativeTag, type UIElement } from "@kumi/core";
+import { createElement, type Element, type ElementKey, type NativeIntrinsicElements, type NativeKind, type NativeTag, type UIElement } from "./elements";
 
-export { Fragment } from "@kumi/core";
+export { Fragment } from "./elements";
 
 export namespace JSX {
     export type Element = UIElement;

@@ -9,7 +9,7 @@ import portrait from "../assets/portrait.webp"
 export function PlayerPortrait() {
     return (
         <frame width={72} height={72}>
-            <UI.Image src={portrait} width={64} alt="Player portrait" />
+            <image src={portrait} width={64} alt="Player portrait" />
         </frame>
     )
 }

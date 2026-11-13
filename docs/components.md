@@ -1,6 +1,6 @@
 # Components and forms
 
-Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount a frame in WoW. With classic JSX, set `jsxFactory` to `UI.createElement` and `jsxFragmentFactory` to `UI.Fragment`, and include `src/jsx.d.ts`. The automatic JSX runtime is available from `@kumi/ui`. Custom component names use PascalCase.
+Use `@kumi/core` for JSX primitives, `@kumi/state` for reactivity, and `@kumi/wow` to mount a frame in WoW. With classic JSX, set `jsxFactory` to `UI.createElement` and `jsxFragmentFactory` to `UI.Fragment`, and include `src/jsx.d.ts`. The automatic JSX runtime is available through `@kumi/core/jsx-runtime`. Custom component names use PascalCase.
 
 ## Intrinsic elements
 
@@ -67,16 +67,16 @@ Pass the ref itself to a reactive prop such as `value={label}` or `disabled={dis
 
 [IntrinsicControls.tsx](../examples/IntrinsicControls.tsx) shows native JSX controls. Text, search and password inputs take a string `value`. A checkbox takes boolean `checked`, and a range takes numeric `value`, `min` and `max`. A select takes a string `value` and `<option value="key">Label</option>` children or an `items` array. Each `onChange` receives the next value with its inferred type.
 
-[DisplayControls.tsx](../examples/DisplayControls.tsx) shows a switch, slider, and compound select with local refs. `checked` and `value` determine what the control displays. Write the requested value back to the ref in `onChange` to apply it. Pass `disabled` as a boolean or binding. A control without an `onChange` handler displays its value in a disabled state.
+[DisplayControls.tsx](../examples/DisplayControls.tsx) shows a checkbox, range input, and select with local refs. `checked` and `value` determine what the control displays. Write the requested value back to the ref in `onChange` to apply it. Pass `disabled` as a boolean or binding. A control without an `onChange` handler displays its value in a disabled state.
 
-Pass `items` directly to `Select.Root` or compose it with `Select.Trigger`, `Select.Content`, and `Select.Item`. Select items use distinct string keys. Provide a `placeholder` for a value with no matching choice. In WoW the select uses the client's retail dropdown template.
+Give each option a distinct string value. Provide a `placeholder` for a value with no matching choice. In WoW the select uses the client's retail dropdown template.
 
 Use `<button unstyled>` to compose the button's visual contents from JSX children. Its native frame has no Blizzard button
 template. Use `onClick`, `onPointerEnter`, and `onPointerLeave` for interaction. Browser hosts can use `ariaLabel` for an icon-only button.
 
 ## Work with RGB colors
 
-`@kumi/utils` exports color operations that work in both hosts and can be used before the UI runtime is installed. The `@kumi/ui/colors` entry point also exports them.
+`@kumi/utils` exports color operations that work in both hosts and can be used before the UI runtime is installed.
 
 ```ts
 import { copyRGB, isRGB, mixRGB, type RGB } from "@kumi/utils"
@@ -90,7 +90,7 @@ const shadow = mixRGB(color, [0, 0, 0], 0.3)
 `rgbToHex` converts normalized channels to `#rrggbb`. `hexToRGB` accepts six hex digits with an optional `#`
 and returns `undefined` for malformed input.
 
-Use `anchor={{ point: "TOP", y: -10 }}` to place a widget relative to its parent. The `Frame` and `Text` components
+Use `anchor={{ point: "TOP", y: -10 }}` to place a widget relative to its parent. The `<div>` and `<span>` tags
 also accept refs or computed values for `width`, `height`, `anchor`, `opacity`, and `shown`. Sizes are in WoW UI
 units. Wrap the widget in `Transition` to animate visibility changes. `dispose()` removes subscriptions and handlers
 and hides the root immediately. Keep the same mounted frame while showing and hiding it frequently. WoW retains its
@@ -104,9 +104,9 @@ const anchor = scope.computed<UI.Anchor>(() => ({
     y: compact.value ? -8 : -20,
 }))
 
-return <UI.Frame width={width} height={40} anchor={anchor}>
-    <UI.Text value="Player menu" />
-</UI.Frame>
+return <div width={width} height={40} anchor={anchor}>
+    <span value="Player menu" />
+</div>
 ```
 
 ## Compose components with props and slots
@@ -124,26 +124,26 @@ interface NoticeProps {
 }
 
 const Notice: UI.FC<NoticeProps> = ({ heading, footer, children }) => (
-    <UI.Box width={240} height={80} anchor={{ point: "TOP", y: -16 }}>
-        <UI.Text value={heading} anchor={{ point: "TOP", y: -8 }} />
+    <div width={240} height={80} anchor={{ point: "TOP", y: -16 }}>
+        <span value={heading} anchor={{ point: "TOP", y: -8 }} />
         {children}
         {footer}
-    </UI.Box>
+    </div>
 )
 
 export const NoticeExample = () => (
-    <Notice heading="Mythic+" footer={<UI.Text value="Ready" anchor={{ point: "BOTTOM", y: 8 }} />}>
-        <UI.Text value="Algeth’ar Academy" />
+    <Notice heading="Mythic+" footer={<span value="Ready" anchor={{ point: "BOTTOM", y: 8 }} />}>
+        <span value="Algeth’ar Academy" />
     </Notice>
 )
 ```
 
-`Box` mounts a frame. Set `fullWidth` to span its parent and use `anchor` for the offset. The WoW host can receive
-typed frame handles through the optional `frame` callback on `mountNative`. Set `part` on a Box to identify it
+`<div>` mounts a frame. Set `fullWidth` to span its parent and use `anchor` for the offset. The WoW host can receive
+typed frame handles through the optional `frame` callback on `mountNative`. Set `part` on the tag to identify it
 to that callback. Use a `Slot` node for a host-owned widget. The `slot` callback receives its parent, name, and scope
 and returns a frame or font string. kumi applies the slot's layout and bindings to the returned region.
 
-Use [Image](assets.md) to render local PNG, JPEG, WebP, or TGA files.
+Use [`<image>`](assets.md) to render local PNG, JPEG, WebP, or TGA files.
 
 ## Form state and validation
 
