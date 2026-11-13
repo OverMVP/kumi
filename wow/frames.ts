@@ -1,5 +1,5 @@
 import type {
-    Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
+    Cooldown, GameTooltip, MinimapFrameAPI, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
     SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
@@ -149,6 +149,7 @@ export interface FrameMap {
 
 export type Frame = FrameMap["Frame"];
 export type Button = FrameMap["Button"];
+export type MinimapFrame = Frame & MinimapFrameAPI;
 export type StatusBar = FrameMap["StatusBar"];
 export type FrameType = keyof FrameMap;
 export type FrameParent = Pick<SimpleObject, "GetObjectType">;
