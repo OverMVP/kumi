@@ -13,12 +13,12 @@ const styles = {
 
 export function Panel({ count, onReset }: PanelProps) {
     return (
-        <box style={styles.panel}>
+        <div style={styles.panel}>
             <>
                 <h2 style={styles.title} anchor={{ point: "TOP", y: -8 }}>Counter</h2>
                 <text value={count} />
             </>
             <button key="reset" style={styles.reset} anchor={{ point: "BOTTOM", y: 8 }} onClick={onReset}>Reset</button>
-        </box>
+        </div>
     );
 }

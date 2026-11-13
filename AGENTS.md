@@ -3,7 +3,7 @@
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
 - Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries.
-- Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
+- Bind layout and opacity at the region level. The host handles class styling and may bind CSS custom properties supplied through `cssVars`. Compose transition opacity with the bound base opacity.
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
@@ -54,7 +54,7 @@ that must bypass the metatable, and pass `undefined` to clear a key.
 
 Applications own their page composition and preview widgets. Build them from native primitives and keep their slots, state, and appearance in the application. Use `luaString.format` for WoW display strings that need Lua's numeric formatting.
 
-Classic and automatic JSX support `box`, `text`, `button`, `h1` through `h6`, and `Fragment`. The renderer maps them to host regions. `style` accepts portable dimensions, opacity, and text size. Keep tag layout and heading defaults general. Preserve explicit JSX keys on element nodes for renderers that reconcile children.
+Classic and automatic JSX support `div`, `box`, `text`, `button`, `h1` through `h6`, and `Fragment`. The renderer maps them to host regions. `style` accepts portable dimensions, opacity, and text size. Keep tag layout and heading defaults general. Preserve explicit JSX keys on element nodes for renderers that reconcile children.
 
 Field requirements may compare another field with an explicit `equals` value. Typed controls check that the value belongs to that field. Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
 

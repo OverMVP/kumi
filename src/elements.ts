@@ -56,6 +56,7 @@ interface NativeLayout {
     shown?: Binding<boolean>;
     opacity?: Binding<number>;
     className?: string;
+    cssVars?: Readonly<Record<`--${string}`, Binding<string>>>;
     style?: NativeStyle;
 }
 
@@ -112,13 +113,14 @@ type HeadingElements = Record<HeadingTag, LabelProps<Omit<NativeProps["text"], "
 interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingElements {
     frame: PropsWithChildren<NativeProps["frame"]>;
     box: PropsWithChildren<NativeProps["frame"]>;
+    div: PropsWithChildren<NativeProps["frame"]>;
     text: LabelProps<NativeProps["text"]>;
     button: LabelProps<NativeProps["button"]>;
 }
 
 export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: IntrinsicProps[Tag] & { key?: ElementKey } };
 export type NativeTag = keyof NativeIntrinsicElements;
-export type NativeKind<Tag extends NativeTag> = Tag extends "box" ? "frame" : Tag extends HeadingTag ? "text" : Tag;
+export type NativeKind<Tag extends NativeTag> = Tag extends "box" | "div" ? "frame" : Tag extends HeadingTag ? "text" : Tag;
 
 interface Props extends NativeProps {
     fragment: Record<never, never>;
@@ -217,7 +219,7 @@ export function createElement<P>(
     }
     const nodes = normalizeChildren(children.length > 0 ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
-        if (component === "box") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
+        if (component === "box" || component === "div") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
         const heading = headingLevels[component as HeadingTag];
         if (component === "text" || component === "button" || heading !== undefined) {
             const kind = component === "button" ? "button" : "text";

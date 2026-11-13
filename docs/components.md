@@ -4,11 +4,11 @@ Use `@kumi/core` for state, `@kumi/ui` for components, and `@kumi/wow` to mount 
 
 ## Intrinsic elements
 
-[Panel.tsx](../examples/Panel.tsx) uses `<box>`, `<h2>`, `<text>`, and `<button>`. Text, headings, and buttons accept a text child or a `value` binding. Use `<image>` for imported assets and `<editbox>`, `<checkbox>`, `<range>`, and `<listbox>` for native controls. `<frame>` remains available as another spelling of `<box>`.
+[Panel.tsx](../examples/Panel.tsx) uses `<div>`, `<h2>`, `<text>`, and `<button>`. Text, headings, and buttons accept a text child or a `value` binding. Use `<image>` for imported assets and `<editbox>`, `<checkbox>`, `<range>`, and `<listbox>` for native controls. `<div>`, `<box>`, and `<frame>` mount the same frame node.
 
 `<>…</>` and `<Fragment>` group children without adding a frame. A mounted WoW view owns one root frame, so a fragment used at the root must contain that one frame. JSX records a string or number `key` on the element. Use `For` when a list can change after mount.
 
-Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties are `width`, `height`, `opacity`, and `fontSize` on text. Explicit size and opacity props take precedence and can be reactive. The host can apply additional rules from `className` through its style adapter.
+Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties are `width`, `height`, `opacity`, and `fontSize` on text. Explicit size and opacity props take precedence and can be reactive. Hosts can use `className` to apply stylesheet rules. Browser renderers can bind `cssVars` to CSS custom properties such as `--bar-color`, with the stylesheet providing fallback values.
 
 Text and heading nodes also take `color` and `fontSize` bindings. Use `#rrggbb` for color and a positive size in UI units. These props update the mounted text only. In WoW, `mountNative` accepts a `fontSize(region, size)` option when the host needs to pick a font object for that size.
 
