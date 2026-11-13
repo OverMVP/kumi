@@ -1,5 +1,64 @@
 # Module dependencies
 
+## Service providers
+
+A module lists its external module dependencies in `imports`. Inside `providers`, it creates its own
+services with `provide`. The `exports` object maps public names to local service tokens. A module can
+inject its own private services without exporting them. Only the names in `exports` are available in a
+consumer's `context.services`.
+
+```ts
+// clock/clock.module.ts
+import { defineModule, provide, serviceToken } from "@kumi/core"
+
+const Source = serviceToken<{ now(): number }>("clock source")
+const Clock = serviceToken<{ seconds(): number }>("clock")
+
+export function createClockModule(now: () => number) {
+    return defineModule({
+        id: "example/clock",
+        imports: () => ({}),
+        providers: () => [
+            provide(Source, { useValue: { now } }),
+            provide(Clock, {
+                inject: [Source],
+                useFactory: source => ({ seconds: () => source.now() }),
+            }),
+        ],
+        exports: { clock: Clock },
+    })
+}
+```
+
+```ts
+// pull-timer/pull-timer.module.ts
+import { defineModule, provide, serviceToken } from "@kumi/core"
+import type { createClockModule } from "../clock/clock.module"
+
+const Timer = serviceToken<{ endsAt(duration: number): number }>("pull timer")
+
+export function createPullTimerModule(clock: ReturnType<typeof createClockModule>) {
+    return defineModule({
+        id: "example/pull-timer",
+        imports: () => ({ time: clock }),
+        providers: ({ services }) => [
+            provide(Timer, {
+                inject: [],
+                useFactory: () => ({ endsAt: duration => services.time.clock.seconds() + duration }),
+            }),
+        ],
+        exports: { timer: Timer },
+    })
+}
+```
+
+Create the configured declarations at the application entry point and resolve the consuming module.
+The container instantiates each module once, shares its exports across consumers, and reports duplicate
+providers, missing tokens, and dependency cycles as failures. Local tokens are scoped to their module.
+For a re-export, expose the imported service explicitly as a local provider with `useValue`.
+
+## Factory-style modules
+
 Place a feature's declaration in `<feature>.module.ts`. The declaration names the imported modules and host inputs, builds local providers, and exposes a public API. The host creates the container and supplies environment-specific values.
 
 ```ts
