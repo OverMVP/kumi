@@ -1,15 +1,16 @@
 import * as UI from "../src";
 import { ref, Transition, type Failure, type Runtime, type RuntimeScope } from "../src";
-import { Form, useForm, type FormValidator } from "@kumi/form";
+import { Form, useForm } from "@kumi/form";
+import { v } from "@kumi/validate";
 import { mountNative, type FrameParent } from "../wow";
 
 export interface AliasValues {
     alias: string;
 }
 
-export const validateAlias: FormValidator<AliasValues> = ({ alias }) => alias.trim().length >= 2
-    ? []
-    : [{ path: ["alias"], message: "Enter at least two characters." }];
+export const aliasSchema = v.object({
+    alias: v.string().trim().min(2, "Enter at least two characters."),
+});
 
 interface AliasFormProps {
     scope: RuntimeScope;
@@ -17,7 +18,7 @@ interface AliasFormProps {
 }
 
 export function AliasForm({ scope, save }: AliasFormProps) {
-    const form = useForm({ defaultValues: { alias: "" }, validate: validateAlias, protect: scope.protect });
+    const form = useForm({ defaultValues: { alias: "" }, validator: aliasSchema, protect: scope.protect });
     const alias = form.field("alias");
     const feedback = ref("");
     const message = scope.computed(() => alias.error.value ?? feedback.value);
@@ -31,11 +32,11 @@ export function AliasForm({ scope, save }: AliasFormProps) {
     }
     return (
         <Form form={form}>
-            {({ bind }) => {
-                const binding = bind("alias");
+            {({ register }) => {
+                const binding = register("alias");
                 return <frame width={260} height={112}>
                     <text value="Display name" anchor={{ point: "TOP", y: -8 }} />
-                    <editbox value={binding.value} onChange={edit} onBlur={binding.onBlur} width={212} height={24}
+                    <editbox {...binding} onChange={edit} width={212} height={24}
                         maxLetters={24} anchor={{ point: "TOP", y: -25 }} />
                     <Transition enter="fade-in" exit="fade-out" duration={0.14}>
                         <text value={message} width={240} anchor={{ point: "BOTTOM", y: 34 }} />

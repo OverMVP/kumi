@@ -6,6 +6,9 @@ export interface FormIssue {
 }
 
 export type FormValidator<State> = (this: void, values: Readonly<State>) => readonly FormIssue[];
+export interface FormSchema {
+    safeParse(value: unknown): { success: true } | { success: false; error: { issues: readonly FormIssue[] } };
+}
 
 export interface FormField<Value> {
     readonly value: ReadonlyRef<Value>;
@@ -23,8 +26,19 @@ export interface FormValuesSource<State extends object> {
     set<K extends Key<State>>(this: void, key: K, value: NoInfer<State[K]>): void;
 }
 
-export interface FormBinding<Value> {
-    readonly name: string;
+export type FormValueFields<State extends object> = {
+    [K in Key<State>]: {
+        get(this: void): State[K] | undefined;
+        set(this: void, value: State[K]): void;
+    };
+};
+
+export type FormValueOptions<State extends object> =
+    | { values?: FormValuesSource<State>; fields?: never }
+    | { fields: FormValueFields<State>; values?: never };
+
+export interface FormBinding<Value, Name extends string = string> {
+    readonly name: Name;
     readonly defaultValue: Value;
     readonly value: ReadonlyRef<Value>;
     onChange(this: void, value: Value): void;
@@ -41,18 +55,17 @@ class LinkedField<Value> implements ReadonlyRef<Value> {
     }
 }
 
-export interface FormOptions<State extends object> {
+export type FormOptions<State extends object> = {
     defaultValues: State;
-    validate?: FormValidator<NoInfer<State>>;
     protect?: Protect;
-    values?: FormValuesSource<NoInfer<State>>;
-}
+} & ({ validator?: FormSchema; validate?: never } | { validate: FormValidator<NoInfer<State>>; validator?: never })
+    & FormValueOptions<NoInfer<State>>;
 
 export function createForm<State extends object>(defaults: State, validate?: FormValidator<State>, protect: Protect = direct) {
-    return useForm({ defaultValues: defaults, validate, protect });
+    return validate ? useForm({ defaultValues: defaults, validate, protect }) : useForm({ defaultValues: defaults, protect });
 }
 
-export function useForm<State extends object>({ defaultValues, validate, protect = direct, values: source }: FormOptions<State>) {
+export function useForm<State extends object>({ defaultValues, validator, validate, protect = direct, values: source, fields: bindings }: FormOptions<State>) {
     const initial = { ...defaultValues };
     const issues = ref<readonly FormIssue[]>([]);
     const attempted = ref(false);
@@ -65,10 +78,21 @@ export function useForm<State extends object>({ defaultValues, validate, protect
         reset: (this: void) => void;
     };
 
+    const linked = source !== undefined || bindings !== undefined;
+
+    function read<K extends Key<State>>(key: K): State[K] | undefined {
+        return bindings ? bindings[key].get() : source?.get(key);
+    }
+
+    function writeLinked<K extends Key<State>>(key: K, value: State[K]) {
+        if (bindings) bindings[key].set(value);
+        else source?.set(key, value);
+    }
+
     function values(): State {
         const result = { ...initial };
-        if (source) for (const key of Object.keys(initial) as Key<State>[]) {
-            const value = source.get(key);
+        if (linked) for (const key of Object.keys(initial) as Key<State>[]) {
+            const value = read(key);
             if (value !== undefined) result[key] = value;
         }
         for (const [key, state] of fields) result[key] = state.field.value.value;
@@ -79,8 +103,10 @@ export function useForm<State extends object>({ defaultValues, validate, protect
         return all.find(issue => issue.path[0] === key)?.message;
     }
 
+    const validateSnapshot = validator ? fromSchema<State>(validator) : validate;
+
     function check(snapshot = values()) {
-        const result = protect(() => validate?.(snapshot) ?? []);
+        const result = protect(() => validateSnapshot?.(snapshot) ?? []);
         const next = result.ok ? result.value : [{ path: [], message: result.reason }];
         issues.value = next;
         for (const [key, state] of fields) state.setError(errorsFor(key, next));
@@ -90,13 +116,13 @@ export function useForm<State extends object>({ defaultValues, validate, protect
     function field<K extends Key<State>>(key: K): FormField<State[K]> {
         const existing = fields.get(key);
         if (existing) return existing.field as FormField<State[K]>;
-        const current = () => source?.get(key) ?? initial[key];
+        const current = () => read(key) ?? initial[key];
         const cached = ref<State[K]>(current());
-        const value = source === undefined ? cached : new LinkedField(cached, current);
+        const value = linked ? new LinkedField(cached, current) : cached;
 
         function write(next: State[K]) {
-            source?.set(key, next);
-            cached.value = source === undefined ? next : current();
+            writeLinked(key, next);
+            cached.value = linked ? current() : next;
         }
         const error = ref(errorsFor(key, issues.value));
         const touched = ref(false);
@@ -127,7 +153,7 @@ export function useForm<State extends object>({ defaultValues, validate, protect
         return binding;
     }
 
-    function bind<K extends Key<State>>(name: K): FormBinding<State[K]> {
+    function register<K extends Key<State>>(name: K): FormBinding<State[K], K> {
         const { value, set, blur } = field(name);
         return { name, defaultValue: initial[name], value, onChange: set, onBlur: blur };
     }
@@ -147,23 +173,21 @@ export function useForm<State extends object>({ defaultValues, validate, protect
         for (const key of Object.keys(initial) as Key<State>[]) {
             const state = fields.get(key);
             if (state) state.reset();
-            else source?.set(key, initial[key]);
+            else writeLinked(key, initial[key]);
         }
     }
 
     function sync(key?: Key<State>) {
-        if (source === undefined) return;
+        if (!linked) return;
         if (key !== undefined) fields.get(key)?.sync();
         else for (const state of fields.values()) state.sync();
     }
 
-    return { field, bind, values, check, submit, reset, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
+    return { field, register, bind: register, values, check, submit, reset, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
 }
 
 /** Adapt a synchronous safeParse schema. The submit callback receives the form's input values. */
-export function fromSchema<State extends object>(schema: {
-    safeParse(value: unknown): { success: true } | { success: false; error: { issues: readonly FormIssue[] } };
-}): FormValidator<State> {
+export function fromSchema<State extends object>(schema: FormSchema): FormValidator<State> {
     return values => {
         const result = schema.safeParse(values);
         return result.success ? [] : result.error.issues;

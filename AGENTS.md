@@ -32,6 +32,9 @@
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
 - Keep intrinsic JSX tags and both JSX runtimes in the core. Put the animation entry point in `motion/`. Keep styled and compound controls in the consuming project's UI kit. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
 - Normalize browser-like intrinsic tags in the JSX factory. `span` maps to text, `input` dispatches by `type`, and `select` maps to a listbox with string options. Keep value and callback types on the native node contract.
+- Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Accept typed per-field getters and setters through `fields`, and keyed sources through `values`. Keep persistence in the host source.
+- Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
+- Keep translation optional in `@kumi/translate`. Configure the resolver at the application entry and call `useT()` in consumers. Put catalogs and locale selection in the host.
 - Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
 - Write lists with `map` and stable JSX keys. The TSX build defers direct map children over refs and selectors. Reconcile compatible native rows by key, update their bindings, and dispose removed row scopes.
 - Keep pure color operations in `utils/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.

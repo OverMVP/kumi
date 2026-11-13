@@ -133,7 +133,7 @@ The defaults are six jobs per frame, with a time budget of 4 ms outside combat a
 
 ## Forms and results
 
-`useForm({ defaultValues, validate, protect })` from `@kumi/form` provides typed fields, reactive error and dirty state, and `submit(save)`. The save callback can return a failure. Use `fromSchema(schema)` to validate with a synchronous `safeParse` implementation in a compatible host. `ok`, `fail`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
+`useForm({ defaultValues, validator, protect })` from `@kumi/form` provides typed fields, reactive error and dirty state, and `submit(save)`. Pass `fields` for typed per-field getters and setters, or `values` for a single keyed storage adapter. `form.register(key)` returns the literal field name, default value, reactive value, and change and blur handlers for JSX. The save callback can return a failure. `validator` accepts a synchronous `safeParse` schema from `@kumi/validate` or a compatible host library such as Zod. `ok`, `fail`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
 
 ## Themes
 
@@ -263,3 +263,7 @@ group.Play()
 ```
 
 Textures accept a path or a numeric file ID. Font strings and textures have typed anchors, size, and visibility methods. `CreateLine` returns a region with endpoint and visibility methods. `createFrame("PlayerModel")` supports the legacy unit, display ID, and animation methods. `CreateAnimation` returns the matching method set for `Alpha`, `Scale`, and `Translation`. [Frame types](../wow/frames.ts)
+
+## Translation
+
+Call `configureTranslation(app.translate)` from the application entry, then call `const t = useT()` inside consumers. Both functions are exported by `@kumi/translate`. The returned function uses the active resolver. Without configuration it returns the key. Multiple Lua bundles should import the same translation package instance from the application's shared runtime.

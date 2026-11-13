@@ -152,19 +152,46 @@ Use [`<image>`](assets.md) to render local PNG, JPEG, WebP, or TGA files.
 
 ## Form state and validation
 
-[AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `useForm({ defaultValues, validate })` from `@kumi/form` creates fields by typed key. Use `form.bind(key)` to read the value and change handlers. A field exposes `value`, `error`, `touched` and `dirty` as refs. Bind `value={field.value}`, `onChange={field.set}`, and `onBlur={field.blur}` on an edit box. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.
+[AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `useForm({ defaultValues, validator })` from `@kumi/form` creates fields by typed key. Spread `form.register(key)` into a controlled input to pass its typed `name`, reactive `value`, `onChange`, and `onBlur`. An existing `form.bind(key)` call returns the same binding. A field exposes `value`, `error`, `touched` and `dirty` as refs. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.
+
+```tsx
+const { register } = useForm({ defaultValues: { alias: "", zoom: 100 } })
+const fields = (
+    <div>
+        <input {...register("alias")} />
+        <input type="range" min={50} max={150} {...register("zoom")} />
+    </div>
+)
+```
 
 `form.submit(save)` returns `{ ok: true, value }` after calling `save`, or `{ ok: false, reason }` on failure. `form.issues` includes all validation issues, including form-level issues with an empty path. `form.reset()` restores the starting values and clears errors, dirty flags, and touched flags.
 
-For a browser host with Zod installed, `fromSchema` accepts its synchronous `safeParse` result. In WoW use a TypeScript validation function that compiles to Lua, as in the alias example. The adapter validates the input snapshot. Submission receives that snapshot even when the schema declares transforms. [Zod safeParse](https://zod.dev/basics?id=handling-errors)
+Pass `fields` when individual controls read and write existing state. Each key uses the corresponding value type from `defaultValues`.
 
 ```ts
-import * as z from "zod"
-import { fromSchema, useForm } from "@kumi/form"
-
-const schema = z.object({ alias: z.string().min(2) })
-const form = useForm({ defaultValues: { alias: "" }, validate: fromSchema<z.input<typeof schema>>(schema) })
+const scale = ref(1)
+const form = useForm({
+    defaultValues: { scalePercent: 100 },
+    fields: {
+        scalePercent: {
+            get: () => Math.round(scale.value * 100),
+            set: percent => { scale.value = percent / 100 },
+        },
+    },
+})
 ```
+
+Pass the schema directly to `validator`. Use `@kumi/validate` for schemas shared with WoW. The package supports strings, finite numbers, booleans, string enums, fixed tuples, objects, and synchronous refinements. String schemas offer `.trim()` and `.min()`. Number schemas offer `.min()`, `.max()`, and `.int()`.
+
+```ts
+import { useForm } from "@kumi/form"
+import { v } from "@kumi/validate"
+
+const schema = v.object({ alias: v.string().trim().min(2) })
+const form = useForm({ defaultValues: { alias: "" }, validator: schema })
+```
+
+A JavaScript host can also pass a Zod schema through the same synchronous contract. Submission passes the form's current values to the save callback. The schema's parsed output is available if you call `safeParse` directly. [Zod safeParse](https://zod.dev/basics?id=handling-errors)
 
 ## Explicit errors
 
