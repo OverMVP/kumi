@@ -178,7 +178,7 @@ if (built.ok) {
 
 ## Routing
 
-`kumi-pack routes` generates imports for `page.tsx` and `layout.tsx` files. `collectRoutes({ pages, layouts })` returns a `Result` containing the route map. Pages receive `RouteContext<Services>`. Layouts receive `{ context, children }`. `renderRoute` evaluates the page and applies those layouts in both hosts. [Full route example](routing.md), [router source](../src/router.ts)
+`kumi-pack routes` generates a `router` and a `RoutePath` type from `page.tsx` and `layout.tsx`. `@kumi/router` exposes `createRouter({ pages, layouts, paths })` for hosts that supply their own registry. The router matches paths and renders pages through nested layouts. [Full route example](routing.md), [router source](../router/index.ts)
 
 ## Module dependencies
 

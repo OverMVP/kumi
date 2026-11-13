@@ -3,10 +3,10 @@ import type { UIElement } from "./elements";
 import type { ModuleContext } from "./module";
 import { fail, ok, type Result } from "./result";
 
-export interface RouteContext<Services extends object> extends ModuleContext<Services> {
-    path: string;
+export interface RouteContext<Services extends object, Path extends string = string> extends ModuleContext<Services> {
+    path: Path;
     scope: RuntimeScope;
-    navigate: (this: void, path: string) => void;
+    navigate: (this: void, path: Path) => void;
     t: (this: void, key: string) => string;
 }
 
