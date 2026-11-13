@@ -5,6 +5,7 @@
 - Import reactive primitives by name from `@kumi/state`. Mount component setup with its reactive scope and use a service scope for long-lived subscriptions.
 - Use `createNode` with an application-owned schema for settings pages. Addon page, section, and tab descriptors belong in the addon.
 - Compose custom button contents with JSX children on an unstyled native button. Use pointer events for hover feedback.
+- Use manual native bindings for pooled widgets whose host commits each recycled item in one callback. Flush bindings before changing the click target.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
 - Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries.
 - Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.

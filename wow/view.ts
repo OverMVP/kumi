@@ -1,4 +1,4 @@
-import type { Anchor, Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, Element, Job, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import { bindImageSize, positiveImageDimension } from "../src/images";
 import { withReactiveScope } from "../src/reactive-scope";
@@ -14,6 +14,7 @@ type Region = Pick<ReturnType<Frame["CreateFontString"]>, "ClearAllPoints" | "Se
 type Layout = Element<"frame">["props"];
 const headingSizes = [24, 20, 18, 16, 14, 12] as const;
 export interface NativeViewOptions {
+    bindings?: "manual";
     frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     fontSize?(this: void, text: FontString, size: number): void;
@@ -303,10 +304,39 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     }
 }
 
+function manualBindings(scope: RuntimeScope) {
+    const effects = new Set<Job>();
+    const bindingScope: RuntimeScope = {
+        ...scope,
+        watchEffect(effect) {
+            const first = scope.protect(effect);
+            if (!first.ok) return first;
+            if (first.value) return first.value;
+            effects.add(effect);
+            return ok(() => { effects.delete(effect); });
+        },
+    };
+    scope.onDispose(() => effects.clear());
+
+    function flush() {
+        if (!scope.isActive()) return ok(undefined);
+        const result = scope.protect(() => {
+            for (const effect of effects) {
+                const failure = effect();
+                if (failure) return failure;
+            }
+        });
+        return result.ok ? result.value ?? ok(undefined) : result;
+    }
+
+    return { scope: bindingScope, flush };
+}
+
 /** Build one WoW frame tree and bind reactive props for its mounted lifetime. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
     const scope = runtime.scope();
+    const manual = options?.bindings === "manual" ? manualBindings(scope) : undefined;
     const result = withReactiveScope(scope, () => {
         let tree = render(scope);
         let motion: TransitionOptions | undefined;
@@ -319,9 +349,9 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         if (tree.kind !== "frame") return fail("A native view must return a frame");
         const frame = createFrame("Frame", undefined, parent);
         scope.onDispose(() => frame.Hide());
-        const failure = mountFrame(frame, parent, tree, scope, options, motion);
+        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, options, motion);
         if (failure) return failure;
-        return ok({ frame, dispose: scope.dispose });
+        return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
     });
     const mounted = result.ok ? result.value : result;
     if (!mounted.ok) protect(scope.dispose);

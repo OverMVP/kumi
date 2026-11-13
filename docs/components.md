@@ -43,6 +43,10 @@ The key stays with the member when its position changes. Compatible rows keep th
 
 For a custom packager, pass TSX source through [`transformJsxLists`](../builder/jsx-lists.mjs) before compiling it to Lua. A Vite preview can add `viteJsxLists(ts)` from the same module. Both use the same JSX source.
 
+For a pooled row controlled by a native scroll frame, mount with `{ bindings: "manual" }`. Replace the row's
+reactive snapshot, call the returned `flushBindings()`, and then hand clicks to the new item. Regular mounts use the
+frame scheduler for reactive property updates.
+
 ## State inside and outside a component
 
 [Counter.tsx](../examples/Counter.tsx) keeps the click count inside the component and accepts a shared limit from its caller. Each mount creates its own click count. The limit can live in a model, store, or parent component.
