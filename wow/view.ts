@@ -169,19 +169,37 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return;
         }
         case "editbox": {
-            const { value, maxLetters, onChange, onBlur } = node.props;
+            const { value, type, placeholder, maxLetters, disabled, onChange, onBlur } = node.props;
             const edit = createFrame("EditBox", undefined, parent, "InputBoxTemplate");
             const placed = place(edit, parent, node.props, scope, motion);
             if (placed) return placed;
             edit.SetAutoFocus(false);
+            if (type === "password") edit.SetPassword(true);
             if (maxLetters !== undefined) edit.SetMaxLetters(maxLetters);
-            const bound = bind(scope, value, next => { if (reveal(edit.GetText()) !== next) edit.SetText(next); });
+            const hint = placeholder ? edit.CreateFontString(undefined, "OVERLAY", "GameFontDisableSmall") : undefined;
+            if (hint) {
+                hint.SetPoint("LEFT", edit, "LEFT", 5, 0);
+                hint.SetPoint("RIGHT", edit, "RIGHT", -5, 0);
+                hint.SetJustifyH("LEFT");
+                hint.SetText(placeholder);
+            }
+            let enabled = true;
+            const bound = bind(scope, value, next => {
+                if (isSecret(next)) return;
+                if (reveal(edit.GetText()) !== next) edit.SetText(next);
+                hint?.SetShown(next === "");
+            }) ?? (disabled === undefined ? undefined : bind(scope, disabled, next => {
+                enabled = !next;
+                edit.SetEnabled(enabled);
+            }));
             if (bound) return bound;
-            if (onChange) {
+            if (onChange || hint) {
                 edit.SetScript("OnTextChanged", (_, userInput) => {
-                    if (!userInput || !scope.isActive()) return;
+                    if (!userInput || !enabled || !scope.isActive()) return;
                     const text = reveal(edit.GetText());
-                    if (text !== undefined) onChange(text);
+                    if (text === undefined) return;
+                    hint?.SetShown(text === "");
+                    onChange?.(text);
                 });
             }
             if (onBlur) edit.SetScript("OnEditFocusLost", () => { if (scope.isActive()) onBlur(); });

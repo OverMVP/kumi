@@ -30,6 +30,8 @@ formatDuration(119.5, "down") // "1:59"
 
 `@kumi/ui` exposes `Button`, `Input`, `Switch`, `Slider`, and `Select` for native views. Use the `Switch` `checked` prop or the `Slider` and `Select.Root` `value` prop with a ref and an `onChange` handler. See [native controls](components.md#compose-native-controls) for composition and layout.
 
+JSX exposes typed native `box`, `span`, `h1`–`h6`, `button`, `image`, `input`, `select` and `option` tags. The input's `type` determines its binding and callback types. [Intrinsic elements](components.md#intrinsic-elements)
+
 The following table describes the settings schema exports of `@kumi/core`.
 
 | API | Purpose |
