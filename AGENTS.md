@@ -21,6 +21,7 @@
 - Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
 - The WoW CVar schema covers colorblind mode, the simulator filter and its numeric strength.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
+- Generate plugin activation files from explicitly configured feature declarations. Keep the entry and the TOC dependency summary under `build/entries` or `.kumi/entries`. The host owns packaging and plugin lifecycle.
 - Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
 - Process local image imports at build time. Preserve ready-made WoW TGA bytes and normalize other textures in the Rust builder. The host packages the per-bundle manifest. The Vite adapter caches PNGs for TGA sources.
 - Expose file routing through `@kumi/router`. The Rust CLI generates a router and the `RoutePath` type from the same discovery pass. Keep route scope ownership and app-specific navigation in the host.

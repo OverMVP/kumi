@@ -6,6 +6,7 @@ use std::process::{Command, ExitCode, Stdio};
 
 mod assets;
 mod compiler;
+mod entries;
 mod lua_data;
 mod routes;
 mod wow_client;
@@ -137,6 +138,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         return Err("No module configurations found".into());
     }
 
+    let entries = entries::generate(&workspace, &root, &output, &selected, check)?;
     let executable = env::current_exe()?;
     let mut children = Vec::new();
     for module in selected {
@@ -148,6 +150,9 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             .env("KUMI_PACK_BIN", &executable)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(entry) = entries.get(&module) {
+            command.env("KUMI_BUNDLE_ENTRY", entry);
+        }
         if check {
             command.arg("--check");
         }

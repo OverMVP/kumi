@@ -121,3 +121,24 @@ Run `kumi-pack` from the directory that contains `modules/` and `scripts/build.m
 | `--packager <script>` | Call the host's packaging script after a full build |
 
 Ordinary builds write under `build/`. The packaging script can use the Lua bundles to assemble addon folders. [CLI implementation](../builder/src/main.rs)
+
+### Generate bundle entries
+
+For a plugin whose activation lives in the feature declaration, add an import to
+`kumi.config.ts`:
+
+```ts
+export default {
+    build: {
+        imports: [{ bundle: "chat", mode: "plugin", entry: "module" }],
+    },
+}
+```
+
+Export a zero-argument `activate` function from `src/modules/chat/chat.module.ts`.
+The CLI writes `build/entries/chat.ts` and `chat.json` beside it. Development builds
+write both under `.kumi/entries/`. The JSON file records the source declaration, mode,
+Lua output, and required addons from the TOC. The compiler reads the generated path
+from `KUMI_BUNDLE_ENTRY`. Plugin and embedded builds use the same activation function.
+The host packager owns TOC placement and supports embedded output only for plugins
+whose manifest declares `embeddable: true`.
