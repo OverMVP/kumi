@@ -48,7 +48,7 @@ if (timer.ok) timer.value.endsAt(10) // 130
 ```
 
 - `imports` is a function so dependencies are read during resolution. The keys become the names in `context.services`. A module sees only the exports of its direct imports. Use the second argument of `exports` to explicitly re-export an imported service.
-- `providers` builds the local objects. `exports` selects their public fields. In the example, only `ClockModule` can read `minute`.
+- `providers` builds the local objects. `exports` selects their public fields. In the example, only `ClockModule` can read `minute`. A state store can live in a private provider, with selected refs and actions exposed through the module. [State and persistence](state.md)
 - `resolve` creates a module the first time it is needed. Every consumer in the same container receives the same public object. Use unique, namespaced IDs for modules and inputs. Bind host values before resolving consumers.
 - `resolve` returns a `Result` for missing inputs and cycles. The cycle error contains the dependency path. A host may supply `Protect` to convert native factory errors to `Result`. Failed resolutions can be retried.
 - Keep subscriptions and timers under a host-owned runtime scope. Pass service functions and public types down into UI and gameplay code. Route pages use the same `ModuleContext` contract via `RouteContext`. [Routing](routing.md)

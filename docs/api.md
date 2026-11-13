@@ -89,6 +89,7 @@ The host evaluates `requires` against a boolean field by default. Pass `equals` 
 | `scope.dispose()`, `.isActive()` | End the scope and cancel its subscriptions, or check whether it is still active. |
 | `scope.fork()` | Create a child scope using the same scheduler. Disposing the parent also disposes the child. |
 | `createStore<Settings>(read)` | Expose an existing profile as read-only refs. Use `.field(key)` to read a ref and `.sync(key?)` after external writes or a profile switch. |
+| `createStateStore(defaults, storage?)` | Create a typed store with field refs, `set`, `patch`, `reset`, and optional synchronous persistence. See [State and persistence](state.md). |
 
 ```ts
 import { createRuntime, createStore, wait } from "@kumi/core"

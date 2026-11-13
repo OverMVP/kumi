@@ -21,6 +21,7 @@ export type { NativeViewOptions } from "./view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { rawField, setRawField, weakKeys } from "./lua-table";
+export { savedVariablesStorage, type SavedVariablesOptions } from "./saved-variables";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;
