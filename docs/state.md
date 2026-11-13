@@ -5,7 +5,8 @@ Use `ref` for local state. A composable can create a fresh ref for each mounted 
 For state shared within a feature, create a store in the module's `providers`. The container initializes it once. Expose only the fields and actions that another module needs through `exports`.
 
 ```ts
-import { createStateStore, defineModule, moduleInput, type StoreStorage } from "@kumi/core"
+import { defineModule, moduleInput } from "@kumi/core"
+import { createStateStore, type StoreStorage } from "@kumi/state"
 
 interface Preferences {
     showHints: boolean

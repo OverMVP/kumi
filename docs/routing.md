@@ -28,7 +28,10 @@ export interface Services {
 
 export default function Page({ services, t }: RouteContext<Services>) {
     const subtitle = services.group.isLeader() ? t("Manage the group") : t("Group settings")
-    return <UI.Page title={t("Leader tools")} subtitle={subtitle} />
+    return <box width={240} height={68}>
+        <h2 anchor={{ point: "TOP", y: -8 }}>{t("Leader tools")}</h2>
+        <text anchor={{ point: "BOTTOM", y: 8 }}>{subtitle}</text>
+    </box>
 }
 ```
 

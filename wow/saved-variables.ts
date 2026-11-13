@@ -1,5 +1,5 @@
 import { fail, ok } from "../src/result";
-import type { StoreStorage } from "../src/store";
+import type { StoreStorage } from "@kumi/state";
 import { rawField, setRawField } from "./lua-table";
 import { api, reveal } from "./native";
 

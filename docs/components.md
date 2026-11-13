@@ -42,6 +42,9 @@ Pass the ref itself to a reactive prop such as `value={label}` or `disabled={dis
 
 Pass `items` directly to `Select.Root` or compose it with `Select.Trigger`, `Select.Content`, and `Select.Item`. Select items use distinct string keys. Provide a `placeholder` for a value with no matching choice. In WoW the select uses the client's retail dropdown template.
 
+Use `<button unstyled>` to compose the button's visual contents from JSX children. Its native frame has no Blizzard button
+template. Use `onClick`, `onPointerEnter`, and `onPointerLeave` for interaction. Browser hosts can use `ariaLabel` for an icon-only button.
+
 ## Work with RGB colors
 
 `@kumi/utils` exports color operations that work in both hosts and can be used before the UI runtime is installed. The `@kumi/ui/colors` entry point also exports them.
@@ -115,7 +118,7 @@ Use [Image](assets.md) to render local PNG, JPEG, WebP, or TGA files.
 
 ## Form state and validation
 
-[AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `createForm(defaults, validate)` creates fields by typed key. A field exposes `value`, `error`, `touched` and `dirty` as refs. Bind `value={field.value}`, `onChange={field.set}`, and `onBlur={field.blur}` on an edit box. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.
+[AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `useForm({ defaultValues, validate })` from `@kumi/form` creates fields by typed key. Use `form.bind(key)` to read the value and change handlers. A field exposes `value`, `error`, `touched` and `dirty` as refs. Bind `value={field.value}`, `onChange={field.set}`, and `onBlur={field.blur}` on an edit box. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.
 
 `form.submit(save)` returns `{ ok: true, value }` after calling `save`, or `{ ok: false, reason }` on failure. `form.issues` includes all validation issues, including form-level issues with an empty path. `form.reset()` restores the starting values and clears errors, dirty flags, and touched flags.
 
@@ -123,10 +126,10 @@ For a browser host with Zod installed, `fromSchema` accepts its synchronous `saf
 
 ```ts
 import * as z from "zod"
-import { createForm, fromSchema } from "@kumi/core"
+import { fromSchema, useForm } from "@kumi/form"
 
 const schema = z.object({ alias: z.string().min(2) })
-const form = createForm({ alias: "" }, fromSchema<z.input<typeof schema>>(schema))
+const form = useForm({ defaultValues: { alias: "" }, validate: fromSchema<z.input<typeof schema>>(schema) })
 ```
 
 ## Explicit errors

@@ -1,6 +1,7 @@
 import type { Anchor, Binding, Element, Runtime, RuntimeScope, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import { bindImageSize, positiveImageDimension } from "../src/images";
+import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure } from "../src/result";
 import { hexToRGB } from "../utils/colors";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type Texture } from "./frames";
@@ -156,15 +157,30 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return;
         }
         case "button": {
-            const { value, disabled, onClick } = node.props;
-            const button = createFrame("Button", undefined, parent, "UIPanelButtonTemplate");
-            const failure = place(button, parent, node.props, scope, motion) ??
-                bind(scope, value, next => button.SetText(next)) ??
-                (disabled === undefined ? undefined : bind(scope, disabled, next => button.SetEnabled(!next)));
+            const { value, unstyled, disabled, onClick, onPointerEnter, onPointerLeave } = node.props;
+            const plain = unstyled === true;
+            const button = createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
+            const failure = place(button, parent, node.props, scope, motion)
+                ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
+                ?? (disabled === undefined ? undefined : bind(scope, disabled, next => button.SetEnabled(!next)));
             if (failure) return failure;
             if (onClick) {
                 button.SetScript("OnClick", () => { if (scope.isActive()) onClick(); });
                 scope.onDispose(() => button.SetScript("OnClick", undefined));
+            }
+            if (onPointerEnter) {
+                button.SetScript("OnEnter", () => { if (scope.isActive()) onPointerEnter(); });
+                scope.onDispose(() => button.SetScript("OnEnter", undefined));
+            }
+            if (onPointerLeave) {
+                button.SetScript("OnLeave", () => { if (scope.isActive()) onPointerLeave(); });
+                scope.onDispose(() => button.SetScript("OnLeave", undefined));
+            }
+            if (plain) {
+                for (const child of node.children) {
+                    const childFailure = mountChild(button, child, scope, options);
+                    if (childFailure) return childFailure;
+                }
             }
             return;
         }
@@ -291,7 +307,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
     const scope = runtime.scope();
-    const result = protect(() => {
+    const result = withReactiveScope(scope, () => {
         let tree = render(scope);
         let motion: TransitionOptions | undefined;
         while (tree.kind === "transition" || tree.kind === "fragment") {

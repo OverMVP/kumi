@@ -1,6 +1,6 @@
 # API reference
 
-Use `@kumi/core` for UI descriptions and reactive state. Use `@kumi/wow` for calls in the game and type imports from `@kumi/wow/contract` for shared services and mocks.
+Use `@kumi/core` for UI descriptions and `@kumi/state` for reactive state. Use `@kumi/wow` for calls in the game and type imports from `@kumi/wow/contract` for shared services and mocks.
 
 ## Text, numbers, and formatting
 
@@ -37,8 +37,8 @@ The following table describes the settings schema exports of `@kumi/core`.
 | API | Purpose |
 | --- | --- |
 | `createElement(Component, props, ...children)` | JSX factory. Calls the component and returns its `UIElement`. |
-| `Page`, `Tab`, `Section` | Describe a page, its tabs, and grouped content. Applications compose these into their own settings UI. |
-| `Row`, `Grid`, `Panel` | Describe a row, a grid with 1–10 columns, or a section with the `Panel` alias. |
+| `createNode(kind, props)` | Build a typed node. Extend `CustomElements` to define application-specific page and layout descriptors. |
+| `Row`, `Grid` | Describe a row or a grid with 1–10 columns for settings renderers. |
 | `Toggle`, `Slider`, `Input` | Bind a boolean, number, or string setting. |
 | `Segmented`, `Carousel` | Select a string key from labeled choices. Carousel entries can also carry a thumbnail and description. |
 | `Select.Root`, `.Trigger`, `.Content`, `.Item` | Describe a selector with a placeholder and choices. Pass `items` directly for a simple list. |
@@ -55,7 +55,7 @@ const { Toggle, Slider, Select } = UI.fieldsFor<Settings>()
 
 export function Controls() {
     return (
-        <UI.Section key="display" title="Display">
+        <UI.Fragment>
             <UI.Grid columns={2}>
                 <Toggle field="enabled" label="Enabled" default={true} />
                 <Slider field="scale" label="Scale" default={100} min={50} max={150} unit="%"
@@ -68,7 +68,7 @@ export function Controls() {
                     <Select.Item value="right" label="Right" />
                 </Select.Content>
             </Select.Root>
-        </UI.Section>
+        </UI.Fragment>
     )
 }
 ```
@@ -76,6 +76,11 @@ export function Controls() {
 The host evaluates `requires` against a boolean field by default. Pass `equals` to require a specific value, for example `requires={{ field: "mode", equals: "custom", text: "Choose Custom first" }}`. Typed controls validate the comparison against the field type. Element factories describe settings and layout through `kind`, `props`, and `children`. [Complete prop types](../src/elements.ts), [JSX declarations](../src/jsx.d.ts)
 
 ## State and lifetimes
+
+Import `ref`, `computed`, `computedResult`, `watch`, and `watchEffect` from `@kumi/state`.
+`ref` can live at module scope. Computed values and watchers created during a native mount belong to that mount's scope.
+For a custom renderer, call `withReactiveScope(scope, render)` around component setup. Outside component setup, use the
+owning service's scope to create and dispose subscriptions.
 
 | API | Behavior |
 | --- | --- |
@@ -94,7 +99,8 @@ The host evaluates `requires` against a boolean field by default. Pass `equals` 
 | `createStateStore(defaults, storage?)` | Create a typed store with field refs, `set`, `patch`, `reset`, and optional synchronous persistence. See [State and persistence](state.md). |
 
 ```ts
-import { createRuntime, createStore, wait } from "@kumi/core"
+import { createRuntime, wait } from "@kumi/core"
+import { createStore } from "@kumi/state"
 import { clock } from "@kumi/wow"
 
 const runtime = createRuntime(clock)
@@ -125,7 +131,7 @@ export function hideAfterPreview() {
 export const dispose = scope.dispose
 ```
 
-The runtime batches watcher updates and applies them through the frame scheduler. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay and pending watcher updates. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../src/store.ts)
+The runtime batches watcher updates and applies them through the frame scheduler. A routine is a list of immediate actions and `wait(seconds)` steps. Reuse its `start()` and `cancel()` functions when the same routine can be triggered repeatedly. Scope disposal cancels the active delay and pending watcher updates. [Reactivity](../src/reactivity.ts), [runtime](../src/runtime.ts), [scheduler](../src/scheduler.ts), [store](../state/store.ts)
 
 A computed that reads itself through a dependency chain returns a failure with the cycle path. A later change to a tracked input can break a conditional cycle and let the computation run again. A failed job is reported independently of other queued work.
 
@@ -160,7 +166,7 @@ The defaults are six jobs per frame, with a time budget of 4 ms outside combat a
 
 ## Forms and results
 
-`createForm(defaults, validate?, protect?)` provides typed fields, reactive error and dirty state, and `submit(save)`. The save callback can return a failure. Use `fromSchema(schema)` to validate with a synchronous `safeParse` implementation in a compatible host. `ok`, `fail`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
+`useForm({ defaultValues, validate, protect })` from `@kumi/form` provides typed fields, reactive error and dirty state, and `submit(save)`. The save callback can return a failure. Use `fromSchema(schema)` to validate with a synchronous `safeParse` implementation in a compatible host. `ok`, `fail`, `chain`, `map`, `fold`, and `pipe` are exported from `@kumi/core`. `pipe` supports up to five typed steps. [Components and forms](components.md)
 
 ## Themes
 

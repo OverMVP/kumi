@@ -1,7 +1,7 @@
-import type { RuntimeScope } from "./runtime";
-import type { UIElement } from "./elements";
-import type { ModuleContext } from "./module";
-import { fail, ok, type Result } from "./result";
+import type { RuntimeScope } from "../src/runtime";
+import type { UIElement } from "../src/elements";
+import type { ModuleContext } from "../src/module";
+import { fail, ok, type Result } from "@kumi/core";
 
 export interface RouteContext<Services extends object, Path extends string = string> extends ModuleContext<Services> {
     path: Path;

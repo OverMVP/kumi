@@ -70,7 +70,15 @@ interface NativeProps {
         align?: "LEFT" | "CENTER" | "RIGHT";
         heading?: HeadingLevel;
     };
-    button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
+    button: NativeLayout & {
+        value: Binding<string>;
+        ariaLabel?: string;
+        unstyled?: boolean;
+        disabled?: Binding<boolean>;
+        onClick?(this: void): void;
+        onPointerEnter?(this: void): void;
+        onPointerLeave?(this: void): void;
+    };
     editbox: NativeLayout & {
         value: Binding<string>;
         type?: "text" | "search" | "password";
@@ -122,7 +130,7 @@ interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingEl
     box: PropsWithChildren<NativeProps["frame"]>;
     text: LabelProps<NativeProps["text"]>;
     span: LabelProps<NativeProps["text"]>;
-    button: LabelProps<NativeProps["button"]>;
+    button: Omit<NativeProps["button"], "value"> & { value?: Binding<string>; children?: UINode };
     input: (TextInput & { checked?: never }) | CheckboxInput | RangeInput;
     select: PropsWithChildren<NativeProps["listbox"]>;
     option: { value: string; children?: string | number };
@@ -135,13 +143,12 @@ export type NativeKind<Tag extends NativeTag> = Tag extends "box" ? "frame"
         : Tag extends "input" ? "editbox" | "checkbox" | "range"
             : Tag extends "select" ? "listbox" : Tag extends "option" ? "selectItem" : Tag;
 
-interface Props extends NativeProps {
+export interface CustomElements {}
+
+interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
     keyedList: { mount: MountKeyedList };
-    page: { title: string; subtitle: string };
     transition: TransitionOptions;
-    tab: Choice;
-    section: { key: string; title: string; style?: Style };
     row: { key?: string };
     grid: { columns: ColumnCount };
     toggle: FieldProps & { default: boolean };
@@ -160,6 +167,7 @@ interface Props extends NativeProps {
     slot: NativeLayout & { name: string };
 }
 
+type Props = BuiltInProps & CustomElements;
 type Kind = keyof Props;
 export interface Element<K extends Kind> {
     kind: K;
@@ -257,6 +265,9 @@ export function createElement<P>(
         if (component === "text" || component === "span" || component === "button" || heading !== undefined) {
             const kind = component === "button" ? "button" : "text";
             const label = (inputs as { value?: Binding<string> }).value;
+            if (component === "button" && (inputs as NativeIntrinsicElements["button"]).unstyled === true) {
+                return { kind, key, props: { ...inputs, value: label ?? "" }, children: nodes } as UIElement;
+            }
             if (label !== undefined && heading === undefined) return { kind, key, props: inputs, children: nodes } as UIElement;
             return { kind, key, props: { ...inputs, value: label ?? textChildren(nodes), heading }, children: [] } as UIElement;
         }
@@ -269,19 +280,16 @@ function assignKey(element: UIElement, key: ElementKey | undefined): UIElement {
     return key === undefined || element.key === key ? element : { ...element, key };
 }
 
-function define<K extends Kind>(kind: K) {
-    return (props: Props[K] & Children): Element<K> => {
-        const children = normalizeChildren(props.children);
-        return { kind, props, children };
-    };
+export function createNode<K extends Kind>(this: void, kind: K, props: PropsWithChildren<Props[K]>): Element<K> {
+    return { kind, props, children: normalizeChildren(props.children) };
 }
 
-export const Page = define("page");
+function define<K extends Kind>(kind: K) {
+    return (props: PropsWithChildren<Props[K]>): Element<K> => createNode(kind, props);
+}
+
 export const Fragment = define("fragment");
-export const Tab = define("tab");
-export const Section = define("section");
 export const Transition = define("transition");
-export const Panel = Section;
 export const Row = define("row");
 export const Grid = define("grid");
 export const Toggle = define("toggle");

@@ -1,8 +1,8 @@
 import type { UIElement } from "../src/elements";
-import { fail, ok } from "../src/result";
-import { collectRoutes, renderRoute, type RouteLayoutProps } from "../src/router";
+import { fail, ok } from "@kumi/core";
+import { collectRoutes, renderRoute, type RouteLayoutProps } from "./routes";
 
-export type { RouteContext, RouteLayoutProps } from "../src/router";
+export type { RouteContext, RouteLayoutProps } from "./routes";
 
 type PageFactory<Context> = (this: void, context: Context) => UIElement;
 type PageModule = { default: PageFactory<never> | { render: PageFactory<never> } };

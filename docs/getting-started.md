@@ -56,6 +56,8 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
     "paths": {
       "@/*": ["./src/*"],
       "@kumi/core": ["./vendor/kumi/src/index.ts"],
+      "@kumi/state": ["./vendor/kumi/state/index.ts"],
+      "@kumi/form": ["./vendor/kumi/form/index.ts"],
       "@kumi/ui": ["./vendor/kumi/ui/index.ts"],
       "@kumi/router": ["./vendor/kumi/router/index.ts"],
       "@kumi/ui/*": ["./vendor/kumi/ui/*"],

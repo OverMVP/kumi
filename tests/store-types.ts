@@ -1,4 +1,5 @@
-import { createModuleContainer, createStateStore, defineModule, type StoreStorage } from "../src";
+import { createModuleContainer, defineModule } from "../src";
+import { createStateStore, type StoreStorage } from "@kumi/state";
 
 interface Preferences {
     enabled: boolean;

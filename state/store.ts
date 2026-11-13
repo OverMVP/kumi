@@ -1,5 +1,4 @@
-import { ref, type ReadonlyRef, type Ref } from "./reactivity";
-import { fail, ok, type Result } from "./result";
+import { fail, ok, ref, type ReadonlyRef, type Ref, type Result } from "@kumi/core";
 
 export function createStore<State extends object>(read: <K extends keyof State>(this: void, key: K) => State[K]) {
     const fields = new Map<keyof State, Ref<State[keyof State]>>();
