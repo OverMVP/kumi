@@ -8,9 +8,14 @@ Use `@kumi/core` for JSX primitives, `@kumi/state` for reactivity, and `@kumi/wo
 
 `<>…</>` and `<Fragment>` group children without adding a frame. A mounted WoW view owns one root frame, so a fragment used at the root must contain that one frame. JSX records a string or number `key` on the element.
 
-Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties are `width`, `height`, `opacity`, and `fontSize` on text. Explicit size and opacity props take precedence and can be reactive. The host can apply additional rules from `className` through its style adapter.
+Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties include `width`, `height`, `opacity`, `backgroundColor` on frames, and `fontSize` and `color` on text. Explicit size and opacity props take precedence and can be reactive. The host can apply additional rules from `className` through its style adapter.
 
 Text and heading nodes also take `color` and `fontSize` bindings. Use `#rrggbb` for color and a positive size in UI units. These props update the mounted text only. In WoW, `mountNative` accepts a `fontSize(region, size)` option when the host needs to pick a font object for that size.
+
+Native colors accept `#rrggbb` or a token such as `var(--panel, #181820)`. Pass default tokens as
+`mountNative(..., { theme: tokens })` and override them on a subtree with `cssVars={{ "--panel": panelColor }}`.
+When `panelColor` is a ref, a change repaints the mounted properties that read it. Native layout still uses
+the declared dimensions.
 
 ## Lists
 

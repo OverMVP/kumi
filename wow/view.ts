@@ -3,6 +3,7 @@ import { bindValue } from "../src/bindings";
 import { bindImageSize, positiveImageDimension } from "../src/images";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure } from "../src/result";
+import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { hexToRGB } from "../utils/colors";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type Texture } from "./frames";
 import { isSecret, reveal } from "./native";
@@ -15,6 +16,7 @@ type Layout = Element<"frame">["props"];
 const headingSizes = [24, 20, 18, 16, 14, 12] as const;
 export interface NativeViewOptions {
     bindings?: "manual";
+    theme?: StyleVariables;
     frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     fontSize?(this: void, text: FontString, size: number): void;
@@ -74,27 +76,66 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     if (motion || props.shown !== undefined) return bind(scope, props.shown ?? true, show);
 }
 
+function bindColor(scope: RuntimeScope, color: Binding<string>, environment: StyleEnvironment | undefined,
+    apply: (this: void, color: string) => void): Failure | undefined {
+    if (isSecret(color)) return;
+    if (typeof color === "string" && !color.startsWith("var(")) {
+        apply(color);
+        return;
+    }
+    let previous: string | undefined;
+    const subscription = scope.watchEffect(() => {
+        const value = styleValue(color, isSecret);
+        if (!value.ok) return value;
+        if (value.value === undefined) return;
+        const resolved = resolveStyleValue(value.value, environment);
+        if (!resolved.ok) return resolved;
+        const next = resolved.value ?? "";
+        if (isSecret(next) || previous === next) return;
+        apply(next);
+        previous = next;
+    });
+    return subscription.ok ? undefined : subscription;
+}
+
+function mountBackground(frame: Frame, color: string | undefined, scope: RuntimeScope, environment?: StyleEnvironment) {
+    if (color === undefined) return;
+    const texture = frame.CreateTexture(undefined, "BACKGROUND", undefined, -8);
+    texture.SetAllPoints(frame);
+    return bindColor(scope, color, environment, value => {
+        const channels = hexToRGB(value);
+        if (channels === undefined) {
+            texture.Hide();
+            return;
+        }
+        texture.SetColorTexture(channels[0], channels[1], channels[2], 1);
+        texture.Show();
+    });
+}
+
 function onlyChild(node: Element<"transition">) {
     return node.children.length === 1 ? node.children[0] : undefined;
 }
 
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
-    options?: NativeViewOptions, motion?: TransitionOptions): Failure | undefined {
-    const placed = place(frame, parent, node.props, scope, motion);
+    options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment): Failure | undefined {
+    const placed = place(frame, parent, node.props, scope, motion)
+        ?? mountBackground(frame, node.props.style?.backgroundColor, scope, environment);
     if (placed) return placed;
     options?.frame?.(frame, node.props, scope);
     for (const child of node.children) {
-        const failure = mountChild(frame, child, scope, options);
+        const failure = mountChild(frame, child, scope, options, undefined, environment);
         if (failure) return failure;
     }
 }
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options?: NativeViewOptions,
-    motion?: TransitionOptions): Failure | undefined {
+    motion?: TransitionOptions, inherited?: StyleEnvironment): Failure | undefined {
+    const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
     switch (node.kind) {
         case "fragment": {
             for (const child of node.children) {
-                const failure = mountChild(parent, child, scope, options, motion);
+                const failure = mountChild(parent, child, scope, options, motion, environment);
                 if (failure) return failure;
             }
             return;
@@ -106,7 +147,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     row.Hide();
                     rowScope.onDispose(() => row.Hide());
                     row.SetAllPoints(parent);
-                    const failure = mountChild(row, tree, rowScope, options, motion);
+                    const failure = mountChild(row, tree, rowScope, options, motion, environment);
                     return failure ?? ok(row);
                 },
                 order: rows => {
@@ -115,17 +156,18 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             });
         case "transition": {
             const child = onlyChild(node);
-            return child ? mountChild(parent, child, scope, options, node.props) : fail("Transition expects exactly one child");
+            return child ? mountChild(parent, child, scope, options, node.props, environment) : fail("Transition expects exactly one child");
         }
         case "frame":
-            return mountFrame(createFrame("Frame", undefined, parent), parent, node, scope, options, motion);
+            return mountFrame(createFrame("Frame", undefined, parent), parent, node, scope, options, motion, environment);
         case "slot": {
             const widget = options?.slot?.(parent, node.props.name, scope);
             if (!widget) return fail(`No native widget for slot '${node.props.name}'`);
             return place(widget, parent, node.props, scope, motion);
         }
         case "text": {
-            const { value, align, font, fontSize, color, heading, style } = node.props;
+            const { value, align, font, fontSize, heading, style } = node.props;
+            const color = node.props.color ?? style?.color;
             const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal");
             const placed = place(text, parent, node.props, scope, motion);
             if (placed) return placed;
@@ -136,8 +178,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 if (isSecret(next) || !Number.isFinite(next) || next <= 0) return;
                 if (options?.fontSize) options.fontSize(text, next);
                 else text.SetTextHeight(next);
-            })) ?? (color === undefined ? undefined : bind(scope, color, next => {
-                if (isSecret(next)) return;
+            })) ?? (color === undefined ? undefined : bindColor(scope, color, environment, next => {
                 const channels = hexToRGB(next);
                 if (channels) text.SetTextColor(channels[0], channels[1], channels[2], 1);
             })) ?? bind(scope, value, next => text.SetText(next));
@@ -179,7 +220,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             if (plain) {
                 for (const child of node.children) {
-                    const childFailure = mountChild(button, child, scope, options);
+                    const childFailure = mountChild(button, child, scope, options, undefined, environment);
                     if (childFailure) return childFailure;
                 }
             }
@@ -349,7 +390,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         if (tree.kind !== "frame") return fail("A native view must return a frame");
         const frame = createFrame("Frame", undefined, parent);
         scope.onDispose(() => frame.Hide());
-        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, options, motion);
+        const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
+        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, options, motion, theme);
         if (failure) return failure;
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
     });

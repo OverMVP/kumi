@@ -2,6 +2,7 @@ import type { ImageAsset } from "./images";
 import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
+import type { StyleVariables } from "./style-variables";
 import type { TransitionOptions } from "./transition";
 
 export type ColumnCount = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
@@ -35,6 +36,8 @@ export interface NativeStyle {
     height?: number;
     fontSize?: number;
     opacity?: number;
+    color?: string;
+    backgroundColor?: string;
 }
 
 interface NativeLayout {
@@ -45,6 +48,7 @@ interface NativeLayout {
     shown?: Binding<boolean>;
     opacity?: Binding<number>;
     className?: string;
+    cssVars?: StyleVariables;
     style?: NativeStyle;
 }
 

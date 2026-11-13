@@ -15,4 +15,5 @@ export { createScheduler, wait } from "./scheduler";
 export type { Cancel, Clock, Job, RoutineStep, Scheduler, SchedulerOptions } from "./scheduler";
 export * from "./runtime";
 export * from "./theme";
+export type { StyleVariables, StyleVariable } from "./style-variables";
 export * from "./transition";
