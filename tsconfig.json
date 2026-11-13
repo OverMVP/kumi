@@ -13,8 +13,9 @@
     "paths": {
       "@kumi/core": ["./src/index.ts"],
       "@kumi/ui": ["./ui/index.ts"],
+      "@kumi/router": ["./router/index.ts"],
       "@kumi/wow-generated": ["./build/types/wow-api.d.ts", "./.kumi/types/wow-api.d.ts"]
     }
   },
-  "include": ["src/**/*.ts", "wow/**/*.ts", "ui/**/*.ts", "motion/**/*.ts", "utils/**/*.ts", "tests/**/*.ts", "examples/**/*.ts", "examples/**/*.tsx"]
+  "include": ["src/**/*.ts", "wow/**/*.ts", "router/**/*.ts", "ui/**/*.ts", "motion/**/*.ts", "utils/**/*.ts", "tests/**/*.ts", "examples/**/*.ts", "examples/**/*.tsx"]
 }
