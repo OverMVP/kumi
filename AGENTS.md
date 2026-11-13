@@ -20,6 +20,7 @@
 - Process local image imports at build time. Preserve ready-made WoW TGA bytes and normalize other textures in the Rust builder. The host packages the per-bundle manifest. The Vite adapter caches PNGs for TGA sources.
 - Expose file routing through `@kumi/router`. The Rust CLI generates a router and the `RoutePath` type from the same discovery pass. Keep route scope ownership and app-specific navigation in the host.
 - Declare feature dependencies in `<feature>.module.ts` with `imports`, `providers`, and `exports`. Keep host input bindings and the container in the application.
+- Create feature-owned stores in module providers and expose selected read-only refs and actions. Keep state persistence in a host-supplied `StoreStorage`. WoW SavedVariables writes target the named record after the host signals that its globals are loaded.
 - Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
 - Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`. Add declarations missing from the client export in `wow/native.ts` and leave generated types untouched.
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
