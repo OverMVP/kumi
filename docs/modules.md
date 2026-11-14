@@ -56,6 +56,33 @@ const TimerModule = defineModule({
 })
 ```
 
+A class with no required constructor parameters can be registered directly. The class serves as its token in `inject` and `exports`.
+
+```ts
+class ClockService {
+    now() { return 120 }
+}
+
+class Countdown {
+    constructor(private readonly clock: ClockService) {}
+    endsAt(duration: number) { return this.clock.now() + duration }
+}
+
+const metadata = {
+    id: "example/countdown",
+    providers: [
+        ClockService,
+        { provide: Countdown, inject: [ClockService], useClass: Countdown },
+    ],
+    exports: { countdown: Countdown },
+} as const
+
+@Module(metadata)
+export class CountdownModule extends ModuleType<typeof metadata> {}
+```
+
+TypeScript checks the constructor arguments and infers `Countdown` as the type of the public `countdown` service. Use a named token for an interface or an interchangeable implementation.
+
 A factory uses `{ provide: Timer, inject: [Clock], useFactory: createTimer }`. Type the factory parameters or constructor. Kumi checks them against the tokens in `inject` and checks the returned service against `provide`. Importing a module exposes only its named exports to the importing module. Re-export a token explicitly when another module needs to inject it.
 
 ## Inputs from the host

@@ -1,4 +1,4 @@
-import { createModuleContainer, defineModule, moduleInput, provide, serviceToken } from "../src";
+import { Module, ModuleType, createModuleContainer, defineModule, moduleInput, provide, serviceToken } from "../src";
 
 const Source = serviceToken<{ read(): number }>("source");
 const PrivateOffset = serviceToken<{ amount: number }>("private offset");
@@ -54,7 +54,7 @@ defineModule({
     id: "tests/providers/invalid",
     imports: () => ({ host: LegacyInput }),
     providers: () => [],
-    // @ts-expect-error Service modules import other modules. Host inputs are local value providers.
+    // @ts-expect-error Service module imports must be modules. Inject a host input into a local provider.
     exports: { timer: Timer },
 });
 
@@ -110,3 +110,51 @@ defineModule({
     // @ts-expect-error A constructor must accept the service declared in inject.
     exports: {},
 });
+
+class TestClassClock {
+    seconds() { return 120; }
+}
+
+class InjectedClassTimer {
+    constructor(private readonly clock: TestClassClock) {}
+    endsAt(duration: number) { return this.clock.seconds() + duration; }
+}
+
+const classMetadata = {
+    id: "tests/providers/class-clock",
+    providers: [TestClassClock],
+    exports: { clock: TestClassClock },
+} as const;
+
+@Module(classMetadata)
+class TestClassClockModule extends ModuleType<typeof classMetadata> {}
+
+const classConsumerMetadata = {
+    id: "tests/providers/class-timer",
+    imports: [TestClassClockModule],
+    providers: [{ provide: InjectedClassTimer, inject: [TestClassClock], useClass: InjectedClassTimer }],
+    exports: { timer: InjectedClassTimer },
+} as const;
+
+@Module(classConsumerMetadata)
+class InjectedClassTimerModule extends ModuleType<typeof classConsumerMetadata> {}
+
+const classTimer = createModuleContainer().resolve(InjectedClassTimerModule);
+if (classTimer.ok) {
+    const endsAt: number = classTimer.value.timer.endsAt(10);
+    // @ts-expect-error Importing a class provider does not re-export it.
+    classTimer.value.clock.seconds();
+}
+
+const requiredConstructor = {
+    id: "tests/providers/required-constructor",
+    providers: [InjectedClassTimer],
+    exports: { timer: InjectedClassTimer },
+} as const;
+
+// @ts-expect-error A required constructor argument needs explicit inject.
+@Module(requiredConstructor)
+class MissingConstructorDependencyModule extends ModuleType<typeof requiredConstructor> {}
+
+// @ts-expect-error A class token requires a compatible service instance.
+provide(TestClassClock, { useValue: {} });

@@ -77,4 +77,4 @@ The WoW adapter declares legacy macro-book calls and slot constants omitted by t
 
 - Bind environment-specific values in the application entry point with `moduleInput`. Declare them in the provider's `inject` array. Keep direct module imports and public exports explicit.
 
-- Declare module imports and providers as arrays. Register value, factory, and class providers with an explicit token. Inject only local tokens and explicit exports of imported modules. Keep legacy declarations compatible while consumers migrate.
+- Declare module imports and providers as arrays. A class with no required constructor parameters can serve as its own provider and token. Declare the argument tokens for classes with required parameters. Inject only local tokens and explicit exports of imported modules. Keep legacy declarations compatible while consumers migrate.

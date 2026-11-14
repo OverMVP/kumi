@@ -6,33 +6,40 @@ export interface ServiceToken<Value extends object> {
 }
 
 type Tokens = readonly ServiceToken<object>[];
-type ValueOf<Token> = Token extends ServiceToken<infer Value> ? Value : never;
+type ValueOf<Token> = Token extends new (...dependencies: never[]) => infer Instance ? Instance
+    : Token extends ServiceToken<infer Value> ? Value : never;
 type Values<Dependencies extends Tokens> = {
     [Key in keyof Dependencies]: ValueOf<Dependencies[Key]>;
 };
 
 type Factory = (this: void, ...dependencies: never[]) => object;
-type ServiceClass = new (...dependencies: never[]) => object;
+type ServiceClass<Value extends object = object> = new (...dependencies: never[]) => Value;
+type ClassProvider<Value extends object = object> = ServiceClass<Value> & Pick<ServiceToken<Value>, "name"> & { readonly prototype: object };
 
-export type ProviderDeclaration = { readonly provide: ServiceToken<object> } & (
+type ConfiguredProvider = { readonly provide: ServiceToken<object> } & (
     | { readonly useValue: object; readonly inject?: never; readonly useFactory?: never; readonly useClass?: never }
     | { readonly inject: Tokens; readonly useFactory: Factory; readonly useValue?: never; readonly useClass?: never }
     | { readonly inject: Tokens; readonly useClass: ServiceClass; readonly useValue?: never; readonly useFactory?: never }
 );
 
+export type ProviderDeclaration = ConfiguredProvider | ClassProvider;
+
+type CheckedProvider<Provider> = Provider extends ClassProvider
+    ? new () => object
+    : Provider extends { useValue: object; provide: infer Token }
+        ? { useValue: ValueOf<Token> }
+        : Provider extends { provide: infer Token; inject: infer Dependencies extends Tokens }
+            ? Provider extends { useClass: ServiceClass }
+                ? { useClass: new (...dependencies: Values<Dependencies>) => ValueOf<Token> }
+                : { useFactory(this: void, ...dependencies: Values<Dependencies>): ValueOf<Token> }
+            : never;
+
 export type CheckedProviders<Providers extends readonly ProviderDeclaration[]> = {
-    [Key in keyof Providers]: Providers[Key] & (
-        Providers[Key] extends { useValue: object; provide: infer Token }
-            ? { useValue: ValueOf<Token> }
-            : Providers[Key] extends { provide: infer Token; inject: infer Dependencies extends Tokens }
-                ? Providers[Key] extends { useClass: ServiceClass }
-                    ? { useClass: new (...dependencies: Values<Dependencies>) => ValueOf<Token> }
-                    : { useFactory(this: void, ...dependencies: Values<Dependencies>): ValueOf<Token> }
-                : never
-    );
+    [Key in keyof Providers]: Providers[Key] & CheckedProvider<Providers[Key]>;
 };
 
 export function createServiceProvider(declaration: ProviderDeclaration): ServiceProvider {
+    if ("prototype" in declaration) return { token: declaration, dependencies: [], create: () => new declaration() };
     const token = declaration.provide;
     if (declaration.useValue !== undefined) return provide(token, { useValue: declaration.useValue });
     const dependencies = declaration.inject;
@@ -44,7 +51,7 @@ export function createServiceProvider(declaration: ProviderDeclaration): Service
 
 export type ServiceExports = Readonly<Record<string, ServiceToken<object>>>;
 export type PublicServices<Exports extends ServiceExports> = {
-    readonly [Key in keyof Exports]: Exports[Key] extends ServiceToken<infer Value> ? Value : never;
+    readonly [Key in keyof Exports]: ValueOf<Exports[Key]>;
 };
 
 export interface ServiceProvider {
@@ -57,11 +64,12 @@ export function serviceToken<Value extends object>(name: string): ServiceToken<V
     return { name };
 }
 
-export function provide<Value extends object, const Dependencies extends Tokens>(token: ServiceToken<Value>, options: {
+export function provide<Value extends object, const Dependencies extends Tokens>(token: ServiceToken<Value> | ClassProvider<Value>, options: {
     readonly inject: Dependencies;
     useFactory(this: void, ...dependencies: Values<Dependencies>): NoInfer<Value>;
 }): ServiceProvider;
-export function provide<Value extends object>(token: ServiceToken<Value>, options: { readonly useValue: NoInfer<Value> }): ServiceProvider;
+export function provide<Value extends object>(token: ServiceToken<Value> | ClassProvider<Value>,
+    options: { readonly useValue: NoInfer<Value> }): ServiceProvider;
 export function provide(token: ServiceToken<object>, options: {
     readonly inject: Tokens;
     useFactory(this: void, ...dependencies: never[]): object;

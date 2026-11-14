@@ -129,7 +129,7 @@ export function defineModule<
 
 function hostInputs(resolve: ResolveModule) {
     return (token: ServiceToken<object>) =>
-        "kind" in token && token.kind === "input" ? resolve(token as ModuleInput<object>) : undefined;
+        !("prototype" in token) && "kind" in token && token.kind === "input" ? resolve(token as ModuleInput<object>) : undefined;
 }
 
 function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
