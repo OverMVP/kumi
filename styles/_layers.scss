@@ -1,0 +1,14 @@
+@use "sass:map";
+
+$levels: (
+    base: 0,
+    content: 1,
+    badge: 3,
+) !default;
+
+@mixin layer($name) {
+    @if not map.has-key($levels, $name) {
+        @error "Unknown layer '#{$name}'";
+    }
+    z-index: map.get($levels, $name);
+}

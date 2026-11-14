@@ -42,6 +42,7 @@ const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h
 export type ElementKey = string | number;
 
 export interface NativeStyle {
+    zIndex?: number;
     width?: number;
     height?: number;
     fontSize?: number;
