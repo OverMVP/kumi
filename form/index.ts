@@ -1,10 +1,13 @@
-import { Fragment, direct, fail, ok, ref, type Failure, type Protect, type ReadonlyRef, type Result, type UIElement, type UINode } from "@kumi/core";
+import { Fragment, direct, fail, ok, ref, type Protect, type ReadonlyRef, type Result, type UIElement, type UINode } from "@kumi/core";
 import type { StateStore } from "@kumi/state";
 
-export interface FormIssue {
-    path: readonly PropertyKey[];
-    message: string;
-    code?: string;
+export interface FormError {
+    readonly message: string;
+    readonly code?: string;
+}
+
+export interface FormIssue extends FormError {
+    readonly path: readonly PropertyKey[];
 }
 
 export type FormValidator<State> = (this: void, values: Readonly<State>) => readonly FormIssue[];
@@ -15,6 +18,7 @@ export interface FormSchema {
 export interface FormField<Value> {
     readonly value: ReadonlyRef<Value>;
     readonly error: ReadonlyRef<string | undefined>;
+    readonly errors: ReadonlyRef<readonly FormIssue[]>;
     readonly touched: ReadonlyRef<boolean>;
     readonly dirty: ReadonlyRef<boolean>;
     set(this: void, value: Value): void;
@@ -75,12 +79,16 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     values: source, fields: bindings }: FormOptions<State>) {
     const initial = { ...defaultValues };
     const issues = ref<readonly FormIssue[]>([]);
+    let validationIssues: readonly FormIssue[] = [];
+    const errorsByField = new Map<Key<State>, FormIssue>();
+    let formErrors: FormIssue[] = [];
+    let storageError: FormIssue | undefined;
     let attempted = false;
     const fields = new Map<Key<State>, FieldState<State[Key<State>]>>();
 
     type FieldState<Value> = {
         field: FormField<Value>;
-        setError: (this: void, message?: string) => void;
+        setErrors: (this: void, issues: readonly FormIssue[]) => void;
         touch: (this: void) => void;
         edit: (this: void, value: Value | undefined) => void;
         clear: (this: void) => void;
@@ -145,8 +153,12 @@ export function useForm<State extends object>({ defaultValues, validator, valida
 
     const formState = { getValues, getFieldErrors, getFormErrors, getFieldState };
 
-    function errorsFor(key: Key<State>, all: readonly FormIssue[]) {
-        return all.find(issue => issue.path[0] === key)?.message;
+    function sameErrors(left: readonly FormIssue[], right: readonly FormIssue[]) {
+        return left.length === right.length && left.every((issue, index) => {
+            const next = right[index];
+            return issue.message === next.message && issue.code === next.code && issue.path.length === next.path.length
+                && issue.path.every((part, offset) => part === next.path[offset]);
+        });
     }
 
     const validateSnapshot = validator ? fromSchema<State>(validator) : validate;
@@ -156,9 +168,46 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return result.ok ? result.value : [{ path: [], message: result.reason }];
     }
 
-    function reportIssues(next: readonly FormIssue[]) {
+    function publishIssues() {
+        const next = [...validationIssues, ...formErrors];
+        if (storageError) next.push(storageError);
+        for (const error of errorsByField.values()) next.push(error);
+        if (sameErrors(issues.value, next)) return;
         issues.value = next;
-        for (const [key, state] of fields) state.setError(errorsFor(key, next));
+        for (const [key, state] of fields) state.setErrors(next.filter(issue => issue.path[0] === key));
+    }
+
+    function reportIssues(next: readonly FormIssue[]) {
+        validationIssues = next;
+        publishIssues();
+    }
+
+    function setError(key: Key<State>, error: FormError) {
+        errorsByField.set(key, { ...error, path: [key] });
+        publishIssues();
+    }
+
+    function clearErrors(key?: Key<State>) {
+        if (key === undefined) {
+            errorsByField.clear();
+            validationIssues = validationIssues.filter(issue => issue.path.length === 0);
+        } else {
+            errorsByField.delete(key);
+            validationIssues = validationIssues.filter(issue => issue.path[0] !== key);
+        }
+        publishIssues();
+    }
+
+    function setFormError(error: FormError) {
+        formErrors = [...formErrors, { ...error, path: [] }];
+        publishIssues();
+    }
+
+    function clearFormErrors() {
+        formErrors = [];
+        storageError = undefined;
+        validationIssues = validationIssues.filter(issue => issue.path.length !== 0);
+        publishIssues();
     }
 
     function check(snapshot = values()) {
@@ -167,8 +216,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return next.length === 0;
     }
 
-    function applyStore(patch: Partial<State>, changed: readonly Key<State>[]) {
-        if (!store) return fail("The form has no reactive store");
+    function applyStore(store: FormValueStore<State>, patch: Partial<State>, changed: readonly Key<State>[]) {
         if (validateSnapshot) {
             // Validate the proposed saved values. An unrelated invalid draft stays local.
             const candidate = { ...initial };
@@ -190,11 +238,17 @@ export function useForm<State extends object>({ defaultValues, validator, valida
                 field(key);
                 fields.get(key)?.edit(patch[key]);
             }
-            reportIssues([{ path: [], message: saved.reason }]);
+            storageError = { path: [], message: saved.reason, code: "store-write" };
+            publishIssues();
             return saved;
         }
-        for (const key of changed) fields.get(key)?.edit(undefined);
-        if (attempted || mode === "onChange" || issues.value.length > 0) check();
+        storageError = undefined;
+        for (const key of changed) {
+            fields.get(key)?.edit(undefined);
+            errorsByField.delete(key);
+        }
+        if (attempted || mode === "onChange" || validationIssues.length > 0) check();
+        else publishIssues();
         return saved;
     }
 
@@ -210,11 +264,12 @@ export function useForm<State extends object>({ defaultValues, validator, valida
             writeLinked(key, next);
             cached.value = linked ? current() : next;
         }
-        const error = ref(errorsFor(key, issues.value));
+        const errors = ref(getFieldErrors(key));
+        const error = ref<string | undefined>(errors.value[0]?.message);
         const touched = ref(false);
         const dirty = ref(false);
         const binding: FormField<State[K]> = {
-            value, error, touched, dirty,
+            value, error, errors, touched, dirty,
             set: next => { setValue(key, next); },
             blur: () => {
                 touched.value = true;
@@ -224,7 +279,10 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         const state: FieldState<State[K]> = {
             field: binding,
             touch: () => { touched.value = true; },
-            setError: message => { error.value = message; },
+            setErrors: next => {
+                if (!sameErrors(errors.value, next)) errors.value = next;
+                error.value = next[0]?.message;
+            },
             edit: next => {
                 if (draft) draft.value = next;
                 else if (next !== undefined) write(next);
@@ -257,14 +315,16 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     function setValues(patch: Partial<State>): Result<void> {
         const changed = keys.filter(key => patch[key] !== undefined);
         if (changed.length === 0) return ok(undefined);
-        if (store) return applyStore(patch, changed);
+        if (store) return applyStore(store, patch, changed);
         if (linked && changed.length > 1) return fail("Atomic edits require a reactive form store");
         for (const key of changed) {
             field(key);
             fields.get(key)?.edit(patch[key]);
+            errorsByField.delete(key);
         }
         if (attempted || mode === "onChange" || mode === "onBlur"
             && changed.some(key => fields.get(key)?.field.touched.value === true)) check();
+        else publishIssues();
         return ok(undefined);
     }
 
@@ -278,13 +338,13 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return setValues(patch);
     }
 
-    function submit(save: (this: void, values: State) => void | Failure): Result<State> {
+    function submit(save: (this: void, values: State) => void | Result<void>): Result<State> {
         attempted = true;
         const snapshot = values();
         if (!check(snapshot)) return fail(issues.value[0]?.message ?? "The form has validation errors");
         const result = protect(() => save(snapshot));
         if (!result.ok) return result;
-        return result.value ?? ok(snapshot);
+        return result.value && !result.value.ok ? result.value : ok(snapshot);
     }
 
     function handleSubmit(save: Parameters<typeof submit>[0]) {
@@ -295,20 +355,20 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         const result = setValue(key, initial[key]);
         if (!result.ok) return result;
         fields.get(key)?.clear();
-        reportIssues(issues.value.filter(issue => issue.path[0] !== key));
+        clearErrors(key);
         return result;
     }
 
     function revertField<K extends Key<State>>(key: K): Result<void> {
         if (!linked) return resetField(key);
         fields.get(key)?.clear();
-        reportIssues(issues.value.filter(issue => issue.path[0] !== key));
+        clearErrors(key);
         return ok(undefined);
     }
 
     function reset(): Result<void> {
         if (store) {
-            const saved = applyStore(initial, keys);
+            const saved = applyStore(store, initial, keys);
             if (!saved.ok) return saved;
             for (const state of fields.values()) state.clear();
         } else {
@@ -318,16 +378,22 @@ export function useForm<State extends object>({ defaultValues, validator, valida
                 else writeLinked(key, initial[key]);
             }
         }
-        attempted = false;
-        reportIssues([]);
+        clearAllIssues();
         return ok(undefined);
+    }
+
+    function clearAllIssues() {
+        attempted = false;
+        errorsByField.clear();
+        formErrors = [];
+        storageError = undefined;
+        reportIssues([]);
     }
 
     function revert(): Result<void> {
         if (!linked) return reset();
         for (const state of fields.values()) state.clear();
-        attempted = false;
-        reportIssues([]);
+        clearAllIssues();
         return ok(undefined);
     }
 
@@ -337,7 +403,8 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         else for (const state of fields.values()) state.sync();
     }
 
-    return { field, register, bind: register, values, formState, setValue, setValues, check, submit, handleSubmit, reset, resetField, revert, revertField, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
+    return { field, register, bind: register, values, formState, setValue, setValues, check, submit, handleSubmit, reset, resetField, revert, revertField,
+        setError, clearErrors, setFormError, clearFormErrors, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
 }
 
 /** Adapt a synchronous safeParse schema. The submit callback receives the form's input values. */

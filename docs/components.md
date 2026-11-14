@@ -176,7 +176,7 @@ const preferences = form.formState.getValues(["alias", "zoom"])
 const { dirty, touched, errors } = form.formState.getFieldState("zoom")
 ```
 
-`getFieldErrors(key)` returns all validation issues under that field. Each issue includes a path, a message, and an optional code. `getFormErrors()` returns issues with an empty path. Use `form.field(key)` for a reactive value and the first error in a mounted control.
+`getFieldErrors(key)` returns all validation issues under that field. Each issue includes a path, a message, and an optional code. `getFormErrors()` returns issues with an empty path. Use `form.field(key)` for reactive values and errors in a mounted control. `field.error` holds the first message and `field.errors` holds the issue list. Use `setError` and `clearErrors` for field errors from host actions. Use `setFormError` and `clearFormErrors` for errors that apply to the form.
 
 A settings editor can pass a reactive store as `values`. The form reads the store's field refs and validates a candidate before committing a patch. If validation or persistence fails, the edited value remains in the form. `mode` controls when validation messages appear. It accepts `onChange`, `onBlur`, and `onSubmit`.
 
