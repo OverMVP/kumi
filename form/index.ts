@@ -3,6 +3,7 @@ import { Fragment, direct, fail, ok, ref, type Failure, type Protect, type Reado
 export interface FormIssue {
     path: readonly PropertyKey[];
     message: string;
+    code?: string;
 }
 
 export type FormValidator<State> = (this: void, values: Readonly<State>) => readonly FormIssue[];
@@ -99,6 +100,42 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return result;
     }
 
+    function readValue<K extends Key<State>>(key: K): State[K] {
+        const registered = fields.get(key);
+        if (registered) return registered.field.value.value as State[K];
+        return read(key) ?? initial[key];
+    }
+
+    function getValues(): State;
+    function getValues<K extends Key<State>>(key: K): State[K];
+    function getValues<K extends Key<State>>(keys: readonly K[]): Pick<State, K>;
+    function getValues<K extends Key<State>>(selection?: K | readonly K[]) {
+        if (selection === undefined) return values();
+        if (typeof selection === "string") return readValue(selection);
+        const selected = {} as Pick<State, K>;
+        for (const key of selection) selected[key] = readValue(key);
+        return selected;
+    }
+
+    function getFieldErrors(key: Key<State>): readonly FormIssue[] {
+        return issues.value.filter(issue => issue.path[0] === key);
+    }
+
+    function getFormErrors(): readonly FormIssue[] {
+        return issues.value.filter(issue => issue.path.length === 0);
+    }
+
+    function getFieldState(key: Key<State>) {
+        const registered = fields.get(key)?.field;
+        return {
+            dirty: registered?.dirty.value ?? false,
+            touched: registered?.touched.value ?? false,
+            errors: getFieldErrors(key),
+        };
+    }
+
+    const formState = { getValues, getFieldErrors, getFormErrors, getFieldState };
+
     function errorsFor(key: Key<State>, all: readonly FormIssue[]) {
         return all.find(issue => issue.path[0] === key)?.message;
     }
@@ -183,7 +220,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         else for (const state of fields.values()) state.sync();
     }
 
-    return { field, register, bind: register, values, check, submit, reset, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
+    return { field, register, bind: register, values, formState, check, submit, reset, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
 }
 
 /** Adapt a synchronous safeParse schema. The submit callback receives the form's input values. */

@@ -168,6 +168,16 @@ const fields = (
 
 `form.submit(save)` returns `{ ok: true, value }` after calling `save`, or `{ ok: false, reason }` on failure. `form.issues` includes all validation issues, including form-level issues with an empty path. `form.reset()` restores the starting values and clears errors, dirty flags, and touched flags.
 
+Use `form.formState` to read a snapshot in an event handler. Omitting keys reads the whole form. A single key returns its current value, and a list returns an object with those keys.
+
+```ts
+const zoom = form.formState.getValues("zoom")
+const preferences = form.formState.getValues(["alias", "zoom"])
+const { dirty, touched, errors } = form.formState.getFieldState("zoom")
+```
+
+`getFieldErrors(key)` returns all validation issues under that field. Each issue includes a path, a message, and an optional code. `getFormErrors()` returns issues with an empty path. Use `form.field(key)` for a reactive value and the first error in a mounted control.
+
 Pass `fields` when individual controls read and write existing state. Each key uses the corresponding value type from `defaultValues`.
 
 ```ts
