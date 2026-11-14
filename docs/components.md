@@ -178,6 +178,23 @@ const { dirty, touched, errors } = form.formState.getFieldState("zoom")
 
 `getFieldErrors(key)` returns all validation issues under that field. Each issue includes a path, a message, and an optional code. `getFormErrors()` returns issues with an empty path. Use `form.field(key)` for a reactive value and the first error in a mounted control.
 
+A settings editor can pass a reactive store as `values`. The form reads the store's field refs and validates a candidate before committing a patch. If validation or persistence fails, the edited value remains in the form. `mode` controls when validation messages appear. It accepts `onChange`, `onBlur`, and `onSubmit`.
+
+```ts
+const form = useForm({
+    defaultValues: { alias: "", zoom: 100 },
+    values: preferences,
+    validator: preferencesSchema,
+    mode: "onChange",
+})
+
+form.setValue("zoom", 120)
+form.setValues({ alias: "Ada", zoom: 110 })
+form.revertField("zoom")
+```
+
+`setValues` commits a single patch to a reactive store. `reset` and `resetField` restore defaults. `revert` and `revertField` discard local edits and read the saved values. `handleSubmit(save)` returns a callable that runs the same validation and save as `submit(save)`.
+
 Pass `fields` when individual controls read and write existing state. Each key uses the corresponding value type from `defaultValues`.
 
 ```ts

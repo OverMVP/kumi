@@ -1,4 +1,5 @@
 import { Fragment, direct, fail, ok, ref, type Failure, type Protect, type ReadonlyRef, type Result, type UIElement, type UINode } from "@kumi/core";
+import type { StateStore } from "@kumi/state";
 
 export interface FormIssue {
     path: readonly PropertyKey[];
@@ -34,8 +35,11 @@ export type FormValueFields<State extends object> = {
     };
 };
 
+export type FormValueStore<State extends object> = Pick<StateStore<State>, "field" | "patch">;
+export type FormValidationMode = "onChange" | "onBlur" | "onSubmit";
+
 export type FormValueOptions<State extends object> =
-    | { values?: FormValuesSource<State>; fields?: never }
+    | { values?: FormValuesSource<State> | FormValueStore<State>; fields?: never }
     | { fields: FormValueFields<State>; values?: never };
 
 export interface FormBinding<Value, Name extends string = string> {
@@ -59,6 +63,7 @@ class LinkedField<Value> implements ReadonlyRef<Value> {
 export type FormOptions<State extends object> = {
     defaultValues: State;
     protect?: Protect;
+    mode?: FormValidationMode;
 } & ({ validator?: FormSchema; validate?: never } | { validate: FormValidator<NoInfer<State>>; validator?: never })
     & FormValueOptions<NoInfer<State>>;
 
@@ -66,37 +71,41 @@ export function createForm<State extends object>(defaults: State, validate?: For
     return validate ? useForm({ defaultValues: defaults, validate, protect }) : useForm({ defaultValues: defaults, protect });
 }
 
-export function useForm<State extends object>({ defaultValues, validator, validate, protect = direct, values: source, fields: bindings }: FormOptions<State>) {
+export function useForm<State extends object>({ defaultValues, validator, validate, protect = direct, mode = "onBlur",
+    values: source, fields: bindings }: FormOptions<State>) {
     const initial = { ...defaultValues };
     const issues = ref<readonly FormIssue[]>([]);
-    const attempted = ref(false);
+    let attempted = false;
     const fields = new Map<Key<State>, FieldState<State[Key<State>]>>();
 
     type FieldState<Value> = {
         field: FormField<Value>;
         setError: (this: void, message?: string) => void;
+        touch: (this: void) => void;
+        edit: (this: void, value: Value | undefined) => void;
+        clear: (this: void) => void;
         sync: (this: void) => void;
         reset: (this: void) => void;
     };
 
+    const keys = Object.keys(initial) as Key<State>[];
+    const store = source && "patch" in source ? source : undefined;
+    const adapter = source && "get" in source ? source : undefined;
     const linked = source !== undefined || bindings !== undefined;
 
     function read<K extends Key<State>>(key: K): State[K] | undefined {
-        return bindings ? bindings[key].get() : source?.get(key);
+        if (store) return store.field(key).value;
+        return bindings ? bindings[key].get() : adapter?.get(key);
     }
 
     function writeLinked<K extends Key<State>>(key: K, value: State[K]) {
         if (bindings) bindings[key].set(value);
-        else source?.set(key, value);
+        else adapter?.set(key, value);
     }
 
     function values(): State {
         const result = { ...initial };
-        if (linked) for (const key of Object.keys(initial) as Key<State>[]) {
-            const value = read(key);
-            if (value !== undefined) result[key] = value;
-        }
-        for (const [key, state] of fields) result[key] = state.field.value.value;
+        for (const key of keys) result[key] = readValue(key);
         return result;
     }
 
@@ -142,12 +151,51 @@ export function useForm<State extends object>({ defaultValues, validator, valida
 
     const validateSnapshot = validator ? fromSchema<State>(validator) : validate;
 
-    function check(snapshot = values()) {
+    function validateValues(snapshot: State): readonly FormIssue[] {
         const result = protect(() => validateSnapshot?.(snapshot) ?? []);
-        const next = result.ok ? result.value : [{ path: [], message: result.reason }];
+        return result.ok ? result.value : [{ path: [], message: result.reason }];
+    }
+
+    function reportIssues(next: readonly FormIssue[]) {
         issues.value = next;
         for (const [key, state] of fields) state.setError(errorsFor(key, next));
+    }
+
+    function check(snapshot = values()) {
+        const next = validateValues(snapshot);
+        reportIssues(next);
         return next.length === 0;
+    }
+
+    function applyStore(patch: Partial<State>, changed: readonly Key<State>[]) {
+        if (!store) return fail("The form has no reactive store");
+        if (validateSnapshot) {
+            // Validate the proposed saved values. An unrelated invalid draft stays local.
+            const candidate = { ...initial };
+            for (const key of keys) candidate[key] = patch[key] ?? read(key) ?? initial[key];
+            const errors = validateValues(candidate);
+            if (errors.length > 0) {
+                for (const key of changed) {
+                    field(key);
+                    fields.get(key)?.edit(patch[key]);
+                }
+                if (attempted || mode === "onChange" || mode === "onBlur"
+                    && changed.some(key => fields.get(key)?.field.touched.value === true)) check();
+                return fail(errors[0].message);
+            }
+        }
+        const saved = store.patch(patch);
+        if (!saved.ok) {
+            for (const key of changed) {
+                field(key);
+                fields.get(key)?.edit(patch[key]);
+            }
+            reportIssues([{ path: [], message: saved.reason }]);
+            return saved;
+        }
+        for (const key of changed) fields.get(key)?.edit(undefined);
+        if (attempted || mode === "onChange" || issues.value.length > 0) check();
+        return saved;
     }
 
     function field<K extends Key<State>>(key: K): FormField<State[K]> {
@@ -155,7 +203,8 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         if (existing) return existing.field as FormField<State[K]>;
         const current = () => read(key) ?? initial[key];
         const cached = ref<State[K]>(current());
-        const value = linked ? new LinkedField(cached, current) : cached;
+        const draft = store ? ref<State[K] | undefined>(undefined) : undefined;
+        const value = linked ? new LinkedField(cached, () => draft?.value ?? current()) : cached;
 
         function write(next: State[K]) {
             writeLinked(key, next);
@@ -166,19 +215,27 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         const dirty = ref(false);
         const binding: FormField<State[K]> = {
             value, error, touched, dirty,
-            set: next => {
-                write(next);
-                dirty.value = value.value !== initial[key];
-                if (touched.value || attempted.value) check();
-            },
+            set: next => { setValue(key, next); },
             blur: () => {
                 touched.value = true;
-                check();
+                if (mode !== "onSubmit" || attempted) check();
             },
         };
-        fields.set(key, {
+        const state: FieldState<State[K]> = {
             field: binding,
+            touch: () => { touched.value = true; },
             setError: message => { error.value = message; },
+            edit: next => {
+                if (draft) draft.value = next;
+                else if (next !== undefined) write(next);
+                dirty.value = value.value !== initial[key];
+            },
+            clear: () => {
+                if (draft) draft.value = undefined;
+                error.value = undefined;
+                touched.value = false;
+                dirty.value = false;
+            },
             sync: () => { cached.value = current(); },
             reset: () => {
                 write(initial[key]);
@@ -186,7 +243,9 @@ export function useForm<State extends object>({ defaultValues, validator, valida
                 touched.value = false;
                 dirty.value = false;
             },
-        });
+        };
+        // The map erases the correlation between its key and the field's value type.
+        fields.set(key, state as unknown as FieldState<State[Key<State>]>);
         return binding;
     }
 
@@ -195,8 +254,32 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return { name, defaultValue: initial[name], value, onChange: set, onBlur: blur };
     }
 
+    function setValues(patch: Partial<State>): Result<void> {
+        const changed = keys.filter(key => patch[key] !== undefined);
+        if (changed.length === 0) return ok(undefined);
+        if (store) return applyStore(patch, changed);
+        if (linked && changed.length > 1) return fail("Atomic edits require a reactive form store");
+        for (const key of changed) {
+            field(key);
+            fields.get(key)?.edit(patch[key]);
+        }
+        if (attempted || mode === "onChange" || mode === "onBlur"
+            && changed.some(key => fields.get(key)?.field.touched.value === true)) check();
+        return ok(undefined);
+    }
+
+    function setValue<K extends Key<State>>(key: K, value: NoInfer<State[K]>, options?: { shouldTouch?: boolean }): Result<void> {
+        if (options?.shouldTouch) {
+            field(key);
+            fields.get(key)?.touch();
+        }
+        const patch: Partial<State> = {};
+        patch[key] = value;
+        return setValues(patch);
+    }
+
     function submit(save: (this: void, values: State) => void | Failure): Result<State> {
-        attempted.value = true;
+        attempted = true;
         const snapshot = values();
         if (!check(snapshot)) return fail(issues.value[0]?.message ?? "The form has validation errors");
         const result = protect(() => save(snapshot));
@@ -204,14 +287,48 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return result.value ?? ok(snapshot);
     }
 
-    function reset() {
-        attempted.value = false;
-        issues.value = [];
-        for (const key of Object.keys(initial) as Key<State>[]) {
-            const state = fields.get(key);
-            if (state) state.reset();
-            else writeLinked(key, initial[key]);
+    function handleSubmit(save: Parameters<typeof submit>[0]) {
+        return () => submit(save);
+    }
+
+    function resetField<K extends Key<State>>(key: K): Result<void> {
+        const result = setValue(key, initial[key]);
+        if (!result.ok) return result;
+        fields.get(key)?.clear();
+        reportIssues(issues.value.filter(issue => issue.path[0] !== key));
+        return result;
+    }
+
+    function revertField<K extends Key<State>>(key: K): Result<void> {
+        if (!linked) return resetField(key);
+        fields.get(key)?.clear();
+        reportIssues(issues.value.filter(issue => issue.path[0] !== key));
+        return ok(undefined);
+    }
+
+    function reset(): Result<void> {
+        if (store) {
+            const saved = applyStore(initial, keys);
+            if (!saved.ok) return saved;
+            for (const state of fields.values()) state.clear();
+        } else {
+            for (const key of keys) {
+                const state = fields.get(key);
+                if (state) state.reset();
+                else writeLinked(key, initial[key]);
+            }
         }
+        attempted = false;
+        reportIssues([]);
+        return ok(undefined);
+    }
+
+    function revert(): Result<void> {
+        if (!linked) return reset();
+        for (const state of fields.values()) state.clear();
+        attempted = false;
+        reportIssues([]);
+        return ok(undefined);
     }
 
     function sync(key?: Key<State>) {
@@ -220,7 +337,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         else for (const state of fields.values()) state.sync();
     }
 
-    return { field, register, bind: register, values, formState, check, submit, reset, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
+    return { field, register, bind: register, values, formState, setValue, setValues, check, submit, handleSubmit, reset, resetField, revert, revertField, sync, issues: issues as ReadonlyRef<readonly FormIssue[]> };
 }
 
 /** Adapt a synchronous safeParse schema. The submit callback receives the form's input values. */

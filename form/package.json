@@ -7,6 +7,7 @@
     ".": "./index.ts"
   },
   "peerDependencies": {
-    "@kumi/core": "0.1.x"
+    "@kumi/core": "0.1.x",
+    "@kumi/state": "0.1.x"
   }
 }

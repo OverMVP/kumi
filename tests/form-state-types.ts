@@ -1,3 +1,5 @@
+import type { Result } from "@kumi/core";
+import type { StateStore } from "@kumi/state";
 import { useForm, type FormIssue } from "@kumi/form";
 
 const { formState } = useForm({
@@ -24,3 +26,28 @@ partial.zoom;
 formState.getFieldErrors("root");
 
 void [snapshot, zoom, picked, errors, flags, globalErrors];
+
+interface ArenaSettings {
+    width: number;
+    portrait: boolean;
+}
+
+declare const arena: StateStore<ArenaSettings>;
+const arenaForm = useForm({
+    defaultValues: { width: 180, portrait: true },
+    values: arena,
+    mode: "onChange",
+});
+const width: Result<void> = arenaForm.setValue("width", 140, { shouldTouch: true });
+const patch: Result<void> = arenaForm.setValues({ width: 190, portrait: false });
+const save = arenaForm.handleSubmit(() => {});
+const submission: Result<ArenaSettings> = save();
+arenaForm.resetField("width");
+arenaForm.revertField("portrait");
+
+// @ts-expect-error The key controls the type of the change.
+arenaForm.setValue("width", true);
+// @ts-expect-error Unknown members cannot be written to the profile.
+arenaForm.setValues({ scale: 80 });
+
+void [width, patch, submission];

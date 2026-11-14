@@ -33,7 +33,7 @@
 - Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
 - Keep intrinsic JSX tags and both JSX runtimes in the core. Put the animation entry point in `motion/`. Keep styled and compound controls in the consuming project's UI kit. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
 - Normalize browser-like intrinsic tags in the JSX factory. `span` maps to text, `input` dispatches by `type`, and `select` maps to a listbox with string options. Keep value and callback types on the native node contract.
-- Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Accept typed per-field getters and setters through `fields`, and keyed sources through `values`. Keep persistence in the host source.
+- Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
 - Keep translation optional in `@kumi/translate`. Configure the resolver at the application entry and call `useT()` in consumers. Put catalogs and locale selection in the host.
