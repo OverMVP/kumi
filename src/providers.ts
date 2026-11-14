@@ -76,7 +76,8 @@ export function provide(token: ServiceToken<object>, options: {
 
 export function resolveProviders<Exports extends ServiceExports>(moduleId: string,
     providers: readonly ServiceProvider[], publicTokens: Exports,
-    imported: ReadonlyMap<ServiceToken<object>, object> = new Map()): Result<PublicServices<Exports>> {
+    imported: ReadonlyMap<ServiceToken<object>, object> = new Map(),
+    resolveInput?: (this: void, token: ServiceToken<object>) => Result<object> | undefined): Result<PublicServices<Exports>> {
     const definitions = new Map<ServiceToken<object>, ServiceProvider>();
     const values = new Map(imported);
     const path: ServiceToken<object>[] = [];
@@ -92,7 +93,7 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
         const value = values.get(token);
         if (value !== undefined) return ok(value);
         const provider = definitions.get(token);
-        if (!provider) return fail(`Module ${moduleId}: missing provider ${token.name}`);
+        if (!provider) return resolveInput?.(token) ?? fail(`Module ${moduleId}: missing provider ${token.name}`);
         const cycle = path.indexOf(token);
         if (cycle >= 0) {
             const chain = [...path.slice(cycle), token].map(item => item.name).join(" -> ");

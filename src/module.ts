@@ -6,10 +6,9 @@ export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
 }
 
-export interface ModuleInput<Value extends object> {
+export interface ModuleInput<Value extends object> extends ServiceToken<Value> {
     readonly kind: "input";
     readonly id: string;
-    readonly valueType?: Value;
 }
 
 export interface ModuleDeclaration<Exports extends object> {
@@ -42,7 +41,7 @@ interface ServiceModuleOptions<Dependencies extends Record<string, ModuleDeclara
 }
 
 export function moduleInput<Value extends object>(id: string): ModuleInput<Value> {
-    return { kind: "input", id };
+    return { kind: "input", id, name: id };
 }
 
 export interface ModuleDefinition<Imports extends object, Exports extends object> {
@@ -104,12 +103,17 @@ export function defineModule<
             const context: ModuleContext<Services<Dependencies>> = { services: services as Services<Dependencies> };
             if (typeof legacy.exports !== "function") {
                 const module = legacy as ServiceModuleOptions<Dependencies, ServiceTokens>;
-                return resolveProviders(module.id, module.providers(context), module.exports);
+                return resolveProviders(module.id, module.providers(context), module.exports, undefined, hostInputs(resolve));
             }
             const module = legacy as ModuleOptions<Dependencies, Providers, Exports>;
             return ok(module.exports(module.providers(context), context));
         },
     };
+}
+
+function hostInputs(resolve: ResolveModule) {
+    return (token: ServiceToken<object>) =>
+        "kind" in token && token.kind === "input" ? resolve(token as ModuleInput<object>) : undefined;
 }
 
 function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDeclaration<object>[],
@@ -135,7 +139,7 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                     imported.set(token, service);
                 }
             }
-            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported);
+            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported, hostInputs(resolve));
         },
     };
 }

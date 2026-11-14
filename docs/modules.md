@@ -30,6 +30,34 @@ const TimerModule = defineModule({
 
 A factory uses `{ provide: Timer, inject: [Clock], useFactory: createTimer }`. Type the factory parameters or constructor. Kumi checks them against the tokens in `inject` and checks the returned service against `provide`. Importing a module exposes only its named exports to the importing module. Re-export a token explicitly when another module needs to inject it.
 
+## Inputs from the host
+
+Use a module input in `inject` for an environment-specific dependency. The container supplies it from the application entry point. Module imports remain an array of module declarations.
+
+```ts
+const Storage = moduleInput<{ read(this: void, key: string): string | undefined }>("example/settings/storage")
+const Settings = serviceToken<{ color(this: void): string }>("settings")
+
+const SettingsModule = defineModule({
+    id: "example/settings",
+    imports: [],
+    providers: [{
+        provide: Settings,
+        inject: [Storage],
+        useFactory: (storage: { read(this: void, key: string): string | undefined }) => ({
+            color: () => storage.read("color") ?? "blue",
+        }),
+    }],
+    exports: { settings: Settings },
+})
+
+const modules = createModuleContainer()
+modules.bind(Storage, { read: key => key === "color" ? "red" : undefined })
+const settings = modules.resolve(SettingsModule)
+```
+
+An unbound input returns a failure with the module path. A consuming module sees the resulting service through its public token. A host input used in `inject` cannot be directly exported.
+
 ## Service providers
 
 A module lists its external module dependencies in `imports`. Inside `providers`, it creates its own
