@@ -1,5 +1,9 @@
 export type DurationRounding = "nearest" | "up" | "down";
 
+export function formatPercent(this: void, fraction: number, digits: number): string {
+    return (fraction * 100).toFixed(digits) + "%";
+}
+
 export function formatDuration(this: void, seconds: number, rounding: DurationRounding = "nearest"): string {
     const duration = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
     const whole = rounding === "up" ? Math.ceil(duration) : rounding === "down" ? Math.floor(duration) : Math.round(duration);

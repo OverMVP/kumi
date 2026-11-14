@@ -26,6 +26,12 @@ export interface Anchor {
 }
 
 export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
+
+export interface FocusTarget {
+    focus(this: void): boolean;
+}
+
+export type FocusRef = (this: void, target?: FocusTarget) => void;
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
@@ -80,6 +86,7 @@ interface NativeProps {
         unstyled?: boolean;
         disabled?: Binding<boolean>;
         maxLetters?: number;
+        ref?: FocusRef;
         onChange?(this: void, value: string): void;
         onFocus?(this: void): void;
         onBlur?(this: void): void;

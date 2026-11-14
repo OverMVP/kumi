@@ -46,7 +46,7 @@ export function Roster({ members }: { members: ReadonlyRef<readonly Member[]> })
 
 The key stays with the member when its position changes. Compatible rows keep their native controls and update values, anchors, and other bound props. Rows removed from the array release their subscriptions. Keys must be unique strings or finite numbers within a list. WoW retains allocated frames until reload, so use lists with a bounded number of row changes.
 
-For a custom packager, pass TSX source through [`transformJsxLists`](../builder/jsx-lists.mjs) before compiling it to Lua. A Vite preview can add `viteJsxLists(ts)` from the same module. Both use the same JSX source.
+For a custom packager, pass TSX source through [`transformJsx`](../builder/jsx-lists.mjs) before compiling it to Lua. A Vite preview can add `viteJsxLists(ts)` from the same module. Both use the same JSX source.
 
 For a pooled row controlled by a native scroll frame, mount with `{ bindings: "manual" }`. Replace the row's
 reactive snapshot, call the returned `flushBindings()`, and then hand clicks to the new item. Regular mounts use the
@@ -195,6 +195,23 @@ form.revertField("zoom")
 
 `setValues` commits a single patch to a reactive store. `reset` and `resetField` restore defaults. `revert` and `revertField` discard local edits and read the saved values. `handleSubmit(save)` returns a callable that runs the same validation and save as `submit(save)`.
 
+Wrap a settings subtree in `<Form {...form}>` to give descendants access to its controller. The shared JSX transform defers the children of a directly imported `Form` so the nearest form context is active when the children are rendered.
+
+```tsx
+function AliasField() {
+    const alias = useFormField<{ alias: string }>("alias")
+    if (!alias.ok) return <span>{alias.reason}</span>
+    const { value, onChange, onBlur, ref } = alias.value
+    return <input value={value} onChange={onChange} onBlur={onBlur} ref={ref} />
+}
+
+<Form {...form}>
+    <AliasField />
+</Form>
+```
+
+`useFormContext<State>()` returns a Result. Pass an explicit control to `useFormField(name, form)` or `<Field name="alias" control={form} render={...} />` to get the typed field without context. Hosts assembling a page imperatively can use `renderForm(form, render)`. `form.setFocus(name)` requires a mounted, visible control; pass `{ focusFirstError: true }` to `submit` or `handleSubmit` to focus the first available invalid field.
+
 Pass `fields` when individual controls read and write existing state. Each key uses the corresponding value type from `defaultValues`.
 
 ```ts
@@ -210,7 +227,7 @@ const form = useForm({
 })
 ```
 
-Pass the schema directly to `validator`. Use `@kumi/validate` for schemas shared with WoW. The package supports strings, finite numbers, booleans, string enums, fixed tuples, objects, and synchronous refinements. String schemas offer `.trim()` and `.min()`. Number schemas offer `.min()`, `.max()`, and `.int()`.
+Pass the schema directly to `validator`. Use `@kumi/validate` for schemas shared with WoW. The package supports strings, finite numbers, booleans, string enums, fixed tuples, objects, and synchronous refinements. Use `v.rgb()` and `v.rgba()` for three- and four-channel tuples with finite components from 0 to 1. String schemas offer `.trim()` and `.min()`. Number schemas offer `.min()`, `.max()`, and `.int()`.
 
 ```ts
 import { useForm } from "@kumi/form"

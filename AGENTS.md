@@ -36,11 +36,13 @@
 - Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
+- Run both JSX targets through the shared transform. Resolve descendants of an imported `Form` inside its provider. Use `renderForm` for imperative host composition. Attach native focus callback refs on mount and clear them on scope disposal.
+- Use `v.rgb()` and `v.rgba()` for normalized color tuples and `toPercent` / `fromPercent` for whole-percent controls.
 - Keep schema errors, field errors from host actions, and form-wide errors separate. Clearing a successful field write leaves other fields' errors intact.
 - Keep translation optional in `@kumi/translate`. Configure the resolver at the application entry and call `useT()` in consumers. Put catalogs and locale selection in the host.
 - Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
 - Write lists with `map` and stable JSX keys. The TSX build defers direct map children over refs and selectors. Reconcile compatible native rows by key, update their bindings, and dispose removed row scopes.
-- Keep pure color operations in `utils/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
+- Keep pure color operations, including sRGB contrast, in `utils/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
 - Bind text color and font size on the text region. Validate plain hex colors before applying them. A native host may resolve font size to a font object to apply its own font and accessibility rules.
 - Keep portable formatting and value helpers in `utils/`. They work without a host, DOM, or UI runtime. Put game-localized formatting and restricted value reads in the host adapter.
 - Keep the `@kumi/utils` entry point as named exports. Put text, number, and formatting implementations in `utils/text.ts`, `utils/number.ts`, and `utils/format.ts`. Use platform-compatible string operations and document rounding and separators explicitly.

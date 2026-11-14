@@ -1,5 +1,6 @@
 /** Color channels in the range used by WoW and normalized CSS conversions. */
 export type RGB = [red: number, green: number, blue: number];
+export type RGBA = [...RGB, alpha: number];
 
 export function isRGB(this: void, value: unknown): value is RGB {
     if (typeof value !== "object" || value === null) return false;
@@ -20,6 +21,25 @@ export function mixRGB(this: void, from: Readonly<RGB>, to: Readonly<RGB>, share
         from[1] + (to[1] - from[1]) * share,
         from[2] + (to[2] - from[2]) * share,
     ];
+}
+
+function linearChannel(value: number) {
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance(red: number, green: number, blue: number) {
+    return 0.2126 * linearChannel(red) + 0.7152 * linearChannel(green) + 0.0722 * linearChannel(blue);
+}
+
+/** Contrast ratio between two normalized sRGB colors. */
+export function contrastRatio(this: void, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
+    const left = luminance(r1, g1, b1);
+    const right = luminance(r2, g2, b2);
+    return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+}
+
+export function colorContrast(this: void, first: Readonly<RGB>, second: Readonly<RGB>): number {
+    return contrastRatio(first[0], first[1], first[2], second[0], second[1], second[2]);
 }
 
 const hexDigits = "0123456789abcdef";

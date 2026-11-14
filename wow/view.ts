@@ -229,7 +229,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return;
         }
         case "editbox": {
-            const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape } = node.props;
+            const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
             const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
             if (unstyled) edit.SetFontObject(GameFontNormal);
             const placed = place(edit, parent, node.props, scope, motion);
@@ -279,6 +279,16 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 if (onEscape) edit.SetScript("OnEscapePressed", undefined);
                 edit.ClearFocus();
             });
+            if (ref) {
+                ref({
+                    focus: () => {
+                        if (!scope.isActive() || !enabled || reveal(edit.IsVisible()) !== true) return false;
+                        edit.SetFocus();
+                        return true;
+                    },
+                });
+                scope.onDispose(() => ref(undefined));
+            }
             options?.input?.(edit, node.props, scope);
             return;
         }

@@ -1,3 +1,10 @@
+import { transformJsxForm } from "./jsx-form.mjs";
+
+export function transformJsx(ts, path, source) {
+    const form = transformJsxForm(ts, path, source);
+    return transformJsxLists(ts, path, form ?? source) ?? form;
+}
+
 /**
  * Preserve ordinary Array.map syntax. Delay a direct JSX child mapping over a ref
  * or a selector so the mounted list can subscribe to the read in both targets.
@@ -39,7 +46,7 @@ export function viteJsxLists(ts) {
         name: "kumi-jsx-lists",
         enforce: "pre",
         transform(source, id) {
-            return transformJsxLists(ts, id.split("?", 1)[0], source);
+            return transformJsx(ts, id.split("?", 1)[0], source);
         },
     };
 }

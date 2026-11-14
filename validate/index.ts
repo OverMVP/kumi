@@ -105,11 +105,15 @@ function object<Shape extends Record<string, Schema<unknown>>>(shape: Shape): Sc
     });
 }
 
+const channel = new NumberSchema().min(0).max(1);
+
 export const v = {
     string: () => new StringSchema(),
     number: () => new NumberSchema(),
     boolean: () => new Schema(readType((input): input is boolean => typeof input === "boolean", "Expected a boolean")),
     enum: choices,
     tuple,
+    rgb: () => tuple([channel, channel, channel]),
+    rgba: () => tuple([channel, channel, channel, channel]),
     object,
 };

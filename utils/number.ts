@@ -7,3 +7,11 @@ export function clamp(this: void, value: number, minimum: number, maximum: numbe
     if (value > maximum) return maximum;
     return value;
 }
+
+export function toPercent(this: void, fraction: number): number {
+    return Math.round(fraction * 100);
+}
+
+export function fromPercent(this: void, percent: number): number {
+    return percent / 100;
+}

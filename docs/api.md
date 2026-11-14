@@ -12,8 +12,12 @@ Import these helpers from `@kumi/utils`. They accept ordinary values and require
 | `isFiniteNumber(value)` | Narrows an unknown value to a finite number without coercing it. |
 | `replaceFirst(text, search, replacement)` | Replaces the first literal match and inserts the replacement verbatim. An empty search prepends it. |
 | `formatInteger(value, separator?)` | Groups the digits of a safe integer with a comma or the supplied separator. Other values use ordinary string conversion. |
+| `toPercent(fraction)` | Rounds a fraction to a whole percentage. |
+| `fromPercent(percent)` | Converts a percentage to a fraction without rounding. |
+| `formatPercent(fraction, digits)` | Formats a fraction as a percentage with the specified decimal places. |
 | `formatDuration(seconds, rounding?)` | Formats `m:ss`. Rounds to the nearest second by default. Use `up` for remaining time or `down` for elapsed time. Negative and non-finite values display as `0:00`. |
 | `rgbToHex(color)`, `hexToRGB(value)` | Convert normalized RGB channels to and from six hex digits. `hexToRGB` returns `undefined` for malformed text. |
+| `colorContrast(first, second)`, `contrastRatio(r1, g1, b1, r2, g2, b2)` | Calculate the contrast ratio between normalized sRGB colors. Black and white return 21. |
 
 ```ts
 import { clamp, formatDuration, formatInteger, isFiniteNumber, replaceFirst } from "@kumi/utils"
