@@ -7,6 +7,7 @@ import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnviro
 import { hexToRGB } from "../utils/colors";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type Texture } from "./frames";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
+import { bindButtonDrag } from "./button-drag";
 import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
@@ -233,6 +234,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 button.SetScript("OnLeave", () => { if (scope.isActive()) onPointerLeave(); });
                 scope.onDispose(() => button.SetScript("OnLeave", undefined));
             }
+            bindButtonDrag(button, scope, node.props);
             if (plain) {
                 for (const child of node.children) {
                     const childFailure = mountChild(button, child, scope, options, undefined, environment);

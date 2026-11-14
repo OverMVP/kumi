@@ -83,6 +83,9 @@ interface NativeProps {
         onClick?(this: void): void;
         onPointerEnter?(this: void): void;
         onPointerLeave?(this: void): void;
+        onDrag?(this: void, offsetY: number): void;
+        onDragEnd?(this: void, offsetY: number): void;
+        onDragCancel?(this: void): void;
     };
     editbox: NativeLayout & {
         value: Binding<string>;

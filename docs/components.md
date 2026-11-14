@@ -256,3 +256,14 @@ A JavaScript host can also pass a Zod schema through the same synchronous contra
 [result-pipe.ts](../examples/result-pipe.ts) shows parsing, a fallible transformation, a successful-value transformation, and folding both outcomes. `chain` runs a function returning another Result. `map` wraps a successful value. `fold` converts either branch to an output. WoW hosts can pass `protect` from `@kumi/wow` to `createRuntime(clock, onError, protect)`. It uses Lua's `pcall` and returns a Result. Without a host adapter, callbacks must report errors as values.
 
 `runtime.errors` exposes the most recent queued failure. Pass an error callback to `createRuntime(clock, onError)` when the host should log or display it. Synchronous failures, such as invalid input to `mountNative` or a failed form submission, are returned to the caller.
+
+### Button dragging
+
+```tsx
+<button onDrag={offsetY => moveGuide(offsetY)}
+    onDragEnd={offsetY => commitMove(offsetY)} onDragCancel={resetGuide}>
+    Reorder
+</button>
+```
+
+Offsets are in local layout pixels and increase downwards. The WoW renderer starts the gesture from the left mouse button and releases it when the frame hides or the view is disposed.
