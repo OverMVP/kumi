@@ -77,10 +77,14 @@ interface NativeProps {
         type?: "text" | "search" | "password";
         label?: string;
         placeholder?: string;
+        unstyled?: boolean;
         disabled?: Binding<boolean>;
         maxLetters?: number;
         onChange?(this: void, value: string): void;
+        onFocus?(this: void): void;
         onBlur?(this: void): void;
+        onEnter?(this: void, value: string): void;
+        onEscape?(this: void): void;
     };
     checkbox: NativeLayout & {
         checked: Binding<boolean>;

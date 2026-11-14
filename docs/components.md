@@ -150,6 +150,8 @@ and returns a frame or font string. kumi applies the slot's layout and bindings 
 
 Use [`<image>`](assets.md) to render local PNG, JPEG, WebP, or TGA files.
 
+Use `unstyled` when the host paints the text input. Text inputs support `onFocus`, `onBlur`, `onEnter(value)`, and `onEscape`. Enter reads the current text, and the callbacks leave focus under the caller's control. The WoW renderer's optional `input` hook gives a host the mounted EditBox and its scope when it must anchor a native popover or register host-specific cleanup.
+
 ## Form state and validation
 
 [AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `useForm({ defaultValues, validator })` from `@kumi/form` creates fields by typed key. Spread `form.register(key)` into a controlled input to pass its typed `name`, reactive `value`, `onChange`, and `onBlur`. An existing `form.bind(key)` call returns the same binding. A field exposes `value`, `error`, `touched` and `dirty` as refs. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.

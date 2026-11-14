@@ -11,6 +11,7 @@ import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 
 type Frame = FrameMap["Frame"];
+declare const GameFontNormal: Parameters<FrameMap["EditBox"]["SetFontObject"]>[0];
 type Region = Pick<ReturnType<Frame["CreateFontString"]>, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetPoint" | "SetShown" | "SetAlpha">;
 type Layout = Element<"frame">["props"];
 const headingSizes = [24, 20, 18, 16, 14, 12] as const;
@@ -21,6 +22,7 @@ export interface NativeViewOptions {
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     fontSize?(this: void, text: FontString, size: number): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
+    input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope): void;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
 }
 
@@ -227,8 +229,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return;
         }
         case "editbox": {
-            const { value, type, placeholder, maxLetters, disabled, onChange, onBlur } = node.props;
-            const edit = createFrame("EditBox", undefined, parent, "InputBoxTemplate");
+            const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape } = node.props;
+            const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
+            if (unstyled) edit.SetFontObject(GameFontNormal);
             const placed = place(edit, parent, node.props, scope, motion);
             if (placed) return placed;
             edit.SetAutoFocus(false);
@@ -260,12 +263,23 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     onChange?.(text);
                 });
             }
+            if (onFocus) edit.SetScript("OnEditFocusGained", () => { if (enabled && scope.isActive()) onFocus(); });
             if (onBlur) edit.SetScript("OnEditFocusLost", () => { if (scope.isActive()) onBlur(); });
+            if (onEnter) edit.SetScript("OnEnterPressed", () => {
+                if (!enabled || !scope.isActive()) return;
+                const text = reveal(edit.GetText());
+                if (text !== undefined) onEnter(text);
+            });
+            if (onEscape) edit.SetScript("OnEscapePressed", () => { if (enabled && scope.isActive()) onEscape(); });
             scope.onDispose(() => {
                 edit.SetScript("OnTextChanged", undefined);
+                if (onFocus) edit.SetScript("OnEditFocusGained", undefined);
                 edit.SetScript("OnEditFocusLost", undefined);
+                if (onEnter) edit.SetScript("OnEnterPressed", undefined);
+                if (onEscape) edit.SetScript("OnEscapePressed", undefined);
                 edit.ClearFocus();
             });
+            options?.input?.(edit, node.props, scope);
             return;
         }
         case "checkbox": {

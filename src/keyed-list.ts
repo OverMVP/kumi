@@ -28,7 +28,7 @@ const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     range: new Set(["value", "disabled"]),
     listbox: new Set(["value", "disabled"]),
 };
-const callbackProps = new Set(["onClick", "onChange", "onBlur", "onPointerEnter", "onPointerLeave"]);
+const callbackProps = new Set(["onClick", "onChange", "onFocus", "onBlur", "onEnter", "onEscape", "onPointerEnter", "onPointerLeave"]);
 const descriptorProps = new Set(["style", "src", "items"]);
 
 function propertyNames(props: Props) {
