@@ -15,6 +15,7 @@ Import these helpers from `@kumi/utils`. They accept ordinary values and require
 | `toPercent(fraction)` | Rounds a fraction to a whole percentage. |
 | `fromPercent(percent)` | Converts a percentage to a fraction without rounding. |
 | `formatPercent(fraction, digits)` | Formats a fraction as a percentage with the specified decimal places. |
+| `formatCompactAmount(value, decimals?)` | Formats finite numbers with `K`, `M`, or `B`. Thousands have one decimal and millions and billions use the requested precision, defaulting to two. Non-finite values display as `-`. |
 | `formatDuration(seconds, rounding?)` | Formats `m:ss`. Rounds to the nearest second by default. Use `up` for remaining time or `down` for elapsed time. Negative and non-finite values display as `0:00`. |
 | `rgbToHex(color)`, `hexToRGB(value)` | Convert normalized RGB channels to and from six hex digits. `hexToRGB` returns `undefined` for malformed text. |
 | `colorContrast(first, second)`, `contrastRatio(r1, g1, b1, r2, g2, b2)` | Calculate the contrast ratio between normalized sRGB colors. Black and white return 21. |
@@ -171,6 +172,9 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
+| `formatWoWNumber(value)` | Format an ordinary finite number using client locale grouping, with a plain numeric string as fallback. Returns `undefined` for missing or restricted values. Round explicitly before calling if the display requires it. |
+| `readPlayerMapPosition()` | Read the current player’s normalized map coordinates as two Lua return values. An unavailable or restricted axis is `nil`. |
+| `formatMapCoordinates(x, y)` | Format two readable normalized coordinates as percentages with one decimal and no percent signs. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |

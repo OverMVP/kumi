@@ -1,3 +1,15 @@
+/** Abbreviate a finite value using K, M, or B and preserve its sign. */
+export function formatCompactAmount(this: void, value: number, decimals = 2): string {
+    if (!Number.isFinite(value)) return "-";
+    const absolute = Math.abs(value);
+    if (absolute >= 1e6) {
+        const digits = Number.isInteger(decimals) && decimals >= 0 && decimals <= 20 ? decimals : 2;
+        return absolute >= 1e9 ? (value / 1e9).toFixed(digits) + "B" : (value / 1e6).toFixed(digits) + "M";
+    }
+    if (absolute >= 1e3) return (value / 1e3).toFixed(1) + "K";
+    return String(Math.floor(value + 0.5));
+}
+
 export type DurationRounding = "nearest" | "up" | "down";
 
 export function formatPercent(this: void, fraction: number, digits: number): string {

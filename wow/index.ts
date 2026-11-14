@@ -20,6 +20,8 @@ export { mountNative } from "./view";
 export type { NativeViewOptions } from "./view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
+export { formatWoWNumber } from "./number-format";
+export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
 export { rawField, setRawField, weakKeys } from "./lua-table";
 export { savedVariablesStorage, type SavedVariablesOptions } from "./saved-variables";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
