@@ -90,3 +90,5 @@ GameTooltip wrappers expose native ownership and optional text colors while pres
 The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Use `macroBook` to read slots and apply out-of-combat writes as Results. Keep addon macro templates and slot-selection policies in the host project.
 
 - Keep color token references live through native style bindings. Inherit JSX CSS variables by subtree and repaint only the mounted properties that use them. Keep palettes and profile policies in the host addon.
+
+- Use <scrollview> for vertical scrolling. Set its viewport height and bind its content extent. The WoW host can supply a scrolling area with its own scrollbar and motion. Keep row pooling and application data in the consuming component.

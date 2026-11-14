@@ -68,6 +68,18 @@ if (mounted.ok) {
 
 Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` in a scalar prop takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
 
+## Scroll a region
+
+Wrap positioned content in `<scrollview>`. The viewport's `height` stays fixed while `contentHeight` follows the content. `onScroll` receives the current vertical offset in pixels. Use `onShow` to defer data loading and `onHide` to cancel pending work when the viewport closes.
+
+```tsx
+<scrollview fullWidth height={160} contentHeight={contentHeight} onScroll={setOffset}>
+    {children}
+</scrollview>
+```
+
+A WoW host can supply `scrollArea` in `NativeViewOptions` to use its existing scrollbar and scroll motion. For large datasets, bind a fixed pool of rows to the visible range.
+
 ## Compose native controls
 
 [IntrinsicControls.tsx](../examples/IntrinsicControls.tsx) shows native JSX controls. Text, search and password inputs take a string `value`. A checkbox takes boolean `checked`, and a range takes numeric `value`, `min` and `max`. A select takes a string `value` and `<option value="key">Label</option>` children or an `items` array. Each `onChange` receives the next value with its inferred type.

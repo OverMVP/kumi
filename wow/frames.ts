@@ -138,7 +138,9 @@ export interface FrameMap {
     EditBox: NativeFrame<SimpleEditBox, EditBoxScripts>;
     Slider: NativeFrame<SimpleSlider, CommonScripts & { OnValueChanged: [value: number, userInput: boolean] }>;
     StatusBar: NativeFrame<NativeStatusBar, CommonScripts & { OnValueChanged: [value: number | SecretValue<number>] }>;
-    ScrollFrame: NativeFrame<SimpleScrollFrame, ScrollScripts>;
+    ScrollFrame: Omit<NativeFrame<SimpleScrollFrame, ScrollScripts>, "SetScrollChild"> & {
+        SetScrollChild(this: object, child: FrameParent): void;
+    };
     MessageFrame: NativeFrame<SimpleMessageFrame, CommonScripts>;
     Model: NativeFrame<SimpleModel, CommonScripts>;
     PlayerModel: NativeFrame<PlayerModel, CommonScripts>;

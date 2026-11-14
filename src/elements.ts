@@ -61,6 +61,12 @@ interface NativeLayout {
 interface NativeProps {
     frame: NativeLayout & { part?: string };
     image: NativeLayout & { src: ImageAsset; alt?: string };
+    scrollview: NativeLayout & {
+        contentHeight: Binding<number>;
+        onScroll?(this: void, offset: number): void;
+        onShow?(this: void): void;
+        onHide?(this: void): void;
+    };
     text: NativeLayout & {
         value: Binding<string>;
         font?: string;
@@ -131,6 +137,7 @@ type RangeInput = NativeProps["range"] & { type: "range"; checked?: never };
 
 interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingElements {
     frame: PropsWithChildren<NativeProps["frame"]>;
+    scrollview: PropsWithChildren<NativeProps["scrollview"]>;
     box: PropsWithChildren<NativeProps["frame"]>;
     div: PropsWithChildren<NativeProps["frame"]>;
     text: LabelProps<NativeProps["text"]>;

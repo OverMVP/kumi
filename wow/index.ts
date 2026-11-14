@@ -18,6 +18,7 @@ export { wowCVarSchema } from "./cvar-schema";
 export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 export { mountNative } from "./view";
 export type { NativeViewOptions } from "./view";
+export type { CreateScrollArea, ScrollArea } from "./scroll-view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { formatWoWNumber } from "./number-format";

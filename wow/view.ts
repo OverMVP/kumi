@@ -6,6 +6,7 @@ import { fail, ok, type Failure } from "../src/result";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { hexToRGB } from "../utils/colors";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type Texture } from "./frames";
+import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
@@ -18,6 +19,7 @@ const headingSizes = [24, 20, 18, 16, 14, 12] as const;
 export interface NativeViewOptions {
     bindings?: "manual";
     theme?: StyleVariables;
+    scrollArea?: CreateScrollArea;
     frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     fontSize?(this: void, text: FontString, size: number): void;
@@ -162,6 +164,17 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         }
         case "frame":
             return mountFrame(createFrame("Frame", undefined, parent), parent, node, scope, options, motion, environment);
+        case "scrollview": {
+            const scroll = mountScrollView(parent, scope, node.props, options?.scrollArea);
+            const failure = place(scroll.frame, parent, node.props, scope, motion) ?? scroll.failure;
+            if (failure) return failure;
+            for (const child of node.children) {
+                const failed = mountChild(scroll.content, child, scope, options, undefined, environment);
+                if (failed) return failed;
+            }
+            scroll.notifyVisible();
+            return;
+        }
         case "slot": {
             const widget = options?.slot?.(parent, node.props.name, scope);
             if (!widget) return fail(`No native widget for slot '${node.props.name}'`);
