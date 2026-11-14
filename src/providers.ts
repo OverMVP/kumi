@@ -6,9 +6,41 @@ export interface ServiceToken<Value extends object> {
 }
 
 type Tokens = readonly ServiceToken<object>[];
+type ValueOf<Token> = Token extends ServiceToken<infer Value> ? Value : never;
 type Values<Dependencies extends Tokens> = {
-    [Key in keyof Dependencies]: Dependencies[Key] extends ServiceToken<infer Value> ? Value : never;
+    [Key in keyof Dependencies]: ValueOf<Dependencies[Key]>;
 };
+
+type Factory = (this: void, ...dependencies: never[]) => object;
+type ServiceClass = new (...dependencies: never[]) => object;
+
+export type ProviderDeclaration = { readonly provide: ServiceToken<object> } & (
+    | { readonly useValue: object; readonly inject?: never; readonly useFactory?: never; readonly useClass?: never }
+    | { readonly inject: Tokens; readonly useFactory: Factory; readonly useValue?: never; readonly useClass?: never }
+    | { readonly inject: Tokens; readonly useClass: ServiceClass; readonly useValue?: never; readonly useFactory?: never }
+);
+
+export type CheckedProviders<Providers extends readonly ProviderDeclaration[]> = {
+    [Key in keyof Providers]: Providers[Key] & (
+        Providers[Key] extends { useValue: object; provide: infer Token }
+            ? { useValue: ValueOf<Token> }
+            : Providers[Key] extends { provide: infer Token; inject: infer Dependencies extends Tokens }
+                ? Providers[Key] extends { useClass: ServiceClass }
+                    ? { useClass: new (...dependencies: Values<Dependencies>) => ValueOf<Token> }
+                    : { useFactory(this: void, ...dependencies: Values<Dependencies>): ValueOf<Token> }
+                : never
+    );
+};
+
+export function createServiceProvider(declaration: ProviderDeclaration): ServiceProvider {
+    const token = declaration.provide;
+    if (declaration.useValue !== undefined) return provide(token, { useValue: declaration.useValue });
+    const dependencies = declaration.inject;
+    const factory = declaration.useFactory;
+    if (factory) return { token, dependencies, create: values => factory(...values as readonly never[]) };
+    const Service = declaration.useClass;
+    return { token, dependencies, create: values => new Service(...values as readonly never[]) };
+}
 
 export type ServiceExports = Readonly<Record<string, ServiceToken<object>>>;
 export type PublicServices<Exports extends ServiceExports> = {
@@ -43,13 +75,16 @@ export function provide(token: ServiceToken<object>, options: {
 }
 
 export function resolveProviders<Exports extends ServiceExports>(moduleId: string,
-    providers: readonly ServiceProvider[], publicTokens: Exports): Result<PublicServices<Exports>> {
+    providers: readonly ServiceProvider[], publicTokens: Exports,
+    imported: ReadonlyMap<ServiceToken<object>, object> = new Map()): Result<PublicServices<Exports>> {
     const definitions = new Map<ServiceToken<object>, ServiceProvider>();
-    const values = new Map<ServiceToken<object>, object>();
+    const values = new Map(imported);
     const path: ServiceToken<object>[] = [];
 
     for (const provider of providers) {
-        if (definitions.has(provider.token)) return fail(`Module ${moduleId}: duplicate provider ${provider.token.name}`);
+        if (definitions.has(provider.token) || values.has(provider.token)) {
+            return fail(`Module ${moduleId}: duplicate provider ${provider.token.name}`);
+        }
         definitions.set(provider.token, provider);
     }
 
@@ -81,7 +116,9 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
     }
 
     for (const token of Object.values(publicTokens)) {
-        if (!definitions.has(token)) return fail(`Module ${moduleId}: cannot export unregistered provider ${token.name}`);
+        if (!definitions.has(token) && !imported.has(token)) {
+            return fail(`Module ${moduleId}: cannot export unregistered provider ${token.name}`);
+        }
     }
     for (const provider of providers) {
         const result = resolve(provider.token);

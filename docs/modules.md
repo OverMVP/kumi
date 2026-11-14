@@ -1,5 +1,35 @@
 # Module dependencies
 
+## Module declarations
+
+Use `imports` for direct module dependencies and `providers` for local services. A provider can supply a value, call a factory, or instantiate a class. The export map names the tokens that consumers can inject.
+
+```ts
+const Clock = serviceToken<{ now(this: void): number }>("clock")
+
+const ClockModule = defineModule({
+    id: "example/clock",
+    imports: [],
+    providers: [{ provide: Clock, useValue: { now: () => 120 } }],
+    exports: { clock: Clock },
+})
+
+class TimerService {
+    constructor(private readonly clock: { now(this: void): number }) {}
+    endsAt(duration: number) { return this.clock.now() + duration }
+}
+
+const Timer = serviceToken<TimerService>("timer")
+const TimerModule = defineModule({
+    id: "example/timer",
+    imports: [ClockModule],
+    providers: [{ provide: Timer, inject: [Clock], useClass: TimerService }],
+    exports: { timer: Timer },
+})
+```
+
+A factory uses `{ provide: Timer, inject: [Clock], useFactory: createTimer }`. Type the factory parameters or constructor. Kumi checks them against the tokens in `inject` and checks the returned service against `provide`. Importing a module exposes only its named exports to the importing module. Re-export a token explicitly when another module needs to inject it.
+
 ## Service providers
 
 A module lists its external module dependencies in `imports`. Inside `providers`, it creates its own

@@ -50,10 +50,63 @@ if (clock.ok) {
 provide(PrivateOffset, { useValue: { amount: "5" } });
 
 const LegacyInput = moduleInput<{ now(): number }>("tests/providers/legacy");
-// @ts-expect-error Service modules import other modules. Host inputs are local value providers.
 defineModule({
     id: "tests/providers/invalid",
     imports: () => ({ host: LegacyInput }),
     providers: () => [],
+    // @ts-expect-error Service modules import other modules. Host inputs are local value providers.
     exports: { timer: Timer },
+});
+
+const OffsetModule = defineModule({
+    id: "tests/providers/offset",
+    imports: [ClockModule],
+    providers: [
+        { provide: Timer, inject: [Clock], useFactory: (clock: { seconds(): number }) => ({
+            endsAt: (duration: number) => clock.seconds() + duration,
+        }) },
+    ],
+    exports: { timer: Timer },
+});
+
+const ClassTimer = serviceToken<TestTimer>("class timer");
+
+class TestTimer {
+    constructor(private readonly timer: { endsAt(duration: number): number }) {}
+    start() { return this.timer.endsAt(5); }
+}
+
+const Timers = defineModule({
+    id: "tests/providers/timers",
+    imports: [OffsetModule],
+    providers: [{ provide: ClassTimer, inject: [Timer], useClass: TestTimer }],
+    exports: { timer: ClassTimer },
+});
+
+const timers = createModuleContainer().resolve(Timers);
+if (timers.ok) {
+    const end: number = timers.value.timer.start();
+    // @ts-expect-error Transitive providers must be explicitly exported.
+    timers.value.clock.seconds();
+}
+
+defineModule({
+    id: "tests/providers/wrong-value",
+    providers: [{ provide: PrivateOffset, useValue: { amount: "wrong" } }],
+    // @ts-expect-error The value must satisfy the token.
+    exports: {},
+});
+
+defineModule({
+    id: "tests/providers/wrong-dependency",
+    providers: [{ provide: Clock, inject: [PrivateOffset], useFactory: (source: { read(): number }) => ({ seconds: source.read }) }],
+    // @ts-expect-error A factory must accept the service declared in inject.
+    exports: {},
+});
+
+defineModule({
+    id: "tests/providers/wrong-class",
+    providers: [{ provide: ClassTimer, inject: [Clock], useClass: TestTimer }],
+    // @ts-expect-error A constructor must accept the service declared in inject.
+    exports: {},
 });

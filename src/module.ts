@@ -1,5 +1,6 @@
 import { direct, fail, ok, type Protect, type Result } from "./result";
-import { resolveProviders, type PublicServices, type ServiceExports, type ServiceProvider } from "./providers";
+import { createServiceProvider, resolveProviders, type CheckedProviders, type ProviderDeclaration,
+    type PublicServices, type ServiceExports, type ServiceProvider, type ServiceToken } from "./providers";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
@@ -14,6 +15,7 @@ export interface ModuleInput<Value extends object> {
 export interface ModuleDeclaration<Exports extends object> {
     readonly kind: "module";
     readonly id: string;
+    readonly serviceExports?: ServiceExports;
     readonly initialize: (this: void, resolve: ResolveModule) => Result<Readonly<Exports>>;
 }
 
@@ -52,6 +54,16 @@ export interface Module<Exports extends object> {
     readonly exports: Readonly<Exports>;
 }
 
+interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports> {
+    readonly id: string;
+    readonly imports?: readonly ModuleDeclaration<object>[];
+    readonly providers: Providers & NoInfer<CheckedProviders<Providers>>;
+    readonly exports: Exports;
+}
+
+export function defineModule<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
+    definition: DeclarativeModuleOptions<Providers, Exports>,
+): ModuleDeclaration<PublicServices<Exports>>;
 export function defineModule<Dependencies extends Record<string, ModuleDeclaration<object>>, Exports extends ServiceExports>(
     definition: ServiceModuleOptions<Dependencies, Exports>,
 ): ModuleDeclaration<PublicServices<Exports>>;
@@ -67,29 +79,63 @@ export function defineModule<
     Exports extends object, ServiceTokens extends ServiceExports,
 >(
     definition: ModuleOptions<Dependencies, Providers, Exports> | ModuleDefinition<Values, Exports>
-        | ServiceModuleOptions<Dependencies, ServiceTokens>,
+        | ServiceModuleOptions<Dependencies, ServiceTokens> | DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>,
 ): ModuleDeclaration<Exports | PublicServices<ServiceTokens>> | Module<Exports> {
     if (!("providers" in definition)) return { exports: definition.exports({ services: definition.imports }) };
+    if (typeof definition.providers !== "function") {
+        const module = definition as DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>;
+        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports);
+    }
+    const legacy = definition as ModuleOptions<Dependencies, Providers, Exports> | ServiceModuleOptions<Dependencies, ServiceTokens>;
     return {
         kind: "module",
-        id: definition.id,
+        id: legacy.id,
+        serviceExports: typeof legacy.exports === "function" ? undefined : legacy.exports,
         initialize(resolve) {
-            const dependencies = definition.imports();
+            const dependencies = legacy.imports();
             const services: Record<string, object> = {};
             for (const alias of Object.keys(dependencies)) {
                 const dependency = dependencies[alias];
-                if (!dependency) return fail(`Module ${definition.id} has an undefined import: ${alias}`);
+                if (!dependency) return fail(`Module ${legacy.id} has an undefined import: ${alias}`);
                 const result = resolve(dependency);
                 if (!result.ok) return result;
                 services[alias] = result.value;
             }
             const context: ModuleContext<Services<Dependencies>> = { services: services as Services<Dependencies> };
-            if (typeof definition.exports !== "function") {
-                const module = definition as ServiceModuleOptions<Dependencies, ServiceTokens>;
+            if (typeof legacy.exports !== "function") {
+                const module = legacy as ServiceModuleOptions<Dependencies, ServiceTokens>;
                 return resolveProviders(module.id, module.providers(context), module.exports);
             }
-            const module = definition as ModuleOptions<Dependencies, Providers, Exports>;
+            const module = legacy as ModuleOptions<Dependencies, Providers, Exports>;
             return ok(module.exports(module.providers(context), context));
+        },
+    };
+}
+
+function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDeclaration<object>[],
+    providers: readonly ProviderDeclaration[], exports: Exports): ModuleDeclaration<PublicServices<Exports>> {
+    return {
+        kind: "module",
+        id,
+        serviceExports: exports,
+        initialize(resolve) {
+            const imported = new Map<ServiceToken<object>, object>();
+            const seen = new Set<string>();
+            for (const dependency of imports) {
+                if (seen.has(dependency.id)) continue;
+                seen.add(dependency.id);
+                const resolved = resolve(dependency);
+                if (!resolved.ok) return resolved;
+                const services = resolved.value as Record<string, object | undefined>;
+                for (const [name, token] of Object.entries(dependency.serviceExports ?? {})) {
+                    const service = services[name];
+                    if (service === undefined) return fail(`Module ${dependency.id}: missing export ${name}`);
+                    const previous = imported.get(token);
+                    if (previous !== undefined && previous !== service) return fail(`Module ${id}: ambiguous import ${token.name}`);
+                    imported.set(token, service);
+                }
+            }
+            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported);
         },
     };
 }
