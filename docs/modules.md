@@ -1,5 +1,33 @@
 # Module dependencies
 
+## The @Module decorator
+
+`@Module` declares a module at build time. Put its metadata in a `const` so the class can infer its public services from the same object.
+
+```ts
+import { Module, ModuleType, createModuleContainer, serviceToken } from "@kumi/core"
+
+const Clock = serviceToken<{ now(this: void): number }>("clock")
+const systemClock = { now: () => 120 }
+const metadata = {
+    id: "example/clock",
+    imports: [],
+    providers: [{ provide: Clock, useValue: systemClock }],
+    exports: { clock: Clock },
+} as const
+
+@Module(metadata)
+export class ClockModule extends ModuleType<typeof metadata> {}
+
+const modules = createModuleContainer()
+const result = modules.resolve(ClockModule)
+if (result.ok) result.value.clock.now()
+```
+
+The declaration class is empty. Its providers own the implementation. A decorator accepts an inline object or a top-level const object. Use named functions and classes for provider implementations. Metadata accepts literals and references; calls, spreads, and computed properties produce source diagnostics in the build.
+
+Custom compiler hosts can call `transformModuleDeclarations` from `builder/module-declarations.mjs` before TypeScript-to-Lua. For a browser compiler host, install the `viteModuleDeclarations` plugin. The build emits the same module descriptor as the equivalent explicit declaration. WoW builds reject unknown decorators.
+
 ## Module declarations
 
 Use `imports` for direct module dependencies and `providers` for local services. A provider can supply a value, call a factory, or instantiate a class. The export map names the tokens that consumers can inject.

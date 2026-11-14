@@ -73,6 +73,8 @@ GameTooltip wrappers expose native ownership and optional text colors while pres
 
 The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Use `macroBook` to read slots and apply out-of-combat writes as Results. Keep addon macro templates and slot-selection policies in the host project.
 
+- Lower `@Module` in `builder/module-declarations.mjs`. Validate the static metadata before emission. `ModuleType` exists for TypeScript inference and the generated declaration must add no decorator evaluation to Lua. Use the same transform for WoW and Vite.
+
 - Bind environment-specific values in the application entry point with `moduleInput`. Declare them in the provider's `inject` array. Keep direct module imports and public exports explicit.
 
 - Declare module imports and providers as arrays. Register value, factory, and class providers with an explicit token. Inject only local tokens and explicit exports of imported modules. Keep legacy declarations compatible while consumers migrate.

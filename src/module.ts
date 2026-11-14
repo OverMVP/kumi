@@ -18,7 +18,16 @@ export interface ModuleDeclaration<Exports extends object> {
     readonly initialize: (this: void, resolve: ResolveModule) => Result<Readonly<Exports>>;
 }
 
-export type ModuleReference<Value extends object> = ModuleDeclaration<Value> | ModuleInput<Value>;
+declare const moduleExports: unique symbol;
+
+type DecoratedModule<Exports extends object> = abstract new () => { readonly [moduleExports]: Readonly<Exports> };
+type ModuleDependency<Exports extends object> = ModuleDeclaration<Exports> | DecoratedModule<Exports>;
+
+export declare abstract class ModuleType<Definition extends { readonly exports: ServiceExports }> {
+    readonly [moduleExports]: PublicServices<Definition["exports"]>;
+}
+
+export type ModuleReference<Value extends object> = ModuleDependency<Value> | ModuleInput<Value>;
 export type ResolveModule = <Value extends object>(this: void, reference: ModuleReference<Value>) => Result<Readonly<Value>>;
 
 type Imports = Record<string, ModuleReference<object>>;
@@ -33,7 +42,7 @@ export interface ModuleOptions<Dependencies extends Imports, Providers extends o
     readonly exports: (this: void, providers: Readonly<Providers>, context: ModuleContext<Services<Dependencies>>) => Exports;
 }
 
-interface ServiceModuleOptions<Dependencies extends Record<string, ModuleDeclaration<object>>, Exports extends ServiceExports> {
+interface ServiceModuleOptions<Dependencies extends Record<string, ModuleDependency<object>>, Exports extends ServiceExports> {
     readonly id: string;
     readonly imports: (this: void) => Dependencies;
     readonly providers: (this: void, context: ModuleContext<Services<Dependencies>>) => readonly ServiceProvider[];
@@ -55,15 +64,22 @@ export interface Module<Exports extends object> {
 
 interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports> {
     readonly id: string;
-    readonly imports?: readonly ModuleDeclaration<object>[];
+    readonly imports?: readonly ModuleDependency<object>[];
     readonly providers: Providers & NoInfer<CheckedProviders<Providers>>;
     readonly exports: Exports;
 }
 
+/** Build-time declaration. The build replaces a decorated class with its module descriptor. */
+export declare function Module<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
+    definition: DeclarativeModuleOptions<Providers, Exports>,
+): <Target extends DecoratedModule<PublicServices<Exports>>>(this: void, target: Target &
+    (PublicServices<Exports> extends InstanceType<Target>[typeof moduleExports] ? unknown : never)) => void;
+
+/** @internal Used by the build and by legacy module declarations. */
 export function defineModule<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
     definition: DeclarativeModuleOptions<Providers, Exports>,
 ): ModuleDeclaration<PublicServices<Exports>>;
-export function defineModule<Dependencies extends Record<string, ModuleDeclaration<object>>, Exports extends ServiceExports>(
+export function defineModule<Dependencies extends Record<string, ModuleDependency<object>>, Exports extends ServiceExports>(
     definition: ServiceModuleOptions<Dependencies, Exports>,
 ): ModuleDeclaration<PublicServices<Exports>>;
 export function defineModule<Dependencies extends Imports, Providers extends object, Exports extends object>(
@@ -74,7 +90,7 @@ export function defineModule<Imports extends object, Exports extends object>(
     definition: ModuleDefinition<Imports, Exports>,
 ): Module<Exports>;
 export function defineModule<
-    Dependencies extends Record<string, ModuleDeclaration<object>>, Providers extends object, Values extends object,
+    Dependencies extends Record<string, ModuleDependency<object>>, Providers extends object, Values extends object,
     Exports extends object, ServiceTokens extends ServiceExports,
 >(
     definition: ModuleOptions<Dependencies, Providers, Exports> | ModuleDefinition<Values, Exports>
@@ -116,7 +132,7 @@ function hostInputs(resolve: ResolveModule) {
         "kind" in token && token.kind === "input" ? resolve(token as ModuleInput<object>) : undefined;
 }
 
-function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDeclaration<object>[],
+function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
     providers: readonly ProviderDeclaration[], exports: Exports): ModuleDeclaration<PublicServices<Exports>> {
     return {
         kind: "module",
@@ -125,7 +141,8 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
         initialize(resolve) {
             const imported = new Map<ServiceToken<object>, object>();
             const seen = new Set<string>();
-            for (const dependency of imports) {
+            for (const reference of imports) {
+                const dependency = reference as ModuleDeclaration<object>;
                 if (seen.has(dependency.id)) continue;
                 seen.add(dependency.id);
                 const resolved = resolve(dependency);
@@ -154,7 +171,8 @@ export function createModuleContainer(protect: Protect = direct): ModuleContaine
     const instances = new Map<string, object>();
     const path: string[] = [];
 
-    const resolve: ResolveModule = <Value extends object>(reference: ModuleReference<Value>) => {
+    const resolve: ResolveModule = <Value extends object>(module: ModuleReference<Value>) => {
+        const reference = module as ModuleDeclaration<Value> | ModuleInput<Value>;
         const { id } = reference;
         if (reference.kind === "input") {
             const value = bindings.get(id);
