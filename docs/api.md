@@ -231,6 +231,21 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
 
+### Unit tokens
+
+`UnitToken` is derived from the client’s `Enum.UnitTokenType`. `api.UnitClass` suggests tokens such as `"player"`, `"party1"`, and `"nameplate12"`, and accepts target suffixes such as `"party1target"`. TypeScript reports unknown literals. Dynamic strings are checked by the client when called.
+
+```ts
+import { api, reveal, type UnitToken } from "@kumi/wow"
+
+export function readClass(unit: UnitToken) {
+    const [, classFile] = api.UnitClass(unit)
+    return reveal(classFile)
+}
+
+const partyTargetClass = readClass("party1target")
+```
+
 ### Console variables
 
 `cvars` uses each variable's name to infer its value type. A read returns `undefined` when the client has no readable value or the value is outside the schema. Writes and registration return `Result<void>`.

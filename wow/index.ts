@@ -4,7 +4,7 @@ import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
 import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
-export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
+export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";

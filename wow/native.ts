@@ -3,6 +3,11 @@ import type { FrameParent } from "./frames";
 
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
 
+type BaseUnitToken = Lowercase<Exclude<keyof WoWGlobals["Enum"]["UnitTokenType"], "None">>;
+export type UnitToken = BaseUnitToken | `${BaseUnitToken}target` | `${BaseUnitToken}targettarget`;
+
+type UnitClassResult = ReturnType<WoWGlobals["UnitClass"]>;
+
 interface TimerHandle {
     Cancel(this: TimerHandle): void;
     IsCancelled(this: TimerHandle): boolean;
@@ -84,7 +89,7 @@ interface LegacyGlobals {
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
     readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
         GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
     };
@@ -95,6 +100,9 @@ declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_Part
     };
     readonly UIParent: FrameParent;
     IsInGroup(this: void, category?: number): boolean;
+    UnitClass(this: void, unit: UnitToken): UnitClassResult;
+    // The client can return a token as a plain string, even when its documentation lists UnitToken.
+    UnitClass<const Token extends string>(this: void, unit: Token & (string extends Token ? unknown : never)): UnitClassResult;
 };
 declare const issecretvalue: ((this: void, value: unknown) => boolean) | undefined;
 
