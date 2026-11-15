@@ -53,4 +53,16 @@ if (timer.ok) timer.value.endsAt(10) // 130
 - `resolve` returns a `Result` for missing inputs and cycles. The cycle error contains the dependency path. A host may supply `Protect` to convert native factory errors to `Result`. Failed resolutions can be retried.
 - Keep subscriptions and timers under a host-owned runtime scope. Pass service functions and public types down into UI and gameplay code. Route pages use the same `ModuleContext` contract via `RouteContext`. [Routing](routing.md)
 
-The build manifest determines which addon bundle owns a module. When a host uses multiple bundles, bind that bundle's inputs after its dependencies load. A shared container can reuse a resolved module across bundles when they use the same declaration ID.
+The host packager can read `build.imports` from `kumi.config.ts` and choose where to place a module's files. Use `mode: "embedded"` for a bundle loaded by the main addon's TOC, or `mode: "plugin"` for a separate addon with its own TOC and player-controlled enable state. The module declaration and its DI exports stay the same.
+
+```ts
+import type { KumiConfig } from "./vendor/kumi/config"
+
+export default {
+    build: {
+        imports: [{ bundle: "pull-timer", mode: "plugin" }],
+    },
+} satisfies KumiConfig<"pull-timer">
+```
+
+The packager owns the placement rules and the WoW load order. In either mode, resolve the bundle's modules in the same container after its prerequisites load. The container caches successful resolutions by module ID.
