@@ -112,12 +112,13 @@ A computed that reads itself through a dependency chain returns a failure with t
 Use one runtime per addon. Reactive bindings already use its frame queue. In a native JSX view, pass the ref itself to a property such as `value`, `shown`, or `disabled`. The mounted property updates when its resolved value changes.
 
 ```tsx
-import * as UI from "@kumi/core"
+import { createElement, createRuntime } from "@kumi/core"
+import { ref } from "@kumi/state"
 import { clock, frameDriver, mountNative, protect } from "@kumi/wow"
 import type { FrameParent } from "@kumi/wow"
 
-const runtime = UI.createRuntime(clock, undefined, protect, { driver: frameDriver })
-const text = UI.ref("Ready")
+const runtime = createRuntime(clock, undefined, protect, { driver: frameDriver })
+const text = ref("Ready")
 
 export function mountStatus(parent: FrameParent) {
     return mountNative(parent, runtime, () => (

@@ -1,23 +1,32 @@
-import * as UI from "../src";
-import { mountNative, type FrameParent } from "../wow";
+import { createElement, type Runtime } from "@kumi/core";
+import { computed, ref, type ReadonlyRef } from "@kumi/state";
+import { mountNative, type FrameParent } from "@kumi/wow";
 
 interface CounterProps {
-    scope: UI.RuntimeScope;
-    limit: UI.ReadonlyRef<number>;
+    limit: ReadonlyRef<number>;
+    onClose?: (this: void) => void;
 }
 
-export function Counter({ scope, limit }: CounterProps) {
-    const count = UI.ref(0);
-    const label = scope.computed(() => `Clicks: ${count.value}`);
-    const disabled = scope.computed(() => count.value >= limit.value);
+export function Counter({ limit, onClose }: CounterProps) {
+    const count = ref(0);
+    const label = computed(() => `Clicks: ${count.value}`);
+    const disabled = computed(() => count.value >= limit.value);
+
     return (
-        <frame width={180} height={86}>
-            <text value={label} anchor={{ point: "TOP", y: -10 }} />
-            <button value="Add one" disabled={disabled} width={112} height={24} onClick={() => { count.value++; }} />
-        </frame>
+        <div width={240} height={100} style={{ backgroundColor: "#1D222B" }}>
+            <span anchor={{ point: "TOP", y: -8 }}>Kumi Starter</span>
+            <span value={label} anchor={{ point: "TOP", y: -32 }} />
+            <button width={104} height={24} disabled={disabled} anchor={{ point: "BOTTOMLEFT", x: 8, y: 8 }}
+                onClick={() => { count.value++; }}>
+                Add one
+            </button>
+            {onClose && <button width={104} height={24} anchor={{ point: "BOTTOMRIGHT", x: -8, y: 8 }} onClick={onClose}>
+                Close
+            </button>}
+        </div>
     );
 }
 
-export function mountCounter(parent: FrameParent, runtime: UI.Runtime, limit: UI.ReadonlyRef<number>) {
-    return mountNative(parent, runtime, scope => <Counter scope={scope} limit={limit} />);
+export function mountCounter(parent: FrameParent, runtime: Runtime, limit: ReadonlyRef<number>) {
+    return mountNative(parent, runtime, () => <Counter limit={limit} />);
 }

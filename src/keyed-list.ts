@@ -3,6 +3,7 @@ import { withReactiveScope } from "./reactive-scope";
 import { ref, type ReadonlyRef, type Ref } from "./reactivity";
 import { fail, ok, type Failure, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
+import { TextBinding } from "./text-children";
 
 interface ListHost<View> {
     mount(this: void, tree: UIElement, scope: RuntimeScope): Result<View>;
@@ -75,6 +76,7 @@ function compatible(current: UIElement, next: UIElement): boolean {
 }
 
 function boundProperty(value: unknown): Result<unknown> {
+    if (value instanceof TextBinding) return value.value;
     if (typeof value === "object" && value !== null && "value" in value) {
         const current = (value as ReadonlyRef<unknown>).value;
         if (typeof current === "object" && current !== null && "ok" in current) return current as Result<unknown>;

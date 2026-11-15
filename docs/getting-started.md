@@ -2,6 +2,32 @@
 
 A kumi application has an entry point, TSX views, and a host that mounts them. The core produces element trees and handles state and scheduling. In WoW, the host creates frames, binds settings, and updates the UI. A browser host uses its own renderer and can supply mock services.
 
+## Build the starter
+
+From the Kumi checkout, install its pinned Node dependencies and generate the client declarations with Rust. Use an exported copy of the Retail Blizzard UI documentation for `--docs`. [Other ways to generate WoW types](../README.md#generate-wow-types)
+
+```powershell
+npm ci
+cargo run --locked --manifest-path builder/Cargo.toml -- wow-api --docs "D:/WoW/BlizzardInterfaceCode"
+npm run check
+npm exec -- tstl -p tsconfig.starter.json
+Copy-Item examples/starter/KumiStarter.toc build/starter/KumiStarter/
+```
+
+The output folder `build/starter/KumiStarter` contains `KumiStarter.toc` and `KumiStarter.lua`. Copy that folder into your Retail client's `_retail_/Interface/AddOns` directory, enable **Kumi Starter** on the AddOns list, and enter the world. The panel opens at the center of the screen. Reload the UI to reopen it after closing.
+
+The TOC targets Retail 12.1.5. If you build for a different client version, generate the matching declarations and use that client's interface number in the TOC.
+
+## How the starter works
+
+- [Counter.tsx](../examples/Counter.tsx) holds the click count in a local `ref`. It accepts the limit as a read-only ref and the close action as a callback. The label and disabled state update from `computed` values.
+- [main.tsx](../examples/starter/main.tsx) creates a runtime with the WoW clock and error handler. It passes a render callback to `mountNative`, which runs component setup in a reactive scope and returns a `Result`. The close callback calls `dispose` from a successful mount.
+- [tsconfig.starter.json](../tsconfig.starter.json) bundles the entry and its imports into one Lua 5.1 file. [KumiStarter.toc](../examples/starter/KumiStarter.toc) tells WoW which file to load.
+
+Use named imports from `@kumi/state` for `ref` and `computed`. Pass refs directly to reactive props so the mounted view can subscribe. Use either `value` or [reactive text children](text-children.md) for labels. The starter uses `<span value={label} />` for the count and text children for static labels.
+
+The native build uses TypeScriptToLua's classic JSX transform. The project config sets `jsx: "react"`, `jsxFactory: "createElement"`, and `jsxFragmentFactory: "Fragment"`. Import `createElement` from `@kumi/core` in TSX files and add the named `Fragment` import if you use `<></>`. The starter only needs the classic transform. Builds that use scoped JSX form descendants or deferred reactive lists also use Kumi's shared [JSX transform](../builder/jsx-lists.mjs). [More component examples](components.md)
+
 ## Suggested layout
 
 ```text
@@ -52,7 +78,8 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
     "moduleResolution": "Bundler",
     "strict": true,
     "jsx": "react",
-    "jsxFactory": "UI.createElement",
+    "jsxFactory": "createElement",
+    "jsxFragmentFactory": "Fragment",
     "paths": {
       "@/*": ["./src/*"],
       "@kumi/core": ["./vendor/kumi/src/index.ts"],
@@ -77,7 +104,7 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
 }
 ```
 
-Import kumi as `UI` in TSX files so the JSX factory is in scope. Run `wow-api` before typechecking code that imports the WoW adapter. List the compiled entry files in your addon's `.toc`, with shared code loaded before its consumers. [Generate WoW types](../README.md#generate-wow-types)
+Import `createElement` from `@kumi/core` in TSX files and `Fragment` when using `<>…</>`. Run `wow-api` before typechecking code that imports the WoW adapter. List the compiled entry files in your addon's `.toc`, with shared code loaded before its consumers. [Generate WoW types](../README.md#generate-wow-types)
 
 Projects that inherit paths can extend `vendor/kumi/tsconfig.app.json` for the `@/` alias. In Vite, add
 `viteProjectAliases()` from `vendor/kumi/builder/vite-project.mjs` to resolve the same alias to `src/`.

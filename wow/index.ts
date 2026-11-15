@@ -4,6 +4,7 @@ import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
 import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
+export { nativeRef, secretSafeEquals } from "./secret-ref";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
 export { createFrame, smoothStatusBarValue } from "./frames";
 export { createFontCache, type FontCache, type FontCacheOptions, type FontObject, type FontOutline } from "./font-cache";

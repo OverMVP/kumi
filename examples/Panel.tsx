@@ -1,7 +1,7 @@
-import * as UI from "@kumi/core";
+import { createElement, Fragment, type Binding, type NativeStyle } from "@kumi/core";
 
 interface PanelProps {
-    count: UI.Binding<string>;
+    count: Binding<string>;
     onReset(this: void): void;
 }
 
@@ -9,7 +9,7 @@ const styles = {
     panel: { width: 220, height: 112 },
     title: { fontSize: 18 },
     reset: { width: 90, height: 24 },
-} satisfies Record<string, UI.NativeStyle>;
+} satisfies Record<string, NativeStyle>;
 
 export function Panel({ count, onReset }: PanelProps) {
     return (

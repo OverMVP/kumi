@@ -9,6 +9,18 @@ export interface Ref<T> extends ReadonlyRef<T> {
     value: T;
 }
 
+/** A pure comparison, or false to invalidate on every write or tracked read. */
+export type Equality<T> = false | ((this: void, previous: T, next: T) => boolean);
+
+export interface RefOptions<T> {
+    equals?: Equality<T>;
+}
+
+export interface WatchOptions<T> {
+    immediate?: boolean;
+    equals?: Equality<T>;
+}
+
 type Dependency = Set<Observer>;
 interface Observer {
     dependencies: Dependency[];
@@ -70,7 +82,7 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
 class Signal<T> implements Ref<T> {
     private readonly observers: Dependency = new Set();
 
-    constructor(private current: T) {}
+    constructor(private current: T, private readonly equals?: Equality<T>) {}
 
     get value(): T {
         track(this.observers);
@@ -78,14 +90,17 @@ class Signal<T> implements Ref<T> {
     }
 
     set value(next: T) {
-        if (next === this.current) return;
+        const { current, equals } = this;
+        if (equals === undefined) {
+            if (next === current) return;
+        } else if (equals !== false && equals(current, next)) return;
         this.current = next;
         notify(this.observers);
     }
 }
 
-export function ref<T>(value: T): Ref<T> {
-    return new Signal(value);
+export function ref<T>(value: T, options?: RefOptions<T>): Ref<T> {
+    return new Signal(value, options?.equals);
 }
 
 class Computed<T> implements ReadonlyRef<Result<T>> {
@@ -196,12 +211,18 @@ export function createScope(scheduler: Scheduler) {
     }
 
     function watch<T>(read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
-        immediate = false): Result<Cancel> {
+        options: boolean | WatchOptions<T> = false): Result<Cancel> {
+        const immediate = typeof options === "boolean" ? options : options.immediate;
+        const equals = typeof options === "boolean" ? undefined : options.equals;
         let initialized = false;
         let previous: T | undefined;
         return watchEffect(() => {
             const value = read();
-            if (initialized && value === previous) return;
+            if (initialized) {
+                if (equals === undefined) {
+                    if (value === previous) return;
+                } else if (equals !== false && equals(previous as T, value)) return;
+            }
             const notifyChange = initialized || immediate;
             const before = previous;
             previous = value;

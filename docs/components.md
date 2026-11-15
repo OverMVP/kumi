@@ -1,6 +1,6 @@
 # Components and forms
 
-Use `@kumi/core` for JSX primitives, `@kumi/state` for reactivity, and `@kumi/wow` to mount a frame in WoW. With classic JSX, set `jsxFactory` to `UI.createElement` and `jsxFragmentFactory` to `UI.Fragment`, and include `src/jsx.d.ts`. The automatic JSX runtime is available through `@kumi/core/jsx-runtime`. Custom component names use PascalCase.
+Use `@kumi/core` for JSX primitives, `@kumi/state` for reactivity, and `@kumi/wow` to mount a frame in WoW. With classic JSX, set `jsxFactory` to `createElement`, set `jsxFragmentFactory` to `Fragment`, and include `src/jsx.d.ts`. Import the named factories used in the file. The automatic JSX runtime is available through `@kumi/core/jsx-runtime`. Custom component names use PascalCase.
 
 ## Intrinsic elements
 
@@ -24,11 +24,12 @@ the declared dimensions.
 Wrap restricted WoW numbers with `statusBarValue` before storing them in a ref. Keep ordinary numbers as plain values.
 
 ```tsx
-import * as UI from "@kumi/core"
+import { createElement, type StatusBarValue } from "@kumi/core"
+import { ref } from "@kumi/state"
 import { api, statusBarValue } from "@kumi/wow"
 
-const health = UI.ref<UI.StatusBarValue>(0)
-const maximum = UI.ref<UI.StatusBarValue>(1)
+const health = ref<StatusBarValue>(0)
+const maximum = ref<StatusBarValue>(1)
 
 function readHealth(unit: string) {
     maximum.value = statusBarValue(api.UnitHealthMax(unit))
@@ -47,7 +48,7 @@ Render lists with `map` and a stable `key`. Put `members.value.map(...)` directl
 Each keyed row runs in its own reactive scope. Changing one item or a ref read by a row rerenders that row while compatible native views and their bindings stay mounted. Removing a key disposes the row and its subscriptions.
 
 ```tsx
-import type { ReadonlyRef } from "@kumi/core"
+import { createElement, type ReadonlyRef } from "@kumi/core"
 
 interface Member {
   id: string
@@ -82,7 +83,9 @@ frame scheduler for reactive property updates.
 [Counter.tsx](../examples/Counter.tsx) keeps the click count inside the component and accepts a shared limit from its caller. Each mount creates its own click count. The limit can live in a model, store, or parent component.
 
 ```ts
-const limit = UI.ref(5)
+import { ref } from "@kumi/state"
+
+const limit = ref(5)
 const mounted = mountCounter(api.UIParent, runtime, limit)
 
 if (mounted.ok) {
@@ -93,11 +96,36 @@ if (mounted.ok) {
 
 Pass the ref itself to a reactive prop such as `value={label}` or `disabled={disabled}`. Reading `label.value` in a scalar prop takes a snapshot. `mountNative` runs the component once per mount. A bound value updates the corresponding native property while the rest of the tree stays in place. `scope.computed` returns a reactive `Result`, which native bindings unwrap on success.
 
+Text children can contain public strings, numbers, and reactive refs. Headings, text elements, and styled buttons combine those fragments into a single label. An explicit `value` binding takes precedence. Use [reactive text children](text-children.md) for live labels and see [Reactive reads in JSX](reactive-jsx.md) for placing reads in tracked callbacks.
+
+Refs and watchers compare ordinary values with `===`. Pass `{ equals }` to `ref`, `scope.watch`, or the context
+`watch` to compare previous and next values with a pure function. `equals: false` invalidates a ref on every
+write, or calls a watcher on every reevaluation. Reactive jobs can still coalesce within a frame.
+Pass `{ immediate: true }` to call the watcher on its first read. The third argument can still be a boolean.
+
+Use `nativeRef(value)` for a WoW client value that may be secret. A plain watcher on that ref still compares its
+results with `===`, so pass `secretSafeEquals` when observing the raw value. Both helpers use strict equality
+for readable values and treat a secret operand as changed. Forward the value to a native API that accepts it.
+
+```ts
+import { api, nativeRef, secretSafeEquals } from "@kumi/wow";
+
+const health = nativeRef(api.UnitHealth("player"));
+scope.watch(() => health.value, value => healthBar.SetValue(value), {
+    immediate: true,
+    equals: secretSafeEquals,
+});
+```
+
+Use `statusBarValue` when binding opaque values to a JSX status bar so the binding compares the box.
+
 ## Scroll a region
 
 Wrap positioned content in `<scrollview>`. The viewport's `height` stays fixed while `contentHeight` follows the content. `onScroll` receives the current vertical offset in pixels. Use `onShow` to defer data loading and `onHide` to cancel pending work when the viewport closes.
 
 ```tsx
+import { createElement } from "@kumi/core"
+
 <scrollview fullWidth height={160} contentHeight={contentHeight} onScroll={setOffset}>
     {children}
 </scrollview>
@@ -139,9 +167,12 @@ and hides the root immediately. Keep the same mounted frame while showing and hi
 frame objects until reload.
 
 ```tsx
-const compact = UI.ref(false)
+import { createElement, type Anchor } from "@kumi/core"
+import { ref } from "@kumi/state"
+
+const compact = ref(false)
 const width = scope.computed(() => compact.value ? 120 : 240)
-const anchor = scope.computed<UI.Anchor>(() => ({
+const anchor = scope.computed<Anchor>(() => ({
     point: "TOP",
     y: compact.value ? -8 : -20,
 }))
@@ -158,14 +189,14 @@ when declaring the function directly. `UINode` describes content passed through 
 tags. It accepts elements, text, numbers, nested arrays, and empty conditional entries.
 
 ```tsx
-import * as UI from "@kumi/core"
+import { createElement, type FC, type UINode } from "@kumi/core"
 
 interface NoticeProps {
     heading: string
-    footer?: UI.UINode
+    footer?: UINode
 }
 
-const Notice: UI.FC<NoticeProps> = ({ heading, footer, children }) => (
+const Notice: FC<NoticeProps> = ({ heading, footer, children }) => (
     <div width={240} height={80} anchor={{ point: "TOP", y: -16 }}>
         <span value={heading} anchor={{ point: "TOP", y: -8 }} />
         {children}
@@ -194,6 +225,9 @@ Use `unstyled` when the host paints the text input. Text inputs support `onFocus
 [AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `useForm({ defaultValues, validator })` from `@kumi/form` creates fields by typed key. Spread `form.register(key)` into a controlled input to pass its typed `name`, reactive `value`, `onChange`, and `onBlur`. An existing `form.bind(key)` call returns the same binding. A field exposes `value`, `error`, `touched` and `dirty` as refs. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.
 
 ```tsx
+import { createElement } from "@kumi/core"
+import { useForm } from "@kumi/form"
+
 const { register } = useForm({ defaultValues: { alias: "", zoom: 100 } })
 const fields = (
     <div>
@@ -230,11 +264,16 @@ form.setValues({ alias: "Ada", zoom: 110 })
 form.revertField("zoom")
 ```
 
+`defaultValues` declares the writable fields. Use a concrete own, enumerable default for each field. `setValues` omits nil entries and rejects a concrete value for an unknown key before writing. A single `setValue` requires a concrete value and a declared key. Write errors appear under the field as `form-write` issues. [Form and store values](form-values.md)
+
 `setValues` commits a single patch to a reactive store. `reset` and `resetField` restore defaults. `revert` and `revertField` discard local edits and read the saved values. `handleSubmit(save)` returns a callable that runs the same validation and save as `submit(save)`.
 
 Wrap a settings subtree in `<Form {...form}>` to give descendants access to its controller. The shared JSX transform defers the children of a directly imported `Form` so the nearest form context is active when the children are rendered.
 
 ```tsx
+import { createElement } from "@kumi/core"
+import { Form, useFormField } from "@kumi/form"
+
 function AliasField() {
     const alias = useFormField<{ alias: string }>("alias")
     if (!alias.ok) return <span>{alias.reason}</span>
@@ -285,6 +324,8 @@ A JavaScript host can also pass a Zod schema through the same synchronous contra
 ### Button dragging
 
 ```tsx
+import { createElement } from "@kumi/core"
+
 <button onDrag={offsetY => moveGuide(offsetY)}
     onDragEnd={offsetY => commitMove(offsetY)} onDragCancel={resetGuide}>
     Reorder

@@ -1,7 +1,7 @@
-import * as UI from "@kumi/core";
+import { createElement, type RuntimeScope } from "@kumi/core";
 import { ref } from "@kumi/state";
 
-export function DisplayControls({ scope }: { scope: UI.RuntimeScope }) {
+export function DisplayControls({ scope }: { scope: RuntimeScope }) {
     const enabled = ref(true);
     const scale = ref(100);
     const direction = ref("left");

@@ -43,19 +43,14 @@ export interface StateStore<State extends object> {
 export function createStateStore<State extends object>(defaults: State, storage?: StoreStorage<NoInfer<State>>): Result<StateStore<State>> {
     const restored = storage?.read();
     if (restored && !restored.ok) return restored;
-    const keys = Object.keys(defaults) as StateKey<State>[];
-    const initial = { ...defaults };
+    const initial = Object.fromEntries(Object.entries(defaults).filter(([, value]) => value != null)) as State;
+    const keys = Object.keys(initial) as StateKey<State>[];
+    const writable = new Set(keys);
     let current = { ...initial };
     const { field, sync } = createStore<State>(key => current[key]);
 
-    function apply(values: Partial<State>, base: State): Result<void> {
-        const next = { ...base };
-        const changed: StateKey<State>[] = [];
-        for (const key of keys) {
-            const value = values[key];
-            if (value !== undefined) next[key] = value;
-            if (next[key] !== current[key]) changed.push(key);
-        }
+    function apply(next: State): Result<void> {
+        const changed = keys.filter(key => next[key] !== current[key]);
         if (changed.length === 0) return ok(undefined);
         const written = storage?.write(next);
         if (written && !written.ok) return written;
@@ -69,16 +64,28 @@ export function createStateStore<State extends object>(defaults: State, storage?
         if (value !== undefined) current[key] = value;
     }
 
+    function patch(values: Partial<State>): Result<void> {
+        const next = { ...current };
+        for (const key of Object.keys(values) as StateKey<State>[]) {
+            const value = values[key];
+            if (value == null) continue;
+            if (!writable.has(key)) return fail("Unknown state field " + String(key));
+            next[key] = value;
+        }
+        return apply(next);
+    }
+
     function set<K extends StateKey<State>>(key: K, value: NoInfer<State[K]>): Result<void> {
-        if (value === undefined) return fail("Use a concrete value for " + key);
-        return apply({ [key]: value } as Partial<State>, current);
+        if (value == null) return fail("Use a concrete value for " + String(key));
+        if (!writable.has(key)) return fail("Unknown state field " + String(key));
+        return apply({ ...current, [key]: value });
     }
 
     return ok({
         field,
         set,
-        patch: values => apply(values, current),
-        reset: () => apply({}, initial),
+        patch,
+        reset: () => apply({ ...initial }),
         snapshot: () => ({ ...current }),
     });
 }

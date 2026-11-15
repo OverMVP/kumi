@@ -3,7 +3,7 @@
 Put the source image next to its view or in a shared assets directory. Import the file relative to the source file.
 
 ```tsx
-import * as UI from "@kumi/core"
+import { createElement } from "@kumi/core"
 import portrait from "../assets/portrait.webp"
 
 export function PlayerPortrait() {

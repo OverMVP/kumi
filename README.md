@@ -2,6 +2,8 @@
 
 kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a platform-independent UI runtime and a typed adapter for WoW Lua. Host applications choose their renderer, event transport, and packaging.
 
+[Build the Retail starter](docs/getting-started.md#build-the-starter) to compile a reactive TSX counter into a standalone Lua addon.
+
 | Directory | Responsibility |
 | --- | --- |
 | [`src/`](src) | JSX primitives, automatic JSX runtime, reactivity, routines, and themes |
@@ -26,11 +28,14 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 - [Images and asset packaging](docs/assets.md) shows static image imports, TGA output, and browser preview integration.
 - [Experimental TypeScript compiler](docs/compiler.md) documents the Rust Lua backend and supported syntax.
 - [API reference](docs/api.md) covers elements and controls, reactive state, routines, themes, and the WoW adapter.
+- [State and persistence](docs/state.md) covers reactive stores and host-supplied storage.
+- [Reactive text children](docs/text-children.md) shows how text bindings track refs and computed values.
+- [Form and store values](docs/form-values.md) documents writable fields and patch behavior.
 
 ## Compose a view
 
 ```tsx
-import * as UI from "@kumi/core"
+import { createElement } from "@kumi/core"
 
 interface ReadyPanelProps {
     onReady: () => void
@@ -63,6 +68,16 @@ npm run check
 The CLI reads the active build from `.build.info`. Its extraction cache is keyed by product, version, and build key. With an installed client, a new build triggers a new extraction. `--product` selects the client flavor, `--listfile` accepts a local FileDataID CSV, and `--dev` selects `.kumi/types` for output. CI can supply an exported snapshot through `--docs`. Generation verifies the source TOC before replacing a declaration. Add `--diff` to compare the new declarations with the ones already in the output folder.
 
 To typecheck Kumi inside a host project, use the framework's tsconfig with your installed TypeScript. The config resolves generated WoW declarations from Kumi first, then from the host's `build/types` or `.kumi/types`.
+
+## Run the Lua tests
+
+Run `npm run test:lua` after generating the WoW declarations and installing the dev dependencies.
+With no file arguments it checks reactive lists, scheduling and the Lua fixtures under `tests/lua/`.
+Pass a path to run one fixture, for example `npm run test:lua -- tests/lua/animation.ts`.
+
+The runner uses Lua 5.1 through Python with `lupa`, or a `lua5.1` or `luajit` executable on PATH.
+Set `KUMI_PYLIBS` to the directory containing a local copy of `lupa` when needed.
+Use `npm run test:lua -- --require-lua` to fail when a compatible runtime is unavailable.
 
 ## Use the adapter
 

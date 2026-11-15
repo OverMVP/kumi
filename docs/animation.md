@@ -213,4 +213,4 @@ place for scripted values; it can be added later on the same easing names.
 ## Lua output
 
 Specs compile to plain table literals. The controller is a table of closures called with `.`, and native methods use `:`.
-`tests/animation-types.ts` checks the target typing. `tests/lua/animation.ts` runs under Lua 5.1 through the host's TSTL build: `node dev/uikit/scripts/kumi-lua-tests.mjs` in KumiUI.
+`npm run check` includes the target type checks in `tests/animation-types.ts`. Run `npm run test:lua -- tests/lua/animation.ts` to exercise native calls under Lua 5.1.

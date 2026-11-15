@@ -3,6 +3,7 @@ import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
 import type { StyleVariables } from "./style-variables";
+import { TextBinding, type TextRef } from "./text-children";
 import type { TransitionOptions } from "./transition";
 
 export type ColumnCount = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
@@ -165,7 +166,7 @@ interface NativeProps {
 
 type LabelProps<Props> = Omit<Props, "value"> & {
     value?: Binding<string>;
-    children?: string | number | readonly (string | number)[];
+    children?: UINode;
 };
 
 type HeadingElements = Record<HeadingTag, LabelProps<Omit<NativeProps["text"], "heading">>>;
@@ -214,46 +215,73 @@ export interface Element<K extends Kind> {
 }
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
-export type UINode = UIElement | readonly UINode[] | string | number | boolean | null | undefined;
+export type UINode = UIElement | readonly UINode[] | TextRef | string | number | boolean | null | undefined;
 type RenderChild = (this: void, ...args: never[]) => UIElement;
 type Children = { children?: UINode };
 export type PropsWithChildren<Props extends object = object> = Props & Children;
 export type FC<Props extends object = object, Output extends UIElement = UIElement> =
     (this: void, props: PropsWithChildren<Props>) => Output;
 
-function isNodeList(node: UINode): node is readonly UINode[] {
-    return node != null && typeof node === "object" && !("kind" in node);
+function isElement(node: UINode): node is UIElement {
+    return node != null && typeof node === "object" && "kind" in node;
+}
+
+function isNodeList(node: readonly UINode[] | TextRef): node is readonly UINode[] {
+    if (Object.getOwnPropertyDescriptor(node, "length") !== undefined && Array.isArray(node)) return true;
+    // TSTL arrays have numeric keys, including when the first child is nil.
+    // Empty getter-backed refs can have no own keys in Lua.
+    return node.constructor === undefined && Object.getOwnPropertyDescriptor(node, "value") === undefined
+        && Object.keys(node).every(key => typeof key === "number");
 }
 
 function appendChild(child: UINode, result: UIElement[]): void {
-    if (isNodeList(child)) {
+    if (child == null || typeof child === "boolean" || typeof child === "function") return;
+    if (typeof child === "string" || typeof child === "number") {
+        result.push({ kind: "text", props: { value: String(child) }, children: [] });
+    } else if (isElement(child)) {
+        if (child.kind === "fragment" && child.key === undefined) {
+            for (const node of child.children) result.push(node);
+        } else result.push(child);
+    } else if (isNodeList(child)) {
         // Lua's nil entries can leave holes in a JSX list. Keep the remaining children in order.
         const entries = Object.entries(child);
         entries.sort((left, right) => Number(left[0]) - Number(right[0]));
         for (const [, item] of entries) appendChild(item, result);
-    } else if (typeof child === "string" || typeof child === "number") {
-        result.push({ kind: "text", props: { value: String(child) }, children: [] });
-    } else if (child != null && typeof child !== "boolean") {
-        if (child.kind === "fragment" && child.key === undefined) {
-            for (const node of child.children) result.push(node);
-        } else result.push(child);
+    } else {
+        result.push({ kind: "text", props: { value: new TextBinding([child]) }, children: [] });
     }
 }
 
 function normalizeChildren(children?: UINode): UIElement[] {
-    if (isNodeList(children)) {
-        if (Object.keys(children).length === children.length
-            && !children.some(child => child == null || typeof child !== "object" || isNodeList(child)
-                || child.kind === "fragment" && child.key === undefined)) {
-            return children as UIElement[];
-        }
+    if (children != null && typeof children === "object" && !isElement(children) && isNodeList(children)
+        && Object.keys(children).length === children.length
+        && !children.some(child => !isElement(child) || child.kind === "fragment" && child.key === undefined)) {
+        return children as UIElement[];
     }
     const nodes: UIElement[] = [];
     appendChild(children, nodes);
     return nodes;
 }
 
-function textChildren(nodes: UIElement[]): string {
+function textChildren(nodes: UIElement[]): Binding<string> {
+    let text = "";
+    let parts: Binding<string>[] | undefined;
+    function collect(children: UIElement[]): void {
+        for (const node of children) {
+            if (node.kind === "fragment") collect(node.children);
+            else if (node.kind === "text") {
+                const { value } = node.props;
+                if (parts) parts.push(value);
+                else if (typeof value === "string") text += value;
+                else parts = text === "" ? [value] : [text, value];
+            }
+        }
+    }
+    collect(nodes);
+    return parts ? TextBinding.join(parts) : text;
+}
+
+function optionLabel(nodes: UIElement[]): string {
     let text = "";
     for (const node of nodes) if (node.kind === "text" && typeof node.props.value === "string") text += node.props.value;
     return text;
@@ -277,11 +305,14 @@ export function createElement<P>(
     const inputs = props === undefined ? {} as P : props;
     const { key } = inputs as { key?: ElementKey };
     const supplied = (inputs as { children?: UINode | RenderChild }).children;
-    const child = children.length === 1 ? children[0] : children.length === 0 ? supplied : undefined;
-    if (typeof component !== "string" && typeof child === "function") {
+    // Lua's array length can skip explicit children after nil entries.
+    const hasChildren = children.length > 0 || Object.keys(children).length > 0;
+    const child = hasChildren ? children[0] : supplied;
+    if (typeof component !== "string" && typeof child === "function"
+        && (!hasChildren || Object.keys(children).length === 1)) {
         return assignKey(component({ ...inputs, children: child }), key);
     }
-    const nodes = normalizeChildren(children.length > 0 ? children as UINode[] : supplied as UINode);
+    const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
         if (component === "box" || component === "div") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
         if (component === "input") {
@@ -291,7 +322,7 @@ export function createElement<P>(
         }
         if (component === "option") {
             const { value } = inputs as NativeIntrinsicElements["option"];
-            return { kind: "selectItem", key, props: { value, label: textChildren(nodes) || value }, children: [] };
+            return { kind: "selectItem", key, props: { value, label: optionLabel(nodes) || value }, children: [] };
         }
         if (component === "select") {
             const items = nodes.flatMap(node => node.kind === "selectItem" ? [{ key: node.props.value, label: node.props.label }] : []);

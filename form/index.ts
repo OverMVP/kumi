@@ -79,7 +79,7 @@ export function createForm<State extends object>(defaults: State, validate?: For
 
 export function useForm<State extends object>({ defaultValues, validator, validate, protect = direct, mode = "onBlur",
     values: source, fields: bindings }: FormOptions<State>) {
-    const initial = { ...defaultValues };
+    const initial = Object.fromEntries(Object.entries(defaultValues).filter(([, value]) => value != null)) as State;
     const issues = ref<readonly FormIssue[]>([]);
     let validationIssues: readonly FormIssue[] = [];
     const errorsByField = new Map<Key<State>, FormIssue>();
@@ -100,6 +100,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     };
 
     const keys = Object.keys(initial) as Key<State>[];
+    const writable = new Set(keys);
     const store = source && "patch" in source ? source : undefined;
     const adapter = source && "get" in source ? source : undefined;
     const linked = source !== undefined || bindings !== undefined;
@@ -107,6 +108,12 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     function read<K extends Key<State>>(key: K): State[K] | undefined {
         if (store) return store.field(key).value;
         return bindings ? bindings[key].get() : adapter?.get(key);
+    }
+
+    function readCurrent<K extends Key<State>>(key: K): State[K] {
+        const value = read(key);
+        if (value != null) return value;
+        return initial[key];
     }
 
     function writeLinked<K extends Key<State>>(key: K, value: State[K]) {
@@ -123,7 +130,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     function readValue<K extends Key<State>>(key: K): State[K] {
         const registered = fields.get(key);
         if (registered) return registered.field.value.value as State[K];
-        return read(key) ?? initial[key];
+        return readCurrent(key);
     }
 
     function getValues(): State;
@@ -222,8 +229,11 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     function applyStore(store: FormValueStore<State>, patch: Partial<State>, changed: readonly Key<State>[]) {
         if (validateSnapshot) {
             // Validate the proposed saved values. An unrelated invalid draft stays local.
-            const candidate = { ...initial };
-            for (const key of keys) candidate[key] = patch[key] ?? read(key) ?? initial[key];
+            const candidate = { ...initial, ...patch };
+            const changedKeys = new Set(changed);
+            for (const key of keys) {
+                if (!changedKeys.has(key)) candidate[key] = readCurrent(key);
+            }
             const errors = validateValues(candidate);
             if (errors.length > 0) {
                 for (const key of changed) {
@@ -258,10 +268,14 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     function field<K extends Key<State>>(key: K): FormField<State[K]> {
         const existing = fields.get(key);
         if (existing) return existing.field as FormField<State[K]>;
-        const current = () => read(key) ?? initial[key];
+        const current = () => readCurrent(key);
         const cached = ref<State[K]>(current());
         const draft = store ? ref<State[K] | undefined>(undefined) : undefined;
-        const value = linked ? new LinkedField(cached, () => draft?.value ?? current()) : cached;
+        const value = linked ? new LinkedField(cached, () => {
+            const edited = draft?.value;
+            if (edited != null) return edited;
+            return current();
+        }) : cached;
 
         function write(next: State[K]) {
             writeLinked(key, next);
@@ -319,9 +333,22 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return { name, defaultValue: initial[name], value, ref, onChange: set, onBlur: blur };
     }
 
+    function rejectWrite(key: Key<State>, message: string): Result<void> {
+        setError(key, { message, code: "form-write" });
+        return fail(message);
+    }
+
     function setValues(patch: Partial<State>): Result<void> {
-        const changed = keys.filter(key => patch[key] !== undefined);
+        const entries = Object.entries(patch).filter(([, value]) => value != null);
+        const changed = entries.map(([key]) => key as Key<State>);
+        for (const key of changed) {
+            if (!writable.has(key)) return rejectWrite(key, "Unknown form field " + String(key));
+        }
         if (changed.length === 0) return ok(undefined);
+        return applyValues(Object.fromEntries(entries) as Partial<State>, changed);
+    }
+
+    function applyValues(patch: Partial<State>, changed: readonly Key<State>[]): Result<void> {
         if (store) return applyStore(store, patch, changed);
         if (linked && changed.length > 1) return fail("Atomic edits require a reactive form store");
         for (const key of changed) {
@@ -336,13 +363,13 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     }
 
     function setValue<K extends Key<State>>(key: K, value: NoInfer<State[K]>, options?: { shouldTouch?: boolean }): Result<void> {
+        if (value == null) return rejectWrite(key, "Use a concrete value for " + String(key));
+        if (!writable.has(key)) return rejectWrite(key, "Unknown form field " + String(key));
         if (options?.shouldTouch) {
             field(key);
             fields.get(key)?.touch();
         }
-        const patch: Partial<State> = {};
-        patch[key] = value;
-        return setValues(patch);
+        return applyValues({ [key]: value } as Partial<State>, [key]);
     }
 
     function setFocus(key: Key<State>): Result<void> {

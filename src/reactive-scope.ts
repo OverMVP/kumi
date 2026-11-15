@@ -23,8 +23,8 @@ export function computedResult<Value>(read: (this: void) => Result<Value>, name?
     return context.use()?.computedResult(read, name) ?? ref<Result<Value>>(missingScope);
 }
 
-export const watch: RuntimeScope["watch"] = (read, change, immediate) =>
-    context.use()?.watch(read, change, immediate) ?? missingScope;
+export const watch: RuntimeScope["watch"] = (read, change, options) =>
+    context.use()?.watch(read, change, options) ?? missingScope;
 
 export const watchEffect: RuntimeScope["watchEffect"] = effect =>
     context.use()?.watchEffect(effect) ?? missingScope;

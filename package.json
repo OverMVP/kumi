@@ -3,9 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "check": "tsc -p tsconfig.json"
+    "check": "tsc -p tsconfig.json",
+    "test:lua": "node scripts/lua-tests.mjs"
   },
   "devDependencies": {
-    "typescript": "6.0.2"
+    "typescript": "6.0.2",
+    "typescript-to-lua": "1.37.1"
   }
 }

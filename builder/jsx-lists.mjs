@@ -10,16 +10,17 @@ function unwrap(ts, expression) {
     return expression;
 }
 
-function getReactiveMap(ts, node) {
+export function getReactiveMap(ts, node) {
     if (!ts.isJsxExpression(node) || !(ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) return;
     const call = unwrap(ts, node.expression);
-    if (!call || !ts.isCallExpression(call) || call.questionDotToken) return;
+    if (!call || !ts.isCallExpression(call) || ts.isOptionalChain(call)) return;
     const member = call.expression;
-    if (!ts.isPropertyAccessExpression(member) || member.questionDotToken || member.name.text !== "map") return;
+    if (!ts.isPropertyAccessExpression(member) || member.name.text !== "map") return;
     const array = member.expression;
     const receiver = unwrap(ts, array);
-    const ref = ts.isPropertyAccessExpression(receiver) && !receiver.questionDotToken && receiver.name.text === "value";
-    if (ref || (ts.isCallExpression(receiver) && !receiver.questionDotToken)) return { call, array };
+    if (ts.isOptionalChain(receiver)) return;
+    const ref = ts.isPropertyAccessExpression(receiver) && receiver.name.text === "value";
+    if (ref || ts.isCallExpression(receiver)) return { call, array };
 }
 
 function isJsx(ts, node) {

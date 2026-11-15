@@ -19,7 +19,7 @@ The paths are `/leader-tools` and `/profiles`. Each route gets the root layout a
 
 ```tsx
 // routes/(settings)/leader-tools/page.tsx
-import * as UI from "@kumi/core"
+import { createElement } from "@kumi/core"
 import type { RouteContext } from "@kumi/router"
 
 export interface Services {
@@ -37,16 +37,16 @@ export default function Page({ services, t }: RouteContext<Services>) {
 
 ```tsx
 // routes/(settings)/layout.tsx
-import * as UI from "@kumi/core"
+import { createElement, Transition } from "@kumi/core"
 import type { RouteContext, RouteLayoutProps } from "@kumi/router"
 import type { Services } from "./leader-tools/page"
 
 export default function Layout({ children }: RouteLayoutProps<RouteContext<Services>>) {
     return (
-        <UI.Transition duration={0.18} enter="fade-in" exit="fade-out" enterOffset={4}
+        <Transition duration={0.18} enter="fade-in" exit="fade-out" enterOffset={4}
             timing={progress => 1 - (1 - progress) ** 3}>
             {children}
-        </UI.Transition>
+        </Transition>
     )
 }
 ```

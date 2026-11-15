@@ -1,10 +1,11 @@
-import * as UI from "@kumi/core";
+import { createElement } from "@kumi/core";
+import { ref } from "@kumi/state";
 
 export function IntrinsicControls() {
-    const enabled = UI.ref(true);
-    const query = UI.ref("");
-    const scale = UI.ref(100);
-    const direction = UI.ref("left");
+    const enabled = ref(true);
+    const query = ref("");
+    const scale = ref(100);
+    const direction = ref("left");
 
     return (
         <box width={240} height={156}>
