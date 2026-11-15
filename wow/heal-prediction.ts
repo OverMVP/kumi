@@ -30,6 +30,11 @@ export interface HealPredictionOptions {
 }
 
 export interface HealPrediction {
+    readonly incoming: StatusBar;
+    readonly absorb: StatusBar;
+    readonly healAbsorb: StatusBar;
+    readonly over: StatusBar;
+    readonly overEdge: Texture;
     Update(this: void, unit: string, withMax?: boolean): void;
     SetSample(this: void, incoming?: number, absorb?: number, healAbsorb?: number, over?: number): void;
     Clear(this: void): void;
@@ -106,7 +111,9 @@ function replaceMask(texture: Texture, previous: Mask | undefined, next: Mask | 
     return added ? next : undefined;
 }
 
-function initialize(this: void, clip: Clip, health: StatusBar, options: HealPredictionOptions): Result<HealPrediction> {
+function initialize(
+    this: void, clip: Clip, health: StatusBar, options: HealPredictionOptions, allocatedBars: StatusBar[],
+): Result<HealPrediction> {
     const healthFill = health.GetStatusBarTexture();
     if (healthFill === undefined) return fail("Heal prediction requires a health bar texture");
     const level = reveal(health.GetFrameLevel());
@@ -118,6 +125,7 @@ function initialize(this: void, clip: Clip, health: StatusBar, options: HealPred
 
     function createOverlay(anchor: FrameParent, reverse: boolean, color: Color, style?: HealPredictionStyle): Overlay {
         const bar = createFrame("StatusBar", undefined, clip);
+        allocatedBars.push(bar);
         bar.SetFrameLevel(healthLevel + (reverse ? 2 : 1));
         const sublevel = options.sublevel === undefined ? undefined : options.sublevel + (reverse ? 1 : 0);
         const fill = bar.CreateTexture(undefined, "ARTWORK", undefined, sublevel);
@@ -156,14 +164,11 @@ function initialize(this: void, clip: Clip, health: StatusBar, options: HealPred
     if (over.mask !== undefined) edge.AddMaskTexture(over.mask);
     let edgeMask = over.mask;
 
-    function syncWidth(value: Amount): void {
+    function syncWidth(this: void, value: Amount): void {
         const width = reveal(value);
         if (width === undefined || width <= 0) return;
         for (const overlay of overlays) overlay.bar.SetWidth(width);
     }
-    clip.SetClipsChildren(true);
-    syncWidth(health.GetWidth());
-    health.HookScript("OnSizeChanged", (_health, width) => syncWidth(width));
 
     const calculate = api.UnitGetDetailedHealPrediction;
     function createCalculators(this: void) {
@@ -272,11 +277,27 @@ function initialize(this: void, clip: Clip, health: StatusBar, options: HealPred
         edgeMask = replaceMask(edge, edgeMask, mask);
     }
 
-    return ok({ Update, SetSample, Clear, SetLook, SetShape });
+    syncWidth(health.GetWidth());
+    let onSizeChanged: typeof syncWidth | undefined;
+    health.HookScript("OnSizeChanged", (_health, width) => onSizeChanged?.(width));
+    clip.SetClipsChildren(true);
+    onSizeChanged = syncWidth;
+
+    return ok({
+        incoming: incoming.bar,
+        absorb: absorb.bar,
+        healAbsorb: healAbsorb.bar,
+        over: over.bar,
+        overEdge: edge,
+        Update, SetSample, Clear, SetLook, SetShape,
+    });
 }
 
 /** Attach prediction overlays to a clipping frame that covers an initialized health bar. */
 export function createHealPrediction(clip: Clip, health: StatusBar, options: HealPredictionOptions = {}): Result<HealPrediction> {
-    const [success, prediction] = protectNative(initialize, clip, health, options);
-    return success ? prediction : fail("The client could not create heal prediction");
+    const allocatedBars: StatusBar[] = [];
+    const [success, prediction] = protectNative(initialize, clip, health, options, allocatedBars);
+    if (success) return prediction;
+    for (const bar of allocatedBars) protectNative(bar.Hide, bar);
+    return fail("The client could not create heal prediction");
 }

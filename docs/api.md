@@ -247,6 +247,8 @@ export function addPrediction(clip: Frame, health: StatusBar, shieldPattern: str
 }
 ```
 
+A successful result exposes read-only references to the native `incoming`, `absorb`, `healAbsorb`, and `over` StatusBars and the `overEdge` Texture. If setup fails, the helper hides any bars it allocated.
+
 `Update(unit, false)` reuses the current range for prediction-only events. Call `Update(unit)` when the unit or maximum health changes. Use `SetSample(incoming, absorb, healAbsorb, over?)` for normalized preview amounts and `Clear()` when the unit is removed. Live updates use native smoothing by default. Set `instant: true` to update immediately.
 
 `SetLook(look)` applies colors and optional tiled textures independently to incoming heals, absorbs, and heal absorbs. Pass a texture path or file ID, such as `image.path` from an import. Absorbs share their style with overflow. Missing textures use the client's white texture. `SetShape(mask?)` replaces or removes the mask on the existing overlays.
