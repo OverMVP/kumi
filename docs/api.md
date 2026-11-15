@@ -202,6 +202,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
+| `renderUnitHealthText(options)` | Write abbreviated health or a formatted percent to native font strings, clearing stale text. Returns `Result<void>`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
 | `frameDriver` | WoW frame driver with a high-resolution clock and combat-aware time budgets. |
 | `luaString` | Typed Lua string operations. `gmatch<[string, number]>(text, pattern)` describes capture types in a native loop. `gsub` accepts a Lua replacement string or callback. |
@@ -228,6 +229,19 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+
+### Unit health text
+
+Call `renderUnitHealthText({ unit, primary, secondary, mode, percentFormat })` with a unit token and two native font strings. The caller chooses where the two regions sit.
+
+| Mode | Primary | Secondary |
+| --- | --- | --- |
+| `off` | Cleared | Cleared |
+| `value` | Abbreviated health | Cleared |
+| `percent` | Health percent | Cleared |
+| `both` | Abbreviated health | Health percent |
+
+`percentFormat` defaults to `"%.1f%%"`. Percent modes use the client's predicted health and its `ScaleTo100` curve. Numeric and formatted health values pass directly between native APIs. A native draw failure clears the affected region when possible, allows the other region to update, and returns a failed `Result`.
 
 ### Console variables
 

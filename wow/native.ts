@@ -24,6 +24,7 @@ interface MerchantApi {
 interface LegacyGlobals {
     readonly C_MerchantFrame?: MerchantApi;
     readonly C_PetBattles?: WoWGlobals["C_PetBattles"] & { CancelPVPDuel?(this: void): void };
+    readonly CurveConstants?: { readonly ScaleTo100?: Parameters<WoWGlobals["UnitHealthPercent"]>[2] };
     readonly NUM_BAG_SLOTS?: number;
     readonly NUM_TOTAL_EQUIPPED_BAG_SLOTS?: number;
     readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];

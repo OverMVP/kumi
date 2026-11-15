@@ -9,6 +9,8 @@ export { createFrame } from "./frames";
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
+export { renderUnitHealthText } from "./unit-health-text";
+export type { UnitHealthTextMode, UnitHealthTextOptions } from "./unit-health-text";
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";

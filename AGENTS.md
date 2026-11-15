@@ -11,6 +11,7 @@
 - Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.
 - Use the typed legacy group size and inventory calls in `wow/native.ts`. Reveal both optional durability values before arithmetic. Equipped item textures can be file IDs or paths, and may be unavailable or restricted.
 - Pass restricted numeric values directly to native status bar setters. Read them through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
+- Use `renderUnitHealthText` for live health values and percentages on native font strings. Keep restricted health values in the native abbreviation and font-string APIs. The addon chooses where the primary and secondary text regions sit.
 - Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.
 - Use the typed `luaString` adapter for Lua pattern iteration and native byte ranges.
 - Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
