@@ -245,7 +245,9 @@ const slot = createAuraSlot(anchor, {
 if (slot.ok) slot.value.activate("target")
 ```
 
-Call `activate(unit)` again when a unit token points to a different occupant. Use `disable()` to hide the slot and `retire()` when discarding the frame.
+Call `activate(unit)` again when a unit token points to a different occupant. Call `reread()` when polling the same unit. It refreshes an active slot without rebinding its unit and is a no-op while the slot is disabled. Use `disable()` to hide the slot and `retire()` when discarding the frame. The four operations return `Result<void>`.
+
+`slot.frame` exposes the native frame for host placement and diagnostics. Use the optional `onActivated(frame, unit)` callback to observe successful binds. A `reread(frame)` callback can provide the host's own native reread and return `true` when it handled the request.
 
 ### Native aura containers
 

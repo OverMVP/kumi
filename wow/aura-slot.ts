@@ -17,11 +17,18 @@ export interface AuraSlotOptions {
         readonly excludeSpellIDs?: SpellIDs;
     };
     readonly initializeFrame: (this: void, button: AuraButton) => void;
+    /** Handle a reread in the host. Return false to use the native update. */
+    reread?(this: void, frame: Frame): boolean;
+    /** Observe a successful activation. */
+    onActivated?(this: void, frame: Frame, unit: string): void;
 }
 
 export interface AuraSlot {
+    readonly frame: Frame;
     /** Bind and reread even when the new occupant uses the same unit token. */
     activate(this: void, unit: string): Result<void>;
+    /** Refresh an active slot without binding its unit again. */
+    reread(this: void): Result<void>;
     disable(this: void): Result<void>;
     retire(this: void): Result<void>;
 }
@@ -55,10 +62,14 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
     const sortMethods = rawField<Partial<Record<NonNullable<AuraSlotOptions["sort"]>, number>>>(api, "AuraContainerSortMethod");
     const sortDirections = rawField<Partial<Record<NonNullable<AuraSlotOptions["direction"]>, number>>>(api, "AuraContainerSortDirection");
 
+    const { reread: requestReread, onActivated } = options;
+
+    let active = false;
     let retired = false;
     let initializationFailure: Failure | undefined;
 
     function disable(this: void): Result<void> {
+        active = false;
         const stopped = protect(() => container.SetEnabled(false));
         const hidden = protect(() => container.Hide());
         return stopped.ok ? hidden : stopped;
@@ -71,6 +82,19 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
         return disabled.ok ? released : disabled;
     }
 
+    function reread(this: void): Result<void> {
+        if (retired) return fail("Aura slot is retired");
+        if (!active) return ok(undefined);
+
+        const handled = requestReread === undefined ? undefined : protect(() => requestReread(container));
+        const updated = handled?.ok && handled.value ? ok(undefined) : protect(() => container.UpdateAllAuras?.());
+        if (initializationFailure !== undefined) {
+            disable();
+            return initializationFailure;
+        }
+        return updated;
+    }
+
     function activate(this: void, unit: string): Result<void> {
         if (retired) return fail("Aura slot is retired");
         if (isSecret(unit) || unit === "" || unit === noUnit) return fail("Invalid aura unit token");
@@ -79,6 +103,7 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
             return initializationFailure;
         }
 
+        active = false;
         const armed = protect(() => {
             container.SetUnit(noUnit);
             container.SetUnit(unit);
@@ -89,12 +114,11 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
             disable();
             return initializationFailure ?? armed;
         }
-        // Rebinding also refreshes clients that lack UpdateAllAuras.
-        protect(() => container.UpdateAllAuras?.());
-        if (initializationFailure !== undefined) {
-            disable();
-            return initializationFailure;
-        }
+        active = true;
+        // Rebinding already refreshed the unit. The additional native update is best effort.
+        reread();
+        if (initializationFailure !== undefined) return initializationFailure;
+        if (onActivated !== undefined) protect(() => onActivated(container, unit));
         return ok(undefined);
     }
 
@@ -125,5 +149,5 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
         if (!configured.ok) return configured;
         return initializationFailure ?? fail("Native aura slots are unavailable");
     }
-    return ok({ activate, disable, retire });
+    return ok({ frame: container, activate, reread, disable, retire });
 }
