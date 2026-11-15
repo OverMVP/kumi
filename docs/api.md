@@ -193,6 +193,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `createAuraContainer(parent, options)` | Configure a native aura display with static groups. Returns a `Result` containing its lifecycle methods. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
@@ -228,6 +229,36 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+
+### Native aura containers
+
+`createAuraContainer` registers static groups in the supplied order and returns a hidden, disabled display. Each group has a unique `key`, a native `filter` string, a positive `maxFrameCount`, and an `initializeFrame` callback. Use `TOPLEFT` to grow right or `TOPRIGHT` to grow left. Groups share the requested square cell size and gap.
+
+```ts
+import { createAuraContainer, type FrameParent } from "@kumi/wow"
+
+export function mountImportantAuras(parent: FrameParent) {
+    return createAuraContainer(parent, {
+        anchor: "TOPLEFT",
+        size: 20,
+        gap: 3,
+        groups: [{
+            key: "important",
+            filter: "HELPFUL|IMPORTANT",
+            maxFrameCount: 1,
+            initializeFrame: button => {
+                const icon = button.CreateTexture(undefined, "ARTWORK")
+                icon.SetAllPoints()
+                button.SetIcon?.(icon)
+            },
+        }],
+    })
+}
+```
+
+Call `activate(unit)` with a plain unit token to bind or resume the display. Call `activate(unit, true)` when an occupied slot needs to reread the same token. `disable()` keeps the registered groups for reuse. `retire()` releases them and ends the display’s lifecycle. All three operations return `Result<void>`.
+
+Style aura buttons only during `initializeFrame`. Blizzard owns the buttons, aura values, and container dimensions. Size and anchor the parent using dimensions from the application’s layout.
 
 ### Console variables
 
