@@ -1,6 +1,8 @@
-import type { Frame, Texture } from "./frames";
+import type { Frame, StatusBar, Texture } from "./frames";
 
 type Layer = Parameters<Frame["CreateTexture"]>[1];
+type FillMask = Parameters<Texture["AddMaskTexture"]>[0];
+type SliceTexture = Pick<FillMask, "SetTexture" | "SetTextureSliceMargins" | "SetTextureSliceMode">;
 export type RoundedTextureSide = "left" | "right";
 
 export interface RoundedTextureOptions {
@@ -10,11 +12,18 @@ export interface RoundedTextureOptions {
     readonly stretched?: number;
 }
 
+export interface MaskedStatusBarFill {
+    setRadius(this: void, radius: number, side?: RoundedTextureSide): FillMask | undefined;
+}
+
 export interface RoundedTextures {
     create(this: void, parent: Frame, radius: number, outline?: boolean, layer?: Layer, sublevel?: number,
         side?: RoundedTextureSide): Texture;
     apply(this: void, texture: Texture, radius: number, outline?: boolean, side?: RoundedTextureSide): void;
+    bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill;
 }
+
+const maskWrap = "CLAMPTOBLACKADDITIVE";
 
 /** Apply host-supplied Round textures with native nine-slice margins. */
 export function createRoundedTextures(this: void, { directory, fallback, radii, stretched }: RoundedTextureOptions): RoundedTextures {
@@ -22,8 +31,9 @@ export function createRoundedTextures(this: void, { directory, fallback, radii, 
     const square = [0];
     const hasRadiusTwo = rounded.includes(2);
 
-    function setArt(texture: Texture, path: string, margin: number): boolean {
-        if (texture.SetTexture(path) === false) return false;
+    function setArt(texture: SliceTexture, path: string, margin: number, wrap?: string): boolean {
+        const found = wrap === undefined ? texture.SetTexture(path) : texture.SetTexture(path, wrap, wrap);
+        if (found === false) return false;
         if (stretched !== undefined && texture.SetTextureSliceMargins && texture.SetTextureSliceMode) {
             texture.SetTextureSliceMargins(margin, margin, margin, margin);
             texture.SetTextureSliceMode(stretched);
@@ -31,28 +41,37 @@ export function createRoundedTextures(this: void, { directory, fallback, radii, 
         return true;
     }
 
-    function apply(this: void, texture: Texture, radius: number, outline = false, side?: RoundedTextureSide): void {
+    function tryRound(texture: SliceTexture, radius: number, outline: boolean, side?: RoundedTextureSide, wrap?: string): boolean {
         const candidates = radius <= 0 ? square : rounded;
         let index = candidates.findIndex(candidate => candidate <= radius);
         if (index < 0) index = Math.max(0, candidates.length - 1);
 
-        texture.SetAlpha(1);
         const prefix = directory() + "Round";
         const border = outline ? "Border" : "";
         const edge = side === "left" ? "L" : side === "right" ? "R" : "";
         const first = candidates[index];
-        if (first !== undefined && edge !== "" && setArt(texture, prefix + first + edge + border, first)) return;
+        if (first !== undefined && edge !== "" && setArt(texture, prefix + first + edge + border, first, wrap)) return true;
 
         // Keep an outline's faint second pixel outside the stretched center.
         const minimumMargin = outline ? 2 : 1;
         for (; index < candidates.length; index++) {
             const candidate = candidates[index];
-            if (setArt(texture, prefix + candidate + border, Math.max(minimumMargin, candidate))) return;
+            if (setArt(texture, prefix + candidate + border, Math.max(minimumMargin, candidate), wrap)) return true;
         }
 
         // The client may only know the older radius-two art until it restarts.
-        if (candidates[candidates.length - 1] === 1 && hasRadiusTwo && setArt(texture, prefix + 2 + border, 2)) return;
+        return candidates[candidates.length - 1] === 1 && hasRadiusTwo && setArt(texture, prefix + 2 + border, 2, wrap);
+    }
+
+    function setWhite(texture: Texture): void {
         texture.SetTexture(fallback());
+        texture.SetTextureSliceMargins?.(0, 0, 0, 0);
+    }
+
+    function apply(this: void, texture: Texture, radius: number, outline = false, side?: RoundedTextureSide): void {
+        texture.SetAlpha(1);
+        if (tryRound(texture, radius, outline, side)) return;
+        setWhite(texture);
         if (outline) texture.SetAlpha(0);
     }
 
@@ -63,5 +82,46 @@ export function createRoundedTextures(this: void, { directory, fallback, radii, 
         return texture;
     }
 
-    return { create, apply };
+    /** Keep the mask anchored to the bar while the native fill changes size. */
+    function bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill {
+        let mask: ReturnType<StatusBar["CreateMaskTexture"]> | undefined;
+        let activeMask: FillMask | undefined;
+        let previousRadius: number | undefined;
+        let previousSide: RoundedTextureSide | undefined;
+
+        function setRadius(this: void, radius: number, side?: RoundedTextureSide): FillMask | undefined {
+            if (radius === previousRadius && side === previousSide) return activeMask;
+            previousRadius = radius;
+            previousSide = side;
+
+            if (radius > 0 && stretched !== undefined && typeof bar.CreateMaskTexture === "function"
+                && typeof fill.AddMaskTexture === "function" && typeof fill.RemoveMaskTexture === "function") {
+                if (!mask) {
+                    mask = bar.CreateMaskTexture();
+                    mask.SetAllPoints(bar);
+                }
+                if (typeof mask.SetTextureSliceMargins === "function" && typeof mask.SetTextureSliceMode === "function"
+                    && tryRound(mask, radius, false, side, maskWrap)) {
+                    if (!activeMask) {
+                        setWhite(fill);
+                        fill.AddMaskTexture(mask);
+                        activeMask = mask;
+                    }
+                    return activeMask;
+                }
+            }
+
+            if (activeMask) {
+                fill.RemoveMaskTexture(activeMask);
+                activeMask = undefined;
+            }
+            if (radius > 0) apply(fill, radius, false, side);
+            else setWhite(fill);
+            return undefined;
+        }
+
+        return { setRadius };
+    }
+
+    return { create, apply, bindStatusBarFill };
 }

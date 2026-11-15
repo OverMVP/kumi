@@ -301,7 +301,9 @@ export function setHudTextScale(scale: number) {
 }
 ```
 
-Rounded assets are named `Round<radius>`, with `Border` for outlines and `L` or `R` before `Border` for optional one-sided art. Include `Round0` and `Round0Border` for square corners. `create` creates a native texture and `apply` updates art on an existing texture. For missing art, the adapter tries smaller supported radii, then uses the square fallback color texture. A missing outline stays transparent. [Font cache](../wow/font-cache.ts), [rounded textures](../wow/rounded-texture.ts)
+Rounded assets are named `Round<radius>`, with `Border` for outlines and `L` or `R` before `Border` for optional one-sided art. Include `Round0` and `Round0Border` for square corners. `create` creates a native texture and `apply` updates art on an existing texture. For missing art, the adapter tries smaller supported radii, then uses the square fallback color texture. A missing outline stays transparent.
+
+Use `const masked = corners.bindStatusBarFill(bar, fill)` to keep the corners anchored to the whole status bar while the client changes the fill's width. Call `const mask = masked.setRadius(6)` when applying a style. Pass that mask to a gradient overlay that shares the bar's clipping. Radius zero returns an unmasked square, and the texture uses rounded art directly when the client cannot slice a mask. [Font cache](../wow/font-cache.ts), [rounded textures](../wow/rounded-texture.ts)
 
 ### Textures and animations
 

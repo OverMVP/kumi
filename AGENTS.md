@@ -1,7 +1,7 @@
 # Working on kumi
 
 - Keep reusable WoW font objects in `createFontCache` and refresh them in place after the host changes its font paths or scale. Use a unique name prefix per cache. The host owns palette and text roles.
-- Use `createRoundedTextures` for native nine-slice art. Supply the asset directory, supported radii, and square fallback from the addon. Keep theme tokens and texture ownership markers in the host.
+- Use `createRoundedTextures` for native nine-slice art. Supply the asset directory, supported radii, and square fallback from the addon. Keep theme tokens and texture ownership markers in the host. Bind a status bar fill to a mask fixed to the full bar. Pass its current mask to overlays that share its shape.
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
 - Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries.

@@ -7,7 +7,7 @@ export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
 export { createFontCache, type FontCache, type FontCacheOptions, type FontObject, type FontOutline } from "./font-cache";
-export { createRoundedTextures, type RoundedTextureOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
+export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
