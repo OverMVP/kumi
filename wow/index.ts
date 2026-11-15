@@ -13,7 +13,7 @@ export { createEvents } from "./events";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
 export { createCastClock, type CastClockOptions } from "./cast-clock";
-export { paintCastInterruption } from "./cast-text";
+export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./cast-text";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";

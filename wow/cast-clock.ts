@@ -11,6 +11,8 @@ export interface CastClockOptions {
     text?: FontString;
     /** Hide the view when a numeric fallback finishes. Defaults to true. */
     hideOnFinish?: boolean;
+    /** Called after a numeric fallback finishes and the clock stops. */
+    onFinish?: (this: void) => void;
     /** Wrap recurring text and fallback bar updates. */
     wrapTick?: (this: void, tick: CastTick) => CastTick;
 }
@@ -29,7 +31,7 @@ function drains(cast: UnitCast) {
 }
 
 /** Drive the fill natively when WoW supplies a duration, with a readable timing fallback. */
-export function createCastClock(this: void, { view, bar, text, hideOnFinish = true, wrapTick }: CastClockOptions) {
+export function createCastClock(this: void, { view, bar, text, hideOnFinish = true, onFinish, wrapTick }: CastClockOptions) {
     const clearTimer = (bar as CastBar).ClearTimerDuration;
     const directions = api.Enum?.StatusBarTimerDirection;
     const interpolation = api.Enum?.StatusBarInterpolation?.Immediate;
@@ -115,6 +117,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
                 active = undefined;
                 driver?.Hide();
             }
+            onFinish?.();
         }
     }
 

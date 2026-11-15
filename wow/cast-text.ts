@@ -1,10 +1,47 @@
-import type { FontString } from "./frames";
+import type { FontString, Texture } from "./frames";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal, type SecretValue } from "./native";
 import { protect } from "./protect";
-import type { UnitCastInterrupter } from "./unit-cast";
+import type { UnitCast, UnitCastInterrupter } from "./unit-cast";
 
 type Translate = (this: void, key: string) => string;
+
+export interface CastSpellDisplay {
+    name?: UnitCast["name"];
+    icon?: number | string | SecretValue<number | string>;
+    spellID?: UnitCast["spellID"];
+}
+
+/** Render a cast name and icon through protected native setters and report the fallback used. */
+export function paintCastSpell(this: void, name: FontString, icon: Texture | undefined, display: CastSpellDisplay): string {
+    const hasSpell = isSecret(display.spellID) || display.spellID !== undefined;
+    const spell = display.spellID as number;
+    let named = false;
+    let nameSource = "name";
+    if (isSecret(display.name) || display.name !== undefined) {
+        named = protect(() => name.SetText(display.name)).ok;
+    }
+    if (!named && hasSpell && api.C_Spell?.GetSpellName) {
+        named = protect(() => name.SetText(api.C_Spell.GetSpellName(spell))).ok;
+        nameSource = "name via spellID";
+    }
+    if (!named) name.SetText("");
+    const report = nameSource + " " + String(named);
+    if (!icon) return report;
+
+    let shown = false;
+    if (isSecret(display.icon) || display.icon !== undefined) {
+        shown = protect(() => icon.SetTexture(display.icon as string | number)).ok;
+    }
+    if (!shown && hasSpell && api.C_Spell?.GetSpellTexture) {
+        shown = protect(() => {
+            const [asset] = api.C_Spell.GetSpellTexture(spell);
+            icon.SetTexture(asset);
+        }).ok;
+    }
+    if (!shown) icon.SetTexture(134400);
+    return report + ", icon " + String(shown);
+}
 
 /** Render the interrupting character through the native formatter, including secret names. */
 export function paintCastInterruption(this: void, text: FontString, interrupter: UnitCastInterrupter | undefined,
