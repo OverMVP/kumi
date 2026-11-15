@@ -229,6 +229,14 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
 
+### Unit casts
+
+`readUnitCast(unit)` reads the current cast, channel, or empowered channel. It preserves the native duration object and restricted values such as spell names, flags, and timestamps. For empowered casts the duration includes the hold at maximum charge. The fallback end timestamp includes that hold when both values are readable.
+
+Use `getUnitCastDuration(unit, channel, empowered)` to refresh the duration of a cast that is already displayed. `castInterrupter(event, ...payload)` reads the interrupter from an interrupt or applicable stop event. Pass the payload after the unit token. `castNotInterruptible(cast, event)` uses the explicit interruptibility events when present and otherwise returns the snapshot flag.
+
+`createCastClock({ view, bar, text })` drives a native status bar and optional time label. Create one clock per view. `start(cast)` attaches a native timer or uses readable start and end times, returning whether it can display the cast. Call `play()` after updating the view, and `stop()` when the cast ends or gets interrupted. The fill runs in the client when a native duration is available. Only readable fallbacks update every frame, while the duration label updates at tenths.
+
 ### Console variables
 
 `cvars` uses each variable's name to infer its value type. A read returns `undefined` when the client has no readable value or the value is outside the schema. Writes and registration return `Result<void>`.

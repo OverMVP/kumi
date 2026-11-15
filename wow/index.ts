@@ -10,6 +10,9 @@ export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, F
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
+export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
+export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
+export { createCastClock, type CastClockOptions } from "./cast-clock";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";
