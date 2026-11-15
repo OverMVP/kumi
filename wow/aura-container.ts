@@ -35,7 +35,7 @@ export interface AuraContainerSlot {
 
 export interface AuraContainerGroup extends AuraContainerSlot {
     readonly maxFrameCount: number;
-    readonly sort?: "BigDefensive" | "UnitFrameDebuff";
+    readonly sort?: "BigDefensive" | "ExpirationOnly" | "UnitFrameDebuff";
     readonly sortDirection?: "Normal" | "Reverse";
 }
 
