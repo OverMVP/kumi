@@ -170,6 +170,52 @@ The container instantiates each module once, shares its exports across consumers
 providers, missing tokens, and dependency cycles as failures. Local tokens are scoped to their module.
 For a re-export, expose the imported service explicitly as a local provider with `useValue`.
 
+## Provider lifetime
+
+A host can let a module own resources during initialization. Create a parent runtime scope and pass a
+fork function along with a protected boundary. Providers that need ownership inject `moduleScope`.
+
+```ts
+import { createModuleContainer, defineModule, moduleScope, provide, serviceToken } from "@kumi/core"
+import type { Cancel, Protect, RuntimeScope } from "@kumi/core"
+
+function setup(hostScope: RuntimeScope, protect: Protect, subscribe: (this: void) => Cancel) {
+    const modules = createModuleContainer(protect, { forkScope: hostScope.fork })
+    const Monitor = serviceToken<{ ready: boolean }>("monitor")
+    const MonitorModule = defineModule({
+        id: "example/monitor",
+        imports: () => ({}),
+        providers: () => [provide(Monitor, {
+            inject: [moduleScope],
+            useFactory: scope => {
+                scope.onDispose(subscribe())
+                return { ready: true }
+            },
+        })],
+        exports: { monitor: Monitor },
+    })
+    return modules.resolve(MonitorModule)
+}
+```
+
+The first injection in an attempt forks one scope shared by the module's providers. Unused modules and
+providers that never request it need no scope. A request fails if the host supplies no active scope.
+Register cleanup when the resource is acquired, including inside a factory which could fail before it
+returns. The container disposes that attempt's scope if resolution returns a failure or the guard
+catches a factory error. Cleanup runs in the runtime scope's registration order. A cleanup failure is
+reported alongside the original resolution failure.
+
+A successful module keeps its scope under the host parent. Imports resolve independently and keep their
+cached exports and scopes if a consumer fails. Host inputs, `useValue` services and returned objects have
+no inferred cleanup. The host should defer external publication until resolution succeeds. Callbacks
+whose native registration has no remover must stop forwarding and release their captured state on
+disposal.
+
+The default `direct` boundary is for callbacks that report failures as values. Use a real host
+`Protect`, such as the WoW adapter, for native exceptions. An error that escapes the boundary can
+leave the active path and attempt resources in place. Retry returned failures through the same
+container. Dispose the parent at the end of the host lifetime.
+
 ## Factory-style modules
 
 Place a feature's declaration in `<feature>.module.ts`. The declaration names the imported modules and host inputs, builds local providers, and exposes a public API. The host creates the container and supplies environment-specific values.

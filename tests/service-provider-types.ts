@@ -1,4 +1,4 @@
-import { Module, ModuleType, createModuleContainer, defineModule, moduleInput, provide, serviceToken } from "../src";
+import { Module, ModuleType, createModuleContainer, defineModule, moduleInput, moduleScope, provide, serviceToken, type RuntimeScope } from "../src";
 
 const Source = serviceToken<{ read(): number }>("source");
 const PrivateOffset = serviceToken<{ amount: number }>("private offset");
@@ -158,3 +158,9 @@ class MissingConstructorDependencyModule extends ModuleType<typeof requiredConst
 
 // @ts-expect-error A class token requires a compatible service instance.
 provide(TestClassClock, { useValue: {} });
+
+const Scoped = serviceToken<{ scope: RuntimeScope }>("scoped service");
+provide(Scoped, { inject: [moduleScope], useFactory: scope => ({ scope }) });
+
+// @ts-expect-error The module scope is an injected token, not a module or a host input.
+createModuleContainer().resolve(moduleScope);

@@ -1,6 +1,7 @@
 import { direct, fail, ok, type Protect, type Result } from "./result";
-import { createServiceProvider, resolveProviders, type CheckedProviders, type ProviderDeclaration,
+import { createServiceProvider, resolveProviders, serviceToken, type CheckedProviders, type ProviderDeclaration,
     type PublicServices, type ServiceExports, type ServiceProvider, type ServiceToken } from "./providers";
+import type { RuntimeScope } from "./runtime";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
@@ -15,7 +16,7 @@ export interface ModuleDeclaration<Exports extends object> {
     readonly kind: "module";
     readonly id: string;
     readonly serviceExports?: ServiceExports;
-    readonly initialize: (this: void, resolve: ResolveModule) => Result<Readonly<Exports>>;
+    readonly initialize: (this: void, resolve: ResolveModule, scope?: ResolveModuleScope) => Result<Readonly<Exports>>;
 }
 
 declare const moduleExports: unique symbol;
@@ -29,6 +30,8 @@ export declare abstract class ModuleType<Definition extends { readonly exports: 
 
 export type ModuleReference<Value extends object> = ModuleDependency<Value> | ModuleInput<Value>;
 export type ResolveModule = <Value extends object>(this: void, reference: ModuleReference<Value>) => Result<Readonly<Value>>;
+
+type ResolveModuleScope = (this: void) => Result<RuntimeScope>;
 
 type Imports = Record<string, ModuleReference<object>>;
 type Services<Dependencies extends Imports> = {
@@ -52,6 +55,9 @@ interface ServiceModuleOptions<Dependencies extends Record<string, ModuleDepende
 export function moduleInput<Value extends object>(id: string): ModuleInput<Value> {
     return { kind: "input", id, name: id };
 }
+
+/** The scope of the module declaring the provider. Each resolution attempt owns its own scope. */
+export const moduleScope = serviceToken<RuntimeScope>("module scope");
 
 export interface ModuleDefinition<Imports extends object, Exports extends object> {
     readonly imports: Imports;
@@ -106,7 +112,7 @@ export function defineModule<
         kind: "module",
         id: legacy.id,
         serviceExports: typeof legacy.exports === "function" ? undefined : legacy.exports,
-        initialize(resolve) {
+        initialize(resolve, scope) {
             const dependencies = legacy.imports();
             const services: Record<string, object> = {};
             for (const alias of Object.keys(dependencies)) {
@@ -119,7 +125,7 @@ export function defineModule<
             const context: ModuleContext<Services<Dependencies>> = { services: services as Services<Dependencies> };
             if (typeof legacy.exports !== "function") {
                 const module = legacy as ServiceModuleOptions<Dependencies, ServiceTokens>;
-                return resolveProviders(module.id, module.providers(context), module.exports, undefined, hostInputs(resolve));
+                return resolveProviders(module.id, module.providers(context), module.exports, undefined, hostInputs(resolve, scope));
             }
             const module = legacy as ModuleOptions<Dependencies, Providers, Exports>;
             return ok(module.exports(module.providers(context), context));
@@ -127,9 +133,11 @@ export function defineModule<
     };
 }
 
-function hostInputs(resolve: ResolveModule) {
-    return (token: ServiceToken<object>) =>
-        !("prototype" in token) && "kind" in token && token.kind === "input" ? resolve(token as ModuleInput<object>) : undefined;
+function hostInputs(resolve: ResolveModule, scope?: ResolveModuleScope) {
+    return (token: ServiceToken<object>) => {
+        if (token === moduleScope) return scope?.() ?? fail("No module scope is available");
+        return !("prototype" in token) && "kind" in token && token.kind === "input" ? resolve(token as ModuleInput<object>) : undefined;
+    };
 }
 
 function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
@@ -138,7 +146,7 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
         kind: "module",
         id,
         serviceExports: exports,
-        initialize(resolve) {
+        initialize(resolve, scope) {
             const imported = new Map<ServiceToken<object>, object>();
             const seen = new Set<string>();
             for (const reference of imports) {
@@ -156,7 +164,7 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                     imported.set(token, service);
                 }
             }
-            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported, hostInputs(resolve));
+            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported, hostInputs(resolve, scope));
         },
     };
 }
@@ -166,7 +174,12 @@ export interface ModuleContainer {
     readonly resolve: ResolveModule;
 }
 
-export function createModuleContainer(protect: Protect = direct): ModuleContainer {
+export interface ModuleContainerOptions {
+    /** Fork from the host's root scope once for each attempt which injects moduleScope. */
+    readonly forkScope: (this: void) => RuntimeScope | undefined;
+}
+
+export function createModuleContainer(protect: Protect = direct, options?: ModuleContainerOptions): ModuleContainer {
     const bindings = new Map<string, object>();
     const instances = new Map<string, object>();
     const path: string[] = [];
@@ -183,14 +196,30 @@ export function createModuleContainer(protect: Protect = direct): ModuleContaine
         const existing = instances.get(id);
         if (existing !== undefined) return ok(existing as Readonly<Value>);
         const cycle = path.indexOf(id);
-        if (cycle >= 0) return fail(`Circular module dependency: ${[...path.slice(cycle), id].join(" -> ")}`);
+        if (cycle >= 0) {
+            const chain = [...path.slice(cycle), id].join(" -> ");
+            const hint = protect === direct ? ". If a factory threw earlier, pass a protect function for rollback." : "";
+            return fail(`Circular module dependency: ${chain}${hint}`);
+        }
+
+        let scope: RuntimeScope | undefined;
+        function getScope(): Result<RuntimeScope> {
+            scope ??= options?.forkScope();
+            return scope?.isActive() === true ? ok(scope) : fail(`Module ${id}: no active module scope is available`);
+        }
 
         path.push(id);
-        const initialized = protect(() => reference.initialize(resolve));
+        const initialized = protect(() => reference.initialize(resolve, getScope));
+        let result = initialized.ok ? initialized.value : fail(`Module ${id}: ${initialized.reason}`);
+        if (result.ok) {
+            instances.set(id, result.value);
+        } else if (scope !== undefined) {
+            const stopped = protect(scope.dispose);
+            const cleanup = stopped.ok ? stopped.value : stopped;
+            if (!cleanup.ok) result = fail(`${result.reason}\nModule ${id} cleanup: ${cleanup.reason}`);
+        }
         path.pop();
-        if (!initialized.ok) return fail(`Module ${id}: ${initialized.reason}`);
-        if (initialized.value.ok) instances.set(id, initialized.value.value);
-        return initialized.value;
+        return result;
     };
 
     return {
