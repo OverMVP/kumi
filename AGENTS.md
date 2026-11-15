@@ -9,7 +9,8 @@
 - Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
 - Keep the backdrop mixin methods on `BackdropFrame`. The literal `"BackdropTemplate"` overload preserves the original frame kind.
 - Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.
-- Read unit casts through the WoW adapter. Preserve native duration objects and secret cast fields. Include the empower hold in the duration and add it to fallback timestamps only when the hold and end time are readable. Use `createCastClock` for native fills and tick duration text at tenths. Keep frame updates confined to readable fallback casts.
+- Read casts through the WoW adapter. Keep duration objects and secret fields opaque. Include the empower hold in the duration and add it to fallback timestamps only when the hold and end time are readable. Use `createCastClock` for native fills and update the bar at frame rate only for readable fallback timestamps. Cast clocks can skip duration text and leave the view visible until the host handles a stop event.
+- Use `paintCastInterruption` for interrupted cast labels. Pass secret names unchanged to the native formatter and use the localized label when the name is unavailable.
 - Use the typed legacy group size and inventory calls in `wow/native.ts`. Reveal both optional durability values before arithmetic. Equipped item textures can be file IDs or paths, and may be unavailable or restricted.
 - Pass restricted numeric values directly to native status bar setters. Read them through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
 - Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.
