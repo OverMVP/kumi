@@ -63,8 +63,9 @@ export function createRoundedTextures(this: void, { directory, fallback, radii, 
         return candidates[candidates.length - 1] === 1 && hasRadiusTwo && setArt(texture, prefix + 2 + border, 2, wrap);
     }
 
-    function setWhite(texture: Texture): void {
-        texture.SetTexture(fallback());
+    function setWhite(texture: SliceTexture, wrap?: string): void {
+        if (wrap === undefined) texture.SetTexture(fallback());
+        else texture.SetTexture(fallback(), wrap, wrap);
         texture.SetTextureSliceMargins?.(0, 0, 0, 0);
     }
 
@@ -112,6 +113,8 @@ export function createRoundedTextures(this: void, { directory, fallback, radii, 
             }
 
             if (activeMask) {
+                // Overlays can retain the mask until their next refresh.
+                setWhite(activeMask, maskWrap);
                 fill.RemoveMaskTexture(activeMask);
                 activeMask = undefined;
             }
