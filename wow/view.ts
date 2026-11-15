@@ -34,6 +34,21 @@ function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope,
     return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
 }
 
+function drawOrder(order: number): number {
+    return Math.max(-8, Math.min(7, order));
+}
+
+function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
+    scope: RuntimeScope, motion?: TransitionOptions) {
+    const order = props.style?.zIndex;
+    if (order !== undefined && Number.isInteger(order)) {
+        const owner = parent as FrameParent & Partial<Pick<Frame, "GetFrameLevel">>;
+        const level = reveal(owner.GetFrameLevel?.());
+        if (level !== undefined) frame.SetFrameLevel(Math.max(0, Math.min(10000, level + 1 + order)));
+    }
+    return place(frame, parent, props, scope, motion);
+}
+
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions) {
     let point: Anchor["point"] | undefined;
     let x = 0, y = 0, motionOffset = 0;
@@ -124,7 +139,7 @@ function onlyChild(node: Element<"transition">) {
 
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment): Failure | undefined {
-    const placed = place(frame, parent, node.props, scope, motion)
+    const placed = placeFrame(frame, parent, node.props, scope, motion)
         ?? mountBackground(frame, node.props.style?.backgroundColor, scope, environment);
     if (placed) return placed;
     options?.frame?.(frame, node.props, scope);
@@ -167,7 +182,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return mountFrame(createFrame("Frame", undefined, parent), parent, node, scope, options, motion, environment);
         case "scrollview": {
             const scroll = mountScrollView(parent, scope, node.props, options?.scrollArea);
-            const failure = place(scroll.frame, parent, node.props, scope, motion) ?? scroll.failure;
+            const failure = placeFrame(scroll.frame, parent, node.props, scope, motion) ?? scroll.failure;
             if (failure) return failure;
             for (const child of node.children) {
                 const failed = mountChild(scroll.content, child, scope, options, undefined, environment);
@@ -184,7 +199,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "text": {
             const { value, align, font, fontSize, heading, style } = node.props;
             const color = node.props.color ?? style?.color;
-            const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal");
+            const order = style?.zIndex;
+            const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal",
+                order === undefined || !Number.isInteger(order) ? undefined : drawOrder(order));
             const placed = place(text, parent, node.props, scope, motion);
             if (placed) return placed;
             options?.text?.(text, node.props, scope);
@@ -206,7 +223,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (!imageWidth.ok) return imageWidth;
             const imageHeight = positiveImageDimension(scope, size.height);
             if (!imageHeight.ok) return imageHeight;
-            const texture = parent.CreateTexture(undefined, "ARTWORK");
+            const order = style?.zIndex;
+            const texture = order === undefined || !Number.isInteger(order)
+                ? parent.CreateTexture(undefined, "ARTWORK")
+                : parent.CreateTexture(undefined, "OVERLAY", undefined, drawOrder(order));
             texture.SetTexture(src.path);
             texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
             const placed = place(texture, parent, { ...node.props, width: imageWidth.value, height: imageHeight.value }, scope, motion);
@@ -218,7 +238,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const { value, unstyled, disabled, onClick, onPointerEnter, onPointerLeave } = node.props;
             const plain = unstyled === true;
             const button = createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
-            const failure = place(button, parent, node.props, scope, motion)
+            const failure = placeFrame(button, parent, node.props, scope, motion)
                 ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
                 ?? (disabled === undefined ? undefined : bind(scope, disabled, next => button.SetEnabled(!next)));
             if (failure) return failure;
@@ -247,7 +267,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
             const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
             if (unstyled) edit.SetFontObject(GameFontNormal);
-            const placed = place(edit, parent, node.props, scope, motion);
+            const placed = placeFrame(edit, parent, node.props, scope, motion);
             if (placed) return placed;
             edit.SetAutoFocus(false);
             if (type === "password") edit.SetPassword(true);
@@ -314,7 +334,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             caption.SetPoint("LEFT", check, "RIGHT", 4, 0);
             caption.SetText(label);
             let current = false;
-            const failure = place(check, parent, node.props, scope, motion) ?? bind(scope, checked, value => {
+            const failure = placeFrame(check, parent, node.props, scope, motion) ?? bind(scope, checked, value => {
                 if (isSecret(value)) return;
                 current = value;
                 check.SetChecked(value);
@@ -343,7 +363,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             caption.SetPoint("BOTTOM", slider, "TOP", 0, 4);
             caption.SetText(label);
             let current = min;
-            const failure = place(slider, parent, node.props, scope, motion) ?? bind(scope, value, next => {
+            const failure = placeFrame(slider, parent, node.props, scope, motion) ?? bind(scope, value, next => {
                 if (isSecret(next) || !Number.isFinite(next)) return;
                 slider.SetValue(next, false);
                 current = reveal(slider.GetValue()) ?? min;
@@ -363,7 +383,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const { value, disabled, label, items = [], placeholder = label, onChange } = node.props;
             const dropdown = createFrame("DropdownButton", undefined, parent, "WowStyle1DropdownTemplate");
             let current: string | undefined;
-            const failure = place(dropdown, parent, node.props, scope, motion) ?? bind(scope, disabled ?? false,
+            const failure = placeFrame(dropdown, parent, node.props, scope, motion) ?? bind(scope, disabled ?? false,
                 next => dropdown.SetEnabled(!next && onChange !== undefined));
             if (failure) return failure;
             dropdown.SetupMenu((_, menu) => {
