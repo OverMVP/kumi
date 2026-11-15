@@ -199,6 +199,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `asTexture(region)` | Read a `Texture` from a mixed native region list. Returns `undefined` for absent, secret, forbidden, or non-texture regions. |
 | `canAccessRegion(region)` | Narrow an optional or secret region to a readable region that the client reports as non-forbidden. |
 | `setFrameEventListening(frame, event, enabled)` | Change one native subscription when its current state is readable. Returns a `Result`. |
+| `setAuraCountdownFormat(cooldown, decimals?, style?)` | Configure the native display of aura countdowns. Omit both options to restore the client formatter. Returns a `Result<void>`. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
@@ -228,6 +229,12 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+
+### Aura countdowns
+
+Pass a cooldown and choose `compact`, `minutes`, or `seconds`. An omitted or unrecognized style uses `compact`, which shows `m:ss` from 60 seconds. `minutes` changes to `1m` at 59 seconds. Both switch to hours at 3,600 seconds and days at 86,400 seconds. `seconds` keeps the value in seconds throughout.
+
+Decimal places are floored and clamped to 0–2. Whole seconds round up. One or two decimal places round to the nearest displayed value in the seconds range. The native formatter handles restricted remaining durations. If the rule formatter is unavailable, the client uses its default display. The call succeeds without changing the cooldown on clients that lack a formatter setter. A failed native setter call returns a failed `Result`.
 
 ### Console variables
 
