@@ -87,7 +87,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 `createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Service modules declare local providers with typed tokens and factories and export only registered tokens. Provider dependencies resolve inside the owning module. Keep raw host data outside the inter-module import graph. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`.
 
-Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
+Frame wrappers expose typed `GetScript` for saving native handlers. Use `MinimapFrame` to type the native map with the client-generated zoom and mask methods. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
 Button and status bar texture getters return `Texture | undefined`. Use `asTexture` to narrow a region returned by `GetRegions` after checking native access.
 
 Frame and texture animation groups share typed Alpha, FlipBook, Rotation, Scale, and Translation animation methods. FlipBook exposes the native sheet rows, columns, and frame count.
