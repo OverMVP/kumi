@@ -78,3 +78,5 @@ The WoW adapter creates native aura containers with ordered flow groups, fixed s
 Aura groups and slots accept registered WoW template names. `cellWidth` allows rectangular aura cells while `size` defines their height. Observe reused frames through `onReusedFrame` without restyling the protected aura button.
 
 Native aura container groups accept `ExpirationOnly` and resolve the sort method through the Blizzard `AuraContainerSortMethod` table.
+
+Bind native dispel textures with `bindAuraDispelTexture`. Keep restricted aura type and visibility in the client. Use `configureAuraMouse` so clicks pass through after tooltip configuration.

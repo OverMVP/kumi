@@ -1,10 +1,11 @@
 import { fail, ok, type Failure, type Result } from "../src/result";
+import type { AuraDispelTarget } from "./aura-button";
 import type { FontString, Frame, FrameMap, FrameParent, Texture } from "./frames";
 import { rawField, weakKeys } from "./lua-table";
 import { api, isSecret } from "./native";
 import { protect } from "./protect";
 
-export type AuraButton = Frame & {
+export type AuraButton = Frame & AuraDispelTarget & {
     SetIcon?(this: object, texture: Texture): void;
     SetDurationCooldown?(this: object, cooldown: FrameMap["Cooldown"]): void;
     SetApplicationCount?(this: object, text: FontString): void;

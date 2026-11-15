@@ -194,6 +194,8 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `createAuraContainer(parent, options)` | Configure a native aura display with groups and fixed slots. Returns its frame and lifecycle methods in a `Result`. |
+| `bindAuraDispelTexture(button, texture, options?)` | Register a native dispel tint or icon. The client selects the visual from the aura type. |
+| `configureAuraMouse(button, mode)` | Set aura hover mode to `shown`, `combat`, or `hidden` and let clicks pass through. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
@@ -237,6 +239,10 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 Groups and slots accept optional `AuraCandidateFilters`. Spell ID sets and dispel-type sets use keys with values of `true`. `includeDispelTypes` and `excludeDispelTypes` accept `Magic`, `Curse`, `Poison`, `Disease`, `Bleed`, and `Enrage`. Set `maxDuration` in seconds. For `isBossAura`, `isRoleAura`, `isPriorityAura`, and `isFromPlayerOrPlayerPet`, `true` requires the attribute and `false` excludes it. Omit the property to allow either value.
 
 Groups share the requested gap and cell dimensions. `size` sets the height and the default width. Set `cellWidth` for a rectangular cell. `anchor` accepts all nine frame points. Right-side anchors grow left by default and other anchors grow right. Both grow down by default. Use `grow` to select a horizontal and vertical direction, and `lineWidth` to set the maximum line width supported by the client. Use the returned `frame` to set the layer or replace the default point.
+
+Use `bindAuraDispelTexture(button, border, { colors })` during the button initializer. The default style preserves the supplied texture and colors harmful auras. Pass `style: "Icon"` to use the client's dispel icon. For helpful auras use `showWhenHarmful: false`, `showWhenHelpful: true` and an optional `stealableFilter`. The client owns subsequent updates, including for restricted auras.
+
+The helper retries a rejected custom palette with the client's colors. Set `fallbackToDefaultColors: false` when the palette itself restricts what becomes visible. Both helpers return `Result<void>`.
 
 A fixed slot uses the container's unit and lifecycle. Supply its `key`, native `filter`, and `initializeFrame` callback as an `AuraContainerSlot`. Position the slot's button in its initializer. Specify slots in `options.slots` during creation, or attach them with `addSlot(slot)` on a live container. Keys must be unique across groups and slots. If `addSlot` returns a failure, the caller can create a separate overlay. An attempted native registration reserves its key for the life of the container. Use `groups: []` with at least one initial slot to create a display of fixed slots.
 

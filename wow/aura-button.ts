@@ -1,0 +1,76 @@
+import { fail, type Result } from "../src/result";
+import type { Frame, Texture } from "./frames";
+import { api, type WoWGlobals } from "./native";
+import { protect } from "./protect";
+
+type NativeEnums = WoWGlobals["Enum"];
+type DispelTextureStyle = keyof NativeEnums["CustomAuraButtonDispelTypeTextureStyle"];
+type StealableFilter = keyof NativeEnums["CustomAuraButtonDispelTypeStealableFilter"];
+
+export type AuraDispelColorMap = Readonly<Partial<Record<string, object>>>;
+
+interface NativeDispelTextureOptions {
+    style: number;
+    showWhenHarmful: boolean;
+    showWhenHelpful: boolean;
+    showWithoutDispelType: boolean;
+    stealableFilter?: number;
+    customDispelColorMap?: AuraDispelColorMap;
+}
+
+export interface AuraDispelTarget {
+    AddDispelTypeTexture?(this: object, texture: Texture, options: NativeDispelTextureOptions): void;
+}
+
+export interface AuraDispelTextureOptions {
+    style?: DispelTextureStyle;
+    showWhenHarmful?: boolean;
+    showWhenHelpful?: boolean;
+    showWithoutDispelType?: boolean;
+    stealableFilter?: StealableFilter;
+    colors?: AuraDispelColorMap;
+    fallbackToDefaultColors?: boolean;
+}
+
+/** Register a native tint or icon. The client selects and colors the region from the aura it displays. */
+export function bindAuraDispelTexture(button: Frame & AuraDispelTarget, texture: Texture, options: AuraDispelTextureOptions = {}): Result<void> {
+    const add = button.AddDispelTypeTexture;
+    const style = api.Enum?.CustomAuraButtonDispelTypeTextureStyle?.[options.style ?? "PreserveAsset"];
+    if (add === undefined || style === undefined) return fail("Aura dispel textures are unavailable");
+    const filter = options.stealableFilter;
+    const stealableFilter = filter === undefined ? undefined : api.Enum?.CustomAuraButtonDispelTypeStealableFilter?.[filter];
+    if (filter !== undefined && stealableFilter === undefined) return fail("Aura stealable filter is unavailable");
+    const settings: NativeDispelTextureOptions = {
+        style,
+        showWhenHarmful: options.showWhenHarmful ?? true,
+        showWhenHelpful: options.showWhenHelpful ?? false,
+        showWithoutDispelType: options.showWithoutDispelType ?? false,
+        stealableFilter,
+    };
+    const result = protect(() => {
+        texture.SetVertexColor(1, 1, 1, 1);
+        const nativeOptions = options.colors === undefined ? settings : { ...settings, customDispelColorMap: options.colors };
+        add.call(button, texture, nativeOptions);
+    });
+    if (result.ok || options.colors === undefined || options.fallbackToDefaultColors === false) return result;
+    return protect(() => add.call(button, texture, settings));
+}
+
+interface AuraTooltipTarget {
+    SetHideTooltipInCombat?(this: object, hidden: boolean): void;
+}
+
+export type AuraTooltipMode = "shown" | "combat" | "hidden";
+
+/** Configure hover while letting clicks pass through to the unit frame below the aura. */
+export function configureAuraMouse(button: Frame & AuraTooltipTarget, mode: AuraTooltipMode): Result<void> {
+    const setTooltip = button.SetHideTooltipInCombat;
+    const tooltip = mode !== "hidden" && setTooltip !== undefined
+        ? protect(() => setTooltip.call(button, mode === "combat"))
+        : undefined;
+    const hover = protect(() => button.SetMouseMotionEnabled?.(mode !== "hidden"));
+    // Configuring tooltips may re-enable clicks. Attempt this last even when a tooltip call fails.
+    const clicks = protect(() => button.SetMouseClickEnabled?.(false));
+    if (tooltip !== undefined && !tooltip.ok) return tooltip;
+    return !hover.ok ? hover : clicks;
+}

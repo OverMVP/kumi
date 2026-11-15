@@ -6,6 +6,8 @@ import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
+export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
+export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
 export { createAuraContainer } from "./aura-container";
 export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot } from "./aura-container";
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
