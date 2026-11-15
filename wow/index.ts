@@ -16,7 +16,7 @@ export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } f
 export { createCastClock, type CastClockOptions } from "./cast-clock";
 export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./cast-text";
 export { renderUnitHealthText, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
-export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
+export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
@@ -35,6 +35,9 @@ export { createWoWCVars, cvars, rawCVars } from "./cvars";
 export type { WoWCVarEntry, WoWCVarInfo, WoWRawCVars } from "./cvars";
 export { wowCVarSchema } from "./cvar-schema";
 export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
+export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation } from "./animation";
+export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
+    NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { mountNative, statusBarValue } from "./view";
 export type { NativeViewOptions } from "./view";
 export type { CreateScrollArea, ScrollArea } from "./scroll-view";

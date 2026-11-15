@@ -31,6 +31,12 @@
       "@kumi/router": [
         "./router/index.ts"
       ],
+      "@kumi/animation": [
+        "./animation/index.ts"
+      ],
+      "@kumi/wow": [
+        "./wow/index.ts"
+      ],
       "@kumi/wow-generated": [
         "./build/types/wow-api.d.ts",
         "./.kumi/types/wow-api.d.ts",
@@ -49,6 +55,7 @@
     "router/**/*.ts",
     "wow/**/*.ts",
     "motion/**/*.ts",
+    "animation/**/*.ts",
     "utils/**/*.ts",
     "tests/**/*.ts",
     "examples/**/*.ts",

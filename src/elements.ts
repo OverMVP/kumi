@@ -40,6 +40,22 @@ export interface FocusTarget {
 }
 
 export type FocusRef = (this: void, target?: FocusTarget) => void;
+
+/**
+ * Native handles by element kind. A platform adapter fills it in by declaration merging; `@kumi/wow`
+ * maps `frame` to its Frame type, `image` to Texture and so on. Kinds it leaves out receive `unknown`.
+ */
+export interface NativeHandles {}
+export type NativeHandle<Kind extends string> = Kind extends keyof NativeHandles ? NativeHandles[Kind] : unknown;
+/** Called with the native handle after the element and its children mount, and with nothing when it is released. */
+export type ElementRef<Kind extends string> = (this: void, handle?: NativeHandle<Kind>) => void;
+
+/** Combine callback refs for one element. */
+export function mergeRefs<Handle>(this: void, ...refs: readonly (((this: void, handle?: Handle) => void) | undefined)[]) {
+    return (handle?: Handle) => {
+        for (const ref of refs) ref?.(handle);
+    };
+}
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
@@ -68,10 +84,11 @@ interface NativeLayout {
 }
 
 interface NativeProps {
-    frame: NativeLayout & { part?: string };
-    image: NativeLayout & { src: ImageAsset; alt?: string };
+    frame: NativeLayout & { part?: string; ref?: ElementRef<"frame"> };
+    image: NativeLayout & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
     scrollview: NativeLayout & {
         contentHeight: Binding<number>;
+        ref?: ElementRef<"scrollview">;
         onScroll?(this: void, offset: number): void;
         onShow?(this: void): void;
         onHide?(this: void): void;
@@ -83,6 +100,7 @@ interface NativeProps {
         color?: Binding<string>;
         align?: "LEFT" | "CENTER" | "RIGHT";
         heading?: HeadingLevel;
+        ref?: ElementRef<"text">;
     };
     statusbar: NativeLayout & {
         part?: string;
@@ -90,12 +108,14 @@ interface NativeProps {
         max: Binding<StatusBarValue>;
         value: Binding<StatusBarValue>;
         smooth?: boolean;
+        ref?: ElementRef<"statusbar">;
     };
     button: NativeLayout & {
         value: Binding<string>;
         ariaLabel?: string;
         unstyled?: boolean;
         disabled?: Binding<boolean>;
+        ref?: ElementRef<"button">;
         onClick?(this: void): void;
         onPointerEnter?(this: void): void;
         onPointerLeave?(this: void): void;

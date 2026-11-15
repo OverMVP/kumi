@@ -15,15 +15,36 @@ import { animateVisibility } from "./transition";
 type Frame = FrameMap["Frame"];
 declare const GameFontNormal: Parameters<FrameMap["EditBox"]["SetFontObject"]>[0];
 type Region = Pick<ReturnType<Frame["CreateFontString"]>, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetPoint" | "SetShown" | "SetAlpha">;
-type Layout = Element<"frame">["props"];
+/** Layout props shared by every native element. Each kind keeps its own typed `ref`. */
+type Layout = Omit<Element<"frame">["props"], "ref">;
 type StatusBarProps = Element<"statusbar">["props"];
 type NativeStatusBarValue = Parameters<StatusBar["SetValue"]>[0];
 const headingSizes = [24, 20, 18, 16, 14, 12] as const;
+
+declare module "../src/elements" {
+    /** Native handles passed to JSX `ref` callbacks in WoW. */
+    interface NativeHandles {
+        frame: Frame;
+        scrollview: Frame;
+        image: Texture;
+        text: FontString;
+        statusbar: StatusBar;
+        button: FrameMap["Button"];
+    }
+}
+
+/** Pass the mounted handle to the element's ref and clear it when the mount is released. */
+function attachRef<Handle>(scope: RuntimeScope, ref: ((this: void, handle?: Handle) => void) | undefined, handle: Handle): Failure | undefined {
+    if (!ref) return;
+    const attached = scope.protect(() => ref(handle));
+    if (!attached.ok) return attached;
+    scope.onDispose(() => ref(undefined));
+}
 export interface NativeViewOptions {
     bindings?: "manual";
     theme?: StyleVariables;
     scrollArea?: CreateScrollArea;
-    frame?(this: void, frame: Frame, props: Layout, scope: RuntimeScope): void;
+    frame?(this: void, frame: Frame, props: Element<"frame">["props"], scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     fontSize?(this: void, text: FontString, size: number): void;
     statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
@@ -191,6 +212,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         const failure = mountChild(frame, child, scope, options, undefined, environment);
         if (failure) return failure;
     }
+    return attachRef(scope, node.props.ref, frame);
 }
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options?: NativeViewOptions,
@@ -233,7 +255,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 if (failed) return failed;
             }
             scroll.notifyVisible();
-            return;
+            return attachRef(scope, node.props.ref, scroll.frame);
         }
         case "slot": {
             const widget = options?.slot?.(parent, node.props.name, scope);
@@ -258,7 +280,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             })) ?? (color === undefined ? undefined : bindColor(scope, color, environment, next => {
                 const channels = hexToRGB(next);
                 if (channels) text.SetTextColor(channels[0], channels[1], channels[2], 1);
-            })) ?? bind(scope, value, next => text.SetText(next));
+            })) ?? bind(scope, value, next => text.SetText(next)) ?? attachRef(scope, node.props.ref, text);
         }
         case "image": {
             const { src, width, height, style } = node.props;
@@ -276,7 +298,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const placed = place(texture, parent, { ...node.props, width: imageWidth.value, height: imageHeight.value }, scope, motion);
             if (placed) return placed;
             options?.image?.(texture, parent, node.props);
-            return;
+            return attachRef(scope, node.props.ref, texture);
         }
         case "statusbar": {
             const bar = createFrame("StatusBar", undefined, parent);
@@ -285,7 +307,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const placed = placeFrame(bar, parent, node.props, scope, motion);
             if (placed) return placed;
             options?.statusbar?.(bar, node.props, scope);
-            return bindStatusBar(scope, bar, node.props);
+            return bindStatusBar(scope, bar, node.props) ?? attachRef(scope, node.props.ref, bar);
         }
         case "button": {
             const { value, unstyled, disabled, onClick, onPointerEnter, onPointerLeave } = node.props;
@@ -314,7 +336,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     if (childFailure) return childFailure;
                 }
             }
-            return;
+            return attachRef(scope, node.props.ref, button);
         }
         case "editbox": {
             const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;

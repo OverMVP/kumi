@@ -10,6 +10,11 @@ export function withReactiveScope<Output>(scope: RuntimeScope, setup: (this: voi
     return context.run(scope, setup, scope.protect);
 }
 
+/** The scope of the component being set up, if any. Lets APIs bind their lifetime without an explicit scope. */
+export function currentScope(): RuntimeScope | undefined {
+    return context.use();
+}
+
 export function computed<Value>(read: (this: void) => Value, name?: string) {
     return context.use()?.computed(read, name) ?? ref<Result<Value>>(missingScope);
 }

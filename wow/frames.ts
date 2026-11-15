@@ -50,6 +50,9 @@ type AnimationTypes = {
     Scale: SimpleAnimScaleAPI;
     Translation: SimpleAnimTranslationAPI;
 };
+/** A native animation of one kind, as `AnimationGroup.CreateAnimation(kind)` returns it. */
+export type NativeAnimationOf<K extends keyof AnimationTypes> = SimpleAnimAPI & AnimationTypes[K];
+export type NativeAnimationKind = keyof AnimationTypes;
 export type AnimationGroup = Omit<SimpleAnimGroupAPI, "CreateAnimation"> & {
     CreateAnimation<K extends keyof AnimationTypes>(this: object, kind: K, name?: string, template?: string):
         SimpleAnimAPI & AnimationTypes[K];
@@ -64,6 +67,8 @@ type LayeredRegion = AnchoredRegion
     & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "GetNumPoints" | "GetPoint" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
 export type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
     SetText(this: object, text?: string | SecretValue<string>): void;
+    /** Font strings are animatable regions; the generated interfaces leave this out. */
+    CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
 };
 interface TextureAsset {
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;

@@ -11,6 +11,7 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 | [`translate/`](translate) | `@kumi/translate` optional application translation hook |
 | [`router/`](router) | `@kumi/router` matches and renders file-based routes in either host |
 | [`motion/`](motion) | `@kumi/motion` transitions and timing |
+| [`animation/`](animation) | `@kumi/animation` native animation specs, keyframe cycles, and presets |
 | [`utils/`](utils) | `@kumi/utils` text, number, and formatting helpers for Lua and the browser |
 | [`wow/`](wow) | WoW API access, typed frames, and scoped event subscriptions |
 | [`builder/`](builder) | Rust `kumi-pack` CLI and Blizzard documentation reader |
@@ -21,6 +22,7 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 - [File-based routing](docs/routing.md) shows route groups, nested layouts, typed services, navigation, and cleanup.
 - [Module dependencies](docs/modules.md) shows declarative `imports`, `exports`, and typed `context.services`.
 - [Components and forms](docs/components.md) shows native WoW JSX, local and shared state, validation, transitions, and result pipelines.
+- [Native animations](docs/animation.md) covers typed JSX refs, playback, reduced motion, and native animation groups.
 - [Images and asset packaging](docs/assets.md) shows static image imports, TGA output, and browser preview integration.
 - [Experimental TypeScript compiler](docs/compiler.md) documents the Rust Lua backend and supported syntax.
 - [API reference](docs/api.md) covers elements and controls, reactive state, routines, themes, and the WoW adapter.
