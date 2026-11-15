@@ -176,6 +176,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `formatWoWNumber(value)` | Format an ordinary finite number using client locale grouping, with a plain numeric string as fallback. Returns `undefined` for missing or restricted values. Round explicitly before calling if the display requires it. |
 | `readPlayerMapPosition()` | Read the current player’s normalized map coordinates as two Lua return values. An unavailable or restricted axis is `nil`. |
 | `formatMapCoordinates(x, y)` | Format two readable normalized coordinates as percentages with one decimal and no percent signs. |
+| `clampWoWNumber(value, minimum, maximum, fallback?)` | Parse and clamp a WoW numeric input to the given bounds. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `createAuraContainer(parent, options)` | Configure a native aura display with groups and fixed slots. Returns its frame and lifecycle methods in a `Result`. |
@@ -380,6 +381,18 @@ A successful result exposes read-only references to the native `incoming`, `abso
 `Update(unit, false)` reuses the current range for prediction-only events. Call `Update(unit)` when the unit or maximum health changes. Use `SetSample(incoming, absorb, healAbsorb, over?)` for normalized preview amounts and `Clear()` when the unit is removed. Live updates use native smoothing by default. Set `instant: true` to update immediately.
 
 `SetLook(look)` applies colors and optional tiled textures independently to incoming heals, absorbs, and heal absorbs. Pass a texture path or file ID, such as `image.path` from an import. Absorbs share their style with overflow. Missing textures use the client's white texture. `SetShape(mask?)` replaces or removes the mask on the existing overlays.
+
+### Numeric inputs
+
+Pass readable numeric bounds with `minimum <= maximum`. `clampWoWNumber` uses Lua's `tonumber` to parse readable input. Secret values, failed conversions, and NaN use the fallback, which defaults to the minimum. The helper clamps both parsed values and fallbacks to the bounds, including infinities. It preserves fractional values so callers can choose when to round.
+
+```ts
+import { clampWoWNumber } from "@kumi/wow"
+
+clampWoWNumber("14.5", 0, 20) // 14.5
+clampWoWNumber(undefined, 5, 20) // 5
+clampWoWNumber("invalid", 0, 20, 30) // 20
+```
 
 ### Console variables
 
