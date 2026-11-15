@@ -17,6 +17,10 @@ Native colors accept `#rrggbb` or a token such as `var(--panel, #181820)`. Pass 
 When `panelColor` is a ref, a change repaints the mounted properties that read it. Native layout still uses
 the declared dimensions.
 
+## Class colors
+
+Use `createClassColorLookup()` to share a class-color cache between WoW views. `read(classFile)` returns a readable RGB tuple for calculations. `native(classFile)` returns a boolean followed by the native RGB channels on success, including any secret channels. Forward those channels to a native setter that accepts them. The host chooses the fallback palette. `clear()` invalidates the instance’s cache. `readClassColor(classFile)` uses the standalone default cache.
+
 ## Display a status bar
 
 `<statusbar>` takes `min`, `max`, and `value` as static values or bindings, alongside the usual layout props such as `width`, `height`, `anchor`, and `shown`. The WoW renderer applies bounds before the value and updates only the mounted bar. Set `smooth` to use native interpolation where available.

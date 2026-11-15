@@ -25,7 +25,7 @@ export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-acce
 export { createEvents } from "./events";
 export { hookScript, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
-export { readClassColor } from "./class-colors";
+export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
 export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
 export { createAuraContainer } from "./aura-container";
