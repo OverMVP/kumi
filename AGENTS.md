@@ -65,6 +65,9 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 `createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`.
 
 Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
+
+Use `reparentFrame` for reusable native views that need to preserve their layer order when they move between parents. Read native layer values before comparisons and respect client protection rules.
+
 Button and status bar texture getters return `Texture | undefined`. Use `asTexture` to narrow a region returned by `GetRegions` after checking native access.
 
 Frame and texture animation groups share typed Alpha, Rotation, Scale, and Translation animation methods.
