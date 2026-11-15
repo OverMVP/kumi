@@ -133,3 +133,5 @@ Use `bindAuraDurationText` and `bindAuraStackText` with native aura buttons. Con
 Use `setAuraCountdownFormat` to configure native aura countdown text. The WoW adapter caches rule formatters by style and decimal places. The client formats live restricted durations.
 
 The WoW adapter opens the native RGB color picker with optional live preview and debounced settings writes. The Blizzard cancel action restores the initial color. Applications own swatch styling and setting storage.
+
+The WoW adapter includes native heal prediction for initialized health StatusBars. The controller exposes the four native StatusBars and the overflow edge Texture. Forward restricted amounts to native setters and pass the calculator overflow flag to native alpha. Keep prediction pattern assets and profile settings in the consuming addon.

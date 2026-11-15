@@ -195,6 +195,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
+| `createHealPrediction(clip, health, options?)` | Attach native incoming heal, absorb, and heal absorb overlays to an initialized health bar. Returns a `Result<HealPrediction>`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
 | `frameDriver` | WoW frame driver with a high-resolution clock and combat-aware time budgets. |
 | `luaString` | Typed Lua string operations. `gmatch<[string, number]>(text, pattern)` describes capture types in a native loop. `gsub` accepts a Lua replacement string or callback. |
@@ -356,6 +357,29 @@ Set `start(cast, false)` to skip the duration label. Supply `onFinish` to react 
 ### Color picker
 
 Use `openColorPicker({ value, onChange, onPreview })` with normalized RGB channels from `@kumi/utils`. Use `onPreview` to repaint a swatch as the selection changes. `onChange` receives the selection after 150 ms of inactivity. Confirming the picker or closing it with a pending selection flushes the change immediately. Cancel restores the initial color through both callbacks and discards the pending change.
+
+### Heal prediction
+
+Pass an initialized horizontal health StatusBar and a dedicated frame that covers its bounds. The helper clips predictions to that frame. Pass `mask` to apply a shape before the client attaches each overlay texture.
+
+```ts
+import { createHealPrediction } from "@kumi/wow"
+import type { Frame, StatusBar } from "@kumi/wow"
+
+export function addPrediction(clip: Frame, health: StatusBar, shieldPattern: string) {
+    const prediction = createHealPrediction(clip, health, {
+        look: { absorb: { color: [1, 1, 1, 0.55], texture: shieldPattern } },
+    })
+    if (prediction.ok) prediction.value.Update("player")
+    return prediction
+}
+```
+
+A successful result exposes read-only references to the native `incoming`, `absorb`, `healAbsorb`, and `over` StatusBars and the `overEdge` Texture. If setup fails, the helper hides any bars it allocated.
+
+`Update(unit, false)` reuses the current range for prediction-only events. Call `Update(unit)` when the unit or maximum health changes. Use `SetSample(incoming, absorb, healAbsorb, over?)` for normalized preview amounts and `Clear()` when the unit is removed. Live updates use native smoothing by default. Set `instant: true` to update immediately.
+
+`SetLook(look)` applies colors and optional tiled textures independently to incoming heals, absorbs, and heal absorbs. Pass a texture path or file ID, such as `image.path` from an import. Absorbs share their style with overflow. Missing textures use the client's white texture. `SetShape(mask?)` replaces or removes the mask on the existing overlays.
 
 ### Console variables
 
