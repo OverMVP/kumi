@@ -7,6 +7,7 @@ export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
 export { createFrame } from "./frames";
 export { createAuraContainer } from "./aura-container";
+export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";
 export type { AuraButton, AuraContainer, AuraContainerGroup, AuraContainerOptions } from "./aura-container";
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";

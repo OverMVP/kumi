@@ -230,6 +230,23 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
 
+### Native aura slots
+
+Use `createAuraSlot(parent, options)` to show a single aura chosen by WoW. The native slot inherits the bounds of the parent frame. Set its filter, frame level and optional sort order when creating it. Style the icon or cooldown through `initializeFrame`.
+
+```ts
+const slot = createAuraSlot(anchor, {
+    filter: "HARMFUL|CROWD_CONTROL",
+    frameLevel: anchor.GetFrameLevel() + 1,
+    sort: "ExpirationOnly",
+    direction: "Reverse",
+    initializeFrame: styleCooldown,
+})
+if (slot.ok) slot.value.activate("target")
+```
+
+Call `activate(unit)` again when a unit token points to a different occupant. Use `disable()` to hide the slot and `retire()` when discarding the frame.
+
 ### Native aura containers
 
 `createAuraContainer` registers static groups in the supplied order and returns a hidden, disabled display. Each group has a unique `key`, a native `filter` string, a positive `maxFrameCount`, and an `initializeFrame` callback. Use `TOPLEFT` to grow right or `TOPRIGHT` to grow left. Groups share the requested square cell size and gap.
