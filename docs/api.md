@@ -199,6 +199,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `createSecureUnitButton(parent, options)` | Create a native unit button for targeting and the unit menu. Supports Blizzard pings when available. Returns a `Result`. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
 | `createHealPrediction(clip, health, options?)` | Attach native incoming heal, absorb, and heal absorb overlays to an initialized health bar. Returns a `Result<HealPrediction>`. |
+| `renderUnitHealthText(options)` | Write abbreviated health or a formatted percent to native font strings, clearing stale text. Returns `Result<void>`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
 | `frameDriver` | WoW frame driver with a high-resolution clock and combat-aware time budgets. |
 | `luaString` | Typed Lua string operations. `gmatch<[string, number]>(text, pattern)` describes capture types in a native loop. `gsub` accepts a Lua replacement string or callback. |
@@ -397,6 +398,19 @@ clampWoWNumber("invalid", 0, 20, 30) // 20
 ```
 
 For JSX status bars, use `statusBarValue(value)` from `@kumi/wow` to box a secret number before storing it in a ref or passing it into the tree. The WoW renderer unwraps it at the native setters. Use the optional `statusbar(bar, props, scope)` mount callback to configure the native texture or color.
+
+### Unit health text
+
+Call `renderUnitHealthText({ unit, primary, secondary, mode, percentFormat })` with a unit token and two native font strings. The caller chooses where the two regions sit.
+
+| Mode | Primary | Secondary |
+| --- | --- | --- |
+| `off` | Cleared | Cleared |
+| `value` | Abbreviated health | Cleared |
+| `percent` | Health percent | Cleared |
+| `both` | Abbreviated health | Health percent |
+
+`percentFormat` defaults to `"%.1f%%"`. Percent modes use the client's predicted health and its `ScaleTo100` curve. Numeric and formatted health values pass directly between native APIs. A native draw failure clears the affected region when possible, allows the other region to update, and returns a failed `Result`.
 
 ### Console variables
 
