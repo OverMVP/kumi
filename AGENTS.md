@@ -165,3 +165,5 @@ The WoW adapter opens the native RGB color picker with optional live preview and
 The WoW adapter includes native heal prediction for initialized health StatusBars. The controller exposes the four native StatusBars and the overflow edge Texture. Forward restricted amounts to native setters and pass the calculator overflow flag to native alpha. Keep prediction pattern assets and profile settings in the consuming addon.
 
 Resolve the AddOns destination in the complete build path through `build.addonsDir` or `--addons-dir`. Pass `KUMI_ADDONS_DIR` to the host packager. Keep installation policy and packaging in the host.
+
+Keep a release candidate under Unreleased until its recorded gates pass and the owner approves publication. Follow docs/releasing.md; documentation preparation does not authorize a tag or release.
