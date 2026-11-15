@@ -18,6 +18,18 @@ The output folder `build/starter/KumiStarter` contains `KumiStarter.toc` and `Ku
 
 The TOC targets Retail 12.1.5. If you build for a different client version, generate the matching declarations and use that client's interface number in the TOC.
 
+### Verify the starter in CI
+
+Use Node.js 20 or newer with npm, a Rust toolchain with Cargo, and an exported Retail Blizzard UI documentation directory. Put Lua 5.1 or LuaJIT on PATH, or provide Python with `lupa.lua51`. The [Lua runner](../README.md#run-the-lua-tests) also accepts a local Lupa library path.
+
+```sh
+npm run check:starter -- --docs "/path/to/BlizzardInterfaceCode"
+```
+
+The script runs `npm ci`, generates WoW types with locked Cargo dependencies, typechecks Kumi, compiles and assembles the starter, and requires the Lua fixtures to pass. Build artifacts stay under `build/`. CI supplies the export and interpreter. The check needs no WoW installation. A relative export path is resolved from the checkout.
+
+For an existing checkout with its dependencies already installed, append `--skip-install`. The script labels that run as preinstalled.
+
 ## How the starter works
 
 - [Counter.tsx](../examples/Counter.tsx) holds the click count in a local `ref`. It accepts the limit as a read-only ref and the close action as a callback. The label and disabled state update from `computed` values.

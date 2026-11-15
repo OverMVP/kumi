@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "check": "tsc -p tsconfig.json",
+    "check:starter": "node scripts/check-starter.mjs",
     "test:lua": "node scripts/lua-tests.mjs"
   },
   "devDependencies": {
