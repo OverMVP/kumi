@@ -32,7 +32,11 @@ function createHarness() {
 function checkSteadyExternalLoad() {
     const { scheduler, failures, frame, drain } = createHarness();
     const order: number[] = [];
-    const jobs = Array.from({ length: 10 }, (_, index) => () => { order.push(index); });
+    const jobs: Job[] = [];
+    for (let index = 0; index < 10; index++) {
+        const slot = index;
+        jobs.push(() => { order.push(slot); });
+    }
 
     for (let pulse = 1; pulse <= 300; pulse++) {
         for (const job of jobs) scheduler.queue(job);
@@ -47,7 +51,8 @@ function checkSteadyExternalLoad() {
 
 function checkSteadyDerivedLoad() {
     const { scheduler, failures, frame, drain } = createHarness();
-    const observed = Array<number>(10).fill(0);
+    const observed: number[] = [];
+    for (let index = 0; index < 10; index++) observed.push(0);
     let version = 0;
     const jobs = observed.map((_, index) => {
         function derived() { observed[index] = version; }

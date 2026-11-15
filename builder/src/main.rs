@@ -6,6 +6,7 @@ use std::process::{Command, ExitCode, Stdio};
 
 mod assets;
 mod compiler;
+mod config;
 mod entries;
 mod lua_data;
 mod routes;
@@ -42,6 +43,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut image_output = None;
     let mut image_input_tga = false;
     let mut packager = None;
+    let mut addons_dir = None;
     let mut source = wow_client::Source {
         docs: wow_client::path_option("KUMI_WOW_DOCS"),
         install: wow_client::path_option("KUMI_WOW_INSTALL"),
@@ -67,6 +69,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--lua-only" => lua_only = true,
             "--workspace" => workspace = absolute(args.next().ok_or_else(value)?)?,
             "--packager" => packager = Some(absolute(args.next().ok_or_else(value)?)?),
+            "--addons-dir" => addons_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--docs" => source.docs = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--wow" => source.install = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--product" => source.product = args.next().ok_or_else(value)?,
@@ -118,6 +121,17 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             return Ok(true);
         }
     }
+    let package = !check && !dev && !lua_only && !api_only && selected.is_empty();
+    let install = if package {
+        match addons_dir {
+            Some(path) => Some(path),
+            None => config::addons_dir(&root)?,
+        }
+    } else if addons_dir.is_some() {
+        return Err("--addons-dir requires a complete addon build".into());
+    } else {
+        None
+    };
     source.generate(&workspace, &output.join("types/wow-api.d.ts"), check, diff)?;
     if api_only {
         return Ok(true);
@@ -130,7 +144,6 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             );
         }
     }
-    let package = !check && !dev && !lua_only && selected.is_empty();
     if selected.is_empty() {
         selected = available;
     }
@@ -175,12 +188,15 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     }
     if succeeded && package {
         if let Some(packager) = packager {
-            succeeded = Command::new("node")
+            let mut command = Command::new("node");
+            command
                 .current_dir(&root)
                 .arg(packager)
-                .env("KUMI_OUTPUT", &output)
-                .status()?
-                .success();
+                .env("KUMI_OUTPUT", &output);
+            if let Some(target) = install {
+                command.env("KUMI_ADDONS_DIR", workspace.join(target));
+            }
+            succeeded = command.status()?.success();
         }
     }
     Ok(succeeded)

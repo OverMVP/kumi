@@ -68,7 +68,7 @@
 - Use `clampWoWNumber` for numeric input that may need Lua coercion or contain a secret value. Keep numeric-only clamping in `utils/number.ts`.
 - Keep the `@kumi/utils` entry point as named exports. Put text, number, and formatting implementations in `utils/text.ts`, `utils/number.ts`, and `utils/format.ts`. Use platform-compatible string operations and document rounding and separators explicitly.
 - Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), [component examples](docs/components.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
-- Run the relevant typecheck and linters. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.
+- Run the relevant typecheck and linters. A vendored checkout may resolve generated WoW declarations from its parent workspace's build or .kumi output. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.
 - Start work from `develop` and target it with development pull requests. Build a release on `release/<version>` from `develop`, merge it into `main`, then merge `main` back into `develop`.
 - Update this file in every change. Keep the current implementation summary and relevant constraints accurate. Use the commit format in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -149,3 +149,5 @@ Use `setAuraCountdownFormat` to configure native aura countdown text. The WoW ad
 The WoW adapter opens the native RGB color picker with optional live preview and debounced settings writes. The Blizzard cancel action restores the initial color. Applications own swatch styling and setting storage.
 
 The WoW adapter includes native heal prediction for initialized health StatusBars. The controller exposes the four native StatusBars and the overflow edge Texture. Forward restricted amounts to native setters and pass the calculator overflow flag to native alpha. Keep prediction pattern assets and profile settings in the consuming addon.
+
+Resolve the AddOns destination in the complete build path through `build.addonsDir` or `--addons-dir`. Pass `KUMI_ADDONS_DIR` to the host packager. Keep installation policy and packaging in the host.

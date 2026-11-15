@@ -60,6 +60,8 @@ npm run check
 
 The CLI reads the active build from `.build.info`. Its extraction cache is keyed by product, version, and build key. With an installed client, a new build triggers a new extraction. `--product` selects the client flavor, `--listfile` accepts a local FileDataID CSV, and `--dev` selects `.kumi/types` for output. CI can supply an exported snapshot through `--docs`. Generation verifies the source TOC before replacing a declaration. Add `--diff` to compare the new declarations with the ones already in the output folder.
 
+To typecheck Kumi inside a host project, use the framework's tsconfig with your installed TypeScript. The config resolves generated WoW declarations from Kumi first, then from the host's `build/types` or `.kumi/types`.
+
 ## Use the adapter
 
 ```ts
