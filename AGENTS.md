@@ -27,6 +27,7 @@
 - Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
 - Reconcile `For` rows by stable keys in the core and mount them through the host. Update retained item and index refs. Validate keys before changing mounted rows. Child scopes release their host regions on removal or parent disposal.
 - Keep pure color operations in `utils/colors.ts`, which has no dependency on the runtime. `ui/colors.ts` re-exports those utilities. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
+- Use `readClassColor` for comparable class RGB. Cache readable tuples by class file token and let the addon choose its fallback.
 - Bind text color and font size on the text region. Validate plain hex colors before applying them. A native host may resolve font size to a font object to apply its own font and accessibility rules.
 - Keep portable formatting and value helpers in `utils/`. They work without a host, DOM, or UI runtime. Put game-localized formatting and restricted value reads in the host adapter.
 - Keep the `@kumi/utils` entry point as named exports. Put text, number, and formatting implementations in `utils/text.ts`, `utils/number.ts`, and `utils/format.ts`. Use platform-compatible string operations and document rounding and separators explicitly.

@@ -10,6 +10,7 @@ export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, F
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
+export { readClassColor } from "./class-colors";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";
