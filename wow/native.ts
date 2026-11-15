@@ -1,4 +1,4 @@
-import type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
+import type { LuaMultiReturn, SecretValue, SimpleFont, WoWGlobals } from "@kumi/wow-generated";
 import type { FrameParent } from "./frames";
 
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
@@ -22,6 +22,7 @@ interface MerchantApi {
 
 // Native globals omitted by Blizzard's generated API documentation.
 interface LegacyGlobals {
+    CreateFont(this: void, name: string): SimpleFont;
     readonly C_MerchantFrame?: MerchantApi;
     readonly C_PetBattles?: WoWGlobals["C_PetBattles"] & { CancelPVPDuel?(this: void): void };
     readonly NUM_BAG_SLOTS?: number;
