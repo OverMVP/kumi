@@ -79,7 +79,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 `kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
-`createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`.
+`createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Service modules declare local providers with typed tokens and factories and export only registered tokens. Provider dependencies resolve inside the owning module. Keep raw host data outside the inter-module import graph. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`.
 
 Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
 Button and status bar texture getters return `Texture | undefined`. Use `asTexture` to narrow a region returned by `GetRegions` after checking native access.
@@ -95,3 +95,9 @@ The WoW adapter declares legacy macro-book calls and slot constants omitted by t
 - Use <scrollview> for vertical scrolling. Set its viewport height and bind its content extent. The WoW host can supply a scrolling area with its own scrollbar and motion. Keep row pooling and application data in the consuming component.
 
 - Intrinsic button drag handlers report vertical displacement in host layout pixels, positive down. Keep event conversion and cancellation in the renderer. Keep application ordering in the consuming component.
+
+- Lower `@Module` in `builder/module-declarations.mjs`. Validate the static metadata before emission. `ModuleType` exists for TypeScript inference and the generated declaration must add no decorator evaluation to Lua. Use the same transform for WoW and Vite.
+
+- Bind environment-specific values in the application entry point with `moduleInput`. Declare them in the provider's `inject` array. Keep direct module imports and public exports explicit.
+
+- Declare module imports and providers as arrays. A class with no required constructor parameters can serve as its own provider and token. Declare the argument tokens for classes with required parameters. Inject only local tokens and explicit exports of imported modules. Keep legacy declarations compatible while consumers migrate.

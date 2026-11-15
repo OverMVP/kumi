@@ -1,5 +1,177 @@
 # Module dependencies
 
+## The @Module decorator
+
+`@Module` declares a module at build time. Put its metadata in a `const` so the class can infer its public services from the same object.
+
+```ts
+import { Module, ModuleType, createModuleContainer, serviceToken } from "@kumi/core"
+
+const Clock = serviceToken<{ now(this: void): number }>("clock")
+const systemClock = { now: () => 120 }
+const metadata = {
+    id: "example/clock",
+    imports: [],
+    providers: [{ provide: Clock, useValue: systemClock }],
+    exports: { clock: Clock },
+} as const
+
+@Module(metadata)
+export class ClockModule extends ModuleType<typeof metadata> {}
+
+const modules = createModuleContainer()
+const result = modules.resolve(ClockModule)
+if (result.ok) result.value.clock.now()
+```
+
+The declaration class is empty. Its providers own the implementation. A decorator accepts an inline object or a top-level const object. Use named functions and classes for provider implementations. Metadata accepts literals and references; calls, spreads, and computed properties produce source diagnostics in the build.
+
+Custom compiler hosts can call `transformModuleDeclarations` from `builder/module-declarations.mjs` before TypeScript-to-Lua. For a browser compiler host, install the `viteModuleDeclarations` plugin. The build emits the same module descriptor as the equivalent explicit declaration. WoW builds reject unknown decorators.
+
+## Module declarations
+
+Use `imports` for direct module dependencies and `providers` for local services. A provider can supply a value, call a factory, or instantiate a class. The export map names the tokens that consumers can inject.
+
+```ts
+const Clock = serviceToken<{ now(this: void): number }>("clock")
+
+const ClockModule = defineModule({
+    id: "example/clock",
+    imports: [],
+    providers: [{ provide: Clock, useValue: { now: () => 120 } }],
+    exports: { clock: Clock },
+})
+
+class TimerService {
+    constructor(private readonly clock: { now(this: void): number }) {}
+    endsAt(duration: number) { return this.clock.now() + duration }
+}
+
+const Timer = serviceToken<TimerService>("timer")
+const TimerModule = defineModule({
+    id: "example/timer",
+    imports: [ClockModule],
+    providers: [{ provide: Timer, inject: [Clock], useClass: TimerService }],
+    exports: { timer: Timer },
+})
+```
+
+A class with no required constructor parameters can be registered directly. The class serves as its token in `inject` and `exports`.
+
+```ts
+class ClockService {
+    now() { return 120 }
+}
+
+class Countdown {
+    constructor(private readonly clock: ClockService) {}
+    endsAt(duration: number) { return this.clock.now() + duration }
+}
+
+const metadata = {
+    id: "example/countdown",
+    providers: [
+        ClockService,
+        { provide: Countdown, inject: [ClockService], useClass: Countdown },
+    ],
+    exports: { countdown: Countdown },
+} as const
+
+@Module(metadata)
+export class CountdownModule extends ModuleType<typeof metadata> {}
+```
+
+TypeScript checks the constructor arguments and infers `Countdown` as the type of the public `countdown` service. Use a named token for an interface or an interchangeable implementation.
+
+A factory uses `{ provide: Timer, inject: [Clock], useFactory: createTimer }`. Type the factory parameters or constructor. Kumi checks them against the tokens in `inject` and checks the returned service against `provide`. Importing a module exposes only its named exports to the importing module. Re-export a token explicitly when another module needs to inject it.
+
+## Inputs from the host
+
+Use a module input in `inject` for an environment-specific dependency. The container supplies it from the application entry point. Module imports remain an array of module declarations.
+
+```ts
+const Storage = moduleInput<{ read(this: void, key: string): string | undefined }>("example/settings/storage")
+const Settings = serviceToken<{ color(this: void): string }>("settings")
+
+const SettingsModule = defineModule({
+    id: "example/settings",
+    imports: [],
+    providers: [{
+        provide: Settings,
+        inject: [Storage],
+        useFactory: (storage: { read(this: void, key: string): string | undefined }) => ({
+            color: () => storage.read("color") ?? "blue",
+        }),
+    }],
+    exports: { settings: Settings },
+})
+
+const modules = createModuleContainer()
+modules.bind(Storage, { read: key => key === "color" ? "red" : undefined })
+const settings = modules.resolve(SettingsModule)
+```
+
+An unbound input returns a failure with the module path. A consuming module sees the resulting service through its public token. A host input used in `inject` cannot be directly exported.
+
+## Service providers
+
+A module lists its external module dependencies in `imports`. Inside `providers`, it creates its own
+services with `provide`. The `exports` object maps public names to local service tokens. A module can
+inject its own private services without exporting them. Only the names in `exports` are available in a
+consumer's `context.services`.
+
+```ts
+// clock/clock.module.ts
+import { defineModule, provide, serviceToken } from "@kumi/core"
+
+const Source = serviceToken<{ now(): number }>("clock source")
+const Clock = serviceToken<{ seconds(): number }>("clock")
+
+export function createClockModule(now: () => number) {
+    return defineModule({
+        id: "example/clock",
+        imports: () => ({}),
+        providers: () => [
+            provide(Source, { useValue: { now } }),
+            provide(Clock, {
+                inject: [Source],
+                useFactory: source => ({ seconds: () => source.now() }),
+            }),
+        ],
+        exports: { clock: Clock },
+    })
+}
+```
+
+```ts
+// pull-timer/pull-timer.module.ts
+import { defineModule, provide, serviceToken } from "@kumi/core"
+import type { createClockModule } from "../clock/clock.module"
+
+const Timer = serviceToken<{ endsAt(duration: number): number }>("pull timer")
+
+export function createPullTimerModule(clock: ReturnType<typeof createClockModule>) {
+    return defineModule({
+        id: "example/pull-timer",
+        imports: () => ({ time: clock }),
+        providers: ({ services }) => [
+            provide(Timer, {
+                inject: [],
+                useFactory: () => ({ endsAt: duration => services.time.clock.seconds() + duration }),
+            }),
+        ],
+        exports: { timer: Timer },
+    })
+}
+```
+
+Create the configured declarations at the application entry point and resolve the consuming module.
+The container instantiates each module once, shares its exports across consumers, and reports duplicate
+providers, missing tokens, and dependency cycles as failures. Local tokens are scoped to their module.
+For a re-export, expose the imported service explicitly as a local provider with `useValue`.
+
+## Factory-style modules
+
 Place a feature's declaration in `<feature>.module.ts`. The declaration names the imported modules and host inputs, builds local providers, and exposes a public API. The host creates the container and supplies environment-specific values.
 
 ```ts

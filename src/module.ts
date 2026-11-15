@@ -1,22 +1,33 @@
 import { direct, fail, ok, type Protect, type Result } from "./result";
+import { createServiceProvider, resolveProviders, type CheckedProviders, type ProviderDeclaration,
+    type PublicServices, type ServiceExports, type ServiceProvider, type ServiceToken } from "./providers";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
 }
 
-export interface ModuleInput<Value extends object> {
+export interface ModuleInput<Value extends object> extends ServiceToken<Value> {
     readonly kind: "input";
     readonly id: string;
-    readonly valueType?: Value;
 }
 
 export interface ModuleDeclaration<Exports extends object> {
     readonly kind: "module";
     readonly id: string;
+    readonly serviceExports?: ServiceExports;
     readonly initialize: (this: void, resolve: ResolveModule) => Result<Readonly<Exports>>;
 }
 
-export type ModuleReference<Value extends object> = ModuleDeclaration<Value> | ModuleInput<Value>;
+declare const moduleExports: unique symbol;
+
+type DecoratedModule<Exports extends object> = abstract new () => { readonly [moduleExports]: Readonly<Exports> };
+type ModuleDependency<Exports extends object> = ModuleDeclaration<Exports> | DecoratedModule<Exports>;
+
+export declare abstract class ModuleType<Definition extends { readonly exports: ServiceExports }> {
+    readonly [moduleExports]: PublicServices<Definition["exports"]>;
+}
+
+export type ModuleReference<Value extends object> = ModuleDependency<Value> | ModuleInput<Value>;
 export type ResolveModule = <Value extends object>(this: void, reference: ModuleReference<Value>) => Result<Readonly<Value>>;
 
 type Imports = Record<string, ModuleReference<object>>;
@@ -31,8 +42,15 @@ export interface ModuleOptions<Dependencies extends Imports, Providers extends o
     readonly exports: (this: void, providers: Readonly<Providers>, context: ModuleContext<Services<Dependencies>>) => Exports;
 }
 
+interface ServiceModuleOptions<Dependencies extends Record<string, ModuleDependency<object>>, Exports extends ServiceExports> {
+    readonly id: string;
+    readonly imports: (this: void) => Dependencies;
+    readonly providers: (this: void, context: ModuleContext<Services<Dependencies>>) => readonly ServiceProvider[];
+    readonly exports: Exports;
+}
+
 export function moduleInput<Value extends object>(id: string): ModuleInput<Value> {
-    return { kind: "input", id };
+    return { kind: "input", id, name: id };
 }
 
 export interface ModuleDefinition<Imports extends object, Exports extends object> {
@@ -44,6 +62,26 @@ export interface Module<Exports extends object> {
     readonly exports: Readonly<Exports>;
 }
 
+interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports> {
+    readonly id: string;
+    readonly imports?: readonly ModuleDependency<object>[];
+    readonly providers: Providers & NoInfer<CheckedProviders<Providers>>;
+    readonly exports: Exports;
+}
+
+/** Build-time declaration. The build replaces a decorated class with its module descriptor. */
+export declare function Module<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
+    definition: DeclarativeModuleOptions<Providers, Exports>,
+): <Target extends DecoratedModule<PublicServices<Exports>>>(this: void, target: Target &
+    (PublicServices<Exports> extends InstanceType<Target>[typeof moduleExports] ? unknown : never)) => void;
+
+/** @internal Used by the build and by legacy module declarations. */
+export function defineModule<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
+    definition: DeclarativeModuleOptions<Providers, Exports>,
+): ModuleDeclaration<PublicServices<Exports>>;
+export function defineModule<Dependencies extends Record<string, ModuleDependency<object>>, Exports extends ServiceExports>(
+    definition: ServiceModuleOptions<Dependencies, Exports>,
+): ModuleDeclaration<PublicServices<Exports>>;
 export function defineModule<Dependencies extends Imports, Providers extends object, Exports extends object>(
     definition: ModuleOptions<Dependencies, Providers, Exports>,
 ): ModuleDeclaration<Exports>;
@@ -52,26 +90,73 @@ export function defineModule<Imports extends object, Exports extends object>(
     definition: ModuleDefinition<Imports, Exports>,
 ): Module<Exports>;
 export function defineModule<
-    Dependencies extends Imports, Providers extends object, Values extends object, Exports extends object,
+    Dependencies extends Record<string, ModuleDependency<object>>, Providers extends object, Values extends object,
+    Exports extends object, ServiceTokens extends ServiceExports,
 >(
-    definition: ModuleOptions<Dependencies, Providers, Exports> | ModuleDefinition<Values, Exports>,
-): ModuleDeclaration<Exports> | Module<Exports> {
+    definition: ModuleOptions<Dependencies, Providers, Exports> | ModuleDefinition<Values, Exports>
+        | ServiceModuleOptions<Dependencies, ServiceTokens> | DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>,
+): ModuleDeclaration<Exports | PublicServices<ServiceTokens>> | Module<Exports> {
     if (!("providers" in definition)) return { exports: definition.exports({ services: definition.imports }) };
+    if (typeof definition.providers !== "function") {
+        const module = definition as DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>;
+        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports);
+    }
+    const legacy = definition as ModuleOptions<Dependencies, Providers, Exports> | ServiceModuleOptions<Dependencies, ServiceTokens>;
     return {
         kind: "module",
-        id: definition.id,
+        id: legacy.id,
+        serviceExports: typeof legacy.exports === "function" ? undefined : legacy.exports,
         initialize(resolve) {
-            const dependencies = definition.imports();
+            const dependencies = legacy.imports();
             const services: Record<string, object> = {};
             for (const alias of Object.keys(dependencies)) {
                 const dependency = dependencies[alias];
-                if (!dependency) return fail(`Module ${definition.id} has an undefined import: ${alias}`);
+                if (!dependency) return fail(`Module ${legacy.id} has an undefined import: ${alias}`);
                 const result = resolve(dependency);
                 if (!result.ok) return result;
                 services[alias] = result.value;
             }
             const context: ModuleContext<Services<Dependencies>> = { services: services as Services<Dependencies> };
-            return ok(definition.exports(definition.providers(context), context));
+            if (typeof legacy.exports !== "function") {
+                const module = legacy as ServiceModuleOptions<Dependencies, ServiceTokens>;
+                return resolveProviders(module.id, module.providers(context), module.exports, undefined, hostInputs(resolve));
+            }
+            const module = legacy as ModuleOptions<Dependencies, Providers, Exports>;
+            return ok(module.exports(module.providers(context), context));
+        },
+    };
+}
+
+function hostInputs(resolve: ResolveModule) {
+    return (token: ServiceToken<object>) =>
+        !("prototype" in token) && "kind" in token && token.kind === "input" ? resolve(token as ModuleInput<object>) : undefined;
+}
+
+function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
+    providers: readonly ProviderDeclaration[], exports: Exports): ModuleDeclaration<PublicServices<Exports>> {
+    return {
+        kind: "module",
+        id,
+        serviceExports: exports,
+        initialize(resolve) {
+            const imported = new Map<ServiceToken<object>, object>();
+            const seen = new Set<string>();
+            for (const reference of imports) {
+                const dependency = reference as ModuleDeclaration<object>;
+                if (seen.has(dependency.id)) continue;
+                seen.add(dependency.id);
+                const resolved = resolve(dependency);
+                if (!resolved.ok) return resolved;
+                const services = resolved.value as Record<string, object | undefined>;
+                for (const [name, token] of Object.entries(dependency.serviceExports ?? {})) {
+                    const service = services[name];
+                    if (service === undefined) return fail(`Module ${dependency.id}: missing export ${name}`);
+                    const previous = imported.get(token);
+                    if (previous !== undefined && previous !== service) return fail(`Module ${id}: ambiguous import ${token.name}`);
+                    imported.set(token, service);
+                }
+            }
+            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported, hostInputs(resolve));
         },
     };
 }
@@ -86,7 +171,8 @@ export function createModuleContainer(protect: Protect = direct): ModuleContaine
     const instances = new Map<string, object>();
     const path: string[] = [];
 
-    const resolve: ResolveModule = <Value extends object>(reference: ModuleReference<Value>) => {
+    const resolve: ResolveModule = <Value extends object>(module: ModuleReference<Value>) => {
+        const reference = module as ModuleDeclaration<Value> | ModuleInput<Value>;
         const { id } = reference;
         if (reference.kind === "input") {
             const value = bindings.get(id);

@@ -6,6 +6,7 @@ export * from "./context";
 export * from "./cvars";
 export * from "./frame-scheduler";
 export * from "./module";
+export { provide, serviceToken, type ServiceProvider, type ServiceToken } from "./providers";
 export * from "./images";
 export * from "./keyed-list";
 export * from "./reactivity";
