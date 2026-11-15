@@ -73,4 +73,4 @@ GameTooltip wrappers expose native ownership and optional text colors while pres
 
 The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Use `macroBook` to read slots and apply out-of-combat writes as Results. Keep addon macro templates and slot-selection policies in the host project.
 
-The WoW adapter creates native aura containers with ordered static groups and protected activation, disable, and retirement. Applications configure filters and style aura buttons only in the creation callback. Blizzard owns aura data and container dimensions. Keep appearance and unit selection in the application.
+The WoW adapter creates native aura containers with ordered static groups, native candidate filters and sorting, and protected activation, disable, and retirement. Hosts can schedule group registration one group at a time with the frame budget. A deferred container stays hidden until its groups are ready and applies the latest pending activation. Applications style each aura button only in the initialization callback. Blizzard owns aura data and container dimensions. Keep appearance and unit selection in the application.

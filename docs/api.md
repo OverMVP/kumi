@@ -193,7 +193,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
-| `createAuraContainer(parent, options)` | Configure a native aura display with static groups. Returns a `Result` containing its lifecycle methods. |
+| `createAuraContainer(parent, options)` | Configure a native aura display with static groups. Returns its frame and lifecycle methods in a `Result`. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
@@ -232,7 +232,9 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 
 ### Native aura containers
 
-`createAuraContainer` registers static groups in the supplied order and returns a hidden, disabled display. Each group has a unique `key`, a native `filter` string, a positive `maxFrameCount`, and an `initializeFrame` callback. Use `TOPLEFT` to grow right or `TOPRIGHT` to grow left. Groups share the requested square cell size and gap.
+`createAuraContainer` registers static groups in the supplied order and returns a hidden, disabled display. Each group has a unique `key`, a native `filter` string, a positive `maxFrameCount`, and an `initializeFrame` callback. Optional `candidateFilters` accepts spell ID sets keyed by ID with values of `true`, a maximum duration in seconds, and a player or player-pet filter. Use `sort: "BigDefensive"` and `sortDirection: "Normal"` or `"Reverse"` to request the corresponding native sort options. Omitted settings use the client's sorting defaults.
+
+Groups share the requested square cell size and gap. `anchor` accepts all nine frame points. Right-side anchors grow left by default and other anchors grow right. Both grow down by default. Use `grow` to select a horizontal and vertical direction, and `lineWidth` to set the maximum line width supported by the client. Use the returned `frame` to set the layer or replace the default point.
 
 ```ts
 import { createAuraContainer, type FrameParent } from "@kumi/wow"
@@ -258,7 +260,9 @@ export function mountImportantAuras(parent: FrameParent) {
 
 Call `activate(unit)` with a plain unit token to bind or resume the display. Call `activate(unit, true)` when an occupied slot needs to reread the same token. `disable()` keeps the registered groups for reuse. `retire()` releases them and ends the display’s lifecycle. All three operations return `Result<void>`.
 
-Style aura buttons only during `initializeFrame`. Blizzard owns the buttons, aura values, and container dimensions. Size and anchor the parent using dimensions from the application’s layout.
+Pass `defer(frame, step)` to register one group per turn using the host's scheduler. Schedule another turn when `step()` returns `true` and return a cancellation function from `defer`. The display stays hidden during the build and applies the latest activation request when ready. `disable()` clears the pending activation and allows the build to continue. `retire()` cancels the remaining steps and releases any registered groups. A build failure during creation returns a failed `Result`. A later build failure retires the display and calls `onBuildFailure(failure)` if provided. Use `onActivated(frame, unit)` to observe a successful native activation, including a pending request applied when the build completes.
+
+Style aura buttons only during `initializeFrame`. Blizzard owns the buttons, aura values, and container dimensions. Size the parent using dimensions from the application’s layout.
 
 ### Console variables
 
