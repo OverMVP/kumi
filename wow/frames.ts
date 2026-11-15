@@ -65,12 +65,15 @@ type LayeredRegion = AnchoredRegion
 export type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
     SetText(this: object, text?: string | SecretValue<string>): void;
 };
-export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetTexture" | "SetTexCoord"> & LayeredRegion & {
-    CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
+interface TextureAsset {
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
     SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
     SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;
+}
+export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | keyof TextureAsset> & LayeredRegion & TextureAsset & {
+    CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
 };
+export type MaskTexture = Omit<SimpleMaskTexture, keyof TextureAsset> & LayeredRegion & TextureAsset;
 export type Region = SimpleRegion;
 type ButtonTextureGetter = "GetNormalTexture" | "GetPushedTexture" | "GetHighlightTexture" | "GetDisabledTexture";
 type NativeButton = Omit<SimpleButton, ButtonTextureGetter> & {
@@ -116,7 +119,7 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
         CreateFontString(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateFontString"]>[1],
             template?: string, subLevel?: number): FontString;
         CreateMaskTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateMaskTexture"]>[1],
-            template?: string, subLevel?: number): SimpleMaskTexture & LayeredRegion;
+            template?: string, subLevel?: number): MaskTexture;
         CreateLine(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateLine"]>[1],
             template?: string, subLevel?: number): Line;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, x: number, y: number): void;
