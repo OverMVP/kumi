@@ -6,6 +6,8 @@ import { fail, ok, type Failure, type Result } from "../src/result";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { hexToRGB } from "../utils/colors";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
+import { canAccessRegion } from "./frame-access";
+import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
 import { api, isSecret, reveal } from "./native";
@@ -40,8 +42,20 @@ function attachRef<Handle>(scope: RuntimeScope, ref: ((this: void, handle?: Hand
     if (!attached.ok) return attached;
     scope.onDispose(() => ref(undefined));
 }
+export interface NativeRootLayer {
+    readonly strata: FrameStrata;
+    readonly level?: number;
+}
+
 export interface NativeViewOptions {
     bindings?: "manual";
+    /**
+     * Apply a strata and optional absolute frame level to the native root at mount time.
+     * An explicit level takes precedence over the root's `style.zIndex`.
+     * @example
+     * mountNative(parent, runtime, render, { rootLayer: { strata: "DIALOG", level: 40 } });
+     */
+    rootLayer?: NativeRootLayer;
     theme?: StyleVariables;
     scrollArea?: CreateScrollArea;
     frame?(this: void, frame: Frame, props: Element<"frame">["props"], scope: RuntimeScope): void;
@@ -63,12 +77,12 @@ function drawOrder(order: number): number {
 }
 
 function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
-    scope: RuntimeScope, motion?: TransitionOptions) {
-    const order = props.style?.zIndex;
+    scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false) {
+    const order = skipStyleLevel ? undefined : props.style?.zIndex;
     if (order !== undefined && Number.isInteger(order)) {
         const owner = parent as FrameParent & Partial<Pick<Frame, "GetFrameLevel">>;
         const level = reveal(owner.GetFrameLevel?.());
-        if (level !== undefined) frame.SetFrameLevel(Math.max(0, Math.min(10000, level + 1 + order)));
+        if (level !== undefined) frame.SetFrameLevel(Math.max(0, Math.min(maximumFrameLevel, level + 1 + order)));
     }
     return place(frame, parent, props, scope, motion);
 }
@@ -203,8 +217,8 @@ function onlyChild(node: Element<"transition">) {
 }
 
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
-    options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment): Failure | undefined {
-    const placed = placeFrame(frame, parent, node.props, scope, motion)
+    options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false): Failure | undefined {
+    const placed = placeFrame(frame, parent, node.props, scope, motion, skipStyleLevel)
         ?? mountBackground(frame, node.props.style?.backgroundColor, scope, environment);
     if (placed) return placed;
     options?.frame?.(frame, node.props, scope);
@@ -507,9 +521,68 @@ function manualBindings(scope: RuntimeScope) {
     return { scope: bindingScope, flush };
 }
 
+function readRootLayer(layer: NativeRootLayer): Result<NativeRootLayer> {
+    const checked = protect(() => {
+        if (isSecret(layer) || typeof layer !== "object" || layer === null) return fail("Native root layer is unreadable");
+        const strata = reveal(layer.strata);
+        if (typeof strata !== "string" || !frameStrata.includes(strata)) return fail("Invalid native root strata");
+        const level = layer.level;
+        if (isSecret(level) || (level !== undefined && (!Number.isInteger(level) || level < 0 || level > maximumFrameLevel))) {
+            return fail("Native root level must be an integer between 0 and " + maximumFrameLevel);
+        }
+        return ok({ strata, level });
+    });
+    return checked.ok ? checked.value : checked;
+}
+
+type LayerRegion = Pick<Frame, "IsForbidden" | "IsProtected">;
+
+function accessibleLayerRegion(region: FrameParent): region is FrameParent & LayerRegion {
+    const readable = reveal(region) as Partial<LayerRegion> | undefined;
+    return readable !== undefined && typeof readable.IsForbidden === "function" && typeof readable.IsProtected === "function"
+        && canAccessRegion(readable as LayerRegion);
+}
+
+function unprotected(region: LayerRegion): boolean {
+    const [state] = region.IsProtected();
+    return reveal(state) === false;
+}
+
+function createRootFrame(parent: FrameParent, scope: RuntimeScope): Frame {
+    const frame = createFrame("Frame", undefined, parent);
+    scope.onDispose(() => frame.Hide());
+    return frame;
+}
+
+function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, level }: NativeRootLayer): Result<Frame> {
+    const created = protect(() => {
+        if (!accessibleLayerRegion(parent)) return fail("Native root parent is inaccessible");
+        const inCombat = reveal(api.InCombatLockdown());
+        if (typeof inCombat !== "boolean") return fail("Combat lockdown is unreadable");
+        if (inCombat && !unprotected(parent)) return fail("Cannot layer a native root under a protected parent in combat");
+
+        const frame = createRootFrame(parent, scope);
+        if (!accessibleLayerRegion(frame)) return fail("Native root frame is inaccessible");
+        if (inCombat && !unprotected(frame)) return fail("Cannot layer a protected native root in combat");
+
+        frame.SetFrameStrata(strata);
+        if (reveal(frame.GetFrameStrata()) !== strata) return fail("The client did not confirm the native root strata");
+        if (level !== undefined) {
+            frame.SetFrameLevel(level);
+            if (reveal(frame.GetFrameLevel()) !== level) return fail("The client did not confirm the native root level");
+        }
+        return ok(frame);
+    });
+    return created.ok ? created.value : created;
+}
+
 /** Build one WoW frame tree and bind reactive props for its mounted lifetime. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
+    const requestedLayer = options?.rootLayer;
+    const checkedLayer = requestedLayer === undefined ? undefined : readRootLayer(requestedLayer);
+    if (checkedLayer?.ok === false) return checkedLayer;
+    const layer = checkedLayer?.value;
     const scope = runtime.scope();
     const manual = options?.bindings === "manual" ? manualBindings(scope) : undefined;
     const result = withReactiveScope(scope, () => {
@@ -522,10 +595,16 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             tree = child;
         }
         if (tree.kind !== "frame") return fail("A native view must return a frame");
-        const frame = createFrame("Frame", undefined, parent);
-        scope.onDispose(() => frame.Hide());
+        let frame: Frame;
+        if (layer === undefined) {
+            frame = createRootFrame(parent, scope);
+        } else {
+            const created = createLayeredRoot(parent, scope, layer);
+            if (!created.ok) return created;
+            frame = created.value;
+        }
         const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
-        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, options, motion, theme);
+        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, options, motion, theme, layer?.level !== undefined);
         if (failure) return failure;
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
     });

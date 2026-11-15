@@ -1,11 +1,10 @@
 import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
 import type { Frame } from "./frames";
+import { frameStrata as strata, maximumFrameLevel } from "./frame-layer";
 import { api, isSecret, reveal } from "./native";
 import { protect } from "./protect";
 
-const strata = ["WORLD", "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP"];
-const maximumFrameLevel = 10000;
 const maximumDepth = 13;
 
 type LevelFrame = Pick<Frame, "GetChildren" | "GetFrameLevel" | "GetParent" | "IsForbidden" | "IsProtected" | "SetFrameLevel">;
@@ -18,7 +17,7 @@ function unprotected(frame: LevelFrame): boolean {
 
 function readStrata(frame: Frame): number {
     const value = reveal(frame.GetFrameStrata());
-    return typeof value === "string" ? strata.indexOf(value) : -1;
+    return typeof value === "string" ? (strata as readonly string[]).indexOf(value) : -1;
 }
 
 function collectLevels(parent: LevelFrame, levels: Descendant[], depth: number): boolean {

@@ -40,7 +40,8 @@ export { configureAnimations, createAnimation, createTicker, playWhileVisible, u
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { mountNative, statusBarValue } from "./view";
-export type { NativeViewOptions } from "./view";
+export type { NativeRootLayer, NativeViewOptions } from "./view";
+export type { FrameStrata } from "./frame-layer";
 export type { CreateScrollArea, ScrollArea } from "./scroll-view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
