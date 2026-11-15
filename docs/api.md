@@ -193,6 +193,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `openColorPicker(options)` | Open the native Blizzard RGB picker with an initial value, a change callback, and an optional live preview callback. Returns a `Result`. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
@@ -228,6 +229,10 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+
+### Color picker
+
+Use `openColorPicker({ value, onChange, onPreview })` with normalized RGB channels from `@kumi/utils`. Use `onPreview` to repaint a swatch as the selection changes. `onChange` receives the selection after 150 ms of inactivity. Confirming the picker or closing it with a pending selection flushes the change immediately. Cancel restores the initial color through both callbacks and discards the pending change.
 
 ### Console variables
 
