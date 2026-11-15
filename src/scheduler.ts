@@ -11,6 +11,7 @@ export interface Scheduler {
     frames: FrameScheduler;
     queue: (this: void, job: Job) => void;
     cancel: (this: void, job: Job) => void;
+    /** Runs after pending reactive work and the updates it schedules. */
     nextTick: (this: void, job: Job) => void;
 }
 
@@ -20,7 +21,7 @@ export interface SchedulerOptions extends FrameLimits {
 
 interface ReactiveJob {
     readonly run: Job;
-    queued?: { callback: Job; cause: ReactiveCause };
+    queued?: ReactiveRun;
 }
 interface ReactiveCause {
     readonly effect: ReactiveJob;
@@ -28,7 +29,16 @@ interface ReactiveCause {
     readonly attempts: number;
     reported?: true;
 }
-interface TickJob { order: number; run: Job }
+interface ReactiveRun {
+    callback: Job;
+    cause: ReactiveCause;
+    batch: ReactiveBatch;
+}
+interface ReactiveBatch {
+    readonly order: number;
+    pending: number;
+    closed?: { next: ReactiveBatch; callback: Job };
+}
 
 const reaction = { label: "Reactive update" };
 const tick = { label: "Next tick" };
@@ -37,17 +47,16 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     options: SchedulerOptions = {}): Scheduler {
     const frames = createFrameScheduler(options.driver ?? createFrameDriver(clock), options, onError, protect);
     const effects = new WeakMap<Job, ReactiveJob>();
-    let callbacks: TickJob[] = [];
-    let tickOrder = 0;
-    let pending = 0;
-    let active: ReactiveCause | undefined;
+    let openBatch: ReactiveBatch = { order: 0, pending: 0 };
+    let firstBatch = openBatch;
+    let active: ReactiveRun | undefined;
 
     function releaseCallbacks() {
-        if (pending > 0 || active || callbacks.length === 0) return;
-        const ready = callbacks;
-        callbacks = [];
-        ready.sort((left, right) => left.order - right.order);
-        for (const callback of ready) frames.queue(callback, callback.run, tick);
+        while (firstBatch.pending === 0 && firstBatch.closed) {
+            const closed = firstBatch.closed;
+            firstBatch = closed.next;
+            frames.queue(closed, closed.callback, tick);
+        }
     }
 
     function queue(job: Job) {
@@ -58,24 +67,31 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
                 const queued = entry.queued;
                 if (!queued) return;
                 entry.queued = undefined;
-                pending--;
                 const previous = active;
-                active = queued.cause;
+                active = queued;
                 const result = protect(queued.callback);
                 active = previous;
+                queued.batch.pending--;
                 releaseCallbacks();
                 return result.ok ? result.value : result;
             }
             effects.set(job, entry);
             effect = entry;
         }
+        const batch = active?.batch ?? openBatch;
         if (effect.queued) {
             // An external invalidation refreshes the cause without moving the queued job.
             if (!active && effect.queued.cause.previous) effect.queued.cause = { effect, attempts: 1 };
+            if (batch.order < effect.queued.batch.order) {
+                // An older batch now also depends on this already queued job.
+                effect.queued.batch.pending--;
+                effect.queued.batch = batch;
+                batch.pending++;
+            }
             return;
         }
         // Count returns to this effect along the causal chain, including across frames.
-        let previous = active;
+        let previous = active?.cause;
         while (previous && previous.effect !== effect) previous = previous.previous;
         if (previous?.attempts === 100) {
             if (!previous.reported) {
@@ -84,8 +100,8 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
             }
             return;
         }
-        effect.queued = { callback: job, cause: { effect, previous: active, attempts: (previous?.attempts ?? 0) + 1 } };
-        pending++;
+        effect.queued = { callback: job, cause: { effect, previous: active?.cause, attempts: (previous?.attempts ?? 0) + 1 }, batch };
+        batch.pending++;
         frames.queue(effect.run, effect.run, reaction);
     }
 
@@ -93,8 +109,8 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         const effect = effects.get(job);
         effects.delete(job);
         if (!effect?.queued) return;
+        effect.queued.batch.pending--;
         effect.queued = undefined;
-        pending--;
         frames.cancel(effect.run);
         releaseCallbacks();
     }
@@ -109,14 +125,9 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     }
 
     function nextTick(job: Job) {
-        const callback: TickJob = {
-            order: ++tickOrder,
-            run: () => {
-                if (pending === 0) return job();
-                callbacks.push(callback);
-            },
-        };
-        callbacks.push(callback);
+        const closed = openBatch;
+        openBatch = { order: closed.order + 1, pending: 0 };
+        closed.closed = { next: openBatch, callback: job };
         releaseCallbacks();
     }
 

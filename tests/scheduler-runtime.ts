@@ -107,6 +107,52 @@ function checkExternalRefresh() {
         "A fresh invalidation refreshes an already queued effect while retaining its next-tick dependency");
 }
 
+function checkTickUnderExternalLoad() {
+    const { scheduler, failures, frame, drain } = createHarness();
+    const jobs: Job[] = [];
+    let runs = 0;
+    const ticks: number[] = [];
+    for (let index = 0; index < 10; index++) jobs.push(() => { runs++; });
+
+    for (const job of jobs) scheduler.queue(job);
+    scheduler.nextTick(() => { ticks.push(runs); });
+    for (let pulse = 1; pulse <= 3; pulse++) {
+        frame();
+        for (const job of jobs) scheduler.queue(job);
+    }
+
+    check(ticks.length === 1 && ticks[0] >= jobs.length && ticks[0] < runs,
+        "Next tick runs after previously queued work even while new work keeps arriving");
+    drain();
+    check(failures.length === 0 && ticks.length === 1, "Next tick runs exactly once");
+}
+
+function checkTickOrder() {
+    const { scheduler, drain } = createHarness();
+    const order: string[] = [];
+    const child: Job = () => {
+        order.push("child");
+        scheduler.queue(() => { order.push("leaf"); });
+    };
+    const canceled: Job = () => { order.push("canceled"); };
+
+    scheduler.queue(() => scheduler.queue(child));
+    scheduler.nextTick(() => {
+        order.push("first");
+        scheduler.nextTick(() => { order.push("fourth"); });
+    });
+    scheduler.queue(child);
+    scheduler.queue(canceled);
+    scheduler.nextTick(() => { order.push("second"); });
+    scheduler.cancel(canceled);
+    scheduler.nextTick(() => { order.push("third"); });
+
+    drain();
+    check(order.join(",") === "child,leaf,first,second,third,fourth",
+        "Next tick callbacks retain FIFO order after descendants, coalescing, and cancellation");
+}
+
+
 function checkCycles() {
     const { scheduler, failures, frame, drain } = createHarness();
     let selfRuns = 0;
@@ -152,4 +198,6 @@ checkSteadyExternalLoad();
 checkSteadyDerivedLoad();
 checkFiniteFanout();
 checkExternalRefresh();
+checkTickUnderExternalLoad();
+checkTickOrder();
 checkCycles();
