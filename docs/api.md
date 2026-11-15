@@ -239,6 +239,25 @@ export function readClass(unit: UnitToken) {
 const partyTargetClass = readClass("party1target")
 ```
 
+### Native aura slots
+
+Use `createAuraSlot(parent, options)` to show a single aura chosen by WoW. The native slot inherits the bounds of the parent frame. Set its filter, frame level and optional sort order when creating it. Style the icon or cooldown through `initializeFrame`.
+
+```ts
+const slot = createAuraSlot(anchor, {
+    filter: "HARMFUL|CROWD_CONTROL",
+    frameLevel: anchor.GetFrameLevel() + 1,
+    sort: "ExpirationOnly",
+    direction: "Reverse",
+    initializeFrame: styleCooldown,
+})
+if (slot.ok) slot.value.activate("target")
+```
+
+Call `activate(unit)` again when a unit token points to a different occupant. Call `reread()` when polling the same unit. It refreshes an active slot without rebinding its unit and is a no-op while the slot is disabled. Use `disable()` to hide the slot and `retire()` when discarding the frame. The four operations return `Result<void>`.
+
+`slot.frame` exposes the native frame for host placement and diagnostics. Use the optional `onActivated(frame, unit)` callback to observe successful binds. A `reread(frame)` callback can provide the host's own native reread and return `true` when it handled the request.
+
 ### Native aura containers
 
 `createAuraContainer` registers groups in the supplied order and returns a hidden, disabled display. Each group has a unique `key`, a native `filter` string, a positive `maxFrameCount`, and an `initializeFrame` callback. Use `sort: "BigDefensive"`, `"ExpirationOnly"`, `"UnitFrameDebuff"`, or `"Default"` and `sortDirection: "Normal"` or `"Reverse"` to request a native sort. `"Default"` selects the client's default sort or falls back to `"UnitFrameDebuff"` if the client omits it. Omitted settings use the client's sorting defaults.
