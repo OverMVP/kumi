@@ -1,4 +1,5 @@
 import type { Element, ElementKey, UIElement } from "./elements";
+import { withReactiveScope } from "./reactive-scope";
 import { ref, type ReadonlyRef, type Ref } from "./reactivity";
 import { fail, ok, type Failure, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
@@ -63,7 +64,11 @@ function compatible(current: UIElement, next: UIElement): boolean {
     for (const name of names) {
         if (changed[name] === undefined) return false;
         if (canBind(current.kind, name) || callbackProps.has(name)) continue;
-        if (!equivalent(previous[name], changed[name], descriptorProps.has(name) ? 2 : 0)) return false;
+        if (name === "cssVars") {
+            const before = propertyNames(previous[name] as Props);
+            const after = changed[name] as Props;
+            if (before.length !== propertyNames(after).length || before.some(variable => after[variable] === undefined)) return false;
+        } else if (!equivalent(previous[name], changed[name], descriptorProps.has(name) ? 2 : 0)) return false;
     }
     return current.children.every((child, index) => compatible(child, next.children[index]));
 }
@@ -82,6 +87,12 @@ function bindRow(read: ReadNode, initial: UIElement, scope: RuntimeScope): UIEle
     for (const name of propertyNames(props)) {
         if (canBind(initial.kind, name)) {
             props[name] = scope.computedResult(() => boundProperty(properties(read())[name]));
+        } else if (name === "cssVars") {
+            const variables: Props = {};
+            for (const variable of propertyNames(props[name] as Props)) {
+                variables[variable] = scope.computedResult(() => boundProperty((properties(read())[name] as Props)[variable]));
+            }
+            props[name] = variables;
         } else if (callbackProps.has(name) && typeof props[name] === "function") {
             props[name] = (...args: unknown[]) => {
                 const callback = properties(read())[name] as (this: void, ...args: unknown[]) => unknown;
@@ -93,17 +104,32 @@ function bindRow(read: ReadNode, initial: UIElement, scope: RuntimeScope): UIEle
     return { ...initial, props, children } as UIElement;
 }
 
+function validateKey(key: ElementKey | undefined, seen: { has(this: object, key: ElementKey): boolean }): Failure | undefined {
+    if (typeof key !== "string" && (typeof key !== "number" || !Number.isFinite(key))) {
+        return fail("Each reactive map row needs a string or finite numeric key");
+    }
+    if (seen.has(key)) return fail(`Duplicate reactive map key '${key}'`);
+}
+
+function mountRow<View>(node: UIElement, scope: RuntimeScope, host: ListHost<View>): Result<Row<View>> {
+    const child = scope.fork();
+    const tree = ref(node);
+    const attempt = scope.protect(() => host.mount(bindRow(() => tree.value, node, child), child));
+    const result = attempt.ok ? attempt.value : attempt;
+    if (result.ok) return ok({ tree, scope: child, view: result.value });
+    child.dispose();
+    return result;
+}
+
 function mountList<View>(read: (this: void) => readonly UIElement[], scope: RuntimeScope, host: ListHost<View>) {
     let rows = new Map<ElementKey, Row<View>>();
 
     function reconcile(nodes: readonly UIElement[]): Failure | undefined {
         const seen = new Set<ElementKey>();
         for (const { key } of nodes) {
-            if (typeof key !== "string" && (typeof key !== "number" || !Number.isFinite(key))) {
-                return fail("Each reactive map row needs a string or finite numeric key");
-            }
-            if (seen.has(key)) return fail(`Duplicate reactive map key '${key}'`);
-            seen.add(key);
+            const invalid = validateKey(key, seen);
+            if (invalid) return invalid;
+            seen.add(key!);
         }
 
         const next = new Map<ElementKey, Row<View>>();
@@ -113,16 +139,13 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
             const key = node.key!;
             let row = rows.get(key);
             if (!row || !compatible(row.tree.value, node)) {
-                const child = scope.fork();
-                created.push(child);
-                const tree = ref(node);
-                const attempt = scope.protect(() => host.mount(bindRow(() => tree.value, node, child), child));
-                const result = attempt.ok ? attempt.value : attempt;
-                if (!result.ok) {
+                const mounted = mountRow(node, scope, host);
+                if (!mounted.ok) {
                     for (const staged of created) staged.dispose();
-                    return result;
+                    return mounted;
                 }
-                row = { tree, scope: child, view: result.value };
+                row = mounted.value;
+                created.push(row.scope);
             }
             next.set(key, row);
             order.push(row.view);
@@ -145,7 +168,147 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
     return subscription.ok ? undefined : subscription;
 }
 
-/** @internal The TSX transform calls this for reactive map children. */
+/** @internal Reconciles a reactive list of already-built descriptors. */
 export function jsxList(this: void, read: (this: void) => readonly UIElement[]): Element<"keyedList"> {
     return { kind: "keyedList", props: { mount: (scope, host) => mountList(read, scope, host) }, children: [] };
+}
+
+interface MapInput<Item> {
+    item: Item;
+    index: number;
+}
+
+interface MapRow<Item, View> {
+    input: Ref<MapInput<Item>>;
+    scope: RuntimeScope;
+    view(this: void): View;
+}
+
+function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapInput<Item>,
+    render: (this: void, item: Item, index: number, key: Key) => UIElement,
+    parent: RuntimeScope, host: ListHost<View>, reorder: (this: void) => void): Result<MapRow<Item, View>> {
+    const scope = parent.fork();
+    const input = ref(initial);
+    let mounted: Row<View> | undefined;
+    let renderScope: RuntimeScope | undefined;
+
+    const subscription = scope.watch(() => {
+        const { item, index } = input.value;
+        const candidate = scope.fork();
+        const result = withReactiveScope(candidate, () => {
+            const node = render(item, index, key);
+            return node.key === key ? node : { ...node, key };
+        });
+        return { candidate, result };
+    }, ({ candidate, result }) => {
+        if (!result.ok) {
+            candidate.dispose();
+            return result;
+        }
+
+        const previous = mounted;
+        const node = result.value;
+        let failure: Failure | undefined;
+        if (previous && compatible(previous.tree.value, node)) {
+            previous.tree.value = node;
+        } else {
+            const replacement = mountRow(node, scope, host);
+            if (!replacement.ok) {
+                candidate.dispose();
+                return replacement;
+            }
+            mounted = replacement.value;
+            const retired = previous?.scope.dispose();
+            if (retired && !retired.ok) failure = retired;
+            if (previous) reorder();
+        }
+
+        const retired = renderScope?.dispose();
+        renderScope = candidate;
+        if (retired && !retired.ok) failure ??= retired;
+        return failure;
+    }, true);
+
+    if (!subscription.ok) {
+        scope.dispose();
+        return subscription;
+    }
+    return ok({ input, scope, view: () => mounted!.view });
+}
+
+function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => readonly Item[],
+    keyBy: (this: void, item: Item, index: number) => Key,
+    render: (this: void, item: Item, index: number, key: Key) => UIElement,
+    usesIndex: boolean, scope: RuntimeScope, host: ListHost<View>): Failure | undefined {
+    let rows = new Map<Key, MapRow<Item, View>>();
+    let orderPending = false;
+
+    function orderRows() {
+        orderPending = false;
+        host.order([...rows.values()].map(row => row.view()));
+    }
+
+    function reorder() {
+        if (orderPending) return;
+        orderPending = true;
+        scope.nextTick(() => {
+            if (orderPending) orderRows();
+        });
+    }
+
+    function readInputs(): Result<Map<Key, MapInput<Item>>> {
+        const inputs = new Map<Key, MapInput<Item>>();
+        const items = read();
+        let invalid: Failure | undefined;
+        items.forEach((item, index) => {
+            if (invalid) return;
+            const key = keyBy(item, index);
+            invalid = validateKey(key, inputs);
+            if (invalid) return;
+            const previous = rows.get(key)?.input.value;
+            const unchanged = previous && previous.item === item && (!usesIndex || previous.index === index);
+            inputs.set(key, unchanged ? previous : { item, index });
+        });
+        return invalid ?? ok(inputs);
+    }
+
+    function reconcile(inputs: Map<Key, MapInput<Item>>): Failure | undefined {
+        const next = new Map<Key, MapRow<Item, View>>();
+        const created: RuntimeScope[] = [];
+        for (const [key, input] of inputs) {
+            let row = rows.get(key);
+            if (!row) {
+                const mounted = mountMapRow(key, input, render, scope, host, reorder);
+                if (!mounted.ok) {
+                    for (const staged of created) staged.dispose();
+                    return mounted;
+                }
+                row = mounted.value;
+                created.push(row.scope);
+            }
+            next.set(key, row);
+        }
+
+        let failure: Failure | undefined;
+        for (const [key, row] of rows) {
+            if (next.has(key)) continue;
+            const disposed = row.scope.dispose();
+            if (!disposed.ok) failure ??= disposed;
+        }
+        for (const [key, input] of inputs) next.get(key)!.input.value = input;
+        rows = next;
+        orderRows();
+        return failure;
+    }
+
+    const subscription = scope.watch(readInputs, inputs => inputs.ok ? reconcile(inputs.value) : inputs, true);
+    scope.onDispose(() => rows.clear());
+    return subscription.ok ? undefined : subscription;
+}
+
+/** @internal The TSX transform calls this for keyed maps over reactive sources. */
+export function jsxMap<Item, Key extends ElementKey>(this: void, read: (this: void) => readonly Item[],
+    keyBy: (this: void, item: Item, index: number) => Key,
+    render: (this: void, item: Item, index: number, key: Key) => UIElement, usesIndex = false): Element<"keyedList"> {
+    return { kind: "keyedList", props: { mount: (scope, host) => mountMap(read, keyBy, render, usesIndex, scope, host) }, children: [] };
 }

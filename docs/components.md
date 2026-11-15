@@ -21,6 +21,8 @@ the declared dimensions.
 
 Render lists with `map` and a stable `key`. Put `members.value.map(...)` directly in JSX to subscribe that list to changes. A selector such as `visibleMembers().map(...)` tracks refs read by the selector. Replace the ref's array to add, remove, or reorder members. An ordinary array works with the same syntax and renders its current contents. See [KeyedList.tsx](../examples/KeyedList.tsx).
 
+Each keyed row runs in its own reactive scope. Changing one item or a ref read by a row rerenders that row while compatible native views and their bindings stay mounted. Removing a key disposes the row and its subscriptions.
+
 ```tsx
 import type { ReadonlyRef } from "@kumi/core"
 

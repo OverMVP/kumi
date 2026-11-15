@@ -41,7 +41,7 @@
 - Keep schema errors, field errors from host actions, and form-wide errors separate. Clearing a successful field write leaves other fields' errors intact.
 - Keep translation optional in `@kumi/translate`. Configure the resolver at the application entry and call `useT()` in consumers. Put catalogs and locale selection in the host.
 - Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
-- Write lists with `map` and stable JSX keys. The TSX build defers direct map children over refs and selectors. Reconcile compatible native rows by key, update their bindings, and dispose removed row scopes.
+- Write lists with `map` and stable JSX keys. The TSX build defers direct reactive map children. Run each row inside its own reactive scope, update compatible bindings in place, and dispose removed rows. Keep row identity derived from the item and use the index for layout.
 - Keep pure color operations, including sRGB contrast, in `utils/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
 - Bind text color and font size on the text region. Validate plain hex colors before applying them. A native host may resolve font size to a font object to apply its own font and accessibility rules.
 - Keep portable formatting and value helpers in `utils/`. They work without a host, DOM, or UI runtime. Put game-localized formatting and restricted value reads in the host adapter.
