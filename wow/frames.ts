@@ -1,5 +1,5 @@
 import type {
-    Cooldown, GameTooltip, MinimapFrameAPI, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimFlipBookAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
+    Cooldown, GameTooltip, LuaMultiReturn, MinimapFrameAPI, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimFlipBookAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
     SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
@@ -180,10 +180,15 @@ export interface BackdropInfo {
     insets?: { left?: number; right?: number; top?: number; bottom?: number };
 }
 
+type BackdropColorChannel = number | SecretValue<number>;
+type BackdropColor = LuaMultiReturn<[] | [BackdropColorChannel, BackdropColorChannel, BackdropColorChannel, BackdropColorChannel]>;
+
 /** Methods provided by Blizzard's BackdropTemplate mixin. */
 export type BackdropFrame<T extends FrameType = "Frame"> = FrameMap[T] & {
     SetBackdrop(this: object, info?: BackdropInfo): void;
     GetBackdrop(this: object): BackdropInfo | undefined;
+    GetBackdropColor(this: object): BackdropColor;
+    GetBackdropBorderColor(this: object): BackdropColor;
     SetBackdropColor(this: object, red: number, green: number, blue: number, alpha?: number): void;
     SetBackdropBorderColor(this: object, red: number, green: number, blue: number, alpha?: number): void;
 };

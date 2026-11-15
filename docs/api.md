@@ -185,7 +185,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `configureAuraMouse(button, mode)` | Set aura hover mode to `shown`, `combat`, or `hidden` and let clicks pass through. |
 | `createBarShade(bar, fill, options?)` | Attach a gradient to a native status-bar fill. Returns a `Result<BarShade>`. |
 | `openColorPicker(options)` | Open the native Blizzard RGB picker with an initial value, a change callback, and an optional live preview callback. Returns a `Result`. |
-| `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
+| `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. Its color getters return zero values or four potentially restricted channels. Reveal the channels before using the mixin setters. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
 | `asTexture(region)` | Read a `Texture` from a mixed native region list. Returns `undefined` for absent, secret, forbidden, or non-texture regions. |
