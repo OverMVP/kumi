@@ -12,6 +12,8 @@ export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-acce
 export { createEvents } from "./events";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
+export { createHealPrediction } from "./heal-prediction";
+export type { HealPrediction, HealPredictionLook, HealPredictionOptions, HealPredictionStyle } from "./heal-prediction";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";
 export type { WoWCVarEntry, WoWCVarInfo, WoWRawCVars } from "./cvars";
 export { wowCVarSchema } from "./cvar-schema";
