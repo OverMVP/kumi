@@ -10,7 +10,7 @@
 - Keep the backdrop mixin methods on `BackdropFrame`. The literal `"BackdropTemplate"` overload preserves the original frame kind.
 - Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.
 - Use the typed legacy group size and inventory calls in `wow/native.ts`. Reveal both optional durability values before arithmetic. Equipped item textures can be file IDs or paths, and may be unavailable or restricted.
-- Pass restricted numeric values directly to native status bar setters. Read them through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
+- Pass restricted numeric values directly to native status bar setters. For JSX bindings and refs, box them with `statusBarValue` so only wrapper identity is compared. Read restricted values through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
 - Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.
 - Use the typed `luaString` adapter for Lua pattern iteration and native byte ranges.
 - Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
@@ -41,7 +41,7 @@ Current implementation: scoped WoW events, typed frame creation, and client-deri
 
 Image dimensions accept bindings. Preserve the intrinsic aspect ratio when one dimension is omitted. The WoW host can apply texture-specific styling through the native image hook.
 
-Native WoW JSX supports frame, text, image, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `@kumi/ui` exposes the last three controls as `Switch`, `Slider`, and `Select`. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
+Native WoW JSX supports frame, text, image, statusbar, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `@kumi/ui` exposes the last three controls as `Switch`, `Slider`, and `Select`. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
 
 Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `Box` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
 

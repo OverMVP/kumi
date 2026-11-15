@@ -12,6 +12,29 @@ Pass `style={styles.panel}` when your build emits CSS rules as property tables. 
 
 Text and heading nodes also take `color` and `fontSize` bindings. Use `#rrggbb` for color and a positive size in UI units. These props update the mounted text only. In WoW, `mountNative` accepts a `fontSize(region, size)` option when the host needs to pick a font object for that size.
 
+## Display a status bar
+
+`<statusbar>` takes `min`, `max`, and `value` as static values or bindings, alongside the usual layout props such as `width`, `height`, `anchor`, and `shown`. The WoW renderer applies bounds before the value and updates only the mounted bar. Set `smooth` to use native interpolation where available.
+
+Wrap restricted WoW numbers with `statusBarValue` before storing them in a ref. Keep ordinary numbers as plain values.
+
+```tsx
+import * as UI from "@kumi/core"
+import { api, statusBarValue } from "@kumi/wow"
+
+const health = UI.ref<UI.StatusBarValue>(0)
+const maximum = UI.ref<UI.StatusBarValue>(1)
+
+function readHealth(unit: string) {
+    maximum.value = statusBarValue(api.UnitHealthMax(unit))
+    health.value = statusBarValue(api.UnitHealth(unit))
+}
+
+const bar = <statusbar width={180} height={14} min={0} max={maximum} value={health} smooth />
+```
+
+Pass `part` to identify a bar in the optional `statusbar` mount callback, where the host can apply its own texture or color.
+
 ## Render a keyed list
 
 [KeyedList.tsx](../examples/KeyedList.tsx) renders rows from a ref. `For` accepts a readonly array, a ref, or a computed result as `each`. `keyBy` returns a unique string or finite number for each item. Use a stable identifier so each retained row keeps its frame and local state across inserts and reordering.

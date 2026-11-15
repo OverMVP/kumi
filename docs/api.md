@@ -229,6 +229,8 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
 
+For JSX status bars, use `statusBarValue(value)` from `@kumi/wow` to box a secret number before storing it in a ref or passing it into the tree. The WoW renderer unwraps it at the native setters. Use the optional `statusbar(bar, props, scope)` mount callback to configure the native texture or color.
+
 ### Console variables
 
 `cvars` uses each variable's name to infer its value type. A read returns `undefined` when the client has no readable value or the value is outside the schema. Writes and registration return `Result<void>`.

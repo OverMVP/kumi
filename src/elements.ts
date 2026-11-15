@@ -36,6 +36,14 @@ export interface Anchor {
 }
 
 export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
+
+declare const nativeStatusBarValue: unique symbol;
+
+/** A numeric value or an opaque number supplied by a native host. */
+export type StatusBarValue = number | {
+    readonly [nativeStatusBarValue]: true;
+    readonly nativeValue: unknown;
+};
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
@@ -69,6 +77,13 @@ interface NativeProps {
         color?: Binding<string>;
         align?: "LEFT" | "CENTER" | "RIGHT";
         heading?: HeadingLevel;
+    };
+    statusbar: NativeLayout & {
+        part?: string;
+        min: Binding<StatusBarValue>;
+        max: Binding<StatusBarValue>;
+        value: Binding<StatusBarValue>;
+        smooth?: boolean;
     };
     button: NativeLayout & { value: Binding<string>; disabled?: Binding<boolean>; onClick?(this: void): void };
     editbox: NativeLayout & {
