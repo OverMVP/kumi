@@ -418,6 +418,45 @@ const result = slot === undefined
 
 `create` takes an explicit per-character flag. The host chooses where to put a new macro. [Macro book source](../wow/macro-book.ts)
 
+### HUD fonts and rounded textures
+
+`createFontCache` reuses a native `FontObject` per face, size and outline. Choose a unique name prefix for each cache because WoW registers font names globally. Call `refresh()` after changing the host's font face paths or scale. Mounted text picks up changes on the same native object. `revision()` changes when the configuration changes and can invalidate cached text measurements.
+
+```ts
+import { api, createFontCache, createRoundedTextures, type Frame } from "@kumi/wow"
+
+const typography = { file: "Fonts\\FRIZQT__.TTF", scale: 1 }
+const fonts = createFontCache({
+    namePrefix: "MyAddonHud",
+    defaultFace: "body",
+    readFaces: () => ({ body: typography.file }),
+    readScale: () => typography.scale,
+})
+const corners = createRoundedTextures({
+    directory: () => "Interface\\AddOns\\MyAddon\\Assets\\",
+    fallback: () => "Interface\\Buttons\\WHITE8X8",
+    radii: [2, 4, 6, 8],
+    stretched: api.Enum?.UITextureSliceMode?.Stretched,
+})
+
+export function decorateHud(parent: Frame) {
+    const label = parent.CreateFontString(undefined, "OVERLAY")
+    label.SetFontObject(fonts.get(12, "body", "thin"))
+    label.SetPoint("CENTER")
+    const background = corners.create(parent, 6)
+    background.SetAllPoints(parent)
+}
+
+export function setHudTextScale(scale: number) {
+    typography.scale = scale
+    fonts.refresh()
+}
+```
+
+Rounded assets are named `Round<radius>`, with `Border` for outlines and `L` or `R` before `Border` for optional one-sided art. Include `Round0` and `Round0Border` for square corners. `create` creates a native texture and `apply` updates art on an existing texture. For missing art, the adapter tries smaller supported radii, then uses the square fallback color texture. A missing outline stays transparent.
+
+Use `const masked = corners.bindStatusBarFill(bar, fill)` to keep the corners anchored to the whole status bar while the client changes the fill's width. Call `const mask = masked.setRadius(6)` when applying a style. Pass that mask to a gradient overlay that shares the bar's clipping. Radius zero returns an unmasked square, and the texture uses rounded art directly when the client cannot slice a mask. [Font cache](../wow/font-cache.ts), [rounded textures](../wow/rounded-texture.ts)
+
 ### Textures and animations
 
 ```ts

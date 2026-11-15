@@ -31,8 +31,6 @@ export { openColorPicker, type ColorPickerOptions } from "./color-picker";
 export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraGroupFilter } from "./aura-container";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
-export { createHealPrediction } from "./heal-prediction";
-export type { HealPrediction, HealPredictionLook, HealPredictionOptions, HealPredictionStyle } from "./heal-prediction";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";
 export type { WoWCVarEntry, WoWCVarInfo, WoWRawCVars } from "./cvars";
 export { wowCVarSchema } from "./cvar-schema";
