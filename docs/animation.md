@@ -85,11 +85,16 @@ reduced-motion setting. An animation's own `motion` option overrides it.
 - `popIn`, `popOut`;
 - `slideIn(side)`, `slideOut(side)`;
 - `shake`, `hop`, `flash`, `ripple`.
+- `burst` grows a proc or impact and fades it away in 0.45 seconds, from scale 1 to 1.35 and alpha 0.9 to 0.
+- `glimmer` fades an accent up to alpha 0.7 and back to zero over 2 seconds, then rests for 1.2 seconds.
+- `attention` nudges a badge with one scale pop to 1.15 and back over 0.22 seconds. Increase `times` to fit up to 16 pops in the same duration.
+- `drift` lifts a mote by 8 pixels over a 4-second loop, reaching alpha 1 before fading out and resetting while transparent.
+- `beacon` pulses an alert between alpha 1 at scale 1.04 and alpha 0.3 at scale 1, spending 0.45 seconds on each leg.
+- `enter` shows an alert with `popIn` over 0.18 seconds. Optionally set `slide` to the side it enters from and `distance` in pixels (8 by default).
+- `exit` fades an alert out over 0.12 seconds. Optionally set `slide` to the side it leaves towards and `distance` in pixels (8 by default).
 
-**Texture presets:** `spin`, `sway`, `flipbook`.
-
-Every preset takes an options object with defaults (duration, distance, scale…). Moves and turns return to where they
-started, so loops do not drift.
+**Texture presets:** `spin`, `sway`, `flipbook`. For continuous ring rotation, use `spin({ duration, degrees })` with a full turn
+of `-360` clockwise or `360` counterclockwise and a duration in seconds per turn.
 
 ## Steps
 

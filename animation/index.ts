@@ -7,5 +7,6 @@ export { easeFromSmoothing, easeProgress, nativeSmoothing } from "./ease";
 export type { NativeSmoothing } from "./ease";
 import * as presets from "./presets";
 export { presets };
-export type { BreatheOptions, FadeOptions, FlashOptions, FloatOptions, HeartbeatOptions, HopOptions, PopOptions, PulseOptions, RippleOptions,
-    ShakeOptions, Side, SlideOptions, SpinOptions } from "./presets";
+export type { AttentionOptions, BeaconOptions, BreatheOptions, BurstOptions, DriftOptions, EnterOptions, ExitOptions, FadeOptions, FlashOptions,
+    FloatOptions, GlimmerOptions, HeartbeatOptions, HopOptions, PopOptions, PulseOptions, RippleOptions, ShakeOptions, Side, SlideOptions,
+    SpinOptions } from "./presets";

@@ -41,5 +41,9 @@ export function checkAnimationTypes(frame: Frame, texture: Texture) {
     createElement("div", { ref: mergeRefs(pop.ref, own) });
     // @ts-expect-error Unknown preset options are rejected.
     presets.pulse({ speed: 2 });
+    // @ts-expect-error Burst has no repeat count.
+    presets.burst({ times: 2 });
+    // @ts-expect-error Drift has no rotation option.
+    presets.drift({ degrees: 90 });
     return { frameRef, panel: createFrame("Frame") };
 }

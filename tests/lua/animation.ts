@@ -1,7 +1,7 @@
 /** Lua 5.1 behavior test for @kumi/animation and its native backend. Run through the host's TSTL build. */
 import { createRuntime } from "../../src/runtime";
-import { planAnimation } from "../../animation/spec";
-import { cycleAnimation } from "../../animation/cycle";
+import { finalAlpha, planAnimation, type RegionAnimation } from "../../animation/spec";
+import { cycleAnimation, scaleFactors } from "../../animation/cycle";
 import { easeProgress } from "../../animation/ease";
 import { createAnimation, createTicker, playWhileVisible, useAnimation, type AnimationTarget } from "../../wow/animation";
 import * as presets from "../../animation/presets";
@@ -263,6 +263,8 @@ const regionPresets = {
     fadeIn: presets.fadeIn(), fadeOut: presets.fadeOut(), pulse: presets.pulse(), blink: presets.blink(), breathe: presets.breathe(),
     heartbeat: presets.heartbeat(), float: presets.float(), popIn: presets.popIn(), popOut: presets.popOut(), slideIn: presets.slideIn("left"),
     slideOut: presets.slideOut("top"), shake: presets.shake(), hop: presets.hop(), flash: presets.flash(), ripple: presets.ripple({ rest: 0.4 }),
+    burst: presets.burst(), glimmer: presets.glimmer(), attention: presets.attention(), drift: presets.drift(), beacon: presets.beacon(),
+    enter: presets.enter(), exit: presets.exit(),
 };
 for (const [name, spec] of Object.entries(regionPresets)) check(planAnimation(spec).ok, "preset " + name);
 check(planAnimation(presets.spin()).ok && planAnimation(presets.sway()).ok, "texture presets");
@@ -279,6 +281,80 @@ for (const step of regionPresets.heartbeat.steps) beat *= (step as { scale: read
 check(near(beat, 1), "heartbeat returns to scale 1");
 const swayTurn = presets.sway().steps.reduce((sum, step) => sum + step.rotate, 0);
 check(near(swayTurn, 0), "sway returns to its angle");
+
+const spinTurn = presets.spin().steps.reduce((sum, step) => sum + step.rotate, 0);
+check(near(spinTurn % 360, 0), "spin returns to the same angle after a full turn");
+
+function netScale(spec: RegionAnimation): boolean {
+    let x = 1;
+    let y = 1;
+    for (const step of spec.steps) {
+        if (!step.scale) continue;
+        const [fromX, fromY] = scaleFactors(step.scale[0]);
+        const [toX, toY] = scaleFactors(step.scale[1]);
+        x *= toX / fromX;
+        y *= toY / fromY;
+    }
+    return near(x, 1) && near(y, 1);
+}
+
+const glimmerPlan = planAnimation(regionPresets.glimmer);
+if (glimmerPlan.ok) {
+    check(glimmerPlan.value.loop === "repeat" && near(glimmerPlan.value.length, 3.2)
+        && near(glimmerPlan.value.steps[1].endDelay, 1.2), "glimmer holds transparent before repeating");
+    check(regionPresets.glimmer.steps[0].alpha?.[0] === 0 && finalAlpha(glimmerPlan.value) === 0,
+        "glimmer returns to transparent");
+}
+
+const repeatedAttention = presets.attention({ times: 3, scale: 1.2, duration: 0.6 });
+const attentionPlan = planAnimation(repeatedAttention);
+check(attentionPlan.ok && attentionPlan.value.loop === undefined && near(attentionPlan.value.length, 0.6)
+    && attentionPlan.value.steps.length === 6 && netScale(repeatedAttention), "attention returns to scale 1 after three pops");
+
+check(presets.attention({ times: 1e16 }).steps.length === 32, "attention bounds the number of generated native steps");
+
+const driftPlan = planAnimation(regionPresets.drift);
+if (driftPlan.ok) {
+    const fade = driftPlan.value.steps[2];
+    const reset = driftPlan.value.steps[3];
+    check(driftPlan.value.loop === "repeat" && near(driftPlan.value.length, 4) && netMove(regionPresets.drift),
+        "drift returns to the anchor within the configured period");
+    check(regionPresets.drift.steps[1].alpha?.[0] === 0 && finalAlpha(driftPlan.value) === 0
+        && near(fade.start + fade.duration, reset.start), "drift starts transparent and resets once the fade ends");
+}
+
+const beaconPlan = planAnimation(regionPresets.beacon);
+if (beaconPlan.ok) {
+    const [light, grow] = beaconPlan.value.steps;
+    check(beaconPlan.value.loop === "bounce" && light.start === grow.start && light.duration === grow.duration
+        && light.step.alpha?.[0] === 1 && light.step.alpha?.[1] === 0.3
+        && grow.step.scale?.[0] === 1.04 && grow.step.scale?.[1] === 1,
+        "beacon reverses synchronized scale and alpha to restore the bright pose");
+}
+
+const slideEnter = presets.enter({ slide: "left", distance: 12 });
+const enterPlan = planAnimation(slideEnter);
+check(enterPlan.ok && enterPlan.value.steps.length === 4 && enterPlan.value.steps[2].start === 0
+    && slideEnter.steps[2].move?.[0] === -12 && netMove(slideEnter)
+    && enterPlan.value.keepFinalAlpha && finalAlpha(enterPlan.value) === 1, "enter places a pop and a slide on the same timeline");
+const slideExit = presets.exit({ slide: "top", distance: 12 });
+const exitPlan = planAnimation(slideExit);
+check(exitPlan.ok && exitPlan.value.steps.length === 2 && exitPlan.value.steps[1].start === 0
+    && slideExit.steps[0].move?.[1] === 12 && exitPlan.value.keepFinalAlpha
+    && finalAlpha(exitPlan.value) === 0, "exit slides and fades out together");
+
+const burstRegion = new MockRegion();
+const burst = createAnimation(asTarget(burstRegion), regionPresets.burst);
+check(burst.ok, "create native burst");
+if (burst.ok) {
+    const group = burstRegion.groups[0];
+    const [grow, fade] = group.animations;
+    check(group.animations.map(item => item.kind).join(",") === "Scale,Alpha"
+        && grow.last("SetSmoothing")?.[1] === "OUT" && fade.last("SetSmoothing")?.[1] === "OUT"
+        && grow.last("SetStartDelay")?.[1] === fade.last("SetStartDelay")?.[1], "burst grows and fades in parallel with OUT smoothing");
+    check(describe([grow.last("SetScaleFrom")!, grow.last("SetScaleTo")!]) === "SetScaleFrom 1 1; SetScaleTo 1.35 1.35"
+        && fade.last("SetFromAlpha")?.[1] === 0.9 && fade.last("SetToAlpha")?.[1] === 0, "burst uses the proc scale and alpha range");
+}
 
 // 9. useAnimation through a ref: plays requested before mount, disposes on release.
 mode = "full";

@@ -170,7 +170,7 @@ export interface ShakeOptions {
 
 /** Shake around the anchor and stop where it started. */
 export function shake({ duration = 0.3, distance = 4, times = 3, axis = "x" }: ShakeOptions = {}): RegionAnimation {
-    const swings = Math.max(1, Math.floor(times));
+    const swings = Math.min(16, Math.max(1, Math.floor(times)));
     const leg = duration / (swings * 2);
     const offset = (value: number): MoveStep["move"] => axis === "x" ? [value, 0] : [0, value];
     const steps: MoveStep[] = [{ move: offset(distance), duration: leg / 2, ease: "out" }];
@@ -214,26 +214,136 @@ export function flash({ duration = 0.3, peak = 1, base = 0 }: FlashOptions = {})
     return { keepFinalAlpha: true, steps };
 }
 
-export interface RippleOptions {
+export interface BurstOptions {
     duration?: number;
-    /** Scale at the end of the ripple. */
+    /** Scale at the end. */
     scale?: number;
     /** Opacity at the start. */
     peak?: number;
+    origin?: Origin;
+}
+
+function growAndFade(duration: number, scale: number, peak: number, origin: Origin, fadeEase: Ease, rest?: number): RegionStep[] {
+    return [
+        { scale: [1, scale], duration, ease: "out", origin, endDelay: rest },
+        { at: "<", alpha: [peak, 0], duration, ease: fadeEase },
+    ];
+}
+
+/** Grow and fade out for a one-shot proc or impact. */
+export function burst({ duration = 0.45, scale = 1.35, peak = 0.9, origin = center }: BurstOptions = {}): RegionAnimation {
+    return { keepFinalAlpha: true, steps: growAndFade(duration, scale, peak, origin, "out") };
+}
+
+export interface RippleOptions extends BurstOptions {
     /** Repeat with this rest in seconds. A one-shot ripple when left out. */
     rest?: number;
-    origin?: Origin;
 }
 
 /** Grow and fade away, like a ping. */
 export function ripple({ duration = 0.6, scale = 1.5, peak = 0.6, rest, origin = center }: RippleOptions = {}): RegionAnimation {
+    return { loop: rest === undefined ? undefined : "repeat", steps: growAndFade(duration, scale, peak, origin, "in", rest) };
+}
+
+export interface GlimmerOptions {
+    /** Seconds for the fade in and out, before the rest. */
+    duration?: number;
+    peak?: number;
+    rest?: number;
+}
+
+/** Fade up from transparent, fade back out and hold before repeating. */
+export function glimmer({ duration = 2, peak = 0.7, rest = 1.2 }: GlimmerOptions = {}): RegionAnimation {
+    const rise = duration * 0.45;
     return {
-        loop: rest === undefined ? undefined : "repeat",
+        loop: "repeat",
         steps: [
-            { scale: [1, scale], duration, ease: "out", origin, endDelay: rest },
-            { at: "<", alpha: [peak, 0], duration, ease: "in" },
+            { alpha: [0, peak], duration: rise, ease: "inOut" },
+            { alpha: [peak, 0], duration: duration - rise, ease: "inOut", endDelay: rest },
         ],
     };
+}
+
+export interface AttentionOptions {
+    /** Seconds for all pops. */
+    duration?: number;
+    scale?: number;
+    /** Number of pops in this one-shot, rounded down and bounded to 1–16. */
+    times?: number;
+    origin?: Origin;
+}
+
+/** Pop up and settle back to the region's original scale. */
+export function attention({ duration = 0.22, scale = 1.15, times = 1, origin = center }: AttentionOptions = {}): RegionAnimation {
+    const pops = Number.isFinite(times) ? Math.min(16, Math.max(1, Math.floor(times))) : 1;
+    const leg = duration / (2 * pops);
+    const steps: ScaleStep[] = [];
+    for (let pop = 0; pop < pops; pop++) {
+        steps.push(
+            { scale: [1, scale], duration: leg, ease: "out", origin },
+            { scale: [1, 1 / scale], duration: leg, ease: "inOut", origin },
+        );
+    }
+    return { steps };
+}
+
+export interface DriftOptions {
+    /** Seconds per loop, including the hidden reset. */
+    duration?: number;
+    distance?: number;
+    peak?: number;
+}
+
+/** Rise while fading in and out. Return to the anchor while transparent. */
+export function drift({ duration = 4, distance = 8, peak = 1 }: DriftOptions = {}): RegionAnimation {
+    const reset = Math.min(instant, duration * 0.01);
+    const travel = duration - reset;
+    const fadeOutAt = travel * 0.55;
+    return {
+        loop: "repeat",
+        steps: [
+            { move: [0, distance], duration: travel },
+            { at: 0, alpha: [0, peak], duration: travel * 0.3, ease: "out" },
+            { at: fadeOutAt, alpha: [peak, 0], duration: travel - fadeOutAt, ease: "in" },
+            { at: travel, move: [0, -distance], duration: reset },
+        ],
+    };
+}
+
+export interface BeaconOptions extends PulseOptions {
+    /** Scale at the bright end. */
+    scale?: number;
+    origin?: Origin;
+}
+
+/** Pulse between bright, enlarged and dim, resting poses. */
+export function beacon({ duration = 0.45, high = 1, low = 0.3, ease = "inOut", scale = 1.04, origin = center }: BeaconOptions = {}): RegionAnimation {
+    const light = pulse({ duration, high, low, ease });
+    return { ...light, steps: [...light.steps, { at: "<", scale: [scale, 1], duration, ease, origin }] };
+}
+
+export interface EnterOptions extends PopOptions {
+    /** Side to enter from. */
+    slide?: Side;
+    distance?: number;
+}
+
+/** Fade and scale into place, optionally sliding in from a side. */
+export function enter({ duration = 0.18, scale, origin, slide, distance }: EnterOptions = {}): RegionAnimation {
+    const pop = popIn({ duration, scale, origin });
+    if (slide === undefined) return pop;
+    const movement = slideIn(slide, { duration, distance, fade: false });
+    return { ...pop, steps: [...pop.steps, ...movement.steps] };
+}
+
+export interface ExitOptions extends Pick<SlideOptions, "duration" | "distance"> {
+    /** Side to leave towards. */
+    slide?: Side;
+}
+
+/** Fade out, optionally sliding away from the anchor. */
+export function exit({ duration = 0.12, slide, distance }: ExitOptions = {}): RegionAnimation {
+    return slide === undefined ? fadeOut({ duration }) : slideOut(slide, { duration, distance });
 }
 
 export interface SpinOptions {
