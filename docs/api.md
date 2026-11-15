@@ -201,6 +201,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `setFrameEventListening(frame, event, enabled)` | Change one native subscription when its current state is readable. Returns a `Result`. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
+| `createSecureUnitButton(parent, options)` | Create a native unit button for targeting and the unit menu. Supports Blizzard pings when available. Returns a `Result`. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
 | `clock` | WoW timer adapter for `createRuntime`. |
 | `frameDriver` | WoW frame driver with a high-resolution clock and combat-aware time budgets. |
