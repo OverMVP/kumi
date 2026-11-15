@@ -9,14 +9,14 @@ function valueExpression(ts, reference) {
     return ts.isIdentifier(reference) ? reference : undefined;
 }
 
-function isDirectUse(ts, original) {
+function isAllowedUse(ts, original, allowCall) {
     let expression = original;
     while (expression.parent && ts.skipOuterExpressions(expression.parent) === original) expression = expression.parent;
 
     const parent = expression.parent;
     return parent?.expression === expression && (
-        ts.isCallExpression(parent) || ts.isNewExpression(parent)
-        || ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)
+        ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)
+        || allowCall && (ts.isCallExpression(parent) || ts.isNewExpression(parent))
     );
 }
 
@@ -29,7 +29,7 @@ function valueSymbol(ts, checker, reference) {
     }
 
     const expression = valueExpression(ts, reference);
-    if (!expression || isDirectUse(ts, expression) || ts.isWriteOnlyAccess(expression)) return undefined;
+    if (!expression || isAllowedUse(ts, expression, reference.text !== "Boolean") || ts.isWriteOnlyAccess(expression)) return undefined;
     return ts.isShorthandPropertyAssignment(parent) && parent.name === reference
         ? checker.getShorthandAssignmentValueSymbol(parent)
         : checker.getSymbolAtLocation(reference);
@@ -44,7 +44,10 @@ export function lintLuaBuiltinValues(ts, source, checker, report, program) {
             const declaration = valueSymbol(ts, checker, node)?.valueDeclaration;
             if (declaration && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
                 const name = node.text;
-                report(node, "Lua requires a direct " + name + "(...) call. For a callback, use value => " + name + "(value).");
+                const message = name === "Boolean"
+                    ? "Lua does not support the global Boolean conversion. Use an explicit comparison suited to the value type."
+                    : "Lua requires a direct " + name + "(...) call. For a callback, use value => " + name + "(value).";
+                report(node, message);
             }
         }
         ts.forEachChild(node, visit);

@@ -31,9 +31,14 @@ function diagnostics(text, extra = {}) {
     const source = program.getSourceFile(fixturePath);
     const result = [];
     lintLuaBuiltinValues(ts, source, program.getTypeChecker(), (node, message) => {
-        assert.match(message, /use value => (Boolean|Number|String)\(value\)/);
+        const reference = node.getText(source);
+        if (reference === "Boolean" || reference === '"Boolean"') {
+            assert.equal(message, "Lua does not support the global Boolean conversion. Use an explicit comparison suited to the value type.");
+        } else {
+            assert.match(message, /use value => (Number|String)\(value\)/);
+        }
         const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-        result.push([line + 1, character + 1, node.getText(source)]);
+        result.push([line + 1, character + 1, reference]);
     }, program);
     return result;
 }
@@ -77,33 +82,74 @@ test("reports destructured properties only when they resolve to a global builtin
     ]);
 });
 
-test("allows direct calls, static properties, declarations, and type positions", () => {
+test("reports calls and construction of the global Boolean builtin at the reference", () => {
     const fixture = [
-        'const converted = [Boolean(1), Number("1"), String(1)];',
-        "[1].filter(value => Boolean(value));",
+        "Boolean(true);",
+        "globalThis.Boolean(false);",
+        'globalThis["Boolean"](0);',
+        "(((Boolean)))(true);",
+        "(Boolean as BooleanConstructor)(1);",
+        "Boolean!(1);",
+        "(Boolean satisfies BooleanConstructor)(1);",
+        "Boolean?.(0);",
+        "globalThis.Boolean?.(false);",
+        'globalThis["Boolean"]?.(0);',
+        "new Boolean(true);",
+        'new (globalThis["Boolean"])(1);',
+    ].join("\n");
+    assert.deepEqual(diagnostics(fixture), [
+        [1, 1, "Boolean"],
+        [2, 12, "Boolean"],
+        [3, 12, '"Boolean"'],
+        [4, 4, "Boolean"],
+        [5, 2, "Boolean"],
+        [6, 1, "Boolean"],
+        [7, 2, "Boolean"],
+        [8, 1, "Boolean"],
+        [9, 12, "Boolean"],
+        [10, 12, '"Boolean"'],
+        [11, 5, "Boolean"],
+        [12, 17, '"Boolean"'],
+    ]);
+});
+
+test("allows Number and String calls, static properties, writes, and type positions", () => {
+    const fixture = [
+        'const converted = [Number("1"), String(1)];',
+        "[1].map(value => String(value));",
         '(Number as NumberConstructor)!("1");',
         "(String satisfies StringConstructor)(1);",
         "Number.isFinite(1);",
+        "Boolean.prototype.valueOf;",
+        'globalThis["Boolean"].prototype;',
         'const checks = { Boolean: Number["isNaN"], Number: Number.isFinite, String: 1 };',
         'const value: String = "one";',
         "type Globals = [typeof Boolean, Number, typeof String];",
         "interface Numeric extends Number {}",
         "declare const replacement: BooleanConstructor;",
         "globalThis.Boolean = replacement;",
+        'globalThis["Boolean"] = replacement;',
     ].join("\n");
     assert.deepEqual(diagnostics(fixture), []);
 });
 
 test("allows values shadowed by local and imported symbols", () => {
     const fixture = [
-        'import { String } from "./lua-builtin-values-local";',
-        "function local(Boolean: (value: number) => boolean) { return [1].filter(Boolean); }",
+        'import { Boolean, String } from "./lua-builtin-values-local";',
+        "function local(Boolean: (value: number) => boolean) { return Boolean(1) && [1].filter(Boolean).length > 0; }",
+        "Boolean(1);",
+        "(Boolean satisfies (value: number) => boolean)?.(1);",
         "{ const Number = (value: string) => value.length; const alias = Number; }",
         "const formatters = { String };",
         "const values = [1].map(String);",
         "const own = { Boolean(value: number) { return value !== 0; } };",
         "[1].filter(own.Boolean);",
+        'own["Boolean"]?.(1);',
+        "{ const globalThis = own; globalThis.Boolean(0); }",
     ].join("\n");
-    const extra = { "lua-builtin-values-local.ts": "export function String(value: number) { return value.toFixed(); }" };
+    const extra = {
+        "lua-builtin-values-local.ts": "export function String(value: number) { return value.toFixed(); }\n"
+            + "export function Boolean(value: number) { return value !== 0; }",
+    };
     assert.deepEqual(diagnostics(fixture, extra), []);
 });
