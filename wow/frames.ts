@@ -6,7 +6,7 @@ import type {
 } from "@kumi/wow-generated";
 import { api } from "./native";
 
-type CommonScripts = {
+export type CommonScripts = {
     OnShow: [];
     OnHide: [];
     OnEnter: [motion: boolean];

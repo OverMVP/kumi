@@ -21,6 +21,7 @@ export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFr
     Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
+export { hookScript, hookSecureMethod } from "./native-hooks";
 export { readClassColor } from "./class-colors";
 export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";

@@ -25,6 +25,7 @@ kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a
 - [Module dependencies](docs/modules.md) shows declarative `imports`, `exports`, and typed `context.services`.
 - [Components and forms](docs/components.md) shows native WoW JSX, local and shared state, validation, transitions, and result pipelines.
 - [Native animations](docs/animation.md) covers typed JSX refs, playback, reduced motion, and native animation groups.
+- [Scoped native hooks](docs/native-hooks.md) covers scope-owned post-hooks for native frame scripts and methods.
 - [Images and asset packaging](docs/assets.md) shows static image imports, TGA output, and browser preview integration.
 - [Experimental TypeScript compiler](docs/compiler.md) documents the Rust Lua backend and supported syntax.
 - [API reference](docs/api.md) covers elements and controls, reactive state, routines, themes, and the WoW adapter.

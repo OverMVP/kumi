@@ -19,6 +19,7 @@
 - Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
+- Use `hookScript` and `hookSecureMethod` for scoped post-hooks on native frames. Capture a scope during setup for later callbacks, and leave the original script or method intact. See [Scoped native hooks](docs/native-hooks.md).
 - Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
 
 - Create protected unit controls with `createSecureUnitButton` in `wow/`. Keep Blizzard targeting, right-click menus and optional ping support on secure attributes. Build or reconfigure those buttons outside combat.
@@ -65,6 +66,7 @@
 - Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
 - Use public string and numeric refs as text children. Let the mounted binding read those fragments and keep secret values on native setters. Check original TSX for eager ref reads before JSX transforms move them into callbacks. See [Reactive reads in JSX](docs/reactive-jsx.md).
 - In Lua 5.1, copy a mutable classic for-loop initializer into a `const` inside the iteration before capturing it in a callback that can outlive that iteration. The Lua lint accepts callbacks whose synchronous use it can prove.
+- Call the JavaScript conversion builtins Boolean, Number, and String directly in Lua-targeted TypeScript. Pass an explicit lambda when a callback needs a conversion.
 - Write lists with `map` and stable JSX keys. The TSX build defers direct reactive map children. Run each row inside its own reactive scope, update compatible bindings in place, and dispose removed rows. Keep row identity derived from the item and use the index for layout.
 - Keep pure color operations, including sRGB contrast, in `utils/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
 
