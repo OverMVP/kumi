@@ -21,6 +21,35 @@ Omit both dimensions to use the original image size. Set either dimension to kee
 
 Use static default imports for PNG, JPG, JPEG, WebP, and TGA. A source can live anywhere inside the workspace. Native textures support dimensions up to 4096 pixels per side. Uncompressed RGB or RGBA TGA files with power-of-two dimensions are copied byte-for-byte. Other decoded images are exported as uncompressed RGBA TGA and padded to power-of-two dimensions when needed. The descriptor carries texture coordinates that keep the padding outside the displayed rectangle.
 
+## Rounded native textures
+
+Use `createRoundedTextures` from `@kumi/wow` to apply nine-slice art to native frames. Supply power-of-two images and return `ImageAsset.path` from `resolveArt` for each exact variant.
+
+```ts
+import { api, createRoundedTextures, type Frame } from "@kumi/wow"
+import round2 from "./images/Round2.tga"
+import round2Border from "./images/Round2Border.tga"
+
+const rounded = createRoundedTextures({
+    radii: [2],
+    fallback: () => "Interface\\Buttons\\WHITE8X8",
+    stretched: api.Enum?.UITextureSliceMode?.Stretched,
+    resolveArt: (radius, outline, side) => {
+        if (radius === 2 && side === undefined) return (outline ? round2Border : round2).path
+    },
+})
+
+export function addRoundBackground(panel: Frame) {
+    const background = rounded.create(panel, 2)
+    background.SetAllPoints(panel)
+    return background
+}
+```
+
+The resolver returns a native path or numeric FileID. Return `undefined` when the requested fill or outline is absent. The helper tries the requested side of the first candidate (if any), then the full variants in descending radius order. Radius zero uses square art. If none loads, the helper applies `fallback()` with zero slice margins and hides missing outlines.
+
+Addons that already ship textures under the `Round` naming convention can keep passing `directory: () => path`. Include the trailing separator. The helper appends names such as `Round2LBorder`.
+
 ## Integrate the build
 
 Call `prepareLuaImages` from [builder/lua-assets.mjs](../builder/lua-assets.mjs) before emitting the Lua bundle. Pass the TypeScript program, the WoW addon directory name, the current build output, and the executable path supplied by `KUMI_PACK_BIN`. Add its `plugin` to TypeScriptToLua's emit plugins. Call `writeManifest` after emitting the bundle successfully.

@@ -65,7 +65,9 @@ interface AnchoredRegion {
 type LayeredRegion = AnchoredRegion
     & Pick<SimpleScriptRegionAPI, "GetHeight" | "GetSize" | "GetWidth" | "Hide" | "IsShown" | "IsVisible" | "SetShown" | "Show">
     & Pick<SimpleScriptRegionResizingAPI, "ClearAllPoints" | "GetNumPoints" | "GetPoint" | "SetAllPoints" | "SetHeight" | "SetSize" | "SetWidth">;
-export type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
+type NativeColorChannel = number | SecretValue<number>;
+export type FontString = Omit<SimpleFontString, "SetText" | "SetTextColor"> & LayeredRegion & {
+    SetTextColor(this: object, r: NativeColorChannel, g: NativeColorChannel, b: NativeColorChannel, alpha?: NativeColorChannel): void;
     SetText(this: object, text?: string | SecretValue<string>): void;
     /** Font strings are animatable regions; the generated interfaces leave this out. */
     CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
@@ -75,7 +77,8 @@ interface TextureAsset {
     SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
     SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;
 }
-export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | keyof TextureAsset> & LayeredRegion & TextureAsset & {
+export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetVertexColor" | keyof TextureAsset> & LayeredRegion & TextureAsset & {
+    SetVertexColor(this: object, r: NativeColorChannel, g: NativeColorChannel, b: NativeColorChannel, alpha?: NativeColorChannel): void;
     CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
 };
 export type MaskTexture = Omit<SimpleMaskTexture, keyof TextureAsset> & LayeredRegion & TextureAsset;

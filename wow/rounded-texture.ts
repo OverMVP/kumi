@@ -3,13 +3,21 @@ import type { Frame, StatusBar, Texture } from "./frames";
 type Layer = Parameters<Frame["CreateTexture"]>[1];
 type FillMask = ReturnType<StatusBar["CreateMaskTexture"]>;
 type SliceTexture = Pick<FillMask, "SetTexture" | "SetTextureSliceMargins" | "SetTextureSliceMode">;
+type TextureAsset = NonNullable<Parameters<SliceTexture["SetTexture"]>[0]>;
 export type RoundedTextureSide = "left" | "right";
 
 export interface RoundedTextureOptions {
     directory(this: void): string;
+    readonly resolveArt?: never;
     fallback(this: void): string;
     readonly radii: readonly number[];
     readonly stretched?: number;
+}
+
+export interface RoundedTextureResolverOptions extends Omit<RoundedTextureOptions, "directory" | "resolveArt"> {
+    readonly directory?: never;
+    /** Resolve an exact variant to a native path or FileID, or return undefined when absent. */
+    resolveArt(this: void, radius: number, outline: boolean, side?: RoundedTextureSide): TextureAsset | undefined;
 }
 
 export interface MaskedStatusBarFill {
@@ -26,13 +34,21 @@ export interface RoundedTextures {
 const maskWrap = "CLAMPTOBLACKADDITIVE";
 
 /** Apply host-supplied Round textures with native nine-slice margins. */
-export function createRoundedTextures(this: void, { directory, fallback, radii, stretched }: RoundedTextureOptions): RoundedTextures {
+export function createRoundedTextures(this: void, { directory, resolveArt, fallback, radii, stretched }:
+    RoundedTextureOptions | RoundedTextureResolverOptions): RoundedTextures {
     const rounded = radii.filter(radius => radius > 0).sort((left, right) => right - left);
     const square = [0];
     const hasRadiusTwo = rounded.includes(2);
 
-    function setArt(texture: SliceTexture, path: string, margin: number, wrap?: string): boolean {
-        const found = wrap === undefined ? texture.SetTexture(path) : texture.SetTexture(path, wrap, wrap);
+    function readArt(prefix: string, radius: number, outline: boolean, side?: RoundedTextureSide): TextureAsset | undefined {
+        if (resolveArt !== undefined) return resolveArt(radius, outline, side);
+        const edge = side === "left" ? "L" : side === "right" ? "R" : "";
+        return prefix + radius + edge + (outline ? "Border" : "");
+    }
+
+    function setArt(texture: SliceTexture, asset: TextureAsset | undefined, margin: number, wrap?: string): boolean {
+        if (asset === undefined) return false;
+        const found = wrap === undefined ? texture.SetTexture(asset) : texture.SetTexture(asset, wrap, wrap);
         if (found === false) return false;
         if (stretched !== undefined && texture.SetTextureSliceMargins && texture.SetTextureSliceMode) {
             texture.SetTextureSliceMargins(margin, margin, margin, margin);
@@ -46,21 +62,20 @@ export function createRoundedTextures(this: void, { directory, fallback, radii, 
         let index = candidates.findIndex(candidate => candidate <= radius);
         if (index < 0) index = Math.max(0, candidates.length - 1);
 
-        const prefix = directory() + "Round";
-        const border = outline ? "Border" : "";
-        const edge = side === "left" ? "L" : side === "right" ? "R" : "";
+        const prefix = directory === undefined ? "" : directory() + "Round";
         const first = candidates[index];
-        if (first !== undefined && edge !== "" && setArt(texture, prefix + first + edge + border, first, wrap)) return true;
+        if (first !== undefined && (side === "left" || side === "right")
+            && setArt(texture, readArt(prefix, first, outline, side), first, wrap)) return true;
 
         // Keep an outline's faint second pixel outside the stretched center.
         const minimumMargin = outline ? 2 : 1;
         for (; index < candidates.length; index++) {
             const candidate = candidates[index];
-            if (setArt(texture, prefix + candidate + border, Math.max(minimumMargin, candidate), wrap)) return true;
+            if (setArt(texture, readArt(prefix, candidate, outline), Math.max(minimumMargin, candidate), wrap)) return true;
         }
 
-        // The client may only know the older radius-two art until it restarts.
-        return candidates[candidates.length - 1] === 1 && hasRadiusTwo && setArt(texture, prefix + 2 + border, 2, wrap);
+        // Retain the older radius-two fallback after the smallest candidate fails.
+        return candidates[candidates.length - 1] === 1 && hasRadiusTwo && setArt(texture, readArt(prefix, 2, outline), 2, wrap);
     }
 
     function setWhite(texture: SliceTexture, wrap?: string): void {

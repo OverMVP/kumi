@@ -8,7 +8,7 @@ export { nativeRef, secretSafeEquals } from "./secret-ref";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
 export { createFrame, smoothStatusBarValue } from "./frames";
 export { createFontCache, type FontCache, type FontCacheOptions, type FontObject, type FontOutline } from "./font-cache";
-export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
+export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { reparentFrame } from "./reparent-frame";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";

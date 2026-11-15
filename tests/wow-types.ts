@@ -1,7 +1,7 @@
 import { cvar, defineCVars, type RuntimeScope } from "../src";
-import { api, asTexture, cvars, createFrame, createWoWCVars, reveal, setRawField, type EventApi, type Texture } from "../wow";
+import { api, asTexture, cvars, createFrame, createWoWCVars, reveal, setRawField, type EventApi, type SecretValue, type Texture } from "../wow";
 
-export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
+export function checkWoWTypes(events: EventApi, scope: RuntimeScope, opaqueColor: SecretValue<number>) {
     const [name] = api.UnitName("player");
     const readable: string | undefined = reveal(name);
     const [icon] = api.C_Spell.GetSpellTexture(123);
@@ -21,6 +21,12 @@ export function checkWoWTypes(events: EventApi, scope: RuntimeScope) {
     const [region] = panel.GetRegions();
     asTexture(region)?.SetTexture(texture);
     normal?.SetTexture(texture);
+    text.SetTextColor(opaqueColor, 0, 1, opaqueColor);
+    normal?.SetVertexColor(0, opaqueColor, 1, opaqueColor);
+    // @ts-expect-error Native color channels are numeric.
+    text.SetTextColor("1", 0, 1);
+    // @ts-expect-error Native opacity is numeric.
+    normal?.SetVertexColor(1, 0, 1, "0");
     barFill?.SetTexture(texture);
 
     const cancel = events.on(scope, "UNIT_SPELLCAST_SUCCEEDED", (unit, _cast, spell, bar) => {
