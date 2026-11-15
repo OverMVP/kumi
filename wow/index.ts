@@ -19,6 +19,7 @@ export { renderUnitHealthText, type UnitHealthTextMode, type UnitHealthTextOptio
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
+export { reparentFrame } from "./reparent-frame";
 export { createEvents } from "./events";
 export { readClassColor } from "./class-colors";
 export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";

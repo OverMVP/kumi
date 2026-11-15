@@ -193,6 +193,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `setAuraCountdownFormat(cooldown, decimals?, style?)` | Configure the native display of aura countdowns. Omit both options to restore the client formatter. Returns a `Result<void>`. |
 | `bindAuraDurationText(button, text, options?)` | Bind a native aura button's duration to a font string with optional warning color and threshold. Returns a `Result<void>`. |
 | `bindAuraStackText(button, text, options?)` | Bind the native application count with optional single-stack display and warning color. Returns a `Result<void>`. |
+| `reparentFrame(frame, parent)` | Move a native frame and retain its strata or raise it to the parent's. Keeps the relative levels of accessible, unprotected descendants within the first 13 levels, subject to native level bounds. Returns a `Result<void>`. The frame may already be under the new parent when a failure occurs. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
