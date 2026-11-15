@@ -193,6 +193,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `createBarShade(bar, fill, options?)` | Attach a gradient to a native status-bar fill. Returns a `Result<BarShade>`. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
@@ -228,6 +229,23 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+
+### Status-bar fill shading
+
+`createBarShade(bar, fill, options?)` creates a hidden ARTWORK texture that spans from the bar’s top-left corner to the fill’s moving bottom-right corner. The default texture sublevel is 7. Supply `options.mask` to clip the shade to the fill’s shape.
+
+```ts
+import { createBarShade, type StatusBar } from "@kumi/wow"
+
+function shadeHealthBar(bar: StatusBar) {
+    const fill = bar.GetStatusBarTexture()
+    if (!fill) return
+    const shade = createBarShade(bar, fill)
+    if (shade.ok) shade.value.paint({ shown: true, side: "bottom", opacity: 0.4 })
+}
+```
+
+`paint` accepts a `shown` flag, an optional edge (`bottom`, `top`, `left` or `right`), and optional RGB and opacity values from 0 to 1. By default, the shade fades from black at 40% opacity at the bottom. Clients without gradient support use a flat tint at half the requested opacity. Use `follow(newFill)` when the bar replaces its texture and `setMask(mask?)` when its shape changes. [Bar shade source](../wow/bar-shade.ts)
 
 ### Console variables
 
