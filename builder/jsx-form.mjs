@@ -25,6 +25,41 @@ export function transformJsxForm(ts, path, source) {
                 && namespaces.has(tag.expression.text) && tag.name.text === "Form";
     }
 
+    function unwrap(expression) {
+        while (expression && ts.isParenthesizedExpression(expression)) expression = expression.expression;
+        return expression;
+    }
+
+    function isCallback(expression) {
+        return expression && (ts.isArrowFunction(expression) || ts.isFunctionExpression(expression));
+    }
+
+    function checkChildren(children) {
+        for (const child of children) {
+            const element = ts.isJsxExpression(child) ? unwrap(child.expression) : child;
+            if (isCallback(element)) {
+                const { line, character } = file.getLineAndCharacterOfPosition(element.getStart(file));
+                throw new Error(`${path}:${line + 1}:${character + 1}: Pass a Form render callback as its only child`);
+            }
+            if (element && ts.isJsxFragment(element)) checkChildren(element.children);
+        }
+    }
+
+    function checkReturnedFragment(expression) {
+        const fragment = unwrap(expression);
+        if (fragment && ts.isJsxFragment(fragment)) checkChildren(fragment.children);
+    }
+
+    function checkCallback(callback) {
+        if (ts.isBlock(callback.body)) {
+            for (const statement of callback.body.statements) {
+                if (ts.isReturnStatement(statement)) checkReturnedFragment(statement.expression);
+            }
+        } else {
+            checkReturnedFragment(callback.body);
+        }
+    }
+
     const inserts = [];
     function visit(node) {
         if (ts.isJsxElement(node) && isForm(node.openingElement.tagName)) {
@@ -33,7 +68,10 @@ export function transformJsxForm(ts, path, source) {
             const child = children.length === 1 && ts.isJsxExpression(children[0]) ? children[0].expression : undefined;
             const legacy = node.openingElement.attributes.properties.some(prop => ts.isJsxAttribute(prop)
                 && ts.isIdentifier(prop.name) && prop.name.text === "form");
-            const renderProp = legacy && child && (ts.isArrowFunction(child) || ts.isFunctionExpression(child) || ts.isIdentifier(child));
+            const callback = unwrap(child);
+            const renderProp = isCallback(callback) || legacy && child && ts.isIdentifier(child);
+            if (isCallback(callback)) checkCallback(callback);
+            else if (!renderProp) checkChildren(children);
             if (children.length > 0 && !renderProp) {
                 const only = children.length === 1 ? children[0] : undefined;
                 const direct = only && (ts.isJsxElement(only) || ts.isJsxSelfClosingElement(only) || ts.isJsxFragment(only));

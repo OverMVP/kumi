@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { transformJsx } from "../builder/jsx-lists.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const tests = join(root, "tests/lua");
@@ -29,13 +30,15 @@ function findInterpreter(pylibs) {
     }
 }
 
+const isTypeScript = path => /\.tsx?$/.test(path);
+
 async function selectTests(selection, cwd) {
-    if (selection.length && (selection.length > 1 || selection[0].endsWith(".ts"))) {
+    if (selection.length && (selection.length > 1 || isTypeScript(selection[0]))) {
         return selection.map(path => resolve(cwd, path));
     }
     const prefix = selection[0];
     const files = (await readdir(tests, { withFileTypes: true }))
-        .filter(entry => entry.isFile() && entry.name.endsWith(".ts") && (!prefix || entry.name.startsWith(prefix)))
+        .filter(entry => entry.isFile() && isTypeScript(entry.name) && (!prefix || entry.name.startsWith(prefix)))
         .map(entry => join(tests, entry.name))
         .sort();
     if (!prefix) files.push(join(root, "tests/keyed-map-runtime.ts"), join(root, "tests/scheduler-runtime.ts"));
@@ -102,7 +105,14 @@ export async function runLuaTests(args, {
                 luaBundle: bundle,
                 luaBundleEntry: file,
             };
-            const program = ts.createProgram([file], options);
+            const host = ts.createCompilerHost(options);
+            const read = host.readFile;
+            host.readFile = path => {
+                const source = read(path);
+                return source !== undefined ? transformJsx(ts, path, source) ?? source : undefined;
+            };
+            const roots = file.endsWith(".tsx") ? [file, join(root, "src/jsx.d.ts")] : [file];
+            const program = ts.createProgram(roots, options, host);
             const diagnostics = ts.getPreEmitDiagnostics(program);
             const { diagnostics: luaDiagnostics } = new Transpiler().emit({ program });
             const all = [...diagnostics, ...luaDiagnostics];

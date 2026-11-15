@@ -20,6 +20,7 @@
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Use `hookScript` and `hookSecureMethod` for scoped post-hooks on native frames. Capture a scope during setup for later callbacks, and leave the original script or method intact. See [Scoped native hooks](docs/native-hooks.md).
+- Use one `createSpecialWindowProxy` per window manager. Keep window roots unnamed by this feature and arm the proxy from the current top entry. Registration and cleanup run beyond the active native stack. See [Scoped special windows](docs/special-window.md).
 - Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
 
 - Create protected unit controls with `createSecureUnitButton` in `wow/`. Keep Blizzard targeting, right-click menus and optional ping support on secure attributes. Build or reconfigure those buttons outside combat.
@@ -59,7 +60,7 @@
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
 - Declare each writable form and store field with a concrete own default. See [Form and store values](docs/form-values.md) for patch and error behavior.
-- Run both JSX targets through the shared transform. Resolve descendants of an imported `Form` inside its provider. Use `renderForm` for imperative host composition. Attach native focus callback refs on mount and clear them on scope disposal.
+- Run both JSX targets through the shared transform. Resolve descendants of an imported `Form` inside its provider. Preserve explicit arrow and function children when the form controller is spread into the component. Use `renderForm` for imperative host composition. Attach native focus callback refs on mount and clear them on scope disposal.
 - Use `v.rgb()` and `v.rgba()` for normalized color tuples and `toPercent` / `fromPercent` for whole-percent controls.
 - Keep schema errors, field errors from host actions, and form-wide errors separate. Clearing a successful field write leaves other fields' errors intact.
 - Keep translation optional in `@kumi/translate`. Configure the resolver at the application entry and call `useT()` in consumers. Put catalogs and locale selection in the host.

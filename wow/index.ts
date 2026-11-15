@@ -1,4 +1,5 @@
-import { createFrameDriver, type Clock } from "../src";
+import { createFrameDriver } from "../src";
+import { clock } from "./clock";
 import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
@@ -22,6 +23,7 @@ export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFr
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
 export { hookScript, hookSecureMethod } from "./native-hooks";
+export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { readClassColor } from "./class-colors";
 export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
@@ -55,10 +57,7 @@ export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;
 
-export const clock: Clock = (seconds, callback) => {
-    const timer = api.C_Timer.NewTimer(seconds, callback);
-    return () => timer.Cancel();
-};
+export { clock } from "./clock";
 
 const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
 export const frameTiming = {
