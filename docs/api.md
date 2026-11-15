@@ -236,7 +236,7 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 
 Groups and slots accept optional `AuraCandidateFilters`. Spell ID sets and dispel-type sets use keys with values of `true`. `includeDispelTypes` and `excludeDispelTypes` accept `Magic`, `Curse`, `Poison`, `Disease`, `Bleed`, and `Enrage`. Set `maxDuration` in seconds. For `isBossAura`, `isRoleAura`, `isPriorityAura`, and `isFromPlayerOrPlayerPet`, `true` requires the attribute and `false` excludes it. Omit the property to allow either value.
 
-Groups share the requested square cell size and gap. `anchor` accepts all nine frame points. Right-side anchors grow left by default and other anchors grow right. Both grow down by default. Use `grow` to select a horizontal and vertical direction, and `lineWidth` to set the maximum line width supported by the client. Use the returned `frame` to set the layer or replace the default point.
+Groups share the requested gap and cell dimensions. `size` sets the height and the default width. Set `cellWidth` for a rectangular cell. `anchor` accepts all nine frame points. Right-side anchors grow left by default and other anchors grow right. Both grow down by default. Use `grow` to select a horizontal and vertical direction, and `lineWidth` to set the maximum line width supported by the client. Use the returned `frame` to set the layer or replace the default point.
 
 A fixed slot uses the container's unit and lifecycle. Supply its `key`, native `filter`, and `initializeFrame` callback as an `AuraContainerSlot`. Position the slot's button in its initializer. Specify slots in `options.slots` during creation, or attach them with `addSlot(slot)` on a live container. Keys must be unique across groups and slots. If `addSlot` returns a failure, the caller can create a separate overlay. An attempted native registration reserves its key for the life of the container. Use `groups: []` with at least one initial slot to create a display of fixed slots.
 
@@ -267,6 +267,8 @@ Call `activate(unit)` with a plain unit token to bind or resume the display. Cal
 Pass `defer(frame, step)` to register one group or initial slot per turn using the host's scheduler. Schedule another turn when `step()` returns `true` and return a cancellation function from `defer`. The display stays hidden during the build and applies the latest activation request when ready. `disable()` clears the pending activation and allows the build to continue. `retire()` cancels the remaining steps and releases registered groups and slots. A build failure during creation returns a failed `Result`. A later build failure retires the display and calls `onBuildFailure(failure)` if provided.
 
 Provide `reread(frame)` to make the activation's aura update through the host. Return `true` after a successful reread. A `false` result or a callback error triggers the unit rebind and visibility refresh fallback. Without this option, activation attempts the client's `UpdateAllAuras` method. Use `onActivated(frame, unit)` to observe a successful native activation, including a pending request applied when the build completes.
+
+Groups and slots can select registered native button templates with `templates`. Use those templates for client-owned regions such as duration bars. `onReusedFrame()` observes repeated initialization calls without accessing the button.
 
 Style aura buttons only during `initializeFrame`. Blizzard owns the buttons, aura values, and container dimensions. Size the parent using dimensions from the application’s layout.
 

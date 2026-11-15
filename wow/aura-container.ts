@@ -30,6 +30,7 @@ export interface AuraContainerSlot {
     readonly key: string;
     readonly filter: string;
     readonly candidateFilters?: AuraCandidateFilters;
+    readonly templates?: readonly string[];
     readonly initializeFrame: (this: void, button: AuraButton) => void;
 }
 
@@ -44,12 +45,14 @@ export interface AuraContainerOptions {
     readonly grow?: readonly ["Left" | "Right", "Up" | "Down"];
     readonly lineWidth?: number;
     readonly size: number;
+    readonly cellWidth?: number;
     readonly gap: number;
     readonly groups: readonly AuraContainerGroup[];
     readonly slots?: readonly AuraContainerSlot[];
     /** Schedule each build step separately. A step returns true when it needs another turn. */
     defer?(this: void, frame: Frame, step: (this: void) => true | undefined): (this: void) => void;
     onBuildFailure?(this: void, failure: Failure): void;
+    onReusedFrame?(this: void): void;
     /** Request the aura reread through the host. A false result uses the unit rebind fallback. */
     reread?(this: void, frame: Frame): boolean;
     /** Observe a successful native activation. */
@@ -81,6 +84,7 @@ interface FlowLayoutAxis {
 
 interface NativeSlotOptions {
     candidateFilters?: AuraCandidateFilters;
+    templateNames?: readonly string[];
     initializeFrame(this: void, button: AuraButton): void;
 }
 
@@ -123,9 +127,12 @@ declare function rawset(this: void, table: object, key: AuraButton, value: true)
 const noUnit = "none";
 
 export function createAuraContainer(parent: FrameParent, options: AuraContainerOptions): Result<AuraContainer> {
-    const { anchor, defer, gap, groups, lineWidth, onActivated, onBuildFailure, reread, size, slots = [] } = options;
+    const { anchor, defer, gap, groups, lineWidth, onActivated, onBuildFailure, onReusedFrame, reread, size,
+        cellWidth = size, slots = [] } = options;
     const hasGroups = groups.length > 0;
-    if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(gap) || gap < 0) return fail("Invalid aura layout dimensions");
+    if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(cellWidth) || cellWidth <= 0 || !Number.isFinite(gap) || gap < 0) {
+        return fail("Invalid aura layout dimensions");
+    }
     if (lineWidth !== undefined && (!Number.isFinite(lineWidth) || lineWidth <= 0)) return fail("Invalid aura line width");
     if (!hasGroups && slots.length === 0) return fail("An aura container needs at least one group or slot");
     const uniqueKeys = new Set<string>();
@@ -315,21 +322,26 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
 
     function registerGroup(group: AuraContainerGroup): Result<void> {
         if (add === undefined) return fail("Native aura groups are unavailable");
-        const { candidateFilters, filter, initializeFrame, key, maxFrameCount, sort, sortDirection } = group;
+        const { candidateFilters, filter, initializeFrame, key, maxFrameCount, sort, sortDirection, templates } = group;
         registered.push(key);
         const added = protect(() => add.call(container, key, filter, {
             maxFrameCount,
             candidateFilters,
+            templateNames: templates,
             sortMethod: sort !== undefined ? sortMethods?.[sort] : undefined,
             sortDirection: sortDirection !== undefined ? sortDirections?.[sortDirection] : undefined,
             initializeFrame: button => {
-                if (retired || initializationFailure !== undefined || rawget(initialized, button) === true) return;
+                if (retired || initializationFailure !== undefined) return;
+                if (rawget(initialized, button) === true) {
+                    if (onReusedFrame !== undefined) protect(onReusedFrame);
+                    return;
+                }
                 rawset(initialized, button, true);
                 const result = protect(() => initializeFrame(button));
                 if (!result.ok) initializationFailure = result;
             },
             layout: {
-                elementWidth: size,
+                elementWidth: cellWidth,
                 elementHeight: size,
                 elementSpacing: gap,
                 elementSpacingX: gap,
@@ -351,7 +363,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     }
 
     function registerSlot(this: void, slot: AuraContainerSlot, required: boolean): Result<void> {
-        const { candidateFilters, filter, initializeFrame, key } = slot;
+        const { candidateFilters, filter, initializeFrame, key, templates } = slot;
         let slotFailure: Failure | undefined;
         let registering = true;
         const added = protect(() => {
@@ -361,8 +373,13 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             registeredSlots.add(key);
             container.AddAuraSlot(key, filter, {
                 candidateFilters,
+                templateNames: templates,
                 initializeFrame: button => {
-                    if (retired || slotFailure !== undefined || rawget(initialized, button) === true) return;
+                    if (retired || slotFailure !== undefined) return;
+                    if (rawget(initialized, button) === true) {
+                        if (onReusedFrame !== undefined) protect(onReusedFrame);
+                        return;
+                    }
                     rawset(initialized, button, true);
                     const styled = protect(() => initializeFrame(button));
                     if (styled.ok) return;

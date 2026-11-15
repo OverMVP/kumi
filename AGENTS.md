@@ -75,4 +75,6 @@ The WoW adapter declares legacy macro-book calls and slot constants omitted by t
 
 The WoW adapter creates native aura containers with ordered flow groups, fixed slots, harmful-aura candidate filters, and native sorting. Hosts can register one group or initial slot at a time with the frame budget. A deferred container stays hidden until registration completes and applies the latest pending activation. A fixed slot can share the container's unit and lifecycle or run in a container with no flow groups. The host can perform the activation reread through its diagnostics. Style each aura button only in the initialization callback. Blizzard owns aura data and container dimensions. Keep appearance and unit selection in the application.
 
+Aura groups and slots accept registered WoW template names. `cellWidth` allows rectangular aura cells while `size` defines their height. Observe reused frames through `onReusedFrame` without restyling the protected aura button.
+
 Native aura container groups accept `ExpirationOnly` and resolve the sort method through the Blizzard `AuraContainerSortMethod` table.
