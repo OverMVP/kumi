@@ -10,3 +10,4 @@ export { presets };
 export type { AttentionOptions, BeaconOptions, BreatheOptions, BurstOptions, DriftOptions, EnterOptions, ExitOptions, FadeOptions, FlashOptions,
     FloatOptions, GlimmerOptions, HeartbeatOptions, HopOptions, PopOptions, PulseOptions, RippleOptions, ShakeOptions, Side, SlideOptions,
     SpinOptions } from "./presets";
+export { createColorTransitions, type ColorTransitionOptions, type ColorTransitions } from "./color-transition";

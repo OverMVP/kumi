@@ -208,9 +208,19 @@ Native steps map the same names to WoW smoothing (`NONE`, `IN`, `OUT`, `IN_OUT`)
 - seek and scrub on a running group.
 
 Native groups cannot express these without per-frame Lua, or they would hide a cost. A shared frame tween driver is the
-place for scripted values; it can be added later on the same easing names.
+place for scripted values. The RGBA driver below uses the same easing names.
 
 ## Lua output
 
 Specs compile to plain table literals. The controller is a table of closures called with `.`, and native methods use `:`.
 `npm run check` includes the target type checks in `tests/animation-types.ts`. Run `npm run test:lua -- tests/lua/animation.ts` to exercise native calls under Lua 5.1.
+
+## Interpolate an RGBA value
+
+Use `createColorTransitions` from `@kumi/animation` when the owner needs the actual RGBA channels every frame.
+Pass its runtime scope, a clock in seconds, a maximum elapsed step and the painter. Supply readable `[red, green, blue, alpha]` tuples.
+The normal frame lane limits work across active colors. Retargeting starts from the last interpolated color and repeating a destination preserves the current tween.
+
+Cancel to keep the latest color drawn, or finish to paint the endpoint. Flush completes all active destinations. Disposing the scope releases queued work.
+Invalid timing or channel values return a failure and preserve any existing track. A duration of zero draws immediately.
+A failed deferred paint retires its track. The caller owns native getters and setters, target visibility and reduced-motion policy.
