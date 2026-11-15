@@ -8,7 +8,7 @@
 - Keep text input focus and Enter/Escape callbacks in the JSX contract. Let hosts extend mounted EditBoxes with scoped native integrations through the renderer's `input` hook.
 - Use manual native bindings for pooled widgets whose host commits each recycled item in one callback. Flush bindings before changing the click target.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
-- Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries.
+- Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries. Start an independent cause for external invalidations. Limit repeated runs along the active causal chain and keep the native frame budget and tick ordering shared.
 - Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.

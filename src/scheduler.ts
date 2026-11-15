@@ -20,10 +20,13 @@ export interface SchedulerOptions extends FrameLimits {
 
 interface ReactiveJob {
     readonly run: Job;
-    callback?: Job;
-    batch: number;
-    attempts: number;
-    queued: boolean;
+    queued?: { callback: Job; cause: ReactiveCause };
+}
+interface ReactiveCause {
+    readonly effect: ReactiveJob;
+    readonly previous?: ReactiveCause;
+    readonly attempts: number;
+    reported?: true;
 }
 interface TickJob { order: number; run: Job }
 
@@ -37,11 +40,10 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     let callbacks: TickJob[] = [];
     let tickOrder = 0;
     let pending = 0;
-    let batch = 0;
-    let processing = false;
+    let active: ReactiveCause | undefined;
 
     function releaseCallbacks() {
-        if (pending > 0 || processing || callbacks.length === 0) return;
+        if (pending > 0 || active || callbacks.length === 0) return;
         const ready = callbacks;
         callbacks = [];
         ready.sort((left, right) => left.order - right.order);
@@ -51,37 +53,38 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     function queue(job: Job) {
         let effect = effects.get(job);
         if (!effect) {
-            const entry: ReactiveJob = { run, batch: 0, attempts: 0, queued: false };
+            const entry: ReactiveJob = { run };
             function run(this: void) {
-                const callback = entry.callback;
-                entry.callback = undefined;
-                entry.queued = false;
+                const queued = entry.queued;
+                if (!queued) return;
+                entry.queued = undefined;
                 pending--;
-                processing = true;
-                entry.attempts++;
-                const result = callback ? protect(callback) : undefined;
-                processing = false;
+                const previous = active;
+                active = queued.cause;
+                const result = protect(queued.callback);
+                active = previous;
                 releaseCallbacks();
-                if (result) return result.ok ? result.value : result;
+                return result.ok ? result.value : result;
             }
             effects.set(job, entry);
             effect = entry;
         }
-        if (effect.queued) return;
-        if (pending === 0 && !processing) batch++;
-        if (effect.batch !== batch) {
-            effect.batch = batch;
-            effect.attempts = 0;
+        if (effect.queued) {
+            // An external invalidation refreshes the cause without moving the queued job.
+            if (!active && effect.queued.cause.previous) effect.queued.cause = { effect, attempts: 1 };
+            return;
         }
-        if (effect.attempts >= 100) {
-            if (effect.attempts === 100) {
-                effect.attempts++;
+        // Count returns to this effect along the causal chain, including across frames.
+        let previous = active;
+        while (previous && previous.effect !== effect) previous = previous.previous;
+        if (previous?.attempts === 100) {
+            if (!previous.reported) {
+                previous.reported = true;
                 onError?.(fail("Reactive updates did not settle"));
             }
             return;
         }
-        effect.queued = true;
-        effect.callback = job;
+        effect.queued = { callback: job, cause: { effect, previous: active, attempts: (previous?.attempts ?? 0) + 1 } };
         pending++;
         frames.queue(effect.run, effect.run, reaction);
     }
@@ -90,8 +93,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         const effect = effects.get(job);
         effects.delete(job);
         if (!effect?.queued) return;
-        effect.queued = false;
-        effect.callback = undefined;
+        effect.queued = undefined;
         pending--;
         frames.cancel(effect.run);
         releaseCallbacks();
