@@ -48,6 +48,8 @@ Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `Bo
 
 The `@kumi/ui` source package exposes native component nodes and the automatic JavaScript JSX runtime. Lua builds use classic JSX with TypeScriptToLua. The `@kumi/motion` source package exposes transitions and timing.
 
+Use `smoothStatusBarValue` for native animated updates of a `StatusBar`. Pass secret numbers directly to the bar. The adapter selects native interpolation when available.
+
 Use `UnitToken` for known unit identifiers in WoW-facing APIs. It derives its names from the generated client enum and supports target suffixes. `api.UnitClass` validates literal tokens and also accepts dynamic strings returned by the client.
 
 The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.

@@ -4,6 +4,7 @@ import type {
     SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
+import { api } from "./native";
 
 type CommonScripts = {
     OnShow: [];
@@ -177,6 +178,13 @@ export type BackdropFrame<T extends FrameType = "Frame"> = FrameMap[T] & {
 declare function CreateFrame<T extends FrameType>(
     this: void, kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
 ): FrameMap[T];
+
+const smoothInterpolation = api.Enum?.StatusBarInterpolation?.ExponentialEaseOut;
+
+export function smoothStatusBarValue(this: void, bar: Pick<StatusBar, "SetValue">, value: Parameters<StatusBar["SetValue"]>[0]): void {
+    if (smoothInterpolation === undefined) bar.SetValue(value);
+    else bar.SetValue(value, smoothInterpolation);
+}
 
 export function createFrame<T extends FrameType>(
     kind: T, name: string | undefined, parent: FrameParent | undefined, template: "BackdropTemplate", id?: number,

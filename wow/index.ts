@@ -5,7 +5,7 @@ import { cvars } from "./cvars";
 import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
-export { createFrame } from "./frames";
+export { createFrame, smoothStatusBarValue } from "./frames";
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";

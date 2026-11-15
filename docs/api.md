@@ -229,7 +229,15 @@ Import `Frame`, `Button`, `StatusBar`, `Texture`, `FontString`, and `AnimationGr
 Button and status bar texture getters return `Texture | undefined`. For mixed native regions, use
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
-`StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+`StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret. `smoothStatusBarValue(bar, value)` uses the client's exponential interpolation when available, with a plain `SetValue` fallback.
+
+```ts
+import { api, smoothStatusBarValue, type StatusBar } from "@kumi/wow"
+
+export function updateHealth(bar: StatusBar) {
+    smoothStatusBarValue(bar, api.UnitHealth("player"))
+}
+```
 
 ### Unit tokens
 
