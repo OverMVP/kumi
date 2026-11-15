@@ -131,3 +131,5 @@ The WoW adapter creates native aura containers with ordered static groups and pr
 Use `bindAuraDurationText` and `bindAuraStackText` with native aura buttons. Configure warning colors and thresholds with plain settings. Let the client write live restricted durations and counts into its text regions.
 
 Use `setAuraCountdownFormat` to configure native aura countdown text. The WoW adapter caches rule formatters by style and decimal places. The client formats live restricted durations.
+
+The WoW adapter opens the native RGB color picker with optional live preview and debounced settings writes. The Blizzard cancel action restores the initial color. Applications own swatch styling and setting storage.

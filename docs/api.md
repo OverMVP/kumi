@@ -182,6 +182,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `bindAuraDispelTexture(button, texture, options?)` | Register a native dispel tint or icon. The client selects the visual from the aura type. |
 | `configureAuraMouse(button, mode)` | Set aura hover mode to `shown`, `combat`, or `hidden` and let clicks pass through. |
 | `createBarShade(bar, fill, options?)` | Attach a gradient to a native status-bar fill. Returns a `Result<BarShade>`. |
+| `openColorPicker(options)` | Open the native Blizzard RGB picker with an initial value, a change callback, and an optional live preview callback. Returns a `Result`. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
@@ -351,6 +352,10 @@ Use `getUnitCastDuration(unit, channel, empowered)` to refresh the duration of a
 Set `start(cast, false)` to skip the duration label. Supply `onFinish` to react once when a readable fallback reaches its end. Set `hideOnFinish: false` when the host owns visibility. Native cast completion is still handled by the client's spellcast events.
 
 `paintCastSpell(name, icon, display)` paints a cast name and optional icon using protected native setters. It accepts a `UnitCast` or a fixture with the same display fields, and uses spell ID lookup when supplied display values are unavailable. `paintCastInterruption(text, guid, translate)` formats the interrupter with a localized fallback.
+
+### Color picker
+
+Use `openColorPicker({ value, onChange, onPreview })` with normalized RGB channels from `@kumi/utils`. Use `onPreview` to repaint a swatch as the selection changes. `onChange` receives the selection after 150 ms of inactivity. Confirming the picker or closing it with a pending selection flushes the change immediately. Cancel restores the initial color through both callbacks and discards the pending change.
 
 ### Console variables
 
