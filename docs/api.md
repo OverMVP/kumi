@@ -200,6 +200,8 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `canAccessRegion(region)` | Narrow an optional or secret region to a readable region that the client reports as non-forbidden. |
 | `setFrameEventListening(frame, event, enabled)` | Change one native subscription when its current state is readable. Returns a `Result`. |
 | `setAuraCountdownFormat(cooldown, decimals?, style?)` | Configure the native display of aura countdowns. Omit both options to restore the client formatter. Returns a `Result<void>`. |
+| `bindAuraDurationText(button, text, options?)` | Bind a native aura button's duration to a font string with optional warning color and threshold. Returns a `Result<void>`. |
+| `bindAuraStackText(button, text, options?)` | Bind the native application count with optional single-stack display and warning color. Returns a `Result<void>`. |
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
@@ -235,6 +237,10 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 Pass a cooldown and choose `compact`, `minutes`, or `seconds`. An omitted or unrecognized style uses `compact`, which shows `m:ss` from 60 seconds. `minutes` changes to `1m` at 59 seconds. Both switch to hours at 3,600 seconds and days at 86,400 seconds. `seconds` keeps the value in seconds throughout.
 
 Decimal places are floored and clamped to 0–2. Whole seconds round up. One or two decimal places round to the nearest displayed value in the seconds range. The native formatter handles restricted remaining durations. If the rule formatter is unavailable, the client uses its default display. The call succeeds without changing the cooldown on clients that lack a formatter setter. A failed native setter call returns a failed `Result`.
+
+Use `bindAuraDurationText(button, timer, { decimals: 1, warningSeconds: 4 })` during native aura button initialization. The button writes the remaining duration into `timer`. The warning color applies through the threshold. The same countdown styles are available through `format`.
+
+Use `bindAuraStackText(button, count, { showSingle: true, warningThreshold: 3 })` to show a count starting at one and color it from three stacks. Both bindings accept `warningColor` as a normalized RGB tuple. If the client rejects the formatted binding, Kumi retries with native defaults.
 
 ### Console variables
 

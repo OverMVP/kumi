@@ -5,7 +5,7 @@ import { cvars } from "./cvars";
 import { rawField } from "./lua-table";
 export { api, isSecret, reveal } from "./native";
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "./native";
-export { setAuraCountdownFormat } from "./aura-countdown";
+export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type AuraDurationTextOptions, type AuraStackTextOptions } from "./aura-countdown";
 export { createFrame } from "./frames";
 export type { AnimationGroup, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap,
     FrameType, FrameParent, Region, StatusBar, Texture } from "./frames";
