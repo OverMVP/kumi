@@ -29,6 +29,7 @@
 - Keep pure color operations in `utils/colors.ts`, which has no dependency on the runtime. `ui/colors.ts` re-exports those utilities. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
 - Bind text color and font size on the text region. Validate plain hex colors before applying them. A native host may resolve font size to a font object to apply its own font and accessibility rules.
 - Keep portable formatting and value helpers in `utils/`. They work without a host, DOM, or UI runtime. Put game-localized formatting and restricted value reads in the host adapter.
+- Use `clampWoWNumber` for numeric input that may need Lua coercion or contain a secret value. Keep numeric-only clamping in `utils/number.ts`.
 - Keep the `@kumi/utils` entry point as named exports. Put text, number, and formatting implementations in `utils/text.ts`, `utils/number.ts`, and `utils/format.ts`. Use platform-compatible string operations and document rounding and separators explicitly.
 - Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), [component examples](docs/components.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
 - Run the relevant typecheck and linters. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.

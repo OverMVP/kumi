@@ -20,6 +20,7 @@ export { mountNative } from "./view";
 export type { NativeViewOptions } from "./view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
+export { clampWoWNumber } from "./number-input";
 export { rawField, setRawField, weakKeys } from "./lua-table";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 

@@ -191,6 +191,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
+| `clampWoWNumber(value, minimum, maximum, fallback?)` | Parse and clamp a WoW numeric input to the given bounds. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
@@ -228,6 +229,18 @@ Button and status bar texture getters return `Texture | undefined`. For mixed na
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
 `StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+
+### Numeric inputs
+
+Pass readable numeric bounds with `minimum <= maximum`. `clampWoWNumber` uses Lua's `tonumber` to parse readable input. Secret values, failed conversions, and NaN use the fallback, which defaults to the minimum. The helper clamps both parsed values and fallbacks to the bounds, including infinities. It preserves fractional values so callers can choose when to round.
+
+```ts
+import { clampWoWNumber } from "@kumi/wow"
+
+clampWoWNumber("14.5", 0, 20) // 14.5
+clampWoWNumber(undefined, 5, 20) // 5
+clampWoWNumber("invalid", 0, 20, 30) // 20
+```
 
 ### Console variables
 
