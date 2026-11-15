@@ -153,6 +153,14 @@ declare const groupedOwner: NonNullable<typeof owner>;
     assert.deepEqual(diagnostics(transformed).map(diagnostic => diagnostic.text), expected(fixture).map(diagnostic => diagnostic.text));
 });
 
+test("requires an arrow callback that returns a keyed JSX row directly", () => {
+    const functionRow = "<div>{rows.value.map(function (row) { return <span key={row.id} />; })}</div>";
+    const indirectRow = "<div>{rows.value.map(row => { const item = <span key={row.id} />; return item; })}</div>";
+
+    assert.throws(() => transformJsx(ts, fixturePath, functionRow), /Use an arrow callback.*returns the keyed JSX row directly/);
+    assert.throws(() => transformJsx(ts, fixturePath, indirectRow), /Return one JSX element with an explicit key directly/);
+});
+
 test("reports the original source coordinates before Form rewrites children", () => {
     const fixture = `
 import * as UI from "@kumi/core";

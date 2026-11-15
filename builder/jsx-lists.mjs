@@ -88,12 +88,12 @@ function extractRow(ts, file, call, report) {
     const locals = new Set();
     const row = returnedRow(ts, callback.body, locals);
     if (!row || !(ts.isJsxElement(row) || ts.isJsxSelfClosingElement(row))) {
-        if (containsJsx(ts, callback.body)) report(callback.body, "Return one JSX element with an explicit key from the map callback");
+        if (containsJsx(ts, callback.body)) report(callback.body, "Return one JSX element with an explicit key directly from the reactive map callback");
         return;
     }
     if (!ts.isArrowFunction(callback) || call.arguments.length !== 1 || callback.modifiers?.length
         || callback.typeParameters?.length || callback.parameters.length > 2 || !callback.parameters.every(param => canCopyParameter(ts, param))) {
-        report(callback, "Use an arrow callback with item and optional index parameters for a reactive JSX map");
+        report(callback, "Use an arrow callback with item and optional index parameters that returns the keyed JSX row directly");
     }
 
     const opening = ts.isJsxElement(row) ? row.openingElement : row;
