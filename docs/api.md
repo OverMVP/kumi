@@ -171,6 +171,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | --- | --- |
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
+| `readClassColor(classFile)` | Read a cached RGB tuple for a WoW class file token such as `"MAGE"`. Uses `C_ClassColor.GetClassColor` first, then `RAID_CLASS_COLORS`. An absent or secret token, or a class with no readable color, returns `undefined` so the caller can supply a fallback. |
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `formatWoWNumber(value)` | Format an ordinary finite number using client locale grouping, with a plain numeric string as fallback. Returns `undefined` for missing or restricted values. Round explicitly before calling if the display requires it. |
 | `readPlayerMapPosition()` | Read the current player’s normalized map coordinates as two Lua return values. An unavailable or restricted axis is `nil`. |
