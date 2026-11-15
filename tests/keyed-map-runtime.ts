@@ -39,12 +39,19 @@ const items = ref([first, middle, second]);
 const pulse = ref(0);
 const accent = ref("#4488ff");
 const firstKeySuffix = ref("");
+const freshLabel = ref<string | undefined>(undefined);
 let selections = 0;
+let keyReads = 0;
 
 const list = jsxMap(() => {
     selections++;
-    return items.value;
-}, item => item === first ? item.id + firstKeySuffix.value : item.id, (item, index, key) => {
+    const label = freshLabel.value;
+    return label === undefined ? items.value
+        : items.value.map(item => item === second ? { ...item, label } : item);
+}, item => {
+    keyReads++;
+    return item === first ? item.id + firstKeySuffix.value : item.id;
+}, (item, index, key) => {
     item.renders++;
     const selected = item.selected.value;
     const text = computed(() => `${key} at ${index}: ${item.label}${selected ? " selected" : ""}`);
@@ -110,6 +117,17 @@ check(order[0] === firstView && order[1] === middleView && order[2] === secondVi
 check(first.renders === 2 && second.renders === 1 && changedMiddle.renders === 1 && middleView.text === "middle at 1: updated",
     "Replacing the middle item only renders its row");
 
+const beforeFreshSelection = selections;
+const beforeFreshKeys = keyReads;
+freshLabel.value = "fresh label";
+flush();
+check(selections === beforeFreshSelection + 1 && keyReads === beforeFreshKeys + 3 && failures.length === 0,
+    "A source that recreates a row object must reconcile only once per selector invalidation");
+check(order[2] === secondView && secondView.text === "second at 2: fresh label" && mounts.length === 3,
+    "A fresh item with the same key updates the existing row");
+freshLabel.value = undefined;
+flush();
+
 items.value = [second, changedMiddle, first];
 flush();
 check(order[0] === secondView && order[1] === middleView && order[2] === firstView && secondView.text === "second at 0: second",
@@ -128,7 +146,8 @@ check(failures[0] === "Duplicate reactive map key 'staged'" && staged.renders ==
     "The selector validates every key before mounting or changing rows");
 items.value = [first, staged, blocked];
 flush();
-check(failures[1] === "Mount rejected" && mounts.slice(-2).every(view => view.disposed) && order[0] === secondView,
+check(failures[1] === "Mount rejected" && mounts.slice(-2).every(view => view.disposed) && order[0] === secondView
+    && wideView.text === "first at 2: first selected",
     "A failed mount disposes all staged rows and retains the existing order");
 pulse.value++;
 flush();
@@ -136,7 +155,8 @@ check(staged.effects === 1 && blocked.effects === 1, "Staged render effects are 
 
 items.value = [first];
 flush();
-check(secondView.disposed && middleView.disposed && order[0] === wideView && order.length === 1, "Removing a key disposes the mounted row");
+check(secondView.disposed && middleView.disposed && order[0] === wideView && order.length === 1
+    && wideView.text === "first at 0: first selected", "Removing a key updates the retained row and disposes the retired ones");
 firstKeySuffix.value = "-new";
 flush();
 const remounted = order[0];

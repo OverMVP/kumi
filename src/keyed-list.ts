@@ -182,6 +182,7 @@ interface MapInput<Item> {
 }
 
 interface MapRow<Item, View> {
+    committedInput: MapInput<Item>;
     input: Ref<MapInput<Item>>;
     scope: RuntimeScope;
     view(this: void): View;
@@ -236,7 +237,7 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
         scope.dispose();
         return subscription;
     }
-    return ok({ input, scope, view: () => mounted!.view });
+    return ok({ committedInput: initial, input, scope, view: () => mounted!.view });
 }
 
 function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => readonly Item[],
@@ -268,7 +269,8 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
             const key = keyBy(item, index);
             invalid = validateKey(key, inputs);
             if (invalid) return;
-            const previous = rows.get(key)?.input.value;
+            // Keep structural dependencies limited to the source and key selector.
+            const previous = rows.get(key)?.committedInput;
             const unchanged = previous && previous.item === item && (!usesIndex || previous.index === index);
             inputs.set(key, unchanged ? previous : { item, index });
         });
@@ -298,7 +300,11 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
             const disposed = row.scope.dispose();
             if (!disposed.ok) failure ??= disposed;
         }
-        for (const [key, input] of inputs) next.get(key)!.input.value = input;
+        for (const [key, input] of inputs) {
+            const row = next.get(key)!;
+            row.committedInput = input;
+            row.input.value = input;
+        }
         rows = next;
         orderRows();
         return failure;
