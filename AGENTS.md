@@ -119,3 +119,7 @@ Use `rebind(unit, filters)` after groups are registered to update filters while 
 Bind native dispel textures with `bindAuraDispelTexture`. Keep restricted aura type and visibility in the client. Use `configureAuraMouse` so clicks pass through after tooltip configuration.
 
 The WoW adapter creates native aura containers with ordered static groups and protected activation, disable, and retirement. Applications configure filters and style aura buttons only in the creation callback. Blizzard owns aura data and container dimensions. Keep appearance and unit selection in the application. Use `createAuraSlot` to mount one native-selected aura over a caller-owned frame. Style the button in `initializeFrame`, call `reread()` for active slots on polled units, and retire the slot with its frame. Use the slot frame and optional activation and reread callbacks for host diagnostics.
+
+Use `bindAuraDurationText` and `bindAuraStackText` with native aura buttons. Configure warning colors and thresholds with plain settings. Let the client write live restricted durations and counts into its text regions.
+
+Use `setAuraCountdownFormat` to configure native aura countdown text. The WoW adapter caches rule formatters by style and decimal places. The client formats live restricted durations.
