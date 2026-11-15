@@ -166,4 +166,4 @@ The WoW adapter includes native heal prediction for initialized health StatusBar
 
 Resolve the AddOns destination in the complete build path through `build.addonsDir` or `--addons-dir`. Pass `KUMI_ADDONS_DIR` to the host packager. Keep installation policy and packaging in the host.
 
-Keep a release candidate under Unreleased until its recorded gates pass and the owner approves publication. Follow docs/releasing.md; documentation preparation does not authorize a tag or release.
+Keep a release candidate under Unreleased until its recorded gates pass and the owner approves publication. Include the accepted provider-lifetime fix in the 0.1.0 candidate and rerun its Lua fixture in the clean-checkout checks. Follow docs/releasing.md; documentation preparation does not authorize a tag or release.
