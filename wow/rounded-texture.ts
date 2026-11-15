@@ -1,7 +1,7 @@
 import type { Frame, StatusBar, Texture } from "./frames";
 
 type Layer = Parameters<Frame["CreateTexture"]>[1];
-type FillMask = Parameters<Texture["AddMaskTexture"]>[0];
+type FillMask = ReturnType<StatusBar["CreateMaskTexture"]>;
 type SliceTexture = Pick<FillMask, "SetTexture" | "SetTextureSliceMargins" | "SetTextureSliceMode">;
 export type RoundedTextureSide = "left" | "right";
 
@@ -84,7 +84,7 @@ export function createRoundedTextures(this: void, { directory, fallback, radii, 
 
     /** Keep the mask anchored to the bar while the native fill changes size. */
     function bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill {
-        let mask: ReturnType<StatusBar["CreateMaskTexture"]> | undefined;
+        let mask: FillMask | undefined;
         let activeMask: FillMask | undefined;
         let previousRadius: number | undefined;
         let previousSide: RoundedTextureSide | undefined;
