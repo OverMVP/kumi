@@ -68,7 +68,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
 Button and status bar texture getters return `Texture | undefined`. Use `asTexture` to narrow a region returned by `GetRegions` after checking native access.
 
-Frame and texture animation groups share typed Alpha, Rotation, Scale, and Translation animation methods.
+Frame and texture animation groups share typed Alpha, FlipBook, Rotation, Scale, and Translation animation methods. FlipBook exposes the native sheet rows, columns, and frame count.
 
 GameTooltip wrappers expose native ownership and optional text colors while preserving the generated secret-value types.
 
