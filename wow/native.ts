@@ -1,7 +1,12 @@
-import type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
+import type { LuaMultiReturn, SecretValue, SimpleFont, WoWGlobals } from "@kumi/wow-generated";
 import type { FrameParent } from "./frames";
 
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
+
+type BaseUnitToken = Lowercase<Exclude<keyof WoWGlobals["Enum"]["UnitTokenType"], "None">>;
+export type UnitToken = BaseUnitToken | `${BaseUnitToken}target` | `${BaseUnitToken}targettarget`;
+
+type UnitClassResult = ReturnType<WoWGlobals["UnitClass"]>;
 
 interface TimerHandle {
     Cancel(this: TimerHandle): void;
@@ -22,6 +27,9 @@ interface MerchantApi {
 
 // Native globals omitted by Blizzard's generated API documentation.
 interface LegacyGlobals {
+    CreateFont(this: void, name: string): SimpleFont;
+    CreateColor?(this: void, red: number, green: number, blue: number, alpha: number): unknown;
+    readonly CurveConstants?: { readonly ScaleTo100?: Parameters<WoWGlobals["UnitHealthPercent"]>[2] };
     readonly C_MerchantFrame?: MerchantApi;
     readonly C_PetBattles?: WoWGlobals["C_PetBattles"] & { CancelPVPDuel?(this: void): void };
     readonly NUM_BAG_SLOTS?: number;
@@ -30,12 +38,13 @@ interface LegacyGlobals {
     readonly LE_PARTY_CATEGORY_HOME?: number;
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
     GetNumGroupMembers(this: void, category?: number): number;
-    IsInRaid(this: void, category?: number): boolean;
     GetNumSubgroupMembers?(this: void, category?: number): number;
     GetInventoryItemDurability?(this: void, slot: number): LuaMultiReturn<[
         current?: number | SecretValue<number>, maximum?: number | SecretValue<number>,
     ]>;
     GetInventoryItemTexture?(this: void, unit: string, slot: number): number | string | SecretValue<number | string> | undefined;
+    IsInRaid(this: void, category?: number): boolean;
+    readonly RAID_CLASS_COLORS?: Readonly<Partial<Record<string, { readonly r: number; readonly g: number; readonly b: number }>>>;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     readonly TooltipDataProcessor?: {
         readonly AllTypes?: unknown;
@@ -84,7 +93,7 @@ interface LegacyGlobals {
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
     readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
         GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
     };
@@ -95,6 +104,9 @@ declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_Part
     };
     readonly UIParent: FrameParent;
     IsInGroup(this: void, category?: number): boolean;
+    UnitClass(this: void, unit: UnitToken): UnitClassResult;
+    // The client can return a token as a plain string, even when its documentation lists UnitToken.
+    UnitClass<const Token extends string>(this: void, unit: Token & (string extends Token ? unknown : never)): UnitClassResult;
 };
 declare const issecretvalue: ((this: void, value: unknown) => boolean) | undefined;
 

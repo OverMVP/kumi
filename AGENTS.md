@@ -13,6 +13,7 @@
 - Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
+- Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
 - Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
 - Keep the backdrop mixin methods on `BackdropFrame`. The literal `"BackdropTemplate"` overload preserves the original frame kind.
 - Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.
@@ -65,6 +66,10 @@ Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `<d
 
 Use `@kumi/core/jsx-runtime` for the automatic JavaScript JSX runtime. Lua builds use classic JSX with TypeScriptToLua. The `@kumi/motion` source package exposes transitions and timing.
 
+Use `smoothStatusBarValue` for native animated updates of a `StatusBar`. Pass secret numbers directly to the bar. The adapter selects native interpolation when available.
+
+Use `UnitToken` for known unit identifiers in WoW-facing APIs. It derives its names from the generated client enum and supports target suffixes. `api.UnitClass` validates literal tokens and also accepts dynamic strings returned by the client.
+
 The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.
 
 `rawField` reads string or numeric Lua keys without invoking a metatable. Use `setRawField` for writes
@@ -85,7 +90,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
 Button and status bar texture getters return `Texture | undefined`. Use `asTexture` to narrow a region returned by `GetRegions` after checking native access.
 
-Frame and texture animation groups share typed Alpha, Rotation, Scale, and Translation animation methods.
+Frame and texture animation groups share typed Alpha, FlipBook, Rotation, Scale, and Translation animation methods. FlipBook exposes the native sheet rows, columns, and frame count.
 
 GameTooltip wrappers expose native ownership and optional text colors while preserving the generated secret-value types.
 

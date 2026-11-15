@@ -1,9 +1,10 @@
 import type {
-    Cooldown, GameTooltip, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
+    Cooldown, GameTooltip, MinimapFrameAPI, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimFlipBookAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
     SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
+import { api } from "./native";
 
 type CommonScripts = {
     OnShow: [];
@@ -44,6 +45,7 @@ type Point = "TOP" | "BOTTOM" | "LEFT" | "RIGHT" | "CENTER" | "TOPLEFT" | "TOPRI
 
 type AnimationTypes = {
     Alpha: SimpleAnimAlphaAPI;
+    FlipBook: SimpleAnimFlipBookAPI;
     Rotation: SimpleAnimRotationAPI;
     Scale: SimpleAnimScaleAPI;
     Translation: SimpleAnimTranslationAPI;
@@ -63,12 +65,15 @@ type LayeredRegion = AnchoredRegion
 export type FontString = Omit<SimpleFontString, "SetText"> & LayeredRegion & {
     SetText(this: object, text?: string | SecretValue<string>): void;
 };
-export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | "SetTexture" | "SetTexCoord"> & LayeredRegion & {
-    CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
+interface TextureAsset {
     SetTexture(this: object, asset?: string | number, wrapX?: string, wrapY?: string, filter?: string): boolean;
     SetTexCoord(this: object, left: number, right: number, bottom: number, top: number): void;
     SetTexCoord(this: object, ulX: number, ulY: number, llX: number, llY: number, urX: number, urY: number, lrX: number, lrY: number): void;
+}
+export type Texture = Omit<SimpleTexture, "CreateAnimationGroup" | keyof TextureAsset> & LayeredRegion & TextureAsset & {
+    CreateAnimationGroup(this: object, name?: string, template?: string): AnimationGroup;
 };
+export type MaskTexture = Omit<SimpleMaskTexture, keyof TextureAsset> & LayeredRegion & TextureAsset;
 export type Region = SimpleRegion;
 type ButtonTextureGetter = "GetNormalTexture" | "GetPushedTexture" | "GetHighlightTexture" | "GetDisabledTexture";
 type NativeButton = Omit<SimpleButton, ButtonTextureGetter> & {
@@ -114,7 +119,7 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
         CreateFontString(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateFontString"]>[1],
             template?: string, subLevel?: number): FontString;
         CreateMaskTexture(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateMaskTexture"]>[1],
-            template?: string, subLevel?: number): SimpleMaskTexture & LayeredRegion;
+            template?: string, subLevel?: number): MaskTexture;
         CreateLine(this: object, name?: string, layer?: Parameters<SimpleFrame["CreateLine"]>[1],
             template?: string, subLevel?: number): Line;
         SetPoint(this: NativeFrame<T, Scripts>, point: Point, x: number, y: number): void;
@@ -151,12 +156,10 @@ export interface FrameMap {
 
 export type Frame = FrameMap["Frame"];
 export type Button = FrameMap["Button"];
+export type MinimapFrame = Frame & MinimapFrameAPI;
 export type StatusBar = FrameMap["StatusBar"];
 export type FrameType = keyof FrameMap;
 export type FrameParent = Pick<SimpleObject, "GetObjectType">;
-/** For adapters that restore event subscriptions on a Blizzard-owned frame. */
-export type FrameEventRegistration = Pick<SimpleFrame, "RegisterEvent" | "UnregisterEvent" | "IsEventRegistered">;
-
 export interface BackdropInfo {
     bgFile?: string | number;
     edgeFile?: string | number;
@@ -175,9 +178,19 @@ export type BackdropFrame<T extends FrameType = "Frame"> = FrameMap[T] & {
     SetBackdropBorderColor(this: object, red: number, green: number, blue: number, alpha?: number): void;
 };
 
+/** For adapters that restore event subscriptions on a Blizzard-owned frame. */
+export type FrameEventRegistration = Pick<SimpleFrame, "RegisterEvent" | "UnregisterEvent" | "IsEventRegistered">;
+
 declare function CreateFrame<T extends FrameType>(
     this: void, kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
 ): FrameMap[T];
+
+const smoothInterpolation = api.Enum?.StatusBarInterpolation?.ExponentialEaseOut;
+
+export function smoothStatusBarValue(this: void, bar: Pick<StatusBar, "SetValue">, value: Parameters<StatusBar["SetValue"]>[0]): void {
+    if (smoothInterpolation === undefined) bar.SetValue(value);
+    else bar.SetValue(value, smoothInterpolation);
+}
 
 export function createFrame<T extends FrameType>(
     kind: T, name: string | undefined, parent: FrameParent | undefined, template: "BackdropTemplate", id?: number,

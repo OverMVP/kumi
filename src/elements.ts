@@ -27,6 +27,14 @@ export interface Anchor {
 
 export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
 
+declare const nativeStatusBarValue: unique symbol;
+
+/** A numeric value or an opaque number supplied by a native host. */
+export type StatusBarValue = number | {
+    readonly [nativeStatusBarValue]: true;
+    readonly nativeValue: unknown;
+};
+
 export interface FocusTarget {
     focus(this: void): boolean;
 }
@@ -75,6 +83,13 @@ interface NativeProps {
         color?: Binding<string>;
         align?: "LEFT" | "CENTER" | "RIGHT";
         heading?: HeadingLevel;
+    };
+    statusbar: NativeLayout & {
+        part?: string;
+        min: Binding<StatusBarValue>;
+        max: Binding<StatusBarValue>;
+        value: Binding<StatusBarValue>;
+        smooth?: boolean;
     };
     button: NativeLayout & {
         value: Binding<string>;

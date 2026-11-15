@@ -211,7 +211,30 @@ Import `Frame`, `Button`, `StatusBar`, `Texture`, `FontString`, and `AnimationGr
 Button and status bar texture getters return `Texture | undefined`. For mixed native regions, use
 `asTexture(region)` on an entry from `GetRegions()` before calling texture methods.
 
-`StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret.
+`StatusBar.SetValue` and `SetMinMaxValues` accept numeric secret values as native inputs. Pass the values through directly. Treat the number received by `OnValueChanged` as potentially secret. `smoothStatusBarValue(bar, value)` uses the client's exponential interpolation when available, with a plain `SetValue` fallback.
+
+```ts
+import { api, smoothStatusBarValue, type StatusBar } from "@kumi/wow"
+
+export function updateHealth(bar: StatusBar) {
+    smoothStatusBarValue(bar, api.UnitHealth("player"))
+}
+```
+
+### Unit tokens
+
+`UnitToken` is derived from the client’s `Enum.UnitTokenType`. `api.UnitClass` suggests tokens such as `"player"`, `"party1"`, and `"nameplate12"`, and accepts target suffixes such as `"party1target"`. TypeScript reports unknown literals. Dynamic strings are checked by the client when called.
+
+```ts
+import { api, reveal, type UnitToken } from "@kumi/wow"
+
+export function readClass(unit: UnitToken) {
+    const [, classFile] = api.UnitClass(unit)
+    return reveal(classFile)
+}
+
+const partyTargetClass = readClass("party1target")
+```
 
 ### Console variables
 
@@ -270,7 +293,7 @@ fade.SetDuration(0.2)
 group.Play()
 ```
 
-Textures accept a path or a numeric file ID. Font strings and textures have typed anchors, size, and visibility methods. `CreateLine` returns a region with endpoint and visibility methods. `createFrame("PlayerModel")` supports the legacy unit, display ID, and animation methods. `CreateAnimation` returns the matching method set for `Alpha`, `Scale`, and `Translation`. [Frame types](../wow/frames.ts)
+`Texture` and `MaskTexture` accept a path or a numeric file ID. `Frame.CreateMaskTexture` returns a `MaskTexture` suitable for `Texture.AddMaskTexture`. Font strings and textures have typed anchors, size, and visibility methods. `CreateLine` returns a region with endpoint and visibility methods. `createFrame("PlayerModel")` supports the legacy unit, display ID, and animation methods. `CreateAnimation` returns the matching method set for `Alpha`, `FlipBook`, `Rotation`, `Scale`, and `Translation`. Configure a `FlipBook` with `SetFlipBookRows`, `SetFlipBookColumns`, and `SetFlipBookFrames`. [Frame types](../wow/frames.ts)
 
 ## Translation
 
