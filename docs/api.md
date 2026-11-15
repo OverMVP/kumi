@@ -177,6 +177,9 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `formatMapCoordinates(x, y)` | Format two readable normalized coordinates as percentages with one decimal and no percent signs. |
 | `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
+| `createAuraContainer(parent, options)` | Configure a native aura display with groups and fixed slots. Returns its frame and lifecycle methods in a `Result`. |
+| `bindAuraDispelTexture(button, texture, options?)` | Register a native dispel tint or icon. The client selects the visual from the aura type. |
+| `configureAuraMouse(button, mode)` | Set aura hover mode to `shown`, `combat`, or `hidden` and let clicks pass through. |
 | `BackdropFrame<Kind>` | A frame with the `BackdropTemplate` mixin. Pass the literal `"BackdropTemplate"` to `createFrame` to infer this type. |
 | `BackdropInfo` | Background file, border file, tiling, size and insets for `SetBackdrop`. |
 | `FrameMap["GameTooltip"]` | Native tooltip with `IsOwned(owner)` and optional `SetItemByID(itemId)` for clients that supply it. |
@@ -235,6 +238,56 @@ export function readClass(unit: UnitToken) {
 
 const partyTargetClass = readClass("party1target")
 ```
+
+### Native aura containers
+
+`createAuraContainer` registers groups in the supplied order and returns a hidden, disabled display. Each group has a unique `key`, a native `filter` string, a positive `maxFrameCount`, and an `initializeFrame` callback. Use `sort: "BigDefensive"`, `"ExpirationOnly"`, `"UnitFrameDebuff"`, or `"Default"` and `sortDirection: "Normal"` or `"Reverse"` to request a native sort. `"Default"` selects the client's default sort or falls back to `"UnitFrameDebuff"` if the client omits it. Omitted settings use the client's sorting defaults.
+
+Groups and slots accept optional `AuraCandidateFilters`. Spell ID sets and dispel-type sets use keys with values of `true`. `includeDispelTypes` and `excludeDispelTypes` accept `Magic`, `Curse`, `Poison`, `Disease`, `Bleed`, `Enrage`, and the empty string used for some Enrage auras. Set `maxDuration` in seconds. For `isBossAura`, `isRoleAura`, `isPriorityAura`, `isFromPlayerOrPlayerPet`, `isStealable`, and `isNameplateOnly`, `true` requires the attribute and `false` excludes it. Omit the property to allow either value.
+
+Groups share the requested spacing and cell dimensions. `cellWidth` and `cellHeight` default to `size`. `gap` sets horizontal element spacing. `rowGap` sets vertical element spacing, and `lineSpacing` sets native line spacing. Both default to `gap`. `anchor` accepts all nine frame points. Right-side anchors grow left by default and other anchors grow right. Both grow down by default. Use `grow` to select a horizontal and vertical direction, and `lineWidth` to set the maximum line width supported by the client. Use the returned `frame` to set the layer or replace the default point.
+
+Use `bindAuraDispelTexture(button, border, { colors })` during the button initializer. The default style preserves the supplied texture and colors harmful auras. Pass `style: "Icon"` to use the client's dispel icon. For helpful auras use `showWhenHarmful: false`, `showWhenHelpful: true` and an optional `stealableFilter`. The client owns subsequent updates, including for restricted auras.
+
+The helper retries a rejected custom palette with the client's colors. Set `fallbackToDefaultColors: false` when the palette itself restricts what becomes visible. Both helpers return `Result<void>`.
+
+A fixed slot uses the container's unit and lifecycle. Supply its `key`, native `filter`, and `initializeFrame` callback as an `AuraContainerSlot`. Position the slot's button in its initializer. Specify slots in `options.slots` during creation, or attach them with `addSlot(slot)` on a live container. Keys must be unique across groups and slots. If `addSlot` returns a failure, the caller can create a separate overlay. An attempted native registration reserves its key for the life of the container. Use `groups: []` with at least one initial slot to create a display of fixed slots.
+
+```ts
+import { createAuraContainer, type FrameParent } from "@kumi/wow"
+
+export function mountImportantAuras(parent: FrameParent) {
+    return createAuraContainer(parent, {
+        anchor: "TOPLEFT",
+        size: 20,
+        gap: 3,
+        groups: [{
+            key: "important",
+            filter: "HELPFUL|IMPORTANT",
+            maxFrameCount: 1,
+            initializeFrame: button => {
+                const icon = button.CreateTexture(undefined, "ARTWORK")
+                icon.SetAllPoints()
+                button.SetIcon?.(icon)
+            },
+        }],
+    })
+}
+```
+
+Pass `initialUnit` to bind a plain unit token before any groups or slots are registered, while the display is hidden and disabled. The default is `"none"`. Call `activate(unit)` with a plain unit token to bind or resume the display. Call `activate(unit, true)` when an occupied slot needs to reread the same token. `disable()` keeps the registered groups and slots for reuse. `retire()` releases them and ends the display’s lifecycle. These operations and `addSlot` return `Result<void>`.
+
+Call `rebind(unit, filters)` to refresh the display with changed filters. Supply an array of `AuraGroupFilter` entries with unique, registered group keys. Omit a group to keep its settings, or omit an entry's `candidateFilters` to clear that group's candidate table. Reuse immutable candidate tables to deduplicate changes by reference. The client accepts or rejects each setting independently. A rejected setting is retried when requested again, and `onGroupChanged(frame, group)` reports the resulting accepted configuration when either setting changes. Clients without the string setter skip both kinds of filter updates.
+
+Rebind hides the frame while applying filters, sets its unit to `"none"` and then to the requested unit, enables the frame, and shows it. Kumi coalesces the next-frame visibility refresh and applies it if the display is still shown. `onActivated` observes a successful rebind. Rebind returns `Result<void>` and requires registration to be complete. It returns a failure while a deferred display is building or after retirement.
+
+Pass `defer(frame, step)` to register one group or initial slot per turn using the host's scheduler. Schedule another turn when `step()` returns `true` and return a cancellation function from `defer`. The display stays hidden during the build and applies the latest activation request when ready. `disable()` clears the pending activation and allows the build to continue. `retire()` cancels the remaining steps and releases registered groups and slots. A build failure during creation returns a failed `Result`. A later build failure retires the display and calls `onBuildFailure(failure)` if provided.
+
+Provide `reread(frame)` to make the activation's aura update through the host. Return `true` after a successful reread. A `false` result or a callback error triggers the unit rebind and visibility refresh fallback. Without this option, activation attempts the client's `UpdateAllAuras` method. Use `onActivated(frame, unit)` to observe a successful native activation, including a pending request applied when the build completes.
+
+Groups and slots can select registered native button templates with `templates`. Use those templates for client-owned regions such as duration bars. `onReusedFrame()` observes repeated initialization calls without accessing the button.
+
+Style aura buttons only during `initializeFrame`. Blizzard owns the buttons, aura values, and container dimensions. Size the parent using dimensions from the application’s layout.
 
 ### Console variables
 
