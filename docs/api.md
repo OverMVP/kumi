@@ -256,14 +256,19 @@ const partyTargetClass = readClass("party1target")
 Use `createAuraSlot(parent, options)` to show a single aura chosen by WoW. The native slot inherits the bounds of the parent frame. Set its filter, frame level and optional sort order when creating it. Style the icon or cooldown through `initializeFrame`.
 
 ```ts
-const slot = createAuraSlot(anchor, {
-    filter: "HARMFUL|CROWD_CONTROL",
-    frameLevel: anchor.GetFrameLevel() + 1,
-    sort: "ExpirationOnly",
-    direction: "Reverse",
-    initializeFrame: styleCooldown,
-})
-if (slot.ok) slot.value.activate("target")
+import { createAuraSlot, reveal } from "@kumi/wow"
+
+const level = reveal(anchor.GetFrameLevel())
+if (level !== undefined) {
+    const slot = createAuraSlot(anchor, {
+        filter: "HARMFUL|CROWD_CONTROL",
+        frameLevel: level + 1,
+        sort: "ExpirationOnly",
+        direction: "Reverse",
+        initializeFrame: styleCooldown,
+    })
+    if (slot.ok) slot.value.activate("target")
+}
 ```
 
 Call `activate(unit)` again when a unit token points to a different occupant. Call `reread()` when polling the same unit. It refreshes an active slot without rebinding its unit and is a no-op while the slot is disabled. Use `disable()` to hide the slot and `retire()` when discarding the frame. The four operations return `Result<void>`.
@@ -298,7 +303,7 @@ export function mountImportantAuras(parent: FrameParent) {
             maxFrameCount: 1,
             initializeFrame: button => {
                 const icon = button.CreateTexture(undefined, "ARTWORK")
-                icon.SetAllPoints()
+                icon.SetAllPoints(button)
                 button.SetIcon?.(icon)
             },
         }],

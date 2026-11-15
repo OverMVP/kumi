@@ -102,9 +102,11 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
       "@kumi/router": ["./vendor/kumi/router/index.ts"],
       "@kumi/core/*": ["./vendor/kumi/src/*"],
       "@kumi/motion": ["./vendor/kumi/motion/index.ts"],
+      "@kumi/animation": ["./vendor/kumi/animation/index.ts"],
       "@kumi/utils": ["./vendor/kumi/utils/index.ts"],
       "@kumi/wow": ["./vendor/kumi/wow/index.ts"],
       "@kumi/wow/contract": ["./vendor/kumi/wow/contract.ts"],
+      "@kumi/wow/events": ["./vendor/kumi/wow/events.ts"],
       "@kumi/wow-generated": ["./build/types/wow-api.d.ts"]
     }
   },
@@ -118,11 +120,14 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
 
 Import `createElement` from `@kumi/core` in TSX files and `Fragment` when using `<>…</>`. Run `wow-api` before typechecking code that imports the WoW adapter. List the compiled entry files in your addon's `.toc`, with shared code loaded before its consumers. [Generate WoW types](../README.md#generate-wow-types)
 
-Projects that inherit paths can extend `vendor/kumi/tsconfig.app.json` for the `@/` alias. In Vite, add
-`viteProjectAliases()` from `vendor/kumi/builder/vite-project.mjs` to resolve the same alias to `src/`.
+The host defines its aliases in `compilerOptions.paths`. The starter inherits the smaller set it uses from Kumi's
+`tsconfig.json`. To inherit just `@/`, extend `vendor/kumi/tsconfig.app.json`. Keep the `@/*` entry if you supply
+your own `paths` map. In Vite, `viteProjectAliases()` from `vendor/kumi/builder/vite-project.mjs` maps `@/`
+to `src/`. Configure the `@kumi/*` aliases your preview imports in Vite as well.
 
 JavaScript hosts can set `jsx: "react-jsx"` and `jsxImportSource: "@kumi/core"` without importing a JSX factory in
-each view. Configure the Vite JSX transform to use the same import source. For the Lua build, use the classic JSX
+each view. Configure the Vite JSX transform to use the same import source and resolve `@kumi/core/jsx-runtime`
+and `@kumi/core/jsx-dev-runtime` to the files in `vendor/kumi/src/`. For the Lua build, use the classic JSX
 configuration above with the current TypeScriptToLua version.
 
 ## Connect a view to the host
