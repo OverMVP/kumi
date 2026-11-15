@@ -1,8 +1,11 @@
+import type { FrameScheduler } from "./frame-scheduler";
 import { createScope, ref, type ReadonlyRef } from "./reactivity";
 import { direct, fail, type Failure, type Protect, type Result } from "./result";
 import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep, type SchedulerOptions } from "./scheduler";
 
 export interface RuntimeScope extends ReturnType<typeof createScope> {
+    /** @internal The owning frame budget for scoped platform integrations. */
+    readonly frameJobs: FrameScheduler;
     fork(this: void): RuntimeScope;
     nextTick(this: void, job: Job): void;
     createRoutine(this: void, steps: readonly RoutineStep[]): {
@@ -23,6 +26,7 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
         const reactive = createScope(scheduler);
         return {
             ...reactive,
+            frameJobs: scheduler.frames,
             fork: () => {
                 const child = scope();
                 const linked = reactive.onDispose(child.dispose);

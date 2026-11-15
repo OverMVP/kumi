@@ -23,7 +23,7 @@
 - Use one `createSpecialWindowProxy` per window manager. Keep window roots unnamed by this feature and arm the proxy from the current top entry. Registration and cleanup run beyond the active native stack. See [Scoped special windows](docs/special-window.md).
 - Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
 
-- Create protected unit controls with `createSecureUnitButton` in `wow/`. Keep Blizzard targeting, right-click menus and optional ping support on secure attributes. Build or reconfigure those buttons outside combat.
+- Create protected unit controls with `createSecureUnitButton` in `wow/`. Keep Blizzard targeting, right-click menus and optional ping support on secure attributes. Build or reconfigure those buttons outside combat. Use scoped protected layout updates to reconcile current geometry and visibility after lockdown. Unreadable or non-boolean lockdown state keeps the request waiting. See [Protected layout](docs/protected-layout.md).
 - Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
 - Keep the backdrop mixin methods on `BackdropFrame`. The literal `"BackdropTemplate"` overload preserves the original frame kind.
 - Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.

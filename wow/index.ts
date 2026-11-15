@@ -13,6 +13,7 @@ export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOpt
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { reparentFrame } from "./reparent-frame";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
+export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
 export { createCastClock, type CastClockOptions } from "./cast-clock";
