@@ -121,6 +121,10 @@ scope.watch(() => health.value, value => healthBar.SetValue(value), {
 
 Use `statusBarValue` when binding opaque values to a JSX status bar so the binding compares the box.
 
+## Style a native button
+
+A WoW host can supply `NativeViewOptions.createButton(parent, props, scope)` to create an ordinary button with its own art. Return a native Button parented to `parent` and attach its text region with `SetFontString`. The renderer applies layout, text, enabled state, and the caller’s scripts and ref. JSX pointer callbacks run after the host’s pointer scripts. Tie any extra listeners to `scope`. Return `undefined` to use the stock `UIPanelButtonTemplate`. Buttons with `unstyled` follow the plain native path and mount their children.
+
 ## Scroll a region
 
 Wrap positioned content in `<scrollview>`. The viewport's `height` stays fixed while `contentHeight` follows the content. `onScroll` receives the current vertical offset in pixels. Use `onShow` to defer data loading and `onHide` to cancel pending work when the viewport closes.

@@ -21,6 +21,8 @@ export type CommonScripts = {
 };
 
 type ButtonScripts = CommonScripts & {
+    OnEnable: [];
+    OnDisable: [];
     OnClick: [button: string, down: boolean];
     PreClick: [button: string, down: boolean];
     PostClick: [button: string, down: boolean];

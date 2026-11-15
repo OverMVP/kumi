@@ -10,6 +10,7 @@ import { canAccessRegion } from "./frame-access";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
+import { hookScript } from "./native-hooks";
 import { api, isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
@@ -58,6 +59,11 @@ export interface NativeViewOptions {
     rootLayer?: NativeRootLayer;
     theme?: StyleVariables;
     scrollArea?: CreateScrollArea;
+    /**
+     * Create a native button with host-owned art and a native FontString for its label.
+     * Return undefined to use the stock template. The renderer skips this factory for unstyled buttons.
+     */
+    createButton?(this: void, parent: Frame, props: Element<"button">["props"], scope: RuntimeScope): FrameMap["Button"] | undefined;
     frame?(this: void, frame: Frame, props: Element<"frame">["props"], scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     fontSize?(this: void, text: FontString, size: number): void;
@@ -70,6 +76,18 @@ export interface NativeViewOptions {
 function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void) {
     return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
+}
+
+function bindButtonPointer(button: FrameMap["Button"], scope: RuntimeScope, script: "OnEnter" | "OnLeave",
+    callback: ((this: void) => void) | undefined, custom: boolean): Failure | undefined {
+    if (!callback) return;
+    const notify = () => { if (scope.isActive()) callback(); };
+    if (custom) {
+        const hooked = hookScript(button, script, notify, scope);
+        return hooked.ok ? undefined : hooked;
+    }
+    button.SetScript(script, notify);
+    scope.onDispose(() => button.SetScript(script, undefined));
 }
 
 function drawOrder(order: number): number {
@@ -326,7 +344,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "button": {
             const { value, unstyled, disabled, onClick, onPointerEnter, onPointerLeave } = node.props;
             const plain = unstyled === true;
-            const button = createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
+            const factory = plain ? undefined : options?.createButton;
+            const created = factory === undefined ? undefined : protect(() => factory(parent, node.props, scope));
+            if (created?.ok === false) return created;
+            const custom = created?.value;
+            const button = custom ?? createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
             const failure = placeFrame(button, parent, node.props, scope, motion)
                 ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
                 ?? (disabled === undefined ? undefined : bind(scope, disabled, next => button.SetEnabled(!next)));
@@ -335,14 +357,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 button.SetScript("OnClick", () => { if (scope.isActive()) onClick(); });
                 scope.onDispose(() => button.SetScript("OnClick", undefined));
             }
-            if (onPointerEnter) {
-                button.SetScript("OnEnter", () => { if (scope.isActive()) onPointerEnter(); });
-                scope.onDispose(() => button.SetScript("OnEnter", undefined));
-            }
-            if (onPointerLeave) {
-                button.SetScript("OnLeave", () => { if (scope.isActive()) onPointerLeave(); });
-                scope.onDispose(() => button.SetScript("OnLeave", undefined));
-            }
+            const pointerFailure = bindButtonPointer(button, scope, "OnEnter", onPointerEnter, custom !== undefined)
+                ?? bindButtonPointer(button, scope, "OnLeave", onPointerLeave, custom !== undefined);
+            if (pointerFailure) return pointerFailure;
             bindButtonDrag(button, scope, node.props);
             if (plain) {
                 for (const child of node.children) {
