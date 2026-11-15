@@ -339,6 +339,18 @@ function shadeHealthBar(bar: StatusBar) {
 
 `paint` accepts a `shown` flag, an optional edge (`bottom`, `top`, `left` or `right`), and optional RGB and opacity values from 0 to 1. By default, the shade fades from black at 40% opacity at the bottom. Clients without gradient support use a flat tint at half the requested opacity. Use `follow(newFill)` when the bar replaces its texture and `setMask(mask?)` when its shape changes. [Bar shade source](../wow/bar-shade.ts)
 
+### Unit casts
+
+`readUnitCast(unit)` reads the current cast, channel, or empowered channel. It preserves the native duration object and restricted values such as spell names, flags, and timestamps. For empowered casts the duration includes the hold at maximum charge. The fallback end timestamp includes that hold when both values are readable.
+
+Use `getUnitCastDuration(unit, channel, empowered)` to refresh the duration of a cast that is already displayed. `castInterrupter(event, ...payload)` reads the interrupter from an interrupt or applicable stop event. Pass the payload after the unit token. `castNotInterruptible(cast, event)` uses the explicit interruptibility events when present and otherwise returns the snapshot flag.
+
+`createCastClock({ view, bar, text })` drives a native status bar and optional time label. Create one clock per view. `start(cast)` attaches a native timer or uses readable start and end times, returning whether it can display the cast. Call `play()` after updating the view, and `stop()` when the cast ends or gets interrupted. The fill runs in the client when a native duration is available. Only readable fallbacks update every frame, while the duration label updates at tenths.
+
+Set `start(cast, false)` to skip the duration label. Supply `onFinish` to react once when a readable fallback reaches its end. Set `hideOnFinish: false` when the host owns visibility. Native cast completion is still handled by the client's spellcast events.
+
+`paintCastSpell(name, icon, display)` paints a cast name and optional icon using protected native setters. It accepts a `UnitCast` or a fixture with the same display fields, and uses spell ID lookup when supplied display values are unavailable. `paintCastInterruption(text, guid, translate)` formats the interrupter with a localized fallback.
+
 ### Console variables
 
 `cvars` uses each variable's name to infer its value type. A read returns `undefined` when the client has no readable value or the value is outside the schema. Writes and registration return `Result<void>`.
