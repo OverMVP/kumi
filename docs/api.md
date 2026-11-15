@@ -395,6 +395,8 @@ clampWoWNumber(undefined, 5, 20) // 5
 clampWoWNumber("invalid", 0, 20, 30) // 20
 ```
 
+For JSX status bars, use `statusBarValue(value)` from `@kumi/wow` to box a secret number before storing it in a ref or passing it into the tree. The WoW renderer unwraps it at the native setters. Use the optional `statusbar(bar, props, scope)` mount callback to configure the native texture or color.
+
 ### Console variables
 
 `cvars` uses each variable's name to infer its value type. A read returns `undefined` when the client has no readable value or the value is outside the schema. Writes and registration return `Result<void>`.
