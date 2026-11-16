@@ -19,23 +19,33 @@ export function imageSize(source: ImageAsset, width?: number, height?: number) {
     if (height === undefined && width !== undefined && ratio !== undefined) return { width, height: width / ratio };
     return { width, height };
 }
-function scaleDimension(scope: RuntimeScope, dimension: Binding<number>, scale: number) {
-    if (typeof dimension === "number") return dimension * scale;
-    return scope.computedResult(() => {
-        const current = dimension.value;
-        if (typeof current === "number") return ok(current * scale);
-        return current.ok ? ok(current.value * scale) : current;
-    });
+type SizeBinding = Binding<number | "auto">;
+
+function readSize(binding: SizeBinding | undefined): Result<number | undefined> {
+    if (typeof binding !== "object") return ok(binding === "auto" ? undefined : binding);
+    const value = binding.value;
+    if (typeof value !== "object") return ok(value === "auto" ? undefined : value);
+    return value.ok ? ok(value.value === "auto" ? undefined : value.value) : value;
 }
 
-export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: Binding<number>, height?: Binding<number>) {
-    if (typeof width !== "object" && typeof height !== "object") return imageSize(source, width, height);
-    const { width: originalWidth, height: originalHeight } = source;
-    if (originalWidth && originalHeight) {
-        if (width === undefined && height !== undefined) width = scaleDimension(scope, height, originalWidth / originalHeight);
-        if (height === undefined && width !== undefined) height = scaleDimension(scope, width, originalHeight / originalWidth);
+export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: SizeBinding, height?: SizeBinding) {
+    if (typeof width !== "object" && typeof height !== "object") {
+        return imageSize(source, width === "auto" ? undefined : width, height === "auto" ? undefined : height);
     }
-    return { width, height };
+    const measured = scope.computedResult(() => {
+        const w = readSize(width);
+        if (!w.ok) return w;
+        const h = readSize(height);
+        if (!h.ok) return h;
+        return ok(imageSize(source, w.value, h.value));
+    });
+    const dimension = (key: "width" | "height") => scope.computedResult(() => {
+        const current = measured.value;
+        if (!current.ok) return current;
+        const value = current.value[key];
+        return value === undefined ? fail("Image requires positive dimensions") : ok(value);
+    });
+    return { width: dimension("width"), height: dimension("height") };
 }
 
 export function positiveImageDimension(scope: RuntimeScope, dimension: Binding<number> | undefined): Result<Binding<number>> {

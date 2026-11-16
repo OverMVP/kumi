@@ -1,4 +1,5 @@
 import type { ImageAsset } from "./images";
+import type { FlexStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
@@ -63,10 +64,11 @@ type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 export type ElementKey = string | number;
 
-export interface NativeStyle {
+type NativeFlexStyle = { [Key in keyof FlexStyle]: Binding<NonNullable<FlexStyle[Key]>> };
+
+export interface NativeStyle extends NativeFlexStyle {
+    display?: "flex";
     zIndex?: number;
-    width?: number;
-    height?: number;
     fontSize?: number;
     opacity?: number;
     color?: string;
