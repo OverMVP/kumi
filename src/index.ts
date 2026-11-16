@@ -5,6 +5,7 @@ export * from "./bindings";
 export * from "./context";
 export * from "./cvars";
 export * from "./frame-scheduler";
+export { solveLayout, type LayoutRect, type LayoutSize, type LayoutStyle } from "./flex-layout";
 export * from "./module";
 export { provide, serviceToken, type ResolveProviderInput, type ServiceProvider, type ServiceToken } from "./providers";
 export * from "./images";

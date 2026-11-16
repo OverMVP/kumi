@@ -1,5 +1,6 @@
 import type { Binding, Element, RuntimeScope } from "../src";
-import { solveFlex, type FlexLayout, type FlexNode, type FlexStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
+import { solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
+import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
 import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, FrameParent } from "./frames";
@@ -12,28 +13,29 @@ type Geometry = Pick<FontString, "ClearAllPoints" | "SetPoint" | "SetSize" | "Se
     & Partial<Pick<Frame, "IsProtected">>;
 type Measure = NonNullable<FlexNode["measure"]>;
 
-const beforeMount = { label: "Native flex layout" };
-const numberKeys = ["gap", "flexGrow", "flexShrink", "minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
+const layoutJob = { label: "Native layout" };
+const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
 const lengthKeys = ["width", "height", "flexBasis"] as const;
 const alignment = ["flex-start", "center", "flex-end", "stretch"] as const;
 const enums = {
     flexDirection: ["row", "column"],
     justifyContent: ["flex-start", "center", "flex-end", "space-between"],
-    alignItems: alignment,
+    alignItems: ["start", "end", ...alignment],
+    justifyItems: ["start", "center", "end", "stretch"],
     alignSelf: ["auto", ...alignment],
 } as const;
 const empty: LayoutSize = { width: 0, height: 0 };
 
 function read<T>(binding: Binding<T> | undefined): Result<T | undefined> {
-    if (isSecret(binding)) return fail("Flex properties require readable values");
+    if (isSecret(binding)) return fail("Layout properties require readable values");
     if (binding === undefined) return ok(undefined);
-    if (binding === null) return fail("Invalid flex binding");
+    if (binding === null) return fail("Invalid layout binding");
     if (typeof binding !== "object" || !("value" in binding)) return ok(binding as T);
     const value = binding.value;
-    if (isSecret(value)) return fail("Flex properties require readable values");
+    if (isSecret(value)) return fail("Layout properties require readable values");
     if (typeof value === "object" && value !== null && "ok" in value) {
         const state = value as Result<T>;
-        if (state.ok && isSecret(state.value)) return fail("Flex properties require readable values");
+        if (state.ok && isSecret(state.value)) return fail("Layout properties require readable values");
         return state;
     }
     return ok(value as T);
@@ -48,66 +50,92 @@ function insets(value: unknown, signed: boolean): boolean {
         && value.every(amount => validNumber(amount, signed));
 }
 
-function resolveFlex(props: Layout): Result<FlexStyle> {
+function resolveLayout(props: Layout): Result<LayoutStyle> {
     const { style } = props;
-    const result: FlexStyle = {};
+    const result: LayoutStyle = { display: style?.display };
     for (const key of numberKeys) {
         const next = read(style?.[key]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
-        if (!validNumber(next.value)) return fail("Invalid flex " + key);
+        if (!validNumber(next.value)) return fail("Invalid layout " + key);
         result[key] = next.value;
     }
     for (const key of lengthKeys) {
         const size = read(key === "flexBasis" ? style?.flexBasis : props[key] ?? style?.[key]);
         if (!size.ok) return size;
         if (size.value === undefined) continue;
-        if (size.value !== "auto" && !validNumber(size.value)) return fail("Invalid flex " + key);
+        if (size.value !== "auto" && !validNumber(size.value)) return fail("Invalid layout " + key);
         result[key] = size.value;
     }
     for (const key of ["padding", "margin"] as const) {
         const next = read(style?.[key]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
-        if (!insets(next.value, key === "margin")) return fail("Invalid flex " + key);
+        if (!insets(next.value, key === "margin")) return fail("Invalid layout " + key);
         result[key] = next.value;
     }
     for (const [key, choices] of Object.entries(enums)) {
         const next = read(style?.[key as keyof typeof enums]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
-        if (!(choices as readonly string[]).includes(next.value)) return fail("Invalid flex " + key);
+        if (!(choices as readonly string[]).includes(next.value)) return fail("Invalid layout " + key);
         (result as Record<string, unknown>)[key] = next.value;
+    }
+    for (const key of ["gridTemplateColumns", "gridTemplateRows"] as const) {
+        const value = read(style?.[key]);
+        if (!value.ok) return value;
+        if (value.value === undefined) continue;
+        const tracks = typeof value.value === "string" ? parseGridTracks(value.value) : undefined;
+        if (tracks === undefined) return fail("Invalid " + key);
+        result[key] = tracks;
+    }
+    const span = read(style?.gridColumn);
+    if (!span.ok) return span;
+    if (span.value !== undefined) {
+        const parsed = typeof span.value === "string" ? parseGridSpan(span.value) : undefined;
+        if (parsed === undefined) return fail("Invalid gridColumn");
+        result.gridColumn = parsed;
     }
     return ok(result);
 }
 
+function sameLayoutValue(previous: unknown, current: unknown): boolean {
+    if (previous === current) return true;
+    if (Array.isArray(previous) && Array.isArray(current)) {
+        return previous.length === current.length && previous.every((item, index) => sameLayoutValue(item, current[index]));
+    }
+    if (typeof previous !== "object" || previous === null || typeof current !== "object" || current === null) return false;
+    const fields = Object.entries(previous);
+    const next = current as Record<string, unknown>;
+    return fields.length === Object.keys(next).length && fields.every(([key, value]) => sameLayoutValue(value, next[key]));
+}
+
 function acceptRegion(region: Geometry): Result<void> {
-    if (!canAccessRegion(region)) return fail("Flex region is inaccessible");
+    if (!canAccessRegion(region)) return fail("Layout region is inaccessible");
     const kind = reveal(region.GetObjectType());
-    if (kind === undefined) return fail("Flex region is unreadable");
+    if (kind === undefined) return fail("Layout region is unreadable");
     if (kind !== "FontString" && kind !== "Texture" && typeof region.IsProtected !== "function") {
-        return fail("Flex requires readable frame protection. Use an explicit anchor.");
+        return fail("Layout requires readable frame protection. Use an explicit anchor.");
     }
     if (typeof region.IsProtected === "function") {
         const [state] = region.IsProtected();
-        if (reveal(state) !== false) return fail("Flex requires unprotected frames. Use an explicit anchor for protected frames.");
+        if (reveal(state) !== false) return fail("Layout requires unprotected frames. Use an explicit anchor for protected frames.");
     }
     return ok(undefined);
 }
 
 function acceptParent(parent: FrameParent): Result<Frame> {
     let current = reveal(parent) as Frame | undefined;
-    if (current === undefined) return fail("Flex requires a readable native parent");
+    if (current === undefined) return fail("Layout requires a readable native parent");
     const initial = current;
     const visited = new Set<Frame>();
     while (current !== undefined) {
-        if (visited.has(current) || typeof current.IsProtected !== "function") return fail("Flex requires readable parent protection");
+        if (visited.has(current) || typeof current.IsProtected !== "function") return fail("Layout requires readable parent protection");
         const accessible = acceptRegion(current);
         if (!accessible.ok) return accessible;
         visited.add(current);
         const owner = current.GetParent();
-        if (isSecret(owner)) return fail("Flex requires readable parent protection");
+        if (isSecret(owner)) return fail("Layout requires readable parent protection");
         current = owner as Frame | undefined;
     }
     return ok(initial);
@@ -118,40 +146,42 @@ function readSize(region: Pick<Geometry, "GetSize">): LayoutSize {
     return { width: validNumber(width) ? width : 0, height: validNumber(height) ? height : 0 };
 }
 
-type Flow = NativeFlexItem | { rows: readonly NativeFlexItem[] };
+type Flow = NativeLayoutItem | { rows: readonly NativeLayoutItem[] };
 
-export interface NativeFlexGroup {
+export interface NativeLayoutGroup {
     readonly enqueue: (this: void) => void;
     readonly children: Flow[];
     readonly textMeasure: (this: void, text: FontString) => Measure;
 }
 
-export class NativeFlexItem {
-    readonly group: NativeFlexGroup;
-    private style: FlexStyle = {};
+export class NativeLayoutItem {
+    readonly group: NativeLayoutGroup;
+    private style?: LayoutStyle;
     private shown = true;
     private visual = true;
     private lastRect?: LayoutRect;
     private naturalSize?: LayoutSize;
 
     constructor(readonly region: Geometry, readonly parent: FrameParent, readonly inFlow: boolean,
-        readonly fullWidth: boolean, readonly isContainer: boolean, group: NativeFlexGroup, private readonly measure?: Measure) {
+        readonly fullWidth: boolean, readonly isContainer: boolean, group: NativeLayoutGroup, private readonly measure?: Measure,
+        private readonly minContentWidth?: FlexNode["minContentWidth"]) {
         this.group = { ...group, children: [] };
     }
 
     bind(props: Layout, scope: RuntimeScope): Result<void> {
         const sub = scope.watchEffect(() => {
-            const next = resolveFlex(props);
+            const next = resolveLayout(props);
             if (!next.ok) return next;
             const shown = read(props.shown);
             if (!shown.ok) return shown;
-            this.style = next.value;
             const visible = shown.value !== false;
+            if (visible === this.shown && this.style !== undefined && sameLayoutValue(this.style, next.value)) return;
             if (visible !== this.shown && this.lastRect !== undefined) {
                 const accepted = acceptRegion(this.region);
                 if (!accepted.ok) return accepted;
                 if (!visible) this.region.SetShown(false);
             }
+            this.style = next.value;
             this.shown = visible;
             this.group.enqueue();
         });
@@ -171,10 +201,11 @@ export class NativeFlexItem {
             item: this,
             entries,
             node: {
-                style: this.style,
+                style: this.style ?? {},
                 fullWidth: this.fullWidth,
                 children: entries?.map(({ node }) => node),
                 measure: this.isContainer ? undefined : this.measure ?? (() => this.naturalSize ??= readSize(this.region)),
+                minContentWidth: this.minContentWidth,
             },
         };
     }
@@ -182,7 +213,7 @@ export class NativeFlexItem {
     private visibleChildren(): Snapshot[] {
         const entries: Snapshot[] = [];
         for (const child of this.group.children) {
-            const items = child instanceof NativeFlexItem ? [child] : child.rows;
+            const items = child instanceof NativeLayoutItem ? [child] : child.rows;
             for (const item of items) {
                 if (item.shown) entries.push(item.snapshot());
             }
@@ -208,7 +239,7 @@ export class NativeFlexItem {
 }
 
 interface Snapshot {
-    item: NativeFlexItem;
+    item: NativeLayoutItem;
     node: FlexNode;
     entries?: Snapshot[];
 }
@@ -255,7 +286,7 @@ function readableString(value: unknown): string | undefined {
     return typeof plain === "string" ? plain : undefined;
 }
 
-function createTextMeasurer(root: Frame, retry: (this: void) => void): NativeFlexGroup["textMeasure"] {
+function createTextMeasurer(root: Frame, retry: (this: void) => void): NativeLayoutGroup["textMeasure"] {
     let scratch: FontString | undefined;
     return text => {
         let lastText: string | undefined;
@@ -333,17 +364,18 @@ function localPixel(frame: Frame): number {
     return validNumber(scale) && scale > 0 && validNumber(screenHeight) && screenHeight > 0 ? 768 / screenHeight / scale : 1;
 }
 
-export function mountFlexRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope): Result<NativeFlexItem> {
+export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope): Result<NativeLayoutItem> {
     const supported = acceptParent(parent);
     if (!supported.ok) return supported;
     const safe = acceptRegion(frame);
     if (!safe.ok) return safe;
     const owner = supported.value;
     const key = {};
-    let available = readSize(owner);
+    let availableWidth = props.fullWidth ? readSize(owner).width : undefined;
+    let scale = reveal(frame.GetEffectiveScale());
     let committing = false;
-    let root: NativeFlexItem;
-    const enqueue = () => { if (scope.isActive()) scope.frameJobs.queue(key, layout, beforeMount); };
+    let root: NativeLayoutItem;
+    const enqueue = () => { if (scope.isActive()) scope.frameJobs.queue(key, layout, layoutJob); };
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue));
 
     function layout(this: void) {
@@ -353,8 +385,8 @@ export function mountFlexRoot(this: void, frame: Frame, parent: FrameParent, pro
             const tree = root.snapshot();
             const allowed = validateTree(tree);
             if (!allowed.ok) return allowed;
-            const result = solveFlex(tree.node, props.fullWidth ? { width: available.width } : undefined);
-            if (!finiteLayout(result)) return fail("Flex resolved nonfinite geometry");
+            const result = solveLayout(tree.node, { width: availableWidth });
+            if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             const pixel = localPixel(frame);
             committing = true;
             commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel);
@@ -365,14 +397,16 @@ export function mountFlexRoot(this: void, frame: Frame, parent: FrameParent, pro
         if (!result.ok) return result;
     }
 
-    root = new NativeFlexItem(frame, parent, false, props.fullWidth === true, true, { enqueue, children: [], textMeasure });
+    root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true, { enqueue, children: [], textMeasure });
     const cleanup = scope.onDispose(() => scope.frameJobs.cancel(key));
     if (!cleanup.ok) return cleanup;
     const resize = hookScript(owner, "OnSizeChanged", () => {
         if (committing) return;
-        const next = readSize(owner);
-        if (next.width === available.width && next.height === available.height) return;
-        available = next;
+        const width = props.fullWidth ? readSize(owner).width : undefined;
+        const currentScale = reveal(frame.GetEffectiveScale());
+        if (width === availableWidth && currentScale === scale) return;
+        availableWidth = width;
+        scale = currentScale;
         enqueue();
     }, scope);
     if (!resize.ok) return resize;
@@ -380,11 +414,11 @@ export function mountFlexRoot(this: void, frame: Frame, parent: FrameParent, pro
     return installed.ok ? ok(root) : installed;
 }
 
-export function attachFlexItem(this: void, group: NativeFlexGroup, region: Geometry, parent: FrameParent, props: Layout,
-    scope: RuntimeScope, container = false, measure?: Measure, detached = false): Result<NativeFlexItem> {
+export function attachLayoutItem(this: void, group: NativeLayoutGroup, region: Geometry, parent: FrameParent, props: Layout,
+    scope: RuntimeScope, container = false, measure?: Measure, detached = false, minContentWidth?: FlexNode["minContentWidth"]): Result<NativeLayoutItem> {
     const safe = acceptRegion(region);
     if (!safe.ok) return safe;
-    const item = new NativeFlexItem(region, parent, true, props.fullWidth === true, container, group, measure);
+    const item = new NativeLayoutItem(region, parent, true, props.fullWidth === true, container, group, measure, minContentWidth);
     const remove = scope.onDispose(() => {
         const index = group.children.indexOf(item);
         if (index >= 0) group.children.splice(index, 1);

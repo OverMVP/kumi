@@ -14,14 +14,14 @@ import { hookScript } from "./native-hooks";
 import { api, isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
-import { attachFlexItem, mountFlexRoot, NativeFlexItem, type NativeFlexGroup } from "./flex-view";
+import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, type NativeLayoutGroup } from "./layout-view";
 import type { FlexNode } from "../src/flex-layout";
 
 type Frame = FrameMap["Frame"];
 declare const GameFontNormal: Parameters<FrameMap["EditBox"]["SetFontObject"]>[0];
 type Region = Pick<FontString, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetSize" | "SetPoint" | "SetShown" | "IsShown"
     | "SetAlpha" | "GetSize" | "IsForbidden" | "GetObjectType">;
-type FlexParent = NativeFlexGroup | NativeFlexItem;
+type LayoutParent = NativeLayoutGroup | NativeLayoutItem;
 /** Layout props shared by every native element. Each kind keeps its own typed `ref`. */
 type Layout = Omit<Element<"frame">["props"], "ref">;
 type StatusBarProps = Element<"statusbar">["props"];
@@ -99,7 +99,7 @@ function drawOrder(order: number): number {
 }
 
 function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
-    scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: FlexParent) {
+    scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent) {
     const order = skipStyleLevel ? undefined : props.style?.zIndex;
     if (order !== undefined && Number.isInteger(order)) {
         const owner = parent as FrameParent & Partial<Pick<Frame, "GetFrameLevel">>;
@@ -110,12 +110,12 @@ function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameP
 }
 
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
-    flex?: FlexParent, measure?: FlexNode["measure"]) {
-    const attached = flex !== undefined && !(flex instanceof NativeFlexItem) && props.anchor === undefined
-        ? attachFlexItem(flex, region, parent, props, scope, false, measure)
+    flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"]) {
+    const attached = flex !== undefined && !(flex instanceof NativeLayoutItem) && props.anchor === undefined
+        ? attachLayoutItem(flex, region, parent, props, scope, false, measure, false, minContentWidth)
         : undefined;
     if (attached?.ok === false) return attached;
-    const item = flex instanceof NativeFlexItem ? flex : attached?.value;
+    const item = flex instanceof NativeLayoutItem ? flex : attached?.value;
     let point: Anchor["point"] | undefined;
     let x = 0, y = 0, motionOffset = 0;
     let opacity = 1, motionAlpha = 1;
@@ -255,11 +255,12 @@ function onlyChild(node: Element<"transition">) {
 
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
-    flow?: NativeFlexGroup): Failure | undefined {
-    const container = node.props.style?.display === "flex";
+    flow?: NativeLayoutGroup): Failure | undefined {
+    const display = node.props.style?.display;
+    const container = display === "flex" || display === "grid";
     const flex = flow !== undefined && node.props.anchor === undefined
-        ? attachFlexItem(flow, frame, parent, node.props, scope, container)
-        : container ? mountFlexRoot(frame, parent, node.props, scope) : undefined;
+        ? attachLayoutItem(flow, frame, parent, node.props, scope, container)
+        : container ? mountLayoutRoot(frame, parent, node.props, scope) : undefined;
     if (flex?.ok === false) return flex;
     const placed = placeFrame(frame, parent, node.props, scope, motion, skipStyleLevel, flex?.value)
         ?? mountBackground(frame, node.props.style?.backgroundColor, scope, environment);
@@ -273,10 +274,10 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 }
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options?: NativeViewOptions,
-    motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeFlexGroup): Failure | undefined {
+    motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup): Failure | undefined {
     const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
     if (node.kind !== "frame" && "style" in node.props && node.props.style && "display" in node.props.style) {
-        return fail("Flex containers require a native frame");
+        return fail("Layout containers require a native frame");
     }
     switch (node.kind) {
         case "fragment": {
@@ -287,7 +288,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return;
         }
         case "keyedList":
-            if (flow !== undefined) return mountFlexRows(parent, node, scope, flow, options, motion, environment);
+            if (flow !== undefined) return mountLayoutRows(parent, node, scope, flow, options, motion, environment);
             return node.props.mount(scope, {
                 mount: (tree, rowScope) => {
                     const row = createFrame("Frame", undefined, parent);
@@ -330,7 +331,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal",
                 order === undefined || !Number.isInteger(order) ? undefined : drawOrder(order));
             const measure = node.props.anchor === undefined ? flow?.textMeasure(text) : undefined;
-            const placed = place(text, parent, node.props, scope, motion, flow, measure);
+            const minimum = measure === undefined ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
+            const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum);
             if (placed) return placed;
             options?.text?.(text, node.props, scope);
             if (align) text.SetJustifyH(align);
@@ -547,9 +549,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     }
 }
 
-function mountFlexRows(parent: Frame, node: Element<"keyedList">, scope: RuntimeScope, flow: NativeFlexGroup,
+function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: RuntimeScope, flow: NativeLayoutGroup,
     options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment): Failure | undefined {
-    const list = { rows: [] as readonly NativeFlexItem[] };
+    const list = { rows: [] as readonly NativeLayoutItem[] };
     flow.children.push(list);
     scope.onDispose(() => {
         const index = flow.children.indexOf(list);
@@ -559,7 +561,10 @@ function mountFlexRows(parent: Frame, node: Element<"keyedList">, scope: Runtime
     return node.props.mount(scope, {
         mount: (tree, rowScope) => {
             const frame = createFrame("Frame", undefined, parent);
-            const item = attachFlexItem(flow, frame, parent, { style: { flexDirection: "column" } }, rowScope, true, undefined, true);
+            const style = "style" in tree.props ? tree.props.style : undefined;
+            const gridColumn = style && "gridColumn" in style ? style.gridColumn : undefined;
+            const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn } },
+                rowScope, true, undefined, true);
             if (!item.ok) return item;
             const failure = mountChild(frame, tree, rowScope, options, motion, environment, item.value.group);
             return failure ?? item;

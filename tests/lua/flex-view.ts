@@ -188,15 +188,16 @@ function rect(region: FixtureRegion, parent: FixtureRegion, x: number, y: number
     const point = region.point;
     check(point?.point === "TOPLEFT" && point.parent === parent && point.relative === "TOPLEFT"
         && point.x === x && point.y === -y && region.width === width && region.height === height,
-    "Unexpected flex rectangle at " + x + ", " + y + " with size " + width + " x " + height);
+    "Unexpected layout rectangle at " + x + ", " + y + " with size " + width + " x " + height);
 }
 
 function mixedChildren() {
     const test = scene();
     const refs = handles();
     const label = ref("a");
+    const padding = ref<readonly [number, number]>([1, 1]);
     const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
-        createElement("div", { fullWidth: true, height: 12, style: { display: "flex", padding: 1, alignItems: "flex-start" }, ref: refs.capture("root") },
+        createElement("div", { fullWidth: true, height: 12, style: { display: "flex", padding, alignItems: "flex-start" }, ref: refs.capture("root") },
             createElement("div", { width: 4.6, height: 3, style: { width: 8 }, ref: refs.capture("frame") }),
             createElement("image", { src: { path: "Fixture.png", width: 3.8, height: 2 }, ref: refs.capture("image") }),
             createElement("div", { width: 80, height: 2, anchor: { point: "TOPRIGHT", x: -2, y: -3 }, ref: refs.capture("manual") }),
@@ -224,6 +225,11 @@ function mixedChildren() {
         && overlay.point.y === -3 && overlay.width === 80 && overlay.writes === overlayWrites,
     "An explicit anchor is out of flow and keeps its native coordinates");
     check(!test.queued(), "An idle root schedules no new pass");
+    test.parent.SetSize(40, 21);
+    check(!test.queued(), "An unrelated containing height does not enqueue layout");
+    padding.value = [1, 1];
+    test.drain();
+    check(test.metrics.layouts === 1, "An equivalent resolved layout binding does not queue a layout pass");
 
     const frameWrites = frame.writes;
     const imageWrites = image.writes;
@@ -294,6 +300,49 @@ function keyedChildren() {
     test.drain();
 }
 
+function gridChildren() {
+    const test = scene();
+    const refs = handles();
+    const columns = ref("10px 1fr 2fr");
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", {
+            width: 40, style: { display: "grid", gridTemplateColumns: columns, columnGap: 2, rowGap: 3 },
+            ref: refs.capture("root"),
+        },
+        createElement("div", { height: 4, ref: refs.capture("first") }),
+        createElement("div", {
+            height: 6, style: { display: "flex", gap: 1, gridColumn: "span 2" }, ref: refs.capture("nested"),
+        },
+        createElement("div", { width: 5, height: 3, ref: refs.capture("left") }),
+        createElement("div", { width: 4, height: 4, ref: refs.capture("right") })),
+        createElement("div", { height: 3, style: { gridColumn: "span 3" }, ref: refs.capture("wide") })),
+    ));
+    test.drain();
+    const root = refs.read("root");
+    const nested = refs.read("nested");
+    const first = refs.read("first");
+    const wide = refs.read("wide");
+    check(root.height === 12 && test.metrics.layouts === 1, "Grid keeps auto rows and shares one solve with nested flex");
+    rect(first, root, 0, 0, 10, 4);
+    rect(nested, root, 12, 0, 28, 6);
+    rect(refs.read("left"), nested, 0, 0, 5, 3);
+    rect(refs.read("right"), nested, 6, 0, 4, 4);
+    rect(wide, root, 0, 9, 40, 3);
+
+    columns.value = "9px repeat(2, 1fr)";
+    columns.value = "8px repeat(2, 1fr)";
+    test.drain();
+    rect(first, root, 0, 0, 8, 4);
+    rect(nested, root, 10, 0, 30, 6);
+    check(test.metrics.layouts === 2 && refs.read("nested") === nested, "Reactive grid resizes existing handles once");
+    columns.value = "repeat(0, 1fr)";
+    test.drain();
+    rect(nested, root, 10, 0, 30, 6);
+    check(test.failures.some(reason => reason.includes("gridTemplateColumns")) && test.metrics.layouts === 2,
+        "Invalid reactive tracks report failure and retain the last grid geometry");
+    check(mounted.dispose().ok, "Dispose grid root");
+}
+
 function fontRetry() {
     const test = scene();
     const refs = handles();
@@ -333,7 +382,8 @@ function rejectedParents() {
 
 mixedChildren();
 keyedChildren();
+gridChildren();
 fontRetry();
 rejectedParents();
 
-print("Native flex geometry, reactive rows, protection and disposal passed");
+print("Native flex and grid geometry, reactive rows, protection and disposal passed");

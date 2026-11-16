@@ -1,5 +1,5 @@
 import type { ImageAsset } from "./images";
-import type { FlexStyle } from "./flex-layout";
+import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
@@ -64,10 +64,14 @@ type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 export type ElementKey = string | number;
 
-type NativeFlexStyle = { [Key in keyof FlexStyle]: Binding<NonNullable<FlexStyle[Key]>> };
+type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn">;
+type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
-export interface NativeStyle extends NativeFlexStyle {
-    display?: "flex";
+export interface NativeStyle extends NativeLayoutStyle {
+    display?: LayoutStyle["display"];
+    gridTemplateColumns?: Binding<string>;
+    gridTemplateRows?: Binding<string>;
+    gridColumn?: Binding<`span ${number}`>;
     zIndex?: number;
     fontSize?: number;
     opacity?: number;
