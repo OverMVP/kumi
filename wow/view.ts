@@ -361,11 +361,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? bindButtonPointer(button, scope, "OnLeave", onPointerLeave, custom !== undefined);
             if (pointerFailure) return pointerFailure;
             bindButtonDrag(button, scope, node.props);
-            if (plain) {
-                for (const child of node.children) {
-                    const childFailure = mountChild(button, child, scope, options, undefined, environment);
-                    if (childFailure) return childFailure;
-                }
+            for (const child of node.children) {
+                const childFailure = mountChild(button, child, scope, options, undefined, environment);
+                if (childFailure) return childFailure;
             }
             return attachRef(scope, node.props.ref, button);
         }

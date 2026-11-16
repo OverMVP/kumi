@@ -13,6 +13,7 @@ type RootBehavior = "normal" | "throw-strata" | "reject-level" | "protected";
 class FakeFrame {
     strata = "MEDIUM";
     level: number;
+    text?: string;
 
     constructor(readonly name: string, readonly calls: string[], level: number, readonly behavior: RootBehavior = "normal") {
         this.level = level;
@@ -42,6 +43,7 @@ class FakeFrame {
         if (this.behavior !== "reject-level") this.level = level;
     }
     SetPoint() { this.calls.push(this.name + ":point"); }
+    SetText(text: string) { this.text = text; }
     Hide() { this.calls.push(this.name + ":hide"); }
 }
 
@@ -154,4 +156,28 @@ if (layered.result.ok) layered.result.value.dispose();
 check(layered.calls.includes("child:clear") && layered.calls.includes("root:clear"),
     "Disposing a successful layered mount clears existing native refs");
 
-print("Native root layers passed");
+const buttonHost = new FakeFrame("host", [], 10);
+const regions: { button?: FakeFrame; childParent?: FakeFrame } = {};
+native.CreateFrame = (kind, _name, parent) => {
+    const frame = new FakeFrame(kind, [], parent.level + 1);
+    if (kind === "Button") regions.button = frame;
+    if (parent === regions.button) regions.childParent = parent;
+    return frame;
+};
+const buttonRuntime = createRuntime(() => () => {}, undefined, protect);
+let childMounted = false;
+let childReleased = false;
+const buttonView = mountNative(buttonHost as unknown as FrameParent, buttonRuntime, () =>
+    createElement("div", undefined, createElement("button", { value: "Settings" },
+        createElement("div", {
+            ref: child => {
+                if (child === undefined) childReleased = true;
+                else childMounted = true;
+            },
+        }))));
+check(buttonView.ok && regions.button?.text === "Settings" && childMounted && regions.childParent === regions.button,
+    "A styled native button mounts its JSX children and retains its label");
+if (buttonView.ok) buttonView.value.dispose();
+check(childReleased, "Disposing a styled button clears its child refs");
+
+print("Native root layers and styled button children passed");
