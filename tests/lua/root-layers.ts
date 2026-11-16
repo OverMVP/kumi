@@ -1,6 +1,6 @@
 import { createElement, Fragment, type RuntimeScope } from "../../src";
 import { createRuntime } from "../../src/runtime";
-import type { FrameParent } from "../../wow/frames";
+import type { Button, FrameParent } from "../../wow/frames";
 import { api } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { mountNative, type NativeRootLayer } from "../../wow/view";
@@ -48,7 +48,7 @@ class FakeFrame {
 }
 
 const native = api as unknown as {
-    CreateFrame(this: void, kind: string, name: string | undefined, parent: FakeFrame): FakeFrame;
+    CreateFrame(this: void, kind: string, name: string | undefined, parent: FakeFrame, template?: string): FakeFrame;
     InCombatLockdown(this: void): boolean | undefined;
 };
 
@@ -156,28 +156,51 @@ if (layered.result.ok) layered.result.value.dispose();
 check(layered.calls.includes("child:clear") && layered.calls.includes("root:clear"),
     "Disposing a successful layered mount clears existing native refs");
 
-const buttonHost = new FakeFrame("host", [], 10);
-const regions: { button?: FakeFrame; childParent?: FakeFrame } = {};
-native.CreateFrame = (kind, _name, parent) => {
-    const frame = new FakeFrame(kind, [], parent.level + 1);
-    if (kind === "Button") regions.button = frame;
-    if (parent === regions.button) regions.childParent = parent;
-    return frame;
-};
-const buttonRuntime = createRuntime(() => () => {}, undefined, protect);
-let childMounted = false;
-let childReleased = false;
-const buttonView = mountNative(buttonHost as unknown as FrameParent, buttonRuntime, () =>
-    createElement("div", undefined, createElement("button", { value: "Settings" },
-        createElement("div", {
-            ref: child => {
-                if (child === undefined) childReleased = true;
-                else childMounted = true;
-            },
-        }))));
-check(buttonView.ok && regions.button?.text === "Settings" && childMounted && regions.childParent === regions.button,
-    "A styled native button mounts its JSX children and retains its label");
-if (buttonView.ok) buttonView.value.dispose();
-check(childReleased, "Disposing a styled button clears its child refs");
+function checkButtonChildren(mode: "styled" | "custom" | "unstyled") {
+    const host = new FakeFrame("host", [], 10);
+    const regions: { button?: FakeFrame; childParent?: FakeFrame; template?: string } = {};
+    let factoryCalls = 0;
+    native.CreateFrame = (kind, _name, parent, template) => {
+        const frame = new FakeFrame(kind, [], parent.level + 1);
+        if (kind === "Button") {
+            regions.button = frame;
+            regions.template = template;
+        }
+        if (parent === regions.button) regions.childParent = parent;
+        return frame;
+    };
+    const runtime = createRuntime(() => () => {}, undefined, protect);
+    let childMounted = false;
+    let childReleased = false;
+    const view = mountNative(host as unknown as FrameParent, runtime, () =>
+        createElement("div", undefined, createElement("button", { value: "Settings", unstyled: mode === "unstyled" },
+            createElement("div", {
+                ref: child => {
+                    if (child === undefined) childReleased = true;
+                    else childMounted = true;
+                },
+            }))), mode === "styled" ? undefined : {
+        createButton: () => {
+            factoryCalls++;
+            const button = new FakeFrame("custom", [], 12);
+            regions.button = button;
+            return button as unknown as Button;
+        },
+    });
+    check(view.ok && childMounted && regions.childParent === regions.button,
+        mode + " button mounts its JSX child on the native parent");
+    check(factoryCalls === (mode === "custom" ? 1 : 0),
+        mode + " button uses the correct factory");
+    check(regions.template === (mode === "styled" ? "UIPanelButtonTemplate" : undefined),
+        mode + " button keeps its native template");
+    check(regions.button?.text === (mode === "unstyled" ? undefined : "Settings"),
+        mode + " button preserves its label behavior");
+    if (view.ok) view.value.dispose();
+    check(childReleased, mode + " button releases child refs");
+}
 
-print("Native root layers and styled button children passed");
+checkButtonChildren("styled");
+checkButtonChildren("custom");
+checkButtonChildren("unstyled");
+
+print("Native root layers and button children passed");
