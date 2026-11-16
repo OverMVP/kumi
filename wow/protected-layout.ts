@@ -9,6 +9,7 @@ import { protectNative } from "./protect";
 export interface ProtectedLayoutOptions {
     scope?: RuntimeScope;
     label?: string;
+    prewarm?: boolean;
 }
 
 export interface ProtectedLayoutUpdate {
@@ -48,10 +49,14 @@ function flushWaiting() {
     for (const enqueue of ready) enqueue();
 }
 
+function combatFrame() {
+    return combatEvents ??= createFrame("Frame") as Frame & CombatEventFrame;
+}
+
 function watchCombat(): Result<void> {
     if (listening) return ok(undefined);
     const [success, problem] = protectNative(() => {
-        const frame = combatEvents ??= createFrame("Frame") as Frame & CombatEventFrame;
+        const frame = combatFrame();
         frame.SetScript("OnEvent", flushWaiting);
         frame.RegisterEvent(regenEvent);
     });
@@ -62,8 +67,12 @@ function watchCombat(): Result<void> {
 
 /** Reconcile protected layout with current state on the owning runtime's frame budget. */
 export function createProtectedLayoutUpdate(this: void, commit: Job,
-    { scope = currentScope(), label = "Protected layout" }: ProtectedLayoutOptions = {}): Result<ProtectedLayoutUpdate> {
+    { scope = currentScope(), label = "Protected layout", prewarm = false }: ProtectedLayoutOptions = {}): Result<ProtectedLayoutUpdate> {
     if (scope === undefined || !scope.isActive()) return fail("Protected layout requires an active scope");
+    if (prewarm && combatEvents === undefined) {
+        const [success, problem] = protectNative(combatFrame);
+        if (!success) return nativeFailure(problem, "Could not prepare the protected layout event frame");
+    }
     const owner = scope;
     const frames = owner.frameJobs;
     const key = {};

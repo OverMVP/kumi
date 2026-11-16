@@ -89,6 +89,10 @@ value(layout.request());
 check(widths[0] === 80 && combat.frames() === 0 && step === undefined,
     "An unlocked request commits synchronously and keeps the event frame lazy");
 
+value(createProtectedLayoutUpdate(() => {}, { scope: owner, prewarm: true }));
+value(createProtectedLayoutUpdate(() => {}, { scope: owner, prewarm: true }));
+check(combat.frames() === 1 && !combat.listening(), "Prewarm shares one allocated frame and leaves its event inactive");
+
 combat.set(true);
 combat.rejectRegistration();
 const unavailable = layout.request();
