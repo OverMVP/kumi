@@ -38,6 +38,7 @@ export type StatusBarValue = number | {
 
 export interface FocusTarget {
     focus(this: void): boolean;
+    blur?(this: void): void;
 }
 
 export type FocusRef = (this: void, target?: FocusTarget) => void;

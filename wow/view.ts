@@ -425,6 +425,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                         edit.SetFocus();
                         return true;
                     },
+                    blur: () => {
+                        if (scope.isActive()) edit.ClearFocus();
+                    },
                 });
                 scope.onDispose(() => ref(undefined));
             }

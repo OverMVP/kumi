@@ -228,7 +228,7 @@ and returns a frame or font string. kumi applies the slot's layout and bindings 
 
 Use [`<image>`](assets.md) to render local PNG, JPEG, WebP, or TGA files.
 
-Use `unstyled` when the host paints the text input. Text inputs support `onFocus`, `onBlur`, `onEnter(value)`, and `onEscape`. Enter reads the current text, and the callbacks leave focus under the caller's control. The WoW renderer's optional `input` hook gives a host the mounted EditBox and its scope when it must anchor a native popover or register host-specific cleanup.
+Use `unstyled` when the host paints the text input. Text inputs support `onFocus`, `onBlur`, `onEnter(value)`, and `onEscape`. Enter reads the current text, and the callbacks leave focus under the caller's control. A WoW input ref can call `target.blur?.()` to clear focus while the input is mounted. The WoW renderer's optional `input` hook gives a host the mounted EditBox and its scope when it must anchor a native popover or register host-specific cleanup.
 
 ## Form state and validation
 
