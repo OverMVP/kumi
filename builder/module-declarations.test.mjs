@@ -24,6 +24,7 @@ declare module "@kumi/wow" {
     export interface WoWEventMap {
         PLAYER_LOGIN: [];
         UNIT_AURA: [unit: string, update: { readonly full: boolean }];
+        UNIT_FLAGS: [unit: string, flags?: string];
     }
     interface Filters { unit?: string; units?: string[] }
     interface Events {
@@ -205,6 +206,12 @@ export class Active {
     @Listen("UNIT_AURA", { unit: "player" })
     @Listen("UNIT_AURA", { units: ["party1", "party2"] })
     refresh(...[unit, update]: WoWEventMap["UNIT_AURA"]): void { this.saw = update.full ? unit : ""; }
+    @Listen("UNIT_AURA")
+    observe(this: Active, unit: string): void { this.saw = unit; }
+    @Listen("UNIT_AURA")
+    ignore(): void { this.saw = ""; }
+    @Listen("UNIT_FLAGS")
+    flags(unit: string, flags?: string): void { this.saw = flags ?? unit; }
 }
 `;
     const module = `
@@ -222,17 +229,20 @@ export class Fixture extends ModuleType<typeof metadata> {}
     assert.equal(loweredService.split("\n").length, service.split("\n").length);
     assert.doesNotMatch(loweredService, /@Listen|@Injectable|\bOnEvent\b/);
     assert.match(loweredModule, /import \{ moduleEvents as __kumiModuleEvents_ \} from "@kumi\/wow"/);
-    const callback = (event, method, options = "") => "events.value.on(scope, \"" + event
-        + "\", (...payload) => { if (ready()) instance." + method + "(...payload); }" + options + ")";
+    const callback = (event, method, args, options = "") => "events.value.on(scope, \"" + event
+        + "\", (" + args + ") => { if (ready()) instance." + method + "(" + args + "); }" + options + ")";
     const descriptor = [
         "{ provide: Service, inject: [], useClass: Service, lifecycle: {",
         "initialize(this: void, instance: InstanceType<typeof Service>) { return instance.onModuleInit(); },",
         "destroy(this: void, instance: InstanceType<typeof Service>) { instance.onModuleDestroy(); },",
         "subscribe(this: void, instance: InstanceType<typeof Service>, scope: __kumiRuntimeScope, ready: (this: void) => boolean,",
         "input: __kumiResolveProviderInput) { const events = input(__kumiModuleEvents_); if (!events.ok) return events;",
-        "const registered0 = " + callback("PLAYER_LOGIN", "start") + "; if (!registered0.ok) return registered0;",
-        "const registered1 = " + callback("UNIT_AURA", "refresh", ', { unit: "player" }') + "; if (!registered1.ok) return registered1;",
-        "const registered2 = " + callback("UNIT_AURA", "refresh", ', { units: ["party1", "party2"] }') + "; if (!registered2.ok) return registered2;",
+        "const registered0 = " + callback("PLAYER_LOGIN", "start", "") + "; if (!registered0.ok) return registered0;",
+        "const registered1 = " + callback("UNIT_AURA", "refresh", "...payload", ', { unit: "player" }') + "; if (!registered1.ok) return registered1;",
+        "const registered2 = " + callback("UNIT_AURA", "refresh", "...payload", ', { units: ["party1", "party2"] }') + "; if (!registered2.ok) return registered2;",
+        "const registered3 = " + callback("UNIT_AURA", "observe", "__arg0") + "; if (!registered3.ok) return registered3;",
+        "const registered4 = " + callback("UNIT_AURA", "ignore", "") + "; if (!registered4.ok) return registered4;",
+        "const registered5 = " + callback("UNIT_FLAGS", "flags", "__arg0, __arg1") + "; if (!registered5.ok) return registered5;",
         "} } }",
     ].join(" ");
     assert.ok(loweredModule.includes(descriptor), loweredModule);
@@ -367,4 +377,68 @@ export class Service {
     assert.equal(output, lua(manual));
     assert.match(output, /function Service\.prototype\.read\(self\)/);
     assert.match(output, /inject\s*=\s*\{\s*Store,\s*moduleScope\s*\}/);
+});
+
+test("lowers feature hooks with the child scope and keeps module hooks separate", () => {
+    const source = controls + `
+import type { Result } from "@kumi/core";
+@Injectable()
+class Service {
+    onModuleInit(): void {}
+    onModuleDestroy(): void {}
+    onEnable(this: Service, scope: RuntimeScope): Result<void> {
+        return scope.scope ? { ok: true, value: undefined } : { ok: false, reason: "missing scope" };
+    }
+    onDisable(): void {}
+}
+` + ending.replace('id: "fixture",', 'id: "fixture", feature: true,');
+    const original = fixture({ "fixture.ts": source });
+    const lowered = original.transform("fixture.ts");
+    assert.match(lowered, /import type \{ RuntimeScope as __kumiRuntimeScope \} from "@kumi\/core"/);
+    assert.match(lowered, /feature: true, providers: \[/);
+    assert.match(lowered, /initialize\(this: void, instance: InstanceType<typeof Service>\) \{ return instance\.onModuleInit\(\); \}/);
+    assert.match(lowered, /destroy\(this: void, instance: InstanceType<typeof Service>\) \{ instance\.onModuleDestroy\(\); \}/);
+    assert.match(lowered, /enable\(this: void, instance: InstanceType<typeof Service>, scope: __kumiRuntimeScope\) \{ return instance\.onEnable\(scope\); \}/);
+    assert.match(lowered, /disable\(this: void, instance: InstanceType<typeof Service>\) \{ instance\.onDisable\(\); \}/);
+    assert.doesNotMatch(lowered, /@kumi\/wow|moduleEvents|ResolveProviderInput/);
+    fixture({ "fixture.ts": lowered }, false).emit();
+
+    const explicit = fixture({ "fixture.ts": source.replace("[Service]", "[{ provide: Service, inject: [], useClass: Service }]") });
+    assert.match(explicit.transform("fixture.ts"), /provide: Service, inject: \[\], useClass: Service\s*, lifecycle: \{/);
+
+    const ordinary = fixture({ "fixture.ts": source.replace("@Injectable()\n", "") });
+    assert.doesNotMatch(ordinary.transform("fixture.ts"), /lifecycle|__kumiRuntimeScope/);
+});
+
+test("diagnoses feature hooks in provable non-feature modules including reused provider lists", () => {
+    const service = controls + "\n@Injectable()\nclass Service { onEnable(scope: RuntimeScope): void {} }\n";
+    const nonFeature = /Class onEnable\/onDisable hooks require feature: true in this @Module/;
+    for (const source of [
+        service + ending,
+        service + ending.replace('id: "fixture",', 'id: "fixture", feature: false,'),
+        service + "const feature = false as const;\n" + ending.replace('id: "fixture",', 'id: "fixture", feature,'),
+        service + ending.replace("[Service]", "[{ provide: Service, inject: [], useClass: Service }]"),
+        service + 'const providers = [Service] as const;\n'
+            + ending.replace('id: "fixture", providers: [Service]', 'id: "first", feature: true, providers')
+            + ending.replaceAll("metadata", "other").replace("class Fixture", "class Other")
+                .replace('id: "fixture", providers: [Service]', 'id: "second", providers'),
+    ]) {
+        const original = fixture({ "fixture.ts": source });
+        assert.throws(() => original.transform("fixture.ts"), nonFeature);
+    }
+});
+
+test("checks arity and accessibility of explicit feature hooks", () => {
+    const source = controls + "\n@Injectable()\nclass Service { HOOK }\n"
+        + ending.replace('id: "fixture",', 'id: "fixture", feature: true,');
+    for (const [hook, failure] of [
+        ["onEnable() {}", /onEnable requires one feature scope parameter/],
+        ["onEnable(...scopes: RuntimeScope[]) {}", /onEnable requires one feature scope parameter/],
+        ["private onEnable(scope: RuntimeScope) {}", /onEnable requires a public synchronous instance method/],
+        ["onDisable(scope: RuntimeScope) {}", /onDisable does not take arguments/],
+        ["static onDisable() {}", /onDisable requires a public synchronous instance method/],
+    ]) {
+        const original = fixture({ "fixture.ts": source.replace("HOOK", hook) });
+        assert.throws(() => original.transform("fixture.ts"), failure);
+    }
 });

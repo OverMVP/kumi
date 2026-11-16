@@ -2,6 +2,7 @@ import { direct, fail, ok, type Protect, type Result } from "./result";
 import { createServiceProvider, resolveProviders, serviceToken, type CheckedProviders, type ProviderDeclaration,
     type PublicServices, type ServiceExports, type ServiceProvider, type ServiceToken } from "./providers";
 import type { RuntimeScope } from "./runtime";
+import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
@@ -16,7 +17,9 @@ export interface ModuleDeclaration<Exports extends object> {
     readonly kind: "module";
     readonly id: string;
     readonly serviceExports?: ServiceExports;
-    readonly initialize: (this: void, resolve: ResolveModule, scope?: ResolveModuleScope) => Result<Readonly<Exports>>;
+    readonly feature?: boolean;
+    readonly initialize: (this: void, resolve: ResolveModule, scope?: ResolveModuleScope,
+        attachFeature?: (this: void, controller: FeatureLifecycle) => void) => Result<Readonly<Exports>>;
 }
 
 declare const moduleExports: unique symbol;
@@ -72,6 +75,7 @@ interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaratio
     InferConstructor extends boolean = false> {
     readonly id: string;
     readonly imports?: readonly ModuleDependency<object>[];
+    readonly feature?: boolean;
     readonly providers: Providers & NoInfer<CheckedProviders<Providers, InferConstructor>>;
     readonly exports: Exports;
 }
@@ -113,7 +117,7 @@ export function defineModule<
     if (!("providers" in definition)) return { exports: definition.exports({ services: definition.imports }) };
     if (typeof definition.providers !== "function") {
         const module = definition as DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>;
-        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports);
+        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports, module.feature);
     }
     const legacy = definition as ModuleOptions<Dependencies, Providers, Exports> | ServiceModuleOptions<Dependencies, ServiceTokens>;
     return {
@@ -149,12 +153,13 @@ function hostInputs(resolve: ResolveModule, scope?: ResolveModuleScope) {
 }
 
 function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
-    providers: readonly ProviderDeclaration[], exports: Exports): ModuleDeclaration<PublicServices<Exports>> {
+    providers: readonly ProviderDeclaration[], exports: Exports, feature?: boolean): ModuleDeclaration<PublicServices<Exports>> {
     return {
         kind: "module",
         id,
         serviceExports: exports,
-        initialize(resolve, scope) {
+        feature,
+        initialize(resolve, scope, attachFeature) {
             const imported = new Map<ServiceToken<object>, object>();
             const seen = new Set<string>();
             for (const reference of imports) {
@@ -172,8 +177,20 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                     imported.set(token, service);
                 }
             }
-            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported,
-                hostInputs(resolve, scope), scope);
+            let lifecycle: FeatureLifecycle | undefined;
+            if (feature === true) {
+                if (scope === undefined || attachFeature === undefined) return fail("Feature requires a module container and scope: " + id);
+                const owning = scope();
+                if (!owning.ok) return owning;
+                // This lifecycle must release its active child before any module provider is destroyed.
+                const created = createFeatureLifecycle(owning.value);
+                if (!created.ok) return created;
+                lifecycle = created.value;
+            }
+            const services = resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported,
+                hostInputs(resolve, scope), scope, lifecycle);
+            if (services.ok && lifecycle !== undefined) attachFeature?.(lifecycle);
+            return services;
         },
     };
 }
@@ -181,6 +198,7 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
 export interface ModuleContainer {
     readonly bind: <Value extends object>(this: void, input: ModuleInput<Value>, value: NoInfer<Value>) => void;
     readonly resolve: ResolveModule;
+    readonly setFeatureEnabled: <Value extends object>(this: void, module: ModuleDependency<Value>, enabled: boolean) => Result<void>;
 }
 
 export interface ModuleContainerOptions {
@@ -191,6 +209,7 @@ export interface ModuleContainerOptions {
 export function createModuleContainer(protect: Protect = direct, options?: ModuleContainerOptions): ModuleContainer {
     const bindings = new Map<string, object>();
     const instances = new Map<string, object>();
+    const features = new Map<string, FeatureLifecycle>();
     const path: string[] = [];
 
     const resolve: ResolveModule = <Value extends object>(module: ModuleReference<Value>) => {
@@ -218,11 +237,17 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
         }
 
         path.push(id);
-        const initialized = protect(() => reference.initialize(resolve, getScope));
+        const initialized = protect(() => reference.initialize(resolve, getScope,
+            reference.feature === true ? feature => { features.set(id, feature); } : undefined));
         let result = initialized.ok ? initialized.value : fail(`Module ${id}: ${initialized.reason}`);
+        if (result.ok && reference.feature === true && scope !== undefined) {
+            const cleanup = scope.onDispose(() => { features.delete(id); });
+            if (!cleanup.ok) result = cleanup;
+        }
         if (result.ok) {
             instances.set(id, result.value);
         } else if (scope !== undefined) {
+            if (reference.feature === true) features.delete(id);
             const stopped = protect(scope.dispose);
             const cleanup = stopped.ok ? stopped.value : stopped;
             if (!cleanup.ok) result = fail(`${result.reason}\nModule ${id} cleanup: ${cleanup.reason}`);
@@ -234,5 +259,17 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
     return {
         bind: (input, value) => { bindings.set(input.id, value); },
         resolve,
+        setFeatureEnabled: (module, enabled) => {
+            const reference = module as ModuleDeclaration<object>;
+            if (reference.feature !== true) return fail("Module does not have an enable state: " + reference.id);
+            let feature = features.get(reference.id);
+            if (feature === undefined) {
+                if (!enabled) return ok(undefined);
+                const initialized = resolve(module);
+                if (!initialized.ok) return initialized;
+                feature = features.get(reference.id);
+            }
+            return feature?.setEnabled(enabled) ?? fail("Module feature scope is closed: " + reference.id);
+        },
     };
 }

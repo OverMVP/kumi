@@ -15,6 +15,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
     const changes = [];
     const loweredModule = freshName("__kumiDefineModule");
     let hasModule = false;
+    let scopeImport;
     let eventImports;
 
     for (const node of file.statements) {
@@ -282,11 +283,15 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         const event = unwrap(call.arguments[0]);
         if (!ts.isStringLiteralLike(event) || event.text === "") error(event, "@OnEvent requires a WoW event name string literal");
         const { normalized, options } = unitFilters(call.arguments[1]);
+        const parameters = method.parameters.filter(parameter => !ts.isIdentifier(parameter.name) || parameter.name.text !== "this");
+        const args = parameters.some(parameter => parameter.dotDotDotToken)
+            ? "...payload" : parameters.map((_, index) => "__arg" + index).join(", ");
         return {
             key: JSON.stringify([event.text, normalized ?? null]),
             event: JSON.stringify(event.text),
             options,
             method: ts.isIdentifier(method.name) ? "." + method.name.text : "[" + JSON.stringify(method.name.text) + "]",
+            args,
         };
     }
 
@@ -300,18 +305,19 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
     }
 
     function classLifecycle(service) {
-        let initialize = false;
-        let destroy = false;
+        const hooks = new Set();
         const events = [];
         for (const member of service.members) {
             const name = member.name?.text;
-            if (name === "onModuleInit" || name === "onModuleDestroy") {
+            if (["onModuleInit", "onModuleDestroy", "onEnable", "onDisable"].includes(name)) {
                 validateMethod(member, name);
-                if (member.parameters.some(parameter => parameter.name.getText() !== "this")) {
+                const parameters = member.parameters.filter(parameter => parameter.name.getText() !== "this");
+                if (name === "onEnable") {
+                    if (parameters.length !== 1 || parameters[0].dotDotDotToken) error(member, "onEnable requires one feature scope parameter");
+                } else if (parameters.length !== 0) {
                     error(member, name + " does not take arguments");
                 }
-                if (name === "onModuleInit") initialize = true;
-                else destroy = true;
+                hooks.add(name);
             }
 
             const seen = new Set();
@@ -323,27 +329,33 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
                 events.push(event);
             }
         }
-        return { initialize, destroy, events };
+        return { hooks, events };
     }
 
-    function lifecycleDescriptor(service, name) {
-        const { initialize, destroy, events } = classLifecycle(service);
+    function lifecycleDescriptor(service, name, feature, binding) {
+        const { hooks, events } = classLifecycle(service);
+        const enable = hooks.has("onEnable");
+        const disable = hooks.has("onDisable");
+        if (feature === false && (enable || disable)) {
+            error(binding, "Class onEnable/onDisable hooks require feature: true in this @Module");
+        }
         const fields = [];
         const instance = "instance: InstanceType<typeof " + name + ">";
-        if (initialize) fields.push("initialize(this: void, " + instance + ") { return instance.onModuleInit(); }");
-        if (destroy) fields.push("destroy(this: void, " + instance + ") { instance.onModuleDestroy(); }");
+        if (hooks.has("onModuleInit")) fields.push("initialize(this: void, " + instance + ") { return instance.onModuleInit(); }");
+        if (hooks.has("onModuleDestroy")) fields.push("destroy(this: void, " + instance + ") { instance.onModuleDestroy(); }");
+        if (enable || events.length) scopeImport ??= freshName("__kumiRuntimeScope");
+        if (enable) fields.push("enable(this: void, " + instance + ", scope: " + scopeImport + ") { return instance.onEnable(scope); }");
+        if (disable) fields.push("disable(this: void, " + instance + ") { instance.onDisable(); }");
         if (events.length) {
-            eventImports ??= {
-                token: freshName("__kumiModuleEvents"), scope: freshName("__kumiRuntimeScope"), input: freshName("__kumiResolveProviderInput"),
-            };
-            const subscriptions = events.map(({ event, method, options }, index) => {
+            eventImports ??= { token: freshName("__kumiModuleEvents"), input: freshName("__kumiResolveProviderInput") };
+            const subscriptions = events.map(({ event, method, options, args }, index) => {
                 const filter = options === undefined ? "" : ", " + options;
                 const registered = "registered" + index;
                 return "const " + registered + " = events.value.on(scope, " + event
-                    + ", (...payload) => { if (ready()) instance" + method + "(...payload); }" + filter
+                    + ", (" + args + ") => { if (ready()) instance" + method + "(" + args + "); }" + filter
                     + "); if (!" + registered + ".ok) return " + registered + ";";
             });
-            fields.push("subscribe(this: void, " + instance + ", scope: " + eventImports.scope
+            fields.push("subscribe(this: void, " + instance + ", scope: " + scopeImport
                 + ", ready: (this: void) => boolean, input: " + eventImports.input + ") { const events = input("
                 + eventImports.token + "); if (!events.ok) return events; " + subscriptions.join(" ") + " }");
         }
@@ -355,7 +367,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         return symbol?.declarations?.find(ts.isClassDeclaration);
     }
 
-    function explicitClassLifecycle(entry, expression, replacements) {
+    function explicitClassLifecycle(entry, expression, feature, replacements) {
         const binding = ts.isIdentifier(expression) ? runtimeSymbol(checker.getSymbolAtLocation(expression))?.valueDeclaration : undefined;
         const descriptor = binding !== undefined && ts.isVariableDeclaration(binding) && binding.initializer !== undefined
             ? unwrap(binding.initializer) : expression;
@@ -368,7 +380,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         const service = classDeclaration(unwrap(reference));
         if (service === undefined || !ts.getDecorators(service)?.some(node => decorated(node).name === "Injectable")) return;
 
-        const lifecycle = lifecycleDescriptor(service, unwrap(reference).getText());
+        const lifecycle = lifecycleDescriptor(service, unwrap(reference).getText(), feature, entry);
         if (lifecycle === "") return;
         if (descriptor.getSourceFile() !== file || descriptor.properties.some(field =>
             ts.isSpreadAssignment(field) || field.name !== undefined && ts.isComputedPropertyName(field.name))) {
@@ -381,6 +393,26 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         const position = descriptor.end - 1;
         const separator = descriptor.properties.hasTrailingComma ? " " : ", ";
         replacements.push([position, position, separator + lifecycle + " "]);
+    }
+
+    function moduleFeature(metadata) {
+        const field = metadata.properties.find(property => property.name?.text === "feature");
+        if (field === undefined) return false;
+        let value = ts.isShorthandPropertyAssignment(field) ? field.name : field.initializer;
+        const visited = new Set();
+        while (value !== undefined) {
+            value = unwrap(value);
+            if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
+            if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
+            if (!ts.isIdentifier(value)) return;
+            const binding = ts.isShorthandPropertyAssignment(value.parent)
+                ? checker.getShorthandAssignmentValueSymbol(value.parent) : checker.getSymbolAtLocation(value);
+            const declaration = runtimeSymbol(binding)?.valueDeclaration;
+            if (declaration === undefined || !ts.isVariableDeclaration(declaration)
+                || !(declaration.parent.flags & ts.NodeFlags.Const) || visited.has(declaration)) return;
+            visited.add(declaration);
+            value = declaration.initializer;
+        }
     }
 
     function providerChanges(declaration) {
@@ -396,7 +428,9 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         }
         if (list === undefined || !ts.isArrayLiteralExpression(unwrap(list))) return [];
         const providers = unwrap(list);
-        if (loweredProviders.has(providers)) return [];
+        const feature = moduleFeature(declaration);
+        const lowered = loweredProviders.has(providers);
+        if (lowered && feature !== false) return [];
         loweredProviders.add(providers);
 
         const replacements = [];
@@ -404,7 +438,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
             const expression = unwrap(entry);
             const service = classDeclaration(expression);
             if (service === undefined) {
-                explicitClassLifecycle(entry, expression, replacements);
+                explicitClassLifecycle(entry, expression, feature, replacements);
                 continue;
             }
             const inject = constructorDependencies(service, expression);
@@ -416,7 +450,8 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
             }
             const name = expression.getText(file);
             const start = entry.getStart(file);
-            const lifecycle = lifecycleDescriptor(service, name);
+            const lifecycle = lifecycleDescriptor(service, name, feature, entry);
+            if (lowered) continue;
             const extra = lifecycle === "" ? "" : ", " + lifecycle;
             const replacement = preserveLines(start, entry.end,
                 `{ provide: ${name}, inject: [${inject.join(", ")}], useClass: ${name}${extra} }`);
@@ -523,9 +558,13 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         const names = [clause.name?.text, rest.length ? "{ " + rest.join(", ") + " }" : undefined].filter(Boolean).join(", ");
         const named = addedImports.get(node);
         let extra = named === undefined ? "" : importAdded(node, named);
-        if (node === moduleImport && eventImports !== undefined) {
-            extra += ' import { moduleEvents as ' + eventImports.token + ' } from "@kumi/wow";'
-                + ' import type { RuntimeScope as ' + eventImports.scope + ', ResolveProviderInput as ' + eventImports.input + ' } from "@kumi/core";';
+        if (node === moduleImport && scopeImport !== undefined) {
+            let names = "RuntimeScope as " + scopeImport;
+            if (eventImports !== undefined) {
+                extra += ' import { moduleEvents as ' + eventImports.token + ' } from "@kumi/wow";';
+                names += ", ResolveProviderInput as " + eventImports.input;
+            }
+            extra += " import type { " + names + ' } from "@kumi/core";';
         }
         addedImports.delete(node);
         change(node, (names ? "import " + names + " from " + node.moduleSpecifier.getText(file) + ";" : "") + extra);

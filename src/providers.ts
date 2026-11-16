@@ -1,5 +1,6 @@
 import { fail, ok, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
+import type { FeatureLifecycle } from "./feature-scope";
 
 export interface ServiceToken<Value extends object> {
     readonly name: string;
@@ -22,6 +23,8 @@ export type ResolveProviderInput = <Value extends object>(this: void, token: Ser
 interface ClassLifecycle<Value extends object> {
     initialize?(this: void, instance: Value): Result<void> | void;
     destroy?(this: void, instance: Value): void;
+    enable?(this: void, instance: Value, scope: RuntimeScope): Result<void> | void;
+    disable?(this: void, instance: Value): void;
     subscribe?(this: void, instance: Value, scope: RuntimeScope, ready: (this: void) => boolean,
         input: ResolveProviderInput): Result<void> | void;
 }
@@ -101,7 +104,7 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
     providers: readonly ServiceProvider[], publicTokens: Exports,
     imported: ReadonlyMap<ServiceToken<object>, object> = new Map(),
     resolveInput?: (this: void, token: ServiceToken<object>) => Result<object> | undefined,
-    resolveScope?: (this: void) => Result<RuntimeScope>): Result<PublicServices<Exports>> {
+    resolveScope?: (this: void) => Result<RuntimeScope>, feature?: FeatureLifecycle): Result<PublicServices<Exports>> {
     const definitions = new Map<ServiceToken<object>, ServiceProvider>();
     const values = new Map(imported);
     const path: ServiceToken<object>[] = [];
@@ -136,6 +139,10 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
             dependencies.push(result.value);
         }
         const lifecycle = provider.lifecycle;
+        if (feature === undefined && (lifecycle?.enable !== undefined || lifecycle?.disable !== undefined)) {
+            path.pop();
+            return fail("Provider feature hooks need a feature module: " + token.name);
+        }
         const scope = lifecycle === undefined ? undefined : resolveScope?.();
         if (lifecycle !== undefined && scope === undefined) {
             path.pop();
@@ -181,15 +188,27 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
             if (!scope.isActive()) return fail("Module scope closed during initialization");
         }
 
-        let active = false;
         const readInput: ResolveProviderInput = <Value extends object>(token: ServiceToken<Value>) =>
             (resolveInput?.(token) as Result<Value> | undefined) ?? fail("Missing activation input: " + token.name);
-        for (const { lifecycle, instance, scope } of pending) {
-            const subscribed = lifecycle.subscribe?.(instance, scope, () => active && scope.isActive(), readInput);
-            if (subscribed?.ok === false) return subscribed;
-            if (!scope.isActive()) return fail("Module scope closed during subscription");
+        if (feature !== undefined) {
+            for (const { lifecycle, instance } of pending) {
+                const { enable, disable, subscribe } = lifecycle;
+                if (enable === undefined && disable === undefined && subscribe === undefined) continue;
+                feature.add({
+                    enable: enable === undefined ? undefined : scope => enable(instance, scope),
+                    disable: disable === undefined ? undefined : () => disable(instance),
+                    subscribe: subscribe === undefined ? undefined : (scope, ready) => subscribe(instance, scope, ready, readInput),
+                });
+            }
+        } else {
+            let active = false;
+            for (const { lifecycle, instance, scope } of pending) {
+                const subscribed = lifecycle.subscribe?.(instance, scope, () => active && scope.isActive(), readInput);
+                if (subscribed?.ok === false) return subscribed;
+                if (!scope.isActive()) return fail("Module scope closed during subscription");
+            }
+            active = true;
         }
-        active = true;
     }
 
     const exports: Record<string, object> = {};

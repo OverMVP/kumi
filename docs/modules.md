@@ -55,6 +55,12 @@ Add `AuraListener` to the `providers` list of a module declared with `@Module`. 
 
 Bind `moduleEvents` to one `createEventDispatcher()` instance in the WoW application. The dispatcher registers the first listener for an event, releases the last, and shares unit-filtered native frames by normalized groups of up to two units. `@OnEvent` handlers receive the generated WoW payload types, including restricted values where the native documentation marks them. The compiled wrapper keeps the method receiver. When registering methods manually, wrap the call in an arrow to preserve its receiver.
 
+### Features with an enable setting
+
+Add `feature: true` to a module declaration and call `modules.setFeatureEnabled(Module, enabled)` from the host's feature toggle. A disabled feature keeps the same module instance and services for settings and previews. Each enable opens a fresh child scope. Explicit `onEnable(scope: RuntimeScope): Result<void> | void` runs before generated event subscriptions. Attach per-enable work to that scope, or clear it in `onDisable()`. Disabling closes the subscriptions and calls cleanup. Initialization or registration failure closes the attempt and allows a retry.
+
+One switch owns a module's feature scope. Split independently toggleable features into separate modules. The container releases the feature before invoking the module's `onModuleDestroy`; module-scoped resources can finish protected cleanup after the feature is off.
+
 ## Module declarations
 
 Use `imports` for direct module dependencies and `providers` for local services. A provider can supply a value, call a factory, or instantiate a class. The export map names the tokens that consumers can inject.
