@@ -68,16 +68,24 @@ export interface Module<Exports extends object> {
     readonly exports: Readonly<Exports>;
 }
 
-interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports> {
+interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports,
+    InferConstructor extends boolean = false> {
     readonly id: string;
     readonly imports?: readonly ModuleDependency<object>[];
-    readonly providers: Providers & NoInfer<CheckedProviders<Providers>>;
+    readonly providers: Providers & NoInfer<CheckedProviders<Providers, InferConstructor>>;
     readonly exports: Exports;
 }
 
+/** Mark a class whose constructor tokens are resolved by the build. */
+export declare function Injectable(): <Target extends abstract new (...dependencies: never[]) => object>(this: void, target: Target) => void;
+
+/** Supply the runtime token for a constructor parameter with an erased type. */
+export declare function Inject<Value extends object>(token: ServiceToken<Value>):
+    (this: void, target: object, propertyKey: string | symbol | undefined, parameterIndex: number) => void;
+
 /** Build-time declaration. The build replaces a decorated class with its module descriptor. */
 export declare function Module<const Providers extends readonly ProviderDeclaration[], const Exports extends ServiceExports>(
-    definition: DeclarativeModuleOptions<Providers, Exports>,
+    definition: DeclarativeModuleOptions<Providers, Exports, true>,
 ): <Target extends DecoratedModule<PublicServices<Exports>>>(this: void, target: Target &
     (PublicServices<Exports> extends InstanceType<Target>[typeof moduleExports] ? unknown : never)) => void;
 
@@ -164,7 +172,8 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                     imported.set(token, service);
                 }
             }
-            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported, hostInputs(resolve, scope));
+            return resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported,
+                hostInputs(resolve, scope), scope);
         },
     };
 }

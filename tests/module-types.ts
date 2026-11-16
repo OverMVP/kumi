@@ -1,4 +1,5 @@
-import { createModuleContainer, defineModule, moduleInput } from "../src";
+import { Inject, Injectable, Module, ModuleType, createModuleContainer, defineModule, moduleInput, moduleScope,
+    type RuntimeScope } from "@kumi/core";
 
 const Host = moduleInput<{ now(this: void): number }>("tests/host");
 const Clock = defineModule({
@@ -31,3 +32,23 @@ if (timer.ok) {
     // @ts-expect-error Public exports are read-only.
     timer.value.remaining = () => 0;
 }
+
+
+class ScopeDependency {}
+
+@Injectable()
+class ScopedService {
+    constructor(readonly dependency: ScopeDependency, @Inject(moduleScope) readonly scope: RuntimeScope) {}
+}
+
+const scopedMetadata = {
+    id: "tests/scoped-service",
+    providers: [ScopeDependency, ScopedService],
+    exports: { service: ScopedService },
+} as const;
+
+@Module(scopedMetadata)
+class ScopedModule extends ModuleType<typeof scopedMetadata> {}
+
+const scoped = modules.resolve(ScopedModule);
+if (scoped.ok) scoped.value.service.scope.isActive();

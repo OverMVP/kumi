@@ -152,9 +152,8 @@ const requiredConstructor = {
     exports: { timer: InjectedClassTimer },
 } as const;
 
-// @ts-expect-error A required constructor argument needs explicit inject.
-@Module(requiredConstructor)
-class MissingConstructorDependencyModule extends ModuleType<typeof requiredConstructor> {}
+// @ts-expect-error Manual declarations require explicit constructor tokens.
+defineModule(requiredConstructor);
 
 // @ts-expect-error A class token requires a compatible service instance.
 provide(TestClassClock, { useValue: {} });

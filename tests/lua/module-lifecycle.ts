@@ -1,6 +1,6 @@
 import { createModuleContainer, defineModule, moduleInput, moduleScope } from "../../src/module";
-import { provide, serviceToken } from "../../src/providers";
-import type { Result } from "../../src/result";
+import { provide, serviceToken, type ResolveProviderInput } from "../../src/providers";
+import { fail, ok, type Result } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
 import { protect } from "../../wow/protect";
 
@@ -160,5 +160,80 @@ const stale = failure(unguarded.resolve(Throwing));
 check(stale.includes("Circular module dependency: tests/throwing -> tests/throwing")
     && stale.includes("If a factory threw earlier, pass a protect function for rollback"),
     "conditional guidance on the stale direct-mode path");
+
+const activationOwner = createRuntime(() => () => {}, undefined, protect).scope();
+const activationModules = createModuleContainer(protect, { forkScope: activationOwner.fork });
+const trace: string[] = [];
+const HostEvents = moduleInput<{ arm(this: void, handler: (this: void) => void): void }>("tests/events");
+let afterSubscribe: (this: void) => void = () => {};
+activationModules.bind(HostEvents, { arm: handler => { afterSubscribe = handler; handler(); } });
+let failInitialization = true;
+let failSubscription = false;
+
+class Store {
+    readonly value = 21;
+    constructor() { trace.push("construct store"); }
+    start() { trace.push("init store"); }
+    stop() { trace.push("dispose store"); }
+}
+
+class Listener {
+    count = 0;
+    constructor(readonly store: Store) { trace.push("construct listener"); }
+    start() {
+        trace.push("init listener");
+        return failInitialization ? fail("listener init fault") : ok(undefined);
+    }
+    stop() { trace.push("dispose listener"); }
+    onEvent() { this.count += this.store.value; }
+}
+
+const ActivationModule = defineModule({
+    id: "tests/activation",
+    providers: [
+        {
+            provide: Listener, inject: [Store], useClass: Listener,
+            lifecycle: {
+                initialize: (instance: Listener) => instance.start(),
+                destroy: (instance: Listener) => instance.stop(),
+                subscribe: (instance: Listener, scope: RuntimeScope, ready: (this: void) => boolean, input: ResolveProviderInput) => {
+                    trace.push("subscribe listener");
+                    const events = input(HostEvents);
+                    if (!events.ok) return events;
+                    events.value.arm(() => { if (ready()) instance.onEvent(); });
+                    value(scope.onDispose(() => { trace.push("unsubscribe listener"); }));
+                    return failSubscription ? fail("listener subscription fault") : ok(undefined);
+                },
+            },
+        },
+        {
+            provide: Store, inject: [], useClass: Store,
+            lifecycle: { initialize: (instance: Store) => instance.start(), destroy: (instance: Store) => instance.stop() },
+        },
+    ],
+    exports: { listener: Listener },
+});
+
+check(failure(activationModules.resolve(ActivationModule)).includes("listener init fault"), "Result failure rolls back initialization");
+check(trace.join(",") === "construct store,construct listener,init store,init listener,dispose store,dispose listener",
+    "dependency-first initialization, no subscription, explicit destruction once for every constructed service");
+
+failInitialization = false;
+failSubscription = true;
+check(failure(activationModules.resolve(ActivationModule)).includes("listener subscription fault"), "subscription failure rolls back");
+check(trace.slice(6).join(",")
+    === "construct store,construct listener,init store,init listener,subscribe listener,dispose store,dispose listener,unsubscribe listener",
+    "failed subscription disposes the same attempt");
+afterSubscribe();
+
+failSubscription = false;
+const listener = value(activationModules.resolve(ActivationModule)).listener;
+check(listener.count === 0, "handler cannot run synchronously before activation commits");
+afterSubscribe();
+check(listener.count === 21, "handler can run after activation and keeps its receiver and dependency");
+value(activationOwner.dispose());
+afterSubscribe();
+check(listener.count === 21 && trace.slice(-3).join(",") === "dispose store,dispose listener,unsubscribe listener",
+    "module disposal disables callbacks and registers cleanup once");
 
 print("module lifecycle checks passed");

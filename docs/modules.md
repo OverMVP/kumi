@@ -28,6 +28,33 @@ The declaration class is empty. Its providers own the implementation. A decorato
 
 Custom compiler hosts can call `transformModuleDeclarations` from `builder/module-declarations.mjs` before TypeScript-to-Lua. For a browser compiler host, install the `viteModuleDeclarations` plugin. The build emits the same module descriptor as the equivalent explicit declaration. WoW builds reject unknown decorators.
 
+## Constructor injection and event handlers
+
+Use an ordinary value import for a class inferred from a constructor parameter. Register the class in the module or import a module that exports its token. Supply `@Inject(token)` for interfaces, type-only bindings, generic or abstract types, unions, and optional or defaulted parameters. The compiler lowers the provider to an explicit constructor and token list. Set `experimentalDecorators: true` for parameter decorators and leave `emitDecoratorMetadata` disabled.
+
+```ts
+import { Inject, Injectable, moduleScope, type RuntimeScope } from "@kumi/core"
+import { OnEvent, type WoWEventMap } from "@kumi/wow"
+import { AuraState } from "./aura-state"
+
+@Injectable()
+export class AuraListener {
+    constructor(
+        private readonly state: AuraState,
+        @Inject(moduleScope) private readonly scope: RuntimeScope,
+    ) {}
+
+    @OnEvent("UNIT_AURA", { units: ["player"] })
+    update(...payload: WoWEventMap["UNIT_AURA"]) {
+        this.state.update(this.scope, ...payload)
+    }
+}
+```
+
+Add `AuraListener` to the `providers` list of a module declared with `@Module`. The build uses the original TypeScript Program and validates its compiled provider descriptor. Custom compiler hosts pass it as the program option to transformModuleDeclarations. Keep relative constructor tokens in scope in the module declaration. Existing browser @Module support can still use the syntax-only transform. There is one class instance per module. Public `onModuleInit` runs before subscriptions become active and can return a synchronous `Result<void>`. `onModuleDestroy` is an explicit scope cleanup. An initialization or registration failure disposes that attempt's scope. Declare the lifecycle methods on the decorated class.
+
+Bind `moduleEvents` to one `createEventDispatcher()` instance in the WoW application. The dispatcher registers the first listener for an event, releases the last, and shares unit-filtered native frames by normalized groups of up to two units. `@OnEvent` handlers receive the generated WoW payload types, including restricted values where the native documentation marks them. The compiled wrapper keeps the method receiver. When registering methods manually, wrap the call in an arrow to preserve its receiver.
+
 ## Module declarations
 
 Use `imports` for direct module dependencies and `providers` for local services. A provider can supply a value, call a factory, or instantiate a class. The export map names the tokens that consumers can inject.

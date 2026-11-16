@@ -23,6 +23,8 @@ export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFr
     Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
+export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
+export { moduleEvents, OnEvent } from "./module-events";
 export { hookScript, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
