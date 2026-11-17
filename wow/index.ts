@@ -13,6 +13,12 @@ export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOpt
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { reparentFrame } from "./reparent-frame";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
+export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "./secure-clicks";
+export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,
+    SecureFlyoutSide, SecureKeyPressInstallation, SecureKeyPressOptions, SecureKeyPressSettings, SecureToggleOptions } from "./secure-clicks";
+export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
+export { secureOverrideBindings, type SecureOverrideBindingInstallation, type SecureOverrideClick } from "./secure-bindings";
+export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";

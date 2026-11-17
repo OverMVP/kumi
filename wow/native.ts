@@ -1,5 +1,6 @@
 import type { LuaMultiReturn, SecretValue, SimpleFont, WoWGlobals } from "@kumi/wow-generated";
 import type { FrameParent } from "./frames";
+import type { SecureFrame, SecureScript } from "./secure-transaction";
 
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
 
@@ -90,6 +91,17 @@ interface LegacyGlobals {
     EditMacro?(this: void, index: number, name?: string, icon?: number | string, body?: string): number | undefined;
     PickupMacro?(this: void, macro: number | string): void;
     IsPlayerSpell?(this: void, spellID: number): boolean;
+    SecureHandlerWrapScript(this: void, frame: SecureFrame, script: SecureScript, header: SecureFrame,
+        preBody: string, postBody?: string): void;
+    SecureHandlerUnwrapScript(this: void, frame: SecureFrame, script: SecureScript): LuaMultiReturn<[
+        header?: SecureFrame, preBody?: string, postBody?: string,
+    ]>;
+    SecureHandlerSetFrameRef(this: void, frame: SecureFrame, label: string, reference: SecureFrame): void;
+    SecureHandler_StateOnAttributeChanged(this: void, self: SecureFrame, name: string, value: unknown): void;
+    RegisterStateDriver(this: void, frame: SecureFrame, state: string, macroCondition: string): void;
+    UnregisterStateDriver(this: void, frame: SecureFrame, state: string): void;
+    SetOverrideBindingClick(this: void, owner: SecureFrame, priority: boolean, key: string, button: string, mouseButton?: string): void;
+    ClearOverrideBindings(this: void, owner: SecureFrame): void;
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
