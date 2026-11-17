@@ -1,0 +1,322 @@
+import type { CssFontWeight, CssTextAlign, CssTextShadow, CssV1Style } from "../src/css-v1";
+import type { Binding, Element, NativeStyle } from "../src/elements";
+import { ok, type Failure, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
+import { hexToRGB, type RGBA } from "../utils/colors";
+import type { FontString } from "./frames";
+import { luaString } from "./lua-string";
+import { isSecret, reveal, type SecretValue } from "./native";
+import type { NativePaintState } from "./state-paint";
+
+type Transform = NonNullable<CssV1Style["textTransform"]>;
+type ColorRead = (this: void) => Result<string | undefined>;
+type Value<T> = T | ((this: void) => T | undefined);
+
+interface Typography {
+    fontSize: number;
+    fontWeight: CssFontWeight;
+    textAlign: CssTextAlign;
+    textShadow: CssTextShadow;
+    textTransform: Transform;
+}
+
+type TypographySources = { readonly [Property in keyof Typography]?: Value<Typography[Property]> };
+
+export type NativeTextStyle = TypographySources & {
+    readonly color?: ColorRead;
+    readonly shadowEnvironment?: StyleEnvironment;
+};
+
+export interface NativeTextHost {
+    fontSize?(this: void, text: FontString, size: number): void;
+    fontFile?(this: void, weight: CssFontWeight): string | undefined;
+    transform?(this: void, mode: Exclude<Transform, "none">, text: string): string;
+}
+
+type TextProps = Pick<Element<"text">["props"], "align" | "font" | "fontSize" | "heading">;
+type TextRead = string | SecretValue<string>;
+
+const headingSizes = [24, 20, 18, 16, 14, 12];
+const alignment = { left: "LEFT", center: "CENTER", right: "RIGHT" } as const;
+
+function read<T>(value: Value<T> | undefined): T | undefined {
+    // All typography leaf types are ordinary values; functions are live readers.
+    return typeof value === "function" ? (value as (this: void) => T | undefined)() : value;
+}
+
+/** Carry nearest property sources through the logical JSX mount, including portal branches. */
+export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined, style: NativeStyle | undefined,
+    environment?: StyleEnvironment, paint?: NativePaintState, color?: Binding<string>,
+    live?: (this: void) => NativeStyle): NativeTextStyle | undefined {
+    if (style?.fontSize === undefined && style?.fontWeight === undefined && style?.textAlign === undefined
+        && style?.textShadow === undefined && style?.textTransform === undefined && style?.color === undefined
+        && color === undefined && paint?.usesColor !== true) return parent;
+
+    function property<Key extends keyof Typography>(name: Key): Value<Typography[Key]> | undefined {
+        const initial: Partial<Typography> | undefined = style;
+        const inherited: TypographySources | undefined = parent;
+        const authored = initial?.[name];
+        if (authored === undefined) return inherited?.[name];
+        if (live === undefined) return authored;
+        return () => {
+            const current: Partial<Typography> = live();
+            return current[name];
+        };
+    }
+
+    function colorSource(this: void): Result<string | undefined> {
+        const current = paint?.usesColor === true ? paint.current().color : undefined;
+        const authored = current ?? color ?? (live === undefined ? style?.color : live().color);
+        if (authored === undefined) return parent?.color?.() ?? ok(undefined);
+        const plain = styleValue(authored, isSecret);
+        if (!plain.ok || plain.value === undefined) return plain;
+        return resolveStyleValue(plain.value, environment);
+    }
+
+    return {
+        fontSize: property("fontSize"),
+        fontWeight: property("fontWeight"),
+        textAlign: property("textAlign"),
+        textShadow: property("textShadow"),
+        textTransform: property("textTransform"),
+        shadowEnvironment: style?.textShadow === undefined ? parent?.shadowEnvironment : environment,
+        color: color !== undefined || style?.color !== undefined || paint?.usesColor === true ? colorSource : parent?.color,
+    };
+}
+
+function channels(value: string): RGBA | undefined {
+    if (isSecret(value)) return;
+    const rgb = hexToRGB(value.length === 9 && value.startsWith("#") ? value.slice(0, 7) : value);
+    if (rgb === undefined) return;
+    const alpha = value.length === 9 ? hexToRGB(value.slice(7) + "0000")?.[0] : 1;
+    if (alpha !== undefined) return [rgb[0], rgb[1], rgb[2], alpha];
+}
+
+function nativeColor(text: FontString): RGBA {
+    const [rawRed, rawGreen, rawBlue, rawAlpha] = text.GetTextColor();
+    const red = reveal(rawRed), green = reveal(rawGreen), blue = reveal(rawBlue), alpha = reveal(rawAlpha);
+    return red === undefined || green === undefined || blue === undefined || alpha === undefined
+        ? [1, 1, 1, 1] : [red, green, blue, alpha];
+}
+
+/** Subscribe only when a color source is present, and never schedule geometry from a paint write. */
+export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined): Failure | undefined {
+    if (source === undefined) return;
+    let fallback: RGBA | undefined;
+    let previous: string | undefined;
+    const watched = scope.watchEffect(() => {
+        const resolved = source();
+        if (!resolved.ok) return resolved;
+        const value = reveal(resolved.value);
+        if (previous === value) return;
+        const next = value === undefined ? fallback : channels(value) ?? fallback;
+        if (next !== undefined) {
+            fallback ??= nativeColor(text);
+            text.SetTextColor(next[0], next[1], next[2], next[3]);
+        }
+        previous = value;
+    });
+    return watched.ok ? undefined : watched;
+}
+
+function sizeValue(binding: Binding<number>): Result<number | undefined> {
+    if (isSecret(binding)) return ok(undefined);
+    if (typeof binding === "number") return ok(binding);
+    const value = binding.value;
+    if (isSecret(value)) return ok(undefined);
+    if (typeof value === "number") return ok(value);
+    return value.ok && isSecret(value.value) ? ok(undefined) : value;
+}
+
+/** Apply typography separately from text, paint transitions, and layout. */
+export function bindTextTypography(this: void, text: FontString, scope: RuntimeScope, props: TextProps,
+    style: NativeTextStyle | undefined, host: NativeTextHost, onMetrics?: (this: void) => void): Failure | undefined {
+    let previousSize: number | undefined;
+    let previousFile: string | undefined;
+    let previousAlign: TextProps["align"];
+    let previousShadow: CssTextShadow | undefined;
+    let previousShadowColor: string | undefined;
+
+    function apply(this: void) {
+        const align = read(style?.textAlign);
+        const justify = props.align ?? (align === undefined ? undefined : alignment[align]);
+        if (justify !== undefined && previousAlign !== justify) text.SetJustifyH(justify);
+        previousAlign = justify;
+
+        const sizing = props.fontSize === undefined ? ok(read(style?.fontSize)
+            ?? (props.heading === undefined ? undefined : headingSizes[props.heading - 1])) : sizeValue(props.fontSize);
+        if (!sizing.ok) return sizing;
+        const value = reveal(sizing.value);
+        const size = value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
+        const weight = props.font === undefined ? read(style?.fontWeight) : undefined;
+        const file = weight === undefined ? undefined : host.fontFile?.(weight);
+        if (previousSize !== size || previousFile !== file) {
+            const changeSize = size !== undefined && previousSize !== size;
+            if (changeSize && host.fontSize !== undefined) host.fontSize(text, size);
+            let fontChanged = false;
+            if (file !== undefined) {
+                const [rawFile, rawHeight, rawFlags] = text.GetFont();
+                const height = changeSize && host.fontSize === undefined ? size : reveal(rawHeight);
+                if (height !== undefined && Number.isFinite(height) && height > 0
+                    && (file !== reveal(rawFile) || height !== reveal(rawHeight))) {
+                    fontChanged = text.SetFont(file, height, reveal(rawFlags));
+                }
+            }
+            if (changeSize && !fontChanged && host.fontSize === undefined) text.SetTextHeight(size);
+            if (changeSize || fontChanged) onMetrics?.();
+            previousSize = size;
+            previousFile = file;
+        }
+
+        const shadow = read(style?.textShadow);
+        if (shadow === undefined) return;
+        const resolved = resolveStyleValue(shadow.color, style?.shadowEnvironment);
+        if (!resolved.ok) return resolved;
+        if (previousShadow?.x !== shadow.x || previousShadow?.y !== shadow.y) text.SetShadowOffset(shadow.x, -shadow.y);
+        const color = reveal(resolved.value);
+        if (color !== previousShadowColor) {
+            const rgba = color === undefined ? undefined : channels(color);
+            if (rgba !== undefined) text.SetShadowColor(rgba[0], rgba[1], rgba[2], rgba[3]);
+            else if (previousShadowColor !== undefined) text.SetShadowColor(0, 0, 0, 0);
+        }
+        previousShadow = shadow;
+        previousShadowColor = color;
+    }
+
+    const dynamic = typeof props.fontSize === "object" || typeof style?.fontSize === "function"
+        || typeof style?.fontWeight === "function" || typeof style?.textAlign === "function"
+        || typeof style?.textShadow === "function" || style?.shadowEnvironment !== undefined;
+    if (!dynamic) return apply();
+    const watched = scope.watchEffect(apply);
+    return watched.ok ? undefined : watched;
+}
+
+export interface NativeTextContent {
+    set(this: void, value: TextRead): void;
+    width(this: void, width: number | undefined): void;
+    refresh(this: void): void;
+    measureText(this: void): string | undefined;
+    watchTransform(this: void, scope: RuntimeScope, onMetrics?: (this: void) => void): Failure | undefined;
+}
+
+const ellipsis = "…";
+const continuation = luaString.char(128) + "-" + luaString.char(191);
+const codePoint = "[^" + continuation + "][" + continuation + "]*";
+
+function fitText(text: FontString, value: string, width: number): string {
+    // A shortened native markup packet could leave an unterminated hyperlink or texture command.
+    const [markup] = luaString.find(value, "|", 1, true);
+    if (value === "" || markup !== undefined) return value;
+    const measure = text.GetUnboundedStringWidthForText;
+    if (typeof measure !== "function") return value;
+    const natural = reveal(text.GetUnboundedStringWidthForText(value));
+    if (natural === undefined || natural <= width) return value;
+    const dotWidth = reveal(text.GetUnboundedStringWidthForText(ellipsis));
+    if (dotWidth === undefined) return value;
+    if (dotWidth > width) return "";
+
+    const ends = [0];
+    let boundary = 0;
+    for (const character of luaString.gmatch(value, codePoint)) {
+        boundary += character.length;
+        ends.push(boundary);
+    }
+    let low = 0;
+    let high = ends.length - 1;
+    while (low < high) {
+        const middle = Math.floor((low + high + 1) / 2);
+        const candidate = luaString.sub(value, 1, ends[middle]) + ellipsis;
+        const measured = reveal(text.GetUnboundedStringWidthForText(candidate));
+        if (measured === undefined) return value;
+        if (measured <= width) low = middle;
+        else high = middle - 1;
+    }
+    return luaString.sub(value, 1, ends[low]) + ellipsis;
+}
+
+function defaultTransform(mode: Exclude<Transform, "none">, text: string): string {
+    // Host ports can use locale-aware casing. Restrict the fallback to ASCII letters so Lua locale rules cannot split UTF-8.
+    if (mode === "uppercase" || mode === "lowercase") {
+        const uppercase = mode === "uppercase";
+        const [converted] = luaString.gsub(text, uppercase ? "[a-z]" : "[A-Z]",
+            letter => uppercase ? letter.toUpperCase() : letter.toLowerCase());
+        return converted;
+    }
+    const [converted] = luaString.gsub(text, "%S+", word => {
+        const [capitalized] = luaString.gsub(word, "^[a-z]", letter => letter.toUpperCase());
+        return capitalized;
+    });
+    return converted;
+}
+
+/** Keep readable source separate from the displayed text so resizing can restore the full label. */
+export function createTextContent(this: void, text: FontString, local: NativeStyle | undefined,
+    style: NativeTextStyle | undefined, host: NativeTextHost): NativeTextContent | undefined {
+    const nowrap = local?.whiteSpace === "nowrap";
+    const clip = nowrap && local?.textOverflow === "ellipsis";
+    const transform = style?.textTransform;
+    if (!nowrap && (transform === undefined || transform === "none")) return;
+    if (nowrap) {
+        text.SetWordWrap(false);
+        text.SetNonSpaceWrap(false);
+        text.SetMaxLines(1);
+    }
+
+    let source: string | undefined;
+    let formatted: string | undefined;
+    let shown: string | undefined;
+    let width: number | undefined;
+    let fitted = false;
+
+    function paint() {
+        if (formatted === undefined) return;
+        const next = clip && width !== undefined ? fitText(text, formatted, width) : formatted;
+        if (!fitted || shown !== next) text.SetText(next);
+        shown = next;
+        fitted = true;
+    }
+
+    function applyTransform(mode: Transform | undefined) {
+        if (source === undefined) return;
+        const transformed = mode === undefined || mode === "none" ? source : (host.transform ?? defaultTransform)(mode, source);
+        formatted = reveal(transformed) ?? source;
+        paint();
+    }
+
+    return {
+        set(value) {
+            if (isSecret(value)) {
+                source = formatted = shown = undefined;
+                fitted = false;
+                text.SetText(value);
+                return;
+            }
+            source = value as string;
+            applyTransform(reveal(read(transform)));
+        },
+        width(next) {
+            if (!clip) return;
+            const value = reveal(next);
+            const known = value !== undefined && Number.isFinite(value) && value >= 0 ? value : undefined;
+            if (width === known) return;
+            width = known;
+            paint();
+        },
+        refresh: () => paint(),
+        measureText: () => formatted,
+        watchTransform(scope, onMetrics) {
+            if (typeof transform !== "function") return;
+            let previous: Transform | undefined;
+            const watched = scope.watchEffect(() => {
+                const mode = reveal(transform());
+                if (mode === previous) return;
+                const before = formatted;
+                applyTransform(mode);
+                if (before !== formatted) onMetrics?.();
+                previous = mode;
+            });
+            return watched.ok ? undefined : watched;
+        },
+    };
+}

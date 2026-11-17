@@ -1,7 +1,7 @@
-import { createElement, ref, Transition, type FocusTarget, type NativeStyle, type Result } from "../../src";
+import { createElement, Portal, ref, Transition, type FocusTarget, type NativeStyle, type Result } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
-import type { Button, FrameParent } from "../../wow/frames";
+import type { Button, Frame, FrameParent } from "../../wow/frames";
 import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { mountNative } from "../../wow/view";
@@ -46,6 +46,7 @@ class Region {
     texture?: string;
     atlas?: string;
     entered = "";
+    textHeight = 12;
 
     constructor(readonly kind: string, private readonly writes: Writes, readonly parent?: Region, readonly level?: number) {
         parent?.children.push(this);
@@ -88,6 +89,11 @@ class Region {
     SetValue() {}
     SetText(text: string) { this.entered = text; }
     GetText() { return this.entered; }
+    SetTextHeight(size: number) { this.textHeight = size; }
+    SetWordWrap() {}
+    SetNonSpaceWrap() {}
+    SetMaxLines() {}
+    GetUnboundedStringWidthForText(value: string) { return value.length; }
     GetFontString() { return this.label; }
     GetChecked() { return this.checked; }
     SetChecked(checked: boolean) { this.checked = checked; }
@@ -370,8 +376,43 @@ function animatedPaint() {
     check(!test.pending() && test.writes.paint === paints && test.writes.layout === initialLayout, "Unmount cancels the scoped paint animation");
 }
 
+function mountedCssInheritance() {
+    const test = fixture();
+    let caption: Region | undefined;
+    let pinned: Region | undefined;
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+        cssVars: { "--caption": "#0055FF" },
+        className: { className: "pane", color: "#FFFFFF", textTransform: "uppercase", fontSize: 17, stateStyles: [
+            { when: ["hover"], paint: { color: "var(--caption, #FFFFFF)" } },
+        ] },
+    }, Portal({ children: createElement("span", {
+        cssVars: { "--caption": "#FF5500" }, value: "some caption", width: 7,
+        style: { whiteSpace: "nowrap", textOverflow: "ellipsis" },
+        ref: region => { caption = region as unknown as Region | undefined; },
+    }) }), createElement("span", { value: "fixed", color: "#FF0000", fontSize: 9, ref: region => {
+        pinned = region as unknown as Region | undefined;
+    } })), { portalRoot: test.root as unknown as Frame }));
+    const frame = mounted.frame as unknown as Region;
+    check(caption !== undefined && pinned !== undefined && caption.parent?.parent === test.root,
+        "Portaled text mounts independently of its logical CSS parent");
+    const inherited = caption;
+    const explicit = pinned;
+    check(inherited.textHeight === 17 && inherited.entered === "SOME…" && explicit.textHeight === 9 && explicit.entered === "FIXED",
+        "The native renderer inherits typography and applies a width-constrained ellipsis");
+    test.repaint(() => hover(frame, true));
+    check(color(inherited, 0, 85 / 255, 1) && color(explicit, 1, 0, 0),
+        "Portals inherit live color from the declared variable scope and keep local overrides");
+    test.repaint(() => hover(frame, false));
+    check(color(inherited, 1, 1, 1) && color(explicit, 1, 0, 0), "Leaving restores the ancestor's base color");
+    const { paint, layout } = test.writes;
+    for (let frame = 0; frame < 120; frame++) test.tick(0.05);
+    check(!test.pending() && test.writes.layout === layout && test.writes.paint === paint, "Typography stays idle across unchanged frames");
+    mounted.dispose();
+}
+
 hoverWithoutClickCapture();
 mountedControls();
 protectedPaint();
 animatedPaint();
-print("mounted style states: hover, active, focus, checked, disabled, combat-safe paint, and transition lifetime");
+mountedCssInheritance();
+print("mounted styles: native states, combat-safe paint, scoped transitions and typography across portals");

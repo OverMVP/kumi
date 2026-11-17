@@ -1,0 +1,305 @@
+import { parseStateDeclaration } from "./style-states.mjs";
+
+// These are the radii with shipped fill and outline textures.
+export const cssRadii = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
+export const cssFontWeights = Object.freeze([400, 600, 700]);
+
+const sides = ["top", "right", "bottom", "left"];
+const sidesByProperty = new Map(sides.flatMap((side, index) => [
+    ["margin-" + side, ["margin", index]], [side, [side]], ["border-" + side, ["border", side]],
+]));
+const ordered = new Set(["margin", "border", "inset", ...sidesByProperty.keys()]);
+const stateProperties = new Set(["color", "background-color", "opacity", "background-image"]);
+const decimal = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
+const unitlessNumber = new RegExp(`^[+-]?${decimal}$`);
+const pixels = new RegExp(`^[+-]?${decimal}px$`);
+const variable = String.raw`var\(\s*(--[a-z][\w-]*)\s*\)`;
+const reference = new RegExp(`^${variable}$`);
+const arithmetic = new RegExp(`^calc\\(\\s*${variable}\\s+([+-])\\s+(${decimal})(px)?\\s*\\)$`);
+
+function numberIn(value, unit) {
+    const length = unit === "px" && pixels.test(value);
+    if (!length && !unitlessNumber.test(value)) return;
+    const number = Number(length ? value.slice(0, -2) : value);
+    if (Number.isFinite(number) && (unit === "" || length || number === 0)) return number;
+}
+
+function numeric(kind, unit, accepts, values, alias) {
+    return {
+        kind, unit, values, accepts,
+        parse(value) {
+            const number = alias?.(value) ?? numberIn(value, unit);
+            if (number !== undefined && accepts(number)) return number;
+        },
+    };
+}
+
+const length = numeric("length", "px", value => value >= 0);
+const signedLength = numeric("signedLength", "px", () => true);
+const positiveLength = numeric("positiveLength", "px", value => value > 0);
+const size = { ...length, kind: "size", parse: value => value === "auto" ? value : length.parse(value) };
+const number = numeric("number", "", value => value >= 0);
+const integer = numeric("integer", "", Number.isInteger);
+const opacity = numeric("opacity", "", value => value >= 0 && value <= 1);
+const columns = Array.from({ length: 10 }, (_, index) => index + 1);
+const columnCount = numeric("integer", "", value => columns.includes(value), columns);
+const color = { kind: "color", parse: value => /^#[0-9a-f]{6}$/i.test(value) ? value : undefined };
+const image = {
+    kind: "backgroundImage",
+    parse(value) {
+        try { return parseStateDeclaration("background-image", value)[1]; }
+        catch { return undefined; }
+    },
+};
+
+const keywords = (...values) => ({ kind: "enum", values, parse: value => values.includes(value) ? value : undefined });
+const alignment = ["flex-start", "center", "flex-end", "stretch"];
+const scalarProperties = {
+    color: ["color", color],
+    "background-color": ["backgroundColor", color],
+    "background-image": ["backgroundImage", image],
+    opacity: ["opacity", opacity],
+    position: ["position", keywords("absolute")],
+    width: ["width", size],
+    height: ["height", size],
+    "min-width": ["minWidth", length],
+    "max-width": ["maxWidth", length],
+    "min-height": ["minHeight", length],
+    "max-height": ["maxHeight", length],
+    "font-size": ["fontSize", positiveLength],
+    "text-align": ["textAlign", keywords("left", "center", "right")],
+    "text-transform": ["textTransform", keywords("none", "uppercase", "lowercase", "capitalize")],
+    "text-overflow": ["textOverflow", keywords("ellipsis")],
+    "white-space": ["whiteSpace", keywords("nowrap")],
+    display: ["display", keywords("flex", "grid", "none")],
+    overflow: ["overflow", keywords("hidden", "scroll")],
+    gap: ["gap", length],
+    columns: ["columns", columnCount],
+    "max-scale": ["maxScale", number],
+    "z-index": ["zIndex", integer],
+    "flex-direction": ["flexDirection", keywords("row", "column")],
+    "justify-content": ["justifyContent", keywords("flex-start", "center", "flex-end", "space-between")],
+    "align-items": ["alignItems", keywords(...alignment, "start", "end")],
+    "align-self": ["alignSelf", keywords("auto", ...alignment)],
+    "flex-grow": ["flexGrow", number],
+    "flex-shrink": ["flexShrink", number],
+    "flex-basis": ["flexBasis", size],
+    "row-gap": ["rowGap", length],
+    "column-gap": ["columnGap", length],
+    "justify-items": ["justifyItems", keywords("start", "center", "end", "stretch")],
+};
+
+function pieces(source) {
+    const words = [];
+    let start = 0;
+    let quote;
+    let depth = 0;
+    for (let index = 0; index < source.length; index++) {
+        const char = source[index];
+        if (quote !== undefined) {
+            if (char === quote) quote = undefined;
+        } else if (char === '"' || char === "'") quote = char;
+        else if (char === "(") depth++;
+        else if (char === ")") {
+            if (--depth < 0) return [];
+        } else if (depth === 0 && /\s/.test(char)) {
+            if (index > start) words.push(source.slice(start, index));
+            start = index + 1;
+        }
+    }
+    if (depth !== 0 || quote !== undefined) return [];
+    if (source.length > start) words.push(source.slice(start));
+    return words;
+}
+
+function tokenValue(tokens, name) {
+    if (!tokens.has(name)) throw new Error(`Unknown token ${name}`);
+    return tokens.get(name).trim();
+}
+
+function bind(input, spec, tokens) {
+    const token = reference.exec(input)?.[1];
+    const calc = arithmetic.exec(input);
+    if (calc) {
+        const [, name, operation, amount, unit = ""] = calc;
+        const raw = tokenValue(tokens, name);
+        if (spec.unit === undefined || unit !== spec.unit) return;
+        const base = numberIn(raw, unit);
+        if (base === undefined) return;
+        const add = Number(amount) * (operation === "+" ? 1 : -1);
+        const value = base + add;
+        if (!Number.isFinite(value) || !spec.accepts(value)) return;
+        return { value, token: name, kind: spec.kind, add, values: spec.values };
+    }
+    const value = spec.parse(token === undefined ? input : tokenValue(tokens, token));
+    if (value === undefined) return;
+    return token === undefined || spec.kind === undefined ? { value } : { value, token, kind: spec.kind, values: spec.values };
+}
+
+function rectangle(values) {
+    const [top, right = top, bottom = top, left = right] = values;
+    return [top, right, bottom, left];
+}
+
+function readInsets(source, read) {
+    const words = pieces(source);
+    if (words.length < 1 || words.length > 4) return;
+    const resolved = words.map(read);
+    if (resolved.every(value => value !== undefined)) return resolved;
+}
+
+function readBorder(source, read) {
+    const words = pieces(source);
+    if (words.length < 2 || words.length > 3) return;
+    let width;
+    let paint;
+    let solid = false;
+    for (const word of words) {
+        if (width === undefined && (width = read(word, length)) !== undefined) continue;
+        if (paint === undefined && (paint = read(word, color)) !== undefined) continue;
+        if (!solid && read(word, solidKeyword) !== undefined) { solid = true; continue; }
+        return;
+    }
+    if (width !== undefined && paint !== undefined) return { width, color: paint };
+}
+
+const solidKeyword = keywords("solid");
+
+function readShadow(source, read) {
+    const words = pieces(source);
+    if (words.length !== 3) return;
+    const colorLast = read(words[2], color);
+    const paint = colorLast ?? read(words[0], color);
+    const x = read(words[colorLast === undefined ? 1 : 0], signedLength);
+    const y = read(words[colorLast === undefined ? 2 : 1], signedLength);
+    if (paint !== undefined && x !== undefined && y !== undefined) return { x, y, color: paint };
+}
+
+function compound(source, kind, parse, keys, tokens) {
+    const token = reference.exec(source)?.[1];
+    if (token === undefined) return parse(source, (input, spec) => bind(input, spec, tokens));
+    const value = parse(tokenValue(tokens, token), (input, spec) => spec.parse(input));
+    if (value === undefined) return;
+    return Object.fromEntries(keys.map(part => [part, { value: value[part], token, kind, part }]));
+}
+
+function compileInsets(source, property, spec, tokens) {
+    const token = reference.exec(source)?.[1];
+    if (token === undefined) return readInsets(source, input => bind(input, spec, tokens));
+    const values = readInsets(tokenValue(tokens, token), input => spec.parse(input));
+    if (values === undefined) return;
+    return rectangle(values).map((value, part) => ({ value, token, kind: property === "padding" ? "padding" : "margin", part }));
+}
+
+function declarationError(declaration, message) {
+    return typeof declaration.error === "function" ? declaration.error(message) : new Error(message);
+}
+
+const weightAlias = value => value === "normal" ? 400 : value === "bold" ? 700 : undefined;
+
+/** Compile PostCSS-style ordered {prop, value, error?} records to one native style or state paint. */
+export function compileCssDeclarations(declarations, {
+    tokens = new Map(), legacyProperties = {}, radii = cssRadii, fontWeights = cssFontWeights, state = false, reactive = false,
+} = {}) {
+    const allowedRadii = [...radii];
+    const allowedWeights = [...fontWeights];
+    const bounds = new Map();
+    const recipes = new Map();
+    const seen = new Set();
+    const output = {};
+
+    function write(path, resolved, live = true) {
+        let parent = output;
+        for (let index = 0; index < path.length - 1; index++) {
+            const key = path[index];
+            parent = parent[key] ??= typeof path[index + 1] === "number" ? [] : {};
+        }
+        const { value, token, kind, add, part, values } = resolved;
+        parent[path.at(-1)] = value;
+        const key = JSON.stringify(path);
+        if (live && token !== undefined) {
+            recipes.set(key, { path, token, kind, fallback: value,
+                ...(add === undefined ? {} : { add }), ...(part === undefined ? {} : { part }),
+                ...(values === undefined ? {} : { values }) });
+        } else recipes.delete(key);
+    }
+
+    function declare(property, source) {
+        const side = sidesByProperty.get(property);
+        if (property === "border" || side?.[0] === "border") {
+            const fields = compound(source, "border", readBorder, ["width", "color"], tokens);
+            if (fields === undefined) return false;
+            for (const edge of side ? [side[1]] : sides) {
+                write(["border", edge, "width"], fields.width);
+                write(["border", edge, "color"], fields.color);
+            }
+            return true;
+        }
+        if (property === "text-shadow") {
+            const fields = compound(source, "textShadow", readShadow, ["x", "y", "color"], tokens);
+            if (fields === undefined) return false;
+            for (const field of ["x", "y", "color"]) write(["textShadow", field], fields[field]);
+            return true;
+        }
+        if (property === "margin" || property === "padding" || property === "inset") {
+            const values = compileInsets(source, property, property === "padding" ? length : signedLength, tokens);
+            if (values === undefined) return false;
+            if (property === "padding") {
+                if (values.length === 1) write(["padding"], values[0]);
+                else values.forEach((value, index) => write(["padding", index], value));
+            } else rectangle(values).forEach((value, index) => write(property === "inset" ? [sides[index]] : ["margin", index], value));
+            return true;
+        }
+        if (side) {
+            const resolved = bind(source, signedLength, tokens);
+            if (resolved === undefined) return false;
+            if (side[0] === "margin") output.margin ??= [0, 0, 0, 0];
+            write(side, resolved);
+            return true;
+        }
+
+        let entry;
+        if (property === "border-radius") {
+            entry = ["borderRadius", numeric("radius", "px", value => allowedRadii.includes(value), allowedRadii)];
+        } else if (property === "font-weight") {
+            entry = ["fontWeight", numeric("fontWeight", "", value => allowedWeights.includes(value), allowedWeights, weightAlias)];
+        } else if (Object.hasOwn(scalarProperties, property)) entry = scalarProperties[property];
+        else if (Object.hasOwn(legacyProperties, property)) {
+            const [key, parse] = legacyProperties[property];
+            const kind = property === "grid-column" ? "gridColumn" : property.startsWith("grid-template-") ? "gridTracks" : undefined;
+            entry = [key, { kind, parse }];
+        }
+        if (!entry) throw new Error(`Unsupported property ${property}`);
+        const [key, spec] = entry;
+        const resolved = bind(source, spec, tokens);
+        if (resolved === undefined) return false;
+        const { value, token } = resolved;
+        if ((key === "color" || key === "backgroundColor") && token !== undefined) write([key], { value: `var(${token}, ${value})` });
+        else write([key], resolved, key !== "overflow");
+        return true;
+    }
+
+    for (const declaration of declarations) {
+        const { prop } = declaration;
+        try {
+            if (state && !stateProperties.has(prop)) throw new Error(`Unsupported property ${prop} in a style state`);
+            if (reactive && prop === "overflow") throw new Error("Overflow is fixed at mount");
+            if (seen.has(prop) && !ordered.has(prop)) throw new Error(`Duplicate property ${prop}`);
+            if (!declare(prop, declaration.value.trim())) {
+                const hint = prop === "border-radius" ? ` (allowed radii: ${allowedRadii.map(value => `${value}px`).join(", ")})`
+                    : prop === "font-weight" ? ` (allowed weights: ${allowedWeights.join(", ")})` : "";
+                throw new Error(`Invalid value for ${prop}: ${declaration.value}${hint}`);
+            }
+        } catch (error) { throw declarationError(declaration, error.message); }
+        seen.add(prop);
+        if (/^(min|max)-(width|height)$/.test(prop)) bounds.set(prop, declaration);
+    }
+
+    for (const [axis, min, max] of [["width", output.minWidth, output.maxWidth], ["height", output.minHeight, output.maxHeight]]) {
+        if (min !== undefined && max !== undefined && min > max) {
+            throw declarationError(bounds.get(`max-${axis}`), `min-${axis} (${min}px) exceeds max-${axis} (${max}px)`);
+        }
+    }
+    if (recipes.size > 0) output.styleTokens = [...recipes.values()];
+    return output;
+}

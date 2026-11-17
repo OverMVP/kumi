@@ -1,0 +1,51 @@
+import type { Binding } from "./elements";
+import type { StatePaint } from "./style-states";
+
+export type CssSide = "top" | "right" | "bottom" | "left";
+export type CssOverflow = "hidden" | "scroll";
+export type CssFontWeight = number;
+export type CssTextAlign = "left" | "center" | "right";
+
+export interface CssBorderEdge {
+    readonly width: number;
+    readonly color: string;
+}
+
+export type CssBorder = Readonly<Partial<Record<CssSide, CssBorderEdge>>>;
+
+export interface CssTextShadow {
+    readonly x: number;
+    readonly y: number;
+    readonly color: string;
+}
+
+export interface CssTokenRecipe {
+    readonly path: readonly (string | number)[];
+    readonly token: `--${string}`;
+    readonly kind: string;
+    readonly fallback: unknown;
+    readonly add?: number;
+    readonly part?: string | number;
+    readonly values?: readonly (string | number)[];
+}
+
+export interface CssV1Style {
+    position?: "absolute";
+    top?: Binding<number>;
+    right?: Binding<number>;
+    bottom?: Binding<number>;
+    left?: Binding<number>;
+    border?: CssBorder;
+    borderRadius?: number;
+    backgroundImage?: StatePaint["backgroundImage"];
+    fontWeight?: CssFontWeight;
+    textAlign?: CssTextAlign;
+    textShadow?: CssTextShadow;
+    textTransform?: "uppercase" | "lowercase" | "capitalize" | "none";
+    textOverflow?: "ellipsis";
+    whiteSpace?: "nowrap";
+    overflow?: CssOverflow;
+    styleTokens?: readonly CssTokenRecipe[];
+    /** @internal The flow mode of a live CSS display binding. */
+    layoutDisplay?: Binding<"flex" | "grid">;
+}

@@ -26,7 +26,7 @@ const enums = {
 } as const;
 const empty: LayoutSize = { width: 0, height: 0 };
 
-function read<T>(binding: Binding<T> | undefined): Result<T | undefined> {
+export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined): Result<T | undefined> {
     if (isSecret(binding)) return fail("Layout properties require readable values");
     if (binding === undefined) return ok(undefined);
     if (binding === null) return fail("Invalid layout binding");
@@ -52,44 +52,50 @@ function insets(value: unknown, signed: boolean): boolean {
 
 function resolveLayout(props: Layout): Result<LayoutStyle> {
     const { style } = props;
-    const result: LayoutStyle = { display: style?.display };
+    let display = style?.display;
+    if (style?.layoutDisplay !== undefined) {
+        const flow = readLayoutValue(style.layoutDisplay);
+        if (!flow.ok) return flow;
+        display = flow.value;
+    }
+    const result: LayoutStyle = { display: display === "none" ? undefined : display };
     for (const key of numberKeys) {
-        const next = read(style?.[key]);
+        const next = readLayoutValue(style?.[key]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
         if (!validNumber(next.value)) return fail("Invalid layout " + key);
         result[key] = next.value;
     }
     for (const key of lengthKeys) {
-        const size = read(key === "flexBasis" ? style?.flexBasis : props[key] ?? style?.[key]);
+        const size = readLayoutValue(key === "flexBasis" ? style?.flexBasis : props[key] ?? style?.[key]);
         if (!size.ok) return size;
         if (size.value === undefined) continue;
         if (size.value !== "auto" && !validNumber(size.value)) return fail("Invalid layout " + key);
         result[key] = size.value;
     }
     for (const key of ["padding", "margin"] as const) {
-        const next = read(style?.[key]);
+        const next = readLayoutValue(style?.[key]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
         if (!insets(next.value, key === "margin")) return fail("Invalid layout " + key);
         result[key] = next.value;
     }
     for (const [key, choices] of Object.entries(enums)) {
-        const next = read(style?.[key as keyof typeof enums]);
+        const next = readLayoutValue(style?.[key as keyof typeof enums]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
         if (!(choices as readonly string[]).includes(next.value)) return fail("Invalid layout " + key);
         (result as Record<string, unknown>)[key] = next.value;
     }
     for (const key of ["gridTemplateColumns", "gridTemplateRows"] as const) {
-        const value = read(style?.[key]);
+        const value = readLayoutValue(style?.[key]);
         if (!value.ok) return value;
         if (value.value === undefined) continue;
         const tracks = typeof value.value === "string" ? parseGridTracks(value.value) : undefined;
         if (tracks === undefined) return fail("Invalid " + key);
         result[key] = tracks;
     }
-    const span = read(style?.gridColumn);
+    const span = readLayoutValue(style?.gridColumn);
     if (!span.ok) return span;
     if (span.value !== undefined) {
         const parsed = typeof span.value === "string" ? parseGridSpan(span.value) : undefined;
@@ -141,6 +147,11 @@ function acceptParent(parent: FrameParent): Result<Frame> {
     return ok(initial);
 }
 
+export function validateLayoutParent(this: void, region: Geometry, parent: FrameParent): Result<Frame> {
+    const safe = acceptRegion(region);
+    return safe.ok ? acceptParent(parent) : safe;
+}
+
 function readSize(region: Pick<Geometry, "GetSize">): LayoutSize {
     const [width, height] = region.GetSize();
     return { width: validNumber(width) ? width : 0, height: validNumber(height) ? height : 0 };
@@ -151,7 +162,7 @@ type Flow = NativeLayoutItem | { rows: readonly NativeLayoutItem[] };
 export interface NativeLayoutGroup {
     readonly enqueue: (this: void) => void;
     readonly children: Flow[];
-    readonly textMeasure: (this: void, text: FontString) => Measure;
+    readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined) => Measure;
 }
 
 export class NativeLayoutItem {
@@ -164,7 +175,7 @@ export class NativeLayoutItem {
 
     constructor(readonly region: Geometry, readonly parent: FrameParent, readonly inFlow: boolean,
         readonly fullWidth: boolean, readonly isContainer: boolean, group: NativeLayoutGroup, private readonly measure?: Measure,
-        private readonly minContentWidth?: FlexNode["minContentWidth"]) {
+        private readonly minContentWidth?: FlexNode["minContentWidth"], private readonly afterWidth?: (this: void, width: number) => void) {
         this.group = { ...group, children: [] };
     }
 
@@ -172,7 +183,7 @@ export class NativeLayoutItem {
         const sub = scope.watchEffect(() => {
             const next = resolveLayout(props);
             if (!next.ok) return next;
-            const shown = read(props.shown);
+            const shown = props.style?.display === "none" ? ok(false) : readLayoutValue(props.shown);
             if (!shown.ok) return shown;
             const visible = shown.value !== false;
             if (visible === this.shown && this.style !== undefined && sameLayoutValue(this.style, next.value)) return;
@@ -231,6 +242,7 @@ export class NativeLayoutItem {
         if (previous === undefined || previous.width !== rect.width || previous.height !== rect.height) {
             region.SetSize(rect.width, rect.height);
         }
+        if (previous === undefined || previous.width !== rect.width) this.afterWidth?.(rect.width);
         this.lastRect = rect;
         if (previous === undefined || reveal(region.IsShown()) !== (this.shown && this.visual)) {
             region.SetShown(this.shown && this.visual);
@@ -288,7 +300,7 @@ function readableString(value: unknown): string | undefined {
 
 function createTextMeasurer(root: Frame, retry: (this: void) => void): NativeLayoutGroup["textMeasure"] {
     let scratch: FontString | undefined;
-    return text => {
+    return (text, source) => {
         let lastText: string | undefined;
         let lastPath: string | undefined;
         let lastSize: number | undefined;
@@ -320,7 +332,7 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void): NativeLay
         }
 
         return width => {
-            const content = readableString(text.GetText());
+            const content = source === undefined ? readableString(text.GetText()) : source();
             const [rawPath, rawSize, rawFlags] = text.GetFont();
             const path = readableString(rawPath), flags = readableString(rawFlags);
             const size = reveal(rawSize), spacing = reveal(text.GetSpacing());
@@ -415,10 +427,11 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
 }
 
 export function attachLayoutItem(this: void, group: NativeLayoutGroup, region: Geometry, parent: FrameParent, props: Layout,
-    scope: RuntimeScope, container = false, measure?: Measure, detached = false, minContentWidth?: FlexNode["minContentWidth"]): Result<NativeLayoutItem> {
+    scope: RuntimeScope, container = false, measure?: Measure, detached = false, minContentWidth?: FlexNode["minContentWidth"],
+    afterWidth?: (this: void, width: number) => void): Result<NativeLayoutItem> {
     const safe = acceptRegion(region);
     if (!safe.ok) return safe;
-    const item = new NativeLayoutItem(region, parent, true, props.fullWidth === true, container, group, measure, minContentWidth);
+    const item = new NativeLayoutItem(region, parent, true, props.fullWidth === true, container, group, measure, minContentWidth, afterWidth);
     const remove = scope.onDispose(() => {
         const index = group.children.indexOf(item);
         if (index >= 0) group.children.splice(index, 1);

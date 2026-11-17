@@ -1,0 +1,234 @@
+import type { CssBorder } from "../../src/css-v1";
+import { fail, ok, type Result } from "../../src/result";
+import { createRuntime } from "../../src/runtime";
+import { borderInsets, createCssSurface } from "../../wow/css-surfaces";
+import type { Frame } from "../../wow/frames";
+import { protect } from "../../wow/protect";
+import { createRoundedTextures } from "../../wow/rounded-texture";
+
+declare function error(this: void, message: string): never;
+declare function print(this: void, message: string): void;
+
+let checks = 0;
+function check(condition: unknown, label: string) {
+    checks++;
+    if (!condition) error(label);
+}
+
+function get<Value>(result: Result<Value>): Value {
+    return result.ok ? result.value : error(result.reason);
+}
+
+type Anchor = { point: string; reference: object; x: number; y: number };
+class NativeTexture {
+    points: Anchor[] = [];
+    all?: object;
+    width?: number;
+    height?: number;
+    shown = true;
+    mask?: NativeTexture;
+    tint?: number[];
+    path?: string | number;
+    atlas?: string;
+    wrap?: string;
+    margin?: number;
+    stretched?: number;
+    resetCoords = 0;
+
+    constructor(readonly frame: NativeFrame, readonly layer: string, readonly sublevel?: number) {}
+
+    SetAllPoints(anchor: object) { this.frame.layout(); this.all = anchor; }
+    ClearAllPoints() { this.frame.layout(); this.points = []; }
+    SetPoint(point: string, reference: object, _relative: string, x: number, y: number) {
+        this.frame.layout();
+        this.points.push({ point, reference, x, y });
+    }
+    SetSize(width: number, height: number) { this.frame.layout(); this.width = width; this.height = height; }
+    SetWidth(width: number) { this.frame.layout(); this.width = width; }
+    SetHeight(height: number) { this.frame.layout(); this.height = height; }
+    SetShown(shown: boolean) { this.frame.paints++; this.shown = shown; }
+    Hide() { this.SetShown(false); }
+    SetColorTexture(r: number, g: number, b: number, a: number) { this.SetVertexColor(r, g, b, a); }
+    SetVertexColor(r: number, g: number, b: number, a: number) { this.frame.paints++; this.tint = [r, g, b, a]; }
+    SetTexture(path: string | number, wrap?: string) {
+        this.frame.paints++;
+        this.atlas = undefined;
+        this.wrap = wrap;
+        if (path === "missing") {
+            this.path = undefined;
+            return false;
+        }
+        this.path = path;
+        return true;
+    }
+    SetAtlas(atlas: string, useAtlasSize: boolean) {
+        if (useAtlasSize) error("Atlas requests native size during paint");
+        this.frame.paints++;
+        this.path = undefined;
+        this.atlas = atlas;
+    }
+    SetTexCoord() { this.frame.paints++; this.resetCoords++; }
+    SetTextureSliceMargins(margin: number) { this.frame.layout(); this.margin = margin; }
+    SetTextureSliceMode(mode: number) { this.frame.layout(); this.stretched = mode; }
+    AddMaskTexture(mask: NativeTexture) {
+        if (this.mask !== undefined) error("A layer must never receive a second mask");
+        this.frame.paints++;
+        this.mask = mask;
+    }
+    RemoveMaskTexture(mask: NativeTexture) {
+        if (this.mask !== mask) error("Removed a mask that did not belong to this layer");
+        this.frame.paints++;
+        this.mask = undefined;
+    }
+}
+
+class NativeFrame {
+    textures: NativeTexture[] = [];
+    masks: NativeTexture[] = [];
+    geometry = 0;
+    paints = 0;
+    locked = false;
+
+    layout() {
+        if (this.locked) error("Protected fixture performed a geometry write in combat");
+        this.geometry++;
+    }
+    CreateTexture(_name: undefined, layer: string, _template: undefined, sublevel: number) {
+        this.layout();
+        const texture = new NativeTexture(this, layer, sublevel);
+        this.textures.push(texture);
+        return texture;
+    }
+    CreateMaskTexture() {
+        this.layout();
+        const mask = new NativeTexture(this, "MASK");
+        this.masks.push(mask);
+        return mask;
+    }
+    native() { return this as unknown as Frame; }
+}
+
+const runtime = createRuntime(() => () => undefined, undefined, protect);
+const scope = runtime.scope();
+const frame = new NativeFrame();
+const registry = createRoundedTextures({
+    radii: [2, 4, 8],
+    fallback: () => "fallback",
+    stretched: 1,
+    resolveArt: radius => radius === 2 ? "missing" : 100 + radius,
+});
+let variable: string | undefined;
+const surface = get(createCssSurface(scope, frame.native(), {
+    color: true, image: true, rounded: registry,
+    environment: name => name === "--edge" ? ok(variable) : fail("Unknown fixture variable"),
+}));
+const [background, art] = frame.textures;
+check(frame.textures.length === 2 && background.all === frame && art.all === frame && !background.shown && !art.shown,
+    "Background layers are anchored and hidden at the mount boundary");
+check(background.layer === "BACKGROUND" && background.sublevel === -8 && art.sublevel === -7,
+    "Background images are above the base fill and behind border art");
+
+const square: CssBorder = {
+    top: { width: 1, color: "var(--edge, #00ff00)" }, right: { width: 2, color: "#0000ff" },
+    bottom: { width: 3, color: "#808080" }, left: { width: 4, color: "#ff0000" },
+};
+check(borderInsets(square).join(",") === "1,2,3,4" && borderInsets().join(",") === "0,0,0,0",
+    "All four normalized border widths go to content insets in CSS order");
+get(surface.setBorder(square));
+const [top, bottom, left, right] = frame.textures.slice(2);
+const mask = frame.masks[0];
+check(frame.masks.length === 1 && mask.all === frame && mask.margin === 0 && mask.wrap === "CLAMPTOBLACKADDITIVE",
+    "A square mask keeps wide edges inside their owner's outer bounds");
+check(top.height === 1 && top.points[0].point === "TOPLEFT" && top.points[1].point === "TOPRIGHT"
+    && bottom.height === 3 && bottom.points[0].point === "BOTTOMLEFT" && top.points[0].reference === frame,
+    "Horizontal edges anchor to the inside of the outer box");
+check(left.width === 4 && right.width === 2 && left.points[0].y === -1 && left.points[1].y === 3
+    && right.points[0].point === "TOPRIGHT" && right.points[1].point === "BOTTOMRIGHT",
+    "Side edges respect both horizontal widths and do not overlap rectangular corners");
+check(left.tint?.join(",") === "1,0,0,1" && right.tint?.join(",") === "0,0,1,1" && top.tint?.join(",") === "0,1,0,1",
+    "Side colors and live style environment fallback paint independently");
+
+let writes = frame.geometry;
+let paints = frame.paints;
+get(surface.setBorder(square));
+check(frame.geometry === writes && frame.paints === paints, "Identical border values cause no native writes");
+frame.locked = true;
+variable = "#abcdef";
+get(surface.setBorder(square));
+check(frame.geometry === writes && top.tint?.[0] === 171 / 255 && left.tint?.[0] === 1,
+    "A protected border-color token repaints only changed edges");
+variable = "invalid";
+paints = frame.paints;
+check(!surface.setBorder(square).ok && frame.geometry === writes && frame.paints === paints && top.tint?.[0] === 171 / 255,
+    "An invalid live token retains the full last valid surface");
+variable = undefined;
+
+surface.setBackgroundColor(1, 0.2, 0, 0.5);
+surface.setBackgroundImage({ path: "./Interface/AddOns/Fixture/Tab.tga" });
+check(background.shown && background.tint?.join(",") === "1,0.2,0,0.5" && art.shown
+    && art.path === "Interface\\AddOns\\Fixture\\Tab.tga" && frame.geometry === writes,
+    "Color and local texture paint operate in combat without geometry writes");
+paints = frame.paints;
+surface.setBackgroundColor(1, 0.2, 0, 0.5);
+surface.setBackgroundImage({ path: "./Interface/AddOns/Fixture/Tab.tga" });
+check(frame.paints === paints, "Unchanged color and texture payloads do not paint again");
+surface.setBackgroundImage({ atlas: "TabActive" });
+check(art.atlas === "TabActive" && art.shown && frame.geometry === writes, "Atlas updates preserve the size and anchor");
+surface.setBackgroundImage({ path: "missing" });
+check(!art.shown && art.resetCoords === 1, "Returning from an atlas resets UV and hides unavailable art");
+surface.setBackgroundImage(undefined);
+surface.setBackgroundColor(0, 0, 0, 0);
+check(!background.shown && !art.shown, "Clearing state restores absent background paint");
+
+frame.locked = false;
+const thin: CssBorder = {
+    top: { width: 1, color: "#ff0000" }, left: { width: 1, color: "#00ff00" },
+};
+get(surface.setBorder(thin, 8));
+const activeEdges = frame.textures.filter(texture => texture.layer === "BORDER" && texture.shown);
+check(activeEdges.length > 2 && activeEdges.every(edge => edge.mask === mask) && mask.path === 108
+    && mask.margin === 8 && mask.stretched === 1 && frame.masks.length === 1 && background.mask === mask && art.mask === mask,
+    "One registered nine-slice mask is shared by border, corner patches, and both backgrounds");
+check(activeEdges.some(edge => {
+    const point = edge.points[0];
+    return edge.points.length === 1 && point.point === "TOPLEFT" && point.x <= 2.5 && -point.y <= 2.5
+        && point.x + (edge.width ?? 0) > 2.5 && -point.y + (edge.height ?? 0) > 2.5;
+}), "A one-pixel border still covers the rounded arc between the straight edges");
+
+surface.setBackgroundImage({ atlas: "TabActive" });
+const invalidRadius = surface.setBorder(square, 6);
+check(!invalidRadius.ok && invalidRadius.reason === "Unsupported CSS border radius 6" && mask.path === 108
+    && mask.margin === 8 && art.shown && art.mask === mask && activeEdges.every(edge => edge.shown),
+    "An unregistered radius retains the last mask, paint and geometry");
+check(!surface.setBorder(square, 2).ok && mask.path === 108 && mask.margin === 8,
+    "A native asset failure restores the active mask instead of using different geometry");
+check(!surface.setBorder({ left: { width: -1, color: "#ff0000" } }).ok && mask.path === 108,
+    "An invalid width leaves the last usable border installed");
+
+get(surface.setBorder(undefined, 4));
+check(frame.masks.length === 1 && mask.path === 104 && mask.margin === 4 && art.mask === mask && activeEdges.every(edge => !edge.shown),
+    "Background-only radius reuses the mask and hides retired edge regions");
+get(surface.setBorder());
+check(art.mask === undefined && background.mask === undefined && art.shown, "Radius zero without borders detaches the mask only");
+get(surface.setBorder(thin, 8));
+check(frame.masks.length === 1 && mask.path === 108 && activeEdges.every(edge => edge.shown),
+    "Reapplying an earlier rounded border reuses the allocated regions and mask");
+
+frame.locked = true;
+writes = frame.geometry;
+get(scope.dispose());
+check(frame.textures.every(texture => !texture.shown && texture.mask === undefined) && !mask.shown && frame.geometry === writes,
+    "Disposal hides and detaches scoped textures without geometry writes");
+paints = frame.paints;
+surface.setBackgroundColor(1, 1, 1, 1);
+surface.setBackgroundImage({ atlas: "stale" });
+check(!surface.setBorder(thin, 8).ok && frame.paints === paints && !createCssSurface(scope, frame.native()).ok,
+    "Disposed owners cannot be repainted or allocate another surface");
+
+const squareFrame = new NativeFrame();
+const squareOnly = get(createCssSurface(runtime.scope(), squareFrame.native()));
+get(squareOnly.setBorder(square));
+check(squareFrame.textures.length === 4 && !squareOnly.setBorder(square, 4).ok
+    && squareFrame.textures.every(texture => texture.shown), "Square borders work without an injected round art registry");
+
+print("CSS surfaces: " + String(checks) + " checks passed");

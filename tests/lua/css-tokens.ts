@@ -1,0 +1,107 @@
+import { createElement, type NativeStyle, type StyleClass } from "../../src";
+import { resolveCssTokens } from "../../src/css-tokens";
+import { ok } from "../../src/result";
+import { prepareStyleStates } from "../../src/style-states";
+import type { StyleEnvironment } from "../../src/style-variables";
+
+declare function error(this: void, reason: string): never;
+declare function print(this: void, message: string): void;
+let checks = 0;
+
+function check(assertion: boolean, message: string) {
+    if (!assertion) error(message);
+    checks++;
+}
+
+const style: NativeStyle = {
+    width: 14,
+    minWidth: 5,
+    maxWidth: 40,
+    padding: [1, 1, 1, 1],
+    border: { top: { width: 1, color: "#101010" } },
+    borderRadius: 2,
+    fontWeight: 400,
+    textShadow: { x: 1, y: 1, color: "#101010" },
+    backgroundImage: { path: "Interface/Core" },
+    display: "flex",
+    gridTemplateRows: "6px",
+    gridColumn: "span 1",
+    styleTokens: [
+        { path: ["width"], token: "--width", kind: "size", fallback: 14, add: 4 },
+        { path: ["minWidth"], token: "--min", kind: "length", fallback: 5 },
+        { path: ["padding", 0], token: "--padding", kind: "padding", part: 0, fallback: 1 },
+        { path: ["padding", 1], token: "--padding", kind: "padding", part: 1, fallback: 1 },
+        { path: ["padding", 2], token: "--padding", kind: "padding", part: 2, fallback: 1 },
+        { path: ["padding", 3], token: "--padding", kind: "padding", part: 3, fallback: 1 },
+        { path: ["border", "top", "width"], token: "--edge", kind: "border", part: "width", fallback: 1 },
+        { path: ["border", "top", "color"], token: "--edge", kind: "border", part: "color", fallback: "#101010" },
+        { path: ["borderRadius"], token: "--radius", kind: "radius", values: [2, 4, 6], fallback: 2 },
+        { path: ["fontWeight"], token: "--weight", kind: "fontWeight", values: [400, 500, 700], fallback: 400 },
+        { path: ["textShadow", "x"], token: "--shadow", kind: "textShadow", part: "x", fallback: 1 },
+        { path: ["textShadow", "y"], token: "--shadow", kind: "textShadow", part: "y", fallback: 1 },
+        { path: ["textShadow", "color"], token: "--shadow", kind: "textShadow", part: "color", fallback: "#101010" },
+        { path: ["backgroundImage"], token: "--art", kind: "backgroundImage", fallback: { path: "Interface/Core" } },
+        { path: ["display"], token: "--display", kind: "enum", values: ["none", "flex", "grid"], fallback: "flex" },
+        { path: ["gridTemplateRows"], token: "--row", kind: "gridTracks", fallback: "6px" },
+        { path: ["gridColumn"], token: "--span", kind: "gridColumn", fallback: "span 1" },
+    ],
+};
+
+const overrides: Record<string, string | undefined> = {
+    "--width": "12px", "--padding": "5px 6px 7px", "--edge": "3px solid #123456", "--radius": "4px",
+    "--weight": "500", "--shadow": "-1px 2px #abcdef", "--art": "atlas(PanelEdge)", "--display": "none",
+    "--row": "minmax(2px, 1fr)", "--span": "span 2",
+};
+const reads: Record<string, number> = {};
+const environment: StyleEnvironment = token => {
+    reads[token] = (reads[token] ?? 0) + 1;
+    return ok(overrides[token]);
+};
+
+const computed = resolveCssTokens(style, environment);
+if (!computed.ok) error("Typed runtime overrides: " + computed.reason);
+checks++;
+const changed = computed.value;
+check(changed.width === 16 && changed.borderRadius === 4 && changed.fontWeight === 500, "Length calc, registered radius, and host weight");
+check(Array.isArray(changed.padding) && changed.padding.join(",") === "5,6,7,6", "A typed padding token resolves dense Lua side projections");
+check(changed.border?.top?.width === 3 && changed.border.top.color === "#123456", "A border token updates adjacent nested leaves");
+check(changed.textShadow?.x === -1 && changed.textShadow.y === 2 && changed.textShadow.color === "#abcdef", "Text shadow signed offsets and color");
+check(changed.backgroundImage !== undefined && "atlas" in changed.backgroundImage && changed.backgroundImage.atlas === "PanelEdge",
+    "Atlas selection resolves from a checked token");
+check(changed.display === "none" && changed.gridTemplateRows === "minmax(2px, 1fr)" && changed.gridColumn === "span 2",
+    "Enums and shared grid grammars reach the renderer");
+check(reads["--padding"] === 1 && reads["--edge"] === 1 && reads["--shadow"] === 1, "Each live variable is read only once per style");
+check(style.width === 14 && style.border?.top?.width === 1 && Array.isArray(style.padding) && style.padding.join(",") === "1,1,1,1",
+    "The compiled style remains unchanged");
+
+overrides["--width"] = "1.px";
+check(!resolveCssTokens(style, environment).ok, "The runtime rejects an invalid CSS number");
+overrides["--width"] = undefined;
+overrides["--min"] = "50px";
+check(!resolveCssTokens(style, environment).ok, "Live tokens cannot invert min and max bounds");
+overrides["--min"] = undefined;
+overrides["--art"] = "url(\"../private\")";
+check(!resolveCssTokens(style, environment).ok, "A CSS asset override stays local");
+overrides["--art"] = undefined;
+const fallback = resolveCssTokens(style, environment);
+check(fallback.ok && fallback.value.width === 14 && fallback.value.backgroundImage === style.backgroundImage,
+    "Missing overrides retain compiled fallback leaves");
+
+const card: StyleClass = { ...style, className: "card", stateStyles: [{ when: ["hover"], paint: { opacity: 0.8 } }] };
+const active: StyleClass = { className: "active", width: 22, minHeight: 10, stateStyles: [{ when: ["checked"], paint: { opacity: 0.9 } }] };
+const node = createElement("div", { className: [card, "anchor", active], style: { height: 11 } });
+check(node.props.className === "card anchor active" && node.props.style?.width === 22 && node.props.style.minHeight === 10
+    && node.props.style.height === 11 && node.props.style.stateStyles?.length === 2, "CSS classes compose with inline values and metadata");
+check(node.props.style?.styleTokens?.every(recipe => recipe.token !== "--width") === true,
+    "A later style discards overridden token recipes only");
+
+const state = prepareStyleStates({ opacity: 0.4 }, [
+    { when: ["hover"], paint: { opacity: 0.4, styleTokens: [{ path: ["opacity"], token: "--hover", kind: "opacity", fallback: 0.4 }] } },
+]);
+const hovered = state.set("hover", true);
+check(hovered !== undefined && hovered.styleTokens?.[0].token === "--hover", "A token override is part of the cached paint snapshot");
+const observed = hovered === undefined ? undefined : resolveCssTokens(hovered, () => ok("0"));
+check(observed?.ok === true && observed.value.opacity === 0, "A live state opacity of zero survives Lua lowering");
+check(state.set("hover", false)?.styleTokens === undefined && state.current().opacity === 0.4, "Leaving restores base paint and recipes");
+
+print("CSS v1 token and class checks: " + checks);

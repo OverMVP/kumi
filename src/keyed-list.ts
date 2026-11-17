@@ -76,6 +76,17 @@ function compatible(current: UIElement, next: UIElement): boolean {
     return current.children.every((child, index) => compatible(child, next.children[index]));
 }
 
+function validateOverflow(current: UIElement, next: UIElement): Failure | undefined {
+    if (current === next || current.kind !== next.kind || current.key !== next.key) return;
+    const previous = "style" in current.props ? current.props.style?.overflow : undefined;
+    const incoming = "style" in next.props ? next.props.style?.overflow : undefined;
+    if (previous !== incoming) return fail("CSS overflow is fixed at mount");
+    for (let index = 0; index < Math.min(current.children.length, next.children.length); index++) {
+        const invalid = validateOverflow(current.children[index], next.children[index]);
+        if (invalid !== undefined) return invalid;
+    }
+}
+
 function boundProperty(value: unknown): Result<unknown> {
     if (value instanceof TextBinding) return value.value;
     if (typeof value === "object" && value !== null && "value" in value) {
@@ -134,6 +145,12 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
             const invalid = validateKey(key, seen);
             if (invalid) return invalid;
             seen.add(key!);
+        }
+        for (const node of nodes) {
+            const previous = rows.get(node.key!);
+            if (previous === undefined) continue;
+            const invalid = validateOverflow(previous.tree.value, node);
+            if (invalid !== undefined) return invalid;
         }
 
         const next = new Map<ElementKey, Row<View>>();
@@ -213,6 +230,11 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
 
         const previous = mounted;
         const node = result.value;
+        const invalid = previous === undefined ? undefined : validateOverflow(previous.tree.value, node);
+        if (invalid !== undefined) {
+            candidate.dispose();
+            return invalid;
+        }
         let failure: Failure | undefined;
         if (previous && compatible(previous.tree.value, node)) {
             previous.tree.value = node;

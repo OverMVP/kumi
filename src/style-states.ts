@@ -1,3 +1,6 @@
+import type { CssTokenRecipe } from "./css-v1";
+import { mergeCssTokens } from "./css-tokens";
+
 export type StyleState = "hover" | "active" | "focus" | "disabled" | "checked";
 
 export interface StatePaint {
@@ -5,6 +8,7 @@ export interface StatePaint {
     backgroundColor?: string;
     opacity?: number;
     backgroundImage?: Readonly<{ path: string } | { atlas: string }>;
+    styleTokens?: readonly CssTokenRecipe[];
 }
 
 export interface StateStyleVariant {
@@ -45,6 +49,11 @@ function sameImage(left: StatePaint["backgroundImage"], right: StatePaint["backg
         : "atlas" in right && left.atlas === right.atlas;
 }
 
+function sameTokens(left: StatePaint["styleTokens"], right: StatePaint["styleTokens"]) {
+    return left === right || left !== undefined && right !== undefined && left.length === right.length
+        && left.every((recipe, index) => recipe === right[index]);
+}
+
 /** Compile state conditions once. More conditions win, then disabled, then author order. */
 export function prepareStyleStates(this: void, base: Readonly<StatePaint>, variants: readonly StateStyleVariant[]): PreparedStyleStates {
     let needed = 0;
@@ -63,7 +72,7 @@ export function prepareStyleStates(this: void, base: Readonly<StatePaint>, varia
     const snapshots: Readonly<StatePaint>[] = [base];
 
     function resolve(mask: number) {
-        let { color, backgroundColor, opacity, backgroundImage } = base;
+        let { color, backgroundColor, opacity, backgroundImage, styleTokens } = base;
         for (const rule of rules) {
             if (!matches(rule.mask, mask)) continue;
             const { paint } = rule;
@@ -71,16 +80,18 @@ export function prepareStyleStates(this: void, base: Readonly<StatePaint>, varia
             backgroundColor = paint.backgroundColor ?? backgroundColor;
             opacity = paint.opacity ?? opacity;
             backgroundImage = paint.backgroundImage ?? backgroundImage;
+            if (styleTokens !== undefined || paint.styleTokens !== undefined) styleTokens = mergeCssTokens(styleTokens, paint);
         }
         for (const paint of snapshots) {
             if (paint.color === color && paint.backgroundColor === backgroundColor && paint.opacity === opacity
-                && sameImage(paint.backgroundImage, backgroundImage)) return paint;
+                && sameImage(paint.backgroundImage, backgroundImage) && sameTokens(paint.styleTokens, styleTokens)) return paint;
         }
         const paint: StatePaint = {};
         if (color !== undefined) paint.color = color;
         if (backgroundColor !== undefined) paint.backgroundColor = backgroundColor;
         if (opacity !== undefined) paint.opacity = opacity;
         if (backgroundImage !== undefined) paint.backgroundImage = backgroundImage;
+        if (styleTokens !== undefined) paint.styleTokens = styleTokens;
         snapshots.push(paint);
         return paint;
     }

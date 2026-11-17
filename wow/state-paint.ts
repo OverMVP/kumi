@@ -1,14 +1,17 @@
 import { createColorTransitions } from "../animation/color-transition";
 import type { Ease } from "../animation/spec";
+import { resolveCssTokens } from "../src/css-tokens";
 import type { Binding, NativeStyle } from "../src/elements";
 import { ref } from "../src/reactivity";
-import type { Failure } from "../src/result";
+import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { prepareStyleStates, type StatePaint } from "../src/style-states";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
 import type { TransitionOptions } from "../src/transition";
 import { hexToRGB, type RGBA } from "../utils/colors";
 import type { ElementStyleInput } from "./element-events";
+import type { CssSurface } from "./css-surfaces";
+import type { ReadCssStyle } from "./css-style";
 import type { Frame, FrameParent, Texture } from "./frames";
 import { api, isSecret, reveal, type LuaMultiReturn } from "./native";
 
@@ -19,6 +22,7 @@ export interface NativePaintState extends ElementStyleInput {
     readonly usesBackgroundColor: boolean;
     readonly usesBackgroundImage: boolean;
     current(this: void): Readonly<StatePaint>;
+    evaluate(this: void): Result<Readonly<StatePaint>>;
 }
 
 type ColorReader = (this: void) => LuaMultiReturn<[unknown, unknown, unknown, unknown]>;
@@ -26,17 +30,19 @@ type ColorWriter = (this: void, red: number, green: number, blue: number, alpha:
 
 export interface NativeStateColor {
     readonly base?: Binding<string>;
+    readonly fallback?: (this: void) => Result<string | undefined>;
     readonly read: ColorReader;
     readonly write: ColorWriter;
 }
 
-type NativeStateSurface = { parent: Frame; anchor: FrameParent };
-type ThemePaint = { environment?: StyleEnvironment; motion?: TransitionOptions; reduceMotion?: (this: void) => boolean };
+type NativeStateSurface = { parent: Frame; anchor: FrameParent; css?: CssSurface; base?: NativeStyle };
+type ThemePaint = { environment?: StyleEnvironment; motion?: TransitionOptions; reduceMotion?: (this: void) => boolean; liveStyle?: ReadCssStyle };
 type Color = Readonly<RGBA>;
 const transparent: Color = [0, 0, 0, 0];
 const white: Color = [1, 1, 1, 1];
+const empty: Readonly<StatePaint> = {};
 
-export function createNativePaintState(this: void, style: NativeStyle | undefined): NativePaintState | undefined {
+export function createNativePaintState(this: void, style: NativeStyle | undefined, environment?: StyleEnvironment): NativePaintState | undefined {
     const variants = style?.stateStyles;
     if (style === undefined || variants === undefined || variants.length === 0) return;
     const state = prepareStyleStates({}, variants);
@@ -53,6 +59,7 @@ export function createNativePaintState(this: void, style: NativeStyle | undefine
             if (paint !== undefined) current.value = paint;
         },
         current: () => current.value,
+        evaluate: () => resolveCssTokens(current.value, environment),
     };
 }
 
@@ -68,7 +75,8 @@ function easing(motion?: TransitionOptions): Ease {
     return motion?.timing === "linear" ? "linear" : "out";
 }
 
-function bindColorChannel(scope: RuntimeScope, read: (this: void) => Binding<string> | undefined, fallback: Color,
+export function bindColorChannel(this: void, scope: RuntimeScope,
+    read: (this: void) => Result<Binding<string> | undefined>, fallback: Color,
     write: ColorWriter, options: ThemePaint): Failure | undefined {
     const key = {};
     const duration = options.motion === undefined ? 0 : options.motion.duration ?? 0.18;
@@ -82,9 +90,10 @@ function bindColorChannel(scope: RuntimeScope, read: (this: void) => Binding<str
     let previous: string | undefined;
     const observed = scope.watchEffect(() => {
         const authored = read();
+        if (!authored.ok) return authored;
         let literal: string | undefined;
-        if (authored !== undefined) {
-            const value = styleValue(authored, isSecret);
+        if (authored.value !== undefined) {
+            const value = styleValue(authored.value, isSecret);
             if (!value.ok) return value;
             if (value.value !== undefined) {
                 const resolved = resolveStyleValue(value.value, options.environment);
@@ -116,28 +125,45 @@ function layer(surface: NativeStateSurface, level: number): Texture {
 
 export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePaintState | undefined, options: ThemePaint,
     surface?: NativeStateSurface, color?: NativeStateColor): Failure | undefined {
-    if (state === undefined) return;
-    if (state.usesColor && color !== undefined) {
-        const failure = bindColorChannel(scope, () => state.current().color ?? color.base ?? state.style.color, readColor(color.read), color.write, options);
+    if (state === undefined && surface?.base === undefined) return;
+    if (state?.usesColor === true && color !== undefined) {
+        const failure = bindColorChannel(scope, () => {
+            const appearance = state.evaluate();
+            if (!appearance.ok) return appearance;
+            if (appearance.value.color !== undefined) return ok(appearance.value.color);
+            return color.fallback?.() ?? ok(color.base ?? state.style.color);
+        }, readColor(color.read), color.write, options);
         if (failure !== undefined) return failure;
     }
     if (surface === undefined) return;
-    if (state.usesBackgroundColor) {
-        const background = layer(surface, -8);
-        const failure = bindColorChannel(scope, () => state.current().backgroundColor ?? state.style.backgroundColor, transparent, (r, g, b, a) => {
-            background.SetColorTexture(r, g, b, a);
-            background.SetShown(a > 0);
-        }, options);
+    const base = surface.base ?? state?.style;
+    if (state?.usesBackgroundColor === true || surface.base?.backgroundColor !== undefined) {
+        const background = surface.css === undefined ? layer(surface, -8) : undefined;
+        const failure = bindColorChannel(scope, () => {
+            const appearance = state?.evaluate() ?? ok(empty);
+            if (!appearance.ok) return appearance;
+            return ok(appearance.value.backgroundColor ?? (options.liveStyle?.() ?? base)?.backgroundColor);
+        }, transparent, surface.css?.setBackgroundColor ?? ((r, g, b, a) => {
+            background!.SetColorTexture(r, g, b, a);
+            background!.SetShown(a > 0);
+        }), options);
         if (failure !== undefined) return failure;
     }
-    if (state.usesBackgroundImage) {
-        const background = layer(surface, -7);
+    if (state?.usesBackgroundImage === true || surface.base?.backgroundImage !== undefined) {
+        const background = surface.css === undefined ? layer(surface, -7) : undefined;
         let previous: StatePaint["backgroundImage"];
-        background.Hide();
+        background?.Hide();
         const observed = scope.watchEffect(() => {
-            const image = state.current().backgroundImage;
+            const appearance = state?.evaluate() ?? ok(empty);
+            if (!appearance.ok) return appearance;
+            const image = appearance.value.backgroundImage ?? (options.liveStyle?.() ?? base)?.backgroundImage;
             if (image === previous) return;
             previous = image;
+            if (surface.css !== undefined) {
+                surface.css.setBackgroundImage(image);
+                return;
+            }
+            if (background === undefined) return;
             if (image === undefined) background.Hide();
             else if ("path" in image) background.SetShown(background.SetTexture(image.path.split("/").join("\\")));
             else {

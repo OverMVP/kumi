@@ -1,6 +1,8 @@
 import type { ImageAsset } from "./images";
 import type { KumiNode, MountedElementKind, NodeRef } from "./element-node";
+import type { CssV1Style } from "./css-v1";
 import type { StateStyleVariant } from "./style-states";
+import { resolveStyleClasses, type ClassNames } from "./style-classes";
 import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
@@ -104,8 +106,8 @@ export type ElementKey = string | number;
 type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn">;
 type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
-export interface NativeStyle extends NativeLayoutStyle {
-    display?: LayoutStyle["display"];
+export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
+    display?: LayoutStyle["display"] | "none";
     gridTemplateColumns?: Binding<string>;
     gridTemplateRows?: Binding<string>;
     gridColumn?: Binding<`span ${number}`>;
@@ -240,7 +242,11 @@ interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingEl
     option: { value: string; children?: string | number };
 }
 
-export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: IntrinsicProps[Tag] & { key?: ElementKey } };
+type WithStyleClasses<Props> = Props extends { className?: string }
+    ? Omit<Props, "className"> & { className?: ClassNames }
+    : Props;
+
+export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: WithStyleClasses<IntrinsicProps[Tag]> & { key?: ElementKey } };
 export type NativeTag = keyof NativeIntrinsicElements;
 export type NativeKind<Tag extends NativeTag> = Tag extends "box" | "div" ? "frame"
     : Tag extends HeadingTag | "span" ? "text"
@@ -355,7 +361,7 @@ export function createElement<P>(
     props: P | undefined,
     ...children: (UINode | RenderChild)[]
 ): UIElement {
-    const inputs = props === undefined ? {} as P : props;
+    let inputs = props === undefined ? {} as P : props;
     const { key } = inputs as { key?: ElementKey };
     const supplied = (inputs as { children?: UINode | RenderChild }).children;
     // Lua's array length can skip explicit children after nil entries.
@@ -367,6 +373,8 @@ export function createElement<P>(
     }
     const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
+        const { className, style } = inputs as { className?: ClassNames; style?: NativeStyle };
+        if (className !== undefined && typeof className !== "string") inputs = { ...inputs, ...resolveStyleClasses(className, style) };
         if (component === "box" || component === "div") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
         if (component === "input") {
             const { type } = inputs as NativeIntrinsicElements["input"];
@@ -379,7 +387,7 @@ export function createElement<P>(
         }
         if (component === "select") {
             const items = nodes.flatMap(node => node.kind === "selectItem" ? [{ key: node.props.value, label: node.props.label }] : []);
-            const props = inputs as NativeIntrinsicElements["select"];
+            const props = inputs as PropsWithChildren<NativeProps["listbox"]>;
             return { kind: "listbox", key, props: { ...props, items: props.items ?? items }, children: [] };
         }
         const heading = headingLevels[component as HeadingTag];
