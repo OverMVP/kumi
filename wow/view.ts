@@ -343,7 +343,7 @@ function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaint
         if (typeof frame.SetClipsChildren !== "function") return fail("CSS overflow hidden requires native clipping");
         frame.SetClipsChildren(true);
     }
-    if (style !== undefined && hasCssSurface(style)) {
+    if (style !== undefined && hasCssSurface(style, paint)) {
         const surface = mountCssSurface(scope, frame, style, paint, options.rounded, environment, liveStyle);
         if (!surface.ok) return surface;
         return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
@@ -363,7 +363,7 @@ function bindControlPaint(frame: Frame, style: Layout["style"], paint: NativePai
 
 function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor) {
-    if (style !== undefined && (style.border !== undefined || style.borderRadius !== undefined)) {
+    if (style !== undefined && (style.border !== undefined || style.borderRadius !== undefined) && hasCssSurface(style, paint)) {
         const host = createFrame("Frame", undefined, parent);
         host.SetAllPoints(region);
         scope.onDispose(() => host.Hide());

@@ -395,11 +395,21 @@ function keyedAbsoluteAndOverflow() {
     value(mounted.dispose());
 }
 
+function radiusWithoutCssPaint() {
+    const test = fixture();
+    const allocated = test.metrics.created;
+    const mounted = value(mountNative(test.parent, test.runtime,
+        () => createElement("div", { width: 24, height: 12, style: { borderRadius: 4 } })));
+    check(test.metrics.created === allocated + 1, "A radius by itself needs neither a CSS surface nor a registered mask");
+    value(mounted.dispose());
+}
+
 flexAndBorderBox();
 gridAndPosition();
 clippingAndManualContent();
 scrolling();
 reactiveDisplay();
 keyedAbsoluteAndOverflow();
+radiusWithoutCssPaint();
 
 print("CSS native layout: " + String(checks) + " checks passed");

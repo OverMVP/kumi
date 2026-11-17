@@ -15,8 +15,9 @@ type FrameProps = Element<"frame">["props"];
 type Inset = readonly [top: number, right: number, bottom: number, left: number];
 type Content = { readonly frame: Frame; readonly layout?: NativeLayoutGroup };
 
-export function hasCssSurface(this: void, style?: NativeStyle): boolean {
-    return style?.border !== undefined || style?.borderRadius !== undefined || style?.backgroundImage !== undefined;
+export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePaintState): boolean {
+    return style.border !== undefined || style.backgroundImage !== undefined || (style.borderRadius !== undefined
+        && (style.backgroundColor !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true));
 }
 
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
