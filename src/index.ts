@@ -1,6 +1,8 @@
 /// <reference path="./image-imports.d.ts" />
 /// <reference path="./jsx.d.ts" />
 export * from "./elements";
+export type { KumiNode, MountedElementKind, NodeRect, NodeRef } from "./element-node";
+export type { NodeQuery, SelectorError } from "./node-selectors";
 export * from "./bindings";
 export * from "./context";
 export * from "./cvars";

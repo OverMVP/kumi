@@ -31,8 +31,9 @@ const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     listbox: new Set(["value", "disabled"]),
 };
 // `ref` is not proxied: a ref owns the handle it received, so a row with a different ref is mounted again.
-const callbackProps = new Set(["onClick", "onChange", "onFocus", "onBlur", "onEnter", "onEscape", "onPointerEnter", "onPointerLeave", "onDrag", "onDragEnd", "onDragCancel"]);
-const descriptorProps = new Set(["style", "src", "items"]);
+const callbackProps = new Set(["onClick", "onChange", "onFocus", "onBlur", "onEnter", "onEscape", "onPointerEnter", "onPointerLeave",
+    "onDrag", "onDragEnd", "onDragCancel", "onShow", "onHide", "onClickOutside", "onDismiss"]);
+const descriptorProps = new Set(["style", "src", "items", "data"]);
 
 function propertyNames(props: Props) {
     return Object.keys(props).filter(name => name !== "children" && name !== "key" && props[name] !== undefined);

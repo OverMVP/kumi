@@ -262,6 +262,65 @@ function show(...leases: ElementOutsideLease[]) {
     const shared = host();
     const { coordinator, scope } = shared;
     const log: string[] = [];
+    const [registeredBefore, unregisteredBefore] = nativeCalls();
+    let toastHit: boolean | undefined = true;
+    let reads = 0;
+    let reopenToast = false;
+    const toast: ElementOutsideLease = attach(coordinator, runtime.scope(), {
+        ignoreOutside: true,
+        hit: () => {
+            reads++;
+            if (reopenToast) {
+                get(toast.setShown(false));
+                show(toast);
+            }
+            return toastHit;
+        },
+    });
+    show(toast);
+    click("LeftButton");
+    const [registeredAlone] = nativeCalls();
+    check(registeredAlone === registeredBefore && reads === 0, "an ignore-only toast needs no native subscription");
+
+    const popup = makeLayer(coordinator, scope, "popup", log, () => false);
+    const listener = attach(coordinator, scope, {
+        hit: () => false,
+        onClickOutside: event => { log.push("outside:" + event.button); },
+    });
+    show(popup, listener);
+    click("RightButton");
+    check(log.length === 0 && reads === 1 && shared.armed(), "a visible toast hit protects outside callbacks and transient dismissal");
+    toastHit = undefined;
+    click("LeftButton");
+    check(log.length === 0 && reads === 2 && shared.armed(), "an unknown toast hit skips the entire outside press");
+
+    toastHit = true;
+    get(toast.setShown(false));
+    click("LeftButton");
+    check(log.join(",") === "outside:LeftButton,popup:outside" && reads === 2, "a hidden toast does not participate in outside handling");
+    toastHit = false;
+    log.length = 0;
+    show(toast, popup);
+    click("RightButton");
+    check(log.join(",") === "outside:RightButton,popup:outside" && reads === 3, "a readable miss keeps normal outside handling");
+
+    toastHit = true;
+    reopenToast = true;
+    log.length = 0;
+    show(popup);
+    click("MiddleButton");
+    check(log.join(",") === "outside:MiddleButton,popup:outside" && reads === 4, "a reopened toast does not veto the press captured for its previous generation");
+    listener.cancel();
+    const [registeredAfter, unregisteredAfter] = nativeCalls();
+    check(registeredAfter === registeredBefore + 1 && unregisteredAfter === unregisteredBefore + 1,
+        "toast and consumers share the listener, which is released when only the toast remains");
+    scope.dispose();
+}
+
+{
+    const shared = host();
+    const { coordinator, scope } = shared;
+    const log: string[] = [];
     const lease = makeLayer(coordinator, scope, "retry", log, () => false);
     rejectRegistration();
     check(!lease.setShown(true).ok && !shared.armed(), "native click registration rejects visibility as a typed failure");

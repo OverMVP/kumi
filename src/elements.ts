@@ -1,4 +1,5 @@
 import type { ImageAsset } from "./images";
+import type { KumiNode, MountedElementKind, NodeRef } from "./element-node";
 import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
@@ -61,8 +62,8 @@ export interface ClickEvent {
     readonly alt: boolean;
 }
 
-type NativeHitTarget = NativeHandle<"frame" | "statusbar" | "button" | "scrollview">;
-export type InsideTarget = NativeHitTarget | ReadonlyRef<NativeHitTarget | undefined>;
+type HitTarget = NativeHandle<"frame" | "statusbar" | "button" | "scrollview"> | KumiNode;
+export type InsideTarget = HitTarget | ReadonlyRef<HitTarget | undefined>;
 
 export type TooltipLine = string | Readonly<{ text?: string; style?: string; color?: string }>;
 export type ElementTooltipContent = string | readonly TooltipLine[]
@@ -83,6 +84,7 @@ export interface ElementEvents {
     layerKind?: "transient" | "window";
     dismissOn?: { outside?: boolean; escape?: boolean };
     inside?: readonly InsideTarget[];
+    ignoreOutside?: boolean;
     propagateClicks?: boolean;
     tooltip?: ElementTooltip;
 }
@@ -120,27 +122,32 @@ interface NativeLayout {
     anchor?: Binding<Anchor>;
     shown?: Binding<boolean>;
     opacity?: Binding<number>;
+    id?: string;
+    part?: string;
     className?: string;
+    data?: Readonly<Record<string, string>>;
+    [attribute: `data-${string}`]: string | undefined;
     cssVars?: StyleVariables;
     style?: NativeStyle;
 }
 
+type ElementLayout<Kind extends MountedElementKind> = NativeLayout & { nodeRef?: NodeRef<Kind> };
+
 interface NativeProps {
-    frame: NativeLayout & ElementEvents & {
-        part?: string;
+    frame: ElementLayout<"frame"> & ElementEvents & {
         ref?: ElementRef<"frame">;
         onShow?(this: void): void;
         onHide?(this: void): void;
     };
-    image: NativeLayout & ElementEvents & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
-    scrollview: NativeLayout & {
+    image: ElementLayout<"image"> & ElementEvents & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
+    scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
         ref?: ElementRef<"scrollview">;
         onScroll?(this: void, offset: number): void;
         onShow?(this: void): void;
         onHide?(this: void): void;
     };
-    text: NativeLayout & ElementEvents & {
+    text: ElementLayout<"text"> & ElementEvents & {
         value: Binding<string>;
         font?: string;
         fontSize?: Binding<number>;
@@ -149,15 +156,14 @@ interface NativeProps {
         heading?: HeadingLevel;
         ref?: ElementRef<"text">;
     };
-    statusbar: NativeLayout & ElementEvents & {
-        part?: string;
+    statusbar: ElementLayout<"statusbar"> & ElementEvents & {
         min: Binding<StatusBarValue>;
         max: Binding<StatusBarValue>;
         value: Binding<StatusBarValue>;
         smooth?: boolean;
         ref?: ElementRef<"statusbar">;
     };
-    button: NativeLayout & ElementEvents & {
+    button: ElementLayout<"button"> & ElementEvents & {
         value: Binding<string>;
         ariaLabel?: string;
         unstyled?: boolean;
@@ -167,7 +173,7 @@ interface NativeProps {
         onDragEnd?(this: void, offsetY: number): void;
         onDragCancel?(this: void): void;
     };
-    editbox: NativeLayout & {
+    editbox: ElementLayout<"editbox"> & {
         value: Binding<string>;
         type?: "text" | "search" | "password";
         label?: string;
@@ -182,13 +188,13 @@ interface NativeProps {
         onEnter?(this: void, value: string): void;
         onEscape?(this: void): void;
     };
-    checkbox: NativeLayout & {
+    checkbox: ElementLayout<"checkbox"> & {
         checked: Binding<boolean>;
         disabled?: Binding<boolean>;
         label: string;
         onChange?(this: void, checked: boolean): void;
     };
-    range: NativeLayout & {
+    range: ElementLayout<"range"> & {
         value: Binding<number>;
         disabled?: Binding<boolean>;
         label: string;
@@ -197,7 +203,7 @@ interface NativeProps {
         step?: number;
         onChange?(this: void, value: number): void;
     };
-    listbox: NativeLayout & {
+    listbox: ElementLayout<"listbox"> & {
         value: Binding<string>;
         disabled?: Binding<boolean>;
         label: string;
@@ -244,8 +250,9 @@ interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
     keyedList: { mount: MountKeyedList };
     transition: TransitionOptions;
+    portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };
-    slot: NativeLayout & { name: string };
+    slot: ElementLayout<"slot"> & { name: string };
 }
 
 type Props = BuiltInProps & CustomElements;
@@ -402,3 +409,4 @@ function define<K extends Kind>(kind: K) {
 export const Fragment = define("fragment");
 export const Transition = define("transition");
 export const Slot = define("slot");
+export const Portal = define("portal");

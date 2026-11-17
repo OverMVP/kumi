@@ -9,6 +9,7 @@ import { hookButtonClick, hookScript } from "./native-hooks";
 import { api, isSecret, reveal } from "./native";
 import { createProtectedLayoutUpdate } from "./protected-layout";
 import { protect } from "./protect";
+import type { NativeViewNode } from "./view-nodes";
 
 export interface ElementTooltipPort {
     open(this: void, anchor: Frame, tooltip: ElementTooltip, scope: RuntimeScope): Result<Cancel>;
@@ -21,29 +22,31 @@ export interface NativeElementEventHost {
 
 type ElementInput = ElementEvents & { onShow?(this: void): void; onHide?(this: void): void };
 type HitRegion = Pick<Frame, "IsVisible" | "IsMouseOver" | "IsForbidden">;
+type HitCandidate = Partial<HitRegion> & { mouseHit?(this: object): boolean | undefined; value?: HitCandidate };
 type ScopeFactory = (this: void) => RuntimeScope;
 
 export function hasElementInput(this: void, input: ElementInput) {
     return input.onClick !== undefined || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined
         || input.onShow !== undefined || input.onHide !== undefined || input.onClickOutside !== undefined
-        || input.onDismiss !== undefined || input.tooltip !== undefined;
+        || input.onDismiss !== undefined || input.ignoreOutside === true || input.tooltip !== undefined;
 }
 
 function targetHit(this: void, raw: unknown): boolean | undefined {
     if (isSecret(raw)) return;
-    const candidate = raw as (Partial<HitRegion> & { value?: HitRegion }) | undefined;
+    const candidate = raw as HitCandidate | undefined;
     if (candidate === undefined) return false;
-    const region = typeof candidate.IsVisible === "function" ? candidate : candidate.value;
+    const region = typeof candidate.IsVisible === "function" || typeof candidate.mouseHit === "function" ? candidate : candidate.value;
     if (isSecret(region)) return;
     if (region === undefined) return false;
+    if (typeof region.mouseHit === "function") return region.mouseHit();
     if (typeof region.IsForbidden === "function" && reveal(region.IsForbidden()) !== false) return;
     const visible = reveal(region.IsVisible?.());
     if (visible !== true) return visible;
     return reveal(region.IsMouseOver?.());
 }
 
-function hit(this: void, frame: Frame, targets?: ElementEvents["inside"]) {
-    const main = targetHit(frame);
+function hit(this: void, frame: Frame, targets?: ElementEvents["inside"], logical?: NativeViewNode) {
+    const main = logical === undefined ? targetHit(frame) : logical.mouseHit();
     if (main === true || targets === undefined) return main;
     let known = main !== undefined;
     for (const target of targets) {
@@ -86,20 +89,21 @@ function protectedFrame(frame: Frame) {
 }
 
 export function bindElementEvents(this: void, frame: Frame, input: ElementInput, owner: RuntimeScope, newScope: ScopeFactory,
-    host?: NativeElementEventHost, button?: Button, borrowed = false): Failure | undefined {
+    host?: NativeElementEventHost, button?: Button, borrowed = false, logical?: NativeViewNode): Failure | undefined {
     if (!hasElementInput(input)) return;
     if (!canChange(frame)) return fail("Element input target is inaccessible or restricted");
     if (input.tooltip !== undefined && host?.tooltip === undefined) return fail("Element tooltip requires the host tooltip port");
-    const outside = input.onClickOutside !== undefined || input.onDismiss !== undefined;
+    const outside = input.onClickOutside !== undefined || input.onDismiss !== undefined || input.ignoreOutside === true;
     const coordinator = host?.coordinator;
     if (outside && coordinator === undefined) return fail("Outside dismissal requires the shared element event coordinator");
 
     const registered = outside ? coordinator?.watch(owner, {
-        hit: () => hit(frame, input.inside),
+        hit: () => hit(frame, input.inside, logical),
         onClickOutside: input.onClickOutside,
         onDismiss: input.onDismiss,
         layerKind: input.layerKind,
         dismissOn: input.dismissOn,
+        ignoreOutside: input.ignoreOutside,
     }) : undefined;
     if (registered?.ok === false) return registered;
     const lease = registered?.value;

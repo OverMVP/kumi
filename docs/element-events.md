@@ -10,6 +10,8 @@ Create one `createElementEventCoordinator` with the application's host-lifetime 
 
 `onClickOutside` is an independent callback for visible elements. One shared `GLOBAL_MOUSE_DOWN` subscription observes any supported mouse button, including the right press that starts camera movement. The element and visible frames or refs passed in `inside` count as inside. Pass the opener or a separately mounted child where appropriate. An unreadable hit skips the callback.
 
+WoW events have no bubbling or `stopPropagation`. Use `inside` to extend one layer's inside area and `ignoreOutside` on shared UI to suppress outside dispatch for all layers on a visible or unreadable hit.
+
 `onDismiss` uses the visible layer stack. A `transient` layer defaults to dismissal on outside press and Escape. A `window` layer defaults to Escape and stays open on all mouse presses. `dismissOn` can opt out of either eligible signal. An outside press walks transient layers from the top until it reaches an inside hit, an unreadable hit or a layer that opted out of outside dismissal. Escape asks the top eligible layer to close. The callback changes the owner's visibility state.
 
 ## Tooltip port

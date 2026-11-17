@@ -10,6 +10,7 @@ import type { SpecialWindowProxy } from "./special-window";
 
 export interface ElementOutsideEntry {
     hit(this: void): boolean | undefined;
+    ignoreOutside?: boolean;
     onClickOutside?(this: void, event: ClickEvent): void;
     onDismiss?(this: void, reason: "outside" | "escape"): void;
     layerKind?: "transient" | "window";
@@ -98,11 +99,12 @@ export function createElementEventCoordinator(this: void, scope: RuntimeScope, e
     function press(this: void, raw: unknown) {
         const event = readClickEvent(raw);
         if (event === undefined || !scope.isActive()) return;
-        const entries: PressEntry[] = visible.filter(({ entry }) => entry.onClickOutside !== undefined || transient(entry))
+        const entries: PressEntry[] = visible.filter(({ entry }) => entry.ignoreOutside === true || entry.onClickOutside !== undefined || transient(entry))
             .map(watch => ({ watch, generation: watch.generation }));
         for (const entry of entries) {
             if (eligible(entry)) entry.hit = readHit(entry.watch.entry);
         }
+        if (entries.some(entry => entry.watch.entry.ignoreOutside === true && entry.hit !== false && eligible(entry))) return;
         for (const entry of entries) {
             const handler = entry.watch.entry.onClickOutside;
             if (handler === undefined || entry.hit !== false || !eligible(entry)) continue;
