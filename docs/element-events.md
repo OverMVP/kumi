@@ -14,6 +14,8 @@ WoW events have no bubbling or `stopPropagation`. Use `inside` to extend one lay
 
 `onDismiss` uses the visible layer stack. A `transient` layer defaults to dismissal on outside press and Escape. A `window` layer defaults to Escape and stays open on all mouse presses. `dismissOn` can opt out of either eligible signal. An outside press walks transient layers from the top until it reaches an inside hit, an unreadable hit or a layer that opted out of outside dismissal. Escape asks the top eligible layer to close. The callback changes the owner's visibility state.
 
+Use `onDismiss` and `onClickOutside` only for insecure UI. Protected popups use `secureFlyout` or `secureToggle` for dismissal.
+
 ## Tooltip port
 
 Pass the host's `ElementTooltipPort` through `elementEvents.tooltip`. The JSX `tooltip` binding describes content, placement and delay. Its content can be text, a list of lines, an item or spell request, or a reader returning one of these values. The port opens the request for the anchor and owner scope and returns its cancellation callback. Pointer leave, hiding the anchor and scope disposal cancel that request.
