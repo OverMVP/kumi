@@ -1,10 +1,11 @@
-import type { ElementEvents, ElementTooltip } from "../src/elements";
+import type { ElementEvents, ElementTooltip, MouseButton } from "../src/elements";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
-import { readClickEvent } from "./element-click";
+import { readClickEvent, readMouseButton } from "./element-click";
 import type { ElementEventCoordinator } from "./element-event-coordinator";
-import type { Button, Frame } from "./frames";
+import type { Button, CommonScripts, Frame } from "./frames";
+import { hookButtonClick, hookScript } from "./native-hooks";
 import { api, isSecret, reveal } from "./native";
 import { createProtectedLayoutUpdate } from "./protected-layout";
 import { protect } from "./protect";
@@ -53,12 +54,16 @@ function hit(this: void, frame: Frame, targets?: ElementEvents["inside"]) {
     return known ? false : undefined;
 }
 
-function overrideScript<Script>(read: (this: void) => Script | undefined, write: (this: void, value?: Script) => void,
-    wrap: (this: void, previous?: Script) => Script, restorers: Cancel[]) {
-    const previous = read();
-    const installed = wrap(previous);
-    restorers.push(() => { if (read() === installed) write(previous); });
-    write(installed);
+function installScript<Script>(read: (this: void) => Script | undefined, write: (this: void, value?: Script) => void,
+    hook: (this: void, callback: Script) => Result<Cancel>, callback: Script, hookOnly: boolean, restorers: Cancel[]) {
+    if (hookOnly || read() !== undefined) {
+        const registered = hook(callback);
+        if (!registered.ok) return registered;
+        restorers.push(registered.value);
+        return;
+    }
+    restorers.push(() => { if (read() === callback) write(); });
+    write(callback);
 }
 
 function changeInputFlag(read: (this: void) => boolean | undefined, write: (this: void, state: boolean) => void,
@@ -81,7 +86,7 @@ function protectedFrame(frame: Frame) {
 }
 
 export function bindElementEvents(this: void, frame: Frame, input: ElementInput, owner: RuntimeScope, newScope: ScopeFactory,
-    host?: NativeElementEventHost, button?: Button): Failure | undefined {
+    host?: NativeElementEventHost, button?: Button, borrowed = false): Failure | undefined {
     if (!hasElementInput(input)) return;
     if (!canChange(frame)) return fail("Element input target is inaccessible or restricted");
     if (input.tooltip !== undefined && host?.tooltip === undefined) return fail("Element tooltip requires the host tooltip port");
@@ -101,7 +106,9 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
 
     const restorers: Cancel[] = [];
     const motion = input.onPointerEnter !== undefined || input.onPointerLeave !== undefined || input.tooltip !== undefined;
-    const observesVisibility = outside || input.onShow !== undefined || input.onHide !== undefined || input.tooltip !== undefined;
+    const pressed = button === undefined && input.onClick !== undefined ? new Set<MouseButton>() : undefined;
+    const observesVisibility = pressed !== undefined || outside || input.onShow !== undefined || input.onHide !== undefined
+        || input.tooltip !== undefined;
     let hoveredTip: Cancel | undefined;
     let visible = false;
     let active = true;
@@ -124,6 +131,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         if (!live()) return;
         const visibleValue = typeof frame.IsVisible === "function" ? reveal(frame.IsVisible()) : reveal(frame.IsShown());
         const shown = visibleValue === true;
+        if (!shown) pressed?.clear();
         if (shown === visible) return;
         visible = shown;
         const synchronized = lease?.setShown(shown);
@@ -162,46 +170,51 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
 
     function install() {
         if (!canChange(frame)) return fail("Element input target became inaccessible or restricted");
+        const hookOnly = borrowed || protectedFrame(frame);
+        function listen<Script extends keyof CommonScripts>(script: Script,
+            callback: (this: void, self: Frame, ...args: CommonScripts[Script]) => void) {
+            return installScript(() => frame.GetScript?.(script), value => frame.SetScript(script, value),
+                handler => hookScript(frame, script, handler, owner), callback, hookOnly, restorers);
+        }
+
         if (input.onClick !== undefined) {
             const click = input.onClick;
             if (button !== undefined) {
-                overrideScript(() => button.GetScript?.("OnClick"), value => button.SetScript("OnClick", value),
-                    previous => (self, raw, down) => {
-                        previous?.(self, raw, down);
+                const failure = installScript(() => button.GetScript?.("OnClick"), value => button.SetScript("OnClick", value),
+                    handler => hookButtonClick(button, handler, owner), (_self, raw) => {
                         if (!live() || isSecret(raw)) return;
                         const event = readClickEvent(raw === undefined ? "LeftButton" : raw);
                         if (event !== undefined) click(event);
-                    }, restorers);
-            } else {
-                overrideScript(() => frame.GetScript?.("OnMouseUp"), value => frame.SetScript("OnMouseUp", value),
-                    previous => (self, raw) => {
-                        previous?.(self, raw);
-                        if (!live()) return;
-                        const event = readClickEvent(raw);
-                        if (event !== undefined) click(event);
-                    }, restorers);
+                    }, hookOnly, restorers);
+                if (failure !== undefined) return failure;
+            } else if (pressed !== undefined) {
+                const failure = listen("OnMouseDown", (_self, raw) => {
+                    if (!live() || reveal(frame.IsMouseOver()) !== true) return;
+                    const key = readMouseButton(raw);
+                    if (key !== undefined) pressed.add(key);
+                }) ?? listen("OnDragStart", () => pressed.clear()) ?? listen("OnMouseUp", (_self, raw) => {
+                    if (!live()) return;
+                    const key = readMouseButton(raw);
+                    if (key === undefined || !pressed.delete(key) || reveal(frame.IsMouseOver()) !== true) return;
+                    if (reveal(frame.IsDragging?.()) === true) return;
+                    const event = readClickEvent(key);
+                    if (event !== undefined) click(event);
+                });
+                if (failure !== undefined) return failure;
             }
         }
         if (motion) {
-            overrideScript(() => frame.GetScript?.("OnEnter"), value => frame.SetScript("OnEnter", value),
-                previous => (self, moving) => {
-                    previous?.(self, moving);
-                    if (live()) enter();
-                }, restorers);
-            overrideScript(() => frame.GetScript?.("OnLeave"), value => frame.SetScript("OnLeave", value),
-                previous => (self, moving) => {
-                    previous?.(self, moving);
+            const failure = listen("OnEnter", () => { if (live()) enter(); })
+                ?? listen("OnLeave", () => {
                     if (!live()) return;
                     closeTip();
                     input.onPointerLeave?.();
-                }, restorers);
+                });
+            if (failure !== undefined) return failure;
         }
         if (observesVisibility) {
-            overrideScript(() => frame.GetScript?.("OnShow"), value => frame.SetScript("OnShow", value),
-                previous => self => { previous?.(self); synchronize(true); }, restorers);
-            overrideScript(() => frame.GetScript?.("OnHide"), value => frame.SetScript("OnHide", value),
-                previous => self => { previous?.(self); synchronize(true); }, restorers);
-            const failure = synchronize(false);
+            const failure = listen("OnShow", () => { synchronize(true); })
+                ?? listen("OnHide", () => { synchronize(true); }) ?? synchronize(false);
             if (failure !== undefined) return failure;
         }
         const click = input.onClick !== undefined;

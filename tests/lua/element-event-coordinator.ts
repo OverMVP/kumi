@@ -244,11 +244,17 @@ function show(...leases: ElementOutsideLease[]) {
     check(log.join(",") === "observer,base:outside,observer,new layer:outside,reopened:outside",
         "opened and reopened entries first participate on the next native press");
 
-    const lower = makeLayer(coordinator, scope, "under opt-out", log, () => false);
-    const optedOut = makeLayer(coordinator, scope, "opt-out", log, () => false, { dismissOn: { outside: false, escape: false } });
-    show(lower, optedOut);
+    log.length = 0;
+    const lower = makeLayer(coordinator, scope, "parent", log, () => false);
+    const pinned = makeLayer(coordinator, scope, "pinned transient", log, () => false, { dismissOn: { outside: false, escape: false } });
+    const upper = makeLayer(coordinator, scope, "above pinned", log, () => false);
+    show(lower, pinned, upper);
     click("LeftButton");
-    check(log[log.length - 1] === "under opt-out:outside" && !shared.armed(), "transient outside and Escape opt-outs preserve that layer");
+    check(log.join(",") === "observer,above pinned:outside" && shared.armed(),
+        "a world click stops at a missed pinned transient and keeps its parent");
+    shared.escape();
+    check(log.join(",") === "observer,above pinned:outside,parent:escape" && !shared.armed(),
+        "the pinned transient can opt out of Escape while its parent remains eligible");
     scope.dispose();
 }
 

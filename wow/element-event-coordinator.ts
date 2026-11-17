@@ -112,8 +112,8 @@ export function createElementEventCoordinator(this: void, scope: RuntimeScope, e
         for (let index = entries.length - 1; index >= 0; index--) {
             const entry = entries[index];
             if (!transient(entry.watch.entry) || !eligible(entry)) continue;
-            if (entry.hit !== false) break;
-            if (entry.watch.entry.dismissOn?.outside !== false) dismiss(entry.watch, "outside");
+            if (entry.hit !== false || entry.watch.entry.dismissOn?.outside === false) break;
+            dismiss(entry.watch, "outside");
         }
     }
 

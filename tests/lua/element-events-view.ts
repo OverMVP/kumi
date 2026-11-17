@@ -35,6 +35,8 @@ function value<T>(result: Result<T>): T {
 
 class Region {
     readonly scripts = new Map<string, Script>();
+    readonly hooks = new Map<string, Script[]>();
+    readonly writesByScript = new Map<string, number>();
     readonly children: Region[] = [];
     anchoredTo?: Region;
     shown = true;
@@ -45,16 +47,18 @@ class Region {
     event?: string;
     protected = false;
     scriptWrites = 0;
+    mouseOver: unknown = true;
 
     constructor(readonly kind: string, readonly parent?: Region) {
         parent?.children.push(this);
     }
 
     IsForbidden() { return false; }
+    GetObjectType() { return this.kind; }
     IsProtected(): LuaMultiReturn<[boolean, boolean]> { return $multi(this.protected, this.protected); }
     IsShown() { return this.shown; }
     IsVisible(): boolean { return this.shown && this.parent?.IsVisible() !== false; }
-    IsMouseOver() { return false; }
+    IsMouseOver() { return this.mouseOver; }
     SetPoint() {}
     ClearAllPoints() {}
     SetAllPoints(target: Region) { this.anchoredTo = target; }
@@ -70,15 +74,27 @@ class Region {
     SetEnabled(enabled: boolean) { this.enabled = enabled; }
     CreateFontString() { return new Region("FontString", this); }
     CreateTexture() { return new Region("Texture", this); }
+    HasScript() { return this.kind !== "FontString" && this.kind !== "Texture"; }
     GetScript(name: string) { return this.scripts.get(name); }
     SetScript(name: string, script?: Script) {
         this.assertWritable();
-        check(this.kind !== "FontString" && this.kind !== "Texture", "Only native frames can own input scripts");
+        check(this.HasScript(), "Only native frames can own input scripts");
         this.scriptWrites++;
+        this.writesByScript.set(name, (this.writesByScript.get(name) ?? 0) + 1);
         if (script === undefined) this.scripts.delete(name);
         else this.scripts.set(name, script);
     }
-    Fire(name: string, ...args: unknown[]) { this.GetScript(name)?.(this, ...args); }
+    HookScript(name: string, script: Script) {
+        this.assertWritable();
+        check(this.HasScript(), "Only native frames can post-hook scripts");
+        const hooks = this.hooks.get(name) ?? [];
+        hooks.push(script);
+        this.hooks.set(name, hooks);
+    }
+    Fire(name: string, ...args: unknown[]) {
+        this.GetScript(name)?.(this, ...args);
+        for (const hook of this.hooks.get(name) ?? []) hook(this, ...args);
+    }
     Show() { this.SetShown(true); }
     Hide() { this.SetShown(false); }
     SetShown(shown: boolean) {
@@ -192,7 +208,8 @@ function mountedClicks() {
         const region = handle(refs, name);
         const input = test.frames.find(frame => frame.anchoredTo === region);
         check(input !== undefined && input.kind === "Frame" && input.parent === root, "An interactive region has a sibling input frame");
-        check(region.scripts.size === 0 && !region.click && !region.motion, "Its ref still exposes the original script-free native region");
+        check(region.scripts.size === 0 && region.hooks.size === 0 && !region.click && !region.motion,
+            "Its ref still exposes the original script-free native region");
         return input;
     }
     const imageInput = inputFor("image");
@@ -217,12 +234,14 @@ function mountedClicks() {
     for (const { name, frame, script } of targets) {
         check(frame.click && !frame.motion && frame.propagate === (name === "frame"), "Clicks enable only the requested native input flags");
         const before = invocations.length;
-        frame.Fire("OnMouseDown", "LeftButton");
+        frame.Fire("OnMouseDown", "Button6");
         frame.Fire(script, "Button6", false);
+        frame.Fire("OnMouseDown", test.opaque);
         frame.Fire(script, test.opaque, false);
-        check(invocations.length === before, "Press, unknown button, and opaque button do not deliver click events");
+        check(invocations.length === before, "Unknown and opaque buttons do not deliver click events");
         for (const [button, shift, ctrl, alt, wantShift, wantCtrl, wantAlt] of samples) {
             test.mods(shift, ctrl, alt);
+            if (script === "OnMouseUp") frame.Fire("OnMouseDown", button);
             frame.Fire(script, button, false);
             const record = invocations[invocations.length - 1];
             check(record?.name === name && record.event.button === button && record.event.shift === wantShift
@@ -251,6 +270,59 @@ function mountedClicks() {
     button.Fire("OnClick", "LeftButton", false);
     check(button.propagate && invocations.length === clicks && Number(nativeClicks.length) === 8 && test.errors.length === 0,
         "Unmount leaves the original action intact and retires the JSX callback");
+    check(imageInput.GetScript("OnMouseDown") === undefined && imageInput.GetScript("OnMouseUp") === undefined
+        && imageInput.hooks.size === 0, "Scripts on an empty Kumi-owned input frame remain removable");
+}
+
+function matchedPress() {
+    const test = fixture();
+    const calls: string[] = [];
+    const foreign: Script = () => { calls.push("native"); };
+    let frame: Region | undefined;
+    let clicks = 0;
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {
+        onClick: () => { clicks++; calls.push("jsx"); },
+        ref: handle => {
+            if (handle === undefined) return;
+            frame = handle as unknown as Region;
+            frame.scripts.set("OnMouseUp", foreign);
+        },
+    })));
+    check(frame !== undefined && frame.GetScript("OnMouseUp") === foreign && frame.writesByScript.get("OnMouseUp") === undefined
+        && frame.hooks.get("OnMouseUp")?.length === 1, "An existing script on an unprotected frame receives a post-hook only");
+
+    frame.Fire("OnMouseUp", "LeftButton");
+    check(clicks === 0, "Release over the frame without a press on it does not click");
+    frame.Fire("OnMouseDown", "LeftButton");
+    frame.mouseOver = false;
+    frame.Fire("OnMouseUp", "LeftButton");
+    frame.mouseOver = true;
+    check(clicks === 0, "Release outside does not click");
+    frame.Fire("OnMouseDown", "LeftButton");
+    frame.mouseOver = test.opaque;
+    frame.Fire("OnMouseUp", "LeftButton");
+    frame.mouseOver = true;
+    check(clicks === 0, "Unreadable mouse-over does not click");
+    frame.Fire("OnMouseDown", "LeftButton");
+    frame.Fire("OnMouseUp", "RightButton");
+    check(clicks === 0, "A different button release does not click");
+    frame.Fire("OnMouseDown", "LeftButton");
+    frame.Fire("OnDragStart", "LeftButton");
+    frame.Fire("OnDragStop");
+    frame.Fire("OnMouseUp", "LeftButton");
+    check(clicks === 0, "A press that begins a drag does not click after drag stop");
+
+    frame.Fire("OnMouseDown", "LeftButton");
+    frame.Fire("OnMouseUp", "LeftButton");
+    check(Number(clicks) === 1 && calls.slice(-2).join(",") === "native,jsx", "A matched click fires once, after the original native script");
+    frame.Fire("OnMouseUp", "LeftButton");
+    check(Number(clicks) === 1, "A matched press is consumed by its release");
+    mounted.dispose();
+    frame.Fire("OnMouseDown", "LeftButton");
+    frame.Fire("OnMouseUp", "LeftButton");
+    check(Number(clicks) === 1 && calls[calls.length - 1] === "native" && frame.GetScript("OnMouseUp") === foreign
+        && frame.writesByScript.get("OnMouseUp") === undefined && test.errors.length === 0,
+    "The foreign script still runs independently after the Kumi listener is disposed");
 }
 
 function mountedVisibility() {
@@ -305,58 +377,62 @@ function mountedVisibility() {
 
 function protectedCleanup() {
     const test = fixture();
+    const calls: string[] = [];
     let priorClicks = 0;
     let clicks = 0;
-    const previous: Script = () => { priorClicks++; };
-    let button: Region | undefined;
+    const previous: Script = () => { priorClicks++; calls.push("secure"); };
+    const button = new Region("Button", test.parent);
+    button.protected = true;
+    button.scripts.set("OnClick", previous);
+    const native = button as unknown as Button;
     const mounted = value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {},
-        createElement("button", { value: "Protected", propagateClicks: true, onClick: () => { clicks++; } }),
-    ), { createButton(parent) {
-        const frame = new Region("Button", parent as unknown as Region);
-        frame.protected = true;
-        frame.SetScript("OnClick", previous);
-        button = frame;
-        return frame as unknown as Button;
-    } }));
-    check(button !== undefined && button.click && button.propagate, "The protected button installs its input while unlocked");
+        createElement("button", { value: "Protected", propagateClicks: true, onClick: () => { clicks++; calls.push("first"); } }),
+    ), { createButton: () => native }));
+    check(button.click && button.propagate && button.scriptWrites === 0 && button.GetScript("OnClick") === previous
+        && button.hooks.get("OnClick")?.length === 1, "The protected button post-hooks the secure script without calling SetScript");
     button.Fire("OnClick", "LeftButton", false);
-    const writes = button.scriptWrites;
+    check(calls.join(",") === "secure,first", "The native secure action runs before the mounted callback");
     test.combat(true);
     mounted.dispose();
-    check(button.scriptWrites === writes && button.click && button.propagate && test.errors.length === 0,
+    check(button.scriptWrites === 0 && button.click && button.propagate && test.errors.length === 0,
         "Disposal in combat queues protected input restoration without writing");
     button.Fire("OnClick", "RightButton", false);
-    check(clicks === 1 && priorClicks === 2, "Disposal immediately makes the pending wrapper inert");
+    check(clicks === 1 && priorClicks === 2 && calls.join(",") === "secure,first,secure",
+        "Disposal immediately makes its post-hook listener inert without touching the secure action");
     const watcher = test.frames.find(frame => frame.event === "PLAYER_REGEN_ENABLED");
     check(watcher !== undefined, "Protected cleanup waits for combat to end");
     test.combat(false);
     watcher.Fire("OnEvent", "PLAYER_REGEN_ENABLED");
     test.drain();
-    check(button.GetScript("OnClick") === previous && !button.click && !button.propagate && watcher.event === undefined
-        && test.errors.length === 0, "The frame budget restores the exact native handler and flags after combat");
+    check(button.GetScript("OnClick") === previous && button.scriptWrites === 0 && button.hooks.get("OnClick")?.length === 1
+        && !button.click && !button.propagate && watcher.event === undefined && test.errors.length === 0,
+    "The secure script and native hook are retained while the original click flags return after combat");
 
-    const native = button as unknown as Button;
-    const mountProtected = (delta: number) => value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {},
-        createElement("button", { value: "Protected", onClick: () => { clicks += delta; } }),
+    const mountProtected = (delta: number, name: string) => value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {},
+        createElement("button", { value: "Protected", onClick: () => { clicks += delta; calls.push(name); } }),
     ), { createButton: () => native }));
     test.combat(true);
-    const superseded = mountProtected(10);
+    const superseded = mountProtected(10, "superseded");
     superseded.dispose();
-    const replacement = mountProtected(100);
-    check(button.GetScript("OnClick") === previous && !button.click && test.errors.length === 0,
+    const replacement = mountProtected(100, "replacement");
+    check(button.GetScript("OnClick") === previous && button.scriptWrites === 0 && !button.click && test.errors.length === 0,
         "A protected mount during combat keeps the native handler and flags until combat ends");
     test.combat(false);
     watcher.Fire("OnEvent", "PLAYER_REGEN_ENABLED");
     test.drain();
     button.Fire("OnClick", "LeftButton", false);
-    check(Number(clicks) === 101 && Number(priorClicks) === 3 && button.click && test.errors.length === 0,
-        "A superseded protected setup stays inactive and the replacement receives its click");
+    check(Number(clicks) === 101 && Number(priorClicks) === 3 && button.click && button.scriptWrites === 0
+        && button.hooks.get("OnClick")?.length === 1 && calls.slice(-2).join(",") === "secure,replacement" && test.errors.length === 0,
+    "A replacement receives one click after the secure script without stacking another native hook");
     replacement.dispose();
-    check(button.GetScript("OnClick") === previous && !button.click,
-        "The replacement restores the original script and flags on disposal");
+    button.Fire("OnClick", "RightButton", false);
+    check(button.GetScript("OnClick") === previous && button.scriptWrites === 0 && !button.click && !button.propagate
+        && Number(clicks) === 101 && Number(priorClicks) === 4 && calls[calls.length - 1] === "secure",
+    "Remount disposal keeps the original secure script running and restores the input flags");
 }
 
 mountedClicks();
+matchedPress();
 protectedCleanup();
 mountedVisibility();
 print("mounted element events: click payloads, input flags, native regions, tooltip lifetime, and protected teardown");

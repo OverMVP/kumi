@@ -404,7 +404,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 if (childFailure) return childFailure;
             }
             return attachRef(scope, node.props.ref, button)
-                ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button);
+                ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined);
         }
         case "editbox": {
             const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
