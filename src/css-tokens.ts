@@ -56,7 +56,6 @@ function color(text: string): string | undefined {
 }
 
 function edges(text: string, signed: boolean, side: unknown) {
-    if (typeof side !== "number" || side < 0 || side > 3) return;
     const tokens = words(text);
     if (tokens.length === 0 || tokens.length > 4) return;
     const sizes: number[] = [];
@@ -65,6 +64,8 @@ function edges(text: string, signed: boolean, side: unknown) {
         if (size === undefined || (!signed && size < 0)) return;
         sizes.push(size);
     }
+    if (side === undefined && !signed) return sizes.length === 1 ? sizes[0] : sizes;
+    if (typeof side !== "number" || side < 0 || side > 3) return;
     if (side === 0) return sizes[0];
     if (side === 1) return sizes[1] ?? sizes[0];
     if (side === 2) return sizes[2] ?? sizes[0];

@@ -212,6 +212,10 @@ test("projects whole shorthand tokens and drops overwritten fields", () => {
         { path: ["textShadow", "color"], token: "--shadow", kind: "textShadow", fallback: "#ffffff", part: "color" },
     ]);
     assert.deepEqual(compile([["border-left", "var(--stroke)"], ["border", "1px #ffffff"]], options).styleTokens, undefined);
+    assert.deepEqual(single("padding", "var(--uniform)", { tokens: tokens({ "--uniform": "6px" }) }), {
+        padding: 6,
+        styleTokens: [{ path: ["padding"], token: "--uniform", kind: "padding", fallback: 6 }],
+    });
 });
 
 test("checks typed token defaults and restricted calc operands and results", () => {

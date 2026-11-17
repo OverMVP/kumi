@@ -64,6 +64,12 @@ checks++;
 const changed = computed.value;
 check(changed.width === 16 && changed.borderRadius === 4 && changed.fontWeight === 500, "Length calc, registered radius, and host weight");
 check(Array.isArray(changed.padding) && changed.padding.join(",") === "5,6,7,6", "A typed padding token resolves dense Lua side projections");
+const uniform = resolveCssTokens<NativeStyle>({
+    padding: 1,
+    styleTokens: [{ path: ["padding"], token: "--padding", kind: "padding", fallback: 1 }],
+}, token => ok(overrides[token]));
+check(uniform.ok && Array.isArray(uniform.value.padding) && uniform.value.padding.join(",") === "5,6,7",
+    "A scalar fallback keeps its numeric shape at compile time and accepts a live padding shorthand");
 check(changed.border?.top?.width === 3 && changed.border.top.color === "#123456", "A border token updates adjacent nested leaves");
 check(changed.textShadow?.x === -1 && changed.textShadow.y === 2 && changed.textShadow.color === "#abcdef", "Text shadow signed offsets and color");
 check(changed.backgroundImage !== undefined && "atlas" in changed.backgroundImage && changed.backgroundImage.atlas === "PanelEdge",

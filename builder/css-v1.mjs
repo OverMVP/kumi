@@ -188,6 +188,7 @@ function compileInsets(source, property, spec, tokens) {
     if (token === undefined) return readInsets(source, input => bind(input, spec, tokens));
     const values = readInsets(tokenValue(tokens, token), input => spec.parse(input));
     if (values === undefined) return;
+    if (property === "padding" && values.length === 1) return [{ value: values[0], token, kind: "padding" }];
     return rectangle(values).map((value, part) => ({ value, token, kind: property === "padding" ? "padding" : "margin", part }));
 }
 

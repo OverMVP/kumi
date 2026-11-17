@@ -412,17 +412,20 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle): Failure | undefined {
     const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
+    const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
+    let style = props?.style;
     let liveStyle: ReadCssStyle | undefined;
-    if ("style" in node.props && node.props.style?.styleTokens !== undefined && environment !== undefined) {
-        const style = prepareCssStyle(scope, node.props, environment, node.kind === "frame");
-        if (!style.ok) return style;
-        liveStyle = style.value.read;
-        node = { ...node, props: style.value.props } as UIElement;
+    if (props && style?.styleTokens !== undefined && environment !== undefined) {
+        const prepared = prepareCssStyle(scope, props, environment, node.kind === "frame");
+        if (!prepared.ok) return prepared;
+        liveStyle = prepared.value.read;
+        style = prepared.value.props.style;
+        node = { ...node, props: prepared.value.props } as UIElement;
     }
-    if (node.kind !== "frame" && "style" in node.props && node.props.style?.display !== undefined && node.props.style.display !== "none") {
+    if (node.kind !== "frame" && style?.display !== undefined && style.display !== "none") {
         return fail("Layout containers require a native frame");
     }
-    if (node.kind !== "frame" && "style" in node.props && node.props.style?.overflow === "scroll") {
+    if (node.kind !== "frame" && style?.overflow === "scroll") {
         return fail("CSS overflow scroll requires a native frame");
     }
     switch (node.kind) {
@@ -801,7 +804,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
             const frame = createFrame("Frame", undefined, parent);
             const style = "style" in tree.props ? tree.props.style : undefined;
             const row = mountLogicalGroup(rowScope, logical, false);
-            if (style?.position === "absolute") {
+            if (style && "position" in style && style.position === "absolute") {
                 frame.SetAllPoints(parent);
                 rowScope.onDispose(() => frame.Hide());
                 const failure = mountChild(frame, tree, rowScope, options, row, motion, environment, undefined, typography);

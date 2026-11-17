@@ -78,13 +78,16 @@ function compatible(current: UIElement, next: UIElement): boolean {
 
 function validateOverflow(current: UIElement, next: UIElement): Failure | undefined {
     if (current === next || current.kind !== next.kind || current.key !== next.key) return;
-    const previous = "style" in current.props ? current.props.style?.overflow : undefined;
-    const incoming = "style" in next.props ? next.props.style?.overflow : undefined;
-    if (previous !== incoming) return fail("CSS overflow is fixed at mount");
+    if (overflowOf(current) !== overflowOf(next)) return fail("CSS overflow is fixed at mount");
     for (let index = 0; index < Math.min(current.children.length, next.children.length); index++) {
         const invalid = validateOverflow(current.children[index], next.children[index]);
         if (invalid !== undefined) return invalid;
     }
+}
+
+function overflowOf(element: UIElement) {
+    const style = "style" in element.props ? element.props.style : undefined;
+    return style && "overflow" in style ? style.overflow : undefined;
 }
 
 function boundProperty(value: unknown): Result<unknown> {

@@ -27,3 +27,5 @@ Use `white-space: nowrap` with `text-overflow: ellipsis` for a readable single-l
 `var(--token)` works in CSS declarations and typed shorthands. Numeric declarations also accept `calc(var(--token) ± number)` in the property's unit. The compiler validates fallback values and records typed token recipes for live overrides. A missing override uses the compiled fallback. An invalid live override reports a failure and preserves the last valid binding. A valid paint-only override updates the existing paint region without measuring geometry.
 
 [State styles](style-states.md) describe the paint-only pseudo-classes. Run `node --test builder/css-v1.test.mjs` and the `css-*.ts` Lua fixtures for the language and native layout contracts.
+
+A single-value padding token compiles to a numeric fallback. A live override can supply one to four padding values, which the existing layout reads as a CSS shorthand.
