@@ -2,6 +2,7 @@ import type { ElementEvents, ElementTooltip, MouseButton } from "../src/elements
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
+import type { StyleState } from "../src/style-states";
 import { readClickEvent, readMouseButton } from "./element-click";
 import type { ElementEventCoordinator } from "./element-event-coordinator";
 import type { Button, CommonScripts, Frame } from "./frames";
@@ -18,6 +19,11 @@ export interface ElementTooltipPort {
 export interface NativeElementEventHost {
     coordinator?: ElementEventCoordinator;
     tooltip?: ElementTooltipPort;
+}
+
+export interface ElementStyleInput {
+    needs(this: void, state: StyleState): boolean;
+    set(this: void, state: StyleState, active: boolean): void;
 }
 
 type ElementInput = ElementEvents & { onShow?(this: void): void; onHide?(this: void): void };
@@ -89,8 +95,11 @@ function protectedFrame(frame: Frame) {
 }
 
 export function bindElementEvents(this: void, frame: Frame, input: ElementInput, owner: RuntimeScope, newScope: ScopeFactory,
-    host?: NativeElementEventHost, button?: Button, borrowed = false, logical?: LogicalNode): Failure | undefined {
-    if (!hasElementInput(input)) return;
+    host?: NativeElementEventHost, button?: Button, borrowed = false, logical?: LogicalNode,
+    style?: ElementStyleInput): Failure | undefined {
+    const hover = style?.needs("hover") === true;
+    const activeStyle = style?.needs("active") === true;
+    if (!hasElementInput(input) && !hover && !activeStyle) return;
     if (!canChange(frame)) return fail("Element input target is inaccessible or restricted");
     if (input.tooltip !== undefined && host?.tooltip === undefined) return fail("Element tooltip requires the host tooltip port");
     const outside = input.onClickOutside !== undefined || input.onDismiss !== undefined || input.ignoreOutside === true;
@@ -109,10 +118,10 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
     const lease = registered?.value;
 
     const restorers: Cancel[] = [];
-    const motion = input.onPointerEnter !== undefined || input.onPointerLeave !== undefined || input.tooltip !== undefined;
-    const pressed = button === undefined && input.onClick !== undefined ? new Set<MouseButton>() : undefined;
+    const motion = hover || activeStyle || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined || input.tooltip !== undefined;
+    const pressed = activeStyle || (button === undefined && input.onClick !== undefined) ? new Set<MouseButton>() : undefined;
     const observesVisibility = pressed !== undefined || outside || input.onShow !== undefined || input.onHide !== undefined
-        || input.tooltip !== undefined;
+        || input.tooltip !== undefined || hover;
     let hoveredTip: Cancel | undefined;
     let visible = false;
     let active = true;
@@ -135,13 +144,18 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         if (!live()) return;
         const visibleValue = typeof frame.IsVisible === "function" ? reveal(frame.IsVisible()) : reveal(frame.IsShown());
         const shown = visibleValue === true;
-        if (!shown) pressed?.clear();
+        if (!shown) {
+            pressed?.clear();
+            if (activeStyle) style?.set("active", false);
+            if (hover) style?.set("hover", false);
+        }
         if (shown === visible) return;
         visible = shown;
         const synchronized = lease?.setShown(shown);
         if (!notify && synchronized?.ok === false) return synchronized;
         report(synchronized);
         if (shown) {
+            if (hover) style?.set("hover", reveal(frame.IsMouseOver()) === true);
             if (notify) input.onShow?.();
         } else {
             closeTip();
@@ -150,6 +164,8 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
     }
 
     function enter() {
+        if (hover) style?.set("hover", true);
+        if (activeStyle) style?.set("active", pressed !== undefined && pressed.size > 0);
         input.onPointerEnter?.();
         if (!live() || !visible || input.tooltip === undefined || host?.tooltip === undefined) return;
         closeTip();
@@ -181,37 +197,46 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 handler => hookScript(frame, script, handler, owner), callback, hookOnly, restorers);
         }
 
-        if (input.onClick !== undefined) {
+        if (input.onClick !== undefined && button !== undefined) {
             const click = input.onClick;
-            if (button !== undefined) {
-                const failure = installScript(() => button.GetScript?.("OnClick"), value => button.SetScript("OnClick", value),
-                    handler => hookButtonClick(button, handler, owner), (_self, raw) => {
-                        if (!live() || isSecret(raw)) return;
-                        const event = readClickEvent(raw === undefined ? "LeftButton" : raw);
-                        if (event !== undefined) click(event);
-                    }, hookOnly, restorers);
-                if (failure !== undefined) return failure;
-            } else if (pressed !== undefined) {
-                const failure = listen("OnMouseDown", (_self, raw) => {
-                    if (!live() || reveal(frame.IsMouseOver()) !== true) return;
-                    const key = readMouseButton(raw);
-                    if (key !== undefined) pressed.add(key);
-                }) ?? listen("OnDragStart", () => pressed.clear()) ?? listen("OnMouseUp", (_self, raw) => {
-                    if (!live()) return;
-                    const key = readMouseButton(raw);
-                    if (key === undefined || !pressed.delete(key) || reveal(frame.IsMouseOver()) !== true) return;
-                    if (reveal(frame.IsDragging?.()) === true) return;
-                    const event = readClickEvent(key);
+            const failure = installScript(() => button.GetScript?.("OnClick"), value => button.SetScript("OnClick", value),
+                handler => hookButtonClick(button, handler, owner), (_self, raw) => {
+                    if (!live() || isSecret(raw)) return;
+                    const event = readClickEvent(raw === undefined ? "LeftButton" : raw);
                     if (event !== undefined) click(event);
-                });
-                if (failure !== undefined) return failure;
-            }
+                }, hookOnly, restorers);
+            if (failure !== undefined) return failure;
+        }
+        if (pressed !== undefined) {
+            const failure = listen("OnMouseDown", (_self, raw) => {
+                if (!live() || reveal(frame.IsMouseOver()) !== true) return;
+                const key = readMouseButton(raw);
+                if (key === undefined) return;
+                pressed.add(key);
+                if (activeStyle) style?.set("active", true);
+            }) ?? listen("OnDragStart", () => {
+                if (!live()) return;
+                pressed.clear();
+                if (activeStyle) style?.set("active", false);
+            }) ?? listen("OnMouseUp", (_self, raw) => {
+                if (!live()) return;
+                const key = readMouseButton(raw);
+                if (key === undefined || !pressed.delete(key)) return;
+                const over = reveal(frame.IsMouseOver()) === true;
+                if (activeStyle) style?.set("active", over && pressed.size > 0);
+                if (button !== undefined || input.onClick === undefined || !over || reveal(frame.IsDragging?.()) === true) return;
+                const event = readClickEvent(key);
+                if (event !== undefined) input.onClick(event);
+            });
+            if (failure !== undefined) return failure;
         }
         if (motion) {
             const failure = listen("OnEnter", () => { if (live()) enter(); })
                 ?? listen("OnLeave", () => {
                     if (!live()) return;
                     closeTip();
+                    if (hover) style?.set("hover", false);
+                    if (activeStyle) style?.set("active", false);
                     input.onPointerLeave?.();
                 });
             if (failure !== undefined) return failure;
@@ -221,7 +246,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 ?? listen("OnHide", () => { synchronize(true); }) ?? synchronize(false);
             if (failure !== undefined) return failure;
         }
-        const click = input.onClick !== undefined;
+        const click = input.onClick !== undefined || activeStyle;
         if ((click || motion) && typeof frame.SetMouseClickEnabled === "function") {
             const nativeClick = frame.GetScript?.("OnMouseDown") !== undefined || frame.GetScript?.("OnMouseUp") !== undefined
                 || frame.GetScript?.("OnDragStart") !== undefined || button?.GetScript?.("OnClick") !== undefined;
@@ -232,9 +257,11 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         if (motion && typeof frame.SetMouseMotionEnabled === "function") {
             changeInputFlag(() => reveal(frame.IsMouseMotionEnabled?.()), state => frame.SetMouseMotionEnabled(state), true, restorers);
         }
-        if (input.onClick !== undefined && input.propagateClicks !== undefined && typeof frame.SetPropagateMouseClicks === "function") {
+        let propagate = input.propagateClicks;
+        if (propagate === undefined && activeStyle && input.onClick === undefined && button === undefined && !borrowed) propagate = true;
+        if (click && propagate !== undefined && typeof frame.SetPropagateMouseClicks === "function") {
             changeInputFlag(() => reveal(frame.CanPropagateMouseClicks?.()), state => frame.SetPropagateMouseClicks(state),
-                input.propagateClicks, restorers);
+                propagate, restorers);
         }
     }
 

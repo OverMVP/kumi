@@ -201,6 +201,7 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `mountNative(parent, runtime, render, options?)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. Hosts can pass a shared event coordinator and a tooltip port in `options.elementEvents`. |
 | `createElementEventCoordinator(scope, events, escape)` | Share one outside-press listener and Escape stack across native mounts. See [Native element events](element-events.md). |
 | `nodeRef`, `KumiNode`, `Portal` | Read the mounted JSX tree, query descendants and place portaled children under a native overlay. See [Mounted element nodes](element-nodes.md). |
+| `style.stateStyles` | Apply paint rules from hovered, active, focused, disabled and checked states. See [State styles](style-states.md). |
 | `createHealPrediction(clip, health, options?)` | Attach native incoming heal, absorb, and heal absorb overlays to an initialized health bar. Returns a `Result<HealPrediction>`. |
 | `renderUnitHealthText(options)` | Write abbreviated health or a formatted percent to native font strings, clearing stale text. Returns `Result<void>`. |
 | `clock` | WoW timer adapter for `createRuntime`. |

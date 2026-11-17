@@ -1,0 +1,105 @@
+export type StyleState = "hover" | "active" | "focus" | "disabled" | "checked";
+
+export interface StatePaint {
+    color?: string;
+    backgroundColor?: string;
+    opacity?: number;
+    backgroundImage?: Readonly<{ path: string } | { atlas: string }>;
+}
+
+export interface StateStyleVariant {
+    readonly when: readonly StyleState[];
+    readonly paint: Readonly<StatePaint>;
+}
+
+export interface PreparedStyleStates {
+    /** Complete cached paint for the current flags. Treat the returned snapshot as immutable. */
+    current(this: void): Readonly<StatePaint>;
+    /** Whether a state appears in any variant and needs to be observed by the host. */
+    needs(this: void, state: StyleState): boolean;
+    /** Update a flag and return the new cached snapshot only if its paint changed. */
+    set(this: void, state: StyleState, on: boolean): Readonly<StatePaint> | undefined;
+}
+
+const bits: Readonly<Record<StyleState, number>> = { hover: 1, active: 2, focus: 4, disabled: 8, checked: 16 };
+
+function has(mask: number, bit: number) {
+    // Use arithmetic masks on Lua 5.1.
+    return mask % (bit * 2) >= bit;
+}
+
+function matches(required: number, active: number) {
+    while (required !== 0) {
+        if (required % 2 === 1 && active % 2 === 0) return false;
+        required = Math.floor(required / 2);
+        active = Math.floor(active / 2);
+    }
+    return true;
+}
+
+function sameImage(left: StatePaint["backgroundImage"], right: StatePaint["backgroundImage"]) {
+    if (left === right) return true;
+    if (left === undefined || right === undefined) return false;
+    return "path" in left
+        ? "path" in right && left.path === right.path
+        : "atlas" in right && left.atlas === right.atlas;
+}
+
+/** Compile state conditions once. More conditions win, then disabled, then author order. */
+export function prepareStyleStates(this: void, base: Readonly<StatePaint>, variants: readonly StateStyleVariant[]): PreparedStyleStates {
+    let needed = 0;
+    const rules = variants.map(({ when, paint }, order) => {
+        let mask = 0;
+        let count = 0;
+        for (const state of when) {
+            const bit = bits[state];
+            if (!has(mask, bit)) { mask += bit; count++; }
+            if (!has(needed, bit)) needed += bit;
+        }
+        return { mask, paint, order, priority: count * 2 + (has(mask, bits.disabled) ? 1 : 0) };
+    }).sort((left, right) => left.priority === right.priority ? left.order - right.order : left.priority - right.priority);
+
+    const paints: Partial<Record<number, Readonly<StatePaint>>> = {};
+    const snapshots: Readonly<StatePaint>[] = [base];
+
+    function resolve(mask: number) {
+        let { color, backgroundColor, opacity, backgroundImage } = base;
+        for (const rule of rules) {
+            if (!matches(rule.mask, mask)) continue;
+            const { paint } = rule;
+            color = paint.color ?? color;
+            backgroundColor = paint.backgroundColor ?? backgroundColor;
+            opacity = paint.opacity ?? opacity;
+            backgroundImage = paint.backgroundImage ?? backgroundImage;
+        }
+        for (const paint of snapshots) {
+            if (paint.color === color && paint.backgroundColor === backgroundColor && paint.opacity === opacity
+                && sameImage(paint.backgroundImage, backgroundImage)) return paint;
+        }
+        const paint: StatePaint = {};
+        if (color !== undefined) paint.color = color;
+        if (backgroundColor !== undefined) paint.backgroundColor = backgroundColor;
+        if (opacity !== undefined) paint.opacity = opacity;
+        if (backgroundImage !== undefined) paint.backgroundImage = backgroundImage;
+        snapshots.push(paint);
+        return paint;
+    }
+
+    for (let mask = 0; mask <= needed; mask++) {
+        if (matches(mask, needed)) paints[mask] = resolve(mask);
+    }
+
+    let active = 0;
+    return {
+        current: () => paints[active]!,
+        needs: state => has(needed, bits[state]),
+        set: (state, on) => {
+            const bit = bits[state];
+            if (!has(needed, bit) || has(active, bit) === on) return;
+            const previous = paints[active];
+            active += on ? bit : -bit;
+            const next = paints[active];
+            return next === previous ? undefined : next;
+        },
+    };
+}

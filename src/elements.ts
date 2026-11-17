@@ -1,5 +1,6 @@
 import type { ImageAsset } from "./images";
 import type { KumiNode, MountedElementKind, NodeRef } from "./element-node";
+import type { StateStyleVariant } from "./style-states";
 import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import type { ReadonlyRef } from "./reactivity";
@@ -113,6 +114,7 @@ export interface NativeStyle extends NativeLayoutStyle {
     opacity?: number;
     color?: string;
     backgroundColor?: string;
+    stateStyles?: readonly StateStyleVariant[];
 }
 
 interface NativeLayout {
@@ -168,6 +170,7 @@ interface NativeProps {
         ariaLabel?: string;
         unstyled?: boolean;
         disabled?: Binding<boolean>;
+        checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
         onDrag?(this: void, offsetY: number): void;
         onDragEnd?(this: void, offsetY: number): void;

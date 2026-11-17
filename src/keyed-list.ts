@@ -24,7 +24,7 @@ interface Row<View> {
 const layoutProps = new Set(["anchor", "width", "height", "opacity", "shown"]);
 const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     text: new Set(["value", "color", "fontSize"]),
-    button: new Set(["value", "disabled"]),
+    button: new Set(["value", "disabled", "checked"]),
     editbox: new Set(["value"]),
     checkbox: new Set(["checked", "disabled"]),
     range: new Set(["value", "disabled"]),

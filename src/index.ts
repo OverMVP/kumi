@@ -1,6 +1,7 @@
 /// <reference path="./image-imports.d.ts" />
 /// <reference path="./jsx.d.ts" />
 export * from "./elements";
+export type { StatePaint, StateStyleVariant, StyleState } from "./style-states";
 export type { KumiNode, MountedElementKind, NodeRect, NodeRef } from "./element-node";
 export type { NodeQuery, SelectorError } from "./node-selectors";
 export * from "./bindings";
