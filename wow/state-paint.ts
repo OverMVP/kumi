@@ -10,7 +10,7 @@ import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/sty
 import type { TransitionOptions } from "../src/transition";
 import { hexToRGB, type RGBA } from "../utils/colors";
 import type { ElementStyleInput } from "./element-events";
-import type { CssSurface } from "./css-surfaces";
+import { borderSides, type CssSurface } from "./css-surfaces";
 import type { ReadCssStyle } from "./css-style";
 import type { Frame, FrameParent, Texture } from "./frames";
 import { api, isSecret, reveal, type LuaMultiReturn } from "./native";
@@ -21,6 +21,7 @@ export interface NativePaintState extends ElementStyleInput {
     readonly usesColor: boolean;
     readonly usesBackgroundColor: boolean;
     readonly usesBackgroundImage: boolean;
+    readonly usesBorderColor: boolean;
     current(this: void): Readonly<StatePaint>;
     evaluate(this: void): Result<Readonly<StatePaint>>;
 }
@@ -53,6 +54,7 @@ export function createNativePaintState(this: void, style: NativeStyle | undefine
         usesColor: variants.some(({ paint }) => paint.color !== undefined),
         usesBackgroundColor: style.backgroundColor !== undefined || variants.some(({ paint }) => paint.backgroundColor !== undefined),
         usesBackgroundImage: variants.some(({ paint }) => paint.backgroundImage !== undefined),
+        usesBorderColor: variants.some(({ paint }) => paint.borderColor !== undefined),
         needs: state.needs,
         set(condition, active) {
             const paint = state.set(condition, active);
@@ -76,7 +78,7 @@ function easing(motion?: TransitionOptions): Ease {
 }
 
 export function bindColorChannel(this: void, scope: RuntimeScope,
-    read: (this: void) => Result<Binding<string> | undefined>, fallback: Color,
+    read: (this: void) => Result<Binding<string> | undefined>, fallback: Color | undefined,
     write: ColorWriter, options: ThemePaint): Failure | undefined {
     const key = {};
     const duration = options.motion === undefined ? 0 : options.motion.duration ?? 0.18;
@@ -103,7 +105,13 @@ export function bindColorChannel(this: void, scope: RuntimeScope,
         }
         if (current !== undefined && previous === literal) return;
         const rgb = literal === undefined ? undefined : hexToRGB(literal);
-        const next: Color = rgb === undefined ? fallback : [rgb[0], rgb[1], rgb[2], 1];
+        const next: Color | undefined = rgb === undefined ? fallback : [rgb[0], rgb[1], rgb[2], 1];
+        if (next === undefined) {
+            transition?.cancel(key);
+            current = undefined;
+            previous = undefined;
+            return;
+        }
         if (transition !== undefined && current !== undefined && options.reduceMotion?.() !== true) {
             const failure = transition.start(key, current, next, duration, ease);
             if (failure !== undefined) return failure;
@@ -137,6 +145,20 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
     }
     if (surface === undefined) return;
     const base = surface.base ?? state?.style;
+    const border = surface.css?.borderPaint;
+    if (state?.usesBorderColor === true && border !== undefined && base?.border !== undefined) {
+        const appearance = scope.computedResult(state.evaluate, "CSS border state");
+        for (const side of borderSides) {
+            if (base.border[side] === undefined) continue;
+            const failure = bindColorChannel(scope, () => {
+                const baseColor = border.read(side);
+                if (baseColor === undefined) return ok(undefined);
+                const current = appearance.value;
+                return current.ok ? ok(reveal(current.value.borderColor) ?? baseColor) : current;
+            }, undefined, (r, g, b) => border.write(side, r, g, b), options);
+            if (failure !== undefined) return failure;
+        }
+    }
     if (state?.usesBackgroundColor === true || surface.base?.backgroundColor !== undefined) {
         const background = surface.css === undefined ? layer(surface, -8) : undefined;
         const failure = bindColorChannel(scope, () => {

@@ -6,6 +6,7 @@ export type StyleState = "hover" | "active" | "focus" | "disabled" | "checked";
 export interface StatePaint {
     color?: string;
     backgroundColor?: string;
+    borderColor?: string;
     opacity?: number;
     backgroundImage?: Readonly<{ path: string } | { atlas: string }>;
     styleTokens?: readonly CssTokenRecipe[];
@@ -72,23 +73,25 @@ export function prepareStyleStates(this: void, base: Readonly<StatePaint>, varia
     const snapshots: Readonly<StatePaint>[] = [base];
 
     function resolve(mask: number) {
-        let { color, backgroundColor, opacity, backgroundImage, styleTokens } = base;
+        let { color, backgroundColor, borderColor, opacity, backgroundImage, styleTokens } = base;
         for (const rule of rules) {
             if (!matches(rule.mask, mask)) continue;
             const { paint } = rule;
             color = paint.color ?? color;
             backgroundColor = paint.backgroundColor ?? backgroundColor;
+            borderColor = paint.borderColor ?? borderColor;
             opacity = paint.opacity ?? opacity;
             backgroundImage = paint.backgroundImage ?? backgroundImage;
             if (styleTokens !== undefined || paint.styleTokens !== undefined) styleTokens = mergeCssTokens(styleTokens, paint);
         }
         for (const paint of snapshots) {
-            if (paint.color === color && paint.backgroundColor === backgroundColor && paint.opacity === opacity
+            if (paint.color === color && paint.backgroundColor === backgroundColor && paint.borderColor === borderColor && paint.opacity === opacity
                 && sameImage(paint.backgroundImage, backgroundImage) && sameTokens(paint.styleTokens, styleTokens)) return paint;
         }
         const paint: StatePaint = {};
         if (color !== undefined) paint.color = color;
         if (backgroundColor !== undefined) paint.backgroundColor = backgroundColor;
+        if (borderColor !== undefined) paint.borderColor = borderColor;
         if (opacity !== undefined) paint.opacity = opacity;
         if (backgroundImage !== undefined) paint.backgroundImage = backgroundImage;
         if (styleTokens !== undefined) paint.styleTokens = styleTokens;

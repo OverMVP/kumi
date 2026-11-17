@@ -1,4 +1,5 @@
 import type { CssBorder, CssSide } from "../src/css-v1";
+import { ref } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { StatePaint } from "../src/style-states";
@@ -16,7 +17,9 @@ interface SurfaceTexture {
     texture: Texture;
     shown: boolean;
     masked: boolean;
-    color?: string;
+    red?: number;
+    green?: number;
+    blue?: number;
 }
 
 interface NativeBorder {
@@ -29,15 +32,20 @@ export interface CssSurfaceOptions {
     readonly environment?: StyleEnvironment;
     readonly color?: boolean;
     readonly image?: boolean;
+    readonly borderState?: boolean;
 }
 
 export interface CssSurface {
     setBorder(this: void, border?: CssBorder, radius?: number): Result<void>;
+    readonly borderPaint?: {
+        read(this: void, side: CssSide): string | undefined;
+        write(this: void, side: CssSide, red: number, green: number, blue: number): void;
+    };
     setBackgroundColor(this: void, r: number, g: number, b: number, a: number): void;
     setBackgroundImage(this: void, image?: BackgroundImage): void;
 }
 
-const sides = ["top", "right", "bottom", "left"] as const;
+export const borderSides = ["top", "right", "bottom", "left"] as const;
 const zeroInsets: Insets = [0, 0, 0, 0];
 const white = "Interface\\Buttons\\WHITE8X8";
 const maskWrap = "CLAMPTOBLACKADDITIVE";
@@ -53,7 +61,7 @@ export function borderInsets(this: void, border?: CssBorder): Insets {
 
 function readBorder(border: CssBorder | undefined, environment: StyleEnvironment | undefined): Result<NativeBorder> {
     const colors: NativeBorder["colors"] = {};
-    for (const side of sides) {
+    for (const side of borderSides) {
         const edge = border?.[side];
         if (edge === undefined) continue;
         const value = reveal(edge.width);
@@ -81,6 +89,9 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     const layers: SurfaceTexture[] = [];
     const edges: Record<CssSide, SurfaceTexture[]> = { top: [], right: [], bottom: [], left: [] };
     const used: Record<CssSide, number> = { top: 0, right: 0, bottom: 0, left: 0 };
+    const borderState = options.borderState === true
+        ? { base: ref<NativeBorder["colors"]>({}), drawn: {} as Partial<Record<CssSide, RGB>> }
+        : undefined;
     let color: SurfaceTexture | undefined;
     let image: SurfaceTexture | undefined;
     let mask: MaskTexture | undefined;
@@ -93,6 +104,14 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         if (layer.shown === visible) return;
         layer.texture.SetShown(visible);
         layer.shown = visible;
+    }
+
+    function tint(layer: SurfaceTexture, red: number, green: number, blue: number) {
+        if (layer.red === red && layer.green === green && layer.blue === blue) return;
+        layer.texture.SetVertexColor(red, green, blue, 1);
+        layer.red = red;
+        layer.green = green;
+        layer.blue = blue;
     }
 
     function attach(layer: SurfaceTexture, next: MaskTexture) {
@@ -209,7 +228,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         const endX = radius > 0 ? Math.max(radius, right) : 0;
         const startY = Math.max(radius, top);
         const endY = Math.max(radius, bottom);
-        for (const side of sides) used[side] = 0;
+        for (const side of borderSides) used[side] = 0;
         band("top", top, "TOPLEFT", "TOPRIGHT", startX, endX, true);
         band("bottom", bottom, "BOTTOMLEFT", "BOTTOMRIGHT", startX, endX, true);
         band("left", left, "TOPLEFT", "BOTTOMLEFT", startY, endY, false);
@@ -234,26 +253,38 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
                 previousRadius = radius;
                 previousInsets = insets;
             }
-            for (const side of sides) {
-                const paint = colors[side];
+            for (const side of borderSides) {
+                const base = colors[side];
+                if (base === undefined && borderState !== undefined) borderState.drawn[side] = undefined;
+                const paint = base === undefined ? undefined : borderState?.drawn[side] ?? base.rgb;
                 const parts = edges[side];
                 for (let index = 0; index < parts.length; index++) {
                     const part = parts[index];
                     if (paint === undefined || index >= used[side]) shown(part, false);
                     else {
-                        if (paint.literal !== part.color) {
-                            const [r, g, b] = paint.rgb;
-                            part.texture.SetVertexColor(r, g, b, 1);
-                            part.color = paint.literal;
-                        }
+                        tint(part, paint[0], paint[1], paint[2]);
                         shown(part, true);
                     }
                 }
             }
+            if (borderState !== undefined) borderState.base.value = colors;
             return ok(undefined);
         });
         return configured.ok ? configured.value : configured;
     }
+
+    const borderPaint: CssSurface["borderPaint"] = borderState === undefined ? undefined : {
+        read: side => borderState.base.value[side]?.literal,
+        write(side, red, green, blue) {
+            if (!scope.isActive() || borderState.base.value[side] === undefined) return;
+            const drawn = borderState.drawn[side] ??= [red, green, blue];
+            drawn[0] = red;
+            drawn[1] = green;
+            drawn[2] = blue;
+            const parts = edges[side];
+            for (let index = 0; index < used[side]; index++) tint(parts[index], red, green, blue);
+        },
+    };
 
     let colorR: number | undefined, colorG: number | undefined, colorB: number | undefined, colorA: number | undefined;
     function setBackgroundColor(r: number, g: number, b: number, a: number) {
@@ -311,5 +342,5 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         scope.protect(release);
         return cleanup;
     }
-    return ok({ setBorder, setBackgroundColor, setBackgroundImage });
+    return ok({ setBorder, borderPaint, setBackgroundColor, setBackgroundImage });
 }

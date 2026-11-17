@@ -42,6 +42,7 @@ function stateOpacity(value) {
 const stateProperties = {
     color: ["color", stateColor],
     "background-color": ["backgroundColor", stateColor],
+    "border-color": ["borderColor", stateColor],
     opacity: ["opacity", stateOpacity],
     "background-image": ["backgroundImage", parseBackgroundImage],
 };

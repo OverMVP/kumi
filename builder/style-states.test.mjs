@@ -30,10 +30,12 @@ test("parses state paint in the native style format and resolves typed tokens", 
     const tokens = new Map([["--bright", "#aBC102"], ["--dim", "0.5"], ["--tab-art", "atlas(tab-active)"]]);
     assert.deepEqual(parseStateDeclaration("color", "#aBC102"), ["color", "#aBC102"]);
     assert.deepEqual(parseStateDeclaration("background-color", "#123456"), ["backgroundColor", "#123456"]);
+    assert.deepEqual(parseStateDeclaration("border-color", "#aBC102"), ["borderColor", "#aBC102"]);
     assert.deepEqual(parseStateDeclaration("color", "var(--bright)", tokens), ["color", "var(--bright, #aBC102)"]);
     assert.deepEqual(parseStateDeclaration("background-color", "var(--bright)", tokens), [
         "backgroundColor", "var(--bright, #aBC102)",
     ]);
+    assert.deepEqual(parseStateDeclaration("border-color", "var(--bright)", tokens), ["borderColor", "var(--bright, #aBC102)"]);
     assert.deepEqual(parseStateDeclaration("opacity", "0"), ["opacity", 0]);
     assert.deepEqual(parseStateDeclaration("opacity", "1.000"), ["opacity", 1]);
     assert.deepEqual(parseStateDeclaration("opacity", "var(--dim)", tokens), ["opacity", 0.5]);

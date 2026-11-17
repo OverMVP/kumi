@@ -156,6 +156,18 @@ test("preserves flex/grid display, adds none, and keeps overflow fixed at mount"
     ]) assert.throws(() => single(prop, value, { state: true }), /Unsupported property .* in a style state/);
 });
 
+test("compiles border-color as paint without changing border geometry", () => {
+    const options = { state: true, tokens: tokens({ "--ink": "#224466", "--width": "2px" }) };
+    assert.deepEqual(single("border-color", "#Aa2299", options), { borderColor: "#Aa2299" });
+    assert.deepEqual(single("border-color", "var(--ink)", options), {
+        borderColor: "#224466",
+        styleTokens: [{ path: ["borderColor"], token: "--ink", kind: "color", fallback: "#224466" }],
+    });
+    assert.throws(() => single("border-color", "var(--width)", options), /Invalid value for border-color/);
+    assert.throws(() => single("border-color", "#112233 #445566", options), /Invalid value for border-color/);
+    assert.throws(() => single("border-left", "1px #112233", options), /Unsupported property border-left in a style state/);
+});
+
 test("emits typed native token recipes for inputs inside shorthands", () => {
     const options = { tokens: tokens({ "--space": "5px", "--ink": "#224466", "--weight": "600", "--align": "left" }) };
     assert.deepEqual(compile([

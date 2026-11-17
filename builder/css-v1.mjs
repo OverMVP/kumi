@@ -9,7 +9,7 @@ const sidesByProperty = new Map(sides.flatMap((side, index) => [
     ["margin-" + side, ["margin", index]], [side, [side]], ["border-" + side, ["border", side]],
 ]));
 const ordered = new Set(["margin", "border", "inset", ...sidesByProperty.keys()]);
-const stateProperties = new Set(["color", "background-color", "opacity", "background-image"]);
+const stateProperties = new Set(["color", "background-color", "border-color", "opacity", "background-image"]);
 const decimal = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const unitlessNumber = new RegExp(`^[+-]?${decimal}$`);
 const pixels = new RegExp(`^[+-]?${decimal}px$`);
@@ -226,6 +226,12 @@ export function compileCssDeclarations(declarations, {
     }
 
     function declare(property, source) {
+        if (state && property === "border-color") {
+            const resolved = bind(source, color, tokens);
+            if (resolved === undefined) return false;
+            write(["borderColor"], resolved);
+            return true;
+        }
         const side = sidesByProperty.get(property);
         if (property === "border" || side?.[0] === "border") {
             const fields = compound(source, "border", readBorder, ["width", "color"], tokens);

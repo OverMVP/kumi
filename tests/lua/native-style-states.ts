@@ -43,6 +43,7 @@ class Region {
     color: Channels = [1, 1, 1, 1];
     label?: Region;
     anchor?: Region;
+    mask?: Region;
     texture?: string;
     atlas?: string;
     entered = "";
@@ -111,7 +112,18 @@ class Region {
     SetPropagateMouseClicks(propagate: boolean) { this.secureWrite(); this.propagate = propagate; }
 
     CreateTexture(_name?: string, _layer?: string, _template?: string, level?: number) {
+        this.layoutWrite();
         return new Region("Texture", this.writes, this, level);
+    }
+    CreateMaskTexture() {
+        this.layoutWrite();
+        return new Region("MaskTexture", this.writes, this);
+    }
+    AddMaskTexture(mask: Region) { this.layoutWrite(); this.mask = mask; }
+    RemoveMaskTexture(mask: Region) {
+        check(this.mask === mask, "The released mask belongs to the texture");
+        this.layoutWrite();
+        this.mask = undefined;
     }
     CreateFontString() { return new Region("FontString", this.writes, this); }
     HasScript() { return this.kind !== "Texture" && this.kind !== "FontString"; }
@@ -376,6 +388,85 @@ function animatedPaint() {
     check(!test.pending() && test.writes.paint === paints && test.writes.layout === initialLayout, "Unmount cancels the scoped paint animation");
 }
 
+function mountedBorderStates() {
+    const test = fixture();
+    const hoverColor = ref("#00ffff");
+    const topColor = ref("#ff0000");
+    const rightEdge = ref("0px #ffff00");
+    let reduced = false;
+    const mounted = value(mountNative(test.parent, test.runtime, () => Transition({ duration: 0.2, timing: "linear", enter: "none", exit: "none",
+        children: createElement("div", {
+            cssVars: { "--hover-edge": hoverColor, "--top-color": topColor, "--right-edge": rightEdge },
+            style: {
+                borderRadius: 4,
+                border: { top: { width: 1, color: "#ff0000" }, right: { width: 0, color: "#ffff00" }, left: { width: 2, color: "#0000ff" } },
+                styleTokens: [
+                    { path: ["border", "top", "color"], token: "--top-color", kind: "color", fallback: "#ff0000" },
+                    { path: ["border", "right", "width"], token: "--right-edge", kind: "border", part: "width", fallback: 0 },
+                    { path: ["border", "right", "color"], token: "--right-edge", kind: "border", part: "color", fallback: "#ffff00" },
+                ],
+                stateStyles: [{ when: ["hover"], paint: { borderColor: "#00ffff", styleTokens: [
+                    { path: ["borderColor"], token: "--hover-edge", kind: "color", fallback: "#00ffff" },
+                ] } }],
+            },
+        }),
+    }), { reduceMotion: () => reduced, rounded: { applyMask: (mask, radius) => radius === 4 && mask.SetTexture("Fixture/Round4.tga") } }));
+    const frame = mounted.frame as unknown as Region;
+    const edges = () => frame.children.filter(child => child.kind === "Texture" && child.shown);
+    const mask = frame.children.find(child => child.kind === "MaskTexture");
+    const top = edges().filter(edge => color(edge, 1, 0, 0));
+    const left = edges().filter(edge => color(edge, 0, 0, 1));
+    check(mask?.anchor === frame && top.length > 1 && left.length > 1 && edges().length === top.length + left.length
+        && edges().every(edge => edge.mask === mask), "The rounded edge strips start with their own colors and share one mask");
+
+    const { layout } = test.writes;
+    hover(frame, true);
+    test.tick(0);
+    test.tick(0.05);
+    check(top.every(edge => color(edge, 0.75, 0.25, 0.25)) && left.every(edge => color(edge, 0, 0.25, 1)),
+        "The same hover color interpolates from each edge's own base color");
+    test.drain();
+    check(edges().every(edge => color(edge, 0, 1, 1)) && test.writes.layout === layout,
+        "The hover state repaints the existing masked strips without native geometry writes or allocation");
+
+    test.repaint(() => { topColor.value = "#00ff00"; });
+    check(edges().every(edge => color(edge, 0, 1, 1)), "Live base color changes preserve the active tint");
+    rightEdge.value = "1px #ffff00";
+    test.drain();
+    check(edges().length > top.length + left.length && edges().every(edge => edge.mask === mask && color(edge, 0, 1, 1)),
+        "Adding an authored edge during hover reuses the mask and honors the active tint");
+
+    test.repaint(() => { hoverColor.value = "#ff00ff"; });
+    check(edges().every(edge => color(edge, 1, 0, 1)), "A live state token updates all visible edges");
+    test.repaint(() => hover(frame, false));
+    const visible = edges();
+    check(top[0].shown && color(top[0], 0, 1, 0) && left[0].shown && color(left[0], 0, 0, 1)
+        && visible.some(edge => color(edge, 1, 1, 0))
+        && visible.every(edge => color(edge, 0, 1, 0) || color(edge, 0, 0, 1) || color(edge, 1, 1, 0)),
+        "Leaving restores the latest distinct colors on every visible strip");
+
+    reduced = true;
+    hover(frame, true);
+    test.tick(0);
+    check(!test.pending() && edges().every(edge => color(edge, 1, 0, 1)), "Reduced motion paints border color without a transition");
+    reduced = false;
+    hover(frame, false);
+    test.tick(0);
+    check(test.pending(), "Leaving can start a scoped border transition");
+    mounted.dispose();
+    const { paint } = test.writes;
+    test.tick(0.25);
+    check(!test.pending() && test.writes.paint === paint, "Unmount stops every edge's transition");
+
+    const unbordered = value(mountNative(test.parent, test.runtime, () => createElement("div", { style: {
+        borderRadius: 4, stateStyles: [{ when: ["hover"], paint: { borderColor: "#ffffff" } }],
+    } })));
+    const blank = unbordered.frame as unknown as Region;
+    test.repaint(() => hover(blank, true));
+    check(blank.children.length === 0, "A border-color state alone never creates border geometry or a mask");
+    unbordered.dispose();
+}
+
 function mountedCssInheritance() {
     const test = fixture();
     let caption: Region | undefined;
@@ -414,5 +505,6 @@ hoverWithoutClickCapture();
 mountedControls();
 protectedPaint();
 animatedPaint();
+mountedBorderStates();
 mountedCssInheritance();
 print("mounted styles: native states, combat-safe paint, scoped transitions and typography across portals");

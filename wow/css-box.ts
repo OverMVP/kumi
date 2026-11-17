@@ -25,6 +25,7 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     const created = createCssSurface(scope, frame, {
         rounded, environment, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
         image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
+        borderState: style.border !== undefined && paint?.usesBorderColor === true,
     });
     if (!created.ok) return created;
     const installed = scope.watchEffect(() => {
