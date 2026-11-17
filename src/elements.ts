@@ -1,0 +1,368 @@
+import type { ImageAsset } from "./images";
+import type { LayoutStyle } from "./flex-layout";
+import type { MountKeyedList } from "./keyed-list";
+import type { ReadonlyRef } from "./reactivity";
+import type { Result } from "./result";
+import type { StyleVariables } from "./style-variables";
+import { TextBinding, type TextRef } from "./text-children";
+import type { TransitionOptions } from "./transition";
+
+export type ColumnCount = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+
+export interface Style {
+    height?: number;
+    gap?: number;
+    columns?: ColumnCount;
+    maxScale?: number;
+}
+
+export interface Choice {
+    key: string;
+    label: string;
+}
+
+export interface Anchor {
+    point: "TOP" | "BOTTOM" | "LEFT" | "RIGHT" | "CENTER" | "TOPLEFT" | "TOPRIGHT" | "BOTTOMLEFT" | "BOTTOMRIGHT";
+    x?: number;
+    y?: number;
+}
+
+export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
+
+declare const nativeStatusBarValue: unique symbol;
+
+/** A numeric value or an opaque number supplied by a native host. */
+export type StatusBarValue = number | {
+    readonly [nativeStatusBarValue]: true;
+    readonly nativeValue: unknown;
+};
+
+export interface FocusTarget {
+    focus(this: void): boolean;
+    blur?(this: void): void;
+}
+
+export type FocusRef = (this: void, target?: FocusTarget) => void;
+
+/**
+ * Native handles by element kind. A platform adapter fills it in by declaration merging; `@kumi/wow`
+ * maps `frame` to its Frame type, `image` to Texture and so on. Kinds it leaves out receive `unknown`.
+ */
+export interface NativeHandles {}
+export type NativeHandle<Kind extends string> = Kind extends keyof NativeHandles ? NativeHandles[Kind] : unknown;
+/** Called with the native handle after the element and its children mount, and with nothing when it is released. */
+export type ElementRef<Kind extends string> = (this: void, handle?: NativeHandle<Kind>) => void;
+
+/** Combine callback refs for one element. */
+export function mergeRefs<Handle>(this: void, ...refs: readonly (((this: void, handle?: Handle) => void) | undefined)[]) {
+    return (handle?: Handle) => {
+        for (const ref of refs) ref?.(handle);
+    };
+}
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+type HeadingTag = `h${HeadingLevel}`;
+const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
+export type ElementKey = string | number;
+
+type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn">;
+type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
+
+export interface NativeStyle extends NativeLayoutStyle {
+    display?: LayoutStyle["display"];
+    gridTemplateColumns?: Binding<string>;
+    gridTemplateRows?: Binding<string>;
+    gridColumn?: Binding<`span ${number}`>;
+    zIndex?: number;
+    fontSize?: number;
+    opacity?: number;
+    color?: string;
+    backgroundColor?: string;
+}
+
+interface NativeLayout {
+    width?: Binding<number>;
+    height?: Binding<number>;
+    fullWidth?: boolean;
+    anchor?: Binding<Anchor>;
+    shown?: Binding<boolean>;
+    opacity?: Binding<number>;
+    className?: string;
+    cssVars?: StyleVariables;
+    style?: NativeStyle;
+}
+
+interface NativeProps {
+    frame: NativeLayout & { part?: string; ref?: ElementRef<"frame"> };
+    image: NativeLayout & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
+    scrollview: NativeLayout & {
+        contentHeight: Binding<number>;
+        ref?: ElementRef<"scrollview">;
+        onScroll?(this: void, offset: number): void;
+        onShow?(this: void): void;
+        onHide?(this: void): void;
+    };
+    text: NativeLayout & {
+        value: Binding<string>;
+        font?: string;
+        fontSize?: Binding<number>;
+        color?: Binding<string>;
+        align?: "LEFT" | "CENTER" | "RIGHT";
+        heading?: HeadingLevel;
+        ref?: ElementRef<"text">;
+    };
+    statusbar: NativeLayout & {
+        part?: string;
+        min: Binding<StatusBarValue>;
+        max: Binding<StatusBarValue>;
+        value: Binding<StatusBarValue>;
+        smooth?: boolean;
+        ref?: ElementRef<"statusbar">;
+    };
+    button: NativeLayout & {
+        value: Binding<string>;
+        ariaLabel?: string;
+        unstyled?: boolean;
+        disabled?: Binding<boolean>;
+        ref?: ElementRef<"button">;
+        onClick?(this: void): void;
+        onPointerEnter?(this: void): void;
+        onPointerLeave?(this: void): void;
+        onDrag?(this: void, offsetY: number): void;
+        onDragEnd?(this: void, offsetY: number): void;
+        onDragCancel?(this: void): void;
+    };
+    editbox: NativeLayout & {
+        value: Binding<string>;
+        type?: "text" | "search" | "password";
+        label?: string;
+        placeholder?: string;
+        unstyled?: boolean;
+        disabled?: Binding<boolean>;
+        maxLetters?: number;
+        ref?: FocusRef;
+        onChange?(this: void, value: string): void;
+        onFocus?(this: void): void;
+        onBlur?(this: void): void;
+        onEnter?(this: void, value: string): void;
+        onEscape?(this: void): void;
+    };
+    checkbox: NativeLayout & {
+        checked: Binding<boolean>;
+        disabled?: Binding<boolean>;
+        label: string;
+        onChange?(this: void, checked: boolean): void;
+    };
+    range: NativeLayout & {
+        value: Binding<number>;
+        disabled?: Binding<boolean>;
+        label: string;
+        min: number;
+        max: number;
+        step?: number;
+        onChange?(this: void, value: number): void;
+    };
+    listbox: NativeLayout & {
+        value: Binding<string>;
+        disabled?: Binding<boolean>;
+        label: string;
+        items?: readonly Choice[];
+        placeholder?: string;
+        onChange?(this: void, value: string): void;
+    };
+}
+
+type LabelProps<Props> = Omit<Props, "value"> & {
+    value?: Binding<string>;
+    children?: UINode;
+};
+
+type HeadingElements = Record<HeadingTag, LabelProps<Omit<NativeProps["text"], "heading">>>;
+
+type TextInput = NativeProps["editbox"] & { type?: "text" | "search" | "password" };
+type CheckboxInput = NativeProps["checkbox"] & { type: "checkbox"; value?: never };
+type RangeInput = NativeProps["range"] & { type: "range"; checked?: never };
+
+interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingElements {
+    frame: PropsWithChildren<NativeProps["frame"]>;
+    scrollview: PropsWithChildren<NativeProps["scrollview"]>;
+    box: PropsWithChildren<NativeProps["frame"]>;
+    div: PropsWithChildren<NativeProps["frame"]>;
+    text: LabelProps<NativeProps["text"]>;
+    span: LabelProps<NativeProps["text"]>;
+    button: Omit<NativeProps["button"], "value"> & { value?: Binding<string>; children?: UINode };
+    input: (TextInput & { checked?: never }) | CheckboxInput | RangeInput;
+    select: PropsWithChildren<NativeProps["listbox"]>;
+    option: { value: string; children?: string | number };
+}
+
+export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: IntrinsicProps[Tag] & { key?: ElementKey } };
+export type NativeTag = keyof NativeIntrinsicElements;
+export type NativeKind<Tag extends NativeTag> = Tag extends "box" | "div" ? "frame"
+    : Tag extends HeadingTag | "span" ? "text"
+        : Tag extends "input" ? "editbox" | "checkbox" | "range"
+            : Tag extends "select" ? "listbox" : Tag extends "option" ? "selectItem" : Tag;
+
+export interface CustomElements {}
+
+interface BuiltInProps extends NativeProps {
+    fragment: Record<never, never>;
+    keyedList: { mount: MountKeyedList };
+    transition: TransitionOptions;
+    selectItem: { value: string; label: string };
+    slot: NativeLayout & { name: string };
+}
+
+type Props = BuiltInProps & CustomElements;
+type Kind = keyof Props;
+export interface Element<K extends Kind> {
+    kind: K;
+    key?: ElementKey;
+    props: Props[K];
+    children: UIElement[];
+}
+
+export type UIElement = { [K in Kind]: Element<K> }[Kind];
+export type UINode = UIElement | readonly UINode[] | TextRef | string | number | boolean | null | undefined;
+type RenderChild = (this: void, ...args: never[]) => UIElement;
+type Children = { children?: UINode };
+export type PropsWithChildren<Props extends object = object> = Props & Children;
+export type FC<Props extends object = object, Output extends UIElement = UIElement> =
+    (this: void, props: PropsWithChildren<Props>) => Output;
+
+function isElement(node: UINode): node is UIElement {
+    return node != null && typeof node === "object" && "kind" in node;
+}
+
+function isNodeList(node: readonly UINode[] | TextRef): node is readonly UINode[] {
+    if (Object.getOwnPropertyDescriptor(node, "length") !== undefined && Array.isArray(node)) return true;
+    // TSTL arrays have numeric keys, including when the first child is nil.
+    // Empty getter-backed refs can have no own keys in Lua.
+    return node.constructor === undefined && Object.getOwnPropertyDescriptor(node, "value") === undefined
+        && Object.keys(node).every(key => typeof key === "number");
+}
+
+function appendChild(child: UINode, result: UIElement[]): void {
+    if (child == null || typeof child === "boolean" || typeof child === "function") return;
+    if (typeof child === "string" || typeof child === "number") {
+        result.push({ kind: "text", props: { value: String(child) }, children: [] });
+    } else if (isElement(child)) {
+        if (child.kind === "fragment" && child.key === undefined) {
+            for (const node of child.children) result.push(node);
+        } else result.push(child);
+    } else if (isNodeList(child)) {
+        // Lua's nil entries can leave holes in a JSX list. Keep the remaining children in order.
+        const entries = Object.entries(child);
+        entries.sort((left, right) => Number(left[0]) - Number(right[0]));
+        for (const [, item] of entries) appendChild(item, result);
+    } else {
+        result.push({ kind: "text", props: { value: new TextBinding([child]) }, children: [] });
+    }
+}
+
+function normalizeChildren(children?: UINode): UIElement[] {
+    if (children != null && typeof children === "object" && !isElement(children) && isNodeList(children)
+        && Object.keys(children).length === children.length
+        && !children.some(child => !isElement(child) || child.kind === "fragment" && child.key === undefined)) {
+        return children as UIElement[];
+    }
+    const nodes: UIElement[] = [];
+    appendChild(children, nodes);
+    return nodes;
+}
+
+function textChildren(nodes: UIElement[]): Binding<string> {
+    let text = "";
+    let parts: Binding<string>[] | undefined;
+    function collect(children: UIElement[]): void {
+        for (const node of children) {
+            if (node.kind === "fragment") collect(node.children);
+            else if (node.kind === "text") {
+                const { value } = node.props;
+                if (parts) parts.push(value);
+                else if (typeof value === "string") text += value;
+                else parts = text === "" ? [value] : [text, value];
+            }
+        }
+    }
+    collect(nodes);
+    return parts ? TextBinding.join(parts) : text;
+}
+
+function optionLabel(nodes: UIElement[]): string {
+    let text = "";
+    for (const node of nodes) if (node.kind === "text" && typeof node.props.value === "string") text += node.props.value;
+    return text;
+}
+
+export function createElement<K extends NativeTag>(
+    this: void, component: K, props: NativeIntrinsicElements[K] | undefined, ...children: UINode[]
+): Element<NativeKind<K>>;
+export function createElement<P, E extends UIElement>(
+    this: void,
+    component: (this: void, props: P) => E,
+    props: P | undefined,
+    ...children: (UINode | RenderChild)[]
+): E;
+export function createElement<P>(
+    this: void,
+    component: NativeTag | ((this: void, props: P) => UIElement),
+    props: P | undefined,
+    ...children: (UINode | RenderChild)[]
+): UIElement {
+    const inputs = props === undefined ? {} as P : props;
+    const { key } = inputs as { key?: ElementKey };
+    const supplied = (inputs as { children?: UINode | RenderChild }).children;
+    // Lua's array length can skip explicit children after nil entries.
+    const hasChildren = children.length > 0 || Object.keys(children).length > 0;
+    const child = hasChildren ? children[0] : supplied;
+    if (typeof component !== "string" && typeof child === "function"
+        && (!hasChildren || Object.keys(children).length === 1)) {
+        return assignKey(component({ ...inputs, children: child }), key);
+    }
+    const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
+    if (typeof component === "string") {
+        if (component === "box" || component === "div") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
+        if (component === "input") {
+            const { type } = inputs as NativeIntrinsicElements["input"];
+            const kind = type === "checkbox" || type === "range" ? type : "editbox";
+            return { kind, key, props: inputs, children: [] } as UIElement;
+        }
+        if (component === "option") {
+            const { value } = inputs as NativeIntrinsicElements["option"];
+            return { kind: "selectItem", key, props: { value, label: optionLabel(nodes) || value }, children: [] };
+        }
+        if (component === "select") {
+            const items = nodes.flatMap(node => node.kind === "selectItem" ? [{ key: node.props.value, label: node.props.label }] : []);
+            const props = inputs as NativeIntrinsicElements["select"];
+            return { kind: "listbox", key, props: { ...props, items: props.items ?? items }, children: [] };
+        }
+        const heading = headingLevels[component as HeadingTag];
+        if (component === "text" || component === "span" || component === "button" || heading !== undefined) {
+            const kind = component === "button" ? "button" : "text";
+            const label = (inputs as { value?: Binding<string> }).value;
+            if (component === "button" && (inputs as NativeIntrinsicElements["button"]).unstyled === true) {
+                return { kind, key, props: { ...inputs, value: label ?? "" }, children: nodes } as UIElement;
+            }
+            if (label !== undefined && heading === undefined) return { kind, key, props: inputs, children: nodes } as UIElement;
+            return { kind, key, props: { ...inputs, value: label ?? textChildren(nodes), heading }, children: [] } as UIElement;
+        }
+        return { kind: component, key, props: inputs, children: nodes } as UIElement;
+    }
+    return assignKey(component({ ...inputs, children: nodes }), key);
+}
+
+function assignKey(element: UIElement, key: ElementKey | undefined): UIElement {
+    return key === undefined || element.key === key ? element : { ...element, key };
+}
+
+export function createNode<K extends Kind>(this: void, kind: K, props: PropsWithChildren<Props[K]>): Element<K> {
+    return { kind, props, children: normalizeChildren(props.children) };
+}
+
+function define<K extends Kind>(kind: K) {
+    return (props: PropsWithChildren<Props[K]>): Element<K> => createNode(kind, props);
+}
+
+export const Fragment = define("fragment");
+export const Transition = define("transition");
+export const Slot = define("slot");

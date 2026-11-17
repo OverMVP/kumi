@@ -1,0 +1,42 @@
+import type { UIElement } from "../src/elements";
+import { fail, ok } from "@kumi/core";
+import { collectRoutes, renderRoute, type RouteLayoutProps } from "./routes";
+
+export type { RouteContext, RouteLayoutProps } from "./routes";
+
+type PageFactory<Context> = (this: void, context: Context) => UIElement;
+type PageModule = { default: PageFactory<never> | { render: PageFactory<never> } };
+type ContextReader<Definition> = Definition extends PageFactory<infer Context> ? PageFactory<Context>
+    : Definition extends { render: PageFactory<infer Context> } ? PageFactory<Context> : never;
+type PageContext<Page extends PageModule> = ContextReader<Page["default"]> extends PageFactory<infer Context> ? Context : never;
+type Layout<Context> = (this: void, props: RouteLayoutProps<Context>) => UIElement;
+
+export function createRouter<Page extends PageModule, Path extends string = string>(files: {
+    pages: Record<string, Page>;
+    layouts: Record<string, Layout<PageContext<Page>>>;
+    paths?: readonly Path[];
+}) {
+    const registry = collectRoutes(files);
+    if (!registry.ok) return registry;
+    const routes = new Map<Path, NonNullable<ReturnType<typeof registry.value.get>>>();
+    const paths = files.paths ?? Array.from(registry.value.keys()) as Path[];
+    for (const path of paths) {
+        const route = registry.value.get(path);
+        if (!route || routes.has(path)) return fail(`Invalid generated route: ${path}`);
+        routes.set(path, route);
+    }
+    if (routes.size !== registry.value.size) return fail("Generated routes are missing paths");
+
+    return ok({
+        entries: () => routes.entries(),
+        match: (path: string) => routes.get(path as Path),
+        has: (path: string): path is Path => routes.has(path as Path),
+        render(this: void, path: Path, context: PageContext<Page>) {
+            const route = routes.get(path);
+            if (!route) return;
+            const definition = route.page.default;
+            const page = (typeof definition === "function" ? definition : definition.render) as PageFactory<PageContext<Page>>;
+            return renderRoute(page, route.layouts, context);
+        },
+    });
+}

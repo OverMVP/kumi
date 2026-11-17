@@ -1,0 +1,68 @@
+/** Color channels in the range used by WoW and normalized CSS conversions. */
+export type RGB = [red: number, green: number, blue: number];
+export type RGBA = [...RGB, alpha: number];
+
+export function isRGB(this: void, value: unknown): value is RGB {
+    if (typeof value !== "object" || value === null) return false;
+    const color = value as readonly unknown[];
+    const red = color[0], green = color[1], blue = color[2];
+    return typeof red === "number" && Number.isFinite(red)
+        && typeof green === "number" && Number.isFinite(green)
+        && typeof blue === "number" && Number.isFinite(blue);
+}
+
+export function copyRGB(this: void, color: Readonly<RGB>): RGB {
+    return [color[0], color[1], color[2]];
+}
+
+export function mixRGB(this: void, from: Readonly<RGB>, to: Readonly<RGB>, share: number): RGB {
+    return [
+        from[0] + (to[0] - from[0]) * share,
+        from[1] + (to[1] - from[1]) * share,
+        from[2] + (to[2] - from[2]) * share,
+    ];
+}
+
+function linearChannel(value: number) {
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance(red: number, green: number, blue: number) {
+    return 0.2126 * linearChannel(red) + 0.7152 * linearChannel(green) + 0.0722 * linearChannel(blue);
+}
+
+/** Contrast ratio between two normalized sRGB colors. */
+export function contrastRatio(this: void, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
+    const left = luminance(r1, g1, b1);
+    const right = luminance(r2, g2, b2);
+    return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+}
+
+export function colorContrast(this: void, first: Readonly<RGB>, second: Readonly<RGB>): number {
+    return contrastRatio(first[0], first[1], first[2], second[0], second[1], second[2]);
+}
+
+const hexDigits = "0123456789abcdef";
+
+function toHexChannel(channel: number): string {
+    const normalized = Number.isFinite(channel) ? Math.max(0, Math.min(1, channel)) : 0;
+    const byte = Math.round(normalized * 255);
+    return hexDigits.charAt(Math.floor(byte / 16)) + hexDigits.charAt(byte % 16);
+}
+
+export function rgbToHex(this: void, [red, green, blue]: Readonly<RGB>): string {
+    return "#" + toHexChannel(red) + toHexChannel(green) + toHexChannel(blue);
+}
+
+export function hexToRGB(this: void, value: string): RGB | undefined {
+    const hex = (value.startsWith("#") ? value.slice(1) : value).toLowerCase();
+    if (hex.length !== 6) return undefined;
+    const channels: RGB = [0, 0, 0];
+    for (let index = 0; index < 3; index++) {
+        const high = hexDigits.indexOf(hex.charAt(index * 2));
+        const low = hexDigits.indexOf(hex.charAt(index * 2 + 1));
+        if (high < 0 || low < 0) return undefined;
+        channels[index] = (high * 16 + low) / 255;
+    }
+    return channels;
+}

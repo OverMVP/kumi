@@ -1,0 +1,122 @@
+import type { LuaMultiReturn, SecretValue, SimpleFont, WoWGlobals } from "@kumi/wow-generated";
+import type { FrameParent } from "./frames";
+
+export type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
+
+type BaseUnitToken = Lowercase<Exclude<keyof WoWGlobals["Enum"]["UnitTokenType"], "None">>;
+export type UnitToken = BaseUnitToken | `${BaseUnitToken}target` | `${BaseUnitToken}targettarget`;
+
+type UnitClassResult = ReturnType<WoWGlobals["UnitClass"]>;
+
+interface TimerHandle {
+    Cancel(this: TimerHandle): void;
+    IsCancelled(this: TimerHandle): boolean;
+}
+
+// Blizzard describes the callback for these functions. The value they return is the timer handle.
+type TimerApi = Omit<WoWGlobals["C_Timer"], "NewTimer" | "NewTicker"> & {
+    NewTimer(this: void, seconds: number, callback: (this: void, timer: TimerHandle) => void): TimerHandle;
+    NewTicker(this: void, seconds: number, callback: (this: void, timer: TimerHandle) => void, iterations?: number): TimerHandle;
+};
+
+interface MerchantApi {
+    GetNumJunkItems?(this: void): number;
+    IsSellAllJunkEnabled?(this: void): boolean;
+    SellAllJunkItems?(this: void): void;
+}
+
+// Native globals omitted by Blizzard's generated API documentation.
+interface LegacyGlobals {
+    CreateFont(this: void, name: string): SimpleFont;
+    CreateColor?(this: void, red: number, green: number, blue: number, alpha: number): unknown;
+    readonly CurveConstants?: { readonly ScaleTo100?: Parameters<WoWGlobals["UnitHealthPercent"]>[2] };
+    readonly C_MerchantFrame?: MerchantApi;
+    readonly C_PetBattles?: WoWGlobals["C_PetBattles"] & { CancelPVPDuel?(this: void): void };
+    readonly NUM_BAG_SLOTS?: number;
+    readonly NUM_TOTAL_EQUIPPED_BAG_SLOTS?: number;
+    readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
+    readonly LE_PARTY_CATEGORY_HOME?: number;
+    readonly LE_PARTY_CATEGORY_INSTANCE?: number;
+    GetNumGroupMembers(this: void, category?: number): number;
+    GetNumSubgroupMembers?(this: void, category?: number): number;
+    GetInventoryItemDurability?(this: void, slot: number): LuaMultiReturn<[
+        current?: number | SecretValue<number>, maximum?: number | SecretValue<number>,
+    ]>;
+    GetInventoryItemTexture?(this: void, unit: string, slot: number): number | string | SecretValue<number | string> | undefined;
+    IsInRaid(this: void, category?: number): boolean;
+    readonly RAID_CLASS_COLORS?: Readonly<Partial<Record<string, { readonly r: number; readonly g: number; readonly b: number }>>>;
+    readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
+    readonly TooltipDataProcessor?: {
+        readonly AllTypes?: unknown;
+        AddTooltipPostCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown, data: unknown) => void): void;
+    };
+    AcceptQuest?(this: void): void;
+    CompleteQuest?(this: void): void;
+    IsQuestCompletable?(this: void): boolean;
+    GetNumQuestChoices?(this: void): number;
+    GetQuestReward?(this: void, choice: number): void;
+    GetNumLootItems?(this: void): number;
+    LootSlot?(this: void, slot: number): void;
+    GetLFGRoleUpdate?(this: void): LuaMultiReturn<[
+        active: boolean | SecretValue<boolean>, firstRole: unknown, secondRole: unknown, thirdRole: unknown,
+        fourthRole: unknown, isPvP?: boolean | SecretValue<boolean>,
+    ]>;
+    LFDRoleCheckPopup_GetRolesChecked?(this: void): LuaMultiReturn<[
+        tank: boolean | SecretValue<boolean>, healer: boolean | SecretValue<boolean>, damage: boolean | SecretValue<boolean>,
+    ]>;
+    CompleteLFGRoleCheck?(this: void, accepted: boolean): boolean | undefined;
+    GetLFGRoles?(this: void): LuaMultiReturn<[
+        leader: boolean | SecretValue<boolean>, tank: boolean, healer: boolean, damage: boolean,
+    ]>;
+    SetLFGRoles?(this: void, leader: boolean, tank: boolean, healer: boolean, damage: boolean): void;
+    SetPVPRoles?(this: void, tank: boolean, healer: boolean, damage: boolean): void;
+    IsGuildMember?(this: void, guid: string): boolean;
+    AcceptGroup?(this: void): void;
+    CancelDuel?(this: void): void;
+    CanCancelScene?(this: void): boolean;
+    CancelScene?(this: void): void;
+    CanMerchantRepair?(this: void): boolean;
+    CanGuildBankRepair?(this: void): boolean;
+    GetGuildBankMoney?(this: void): number;
+    GetGuildBankWithdrawMoney?(this: void): number;
+    GetMerchantNumItems?(this: void): number;
+    GetMoneyString?(this: void, copper: number, separateThousands?: boolean): string;
+    GetRepairAllCost?(this: void): LuaMultiReturn<[cost: number, canRepair: boolean]>;
+    RepairAllItems?(this: void, guildBank?: boolean): void;
+    GetNumMacros?(this: void): LuaMultiReturn<[account: number, character: number]>;
+    GetMacroIndexByName?(this: void, name: string): number;
+    GetMacroInfo?(this: void, macro: number | string): LuaMultiReturn<[name?: string, icon?: number, body?: string]>;
+    CreateMacro?(this: void, name: string, icon: number | string, body: string, perCharacter: boolean): number | undefined;
+    EditMacro?(this: void, index: number, name?: string, icon?: number | string, body?: string): number | undefined;
+    PickupMacro?(this: void, macro: number | string): void;
+    IsPlayerSpell?(this: void, spellID: number): boolean;
+    geterrorhandler(this: void): (this: void, error: unknown) => void;
+}
+
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
+    readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
+        GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
+    };
+    readonly C_PartyInfo: WoWGlobals["C_PartyInfo"] & { InitiateRolePoll?(this: void): boolean | void };
+    readonly C_Timer: TimerApi;
+    readonly Constants: Omit<WoWGlobals["Constants"], "MacroConsts"> & {
+        readonly MacroConsts?: { readonly MAX_ACCOUNT_MACROS?: number; readonly MAX_CHARACTER_MACROS?: number };
+    };
+    readonly UIParent: FrameParent;
+    IsInGroup(this: void, category?: number): boolean;
+    UnitClass(this: void, unit: UnitToken): UnitClassResult;
+    // The client can return a token as a plain string, even when its documentation lists UnitToken.
+    UnitClass<const Token extends string>(this: void, unit: Token & (string extends Token ? unknown : never)): UnitClassResult;
+};
+declare const issecretvalue: ((this: void, value: unknown) => boolean) | undefined;
+
+/** Direct Lua API. Calls can still be restricted by the client. */
+export const api = _G;
+
+export function isSecret(value: unknown): boolean {
+    return issecretvalue?.(value) === true;
+}
+
+export function reveal<T>(value: T | SecretValue<T> | undefined): T | undefined {
+    return isSecret(value) ? undefined : value as T;
+}

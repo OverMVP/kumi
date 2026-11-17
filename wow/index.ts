@@ -1,0 +1,88 @@
+import { createFrameDriver } from "../src";
+import { clock } from "./clock";
+import type { WoWApi } from "./contract";
+import { api, isSecret, reveal } from "./native";
+import { cvars } from "./cvars";
+import { rawField } from "./lua-table";
+export { api, isSecret, reveal } from "./native";
+export { nativeRef, secretSafeEquals } from "./secret-ref";
+export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
+export { createFrame, smoothStatusBarValue } from "./frames";
+export { createFontCache, type FontCache, type FontCacheOptions, type FontObject, type FontOutline } from "./font-cache";
+export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
+export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
+export { reparentFrame } from "./reparent-frame";
+export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
+export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
+export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
+export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
+export { createCastClock, type CastClockOptions } from "./cast-clock";
+export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./cast-text";
+export { renderUnitHealthText, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
+export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
+    Region, StatusBar, Texture } from "./frames";
+export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
+export { createEvents } from "./events";
+export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
+export { moduleEvents, OnEvent } from "./module-events";
+export { hookScript, hookSecureMethod } from "./native-hooks";
+export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
+export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
+export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
+export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
+export { createAuraContainer } from "./aura-container";
+export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type AuraDurationTextOptions, type AuraStackTextOptions } from "./aura-countdown";
+export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";
+export { createHealPrediction, type HealPrediction, type HealPredictionLook, type HealPredictionOptions, type HealPredictionStyle } from "./heal-prediction";
+export { openColorPicker, type ColorPickerOptions } from "./color-picker";
+export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraGroupFilter } from "./aura-container";
+export { findSlashCommand } from "./commands";
+export { macroBook } from "./macro-book";
+export { createWoWCVars, cvars, rawCVars } from "./cvars";
+export type { WoWCVarEntry, WoWCVarInfo, WoWRawCVars } from "./cvars";
+export { wowCVarSchema } from "./cvar-schema";
+export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
+export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation } from "./animation";
+export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
+    NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
+export { mountNative, statusBarValue } from "./view";
+export type { NativeRootLayer, NativeViewOptions } from "./view";
+export type { FrameStrata } from "./frame-layer";
+export type { CreateScrollArea, ScrollArea } from "./scroll-view";
+export { protect } from "./protect";
+export { luaString } from "./lua-string";
+export { formatWoWNumber } from "./number-format";
+export { clampWoWNumber } from "./number-input";
+export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
+export { rawField, setRawField, weakKeys } from "./lua-table";
+export { savedVariablesStorage, type SavedVariablesOptions } from "./saved-variables";
+export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
+
+declare const DoReadyCheck: ((this: void) => void) | undefined;
+
+export { clock } from "./clock";
+
+const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
+export const frameTiming = {
+    nowMs: () => profileClock?.() ?? api.GetTime() * 1000,
+    inCombat: () => api.InCombatLockdown() === true,
+};
+export const frameDriver = createFrameDriver(clock, frameTiming);
+
+export const wow: WoWApi = {
+    cvars,
+    now: () => api.GetTime(),
+    inCombat: frameTiming.inCombat,
+    spellIcon: spellId => {
+        if (isSecret(spellId) || !api.C_Spell) return undefined;
+        const [icon] = api.C_Spell.GetSpellTexture(spellId);
+        return reveal(icon);
+    },
+    party: {
+        inGroup: category => api.IsInGroup(category) === true,
+        isLeader: () => api.UnitIsGroupLeader("player") === true,
+        isAssistant: () => api.UnitIsGroupAssistant?.("player") === true,
+        readyCheck: () => { (api.C_PartyInfo?.DoReadyCheck ?? DoReadyCheck)?.(); },
+        countdown: seconds => api.C_PartyInfo?.DoCountdown?.(seconds) === true,
+    },
+};

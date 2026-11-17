@@ -1,0 +1,214 @@
+use std::env;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{absolute, Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+
+mod assets;
+mod compiler;
+mod config;
+mod entries;
+mod lua_data;
+mod routes;
+mod wow_client;
+mod wow_types;
+
+fn modules(directory: &Path) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let path = entry?.path();
+        if let Some(file) = path.file_name().and_then(|name| name.to_str()) {
+            if let Some(name) = file.strip_suffix(".module.json") {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+fn build() -> Result<bool, Box<dyn std::error::Error>> {
+    let root = env::current_dir()?;
+    let mut workspace = root.clone();
+    let mut selected = Vec::new();
+    let mut check = false;
+    let mut dev = false;
+    let mut api_only = false;
+    let mut diff = false;
+    let mut lua_only = false;
+    let mut routes_only = false;
+    let mut routes_dir = None;
+    let mut compile_source = None;
+    let mut image_source = None;
+    let mut image_output = None;
+    let mut image_input_tga = false;
+    let mut packager = None;
+    let mut addons_dir = None;
+    let mut source = wow_client::Source {
+        docs: wow_client::path_option("KUMI_WOW_DOCS"),
+        install: wow_client::path_option("KUMI_WOW_INSTALL"),
+        product: env::var("KUMI_WOW_PRODUCT").unwrap_or_else(|_| "wow".to_owned()),
+        extractor: wow_client::path_option("KUMI_WOW_EXTRACTOR"),
+        listfile: wow_client::path_option("KUMI_WOW_LISTFILE"),
+    };
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let value = || format!("Expected a value after {arg}");
+        match arg.as_str() {
+            "build" => {}
+            "wow-api" => api_only = true,
+            "routes" => routes_only = true,
+            "compile" => compile_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "image" => image_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--image-output" => image_output = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--image-input-tga" => image_input_tga = true,
+            "--routes-dir" => routes_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--check" => check = true,
+            "--diff" => diff = true,
+            "--dev" => dev = true,
+            "--lua-only" => lua_only = true,
+            "--workspace" => workspace = absolute(args.next().ok_or_else(value)?)?,
+            "--packager" => packager = Some(absolute(args.next().ok_or_else(value)?)?),
+            "--addons-dir" => addons_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--docs" => source.docs = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--wow" => source.install = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--product" => source.product = args.next().ok_or_else(value)?,
+            "--extractor" => source.extractor = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--listfile" => source.listfile = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            _ if !arg.starts_with('-') => {
+                if !selected.contains(&arg) {
+                    selected.push(arg);
+                }
+            }
+            _ => return Err(format!("Unknown option {arg}").into()),
+        }
+    }
+    let output = workspace.join(if dev { ".kumi" } else { "build" });
+    if let Some(input) = image_source {
+        let output = image_output.ok_or("Expected --image-output for image")?;
+        let source = if input == Path::new("-") {
+            input
+        } else {
+            workspace.join(input)
+        };
+        assets::build(&source, &workspace.join(output), check, image_input_tga)?;
+        return Ok(true);
+    }
+    if image_output.is_some() {
+        return Err("--image-output requires the image command".into());
+    }
+    if image_input_tga {
+        return Err("--image-input-tga requires the image command".into());
+    }
+    if let Some(input) = compile_source {
+        let input = absolute(workspace.join(input))?;
+        let stem = input
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .ok_or("Invalid TypeScript filename")?;
+        compiler::compile(
+            &root,
+            &input,
+            &output.join("compiler").join(format!("{stem}.lua")),
+            check,
+        )?;
+        return Ok(true);
+    }
+    if routes_only || routes_dir.is_some() {
+        let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));
+        routes::generate(&workspace, &root, &output, check)?;
+        if routes_only {
+            return Ok(true);
+        }
+    }
+    let package = !check && !dev && !lua_only && !api_only && selected.is_empty();
+    let install = if package {
+        match addons_dir {
+            Some(path) => Some(path),
+            None => config::addons_dir(&root)?,
+        }
+    } else if addons_dir.is_some() {
+        return Err("--addons-dir requires a complete addon build".into());
+    } else {
+        None
+    };
+    source.generate(&workspace, &output.join("types/wow-api.d.ts"), check, diff)?;
+    if api_only {
+        return Ok(true);
+    }
+    let available = modules(&root.join("modules"))?;
+    for module in &selected {
+        if !available.contains(module) {
+            return Err(
+                format!("Unknown module {module}. Modules: {}", available.join(", ")).into(),
+            );
+        }
+    }
+    if selected.is_empty() {
+        selected = available;
+    }
+    if selected.is_empty() {
+        return Err("No module configurations found".into());
+    }
+
+    let entries = entries::generate(&workspace, &root, &output, &selected, check)?;
+    let executable = env::current_exe()?;
+    let mut children = Vec::new();
+    for module in selected {
+        let mut command = Command::new("node");
+        command
+            .current_dir(&root)
+            .args(["scripts/build.mjs", &module])
+            .env("KUMI_OUTPUT", &output)
+            .env("KUMI_PACK_BIN", &executable)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(entry) = entries.get(&module) {
+            command.env("KUMI_BUNDLE_ENTRY", entry);
+        }
+        if check {
+            command.arg("--check");
+        }
+        children.push((module, command.spawn()));
+    }
+
+    let mut succeeded = true;
+    for (module, child) in children {
+        match child.and_then(|child| child.wait_with_output()) {
+            Ok(output) => {
+                io::stdout().write_all(&output.stdout)?;
+                io::stderr().write_all(&output.stderr)?;
+                succeeded &= output.status.success();
+            }
+            Err(error) => {
+                eprintln!("{module}: {error}");
+                succeeded = false;
+            }
+        }
+    }
+    if succeeded && package {
+        if let Some(packager) = packager {
+            let mut command = Command::new("node");
+            command
+                .current_dir(&root)
+                .arg(packager)
+                .env("KUMI_OUTPUT", &output);
+            if let Some(target) = install {
+                command.env("KUMI_ADDONS_DIR", workspace.join(target));
+            }
+            succeeded = command.status()?.success();
+        }
+    }
+    Ok(succeeded)
+}
+
+fn main() -> ExitCode {
+    match build() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

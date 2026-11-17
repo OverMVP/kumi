@@ -1,0 +1,65 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": [
+      "ES2020"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react",
+    "jsxFactory": "createElement",
+    "jsxFragmentFactory": "Fragment",
+    "strict": true,
+    "experimentalDecorators": true,
+    "noEmit": true,
+    "types": [],
+    "paths": {
+      "@kumi/core": [
+        "./src/index.ts"
+      ],
+      "@kumi/form": [
+        "./form/index.ts"
+      ],
+      "@kumi/translate": [
+        "./translate/index.ts"
+      ],
+      "@kumi/validate": [
+        "./validate/index.ts"
+      ],
+      "@kumi/state": [
+        "./state/index.ts"
+      ],
+      "@kumi/router": [
+        "./router/index.ts"
+      ],
+      "@kumi/animation": [
+        "./animation/index.ts"
+      ],
+      "@kumi/wow": [
+        "./wow/index.ts"
+      ],
+      "@kumi/wow-generated": [
+        "./build/types/wow-api.d.ts",
+        "./.kumi/types/wow-api.d.ts",
+        "../build/types/wow-api.d.ts",
+        "../.kumi/types/wow-api.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "config.ts",
+    "src/**/*.ts",
+    "state/**/*.ts",
+    "form/**/*.ts",
+    "validate/**/*.ts",
+    "translate/**/*.ts",
+    "router/**/*.ts",
+    "wow/**/*.ts",
+    "motion/**/*.ts",
+    "animation/**/*.ts",
+    "utils/**/*.ts",
+    "tests/**/*.ts",
+    "examples/**/*.ts",
+    "examples/**/*.tsx"
+  ]
+}

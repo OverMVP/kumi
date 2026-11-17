@@ -1,0 +1,170 @@
+# Working on kumi
+
+- Keep TSX, reactive scheduling, context, and themes in `src/`. It has no game, DOM, or addon dependencies.
+- Expose stores in `@kumi/state`, form controllers in `@kumi/form`, and route matching in `@kumi/router`.
+- Import reactive primitives by name from `@kumi/state`. Mount component setup with its reactive scope and use a service scope for long-lived subscriptions.
+- Use `createNode` with an application-owned schema for settings pages. Addon page, section, and tab descriptors belong in the addon.
+- Compose custom button contents with JSX children on an unstyled native button. Use pointer events for hover feedback.
+- Keep text input focus and Enter/Escape callbacks in the JSX contract. Let hosts extend mounted EditBoxes with scoped native integrations through the renderer's `input` hook.
+- Use manual native bindings for pooled widgets whose host commits each recycled item in one callback. Flush bindings before changing the click target.
+- Describe native animations as data in `animation/` (`@kumi/animation`) and build them with `createAnimation` in `wow/animation.ts`. Create one group per region and replay it. All steps use order 1 with start delays. Validate plans before native calls and return `Result`. Bake keyframe cycles with `cycleAnimation`. In TSX attach animations with `useAnimation(spec).ref`; the renderer passes typed native handles to element refs after mount and nothing on release. Rotation and flipbooks type-check only on textures. Inside component setup `createAnimation` and `createTicker` use `currentScope()` when no scope is given. Keep presets in `animation/presets.ts` and return them to their start so loops do not drift. Keep scripts off regions the client shows with restricted values: no `onFinish` or `playWhileVisible` there. Reduced motion freezes loops on their first pose and finishes one-shots at once. Run native animation and core behavior fixtures with `npm run test:lua`. The runner uses TypeScriptToLua and executes Lua 5.1.
+
+- Use `createColorTransitions` for ordinary RGBA interpolation through the owning runtime frame budget. Validate inputs before scheduling and read the clock through the runtime protection boundary. Keep native color reads, restricted values and theme policy in the caller.
+- Share one class-color lookup across host consumers. Use the readable tuple for arithmetic and comparison. Forward native channels only to permitted native setters. Keep the fallback palette in the host.
+- Keep reusable WoW font objects in `createFontCache` and refresh them in place after the host changes its font paths or scale. Use a unique name prefix per cache. The host owns palette and text roles.
+- Use `createRoundedTextures` for native nine-slice art. Supply the supported radii and square fallback from the addon. Provide an asset directory or a resolver that returns the exact variant as a native path or FileID. Return undefined for absent variants so the helper can try the next candidate. Keep theme tokens and texture ownership markers in the host. Bind a status bar fill to a mask fixed to the full bar. Pass its current mask to overlays that share its shape.
+- Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
+- Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
+- Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries. Start an independent cause for external invalidations. Limit repeated runs along the active causal chain and keep the native frame budget and tick ordering shared.
+- Let nextTick wait for the reactive work already pending and its descendants. Later external invalidations use a new batch. Run ready callbacks in order under the same normal frame budget.
+- Map native `style.zIndex` to parent-relative frame levels and OVERLAY sublevels. Let hosts choose the native view’s root strata and optional absolute level through `mountNative`’s `rootLayer` option. Keep JSX `zIndex` local to the layout. Include the shared Sass layer mixin in project templates.
+- Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
+- Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
+- Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
+- Use the optional `createButton` factory in `mountNative` for host-owned button art. The factory supplies a native Button and attaches its label with `SetFontString`. Kumi applies layout, enabled state, value, and action bindings. Keep unstyled buttons on the plain native path.
+- Use `hookScript` and `hookSecureMethod` for scoped post-hooks on native frames. Capture a scope during setup for later callbacks, and leave the original script or method intact. See [Scoped native hooks](docs/native-hooks.md).
+- Use one `createSpecialWindowProxy` per window manager. Keep window roots unnamed by this feature and arm the proxy from the current top entry. Registration and cleanup run beyond the active native stack. See [Scoped special windows](docs/special-window.md).
+- Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
+
+- Create protected unit controls with `createSecureUnitButton` in `wow/`. Keep Blizzard targeting, right-click menus and optional ping support on secure attributes. Build or reconfigure those buttons outside combat. Use scoped protected layout updates to reconcile current geometry and visibility after lockdown. Unreadable or non-boolean lockdown state keeps the request waiting. See [Protected layout](docs/protected-layout.md).
+- Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
+- Keep the backdrop mixin methods on `BackdropFrame`. The literal `"BackdropTemplate"` overload preserves the original frame kind. Backdrop color getters return zero values or four potentially restricted channels. Reveal the channels before comparison or restore through the mixin setters.
+- Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.
+- Read casts through the WoW adapter. Keep duration objects and secret fields opaque. Include the empower hold in the duration and add it to fallback timestamps only when the hold and end time are readable. Use `createCastClock` for native fills and update the bar at frame rate only for readable fallback timestamps. Cast clocks can skip duration text and leave the view visible until the host handles a stop event.
+- Use `paintCastSpell` to send secret names and icons to protected native setters, with spell ID lookup and ordinary assets as fallbacks. `createCastClock` can notify its host once when a numeric fallback runs out.
+- Use `paintCastInterruption` for interrupted cast labels. Pass secret names unchanged to the native formatter and use the localized label when the name is unavailable.
+- Use the typed legacy group size and inventory calls in `wow/native.ts`. Reveal both optional durability values before arithmetic. Equipped item textures can be file IDs or paths, and may be unavailable or restricted.
+- Pass restricted numeric values directly to native status bar setters. For JSX status bars, wrap restricted values with `statusBarValue`. Use `nativeRef` for a raw client value that may be secret and `secretSafeEquals` when watching that raw value. Read restricted values through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
+- Use `createBarShade` for a gradient attached to the moving edge of a native status-bar fill. Keep profile settings in the host and pass normalized RGB and opacity to the adapter.
+
+- Pass restricted numeric values directly to native status bar setters. Read them through `reveal` before arithmetic or comparisons, including values in `OnValueChanged`.
+- Use `renderUnitHealthText` for live health values and percentages on native font strings. Keep restricted health values in the native abbreviation and font-string APIs. The addon chooses where the primary and secondary text regions sit.
+- Keep line visibility and legacy PlayerModel methods in the native frame wrappers where the generated interfaces omit them.
+- Use the typed `luaString` adapter for Lua pattern iteration and native byte ranges.
+- Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
+- The WoW CVar schema covers colorblind mode, the simulator filter and its numeric strength.
+- Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
+- Generate plugin activation files from explicitly configured feature declarations. Keep the entry and the TOC dependency summary under `build/entries` or `.kumi/entries`. The host owns packaging and plugin lifecycle.
+- Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
+- Keep `KumiConfig` in `config.ts`. Bundle placement is build metadata that the host packager applies. Module imports describe public service dependencies and work in either placement.
+- Process local image imports at build time. Preserve ready-made WoW TGA bytes and normalize other textures in the Rust builder. The host packages the per-bundle manifest. The Vite adapter caches PNGs for TGA sources.
+- Expose file routing through `@kumi/router`. The Rust CLI generates a router and the `RoutePath` type from the same discovery pass. Keep route scope ownership and app-specific navigation in the host.
+- Declare feature dependencies in `<feature>.module.ts` with `imports`, `providers`, and `exports`. Keep host input bindings and the container in the application.
+- Create feature-owned stores in module providers and expose selected read-only refs and actions. Keep state persistence in a host-supplied `StoreStorage`. WoW SavedVariables writes target the named record after the host signals that its globals are loaded.
+- Declare a generated stylesheet’s source in each importing bundle’s style inputs. Publish generated text by atomic rename from a temporary file in the same directory. Keep Windows sharing-error retries bounded and surface the original failure while output remains stale.
+- Keep the experimental compiler frontend and Rust lowering backend separate. Reject unsupported TypeScript at its source position, and publish Lua only after typecheck and successful lowering.
+- Pass opaque numeric color channels directly to the documented native FontString.SetTextColor and Texture.SetVertexColor setters. Reveal them before tint comparison or arithmetic.
+- Preserve Lua calling conventions, multiple returns, nilable fields, and secret value boundaries. Generated frame methods use `this: object` so narrower typed wrappers can call them with Lua `self`. Global and namespace functions use `this: void`. Add declarations missing from the client export in `wow/native.ts` and leave generated types untouched.
+- Name components in PascalCase and feature folders in kebab-case. Keep app integrations, settings pages, and app-specific packaging outside this repository.
+- Keep intrinsic JSX tags and both JSX runtimes in the core. Put the animation entry point in `motion/`. Keep styled and compound controls in the consuming project's UI kit. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
+- Normalize browser-like intrinsic tags in the JSX factory. `span` maps to text, `input` dispatches by `type`, and `select` maps to a listbox with string options. Keep value and callback types on the native node contract.
+- Use `createElement` and `Fragment` as the named classic JSX factories in native examples. Keep examples in the standalone typecheck and put the starter runtime and native mount in its entry point.
+- Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
+- Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
+- Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
+- Declare each writable form and store field with a concrete own default. See [Form and store values](docs/form-values.md) for patch and error behavior.
+- Run both JSX targets through the shared transform. Resolve descendants of an imported `Form` inside its provider. Preserve explicit arrow and function children when the form controller is spread into the component. Use `renderForm` for imperative host composition. Attach native focus callback refs on mount and clear them on scope disposal.
+- Use `v.rgb()` and `v.rgba()` for normalized color tuples and `toPercent` / `fromPercent` for whole-percent controls.
+- Keep schema errors, field errors from host actions, and form-wide errors separate. Clearing a successful field write leaves other fields' errors intact.
+- Keep translation optional in `@kumi/translate`. Configure the resolver at the application entry and call `useT()` in consumers. Put catalogs and locale selection in the host.
+- Keep native form controls driven by their bound values. User interaction calls `onChange`. The caller writes to a ref or store, and the host updates the mounted control only. Dispose native handlers with the view scope.
+- Use public string and numeric refs as text children. Let the mounted binding read those fragments and keep secret values on native setters. Check original TSX for eager ref reads before JSX transforms move them into callbacks. See [Reactive reads in JSX](docs/reactive-jsx.md).
+- In Lua 5.1, copy a mutable classic for-loop initializer into a `const` inside the iteration before capturing it in a callback that can outlive that iteration. The Lua lint accepts callbacks whose synchronous use it can prove.
+- Call Number and String directly in Lua-targeted TypeScript. Wrap those calls in an explicit lambda for callbacks. For boolean conversion, use a comparison suited to the value type such as `value === true` for a boolean setting. TypeScriptToLua 1.37.1 leaves global Boolean calls as Lua globals.
+- Use explicit comparisons suited to the narrowed type when a Lua-targeted condition may receive a number or string. Use the shared builder truthiness check with the existing TypeScript program. Hosts can baseline existing findings by expression, use, and count.
+- Write lists with `map` and stable JSX keys. The TSX build defers direct reactive map children. Run each row inside its own reactive scope, update compatible bindings in place, and dispose removed rows. Keep row identity derived from the item and use the index for layout. Compare committed row inputs without tracking the row render refs in the structural selector.
+- Keep pure color operations, including sRGB contrast, in `utils/colors.ts`, which has no dependency on the runtime. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
+
+- Reconcile `For` rows by stable keys in the core and mount them through the host. Update retained item and index refs. Validate keys before changing mounted rows. Child scopes release their host regions on removal or parent disposal.
+- Keep pure color operations in `utils/colors.ts`, which has no dependency on the runtime. `ui/colors.ts` re-exports those utilities. Keep client calls and native value handling in `wow/`. Palette roles and game-specific presets belong to the consuming addon.
+- Use `readClassColor` for comparable class RGB. Cache readable tuples by class file token and let the addon choose its fallback.
+- Bind text color and font size on the text region. Validate plain hex colors before applying them. A native host may resolve font size to a font object to apply its own font and accessibility rules.
+- Keep portable formatting and value helpers in `utils/`. They work without a host, DOM, or UI runtime. Put game-localized formatting and restricted value reads in the host adapter.
+- Use `clampWoWNumber` for numeric input that may need Lua coercion or contain a secret value. Keep numeric-only clamping in `utils/number.ts`.
+- Keep the `@kumi/utils` entry point as named exports. Put text, number, and formatting implementations in `utils/text.ts`, `utils/number.ts`, and `utils/format.ts`. Use platform-compatible string operations and document rounding and separators explicitly.
+- Keep the [getting started guide](docs/getting-started.md), [router guide](docs/routing.md), [component examples](docs/components.md), and [API reference](docs/api.md) in sync with public exports and host contracts. Examples should use the API present on the same branch.
+- Run the relevant typecheck and linters. A vendored checkout may resolve generated WoW declarations from its parent workspace's build or .kumi output. Verify generator changes against a complete Blizzard documentation export. Open a browser or the game only if the maintainer asks.
+- Start work from `develop` and target it with development pull requests. Build a release on `release/<version>` from `develop`, merge it into `main`, then merge `main` back into `develop`.
+- Update this file in every change. Keep the current implementation summary and relevant constraints accurate. Use the commit format in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Current implementation: scoped WoW events, typed frame creation, and client-derived API types target Retail 12.1.5.70783. Frame wrappers include typed alpha, scale, and translation animations, font and texture regions, and numeric texture file IDs. The WoW adapter can look up a registered slash command by alias. The CLI compares signatures with `wow-api --diff`. Host applications supply the event transport and their build hooks.
+
+`<image>` accepts PNG, JPEG, WebP, and TGA imports. The native descriptor includes dimensions and coordinates for padded textures. The Vite adapter supplies browser-readable URLs.
+
+Image dimensions accept bindings. Preserve the intrinsic aspect ratio when one dimension is omitted. The WoW host can apply texture-specific styling through the native image hook.
+
+Native WoW JSX supports frame, text, image, statusbar, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
+
+Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `<div>` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
+
+Use `@kumi/core/jsx-runtime` for the automatic JavaScript JSX runtime. Lua builds use classic JSX with TypeScriptToLua. The `@kumi/motion` source package exposes transitions and timing.
+
+Use `smoothStatusBarValue` for native animated updates of a `StatusBar`. Pass secret numbers directly to the bar. The adapter selects native interpolation when available.
+
+Use `UnitToken` for known unit identifiers in WoW-facing APIs. It derives its names from the generated client enum and supports target suffixes. `api.UnitClass` validates literal tokens and also accepts dynamic strings returned by the client.
+
+The WoW adapter includes typed legacy group, quest, loot, role check, and cinematic functions where client-generated declarations omit them. Use `isSecret` when a missing value has a different meaning from a restricted one. `reveal` accepts optional native values.
+
+`rawField` reads string or numeric Lua keys without invoking a metatable. Use `setRawField` for writes
+that must bypass the metatable, and pass `undefined` to clear a key.
+
+Applications own their page composition and preview widgets. Build them from native primitives and keep their slots, state, and appearance in the application. Use `luaString.format` for WoW display strings that need Lua's numeric formatting. Use `formatWoWNumber` for client locale grouping of ordinary numbers. `readPlayerMapPosition` returns separate optional axes, and `formatMapCoordinates` formats normalized axes with client formatting.
+
+Classic and automatic JSX support `box`, `text`, `button`, `h1` through `h6`, and `Fragment`. The renderer maps them to host regions. `style` accepts portable dimensions, opacity, and text size. Keep tag layout and heading defaults general. Preserve explicit JSX keys on element nodes for renderers that reconcile children.
+
+Pass secret text directly to a FontString without using it in formatting, comparisons, or keys.
+
+Use the typed anchor and texture-coordinate APIs to capture and restore native regions.
+
+`kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
+
+`createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Service modules declare local providers with typed tokens and factories and export only registered tokens. Provider dependencies resolve inside the owning module. Keep raw host data outside the inter-module import graph. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`. Providers can inject `moduleScope` with a host fork function. Register cleanup as resources are acquired. Failed attempts dispose their own scope and preserve resolved import scopes.
+
+Frame wrappers expose typed `GetScript` for saving native handlers. Use `MinimapFrame` to type the native map with the client-generated zoom and mask methods. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
+
+Frame wrappers expose typed `GetScript` for saving native handlers. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
+
+Use `reparentFrame` for reusable native views that need to preserve their layer order when they move between parents. Read native layer values before comparisons and respect client protection rules.
+Button and status bar texture getters return `Texture | undefined`. Use `asTexture` to narrow a region returned by `GetRegions` after checking native access.
+
+Frame and texture animation groups share typed Alpha, FlipBook, Rotation, Scale, and Translation animation methods. FlipBook exposes the native sheet rows, columns, and frame count.
+
+GameTooltip wrappers expose native ownership and optional text colors while preserving the generated secret-value types.
+
+The WoW adapter declares legacy macro-book calls and slot constants omitted by the client export. Use `macroBook` to read slots and apply out-of-combat writes as Results. Keep addon macro templates and slot-selection policies in the host project.
+
+- Keep color token references live through native style bindings. Inherit JSX CSS variables by subtree and repaint only the mounted properties that use them. Keep palettes and profile policies in the host addon.
+
+- Use <scrollview> for vertical scrolling. Set its viewport height and bind its content extent. The WoW host can supply a scrolling area with its own scrollbar and motion. Keep row pooling and application data in the consuming component.
+
+- Intrinsic button drag handlers report vertical displacement in host layout pixels, positive down. Keep event conversion and cancellation in the renderer. Keep application ordering in the consuming component.
+
+- Lower `@Module` in `builder/module-declarations.mjs`. Validate the static metadata before emission. `ModuleType` exists for TypeScript inference and the generated declaration must add no decorator evaluation to Lua. Use the same transform for WoW and Vite.
+
+- Bind environment-specific values in the application entry point with `moduleInput`. Declare them in the provider's `inject` array. Keep direct module imports and public exports explicit.
+
+- Declare module imports and providers as arrays. A class with no required constructor parameters can serve as its own provider and token. Declare the argument tokens for classes with required parameters. Inject only local tokens and explicit exports of imported modules. Keep legacy declarations compatible while consumers migrate.
+
+The WoW adapter creates native aura containers with ordered flow groups, fixed slots, harmful-aura candidate filters, and native sorting. Hosts can register one group or initial slot at a time with the frame budget. A deferred container stays hidden until registration completes and applies the latest pending activation. A fixed slot can share the container's unit and lifecycle or run in a container with no flow groups. The host can perform the activation reread through its diagnostics. Style each aura button only in the initialization callback. Blizzard owns aura data and container dimensions. Keep appearance and unit selection in the application.
+
+Aura groups and slots accept registered WoW template names. `cellWidth` and `cellHeight` default to `size` and define the native cell dimensions. `lineSpacing` and `rowGap` default to `gap` and map to the native line and vertical element spacing. Observe reused frames through `onReusedFrame` without restyling the protected aura button.
+
+Native aura container groups choose sort methods through the Blizzard `AuraContainerSortMethod` table. `Default` falls back to `UnitFrameDebuff` when the client omits the default. `initialUnit` optionally seeds the hidden native display before registration and defaults to `"none"`.
+
+Use `rebind(unit, filters)` after groups are registered to update filters while the display is hidden. Pass unique registered group keys with plain filter strings, and omit groups that should retain their settings. The client validates filter strings and candidate tables separately. Reuse immutable candidate tables for reference-based deduplication and omit a candidate table to clear it. Rejected updates retain the last accepted value and retry on a later rebind. `onGroupChanged` observes accepted changes. Clients without the string setter skip both filter updates. A rebind still cycles through `"none"` and the requested unit, enables and shows the frame, and queues one next-frame visibility refresh. Use `disable()` to hide the display and cancel its pending visibility refresh. Rebind returns a failure while the display is building or after retirement.
+
+Bind native dispel textures with `bindAuraDispelTexture`. Keep restricted aura type and visibility in the client. Use `configureAuraMouse` so clicks pass through after tooltip configuration.
+
+The WoW adapter creates native aura containers with ordered static groups and protected activation, disable, and retirement. Applications configure filters and style aura buttons only in the creation callback. Blizzard owns aura data and container dimensions. Keep appearance and unit selection in the application. Use `createAuraSlot` to mount one native-selected aura over a caller-owned frame. Style the button in `initializeFrame`, call `reread()` for active slots on polled units, and retire the slot with its frame. Use the slot frame and optional activation and reread callbacks for host diagnostics.
+
+Use `bindAuraDurationText` and `bindAuraStackText` with native aura buttons. Configure warning colors and thresholds with plain settings. Let the client write live restricted durations and counts into its text regions.
+
+Use `setAuraCountdownFormat` to configure native aura countdown text. The WoW adapter caches rule formatters by style and decimal places. The client formats live restricted durations.
+
+The WoW adapter opens the native RGB color picker with optional live preview and debounced settings writes. The Blizzard cancel action restores the initial color. Applications own swatch styling and setting storage.
+
+The WoW adapter includes native heal prediction for initialized health StatusBars. The controller exposes the four native StatusBars and the overflow edge Texture. Forward restricted amounts to native setters and pass the calculator overflow flag to native alpha. Keep prediction pattern assets and profile settings in the consuming addon.
+
+Resolve the AddOns destination in the complete build path through `build.addonsDir` or `--addons-dir`. Pass `KUMI_ADDONS_DIR` to the host packager. Keep installation policy and packaging in the host.
+
+Keep a release candidate under Unreleased until its recorded gates pass and the owner approves publication. Include the accepted provider-lifetime fix in the 0.1.0 candidate and rerun its Lua fixture in the clean-checkout checks. Follow docs/releasing.md; documentation preparation does not authorize a tag or release.

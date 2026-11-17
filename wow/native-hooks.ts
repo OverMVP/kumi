@@ -1,0 +1,153 @@
+import { currentScope } from "../src/reactive-scope";
+import { fail, ok, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import type { Cancel } from "../src/scheduler";
+import { canAccessRegion } from "./frame-access";
+import type { CommonScripts, Frame } from "./frames";
+import { rawField, weakKeys } from "./lua-table";
+import { api, reveal } from "./native";
+import { protectNative } from "./protect";
+
+type Callback = (this: void, self: Frame, ...args: unknown[]) => void;
+type Install = (this: void, dispatch: Callback) => void;
+type SecureHook = (this: void, frame: Frame, method: string, dispatch: Callback) => void;
+type MethodKeys<Native> = {
+    [Key in keyof Native]-?: NonNullable<Native[Key]> extends (this: infer Receiver, ...args: never[]) => unknown
+        ? Receiver extends object ? Key : never
+        : never;
+}[keyof Native] & string;
+type MethodArgs<Method> = Method extends (...args: infer Args) => unknown ? Args : never;
+
+interface Listener {
+    scope?: RuntimeScope;
+    callback?: Callback;
+    unlink?: Cancel;
+}
+
+interface Entry {
+    installed: boolean;
+    listeners: Set<Listener>;
+}
+
+type Slots = Partial<Record<string, Entry | false>>;
+
+declare function rawget(this: void, registry: object, frame: Frame): Slots | undefined;
+declare function rawset(this: void, registry: object, frame: Frame, slots: Slots): void;
+declare function setmetatable<T extends object>(this: void, table: T, metatable: { __mode: "v" }): T;
+
+const scripts = weakKeys({});
+const methods = weakKeys({});
+
+function nativeFailure(problem: unknown) {
+    const reason = reveal(problem);
+    return fail(typeof reason === "string" ? reason : "Native hook registration failed");
+}
+
+function subscribe(entry: Entry, scope: RuntimeScope, callback: Callback): Result<Cancel> {
+    const listener: Listener = { scope, callback };
+    let listeners: Set<Listener> | undefined = entry.listeners;
+    function cancel() {
+        if (listeners === undefined) return;
+        listeners.delete(listener);
+        listeners = undefined;
+        const unlink = listener.unlink;
+        listener.unlink = undefined;
+        listener.callback = undefined;
+        listener.scope = undefined;
+        unlink?.();
+    }
+    const cleanup = scope.onDispose(cancel);
+    if (!cleanup.ok) return cleanup;
+    listener.unlink = cleanup.value;
+    listeners.add(listener);
+    return ok(cancel);
+}
+
+function dispatcher(entry: Entry): Callback {
+    return (self, ...args) => {
+        const { listeners } = entry;
+        if (!entry.installed || listeners.size === 0) return;
+        const single = listeners.size === 1;
+        const delivery: Iterable<Listener> = single ? listeners : [...listeners];
+        for (const listener of delivery) {
+            const callback = listener.callback;
+            if (callback !== undefined && listener.scope?.isActive()) {
+                const [success, problem] = protectNative(callback, self, ...args);
+                if (!success) protectNative(() => api.geterrorhandler()(problem));
+            }
+            // The sole listener can add another listener or dispatch a nested event.
+            if (single) break;
+        }
+    };
+}
+
+function register(registry: object, frame: Frame, key: string, callback: Callback, scope: RuntimeScope | undefined,
+    prepare: (this: void) => Result<Install>): Result<Cancel> {
+    if (scope === undefined || !scope.isActive()) return fail("Native hooks require an active scope");
+    const [readable, result] = protectNative(() => {
+        if (!canAccessRegion(frame)) return fail("Frame is inaccessible");
+        let slots = rawget(registry, frame);
+        const existing = slots?.[key];
+        if (existing === false) return fail("An earlier native hook install could not be confirmed");
+        if (existing !== undefined) {
+            if (!existing.installed) return fail("The native hook is being installed");
+            return subscribe(existing, scope, callback);
+        }
+
+        const lockdown = reveal(api.InCombatLockdown());
+        const [protectedState] = frame.IsProtected();
+        const protectedFrame = reveal(protectedState);
+        if (typeof lockdown !== "boolean" || typeof protectedFrame !== "boolean") {
+            return fail("Frame protection or combat lockdown is unreadable");
+        }
+        if (lockdown && protectedFrame) return fail("Cannot install a hook on a protected frame in combat; retry out of combat");
+
+        const prepared = prepare();
+        if (!prepared.ok) return prepared;
+        const entry: Entry = { installed: false, listeners: new Set() };
+        const registered = subscribe(entry, scope, callback);
+        if (!registered.ok) return registered;
+        if (slots === undefined) {
+            // The native hook owns the live entry. A listener may itself close over the frame.
+            slots = setmetatable<Slots>({}, { __mode: "v" });
+            rawset(registry, frame, slots);
+        }
+        slots[key] = entry;
+        const [installed, problem] = protectNative(() => prepared.value(dispatcher(entry)));
+        if (!installed) {
+            slots[key] = false;
+            registered.value();
+            return nativeFailure(problem);
+        }
+        entry.installed = true;
+        if (!scope.isActive()) {
+            registered.value();
+            return fail("The hook scope closed during installation");
+        }
+        return registered;
+    });
+    return readable ? result : nativeFailure(result);
+}
+
+/** Run after a native frame script while its owner scope is active. */
+export function hookScript<Native extends Frame, Script extends keyof CommonScripts>(this: void, frame: Native, script: Script,
+    callback: (this: void, self: NoInfer<Native>, ...args: CommonScripts[Script]) => void,
+    ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
+    return register(scripts, frame, script, callback as Callback, ownerScope, () => {
+        if (typeof reveal(frame.HasScript) !== "function" || typeof reveal(frame.HookScript) !== "function"
+            || reveal(frame.HasScript(script)) !== true) return fail("Frame does not support the script");
+        return ok<Install>(dispatch => frame.HookScript(script, dispatch));
+    });
+}
+
+/** Observe a native receiver method after it runs without changing its return values. */
+export function hookSecureMethod<Native extends Frame, Method extends MethodKeys<Native>>(this: void, frame: Native, method: Method,
+    callback: (this: void, self: NoInfer<Native>, ...args: MethodArgs<Native[Method]>) => void,
+    ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
+    return register(methods, frame, method, callback as Callback, ownerScope, () => {
+        const hook = reveal(rawField<SecureHook>(api, "hooksecurefunc"));
+        if (typeof hook !== "function") return fail("hooksecurefunc is unavailable");
+        if (typeof reveal(frame[method]) !== "function") return fail("Frame does not support the method");
+        return ok<Install>(dispatch => hook(frame, method, dispatch));
+    });
+}

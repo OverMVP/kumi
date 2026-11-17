@@ -1,0 +1,389 @@
+import { Fragment, createElement, jsxMap, ref, type Result } from "../../src";
+import type { FrameDriver, FrameStep } from "../../src/frame-scheduler";
+import { createRuntime } from "../../src/runtime";
+import type { FrameParent } from "../../wow/frames";
+import { api, type LuaMultiReturn } from "../../wow/native";
+import { protect } from "../../wow/protect";
+import { mountNative } from "../../wow/view";
+
+declare function error(this: void, message: string): never;
+declare function print(this: void, message: string): void;
+declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
+    readonly __tstlExtension: "MultiFunction";
+};
+
+type Script = (this: void, region: FixtureRegion, width: number, height: number) => void;
+type Point = { point: string; parent: FixtureRegion; relative: string; x: number; y: number };
+
+interface Metrics {
+    readonly created: FixtureRegion[];
+    layouts: number;
+    textReads: number;
+    fontReady: boolean;
+}
+
+class FixtureRegion {
+    private readonly hooks = new Map<string, Script>();
+    point?: Point;
+    width = 0;
+    height = 0;
+    writes = 0;
+    shown = true;
+    alpha = 1;
+    text = "";
+    private path = "Fixture.ttf";
+    private fontSize = 6;
+    private flags = "";
+    private spacing = 0;
+    private wrap = true;
+    texture?: string;
+    status?: number;
+
+    constructor(private readonly metrics: Metrics, readonly parent?: FixtureRegion, private readonly protection: boolean | "unknown" = false, private readonly kind = "Frame") {}
+
+    GetObjectType() { return this.kind; }
+    GetParent() { return this.parent; }
+    IsForbidden() { return false; }
+    IsProtected(): LuaMultiReturn<[boolean | undefined, boolean]> {
+        return $multi(this.protection === "unknown" ? undefined : this.protection, false);
+    }
+    HasScript() { return true; }
+    HookScript(name: string, callback: Script) { this.hooks.set(name, callback); }
+    GetEffectiveScale() { return 1; }
+    GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.width, this.height); }
+    ClearAllPoints() {
+        this.point = undefined;
+        this.writes++;
+    }
+    SetPoint(point: string, parent: FixtureRegion, relative: string, x: number, y: number) {
+        this.point = { point, parent, relative, x, y };
+        this.writes++;
+    }
+    SetSize(width: number, height: number) {
+        const changed = width !== this.width || height !== this.height;
+        this.width = width;
+        this.height = height;
+        this.writes++;
+        if (changed) this.hooks.get("OnSizeChanged")?.(this, width, height);
+    }
+    SetWidth(width: number) { this.SetSize(width, this.height); }
+    SetHeight(height: number) { this.SetSize(this.width, height); }
+    IsShown() { return this.shown; }
+    SetShown(shown: boolean) { this.shown = shown; }
+    Hide() { this.shown = false; }
+    SetAlpha(alpha: number) { this.alpha = alpha; }
+
+    CreateFontString() { return new FixtureRegion(this.metrics, this, false, "FontString"); }
+    SetText(value: string) { this.text = value; }
+    GetText() { return this.text; }
+    SetTextHeight(size: number) { this.fontSize = size; }
+    GetFont(): LuaMultiReturn<[string | undefined, number | undefined, string]> {
+        if (!this.metrics.fontReady) return $multi(undefined, undefined, this.flags);
+        return $multi(this.path, this.fontSize, this.flags);
+    }
+    SetFont(path: string, size: number, flags = "") {
+        this.path = path;
+        this.fontSize = size;
+        this.flags = flags;
+    }
+    GetSpacing() { return this.spacing; }
+    SetSpacing(spacing: number) { this.spacing = spacing; }
+    CanWordWrap() { return this.wrap; }
+    SetWordWrap(wrap: boolean) { this.wrap = wrap; }
+    GetStringWidth() {
+        this.metrics.textReads++;
+        return this.text.length * 4;
+    }
+    GetStringHeight() {
+        const natural = this.text.length * 4;
+        const lines = this.wrap && this.width > 0 ? Math.max(1, Math.ceil(natural / this.width)) : 1;
+        return lines * this.fontSize + (lines - 1) * this.spacing;
+    }
+
+    CreateTexture() { return new FixtureRegion(this.metrics, this, false, "Texture"); }
+    SetTexture(path: string) { this.texture = path; }
+    SetTexCoord() {}
+    SetStatusBarTexture(path: string) { this.texture = path; }
+    SetMinMaxValues() {}
+    SetValue(value: number) { this.status = value; }
+}
+
+const native = api as unknown as {
+    CreateFrame(this: void, kind: string, name: string | undefined, parent: FixtureRegion): FixtureRegion;
+    InCombatLockdown(this: void): boolean;
+    GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]>;
+};
+
+function check(condition: boolean, label: string) {
+    if (!condition) error(label);
+}
+
+function value<T>(result: Result<T>): T {
+    if (!result.ok) error(result.reason);
+    return result.value;
+}
+
+function defined<T>(item: T | undefined, label: string): T {
+    if (item === undefined) error(label);
+    return item;
+}
+
+function scene(protection: boolean | "unknown" = false) {
+    const metrics: Metrics = { created: [], layouts: 0, textReads: 0, fontReady: true };
+    const parent = new FixtureRegion(metrics, undefined, protection);
+    parent.SetSize(40, 20);
+    native.CreateFrame = (kind, _name, owner) => {
+        const frame = new FixtureRegion(metrics, owner, false, kind);
+        metrics.created.push(frame);
+        return frame;
+    };
+    native.InCombatLockdown = () => true;
+    native.GetPhysicalScreenSize = () => {
+        metrics.layouts++;
+        return $multi(1024, 768);
+    };
+
+    let now = 0;
+    let pending: FrameStep | undefined;
+    const driver: FrameDriver = {
+        nowMs: () => now,
+        start(step) {
+            pending = step;
+            return () => { if (pending === step) pending = undefined; };
+        },
+    };
+    function tick() {
+        now += 16;
+        const run = pending;
+        if (run === undefined) return;
+        const delay = run();
+        if (pending === run && delay === undefined) pending = undefined;
+    }
+    function drain() {
+        for (let frame = 0; frame < 12 && pending !== undefined; frame++) tick();
+        check(pending === undefined, "The scheduler must go idle");
+    }
+
+    const failures: string[] = [];
+    const runtime = createRuntime(() => () => {}, failure => { failures.push(failure.reason); }, protect, { driver });
+    return { metrics, parent, nativeParent: parent as unknown as FrameParent, runtime, tick, drain, failures,
+        queued: () => pending !== undefined };
+}
+
+function handles() {
+    const refs = new Map<string, FixtureRegion>();
+    return {
+        capture(name: string) {
+            return (region?: object) => {
+                if (region === undefined) refs.delete(name);
+                else refs.set(name, region as FixtureRegion);
+            };
+        },
+        read: (name: string) => defined(refs.get(name), "Missing handle " + name),
+        has: (name: string) => refs.has(name),
+    };
+}
+
+function rect(region: FixtureRegion, parent: FixtureRegion, x: number, y: number, width: number, height: number) {
+    const point = region.point;
+    check(point?.point === "TOPLEFT" && point.parent === parent && point.relative === "TOPLEFT"
+        && point.x === x && point.y === -y && region.width === width && region.height === height,
+    "Unexpected layout rectangle at " + x + ", " + y + " with size " + width + " x " + height);
+}
+
+function mixedChildren() {
+    const test = scene();
+    const refs = handles();
+    const label = ref("a");
+    const padding = ref<readonly [number, number]>([1, 1]);
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { fullWidth: true, height: 12, style: { display: "flex", padding, alignItems: "flex-start" }, ref: refs.capture("root") },
+            createElement("div", { width: 4.6, height: 3, style: { width: 8 }, ref: refs.capture("frame") }),
+            createElement("image", { src: { path: "Fixture.png", width: 3.8, height: 2 }, ref: refs.capture("image") }),
+            createElement("div", { width: 80, height: 2, anchor: { point: "TOPRIGHT", x: -2, y: -3 }, ref: refs.capture("manual") }),
+            createElement("statusbar", { width: 5.2, height: 4, min: 0, max: 100, value: 42, style: { flexGrow: 1, opacity: 0 }, ref: refs.capture("bar") }),
+            createElement("span", { value: label, ref: refs.capture("text") }),
+        ),
+    ));
+    const root = refs.read("root");
+    const frame = refs.read("frame");
+    const image = refs.read("image");
+    const overlay = refs.read("manual");
+    const bar = refs.read("bar");
+    const text = refs.read("text");
+    check(test.queued() && test.metrics.layouts === 0 && !root.shown && !frame.shown, "Reveal waits for the first queued layout");
+    const overlayWrites = overlay.writes;
+    test.tick();
+    check(root.shown && root.width === 40 && root.height === 12 && test.metrics.layouts === 1,
+        "The first frame commits one visible flex root");
+    rect(frame, root, 1, 1, 5, 3);
+    rect(image, root, 6, 1, 3, 2);
+    rect(bar, root, 9, 1, 26, 4);
+    rect(text, root, 35, 1, 4, 6);
+    check(image.texture === "Fixture.png" && bar.status === 42 && bar.alpha === 0, "Native paint and status values survive flex geometry");
+    check(overlay.point?.point === "TOPRIGHT" && overlay.point.parent === root && overlay.point.x === -2
+        && overlay.point.y === -3 && overlay.width === 80 && overlay.writes === overlayWrites,
+    "An explicit anchor is out of flow and keeps its native coordinates");
+    check(!test.queued(), "An idle root schedules no new pass");
+    test.parent.SetSize(40, 21);
+    check(!test.queued(), "An unrelated containing height does not enqueue layout");
+    padding.value = [1, 1];
+    test.drain();
+    check(test.metrics.layouts === 1, "An equivalent resolved layout binding does not queue a layout pass");
+
+    const frameWrites = frame.writes;
+    const imageWrites = image.writes;
+    const measured = test.metrics.textReads;
+    label.value = "ab";
+    label.value = "abcd";
+    test.parent.SetSize(52, 20);
+    test.parent.SetSize(53, 20);
+    test.tick();
+    check(test.metrics.layouts === 2 && !test.queued(), "Text edits and parent resize share one layout job");
+    rect(frame, root, 1, 1, 5, 3);
+    rect(image, root, 6, 1, 3, 2);
+    rect(bar, root, 9, 1, 27, 4);
+    rect(text, root, 36, 1, 16, 6);
+    check(root.width === 53 && text.text === "abcd" && test.metrics.textReads > measured,
+        "Resize uses the newest root width and newest text metrics");
+    check(frame.writes === frameWrites && image.writes === imageWrites && overlay.writes === overlayWrites,
+        "Unchanged and manually anchored children receive no geometry writes");
+
+    test.parent.SetSize(54, 20);
+    check(test.queued() && mounted.dispose().ok, "A mounted root can be disposed with a pending resize");
+    test.parent.SetSize(80, 20);
+    test.drain();
+    check(test.metrics.layouts === 2 && !root.shown && !refs.has("text") && test.failures.length === 0,
+        "Disposal cancels layout and disables the retained native resize hook");
+}
+
+function keyedChildren() {
+    const test = scene();
+    const refs = handles();
+    const first = { id: "first", width: 8 };
+    const second = { id: "second", width: 9 };
+    const inserted = { id: "inserted", width: 10 };
+    const rows = ref([first, second]);
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 30, style: { display: "flex", flexDirection: "column", gap: 1 }, ref: refs.capture("root") },
+            jsxMap(() => rows.value, item => item.id, item =>
+                Fragment({ children: createElement("div", { width: item.width, height: 3, ref: refs.capture(item.id) }) }),
+            ),
+        ),
+    ));
+    test.drain();
+    const root = refs.read("root");
+    const firstChild = refs.read("first");
+    const secondChild = refs.read("second");
+    const shell = (region: FixtureRegion) => defined(region.parent, "Missing keyed row shell");
+    rect(shell(firstChild), root, 0, 0, 30, 3);
+    rect(shell(secondChild), root, 0, 4, 30, 3);
+
+    const layouts = test.metrics.layouts;
+    rows.value = [second, inserted, first];
+    test.drain();
+    const insertedChild = refs.read("inserted");
+    check(refs.read("first") === firstChild && refs.read("second") === secondChild && test.metrics.layouts === layouts + 1,
+        "Keyed reordering preserves existing handles and commits one new layout");
+    rect(shell(secondChild), root, 0, 0, 30, 3);
+    rect(shell(insertedChild), root, 0, 4, 30, 3);
+    rect(shell(firstChild), root, 0, 8, 30, 3);
+
+    const retiredWrites = shell(secondChild).writes;
+    rows.value = [inserted, first];
+    test.drain();
+    rect(shell(insertedChild), root, 0, 0, 30, 3);
+    rect(shell(firstChild), root, 0, 4, 30, 3);
+    check(!refs.has("second") && !shell(secondChild).shown && shell(secondChild).writes === retiredWrites && test.failures.length === 0,
+        "Removing a keyed row retires its refs without mutating its old geometry");
+    check(mounted.dispose().ok, "Dispose keyed root");
+    test.drain();
+}
+
+function gridChildren() {
+    const test = scene();
+    const refs = handles();
+    const columns = ref("10px 1fr 2fr");
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", {
+            width: 40, style: { display: "grid", gridTemplateColumns: columns, columnGap: 2, rowGap: 3 },
+            ref: refs.capture("root"),
+        },
+        createElement("div", { height: 4, ref: refs.capture("first") }),
+        createElement("div", {
+            height: 6, style: { display: "flex", gap: 1, gridColumn: "span 2" }, ref: refs.capture("nested"),
+        },
+        createElement("div", { width: 5, height: 3, ref: refs.capture("left") }),
+        createElement("div", { width: 4, height: 4, ref: refs.capture("right") })),
+        createElement("div", { height: 3, style: { gridColumn: "span 3" }, ref: refs.capture("wide") })),
+    ));
+    test.drain();
+    const root = refs.read("root");
+    const nested = refs.read("nested");
+    const first = refs.read("first");
+    const wide = refs.read("wide");
+    check(root.height === 12 && test.metrics.layouts === 1, "Grid keeps auto rows and shares one solve with nested flex");
+    rect(first, root, 0, 0, 10, 4);
+    rect(nested, root, 12, 0, 28, 6);
+    rect(refs.read("left"), nested, 0, 0, 5, 3);
+    rect(refs.read("right"), nested, 6, 0, 4, 4);
+    rect(wide, root, 0, 9, 40, 3);
+
+    columns.value = "9px repeat(2, 1fr)";
+    columns.value = "8px repeat(2, 1fr)";
+    test.drain();
+    rect(first, root, 0, 0, 8, 4);
+    rect(nested, root, 10, 0, 30, 6);
+    check(test.metrics.layouts === 2 && refs.read("nested") === nested, "Reactive grid resizes existing handles once");
+    columns.value = "repeat(0, 1fr)";
+    test.drain();
+    rect(nested, root, 10, 0, 30, 6);
+    check(test.failures.some(reason => reason.includes("gridTemplateColumns")) && test.metrics.layouts === 2,
+        "Invalid reactive tracks report failure and retain the last grid geometry");
+    check(mounted.dispose().ok, "Dispose grid root");
+}
+
+function fontRetry() {
+    const test = scene();
+    const refs = handles();
+    const label = ref("unready");
+    test.metrics.fontReady = false;
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 28, height: 14, style: { display: "flex", alignItems: "flex-start" }, ref: refs.capture("root") },
+            createElement("span", { value: label, ref: refs.capture("text") }),
+        ),
+    ));
+    test.drain();
+    const text = refs.read("text");
+    check(test.metrics.layouts === 2 && test.metrics.textReads === 0 && text.width === 0,
+        "Unavailable font yields fallback geometry and only one retry per revision");
+    test.metrics.fontReady = true;
+    label.value = "new";
+    test.drain();
+    rect(text, refs.read("root"), 0, 0, 12, 6);
+    check(test.metrics.layouts === 3 && test.metrics.textReads > 0 && test.failures.length === 0,
+        "A changed text/font revision replaces the fallback");
+    check(mounted.dispose().ok, "Dispose text root");
+}
+
+function rejectedParents() {
+    for (const protection of [true, "unknown"] as const) {
+        const test = scene(protection);
+        const result = mountNative(test.nativeParent, test.runtime, () =>
+            createElement("div", { style: { display: "flex" }, width: 20, height: 12 },
+                createElement("div", { width: 8, height: 8 }),
+            ),
+        );
+        check(!result.ok && result.reason.includes("unprotected") && test.metrics.layouts === 0 && !test.queued()
+            && test.metrics.created.every(item => item.writes === 0),
+        "Protected or unreadable parent fails before queuing layout or writing any native geometry");
+    }
+}
+
+mixedChildren();
+keyedChildren();
+gridChildren();
+fontRetry();
+rejectedParents();
+
+print("Native flex and grid geometry, reactive rows, protection and disposal passed");
