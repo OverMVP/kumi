@@ -53,6 +53,40 @@ export type NativeHandle<Kind extends string> = Kind extends keyof NativeHandles
 /** Called with the native handle after the element and its children mount, and with nothing when it is released. */
 export type ElementRef<Kind extends string> = (this: void, handle?: NativeHandle<Kind>) => void;
 
+export type MouseButton = "LeftButton" | "RightButton" | "MiddleButton" | "Button4" | "Button5";
+export interface ClickEvent {
+    readonly button: MouseButton;
+    readonly shift: boolean;
+    readonly ctrl: boolean;
+    readonly alt: boolean;
+}
+
+type NativeHitTarget = NativeHandle<"frame" | "statusbar" | "button" | "scrollview">;
+export type InsideTarget = NativeHitTarget | ReadonlyRef<NativeHitTarget | undefined>;
+
+export type TooltipLine = string | Readonly<{ text?: string; style?: string; color?: string }>;
+export type ElementTooltipContent = string | readonly TooltipLine[]
+    | Readonly<{ kind: "item" | "spell"; id: number }>;
+
+export interface ElementTooltip {
+    readonly content: ElementTooltipContent | ((this: void) => ElementTooltipContent | undefined);
+    readonly delaySeconds?: number;
+    readonly position?: "CURSOR" | Anchor;
+}
+
+export interface ElementEvents {
+    onClick?(this: void, event: ClickEvent): void;
+    onPointerEnter?(this: void): void;
+    onPointerLeave?(this: void): void;
+    onClickOutside?(this: void, event: ClickEvent): void;
+    onDismiss?(this: void, reason: "outside" | "escape"): void;
+    layerKind?: "transient" | "window";
+    dismissOn?: { outside?: boolean; escape?: boolean };
+    inside?: readonly InsideTarget[];
+    propagateClicks?: boolean;
+    tooltip?: ElementTooltip;
+}
+
 /** Combine callback refs for one element. */
 export function mergeRefs<Handle>(this: void, ...refs: readonly (((this: void, handle?: Handle) => void) | undefined)[]) {
     return (handle?: Handle) => {
@@ -92,8 +126,13 @@ interface NativeLayout {
 }
 
 interface NativeProps {
-    frame: NativeLayout & { part?: string; ref?: ElementRef<"frame"> };
-    image: NativeLayout & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
+    frame: NativeLayout & ElementEvents & {
+        part?: string;
+        ref?: ElementRef<"frame">;
+        onShow?(this: void): void;
+        onHide?(this: void): void;
+    };
+    image: NativeLayout & ElementEvents & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
     scrollview: NativeLayout & {
         contentHeight: Binding<number>;
         ref?: ElementRef<"scrollview">;
@@ -101,7 +140,7 @@ interface NativeProps {
         onShow?(this: void): void;
         onHide?(this: void): void;
     };
-    text: NativeLayout & {
+    text: NativeLayout & ElementEvents & {
         value: Binding<string>;
         font?: string;
         fontSize?: Binding<number>;
@@ -110,7 +149,7 @@ interface NativeProps {
         heading?: HeadingLevel;
         ref?: ElementRef<"text">;
     };
-    statusbar: NativeLayout & {
+    statusbar: NativeLayout & ElementEvents & {
         part?: string;
         min: Binding<StatusBarValue>;
         max: Binding<StatusBarValue>;
@@ -118,15 +157,12 @@ interface NativeProps {
         smooth?: boolean;
         ref?: ElementRef<"statusbar">;
     };
-    button: NativeLayout & {
+    button: NativeLayout & ElementEvents & {
         value: Binding<string>;
         ariaLabel?: string;
         unstyled?: boolean;
         disabled?: Binding<boolean>;
         ref?: ElementRef<"button">;
-        onClick?(this: void): void;
-        onPointerEnter?(this: void): void;
-        onPointerLeave?(this: void): void;
         onDrag?(this: void, offsetY: number): void;
         onDragEnd?(this: void, offsetY: number): void;
         onDragCancel?(this: void): void;

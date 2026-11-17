@@ -35,6 +35,8 @@ export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispat
 export { moduleEvents, OnEvent } from "./module-events";
 export { hookScript, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
+export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
+export type { ElementTooltipPort, NativeElementEventHost } from "./element-events";
 export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
 export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";

@@ -10,7 +10,7 @@ import { canAccessRegion } from "./frame-access";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
-import { hookScript } from "./native-hooks";
+import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
@@ -62,6 +62,7 @@ export interface NativeViewOptions {
      */
     rootLayer?: NativeRootLayer;
     theme?: StyleVariables;
+    elementEvents?: NativeElementEventHost;
     scrollArea?: CreateScrollArea;
     /**
      * Create a native button with host-owned art and a native FontString for its label.
@@ -77,21 +78,11 @@ export interface NativeViewOptions {
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
 }
 
+type MountOptions = NativeViewOptions & { newEventScope(this: void): RuntimeScope };
+
 function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void) {
     return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
-}
-
-function bindButtonPointer(button: FrameMap["Button"], scope: RuntimeScope, script: "OnEnter" | "OnLeave",
-    callback: ((this: void) => void) | undefined, custom: boolean): Failure | undefined {
-    if (!callback) return;
-    const notify = () => { if (scope.isActive()) callback(); };
-    if (custom) {
-        const hooked = hookScript(button, script, notify, scope);
-        return hooked.ok ? undefined : hooked;
-    }
-    button.SetScript(script, notify);
-    scope.onDispose(() => button.SetScript(script, undefined));
 }
 
 function drawOrder(order: number): number {
@@ -253,8 +244,22 @@ function onlyChild(node: Element<"transition">) {
     return node.children.length === 1 ? node.children[0] : undefined;
 }
 
+function bindRegionEvents(parent: Frame, region: Region, props: Element<"text">["props"] | Element<"image">["props"],
+    scope: RuntimeScope, options: MountOptions) {
+    if (!hasElementInput(props)) return;
+    const input = createFrame("Frame", undefined, parent);
+    input.SetAllPoints(region);
+    scope.onDispose(() => input.Hide());
+    const { shown } = props;
+    if (shown !== undefined) {
+        const failure = bind(scope, shown, value => input.SetShown(value));
+        if (failure) return failure;
+    }
+    return bindElementEvents(input, props, scope, options.newEventScope, options.elementEvents);
+}
+
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
-    options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
+    options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup): Failure | undefined {
     const display = node.props.style?.display;
     const container = display === "flex" || display === "grid";
@@ -270,10 +275,11 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         const failure = mountChild(frame, child, scope, options, undefined, environment, container ? flex?.value.group : undefined);
         if (failure) return failure;
     }
-    return attachRef(scope, node.props.ref, frame);
+    return attachRef(scope, node.props.ref, frame)
+        ?? bindElementEvents(frame, node.props, scope, options.newEventScope, options.elementEvents);
 }
 
-function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options?: NativeViewOptions,
+function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup): Failure | undefined {
     const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
     if (node.kind !== "frame" && "style" in node.props && node.props.style && "display" in node.props.style) {
@@ -348,7 +354,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             })) ?? bind(scope, value, next => {
                 text.SetText(next);
                 if (measure !== undefined) flow?.enqueue();
-            }) ?? attachRef(scope, node.props.ref, text);
+            }) ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options);
         }
         case "image": {
             const { src, width, height, style } = node.props;
@@ -368,7 +374,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 } : undefined);
             if (placed) return placed;
             options?.image?.(texture, parent, node.props);
-            return attachRef(scope, node.props.ref, texture);
+            return attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options);
         }
         case "statusbar": {
             const bar = createFrame("StatusBar", undefined, parent);
@@ -377,10 +383,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const placed = placeFrame(bar, parent, node.props, scope, motion, false, flow);
             if (placed) return placed;
             options?.statusbar?.(bar, node.props, scope);
-            return bindStatusBar(scope, bar, node.props) ?? attachRef(scope, node.props.ref, bar);
+            return bindStatusBar(scope, bar, node.props) ?? attachRef(scope, node.props.ref, bar)
+                ?? bindElementEvents(bar, node.props, scope, options.newEventScope, options.elementEvents);
         }
         case "button": {
-            const { value, unstyled, disabled, onClick, onPointerEnter, onPointerLeave } = node.props;
+            const { value, unstyled, disabled } = node.props;
             const plain = unstyled === true;
             const factory = plain ? undefined : options?.createButton;
             const created = factory === undefined ? undefined : protect(() => factory(parent, node.props, scope));
@@ -391,19 +398,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
                 ?? (disabled === undefined ? undefined : bind(scope, disabled, next => button.SetEnabled(!next)));
             if (failure) return failure;
-            if (onClick) {
-                button.SetScript("OnClick", () => { if (scope.isActive()) onClick(); });
-                scope.onDispose(() => button.SetScript("OnClick", undefined));
-            }
-            const pointerFailure = bindButtonPointer(button, scope, "OnEnter", onPointerEnter, custom !== undefined)
-                ?? bindButtonPointer(button, scope, "OnLeave", onPointerLeave, custom !== undefined);
-            if (pointerFailure) return pointerFailure;
             bindButtonDrag(button, scope, node.props);
             for (const child of node.children) {
                 const childFailure = mountChild(button, child, scope, options, undefined, environment);
                 if (childFailure) return childFailure;
             }
-            return attachRef(scope, node.props.ref, button);
+            return attachRef(scope, node.props.ref, button)
+                ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button);
         }
         case "editbox": {
             const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
@@ -550,7 +551,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
 }
 
 function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: RuntimeScope, flow: NativeLayoutGroup,
-    options?: NativeViewOptions, motion?: TransitionOptions, environment?: StyleEnvironment): Failure | undefined {
+    options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment): Failure | undefined {
     const list = { rows: [] as readonly NativeLayoutItem[] };
     flow.children.push(list);
     scope.onDispose(() => {
@@ -697,7 +698,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             frame = created.value;
         }
         const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
-        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, options, motion, theme, layer?.level !== undefined);
+        const mountedOptions = { ...options, newEventScope: () => runtime.scope() };
+        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, mountedOptions, motion, theme, layer?.level !== undefined);
         if (failure) return failure;
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
     });
