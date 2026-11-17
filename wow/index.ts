@@ -18,6 +18,8 @@ export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAtt
     SecureFlyoutSide, SecureKeyPressInstallation, SecureKeyPressOptions, SecureKeyPressSettings, SecureToggleOptions } from "./secure-clicks";
 export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
 export { secureOverrideBindings, type SecureOverrideBindingInstallation, type SecureOverrideClick } from "./secure-bindings";
+export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
+export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";

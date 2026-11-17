@@ -6,6 +6,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { transformJsx } from "../builder/jsx-lists.mjs";
 import { transformModuleDeclarations } from "../builder/module-declarations.mjs";
+import { transformSecureSnippets } from "../builder/secure-snippet.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const tests = join(root, "tests/lua");
@@ -112,7 +113,8 @@ export async function runLuaTests(args, {
             const lowered = new Map();
             for (const { fileName, isDeclarationFile, text } of original.getSourceFiles()) {
                 if (isDeclarationFile) continue;
-                const module = transformModuleDeclarations(ts, fileName, text, { program: original, rejectUnknown: true }) ?? text;
+                const secure = transformSecureSnippets(ts, fileName, text, { program: original }) ?? text;
+                const module = transformModuleDeclarations(ts, fileName, secure, { program: original, rejectUnknown: true }) ?? secure;
                 const source = transformJsx(ts, fileName, module) ?? module;
                 if (source !== text) lowered.set(host.getCanonicalFileName(resolve(fileName)), source);
             }

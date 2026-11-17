@@ -17,3 +17,19 @@ Create click triggers with an explicitly protected template such as `SecureActio
 The default flyout attributes are `metflyout-count`, `metflyout-spell<N>`, `metflyout-action<N>` and `metflyout-side`. Omit `actions` to leave those attributes as they are during setup. Passing an empty list sets the count to zero. Override the names through `attributes` if your consumer owns different names. Override `metKeyDown` through the key press options' `attribute`.
 
 Every installation returns a `Result` with an idempotent `dispose()`. Repeating an installation with the same scope and inputs returns its existing handle. Keep each state driver, click wrapper and override owner under a single installation. If a view scope can close before its protected frames, pass the module's runtime scope as `cleanupScope`. Disposal during lockdown queues only native cleanup on that frame budget. A client wrapper installed above Kumi's wrapper retains its position and Kumi disables its own restricted body when it releases the installation.
+
+## Compiled snippets
+
+Use a direct `secureSnippet` call from `@kumi/wow` when a builder needs application-specific behavior. The compiler lowers the arrow body to restricted Lua and the call returns an opaque descriptor. Its parameters use `SecureFrameHandle`, which exposes the restricted client operations. Declare frame references inline in the marker call and look them up by literal name on `control`.
+
+```ts
+const close = secureSnippet((_self, control) => {
+    const popup = control.GetFrameRef("popup");
+    if (popup !== undefined) popup.Hide();
+}, { event: "OnLeave", refs: { popup } });
+const installed = wrapSecureSnippet(button, header, close, { scope });
+```
+
+Use `wrapSecureSnippet(frame, control, snippet, options)` for `OnClick`, `OnEnter`, `OnLeave`, `OnShow` and `OnHide`. The default event is `OnClick`. An `OnClick` body can return `false` to suppress the native handler, a string to replace the button name, or a tuple such as `[undefined, true]` to send a second result to an `after` snippet with event `PostClick`. The client fires that post body when the click proceeds and the message is non-nil.
+
+Use `secureStateSnippet(frame, state, macroCondition, snippet, options)` with event `state` and a `SecureHandlerStateTemplate` frame. For visibility conditions use `stateDriver`. Use `secureChildUpdateSnippet(child, control, scriptId, snippet, options)` with event `childUpdate` for direct protected children of the control. All three installers share references with the same label and target on a control until the last installation is released. The caller owns any extra state the body changes, such as temporary bindings created through its handler.

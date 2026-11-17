@@ -14,7 +14,7 @@ export type SecureFrame = Pick<Frame, "SetAttribute" | "IsProtected" | "IsShown"
     GetAttribute(this: object, name: string): unknown;
 };
 export type SecureButton = SecureFrame & Pick<Button, "RegisterForClicks">;
-export type SecureScript = "OnClick" | "OnShow" | "OnHide";
+export type SecureScript = "OnClick" | "OnEnter" | "OnLeave" | "OnShow" | "OnHide";
 
 export interface SecureOptions {
     scope?: RuntimeScope;
@@ -136,6 +136,17 @@ export class SecureTransaction {
         const captured = this.capture(frame, name);
         if (!captured.ok) return captured;
         if (frame.GetAttribute(name) !== value) setAttribute(frame, name, value);
+        return ok(undefined);
+    }
+
+    setHandler(this: SecureTransaction, frame: SecureFrame, name: string, body: string): Result<void> {
+        const previous = frame.GetAttribute(name);
+        if (isSecret(previous) || previous !== undefined) return fail("Secure handler already exists: " + name);
+        this.defer(() => {
+            const current = frame.GetAttribute(name);
+            if (!isSecret(current) && current === body) setAttribute(frame, name);
+        });
+        setAttribute(frame, name, body);
         return ok(undefined);
     }
 

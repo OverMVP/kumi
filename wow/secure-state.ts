@@ -22,12 +22,12 @@ const pageBody = `if type(newstate) == "number" and newstate > 0 then
     control:ChildUpdate("actionpage", newstate)
 end`;
 
-function isMacroCondition(condition: string): boolean {
+export function isMacroCondition(condition: string): boolean {
     return !isSecret(condition) && typeof condition === "string" && luaString.match(condition, "%S") !== undefined
         && luaString.match(condition, "%z") === undefined;
 }
 
-function driverKey(state: string) {
+export function driverKey(state: string) {
     return "state driver " + state;
 }
 
