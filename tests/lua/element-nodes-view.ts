@@ -198,6 +198,7 @@ function logicalTree() {
     const showExtra = ref(false);
     const rowRefs = new Map<string, KumiNode<"frame">>();
     const refLog: string[] = [];
+    let retiredInSnapshot: boolean | undefined;
     let node: KumiNode<"frame"> | undefined;
     let title: KumiNode<"text"> | undefined;
     let titleNative: NativeHandle<"text"> | undefined;
@@ -212,8 +213,10 @@ function logicalTree() {
     jsxMap(() => rows.value, row => row.key, (row, _, key) => createElement("div", {
         key, id: row.key, className: "row", nodeRef: next => {
             refLog.push(row.key + (next === undefined ? ":release" : ":mount"));
-            if (next === undefined) rowRefs.delete(row.key);
-            else rowRefs.set(row.key, next);
+            if (next === undefined) {
+                retiredInSnapshot = node?.children?.some(child => child === rowRefs.get(row.key));
+                rowRefs.delete(row.key);
+            } else rowRefs.set(row.key, next);
         },
     }, createElement("span", { value: row.label, part: "caption" }))),
     jsxList(() => showExtra.value ? [createElement("span", { key: "extra", id: "extra", value: "Conditional",
@@ -239,6 +242,9 @@ function logicalTree() {
     "Fragments, transitions, and lists are transparent to native node relationships");
     check(a.parent === root && b.parent === root && a.previousSibling === heading && a.nextSibling === b && b.nextSibling === picture
         && ids() === "title,first,second,picture,bar", "Logical list rows retain the JSX sibling order without wrapper entries");
+    const initialChildren = root.children;
+    check(initialChildren !== undefined && root.children === initialChildren && heading.children === heading.children,
+        "Unchanged children and empty children reuse their snapshots");
     const caption = nodeNamed(root, ".row [part=caption]");
     check(caption.parent === a && query(caption.closest(".row")) === a && query(a.closest(".row")) === a
         && root.contains(caption) === true && a.contains(a) === true && a.contains(bar) === false,
@@ -278,11 +284,14 @@ function logicalTree() {
     "Reorder preserves row descriptors, native handles, and ref deliveries while inserting a conditional sibling");
     const ordered = query(root.querySelectorAll(".row"));
     check(ordered.length === 2 && ordered[0] === b && ordered[1] === a, "Query traversal follows live keyed order");
+    const reordered = root.children;
+    check(reordered !== initialChildren && reordered === root.children && initialChildren[1] === a,
+        "A changed sibling order replaces the shared snapshot and preserves previous snapshots");
     rows.value = [second];
     showExtra.value = false;
     test.drain();
     check(ids() === "title,second,picture,bar" && root.children?.length === 4 && refLog[2] === "first:release"
-        && !rowRefs.has(first.key) && extra === undefined && root.contains(a) === false && b.nextSibling === picture,
+        && !rowRefs.has(first.key) && retiredInSnapshot === false && extra === undefined && root.contains(a) === false && b.nextSibling === picture,
     "Removal compacts the logical tree and detaches both ordinary keyed and conditional branches");
     released(a, "Removed keyed child");
     released(added, "Removed conditional child");

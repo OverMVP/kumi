@@ -16,7 +16,7 @@ import { rawField } from "./lua-table";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, type NativeLayoutGroup } from "./layout-view";
-import { finishViewNode, mountViewNode, type LogicalGroup, type NativeViewNode } from "./view-nodes";
+import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import type { FlexNode } from "../src/flex-layout";
 
 type Frame = FrameMap["Frame"];
@@ -252,17 +252,6 @@ function onlyChild(node: Element<"transition">) {
     return node.children.length === 1 ? node.children[0] : undefined;
 }
 
-function mountLogicalList(scope: RuntimeScope, group: LogicalGroup): LogicalGroup {
-    const list: LogicalGroup = { parent: group.parent, entries: [] };
-    group.entries.push(list);
-    scope.onDispose(() => {
-        const index = group.entries.indexOf(list);
-        if (index >= 0) group.entries.splice(index, 1);
-        list.entries = [];
-    });
-    return list;
-}
-
 function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope, options: MountOptions,
     group: LogicalGroup, environment?: StyleEnvironment): Failure | undefined {
     const target = node.props.target === undefined ? options.portalRoot ?? rawField<Frame>(api, "UIParent") : node.props.target.native;
@@ -281,18 +270,19 @@ function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope
     const observation = bindElementEvents(parent, { onShow: updateVisibility, onHide: updateVisibility }, owner,
         options.newEventScope, options.elementEvents, undefined, true);
     if (observation !== undefined) return observation;
+    const branch = mountLogicalGroup(owner, group);
     for (const child of node.children) {
-        const failure = mountChild(portal, child, owner, options, group, undefined, environment);
+        const failure = mountChild(portal, child, owner, options, branch, undefined, environment);
         if (failure !== undefined) return failure;
     }
 }
 
 function bindRegionEvents(parent: Frame, region: Region, props: Element<"text">["props"] | Element<"image">["props"],
-    scope: RuntimeScope, options: MountOptions, logical: NativeViewNode) {
+    scope: RuntimeScope, options: MountOptions, logical: LogicalNode) {
     if (!hasElementInput(props)) return;
     const input = createFrame("Frame", undefined, parent);
     input.SetAllPoints(region);
-    logical.setHitTarget(input);
+    logical.hitTarget = input;
     scope.onDispose(() => input.Hide());
     const { shown } = props;
     if (shown !== undefined) {
@@ -317,7 +307,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     options?.frame?.(frame, node.props, scope);
     const logical = mountViewNode(scope, group, "frame", frame, node.props);
     for (const child of node.children) {
-        const failure = mountChild(frame, child, scope, options, logical.childGroup(), undefined, environment,
+        const failure = mountChild(frame, child, scope, options, logical, undefined, environment,
             container ? flex?.value.group : undefined);
         if (failure) return failure;
     }
@@ -341,12 +331,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return;
         }
         case "keyedList": {
-            const list = mountLogicalList(scope, group);
+            const list = mountLogicalGroup(scope, group);
             if (flow !== undefined) return mountLayoutRows(parent, node, scope, flow, options, list, motion, environment);
             return node.props.mount(scope, {
                 mount: (tree, rowScope) => {
                     const row = createFrame("Frame", undefined, parent);
-                    const rowGroup: LogicalGroup = { parent: group.parent, entries: [] };
+                    const rowGroup = mountLogicalGroup(rowScope, list, false);
                     row.Hide();
                     rowScope.onDispose(() => row.Hide());
                     row.SetAllPoints(parent);
@@ -354,7 +344,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     return failure ?? ok({ frame: row, logical: rowGroup });
                 },
                 order: rows => {
-                    list.entries = rows.map(row => row.logical);
+                    orderLogicalRows(list, rows);
                     for (const { frame } of rows) if (!frame.IsShown()) frame.Show();
                 },
             });
@@ -374,7 +364,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (failure) return failure;
             const logical = mountViewNode(scope, group, "scrollview", scroll.frame, node.props);
             for (const child of node.children) {
-                const failed = mountChild(scroll.content, child, scope, options, logical.childGroup(), undefined, environment);
+                const failed = mountChild(scroll.content, child, scope, options, logical, undefined, environment);
                 if (failed) return failed;
             }
             scroll.notifyVisible();
@@ -463,7 +453,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const logical = mountViewNode(scope, group, "button", button, node.props);
             bindButtonDrag(button, scope, node.props);
             for (const child of node.children) {
-                const childFailure = mountChild(button, child, scope, options, logical.childGroup(), undefined, environment);
+                const childFailure = mountChild(button, child, scope, options, logical, undefined, environment);
                 if (childFailure) return childFailure;
             }
             return attachRef(scope, node.props.ref, button)
@@ -635,12 +625,12 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
             const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn } },
                 rowScope, true, undefined, true);
             if (!item.ok) return item;
-            const row: LogicalGroup = { parent: logical.parent, entries: [] };
+            const row = mountLogicalGroup(rowScope, logical, false);
             const failure = mountChild(frame, tree, rowScope, options, row, motion, environment, item.value.group);
             return failure ?? ok({ item: item.value, logical: row });
         },
         order: rows => {
-            logical.entries = rows.map(row => row.logical);
+            orderLogicalRows(logical, rows);
             list.rows = rows.map(row => row.item);
             flow.enqueue();
         },
@@ -769,7 +759,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         }
         const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
         const mountedOptions = { ...options, newEventScope: () => runtime.scope() };
-        const failure = mountFrame(frame, parent, tree, manual?.scope ?? scope, mountedOptions, { entries: [] }, motion, theme,
+        const owner = manual?.scope ?? scope;
+        const failure = mountFrame(frame, parent, tree, owner, mountedOptions, { scope: owner }, motion, theme,
             layer?.level !== undefined);
         if (failure) return failure;
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });

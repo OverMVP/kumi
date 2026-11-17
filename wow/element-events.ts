@@ -9,7 +9,7 @@ import { hookButtonClick, hookScript } from "./native-hooks";
 import { api, isSecret, reveal } from "./native";
 import { createProtectedLayoutUpdate } from "./protected-layout";
 import { protect } from "./protect";
-import type { NativeViewNode } from "./view-nodes";
+import { hitViewNode, type LogicalNode } from "./view-nodes";
 
 export interface ElementTooltipPort {
     open(this: void, anchor: Frame, tooltip: ElementTooltip, scope: RuntimeScope): Result<Cancel>;
@@ -45,8 +45,8 @@ function targetHit(this: void, raw: unknown): boolean | undefined {
     return reveal(region.IsMouseOver?.());
 }
 
-function hit(this: void, frame: Frame, targets?: ElementEvents["inside"], logical?: NativeViewNode) {
-    const main = logical === undefined ? targetHit(frame) : logical.mouseHit();
+function hit(this: void, frame: Frame, targets?: ElementEvents["inside"], logical?: LogicalNode) {
+    const main = logical === undefined ? targetHit(frame) : hitViewNode(logical);
     if (main === true || targets === undefined) return main;
     let known = main !== undefined;
     for (const target of targets) {
@@ -89,7 +89,7 @@ function protectedFrame(frame: Frame) {
 }
 
 export function bindElementEvents(this: void, frame: Frame, input: ElementInput, owner: RuntimeScope, newScope: ScopeFactory,
-    host?: NativeElementEventHost, button?: Button, borrowed = false, logical?: NativeViewNode): Failure | undefined {
+    host?: NativeElementEventHost, button?: Button, borrowed = false, logical?: LogicalNode): Failure | undefined {
     if (!hasElementInput(input)) return;
     if (!canChange(frame)) return fail("Element input target is inaccessible or restricted");
     if (input.tooltip !== undefined && host?.tooltip === undefined) return fail("Element tooltip requires the host tooltip port");

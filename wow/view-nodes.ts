@@ -7,7 +7,7 @@ import type { Frame, FrameParent } from "./frames";
 import { api, reveal } from "./native";
 import { protect } from "./protect";
 
-type NodeVisitor = (this: void, node: NativeViewNode) => boolean;
+type NodeVisitor = (this: void, node: LogicalNode) => boolean;
 type NodeRegion = FrameParent & Partial<Pick<Frame, "IsVisible" | "IsShown" | "IsMouseOver" | "IsForbidden"
     | "GetRect" | "IsAnchoringSecret">> & {
     SetFocus?(this: object): void;
@@ -24,26 +24,60 @@ interface Metadata {
 }
 
 export interface LogicalGroup {
-    readonly parent?: NativeViewNode;
-    entries: (NativeViewNode | LogicalGroup)[];
+    readonly scope: RuntimeScope;
+    readonly parent?: LogicalNode;
+    entries?: LogicalGroup[];
 }
 
-interface MountedState<Kind extends MountedElementKind> {
-    readonly scope: RuntimeScope;
-    readonly parent?: NativeViewNode;
+export interface LogicalNode<Kind extends MountedElementKind = MountedElementKind> extends LogicalGroup {
     readonly kind: Kind;
     readonly region: NodeRegion;
     readonly metadata: Metadata;
-    readonly children: LogicalGroup;
     hitTarget?: Frame;
-    data?: Readonly<Record<string, string>>;
+    view?: NativeViewNode<Kind>;
+    snapshot?: readonly NativeViewNode[];
+    siblingIndex?: number;
+}
+
+function isNode(group: LogicalGroup): group is LogicalNode {
+    return "kind" in group;
+}
+
+function logicalParent(group: LogicalGroup) {
+    return isNode(group) ? group : group.parent;
+}
+
+function append(group: LogicalGroup, child: LogicalGroup) {
+    if (group.entries === undefined) group.entries = [];
+    group.entries.push(child);
+    const parent = logicalParent(group);
+    if (parent !== undefined) parent.snapshot = undefined;
+}
+
+export function mountLogicalGroup(this: void, scope: RuntimeScope, group: LogicalGroup, attached = true): LogicalGroup {
+    const parent = logicalParent(group);
+    const branch: LogicalGroup = { scope, parent };
+    if (attached) append(group, branch);
+    if (scope !== group.scope) {
+        scope.onDispose(() => {
+            if (parent !== undefined) parent.snapshot = undefined;
+            branch.entries = undefined;
+        });
+    }
+    return branch;
+}
+
+export function orderLogicalRows(this: void, group: LogicalGroup, rows: readonly { logical: LogicalGroup }[]) {
+    group.entries = rows.map(row => row.logical);
+    if (group.parent !== undefined) group.parent.snapshot = undefined;
 }
 
 function walk(group: LogicalGroup, visit: NodeVisitor, deep: boolean): boolean {
+    if (group.entries === undefined || !group.scope.isActive()) return false;
     for (const entry of group.entries) {
-        if (!(entry instanceof NativeViewNode)) {
+        if (!isNode(entry)) {
             if (walk(entry, visit, deep)) return true;
-        } else if (entry.kind !== undefined && (visit(entry) || (deep && walk(entry.childGroup(), visit, true)))) return true;
+        } else if (entry.scope.isActive() && (visit(entry) || (deep && walk(entry, visit, true)))) return true;
     }
     return false;
 }
@@ -52,19 +86,20 @@ function readable(region: NodeRegion) {
     return typeof region.IsForbidden !== "function" || reveal(region.IsForbidden()) === false;
 }
 
-export class NativeViewNode<Kind extends MountedElementKind = MountedElementKind> implements KumiNode<Kind> {
-    private mounted?: MountedState<Kind>;
+class NativeViewNode<Kind extends MountedElementKind = MountedElementKind> implements KumiNode<Kind> {
+    private dataSnapshot?: Readonly<Record<string, string>>;
 
-    constructor(scope: RuntimeScope, group: LogicalGroup, kind: Kind, region: FrameParent, metadata: Metadata) {
-        this.mounted = { scope, parent: group.parent, kind, region, metadata, children: { parent: this as NativeViewNode, entries: [] } };
-    }
+    constructor(private mounted?: LogicalNode<Kind>) {}
 
     private current() {
         return this.mounted?.scope.isActive() === true ? this.mounted : undefined;
     }
 
     get kind() { return this.current()?.kind; }
-    get parent(): NativeViewNode | undefined { return this.current()?.parent; }
+    get parent(): NativeViewNode | undefined {
+        const parent = this.current()?.parent;
+        return parent === undefined ? undefined : expose(parent);
+    }
     get native() { return this.current()?.region as NativeHandle<Kind> | undefined; }
     get id() { return reveal(this.current()?.metadata.id); }
     get part() { return reveal(this.current()?.metadata.part); }
@@ -73,7 +108,7 @@ export class NativeViewNode<Kind extends MountedElementKind = MountedElementKind
     get data() {
         const state = this.current();
         if (state === undefined) return;
-        if (state.data === undefined) {
+        if (this.dataSnapshot === undefined) {
             const data: Record<string, string> = {};
             for (const [name, raw] of Object.entries(reveal(state.metadata.data) ?? {})) {
                 const value = reveal(raw);
@@ -83,17 +118,24 @@ export class NativeViewNode<Kind extends MountedElementKind = MountedElementKind
                 const value = reveal(raw);
                 if (name.startsWith("data-") && typeof value === "string") data[name.slice(5)] = value;
             }
-            state.data = data;
+            this.dataSnapshot = data;
         }
-        return state.data;
+        return this.dataSnapshot;
     }
 
     get children(): readonly NativeViewNode[] | undefined {
         const state = this.current();
         if (state === undefined) return;
-        const result: NativeViewNode[] = [];
-        walk(state.children, node => { result.push(node); return false; }, false);
-        return result;
+        if (state.snapshot === undefined) {
+            const result: NativeViewNode[] = [];
+            walk(state, node => {
+                node.siblingIndex = result.length;
+                result.push(expose(node));
+                return false;
+            }, false);
+            state.snapshot = result;
+        }
+        return state.snapshot;
     }
 
     get firstChild() { return this.children?.[0]; }
@@ -102,15 +144,17 @@ export class NativeViewNode<Kind extends MountedElementKind = MountedElementKind
     get nextSibling(): NativeViewNode | undefined { return this.sibling(1); }
 
     private sibling(offset: number): NativeViewNode | undefined {
+        const state = this.current();
         const siblings = this.parent?.children;
-        if (siblings === undefined) return;
-        const index = siblings.indexOf(this as NativeViewNode);
-        return index < 0 ? undefined : siblings[index + offset];
+        const index = state?.siblingIndex;
+        if (siblings === undefined || index === undefined || siblings[index] !== this) return;
+        return siblings[index + offset];
     }
 
-    childGroup() { return this.mounted!.children; }
-    setHitTarget(frame: Frame) { if (this.mounted !== undefined) this.mounted.hitTarget = frame; }
-    release() { this.mounted = undefined; }
+    release() {
+        this.mounted = undefined;
+        this.dataSnapshot = undefined;
+    }
 
     closest(selector: string): NodeQuery<KumiNode | undefined> | undefined {
         if (this.current() === undefined) return;
@@ -128,7 +172,8 @@ export class NativeViewNode<Kind extends MountedElementKind = MountedElementKind
         const predicate = compileNodeSelector(selector);
         if (!predicate.ok) return predicate;
         let found: KumiNode | undefined;
-        walk(state.children, node => {
+        walk(state, entry => {
+            const node = expose(entry);
             if (!predicate.value(node)) return false;
             found = node;
             return true;
@@ -142,7 +187,8 @@ export class NativeViewNode<Kind extends MountedElementKind = MountedElementKind
         const predicate = compileNodeSelector(selector);
         if (!predicate.ok) return predicate;
         const matches: KumiNode[] = [];
-        walk(state.children, node => {
+        walk(state, entry => {
+            const node = expose(entry);
             if (predicate.value(node)) matches.push(node);
             return false;
         }, true);
@@ -193,49 +239,54 @@ export class NativeViewNode<Kind extends MountedElementKind = MountedElementKind
         return focused.ok && focused.value;
     }
 
-    private hitSelf(): boolean | undefined {
-        const state = this.current();
-        if (state === undefined) return false;
-        const target = state.hitTarget ?? state.region;
-        const mouse = target.IsMouseOver;
-        if (mouse === undefined) return false;
-        if (!readable(target)) return;
-        const visible = reveal(target.IsVisible?.());
-        return visible === true ? reveal(mouse.call(target)) : visible;
-    }
-
     mouseHit(): boolean | undefined {
         const state = this.current();
-        if (state === undefined) return false;
-        const first = this.hitSelf();
-        if (first === true) return true;
-        let known = first === false;
-        const hit = walk(state.children, node => {
-            const result = node.hitSelf();
-            if (result === undefined) known = false;
-            return result === true;
-        }, true);
-        return hit ? true : known ? false : undefined;
+        return state === undefined ? false : hitViewNode(state);
     }
+}
+
+function hitSelf(node: LogicalNode): boolean | undefined {
+    const target = node.hitTarget ?? node.region;
+    const mouse = target.IsMouseOver;
+    if (mouse === undefined) return false;
+    if (!readable(target)) return;
+    const visible = reveal(target.IsVisible?.());
+    return visible === true ? reveal(mouse.call(target)) : visible;
+}
+
+export function hitViewNode(this: void, node: LogicalNode): boolean | undefined {
+    if (!node.scope.isActive()) return false;
+    const first = hitSelf(node);
+    if (first === true) return true;
+    let known = first === false;
+    const hit = walk(node, child => {
+        const result = hitSelf(child);
+        if (result === undefined) known = false;
+        return result === true;
+    }, true);
+    return hit ? true : known ? false : undefined;
+}
+
+function expose<Kind extends MountedElementKind>(node: LogicalNode<Kind>): NativeViewNode<Kind> {
+    if (node.view !== undefined) return node.view;
+    const view = new NativeViewNode(node);
+    node.view = view;
+    const cleanup = node.scope.onDispose(() => view.release());
+    if (!cleanup.ok) view.release();
+    return view;
 }
 
 export function mountViewNode<Kind extends MountedElementKind>(this: void, scope: RuntimeScope, group: LogicalGroup,
-    kind: Kind, region: FrameParent, metadata: Metadata): NativeViewNode<Kind> {
-    const node = new NativeViewNode(scope, group, kind, region, metadata);
-    const entry = node as NativeViewNode;
-    group.entries.push(entry);
-    scope.onDispose(() => {
-        const index = group.entries.indexOf(entry);
-        if (index >= 0) group.entries.splice(index, 1);
-        node.release();
-    });
+    kind: Kind, region: FrameParent, metadata: Metadata): LogicalNode<Kind> {
+    const node: LogicalNode<Kind> = { scope, parent: logicalParent(group), kind, region, metadata };
+    append(group, node);
     return node;
 }
 
-export function finishViewNode<Kind extends MountedElementKind>(this: void, scope: RuntimeScope, node: NativeViewNode<Kind>,
+export function finishViewNode<Kind extends MountedElementKind>(this: void, scope: RuntimeScope, node: LogicalNode<Kind>,
     ref?: (this: void, value?: KumiNode<Kind>) => void): Failure | undefined {
     if (ref === undefined) return;
-    const exposed = scope.protect(() => ref(node));
+    const exposed = scope.protect(() => ref(expose(node)));
     if (!exposed.ok) return exposed;
     scope.onDispose(() => ref(undefined));
 }
