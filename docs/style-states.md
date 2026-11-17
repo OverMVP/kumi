@@ -8,4 +8,6 @@ The compiler accepts `color`, `background-color`, `opacity` and `background-imag
 
 The WoW renderer observes the native pointer, press and edit focus scripts through the mounted scope. Hover-only styles preserve click propagation. Press observation for an ordinary frame forwards clicks by default. Control states follow their bound values. Changes use cached paint snapshots and update alpha, color or texture through native paint operations. A `Transition` around the styled element sets the duration and built-in easing for color changes. The host can provide `reduceMotion` to paint the final color immediately. Unmount stops pending updates and transitions.
 
+Use `:hover` on interactive UI such as settings, windows and buttons. It enables mouse motion on the element's frame, so a passive HUD region over the world can intercept unit mouseover and tooltips beneath it.
+
 Run `node --test builder/style-states.test.mjs` for compiler checks and `npm run test:lua -- --require-lua tests/lua/style-states.ts tests/lua/native-style-states.ts` for paint resolution and native behavior.
