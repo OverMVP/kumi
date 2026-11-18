@@ -1,5 +1,7 @@
 # Working on kumi
 
+- Follow [the shared Lua runtime contract](docs/shared-lua-runtime.md) when generating or loading addon bundles.
+
 - Keep TSX, reactive scheduling, context, and themes in `src/`. It has no game, DOM, or addon dependencies.
 - Expose stores in `@kumi/state`, form controllers in `@kumi/form`, and route matching in `@kumi/router`.
 - Import reactive primitives by name from `@kumi/state`. Mount component setup with its reactive scope and use a service scope for long-lived subscriptions.
