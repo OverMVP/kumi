@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "check": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json && node scripts/check-parity.mjs",
     "check:starter": "node scripts/check-starter.mjs",
     "test:lua": "node scripts/lua-tests.mjs"
   },
