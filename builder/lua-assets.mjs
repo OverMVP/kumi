@@ -9,8 +9,10 @@ const run = promisify(execFile);
 const imageExtension = /\.(?:png|jpe?g|webp|tga)$/;
 const textureDirectory = "KumiGenerated/Assets";
 
-export async function prepareLuaImages({ ts, program, workspace, output, module, addon, pack, check, writeOutput }) {
-    if (!/^[a-zA-Z0-9_-]+$/.test(addon)) throw new Error("Expected the WoW addon's folder name");
+export async function prepareLuaImages({ ts, program, workspace, output, module, texturePath, pack, check, writeOutput }) {
+    if (typeof texturePath !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(texturePath)) {
+        throw new Error("Expected a Lua texture path resolver name");
+    }
     const root = realpathSync(workspace);
     const paths = new Map();
     const imports = new Map();
@@ -33,8 +35,8 @@ export async function prepareLuaImages({ ts, program, workspace, output, module,
         if (![width, height, textureWidth, textureHeight].every(value => Number.isInteger(value) && value > 0)) {
             throw new Error("kumi-pack returned invalid texture dimensions");
         }
-        const pathInGame = `Interface/AddOns/${addon}/${texture}`.replaceAll("/", "\\");
-        const descriptor = `{path=${JSON.stringify(pathInGame)},width=${width},height=${height},uMax=${width / textureWidth},vMax=${height / textureHeight}}`;
+        const relativePath = JSON.stringify(texture.replaceAll("/", "\\"));
+        const descriptor = `{path=${texturePath}(${relativePath}),width=${width},height=${height},uMax=${width / textureWidth},vMax=${height / textureHeight}}`;
         await writeOutput(filename, `return {default=${descriptor}}\n`);
         files.add(texture);
         return filename;
