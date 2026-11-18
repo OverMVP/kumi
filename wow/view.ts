@@ -1,6 +1,7 @@
 import type { Anchor, Binding, Element, Job, Runtime, RuntimeScope, StatusBarValue, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
+import { attachMediaReads, markMediaReads } from "../src/media-query";
 import { ref } from "../src/reactivity";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -19,6 +20,7 @@ import { bindButtonDrag } from "./button-drag";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
 import { rawField } from "./lua-table";
+import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, type NativeLayoutGroup } from "./layout-view";
@@ -80,6 +82,7 @@ export interface NativeViewOptions extends NativeTextHost {
     portalRoot?: Frame;
     rounded?: CssSurfaceOptions["rounded"];
     reduceMotion?(this: void): boolean;
+    media?: NativeMediaOptions;
     scrollArea?: CreateScrollArea;
     /**
      * Create a native button with host-owned art and a native FontString for its label.
@@ -94,7 +97,14 @@ export interface NativeViewOptions extends NativeTextHost {
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
 }
 
-type MountOptions = NativeViewOptions & { newEventScope(this: void): RuntimeScope };
+type MountOptions = NativeViewOptions & { newEventScope(this: void): RuntimeScope; mediaContainer?: Frame };
+
+function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptions) {
+    if (options.media === undefined) return fail("Media queries require a breakpoint table in the native view options");
+    const result = observeContainer(options.media, options.mediaContainer, scope, options.newEventScope);
+    if (result.ok) for (const read of node.mediaReads ?? []) read(result.value, scope);
+    return result;
+}
 
 function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void) {
@@ -349,6 +359,11 @@ function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaint
         return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
             { parent: frame, anchor: frame, base: style, css: surface.value }, color);
     }
+    if (liveStyle !== undefined && style?.mediaStyles?.some(variant => variant.style.backgroundColor !== undefined
+        || variant.style.styleTokens?.some(recipe => recipe.path[0] === "backgroundColor") === true) === true) {
+        return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
+            { parent: frame, anchor: frame, base: { backgroundColor: style.backgroundColor ?? "" } }, color);
+    }
     if (paint === undefined) return mountBackground(frame, style?.backgroundColor, scope, environment);
     return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
         { parent: frame, anchor: frame }, color);
@@ -400,8 +415,9 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         childParent = content.value.frame;
         childrenLayout = content.value.layout;
     }
+    const childOptions = container && options.media !== undefined ? { ...options, mediaContainer: frame } : options;
     for (const child of node.children) {
-        const failure = mountChild(childParent, child, scope, options, logical, undefined, environment, childrenLayout, appearance);
+        const failure = mountChild(childParent, child, scope, childOptions, logical, undefined, environment, childrenLayout, appearance);
         if (failure) return failure;
     }
     return attachRef(scope, node.props.ref, frame)
@@ -414,9 +430,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
     const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
     let style = props?.style;
+    const media = node.mediaReads !== undefined || style?.mediaStyles !== undefined ? bindViewMedia(node, scope, options) : undefined;
+    if (media?.ok === false) return media;
     let liveStyle: ReadCssStyle | undefined;
-    if (props && style?.styleTokens !== undefined && environment !== undefined) {
-        const prepared = prepareCssStyle(scope, props, environment, node.kind === "frame");
+    if (props && (style?.mediaStyles !== undefined || style?.styleTokens !== undefined && environment !== undefined)) {
+        const prepared = prepareCssStyle(scope, props, environment, node.kind === "frame", media?.value);
         if (!prepared.ok) return prepared;
         liveStyle = prepared.value.read;
         style = prepared.value.props.style;
@@ -473,8 +491,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (failure) return failure;
             const logical = mountViewNode(scope, group, "scrollview", scroll.frame, node.props);
             const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
+            const childOptions = options.media === undefined ? options : { ...options, mediaContainer: scroll.frame };
             for (const child of node.children) {
-                const failed = mountChild(scroll.content, child, scope, options, logical, undefined, environment, undefined, appearance);
+                const failed = mountChild(scroll.content, child, scope, childOptions, logical, undefined, environment, undefined, appearance);
                 if (failed) return failed;
             }
             scroll.notifyVisible();
@@ -930,9 +949,16 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
     const scope = runtime.scope();
     const manual = options?.bindings === "manual" ? manualBindings(scope) : undefined;
     const result = withReactiveScope(scope, () => {
-        let tree = render(scope);
+        const mark = markMediaReads();
+        let tree = attachMediaReads(render(scope), mark);
+        const mountedOptions = { ...options, newEventScope: () => runtime.scope() };
+        const owner = manual?.scope ?? scope;
         let motion: TransitionOptions | undefined;
         while (tree.kind === "transition" || tree.kind === "fragment") {
+            if (tree.mediaReads !== undefined) {
+                const media = bindViewMedia(tree, owner, mountedOptions);
+                if (!media.ok) return media;
+            }
             if (tree.kind === "transition") motion = tree.props;
             const child = tree.children.length === 1 ? tree.children[0] : undefined;
             if (!child) return fail("A native view must return one root frame");
@@ -948,11 +974,12 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             frame = created.value;
         }
         const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
-        const mountedOptions = { ...options, newEventScope: () => runtime.scope() };
-        const owner = manual?.scope ?? scope;
+        const media = tree.mediaReads !== undefined || tree.props.style?.mediaStyles !== undefined
+            ? bindViewMedia(tree, owner, mountedOptions) : undefined;
+        if (media?.ok === false) return media;
         let liveStyle: ReadCssStyle | undefined;
-        if (tree.props.style?.styleTokens !== undefined && theme !== undefined) {
-            const styled = prepareCssStyle(owner, tree.props, theme, true);
+        if (tree.props.style?.mediaStyles !== undefined || tree.props.style?.styleTokens !== undefined && theme !== undefined) {
+            const styled = prepareCssStyle(owner, tree.props, theme, true, media?.value);
             if (!styled.ok) return styled;
             tree = { ...tree, props: styled.value.props };
             liveStyle = styled.value.read;

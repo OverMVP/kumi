@@ -1,6 +1,7 @@
 import { createElement, jsxMap, ref, type Result } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
+import { createEvents } from "../../wow/events";
 import type { FrameParent } from "../../wow/frames";
 import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
@@ -36,15 +37,23 @@ interface Counters {
     jobs: number;
     driverStarts: number;
     ticks: number;
+    observers: number;
+    mediaWrites: number;
 }
 
 class FixtureFrame {
     private shown = true;
+    private width = 250;
+    private resized?: (this: void, frame: FixtureFrame, width: number, height: number) => void;
     y = 0;
 
     constructor(private readonly counters: Counters, readonly parent?: FixtureFrame) {}
 
     GetObjectType() { return "Frame"; }
+    GetWidth() { return this.width; }
+    HasScript(name: string) { return name === "OnSizeChanged"; }
+    HookScript(_name: string, callback: (this: void, frame: FixtureFrame, width: number, height: number) => void) { this.resized = callback; }
+    resize(width: number) { this.width = width; this.resized?.(this, width, 0); }
     IsForbidden() { return false; }
     IsProtected(): LuaMultiReturn<[boolean, boolean]> { return $multi(false, false); }
     IsShown() { return this.shown; }
@@ -58,11 +67,13 @@ class FixtureFrame {
     }
     SetAllPoints() { this.counters.writes++; }
     ClearAllPoints() { this.counters.writes++; }
+    SetAlpha(_alpha: number) { this.counters.writes++; this.counters.mediaWrites++; }
 }
 
 const native = api as unknown as {
     CreateFrame(this: void, kind: string, name?: string, parent?: FixtureFrame): FixtureFrame;
     InCombatLockdown(this: void): boolean;
+    UIParent: FixtureFrame;
 };
 
 function check(condition: unknown, message: string): asserts condition {
@@ -79,10 +90,18 @@ interface Stage {
     kib: number;
 }
 
-function run() {
-    const counters: Counters = { created: 0, writes: 0, queued: 0, jobs: 0, driverStarts: 0, ticks: 0 };
+const breakpoints = { base: 0, compact: 530, narrow: 760, wide: 1080 } as const;
+const widths = ["compact", "narrow", "wide"] as const;
+
+function run(withMedia = false) {
+    const counters: Counters = { created: 0, writes: 0, queued: 0, jobs: 0, driverStarts: 0, ticks: 0, observers: 0, mediaWrites: 0 };
     const frames: FixtureFrame[] = [];
     const parent = new FixtureFrame(counters);
+    native.UIParent = parent;
+    const events = createEvents(() => {
+        counters.observers++;
+        return () => { counters.observers--; };
+    });
     native.CreateFrame = (kind, _name, owner) => {
         check(kind === "Frame", "The layout budget workload contains frames only");
         const frame = new FixtureFrame(counters, owner);
@@ -154,8 +173,11 @@ function run() {
                     key, part: row === 1 ? "first-row" : undefined, anchor: { point: "TOPLEFT", y: -index },
                 }), true),
                 createElement("div", {}, createElement("div", {},
-                    ...Array.from({ length: nestedLeaves }, () => createElement("div", {})))),
-            ), { frame(frame, props) { if (props.part === "first-row") first = frame as unknown as FixtureFrame; } }));
+                    ...Array.from({ length: nestedLeaves }, (_, index) => createElement("div", withMedia ? {
+                        style: { mediaStyles: [{ when: { minWidth: widths[index % widths.length] }, style: { opacity: 0.5 } }] },
+                    } : {})))),
+            ), { media: { breakpoints, events, reducedMotion: ref(false) },
+                frame(frame, props) { if (props.part === "first-row") first = frame as unknown as FixtureFrame; } }));
             drain();
             return view;
         });
@@ -168,10 +190,26 @@ function run() {
             "Reversing the keys must move the original first row without remounting any native frame");
         unchanged("reordered");
 
+        const observers = counters.observers;
+        check(observers === (withMedia ? 1 : 0), "Media nodes under the same container must share one observer");
+        const writesBefore = counters.mediaWrites;
+        parent.resize(600);
+        drain();
+        const crossing = counters.mediaWrites - writesBefore;
+        check(crossing === (withMedia ? Math.ceil(nestedLeaves / widths.length) : 0), "Only nodes crossing compact should repaint");
+        parent.resize(250);
+        drain();
+        const beforeAll = counters.mediaWrites;
+        const resized = measure(() => { parent.resize(1200); drain(); });
+        const all = counters.mediaWrites - beforeAll;
+        check(all === (withMedia ? nestedLeaves : 0), "One resize should touch each matching node once");
+        unchanged("resized");
+
         const unmounted = measure(() => { mounted.result.dispose(); drain(); });
         check(frames.every(frame => !frame.IsVisible()), "Unmount must hide the whole native tree");
+        check(counters.observers === 0, "Last scope must release the media observer");
         unchanged("unmounted");
-        return { mount: mounted.stage, reorder: reordered.stage, unmount: unmounted.stage };
+        return { mount: mounted.stage, reorder: reordered.stage, unmount: unmounted.stage, resize: resized.stage, observers, crossing, all };
     } finally {
         collectgarbage("restart");
     }
@@ -192,4 +230,11 @@ for (const phase of ["mount", "reorder", "unmount"] as const) {
     const stages = timings.map(timing => timing[phase]);
     print("element-node-budget " + phase + " " + clockMetric + "_median=" + summarize(stages, stage => stage.elapsed));
     print("element-node-budget " + phase + " allocated_kib_median=" + summarize(stages, stage => stage.kib));
+}
+
+for (const [label, runs] of [["without-media", timings], ["with-media", Array.from({ length: 3 }, () => run(true))]] as const) {
+    const { observers, crossing, all } = runs[0];
+    print("element-node-budget resize " + label + " observers=" + observers + " crossing_writes=" + crossing
+        + " all_breakpoints_writes=" + all + " remaining_observers=0 idle_work=0 " + clockMetric + "_median="
+        + summarize(runs.map(run => run.resize), stage => stage.elapsed));
 }

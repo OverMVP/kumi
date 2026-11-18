@@ -14,6 +14,7 @@ export * from "./module";
 export { provide, serviceToken, type ResolveProviderInput, type ServiceProvider, type ServiceToken } from "./providers";
 export * from "./images";
 export * from "./keyed-list";
+export { createMediaHooks, type BreakpointTable, type MediaQuery } from "./media-query";
 export * from "./reactivity";
 export * from "./reactive-scope";
 export * from "./result";

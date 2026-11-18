@@ -29,3 +29,13 @@ Use `white-space: nowrap` with `text-overflow: ellipsis` for a readable single-l
 [State styles](style-states.md) describe the paint-only pseudo-classes. Run `node --test builder/css-v1.test.mjs` and the `css-*.ts` Lua fixtures for the language and native layout contracts.
 
 A single-value padding token compiles to a numeric fallback. A live override can supply one to four padding values, which the existing layout reads as a CSS shorthand.
+
+## Media queries
+
+The host defines named Sass breakpoints and exports their numeric values from the same variables. Use the names in TypeScript through `createMediaHooks(breakpoints)`. The resulting `useMediaQuery({ maxWidth: "narrow" })`, `useMediaQuery({ minWidth: "narrow" })` and `useMediaQuery({ reducedMotion: true })` return scope-owned boolean refs. `useBreakpoint()` returns a ref to the highest reached breakpoint name. The `base` tier starts at 0. Both width comparisons include equality.
+
+`mountNative` takes the shared breakpoint table, the host's reactive Reduce motion setting and the scoped event API in its `media` options. Descendants use the nearest native flex, grid or scroll container. The fallback is `UIParent`. Breakpoint pixels are container layout units after UI scale. The observer reads width at mount and responds to `OnSizeChanged` and `UI_SCALE_CHANGED`.
+
+The compiler resolves `min-width` and `max-width` to named conditions in the generated style. It also accepts `prefers-reduced-motion: reduce`. Each block contains plain local classes and declarations for reactive geometry, display, opacity, text color or background color. Native styles reject unknown media conditions and declarations that require changing the mounted structure. Active variants override the base style in source order.
+
+Kumi installs an observer once the first hook or media style uses a container and releases it when the last scope closes. The observer compares width with sorted thresholds and updates only the crossed conditions. Media queries schedule zero work while the container and host setting are idle. [Resize budget](element-nodes.md#media-resize-budget)

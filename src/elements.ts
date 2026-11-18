@@ -5,6 +5,7 @@ import type { StateStyleVariant } from "./style-states";
 import { resolveStyleClasses, type ClassNames } from "./style-classes";
 import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
+import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
 import type { StyleVariables } from "./style-variables";
@@ -117,6 +118,12 @@ export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
     color?: string;
     backgroundColor?: string;
     stateStyles?: readonly StateStyleVariant[];
+    mediaStyles?: readonly MediaStyleVariant[];
+}
+
+export interface MediaStyleVariant {
+    readonly when: MediaQuery<string>;
+    readonly style: Readonly<Omit<NativeStyle, "mediaStyles">>;
 }
 
 interface NativeLayout {
@@ -271,6 +278,7 @@ export interface Element<K extends Kind> {
     key?: ElementKey;
     props: Props[K];
     children: UIElement[];
+    readonly mediaReads?: readonly MediaRead[];
 }
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
@@ -369,7 +377,8 @@ export function createElement<P>(
     const child = hasChildren ? children[0] : supplied;
     if (typeof component !== "string" && typeof child === "function"
         && (!hasChildren || Object.keys(children).length === 1)) {
-        return assignKey(component({ ...inputs, children: child }), key);
+        const mark = markMediaReads();
+        return attachMediaReads(assignKey(component({ ...inputs, children: child }), key), mark);
     }
     const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
@@ -402,7 +411,8 @@ export function createElement<P>(
         }
         return { kind: component, key, props: inputs, children: nodes } as UIElement;
     }
-    return assignKey(component({ ...inputs, children: nodes }), key);
+    const mark = markMediaReads();
+    return attachMediaReads(assignKey(component({ ...inputs, children: nodes }), key), mark);
 }
 
 function assignKey(element: UIElement, key: ElementKey | undefined): UIElement {

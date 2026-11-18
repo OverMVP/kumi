@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareStyleStates, parseLocalStyleSelector, parseStateDeclaration } from "./style-states.mjs";
+import { compareStyleStates, parseLocalStyleSelector, parseMediaQuery, parseStateDeclaration } from "./style-states.mjs";
+
+test("resolves media widths to known breakpoint names at build time", () => {
+    const widths = new Map([[0, "base"], [530, "compact"], [760, "narrow"]]);
+    assert.deepEqual(parseMediaQuery("(min-width: 530px)", widths), { minWidth: "compact" });
+    assert.deepEqual(parseMediaQuery("(max-width: 760px)", widths), { maxWidth: "narrow" });
+    assert.deepEqual(parseMediaQuery("(prefers-reduced-motion: reduce)", widths), { reducedMotion: true });
+    assert.throws(() => parseMediaQuery("(max-width: 640px)", widths), /Undefined media breakpoint/);
+    assert.throws(() => parseMediaQuery("(orientation: landscape)", widths), /Unsupported media query/);
+});
 
 test("reads the existing base syntax and single or combined state selectors", () => {
     assert.deepEqual(parseLocalStyleSelector(".tabItem1"), { name: "tabItem1", when: [] });

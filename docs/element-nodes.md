@@ -46,3 +46,12 @@ Windows thread-cycle medians use 15 trials after three warm-ups. Allocation traf
 | Before nodes (`f1537db0`) | 49.551 / 36.412 / 17.256 | 9087.035 / 5171.125 / 2482.617 | 0 / 0 / 0 |
 | Initial implementation (`bfdf70a`) | 52.229 / 37.436 / 20.348 | 9781.238 / 5179.227 / 2739.523 | 3061 / 1 / 1003 |
 | Lazy node handles and scoped branches | 50.243 / 36.684 / 17.634 | 9570.629 / 5179.227 / 2609.117 | 1563 / 1 / 0 |
+
+### Media resize budget
+
+The same 500-node fixture measures a resize from 250 to 1,200 layout units across all thresholds. It also crosses only the 530-unit threshold to count affected native paint writes. The media case distributes 145 styled nodes over three thresholds and repeats mount and disposal three times.
+
+| 500-node tree | Active media observers | Writes across one threshold | Writes across all thresholds | Observers after disposal | Idle work |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Without media | 0 | 0 | 0 | 0 | 0 |
+| With media | 1 | 49 | 145 | 0 | 0 |

@@ -65,3 +65,25 @@ export function compareStyleStates(left, right) {
     return left.when.length - right.when.length
         || Number(left.when.includes("disabled")) - Number(right.when.includes("disabled"));
 }
+
+export function parseMediaQuery(condition, breakpoints) {
+    if (/^\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)$/.test(condition)) return { reducedMotion: true };
+    const width = /^\(\s*(min|max)-width\s*:\s*(\d+)px\s*\)$/.exec(condition);
+    if (width === null) throw new Error(`Unsupported media query ${condition}`);
+    const breakpoint = breakpoints.get(Number(width[2]));
+    if (breakpoint === undefined) throw new Error(`Undefined media breakpoint ${width[2]}px`);
+    return width[1] === "min" ? { minWidth: breakpoint } : { maxWidth: breakpoint };
+}
+
+const mediaProperties = new Set([
+    "color", "background-color", "opacity", "display", "width", "height", "min-width", "min-height", "max-width", "max-height",
+    "top", "right", "bottom", "left", "padding", "margin", "gap", "row-gap", "column-gap", "flex-grow", "flex-shrink",
+    "flex-basis", "flex-direction", "justify-content", "align-items", "align-self", "justify-items", "grid-template-columns",
+    "grid-template-rows", "grid-column",
+]);
+
+export function assertMediaProperties(declarations) {
+    for (const declaration of declarations) {
+        if (!mediaProperties.has(declaration.prop)) throw declaration.error(`Unsupported property ${declaration.prop} in a media query`);
+    }
+}
