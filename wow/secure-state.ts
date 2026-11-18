@@ -1,4 +1,5 @@
 import { fail, ok, type Result } from "../src/result";
+import { createdWithSecureStateHandler } from "./frames";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal } from "./native";
 import {
@@ -33,7 +34,11 @@ export function driverKey(state: string) {
 
 export function hasSecureStateHandler(frame: SecureFrame): boolean {
     const script = scriptOf(frame, "OnAttributeChanged");
-    return typeof script === "function" && script === api.SecureHandler_StateOnAttributeChanged;
+    return typeof script === "function" && (createdWithSecureStateHandler(frame) || script === api.SecureHandler_StateOnAttributeChanged);
+}
+
+export function hasCreatedSecureStateHandler(frame: SecureFrame): boolean {
+    return createdWithSecureStateHandler(frame) && typeof scriptOf(frame, "OnAttributeChanged") === "function";
 }
 
 export function registerSecureStateDriver(transaction: SecureTransaction, frame: SecureFrame, state: string, macroCondition: string): Result<void> {

@@ -1,6 +1,7 @@
 import type { FrameStep } from "../../src/frame-scheduler";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
+import { createFrame } from "../../wow/frames";
 import { secureOverrideBindings } from "../../wow/secure-bindings";
 import { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "../../wow/secure-clicks";
 import { secureActionPaging, stateDriver } from "../../wow/secure-state";
@@ -173,6 +174,11 @@ local function newFrame(name, parent, stateTemplate, explicit)
 end
 
 function CreateFrame(kind, name, parent, template)
+    if kind == "Frame" and template == "SecureHandlerStateTemplate" then
+        local frame = newFrame(name, parent, true)
+        frame.scripts.OnAttributeChanged = function(...) SecureHandler_StateOnAttributeChanged(...) end
+        return frame
+    end
     assert(lockdown == false and kind == "Frame" and name == nil and parent == nil and template == nil)
     eventFrames = eventFrames + 1
     event = {}
@@ -376,12 +382,23 @@ mock.click(pass, "RightButton", false);
 check(mock.trace() === "click Pass,hide CloseTarget", "The original click runs once before the post-body closes its target");
 get(passthrough.dispose());
 
-const menu = mock.frame("Flyout", undefined, true);
+const menu = createFrame("Frame", "Flyout", undefined, "SecureHandlerStateTemplate") as unknown as TestFrame;
 const menuCatcher = mock.frame("FlyoutCatcher");
 const slots = [mock.frame("SlotA", menu), mock.frame("SlotB", menu)];
 const first = mock.frame("Alias");
 const second = mock.frame("Alias");
 const flyoutOptions = { popup: menu, catcher: menuCatcher, slots, scope: owner, keyPress: { keyDown: true }, closeOnCombat: true };
+const foreignMenu = mock.frame("ForeignFlyout", undefined, true);
+const foreignCatcher = mock.frame("ForeignFlyoutCatcher");
+const foreignButton = mock.frame("ForeignFlyoutButton");
+const foreignSlot = mock.frame("ForeignFlyoutSlot", foreignMenu);
+const foreignOptions = { ...flyoutOptions, popup: foreignMenu, catcher: foreignCatcher, slots: [foreignSlot], actions: [{ kind: "spell", id: 7 }] as const };
+check(!secureFlyout(foreignButton, foreignOptions).ok, "A foreign frame cannot prove its combat close template");
+const foreign = get(secureFlyout(foreignButton, { ...foreignOptions, closeOnCombat: false }));
+mock.click(foreignButton, "Keybind", true);
+check(foreignMenu.shown && mock.driver(foreignMenu, "kumi-flyout-combat") === undefined,
+    "A foreign popup can open without a combat close driver");
+get(foreign.dispose());
 const firstFlyout = get(secureFlyout(first, { ...flyoutOptions, actions: [{ kind: "spell", id: 17 }, { kind: "action", id: 29 }], side: "left" }));
 const secondFlyout = get(secureFlyout(second, { ...flyoutOptions, actions: [{ kind: "spell", id: 2 }] }));
 mock.golden(first, "OnClick", `${clickGuard} ${pressGolden}

@@ -1,7 +1,7 @@
 import { fail, ok, type Result } from "../src/result";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal } from "./native";
-import { hasSecureStateHandler, registerSecureStateDriver } from "./secure-state";
+import { hasCreatedSecureStateHandler, registerSecureStateDriver } from "./secure-state";
 import {
     attributeName, installSecure, luaLiteral, missingInput, namedButton, positiveInteger, readableArray, secureFrame, secureUpdate, SecureTransaction,
     type SecureButton, type SecureFrame, type SecureInstallation, type SecureOptions,
@@ -242,7 +242,9 @@ function acquirePopup(transaction: SecureTransaction, popup: SecureFrame, catche
         || mounted.slots.some((slot, index) => slot !== slots[index]) || mounted.closeOnCombat !== closeOnCombat)) {
         return fail("Flyout popup is already in use with different settings");
     }
-    if (closeOnCombat && !hasSecureStateHandler(popup)) return fail("Closing a flyout on combat entry requires a SecureHandlerStateTemplate popup");
+    if (closeOnCombat && !hasCreatedSecureStateHandler(popup)) {
+        return fail("Closing a flyout on combat entry requires a SecureHandlerStateTemplate popup created by Kumi");
+    }
 
     const lease: PopupLease = mounted ?? { catcher, slots, closeOnCombat, count: 0, ready: false, transaction: new SecureTransaction() };
     lease.count++;
