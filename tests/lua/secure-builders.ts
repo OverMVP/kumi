@@ -1,10 +1,11 @@
 import type { FrameStep } from "../../src/frame-scheduler";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
-import { createFrame } from "../../wow/frames";
+import { createFrame, type Frame } from "../../wow/frames";
 import { secureOverrideBindings } from "../../wow/secure-bindings";
 import { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "../../wow/secure-clicks";
 import { secureActionPaging, stateDriver } from "../../wow/secure-state";
+import { secureTargetVisibility } from "../../wow/secure-target-visibility";
 import type { SecureButton } from "../../wow/secure-transaction";
 
 interface TestFrame extends SecureButton {
@@ -23,6 +24,7 @@ interface Mock {
     combat(this: void, active: boolean | "unreadable"): void;
     regen(this: void): void;
     show(this: void, frame: TestFrame): void;
+    blizzardShow(this: void, frame: TestFrame): void;
     set(this: void, frame: TestFrame, key: string, value?: unknown): void;
     state(this: void, frame: TestFrame, state: string, value: string): void;
     golden(this: void, frame: TestFrame, script: string, expected: string, post?: string): void;
@@ -84,7 +86,8 @@ end
 
 local methods, handleMethods = {}, {}
 function methods:GetName() return self.name end
-function methods:IsProtected() return true, self.explicit end
+function methods:IsProtected() return self.protected, self.explicit end
+function methods:IsForbidden() return self.forbidden == true end
 function methods:HasAccessConstraints() return false end
 function methods:HasAnyForbiddenAspects() return false end
 function methods:GetParent() return self.parent end
@@ -154,7 +157,7 @@ function SecureHandler_StateOnAttributeChanged(frame, key, value)
 end
 local function newFrame(name, parent, stateTemplate, explicit)
     local frame = setmetatable({
-        name = name, parent = parent, explicit = explicit ~= false, attrs = {}, scripts = {}, children = {},
+        name = name, parent = parent, protected = true, explicit = explicit ~= false, attrs = {}, scripts = {}, children = {},
         binds = {}, drivers = {}, driverWrites = {}, phases = "AnyUp", originalClicks = 0,
     }, { __index = methods })
     frame.shown = false
@@ -174,6 +177,11 @@ local function newFrame(name, parent, stateTemplate, explicit)
 end
 
 function CreateFrame(kind, name, parent, template)
+    if kind == "Frame" and template == "EditModeBagsSystemTemplate" then
+        local frame = newFrame(name, parent, false, false)
+        frame.protected = false
+        return frame
+    end
     if kind == "Frame" and template == "SecureHandlerStateTemplate" then
         local frame = newFrame(name, parent, true)
         frame.scripts.OnAttributeChanged = function(...) SecureHandler_StateOnAttributeChanged(...) end
@@ -250,6 +258,11 @@ return {
     combat = function(active) if active == "unreadable" then lockdown = opaque else lockdown = active end end,
     regen = function() if event and event.listening then event.runEvent(event, "PLAYER_REGEN_ENABLED") end end,
     show = function(frame) frame:Show() end,
+    blizzardShow = function(frame)
+        secureDepth = secureDepth + 1
+        frame:Show()
+        secureDepth = secureDepth - 1
+    end,
     set = function(frame, key, value) frame:SetAttribute(key, value) end,
     state = function(frame, key, value)
         assert(frame.drivers[key], "no registered driver " .. key)
@@ -554,6 +567,48 @@ check(!visibilityFrame.shown && mock.driver(visibilityFrame, "visibility") === u
 const custom = get(stateDriver(header, "custom", "[stance:1] 2; 1", { scope: owner }));
 check(mock.driver(header, "custom") === "[stance:1] 2; 1" && header.GetAttribute("state-custom") === 1, "A custom state uses the native state attribute");
 get(custom.dispose());
+
+const stockBar = createFrame("Frame", "StockBags", undefined, "EditModeBagsSystemTemplate") as Frame & TestFrame;
+const visibilityController = createFrame("Frame", "StockBagsDriver", undefined, "SecureHandlerStateTemplate") as Frame & TestFrame;
+stockBar.anchor = "Blizzard original anchor";
+mock.show(stockBar);
+const targetOptions = { shown: false, scope: owner };
+check(!secureTargetVisibility(header, stockBar, targetOptions).ok, "A foreign controller cannot claim a native visibility target");
+const targetVisibility = get(secureTargetVisibility(visibilityController, stockBar, targetOptions));
+const [stockProtected] = stockBar.IsProtected();
+check(!stockBar.shown && mock.driver(visibilityController, "vis") === "hide" && stockProtected === false,
+    "An owned controller can hide the readable, unprotected Edit Mode bar");
+mock.blizzardShow(stockBar);
+get(targetVisibility.setShown(false));
+check(stockBar.shown, "Re-registering an unchanged state does not force another hide after Blizzard re-shows the target");
+get(targetVisibility.setShown(true));
+get(targetVisibility.setShown(false));
+check(!stockBar.shown, "A changed state hides the re-shown target again");
+mock.combat(true);
+mock.blizzardShow(stockBar);
+const beforeVisibility = mock.writes();
+const beforeDrivers = mock.driverWrites(visibilityController, "vis");
+get(targetVisibility.setShown(false));
+get(targetVisibility.setShown(true));
+check(stockBar.shown && mock.writes() === beforeVisibility, "Re-show in combat stays in place and requests perform no native writes");
+regen();
+check(stockBar.shown && mock.driverWrites(visibilityController, "vis") === beforeDrivers + 1
+    && mock.driver(visibilityController, "vis") === "show", "Regen applies only the latest target visibility request");
+get(targetVisibility.setShown(false));
+mock.combat(true);
+get(targetVisibility.setShown(true));
+get(targetVisibility.dispose());
+check(!stockBar.shown && mock.driver(visibilityController, "vis") === "hide" && !targetVisibility.setShown(false).ok,
+    "Disposal takes precedence over a pending update and waits out combat");
+regen();
+check(stockBar.shown && stockBar.anchor === "Blizzard original anchor" && stockBar.GetParent() === undefined
+    && mock.driver(visibilityController, "vis") === undefined
+    && visibilityController.GetAttribute("frameref-kumi-visibility-target") === undefined,
+    "Disposal restores only original visibility and retires the driver and its reference");
+mock.reject("driver vis");
+check(!secureTargetVisibility(visibilityController, stockBar, targetOptions).ok
+    && stockBar.shown && mock.driver(visibilityController, "vis") === undefined,
+    "A partial visibility setup rolls back the target and driver");
 
 const bindingOwner = mock.frame("Bindings");
 const bindingScope = owner.fork();

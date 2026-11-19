@@ -9,6 +9,7 @@ The `@kumi/wow` builders install restricted handlers and temporary registrations
 | `secureFlyout(button, options)` | Use a protected popup, a named protected catcher, and up to twelve prepared slot buttons. Pass `{ kind: "spell", id }` or `{ kind: "action", id }` entries. Triggers sharing a popup must use the same catcher and slots. Use `update(actions, side)` to change the content and anchor side. Pass `keyPress` to compose phase filtering with the flyout click and `setKeyDown(keyDown)` to change its flag. |
 | `secureClickPassthrough(button, options)` | Forward a native click once. Supply `closeAfter` to hide a protected frame after its original handler runs. |
 | `stateDriver(frame, state, macroCondition, options)` | Register a client macro condition for visibility or a named state. Replace it through `update(macroCondition)`. |
+| `secureTargetVisibility(controller, target, options)` | Show or hide a referenced native frame through a Kumi-created `SecureHandlerStateTemplate` controller. Pass the initial `shown` value, then call `setShown(shown)` to change it. |
 | `secureActionPaging(header, options)` | Use a `SecureHandlerStateTemplate` header and an ordered list of direct protected child buttons. Their position in the list determines the index used for paging. Pass `slotsPerPage` and `macroCondition`. Replace the condition through `update(macroCondition)`. |
 | `secureOverrideBindings(owner, clicks, options)` | Bind keys to named buttons. Reserve the owner's override bindings for this installation. Supply `mouseButton: "Keybind"` for a key press builder. Replace the list through `update(clicks)`. |
 
@@ -17,6 +18,10 @@ Create click triggers with an explicitly protected template such as `SecureActio
 The default flyout attributes are `metflyout-count`, `metflyout-spell<N>`, `metflyout-action<N>` and `metflyout-side`. Omit `actions` to leave those attributes as they are during setup. Passing an empty list sets the count to zero. Override the names through `attributes` if your consumer owns different names. Override `metKeyDown` through the key press options' `attribute`.
 
 Every installation returns a `Result` with an idempotent `dispose()`. Repeating an installation with the same scope and inputs returns its existing handle. Keep each state driver, click wrapper and override owner under a single installation. If a view scope can close before its protected frames, pass the module's runtime scope as `cleanupScope`. Disposal during lockdown queues only native cleanup on that frame budget. A client wrapper installed above Kumi's wrapper retains its position and Kumi disables its own restricted body when it releases the installation.
+
+Import `secureTargetVisibility` from `@kumi/wow/secure-target-visibility`, mapped to `wow/secure-target-visibility.ts` in the addon's TypeScript configuration. It accepts a readable native target, including a frame without explicit protection. Use a separate controller with a dedicated `vis` driver. Requests made in combat coalesce to the last requested value and run after lockdown. Returning to the same driver state leaves a target Blizzard has shown in place until the state changes. Disposal restores the target's initial visibility and releases the driver and reference while preserving the target's current parent and anchors.
+
+A builder used by a single bundle should have a dedicated import path. Keep it out of the general WoW barrel so unrelated bundles do not load it.
 
 ## Compiled snippets
 
