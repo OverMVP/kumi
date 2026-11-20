@@ -271,6 +271,15 @@ interface BuiltInProps extends NativeProps {
     slot: ElementLayout<"slot"> & { name: string };
 }
 
+type CustomTag = Exclude<Extract<keyof CustomElements, string>, NativeTag | keyof BuiltInProps>;
+type CustomIntrinsicElements = {
+    [Tag in CustomTag]: PropsWithChildren<CustomElements[Tag]> & { key?: ElementKey };
+};
+
+export type IntrinsicElements = NativeIntrinsicElements & CustomIntrinsicElements;
+export type IntrinsicTag = keyof IntrinsicElements;
+export type IntrinsicKind<Tag extends IntrinsicTag> = Tag extends NativeTag ? NativeKind<Tag> : Tag;
+
 type Props = BuiltInProps & CustomElements;
 type Kind = keyof Props;
 export interface Element<K extends Kind> {
@@ -354,9 +363,9 @@ function optionLabel(nodes: UIElement[]): string {
     return text;
 }
 
-export function createElement<K extends NativeTag>(
-    this: void, component: K, props: NativeIntrinsicElements[K] | undefined, ...children: UINode[]
-): Element<NativeKind<K>>;
+export function createElement<K extends IntrinsicTag>(
+    this: void, component: K, props: IntrinsicElements[K] | (K extends NativeTag ? undefined : never), ...children: UINode[]
+): Element<IntrinsicKind<K>>;
 export function createElement<P, E extends UIElement>(
     this: void,
     component: (this: void, props: P) => E,
@@ -365,7 +374,7 @@ export function createElement<P, E extends UIElement>(
 ): E;
 export function createElement<P>(
     this: void,
-    component: NativeTag | ((this: void, props: P) => UIElement),
+    component: IntrinsicTag | ((this: void, props: P) => UIElement),
     props: P | undefined,
     ...children: (UINode | RenderChild)[]
 ): UIElement {
