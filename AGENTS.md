@@ -22,6 +22,7 @@
 - Map native `style.zIndex` to parent-relative frame levels and OVERLAY sublevels. Let hosts choose the native view’s root strata and optional absolute level through `mountNative`’s `rootLayer` option. Keep JSX `zIndex` local to the layout. Include the shared Sass layer mixin in project templates.
 - Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
+- Start a WoW addon with `startAddon(AppModule)`. The handle owns the runtime, module scopes, native dispatcher, and activation result. Use immediate activation with the existing container and driver when an addon provides its own lifecycle.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Use the optional `createButton` factory in `mountNative` for host-owned button art. The factory supplies a native Button and attaches its label with `SetFontString`. Kumi applies layout, enabled state, value, and action bindings. Keep unstyled buttons on the plain native path.
 - Use `hookScript` and `hookSecureMethod` for scoped post-hooks on native frames. Capture a scope during setup for later callbacks, and leave the original script or method intact. See [Scoped native hooks](docs/native-hooks.md).

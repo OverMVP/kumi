@@ -171,6 +171,8 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | API | Purpose |
 | --- | --- |
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
+| `startAddon(AppModule, options?)` | Create the addon runtime, root scope, and module container. Activate at `PLAYER_LOGIN` or immediately when the client is already logged in. The handle retains the activation `Result` and releases its owned resources on disposal. |
+| `addonRuntime` | Module input for injecting the runtime shared by the addon and its providers. |
 | `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
 | `readClassColor(classFile)` | Read a cached RGB tuple for a WoW class file token such as `"MAGE"`. Uses `C_ClassColor.GetClassColor` first, then `RAID_CLASS_COLORS`. An absent or secret token, or a class with no readable color, returns `undefined` so the caller can supply a fallback. |
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |

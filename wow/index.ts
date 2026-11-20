@@ -1,9 +1,7 @@
-import { createFrameDriver } from "../src";
-import { clock } from "./clock";
 import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
-import { rawField } from "./lua-table";
+import { frameTiming } from "./start-addon";
 export { api, isSecret, reveal } from "./native";
 export { nativeRef, secretSafeEquals } from "./secret-ref";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
@@ -32,6 +30,7 @@ export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFr
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
+export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
 export { hookScript, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
@@ -71,13 +70,6 @@ export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "
 declare const DoReadyCheck: ((this: void) => void) | undefined;
 
 export { clock } from "./clock";
-
-const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
-export const frameTiming = {
-    nowMs: () => profileClock?.() ?? api.GetTime() * 1000,
-    inCombat: () => api.InCombatLockdown() === true,
-};
-export const frameDriver = createFrameDriver(clock, frameTiming);
 
 export const wow: WoWApi = {
     cvars,
