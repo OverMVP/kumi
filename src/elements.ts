@@ -1,6 +1,11 @@
 import type { ImageAsset } from "./images";
+import type { KumiNode, MountedElementKind, NodeRef } from "./element-node";
+import type { CssV1Style } from "./css-v1";
+import type { StateStyleVariant } from "./style-states";
+import { resolveStyleClasses, type ClassNames } from "./style-classes";
 import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
+import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
 import type { StyleVariables } from "./style-variables";
@@ -53,6 +58,41 @@ export type NativeHandle<Kind extends string> = Kind extends keyof NativeHandles
 /** Called with the native handle after the element and its children mount, and with nothing when it is released. */
 export type ElementRef<Kind extends string> = (this: void, handle?: NativeHandle<Kind>) => void;
 
+export type MouseButton = "LeftButton" | "RightButton" | "MiddleButton" | "Button4" | "Button5";
+export interface ClickEvent {
+    readonly button: MouseButton;
+    readonly shift: boolean;
+    readonly ctrl: boolean;
+    readonly alt: boolean;
+}
+
+type HitTarget = NativeHandle<"frame" | "statusbar" | "button" | "scrollview"> | KumiNode;
+export type InsideTarget = HitTarget | ReadonlyRef<HitTarget | undefined>;
+
+export type TooltipLine = string | Readonly<{ text?: string; style?: string; color?: string }>;
+export type ElementTooltipContent = string | readonly TooltipLine[]
+    | Readonly<{ kind: "item" | "spell"; id: number }>;
+
+export interface ElementTooltip {
+    readonly content: ElementTooltipContent | ((this: void) => ElementTooltipContent | undefined);
+    readonly delaySeconds?: number;
+    readonly position?: "CURSOR" | Anchor;
+}
+
+export interface ElementEvents {
+    onClick?(this: void, event: ClickEvent): void;
+    onPointerEnter?(this: void): void;
+    onPointerLeave?(this: void): void;
+    onClickOutside?(this: void, event: ClickEvent): void;
+    onDismiss?(this: void, reason: "outside" | "escape"): void;
+    layerKind?: "transient" | "window";
+    dismissOn?: { outside?: boolean; escape?: boolean };
+    inside?: readonly InsideTarget[];
+    ignoreOutside?: boolean;
+    propagateClicks?: boolean;
+    tooltip?: ElementTooltip;
+}
+
 /** Combine callback refs for one element. */
 export function mergeRefs<Handle>(this: void, ...refs: readonly (((this: void, handle?: Handle) => void) | undefined)[]) {
     return (handle?: Handle) => {
@@ -67,8 +107,8 @@ export type ElementKey = string | number;
 type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn">;
 type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
-export interface NativeStyle extends NativeLayoutStyle {
-    display?: LayoutStyle["display"];
+export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
+    display?: LayoutStyle["display"] | "none";
     gridTemplateColumns?: Binding<string>;
     gridTemplateRows?: Binding<string>;
     gridColumn?: Binding<`span ${number}`>;
@@ -77,6 +117,13 @@ export interface NativeStyle extends NativeLayoutStyle {
     opacity?: number;
     color?: string;
     backgroundColor?: string;
+    stateStyles?: readonly StateStyleVariant[];
+    mediaStyles?: readonly MediaStyleVariant[];
+}
+
+export interface MediaStyleVariant {
+    readonly when: MediaQuery<string>;
+    readonly style: Readonly<Omit<NativeStyle, "mediaStyles">>;
 }
 
 interface NativeLayout {
@@ -86,22 +133,32 @@ interface NativeLayout {
     anchor?: Binding<Anchor>;
     shown?: Binding<boolean>;
     opacity?: Binding<number>;
+    id?: string;
+    part?: string;
     className?: string;
+    data?: Readonly<Record<string, string>>;
+    [attribute: `data-${string}`]: string | undefined;
     cssVars?: StyleVariables;
     style?: NativeStyle;
 }
 
+type ElementLayout<Kind extends MountedElementKind> = NativeLayout & { nodeRef?: NodeRef<Kind> };
+
 interface NativeProps {
-    frame: NativeLayout & { part?: string; ref?: ElementRef<"frame"> };
-    image: NativeLayout & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
-    scrollview: NativeLayout & {
+    frame: ElementLayout<"frame"> & ElementEvents & {
+        ref?: ElementRef<"frame">;
+        onShow?(this: void): void;
+        onHide?(this: void): void;
+    };
+    image: ElementLayout<"image"> & ElementEvents & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
+    scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
         ref?: ElementRef<"scrollview">;
         onScroll?(this: void, offset: number): void;
         onShow?(this: void): void;
         onHide?(this: void): void;
     };
-    text: NativeLayout & {
+    text: ElementLayout<"text"> & ElementEvents & {
         value: Binding<string>;
         font?: string;
         fontSize?: Binding<number>;
@@ -110,28 +167,25 @@ interface NativeProps {
         heading?: HeadingLevel;
         ref?: ElementRef<"text">;
     };
-    statusbar: NativeLayout & {
-        part?: string;
+    statusbar: ElementLayout<"statusbar"> & ElementEvents & {
         min: Binding<StatusBarValue>;
         max: Binding<StatusBarValue>;
         value: Binding<StatusBarValue>;
         smooth?: boolean;
         ref?: ElementRef<"statusbar">;
     };
-    button: NativeLayout & {
+    button: ElementLayout<"button"> & ElementEvents & {
         value: Binding<string>;
         ariaLabel?: string;
         unstyled?: boolean;
         disabled?: Binding<boolean>;
+        checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
-        onClick?(this: void): void;
-        onPointerEnter?(this: void): void;
-        onPointerLeave?(this: void): void;
         onDrag?(this: void, offsetY: number): void;
         onDragEnd?(this: void, offsetY: number): void;
         onDragCancel?(this: void): void;
     };
-    editbox: NativeLayout & {
+    editbox: ElementLayout<"editbox"> & {
         value: Binding<string>;
         type?: "text" | "search" | "password";
         label?: string;
@@ -146,13 +200,13 @@ interface NativeProps {
         onEnter?(this: void, value: string): void;
         onEscape?(this: void): void;
     };
-    checkbox: NativeLayout & {
+    checkbox: ElementLayout<"checkbox"> & {
         checked: Binding<boolean>;
         disabled?: Binding<boolean>;
         label: string;
         onChange?(this: void, checked: boolean): void;
     };
-    range: NativeLayout & {
+    range: ElementLayout<"range"> & {
         value: Binding<number>;
         disabled?: Binding<boolean>;
         label: string;
@@ -161,7 +215,7 @@ interface NativeProps {
         step?: number;
         onChange?(this: void, value: number): void;
     };
-    listbox: NativeLayout & {
+    listbox: ElementLayout<"listbox"> & {
         value: Binding<string>;
         disabled?: Binding<boolean>;
         label: string;
@@ -195,7 +249,11 @@ interface IntrinsicProps extends Omit<NativeProps, "text" | "button">, HeadingEl
     option: { value: string; children?: string | number };
 }
 
-export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: IntrinsicProps[Tag] & { key?: ElementKey } };
+type WithStyleClasses<Props> = Props extends { className?: string }
+    ? Omit<Props, "className"> & { className?: ClassNames }
+    : Props;
+
+export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: WithStyleClasses<IntrinsicProps[Tag]> & { key?: ElementKey } };
 export type NativeTag = keyof NativeIntrinsicElements;
 export type NativeKind<Tag extends NativeTag> = Tag extends "box" | "div" ? "frame"
     : Tag extends HeadingTag | "span" ? "text"
@@ -208,8 +266,9 @@ interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
     keyedList: { mount: MountKeyedList };
     transition: TransitionOptions;
+    portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };
-    slot: NativeLayout & { name: string };
+    slot: ElementLayout<"slot"> & { name: string };
 }
 
 type Props = BuiltInProps & CustomElements;
@@ -219,6 +278,7 @@ export interface Element<K extends Kind> {
     key?: ElementKey;
     props: Props[K];
     children: UIElement[];
+    readonly mediaReads?: readonly MediaRead[];
 }
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
@@ -309,7 +369,7 @@ export function createElement<P>(
     props: P | undefined,
     ...children: (UINode | RenderChild)[]
 ): UIElement {
-    const inputs = props === undefined ? {} as P : props;
+    let inputs = props === undefined ? {} as P : props;
     const { key } = inputs as { key?: ElementKey };
     const supplied = (inputs as { children?: UINode | RenderChild }).children;
     // Lua's array length can skip explicit children after nil entries.
@@ -317,10 +377,13 @@ export function createElement<P>(
     const child = hasChildren ? children[0] : supplied;
     if (typeof component !== "string" && typeof child === "function"
         && (!hasChildren || Object.keys(children).length === 1)) {
-        return assignKey(component({ ...inputs, children: child }), key);
+        const mark = markMediaReads();
+        return attachMediaReads(assignKey(component({ ...inputs, children: child }), key), mark);
     }
     const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
+        const { className, style } = inputs as { className?: ClassNames; style?: NativeStyle };
+        if (className !== undefined && typeof className !== "string") inputs = { ...inputs, ...resolveStyleClasses(className, style) };
         if (component === "box" || component === "div") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
         if (component === "input") {
             const { type } = inputs as NativeIntrinsicElements["input"];
@@ -333,7 +396,7 @@ export function createElement<P>(
         }
         if (component === "select") {
             const items = nodes.flatMap(node => node.kind === "selectItem" ? [{ key: node.props.value, label: node.props.label }] : []);
-            const props = inputs as NativeIntrinsicElements["select"];
+            const props = inputs as PropsWithChildren<NativeProps["listbox"]>;
             return { kind: "listbox", key, props: { ...props, items: props.items ?? items }, children: [] };
         }
         const heading = headingLevels[component as HeadingTag];
@@ -348,7 +411,8 @@ export function createElement<P>(
         }
         return { kind: component, key, props: inputs, children: nodes } as UIElement;
     }
-    return assignKey(component({ ...inputs, children: nodes }), key);
+    const mark = markMediaReads();
+    return attachMediaReads(assignKey(component({ ...inputs, children: nodes }), key), mark);
 }
 
 function assignKey(element: UIElement, key: ElementKey | undefined): UIElement {
@@ -366,3 +430,4 @@ function define<K extends Kind>(kind: K) {
 export const Fragment = define("fragment");
 export const Transition = define("transition");
 export const Slot = define("slot");
+export const Portal = define("portal");

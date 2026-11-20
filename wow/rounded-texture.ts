@@ -28,6 +28,8 @@ export interface RoundedTextures {
     create(this: void, parent: Frame, radius: number, outline?: boolean, layer?: Layer, sublevel?: number,
         side?: RoundedTextureSide): Texture;
     apply(this: void, texture: Texture, radius: number, outline?: boolean, side?: RoundedTextureSide): void;
+    /** Install an exact registered radius on a caller-owned mask. */
+    applyMask(this: void, mask: FillMask, radius: number): boolean;
     bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill;
 }
 
@@ -98,6 +100,13 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
         return texture;
     }
 
+    function applyMask(this: void, mask: FillMask, radius: number): boolean {
+        if (stretched === undefined || !rounded.includes(radius) || typeof mask.SetTextureSliceMargins !== "function"
+            || typeof mask.SetTextureSliceMode !== "function") return false;
+        const prefix = directory === undefined ? "" : directory() + "Round";
+        return setArt(mask, readArt(prefix, radius, false), radius, maskWrap);
+    }
+
     /** Keep the mask anchored to the bar while the native fill changes size. */
     function bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill {
         let mask: FillMask | undefined;
@@ -141,5 +150,5 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
         return { setRadius };
     }
 
-    return { create, apply, bindStatusBarFill };
+    return { create, apply, applyMask, bindStatusBarFill };
 }

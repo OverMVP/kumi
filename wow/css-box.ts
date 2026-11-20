@@ -1,0 +1,106 @@
+import type { Element, NativeStyle } from "../src/elements";
+import { ok, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import type { StyleEnvironment } from "../src/style-variables";
+import { createFrame, type Frame } from "./frames";
+import { borderInsets, createCssSurface, type CssSurface, type CssSurfaceOptions } from "./css-surfaces";
+import type { ReadCssStyle } from "./css-style";
+import { hookScript } from "./native-hooks";
+import { reveal } from "./native";
+import { mountLayoutRoot, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
+import { mountScrollView, type CreateScrollArea } from "./scroll-view";
+import type { NativePaintState } from "./state-paint";
+
+type FrameProps = Element<"frame">["props"];
+type Inset = readonly [top: number, right: number, bottom: number, left: number];
+type Content = { readonly frame: Frame; readonly layout?: NativeLayoutGroup };
+
+export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePaintState): boolean {
+    return style.border !== undefined || style.backgroundImage !== undefined || (style.borderRadius !== undefined
+        && (style.backgroundColor !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true));
+}
+
+export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
+    rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle): Result<CssSurface> {
+    const created = createCssSurface(scope, frame, {
+        rounded, environment, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
+        image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
+        borderState: style.border !== undefined && paint?.usesBorderColor === true,
+    });
+    if (!created.ok) return created;
+    const installed = scope.watchEffect(() => {
+        const current = live?.() ?? style;
+        const result = created.value.setBorder(current.border, current.borderRadius);
+        if (!result.ok) return result;
+    });
+    return installed.ok ? created : installed;
+}
+
+function padding(style: NativeStyle | undefined, live?: ReadCssStyle): Result<Inset> {
+    const read = readLayoutValue(style?.padding);
+    if (!read.ok) return read;
+    const [bt, br, bb, bl] = borderInsets((live?.() ?? style)?.border);
+    const amount = read.value ?? 0;
+    if (typeof amount === "number") return ok([amount + bt, amount + br, amount + bb, amount + bl]);
+    const [top, right, bottom, left] = amount;
+    return ok([top + bt, (right ?? top) + br, (bottom ?? top) + bb, (left ?? right ?? top) + bl]);
+}
+
+export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: FrameProps, live?: ReadCssStyle): FrameProps {
+    const style = props.style;
+    if (style?.border === undefined) return props;
+    const adjusted = scope.computedResult(() => padding(style, live), "CSS border padding");
+    return { ...props, style: { ...style, padding: adjusted } };
+}
+
+function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle): Result<Frame> {
+    const content = createFrame("Frame", undefined, frame);
+    let last: Inset | undefined;
+    const placed = scope.watchEffect(() => {
+        const read = padding(style, live);
+        if (!read.ok) return read;
+        const next = read.value;
+        if (last !== undefined && last.every((value, index) => value === next[index])) return;
+        const [top, right, bottom, left] = next;
+        if (last !== undefined) content.ClearAllPoints();
+        content.SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top);
+        content.SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -right, bottom);
+        last = next;
+    });
+    return placed.ok ? ok(content) : placed;
+}
+
+/** Choose native clipping and the standalone flow root for a CSS scrolling box. */
+export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle,
+    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle): Result<Content> {
+    const overflow = style.overflow;
+    const needsInset = style.border !== undefined && layout === undefined;
+    const content = needsInset ? insetContent(scope, frame, style, live) : ok(frame);
+    if (!content.ok) return content;
+    if (overflow !== "scroll") return ok({ frame: content.value, layout });
+
+    const scroll = mountScrollView(content.value, scope, { contentHeight: 1 }, createScroll);
+    if (scroll.failure !== undefined) return scroll.failure;
+    scroll.frame.SetAllPoints(content.value);
+    const display = style.display === "grid" ? "grid" : "flex";
+    const contentStyle: NativeStyle = { ...style, display, flexDirection: style.flexDirection ?? "column" };
+    // The viewport uses the declared height. The scroll child uses its content's height.
+    contentStyle.width = undefined;
+    contentStyle.height = undefined;
+    contentStyle.minHeight = undefined;
+    contentStyle.maxHeight = undefined;
+    contentStyle.overflow = undefined;
+    contentStyle.padding = needsInset ? undefined : style.padding;
+    let contentHeight = 1;
+    const resize = hookScript(scroll.content, "OnSizeChanged", (_, _width, height) => {
+        const next = reveal(height);
+        if (next === undefined || next === contentHeight) return;
+        contentHeight = next;
+        scroll.frame.SetContentHeight(Math.max(1, next));
+    }, scope);
+    if (!resize.ok) return resize;
+    const root = mountLayoutRoot(scroll.content, scroll.frame, { style: contentStyle, fullWidth: true }, scope);
+    if (!root.ok) return root;
+    scroll.notifyVisible();
+    return ok({ frame: scroll.content, layout: root.value.group });
+}

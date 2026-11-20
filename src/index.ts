@@ -1,6 +1,10 @@
 /// <reference path="./image-imports.d.ts" />
 /// <reference path="./jsx.d.ts" />
 export * from "./elements";
+export type { StatePaint, StateStyleVariant, StyleState } from "./style-states";
+export type { ClassNames, StyleClass } from "./style-classes";
+export type { KumiNode, MountedElementKind, NodeRect, NodeRef } from "./element-node";
+export type { NodeQuery, SelectorError } from "./node-selectors";
 export * from "./bindings";
 export * from "./context";
 export * from "./cvars";
@@ -10,6 +14,7 @@ export * from "./module";
 export { provide, serviceToken, type ResolveProviderInput, type ServiceProvider, type ServiceToken } from "./providers";
 export * from "./images";
 export * from "./keyed-list";
+export { createMediaHooks, type BreakpointTable, type MediaQuery } from "./media-query";
 export * from "./reactivity";
 export * from "./reactive-scope";
 export * from "./result";

@@ -3,7 +3,7 @@ import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import { canAccessRegion } from "./frame-access";
-import type { CommonScripts, Frame } from "./frames";
+import type { Button, CommonScripts, Frame } from "./frames";
 import { rawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
 import { protectNative } from "./protect";
@@ -137,6 +137,15 @@ export function hookScript<Native extends Frame, Script extends keyof CommonScri
         if (typeof reveal(frame.HasScript) !== "function" || typeof reveal(frame.HookScript) !== "function"
             || reveal(frame.HasScript(script)) !== true) return fail("Frame does not support the script");
         return ok<Install>(dispatch => frame.HookScript(script, dispatch));
+    });
+}
+
+export function hookButtonClick(this: void, button: Button,
+    callback: (this: void, self: Button, button: string, down: boolean) => void, scope: RuntimeScope): Result<Cancel> {
+    return register(scripts, button, "OnClick", callback as Callback, scope, () => {
+        if (typeof reveal(button.HasScript) !== "function" || typeof reveal(button.HookScript) !== "function"
+            || reveal(button.HasScript("OnClick")) !== true) return fail("Button does not support the click script");
+        return ok<Install>(dispatch => button.HookScript("OnClick", dispatch));
     });
 }
 

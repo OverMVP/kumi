@@ -24,15 +24,16 @@ interface Row<View> {
 const layoutProps = new Set(["anchor", "width", "height", "opacity", "shown"]);
 const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     text: new Set(["value", "color", "fontSize"]),
-    button: new Set(["value", "disabled"]),
+    button: new Set(["value", "disabled", "checked"]),
     editbox: new Set(["value"]),
     checkbox: new Set(["checked", "disabled"]),
     range: new Set(["value", "disabled"]),
     listbox: new Set(["value", "disabled"]),
 };
 // `ref` is not proxied: a ref owns the handle it received, so a row with a different ref is mounted again.
-const callbackProps = new Set(["onClick", "onChange", "onFocus", "onBlur", "onEnter", "onEscape", "onPointerEnter", "onPointerLeave", "onDrag", "onDragEnd", "onDragCancel"]);
-const descriptorProps = new Set(["style", "src", "items"]);
+const callbackProps = new Set(["onClick", "onChange", "onFocus", "onBlur", "onEnter", "onEscape", "onPointerEnter", "onPointerLeave",
+    "onDrag", "onDragEnd", "onDragCancel", "onShow", "onHide", "onClickOutside", "onDismiss"]);
+const descriptorProps = new Set(["style", "src", "items", "data"]);
 
 function propertyNames(props: Props) {
     return Object.keys(props).filter(name => name !== "children" && name !== "key" && props[name] !== undefined);
@@ -73,6 +74,20 @@ function compatible(current: UIElement, next: UIElement): boolean {
         } else if (!equivalent(previous[name], changed[name], descriptorProps.has(name) ? 2 : 0)) return false;
     }
     return current.children.every((child, index) => compatible(child, next.children[index]));
+}
+
+function validateOverflow(current: UIElement, next: UIElement): Failure | undefined {
+    if (current === next || current.kind !== next.kind || current.key !== next.key) return;
+    if (overflowOf(current) !== overflowOf(next)) return fail("CSS overflow is fixed at mount");
+    for (let index = 0; index < Math.min(current.children.length, next.children.length); index++) {
+        const invalid = validateOverflow(current.children[index], next.children[index]);
+        if (invalid !== undefined) return invalid;
+    }
+}
+
+function overflowOf(element: UIElement) {
+    const style = "style" in element.props ? element.props.style : undefined;
+    return style && "overflow" in style ? style.overflow : undefined;
 }
 
 function boundProperty(value: unknown): Result<unknown> {
@@ -133,6 +148,12 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
             const invalid = validateKey(key, seen);
             if (invalid) return invalid;
             seen.add(key!);
+        }
+        for (const node of nodes) {
+            const previous = rows.get(node.key!);
+            if (previous === undefined) continue;
+            const invalid = validateOverflow(previous.tree.value, node);
+            if (invalid !== undefined) return invalid;
         }
 
         const next = new Map<ElementKey, Row<View>>();
@@ -212,6 +233,11 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
 
         const previous = mounted;
         const node = result.value;
+        const invalid = previous === undefined ? undefined : validateOverflow(previous.tree.value, node);
+        if (invalid !== undefined) {
+            candidate.dispose();
+            return invalid;
+        }
         let failure: Failure | undefined;
         if (previous && compatible(previous.tree.value, node)) {
             previous.tree.value = node;

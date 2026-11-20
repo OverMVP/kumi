@@ -198,7 +198,11 @@ Declare `imports`, `providers`, and `exports` with `defineModule`. A container c
 | `findSlashCommand(command)` | Find a registered slash handler by its command or alias. Returns the handler or `undefined`. The handler takes the text after the command. |
 | `createEvents(subscribe)` | Adapt a host's event service. `.on(scope, event, handler, options?)` uses the generated payload type, returns `Result<Cancel>`, and unsubscribes on scope disposal. |
 | `createSecureUnitButton(parent, options)` | Create a native unit button for targeting and the unit menu. Supports Blizzard pings when available. Returns a `Result`. |
-| `mountNative(parent, runtime, render)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. |
+| `mountNative(parent, runtime, render, options?)` | Mount a native JSX frame tree and bind its reactive props. Returns a `Result` containing the root frame and `dispose`. Hosts can pass a shared event coordinator and a tooltip port in `options.elementEvents`. |
+| `createElementEventCoordinator(scope, events, escape)` | Share one outside-press listener and Escape stack across native mounts. See [Native element events](element-events.md). |
+| `nodeRef`, `KumiNode`, `Portal` | Read the mounted JSX tree, query descendants and place portaled children under a native overlay. See [Mounted element nodes](element-nodes.md). |
+| `style.stateStyles` | Apply paint rules from hovered, active, focused, disabled and checked states. See [State styles](style-states.md). |
+| `className`, `StyleClass` | Compose compiled native CSS classes, with typed tokens and native layout and paint. See [Native CSS](css-v1.md). |
 | `createHealPrediction(clip, health, options?)` | Attach native incoming heal, absorb, and heal absorb overlays to an initialized health bar. Returns a `Result<HealPrediction>`. |
 | `renderUnitHealthText(options)` | Write abbreviated health or a formatted percent to native font strings, clearing stale text. Returns `Result<void>`. |
 | `clock` | WoW timer adapter for `createRuntime`. |

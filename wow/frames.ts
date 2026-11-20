@@ -4,7 +4,9 @@ import type {
     SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
 } from "@kumi/wow-generated";
-import { api } from "./native";
+import { luaString } from "./lua-string";
+import { weakKeys } from "./lua-table";
+import { api, reveal } from "./native";
 
 export type CommonScripts = {
     OnShow: [];
@@ -200,6 +202,15 @@ declare function CreateFrame<T extends FrameType>(
     this: void, kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
 ): FrameMap[T];
 
+declare function rawget(this: void, table: object, key: object): true | undefined;
+declare function rawset(this: void, table: object, key: object, value: true): void;
+
+const secureStateFrames = weakKeys({});
+
+export function createdWithSecureStateHandler(this: void, frame: object): boolean {
+    return rawget(secureStateFrames, frame) === true;
+}
+
 const smoothInterpolation = api.Enum?.StatusBarInterpolation?.ExponentialEaseOut;
 
 export function smoothStatusBarValue(this: void, bar: Pick<StatusBar, "SetValue">, value: Parameters<StatusBar["SetValue"]>[0]): void {
@@ -216,5 +227,10 @@ export function createFrame<T extends FrameType>(
 export function createFrame<T extends FrameType>(
     kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
 ): FrameMap[T] {
-    return CreateFrame(kind, name, parent, template, id);
+    const frame = CreateFrame(kind, name, parent, template, id);
+    const inherited = reveal(template);
+    if (inherited !== undefined && luaString.match("," + inherited + ",", ",%s*SecureHandlerStateTemplate%s*,") !== undefined) {
+        rawset(secureStateFrames, frame, true);
+    }
+    return frame;
 }

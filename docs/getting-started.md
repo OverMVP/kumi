@@ -30,6 +30,12 @@ The script runs `npm ci`, generates WoW types with locked Cargo dependencies, ty
 
 For an existing checkout with its dependencies already installed, append `--skip-install`. The script labels that run as preinstalled.
 
+## Check the framework copies
+
+`npm run check` typechecks standalone Kumi and compares its tracked files with the vendored Kumi checkout when it finds a sibling `kumi-ui/kumi` directory. An outside contributor without that checkout sees `parity SKIPPED: peer not found` after typecheck. Set `KUMI_PARITY_PEER` to the other Kumi source directory if the checkouts live elsewhere. An explicit peer path must exist.
+
+KumiUI Verify expects the standalone `kumi` checkout next to `kumi-ui`. If that checkout is unavailable, set `KUMI_PARITY_SKIP` to the reason. Verify prints the skip and its reason. The parity check compares tracked paths and Git-normalized content, including staged and working-tree edits. [Documented exceptions](../parity-allowlist.json)
+
 ## How the starter works
 
 - [Counter.tsx](../examples/Counter.tsx) holds the click count in a local `ref`. It accepts the limit as a read-only ref and the close action as a callback. The label and disabled state update from `computed` values.

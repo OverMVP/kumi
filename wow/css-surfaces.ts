@@ -1,0 +1,346 @@
+import type { CssBorder, CssSide } from "../src/css-v1";
+import { ref } from "../src/reactivity";
+import { fail, ok, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import type { StatePaint } from "../src/style-states";
+import { resolveStyleValue, type StyleEnvironment } from "../src/style-variables";
+import { hexToRGB, type RGB } from "../utils/colors";
+import type { Frame, MaskTexture, Texture } from "./frames";
+import { isSecret, reveal } from "./native";
+import type { RoundedTextures } from "./rounded-texture";
+
+type Insets = readonly [top: number, right: number, bottom: number, left: number];
+type BackgroundImage = StatePaint["backgroundImage"];
+type Point = "TOPLEFT" | "TOPRIGHT" | "BOTTOMRIGHT" | "BOTTOMLEFT";
+
+interface SurfaceTexture {
+    texture: Texture;
+    shown: boolean;
+    masked: boolean;
+    red?: number;
+    green?: number;
+    blue?: number;
+}
+
+interface NativeBorder {
+    insets: Insets;
+    colors: Partial<Record<CssSide, { literal: string; rgb: RGB }>>;
+}
+
+export interface CssSurfaceOptions {
+    readonly rounded?: Pick<RoundedTextures, "applyMask">;
+    readonly environment?: StyleEnvironment;
+    readonly color?: boolean;
+    readonly image?: boolean;
+    readonly borderState?: boolean;
+}
+
+export interface CssSurface {
+    setBorder(this: void, border?: CssBorder, radius?: number): Result<void>;
+    readonly borderPaint?: {
+        read(this: void, side: CssSide): string | undefined;
+        write(this: void, side: CssSide, red: number, green: number, blue: number): void;
+    };
+    setBackgroundColor(this: void, r: number, g: number, b: number, a: number): void;
+    setBackgroundImage(this: void, image?: BackgroundImage): void;
+}
+
+export const borderSides = ["top", "right", "bottom", "left"] as const;
+const zeroInsets: Insets = [0, 0, 0, 0];
+const white = "Interface\\Buttons\\WHITE8X8";
+const maskWrap = "CLAMPTOBLACKADDITIVE";
+
+function width(value: number | undefined): number {
+    return !isSecret(value) && typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export function borderInsets(this: void, border?: CssBorder): Insets {
+    if (border === undefined) return zeroInsets;
+    return [width(border.top?.width), width(border.right?.width), width(border.bottom?.width), width(border.left?.width)];
+}
+
+function readBorder(border: CssBorder | undefined, environment: StyleEnvironment | undefined): Result<NativeBorder> {
+    const colors: NativeBorder["colors"] = {};
+    for (const side of borderSides) {
+        const edge = border?.[side];
+        if (edge === undefined) continue;
+        const value = reveal(edge.width);
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return fail(`Invalid ${side} border width`);
+        if (value === 0) continue;
+        const color = reveal(edge.color);
+        if (typeof color !== "string") return fail(`Invalid ${side} border color`);
+        const resolved = resolveStyleValue(color, environment);
+        if (!resolved.ok) return resolved;
+        const literal = reveal(resolved.value);
+        const rgb = typeof literal === "string" ? hexToRGB(literal) : undefined;
+        if (literal === undefined || rgb === undefined) return fail(`Invalid ${side} border color`);
+        colors[side] = { literal, rgb };
+    }
+    return ok({ insets: borderInsets(border), colors });
+}
+
+function sameInsets(left: Insets, right: Insets) {
+    return left[0] === right[0] && left[1] === right[1] && left[2] === right[2] && left[3] === right[3];
+}
+
+/** Draw in the outer box. Only a border configuration touches native anchors. */
+export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, options: CssSurfaceOptions = {}): Result<CssSurface> {
+    if (!scope.isActive()) return fail("CSS surface requires an active scope");
+    const layers: SurfaceTexture[] = [];
+    const edges: Record<CssSide, SurfaceTexture[]> = { top: [], right: [], bottom: [], left: [] };
+    const used: Record<CssSide, number> = { top: 0, right: 0, bottom: 0, left: 0 };
+    const borderState = options.borderState === true
+        ? { base: ref<NativeBorder["colors"]>({}), drawn: {} as Partial<Record<CssSide, RGB>> }
+        : undefined;
+    let color: SurfaceTexture | undefined;
+    let image: SurfaceTexture | undefined;
+    let mask: MaskTexture | undefined;
+    let maskRadius: number | undefined;
+    let hasMaskAnchor = false;
+    let previousInsets = zeroInsets;
+    let previousRadius = 0;
+
+    function shown(layer: SurfaceTexture, visible: boolean) {
+        if (layer.shown === visible) return;
+        layer.texture.SetShown(visible);
+        layer.shown = visible;
+    }
+
+    function tint(layer: SurfaceTexture, red: number, green: number, blue: number) {
+        if (layer.red === red && layer.green === green && layer.blue === blue) return;
+        layer.texture.SetVertexColor(red, green, blue, 1);
+        layer.red = red;
+        layer.green = green;
+        layer.blue = blue;
+    }
+
+    function attach(layer: SurfaceTexture, next: MaskTexture) {
+        if (!layer.masked) {
+            layer.texture.AddMaskTexture(next);
+            layer.masked = true;
+        }
+    }
+
+    function detach(layer: SurfaceTexture, old: MaskTexture) {
+        if (layer.masked) {
+            layer.texture.RemoveMaskTexture(old);
+            layer.masked = false;
+        }
+    }
+
+    function makeLayer(layer: "BACKGROUND" | "BORDER", level: number, solid: boolean) {
+        const texture = frame.CreateTexture(undefined, layer, undefined, level);
+        const entry: SurfaceTexture = { texture, shown: true, masked: false };
+        layers.push(entry);
+        shown(entry, false);
+        if (solid) texture.SetColorTexture(1, 1, 1, 1);
+        if (mask !== undefined && maskRadius !== undefined) attach(entry, mask);
+        return entry;
+    }
+
+    function applyMask(target: MaskTexture, radius: number) {
+        if (radius > 0) return options.rounded?.applyMask(target, radius) === true;
+        if (target.SetTexture(white, maskWrap, maskWrap) === false) return false;
+        target.SetTextureSliceMargins?.(0, 0, 0, 0);
+        return true;
+    }
+
+    function setMask(radius: number | undefined): Result<void> {
+        if (maskRadius === radius) return ok(undefined);
+        if (radius === undefined) {
+            if (mask !== undefined) for (const layer of layers) detach(layer, mask);
+            maskRadius = undefined;
+            return ok(undefined);
+        }
+        if (typeof frame.CreateMaskTexture !== "function") {
+            return radius === 0 ? ok(undefined) : fail(`CSS border radius ${radius} requires native masks`);
+        }
+        if (radius > 0 && options.rounded === undefined) return fail(`Unsupported CSS border radius ${radius}`);
+        const target = mask ??= frame.CreateMaskTexture();
+        const previous = maskRadius;
+        const next = scope.protect(() => applyMask(target, radius));
+        if (!next.ok || !next.value) {
+            if (previous !== undefined) scope.protect(() => applyMask(target, previous));
+            return next.ok ? fail(`Unsupported CSS border radius ${radius}`) : next;
+        }
+        if (!hasMaskAnchor) {
+            target.SetAllPoints(frame);
+            hasMaskAnchor = true;
+        }
+        for (const layer of layers) attach(layer, target);
+        maskRadius = radius;
+        return ok(undefined);
+    }
+
+    function nextPart(side: CssSide): SurfaceTexture {
+        const index = used[side]++;
+        const part = edges[side][index] ??= makeLayer("BORDER", -8, true);
+        part.texture.ClearAllPoints();
+        return part;
+    }
+
+    function band(side: CssSide, inset: number, start: Point, end: Point, first: number, last: number, horizontal: boolean) {
+        if (inset === 0) return;
+        const part = nextPart(side).texture;
+        part.SetPoint(start, frame, start, horizontal ? first : 0, horizontal ? 0 : -first);
+        part.SetPoint(end, frame, end, horizontal ? -last : 0, horizontal ? 0 : last);
+        if (horizontal) part.SetHeight(inset);
+        else part.SetWidth(inset);
+    }
+
+    function corner(point: Point, horizontal: CssSide, vertical: CssSide, height: number, width: number, radius: number) {
+        if (radius === 0 || (height === 0 && width === 0)) return;
+        const xSign = point === "TOPLEFT" || point === "BOTTOMLEFT" ? 1 : -1;
+        const ySign = point === "TOPLEFT" || point === "TOPRIGHT" ? -1 : 1;
+        const outerX = Math.max(radius, width);
+        const outerY = Math.max(radius, height);
+        const innerX = outerX - width;
+        const innerY = outerY - height;
+
+        function patch(side: CssSide, x: number, y: number, w: number, h: number) {
+            if (w <= 0 || h <= 0) return;
+            const part = nextPart(side).texture;
+            part.SetPoint(point, frame, point, x * xSign, y * ySign);
+            part.SetSize(w, h);
+        }
+
+        function paint(top: number, bottom: number, limit: number) {
+            const split = height === 0 ? limit : Math.min(limit, (top + bottom) * width / (2 * height));
+            patch(vertical, 0, top, split, bottom - top);
+            patch(horizontal, split, top, limit - split, bottom - top);
+        }
+
+        paint(0, height, outerX);
+        // The mask draws the outer arc. Sample the inner curve in a bounded number of strips so thin borders
+        // continue around the corner even when their thickness is smaller than the radius.
+        const strips = Math.min(5, Math.ceil(innerY));
+        for (let index = 0; index < strips; index++) {
+            const top = height + innerY * index / strips;
+            const bottom = height + innerY * (index + 1) / strips;
+            const progress = 1 - index / strips;
+            paint(top, bottom, outerX - innerX * Math.sqrt(1 - progress * progress));
+        }
+    }
+
+    function geometry(insets: Insets, radius: number) {
+        const [top, right, bottom, left] = insets;
+        const startX = radius > 0 ? Math.max(radius, left) : 0;
+        const endX = radius > 0 ? Math.max(radius, right) : 0;
+        const startY = Math.max(radius, top);
+        const endY = Math.max(radius, bottom);
+        for (const side of borderSides) used[side] = 0;
+        band("top", top, "TOPLEFT", "TOPRIGHT", startX, endX, true);
+        band("bottom", bottom, "BOTTOMLEFT", "BOTTOMRIGHT", startX, endX, true);
+        band("left", left, "TOPLEFT", "BOTTOMLEFT", startY, endY, false);
+        band("right", right, "TOPRIGHT", "BOTTOMRIGHT", startY, endY, false);
+        corner("TOPLEFT", "top", "left", top, left, radius);
+        corner("TOPRIGHT", "top", "right", top, right, radius);
+        corner("BOTTOMLEFT", "bottom", "left", bottom, left, radius);
+        corner("BOTTOMRIGHT", "bottom", "right", bottom, right, radius);
+    }
+
+    function setBorder(border?: CssBorder, radius = 0): Result<void> {
+        if (!scope.isActive()) return fail("CSS surface scope is disposed");
+        if (isSecret(radius) || !Number.isFinite(radius) || radius < 0) return fail("Invalid CSS border radius");
+        const read = readBorder(border, options.environment);
+        if (!read.ok) return read;
+        const { insets, colors } = read.value;
+        const configured = scope.protect(() => {
+            if (radius !== previousRadius || !sameInsets(previousInsets, insets)) {
+                const masked = setMask(radius > 0 ? radius : insets.some(value => value > 0) ? 0 : undefined);
+                if (!masked.ok) return masked;
+                geometry(insets, radius);
+                previousRadius = radius;
+                previousInsets = insets;
+            }
+            for (const side of borderSides) {
+                const base = colors[side];
+                if (base === undefined && borderState !== undefined) borderState.drawn[side] = undefined;
+                const paint = base === undefined ? undefined : borderState?.drawn[side] ?? base.rgb;
+                const parts = edges[side];
+                for (let index = 0; index < parts.length; index++) {
+                    const part = parts[index];
+                    if (paint === undefined || index >= used[side]) shown(part, false);
+                    else {
+                        tint(part, paint[0], paint[1], paint[2]);
+                        shown(part, true);
+                    }
+                }
+            }
+            if (borderState !== undefined) borderState.base.value = colors;
+            return ok(undefined);
+        });
+        return configured.ok ? configured.value : configured;
+    }
+
+    const borderPaint: CssSurface["borderPaint"] = borderState === undefined ? undefined : {
+        read: side => borderState.base.value[side]?.literal,
+        write(side, red, green, blue) {
+            if (!scope.isActive() || borderState.base.value[side] === undefined) return;
+            const drawn = borderState.drawn[side] ??= [red, green, blue];
+            drawn[0] = red;
+            drawn[1] = green;
+            drawn[2] = blue;
+            const parts = edges[side];
+            for (let index = 0; index < used[side]; index++) tint(parts[index], red, green, blue);
+        },
+    };
+
+    let colorR: number | undefined, colorG: number | undefined, colorB: number | undefined, colorA: number | undefined;
+    function setBackgroundColor(r: number, g: number, b: number, a: number) {
+        if (!scope.isActive() || color === undefined || (r === colorR && g === colorG && b === colorB && a === colorA)) return;
+        color.texture.SetVertexColor(r, g, b, a);
+        shown(color, a > 0);
+        colorR = r;
+        colorG = g;
+        colorB = b;
+        colorA = a;
+    }
+
+    let path: string | undefined, atlas: string | undefined;
+    function setBackgroundImage(next?: BackgroundImage) {
+        if (!scope.isActive() || image === undefined) return;
+        const nextPath = next !== undefined && "path" in next ? next.path : undefined;
+        const nextAtlas = next !== undefined && "atlas" in next ? next.atlas : undefined;
+        if (path === nextPath && atlas === nextAtlas) return;
+        if (nextPath !== undefined) {
+            const local = nextPath.startsWith("./") ? nextPath.slice(2) : nextPath;
+            if (atlas !== undefined) image.texture.SetTexCoord(0, 1, 0, 1);
+            shown(image, image.texture.SetTexture(local.split("/").join("\\")) !== false);
+        } else if (nextAtlas !== undefined) {
+            image.texture.SetAtlas(nextAtlas, false);
+            shown(image, true);
+        } else shown(image, false);
+        path = nextPath;
+        atlas = nextAtlas;
+    }
+
+    function release() {
+        for (const layer of layers) {
+            shown(layer, false);
+            if (mask !== undefined) detach(layer, mask);
+        }
+        mask?.Hide();
+    }
+
+    const created = scope.protect(() => {
+        if (options.color === true) {
+            color = makeLayer("BACKGROUND", -8, true);
+            color.texture.SetAllPoints(frame);
+        }
+        if (options.image === true) {
+            image = makeLayer("BACKGROUND", -7, false);
+            image.texture.SetAllPoints(frame);
+        }
+    });
+    if (!created.ok) {
+        scope.protect(release);
+        return created;
+    }
+    const cleanup = scope.onDispose(release);
+    if (!cleanup.ok) {
+        scope.protect(release);
+        return cleanup;
+    }
+    return ok({ setBorder, borderPaint, setBackgroundColor, setBackgroundImage });
+}

@@ -1,0 +1,415 @@
+import { createElement, ref, type KumiNode, type Result } from "../../src";
+import type { CssBorder } from "../../src/css-v1";
+import type { FrameStep } from "../../src/frame-scheduler";
+import { jsxList } from "../../src/keyed-list";
+import { createRuntime } from "../../src/runtime";
+import type { FrameParent } from "../../wow/frames";
+import { api, type LuaMultiReturn } from "../../wow/native";
+import { protect } from "../../wow/protect";
+import { mountNative } from "../../wow/view";
+
+declare function error(this: void, message: string): never;
+declare function print(this: void, message: string): void;
+declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
+    readonly __tstlExtension: "MultiFunction";
+};
+
+type Script = (this: void, frame: Region, ...values: unknown[]) => void;
+type Point = { point: string; relative: string; target: Region; x: number; y: number };
+type Bounds = { x: number; y: number; width: number; height: number };
+type Metrics = { writes: number; layouts: number; created: number };
+
+function fraction(point: string, low: string, high: string) {
+    return point.includes(low) ? 0 : point.includes(high) ? 1 : 0.5;
+}
+
+class Region {
+    readonly children: Region[] = [];
+    readonly points = new Map<string, Point>();
+    private readonly scripts = new Map<string, Script>();
+    private readonly hooks = new Map<string, Script[]>();
+    private width = 0;
+    private height = 0;
+    private previousWidth = 0;
+    private previousHeight = 0;
+    private all?: Region;
+    private shown = true;
+    private clickEnabled = false;
+    private scroll = 0;
+    clips = false;
+    wheel = false;
+    scrollChild?: Region;
+
+    constructor(readonly kind: string, private readonly metrics: Metrics, readonly parent?: Region) {
+        parent?.children.push(this);
+        metrics.created++;
+    }
+
+    GetObjectType() { return this.kind; }
+    GetParent() { return this.parent; }
+    GetEffectiveScale() { return 1; }
+    IsForbidden() { return false; }
+    IsProtected(): LuaMultiReturn<[boolean, boolean]> { return $multi(false, false); }
+    HasScript() { return true; }
+    GetScript(name: string) { return this.scripts.get(name); }
+    SetScript(name: string, script?: Script) {
+        this.metrics.writes++;
+        if (script === undefined) this.scripts.delete(name);
+        else this.scripts.set(name, script);
+    }
+    HookScript(name: string, script: Script) {
+        this.metrics.writes++;
+        const hooks = this.hooks.get(name) ?? [];
+        hooks.push(script);
+        this.hooks.set(name, hooks);
+    }
+    fire(name: string, ...values: unknown[]) {
+        this.scripts.get(name)?.(this, ...values);
+        for (const hook of this.hooks.get(name) ?? []) hook(this, ...values);
+    }
+    IsShown() { return this.shown; }
+    IsVisible(): boolean { return this.shown && this.parent?.IsVisible() !== false; }
+    SetShown(next: boolean) {
+        this.metrics.writes++;
+        const previous = this.IsVisible();
+        this.shown = next;
+        if (this.IsVisible() !== previous) this.notifyVisibility(next);
+    }
+    private notifyVisibility(shown: boolean) {
+        this.fire(shown ? "OnShow" : "OnHide");
+        for (const child of this.children) if (child.shown) child.notifyVisibility(shown);
+    }
+    Hide() { this.SetShown(false); }
+    SetClipsChildren(clip: boolean) { this.metrics.writes++; this.clips = clip; }
+    SetMouseClickEnabled(enabled: boolean) { this.metrics.writes++; this.clickEnabled = enabled; }
+    IsMouseClickEnabled() { return this.clickEnabled; }
+    IsMouseOver() { return this.IsVisible(); }
+    press() {
+        if (!this.clickEnabled || !this.IsVisible()) return;
+        this.fire("OnMouseDown", "LeftButton");
+        this.fire("OnMouseUp", "LeftButton");
+    }
+
+    private axis(horizontal: boolean): [origin: number, size: number] {
+        const low = horizontal ? "LEFT" : "BOTTOM";
+        const high = horizontal ? "RIGHT" : "TOP";
+        let size = horizontal ? this.width : this.height;
+        let start: number | undefined;
+        let ownStart = 0;
+        for (const point of this.points.values()) {
+            const [position, length] = point.target.axis(horizontal);
+            const value = position + fraction(point.relative, low, high) * length + (horizontal ? point.x : point.y);
+            const own = fraction(point.point, low, high);
+            if (start === undefined) { start = value; ownStart = own; }
+            else if (own !== ownStart) { size = Math.max(0, (value - start) / (own - ownStart)); break; }
+        }
+        if (this.all !== undefined) return this.all.axis(horizontal);
+        return [(start ?? 0) - ownStart * size, size];
+    }
+    GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.axis(true)[1], this.axis(false)[1]); }
+    bounds(): Bounds {
+        const [x, width] = this.axis(true), [y, height] = this.axis(false);
+        return { x, y, width, height };
+    }
+    private refreshSize() {
+        const [width, height] = this.GetSize();
+        if (width !== this.previousWidth || height !== this.previousHeight) {
+            this.previousWidth = width;
+            this.previousHeight = height;
+            this.fire("OnSizeChanged", width, height);
+            for (const child of this.children) child.refreshSize();
+        }
+    }
+    ClearAllPoints() { this.metrics.writes++; this.points.clear(); this.all = undefined; this.refreshSize(); }
+    SetPoint(point: string, target: Region, relative: string, x: number, y: number) {
+        this.metrics.writes++;
+        this.points.set(point, { point, relative, target, x, y });
+        this.refreshSize();
+    }
+    SetAllPoints(target: Region) { this.metrics.writes++; this.all = target; this.refreshSize(); }
+    SetSize(width: number, height: number) { this.metrics.writes++; this.width = width; this.height = height; this.refreshSize(); }
+    SetWidth(width: number) { this.SetSize(width, this.height); }
+    SetHeight(height: number) { this.SetSize(this.width, height); }
+    CreateTexture() { return new Region("Texture", this.metrics, this); }
+    CreateMaskTexture() { return new Region("MaskTexture", this.metrics, this); }
+    SetColorTexture() { this.metrics.writes++; }
+    SetVertexColor() { this.metrics.writes++; }
+    SetTexture() { this.metrics.writes++; return true; }
+    SetTextureSliceMargins() { this.metrics.writes++; }
+    AddMaskTexture() { this.metrics.writes++; }
+    RemoveMaskTexture() { this.metrics.writes++; }
+
+    EnableMouseWheel(enabled: boolean) { this.metrics.writes++; this.wheel = enabled; }
+    SetScrollChild(child: Region) { this.metrics.writes++; this.scrollChild = child; }
+    GetVerticalScroll() { return this.scroll; }
+    GetVerticalScrollRange() { return Math.max(0, (this.scrollChild?.axis(false)[1] ?? 0) - this.axis(false)[1]); }
+    SetVerticalScroll(offset: number) { this.metrics.writes++; this.scroll = offset; }
+}
+
+const native = api as unknown as {
+    CreateFrame(this: void, kind: string, name?: string, parent?: Region): Region;
+    InCombatLockdown(this: void): boolean;
+    GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]>;
+    geterrorhandler(this: void): (this: void, reason: unknown) => void;
+};
+
+let checks = 0;
+function check(condition: unknown, label: string) {
+    checks++;
+    if (!condition) error(label);
+}
+
+function value<T>(result: Result<T>): T { return result.ok ? result.value : error(result.reason); }
+function defined<T>(item: T | undefined, label: string): T { return item === undefined ? error(label) : item; }
+
+function fixture() {
+    const metrics: Metrics = { writes: 0, layouts: 0, created: 0 };
+    const errors: unknown[] = [];
+    const parent = new Region("Frame", metrics);
+    parent.SetSize(200, 120);
+    const refs = new Map<string, Region>();
+    native.CreateFrame = (kind, _name, owner) => new Region(kind, metrics, owner);
+    native.InCombatLockdown = () => false;
+    native.GetPhysicalScreenSize = () => { metrics.layouts++; return $multi(1024, 768); };
+    native.geterrorhandler = () => reason => { errors.push(reason); };
+    let next: FrameStep | undefined;
+    const runtime = createRuntime(() => () => {}, failure => { errors.push(failure.reason); }, protect, {
+        driver: { start(step) { next = step; return () => { if (next === step) next = undefined; }; } },
+    });
+    function drain(expectedErrors = 0) {
+        for (let frame = 0; frame < 30 && next !== undefined; frame++) {
+            const step = next;
+            if (step() === undefined && next === step) next = undefined;
+        }
+        check(next === undefined && errors.length === expectedErrors,
+            "The frame budget must settle with the expected diagnostics: " + errors.map(reason => String(reason)).join(", "));
+    }
+    function capture(name: string) {
+        return (region?: object) => {
+            if (region === undefined) refs.delete(name);
+            else refs.set(name, region as Region);
+        };
+    }
+    function idle(expectedErrors = 0) {
+        const { created, writes, layouts } = metrics;
+        drain(expectedErrors);
+        check(metrics.created === created && metrics.writes === writes && metrics.layouts === layouts,
+            "An unchanged view allocates, solves, and writes nothing on idle frames");
+    }
+    return { runtime, parent: parent as unknown as FrameParent, metrics, errors, capture,
+        get: (name: string) => defined(refs.get(name), "Expected mounted native region: " + name), drain, idle };
+}
+
+function rect(frame: Region, parent: Region, x: number, top: number, width: number, height: number, label: string) {
+    const outer = parent.bounds();
+    const actual = frame.bounds();
+    const result = [actual.x - outer.x, outer.y + outer.height - actual.y - actual.height, actual.width, actual.height];
+    const expected = [x, top, width, height];
+    check(result.every((coordinate, index) => coordinate === expected[index]),
+        `${label}, expected ${x},${top},${width},${height}, received ${result.join(",")}`);
+}
+
+const border: CssBorder = {
+    top: { width: 1, color: "#ffffff" }, right: { width: 2, color: "#ffffff" },
+    bottom: { width: 3, color: "#ffffff" }, left: { width: 4, color: "#ffffff" },
+};
+
+function flexAndBorderBox() {
+    const test = fixture();
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 100, height: 40,
+            style: { display: "flex", gap: 3, padding: [2, 3, 4, 5], border, alignItems: "flex-start" }, ref: test.capture("root") },
+        createElement("div", { width: 8, height: 18, style: { minWidth: 12, maxHeight: 10, margin: [2, 3, 4, -2] }, ref: test.capture("first") }),
+        createElement("div", { width: 60, height: 14, style: { position: "absolute", right: 2, bottom: 3 }, ref: test.capture("absolute") }),
+        createElement("div", { width: 16, height: 6, anchor: { point: "BOTTOMRIGHT", x: -2, y: 2 },
+            style: { position: "absolute", left: 10, top: 40 }, ref: test.capture("manual") }),
+        createElement("div", { width: 50, height: 4, style: { maxWidth: 20, minHeight: 6, margin: [1, 0, 0, 4] }, ref: test.capture("second") })),
+    ));
+    test.drain();
+    const root = test.get("root");
+    check(root.bounds().width === 100 && root.bounds().height === 40 && test.metrics.layouts === 1,
+        "Border and padding preserve the declared flex outer size in one solve");
+    rect(test.get("first"), root, 7, 5, 12, 10, "Flex combines left-negative margin with minimum width and maximum height");
+    rect(test.get("absolute"), root, 38, 23, 60, 14, "The absolute box uses the flex parent's outer rectangle");
+    rect(test.get("manual"), root, 82, 32, 16, 6, "An explicit native anchor retains precedence over CSS position");
+    rect(test.get("second"), root, 29, 4, 20, 6, "Flex sibling spacing includes margins, padding and border insets while skipping absolute boxes");
+    test.idle();
+    value(mounted.dispose());
+}
+
+function gridAndPosition() {
+    const test = fixture();
+    const left = ref(4);
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 90, height: 48, ref: test.capture("root"),
+            style: { display: "grid", gridTemplateColumns: "30px 34px", gridTemplateRows: "20px 14px", columnGap: 4, rowGap: 2,
+                padding: [1, 1, 1, 2], justifyItems: "start", alignItems: "start" } },
+        createElement("div", { width: 4, height: 19, style: { minWidth: 12, maxHeight: 9, margin: [2, 3, 5, 4] }, ref: test.capture("first") }),
+        createElement("div", { ref: test.capture("stretch"), style: { position: "absolute", left, right: 5, top: 6, bottom: 7 } }),
+        createElement("div", { width: 29, height: 4, style: { maxWidth: 20, minHeight: 7, margin: [-1, 0, 0, -2] }, ref: test.capture("second") }),
+        createElement("div", { width: 11, height: 8, style: { position: "absolute", left: 3, right: 40, top: 2, bottom: 20 }, ref: test.capture("explicit") }),
+        createElement("div", { width: 15, height: 4, style: { position: "absolute", right: 9, bottom: 11 }, ref: test.capture("corner") }),
+        createElement("div", { width: 30, height: 4, style: { display: "none" }, ref: test.capture("hidden") }),
+        createElement("div", { width: 18, height: 11, style: { margin: [1, 0, 0, 0] }, ref: test.capture("third") })),
+    ));
+    test.drain();
+    const root = test.get("root");
+    rect(test.get("first"), root, 6, 3, 12, 9, "Grid clamps an explicit preferred size inside its margins");
+    rect(test.get("second"), root, 34, 0, 20, 7, "Grid negative top/left margins and min/max shape the second cell");
+    rect(test.get("third"), root, 2, 24, 18, 11, "Absolute and display-none nodes do not consume grid cells");
+    check(!test.get("hidden").IsShown(), "Static display none hides the mounted native handle");
+
+    const stretch = test.get("stretch");
+    rect(stretch, root, 4, 6, 81, 35, "Opposite absolute insets stretch both automatic axes");
+    check(stretch.points.get("TOPLEFT")?.target === root && stretch.points.get("BOTTOMRIGHT")?.target === root,
+        "Both absolute corners attach to the same containing frame");
+    rect(test.get("explicit"), root, 3, 2, 11, 8, "Left and top win when explicit width and height already size the axes");
+    rect(test.get("corner"), root, 66, 33, 15, 4, "Right and bottom alone use the matching outward corner");
+    const layouts = test.metrics.layouts;
+    left.value = -3;
+    test.drain();
+    rect(stretch, root, -3, 6, 88, 35, "A reactive signed inset updates the absolute box");
+    check(test.metrics.layouts === layouts, "Changing an absolute inset queues no additional grid pass");
+    test.idle();
+    value(mounted.dispose());
+}
+
+function clippingAndManualContent() {
+    const test = fixture();
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 80, height: 32, style: { overflow: "hidden", border, padding: [2, 3, 4, 5] }, ref: test.capture("root") },
+        createElement("div", { width: 20, height: 12, anchor: { point: "TOPLEFT", x: 1, y: -2 }, ref: test.capture("child") })),
+    ));
+    test.drain();
+    const root = test.get("root");
+    const child = test.get("child");
+    const content = defined(child.parent, "Expected a native content frame in the bordered manual box");
+    check(root.clips && !content.clips && content.parent === root && root.bounds().width === 80 && root.bounds().height === 32,
+        "Native clipping belongs to the outer box and preserves the manual frame's size");
+    rect(content, root, 9, 3, 66, 22, "Manual content insets both native corners by CSS padding and border widths");
+    rect(child, root, 10, 5, 20, 12, "A child manual anchor is relative to the inset content frame");
+    test.idle();
+    value(mounted.dispose());
+}
+
+function scrolling() {
+    const test = fixture();
+    const overflow = ref("scroll");
+    const second = ref(35);
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 70, height: 28, ref: test.capture("root"), cssVars: { "--overflow": overflow },
+            style: { display: "flex", flexDirection: "column", overflow: "scroll", border, padding: 1, gap: 2,
+                styleTokens: [{ path: ["overflow"], token: "--overflow", kind: "enum", fallback: "scroll", values: ["scroll", "hidden"] }] } },
+        createElement("div", { height: 20, ref: test.capture("first") }),
+        createElement("div", { height: second, ref: test.capture("second") })),
+    ));
+    test.drain();
+    const root = test.get("root");
+    const a = test.get("first");
+    const b = test.get("second");
+    const content = defined(a.parent, "Expected a native scroll child");
+    const scroll = defined(content.parent, "Expected a native scroll viewport");
+    check(scroll.kind === "ScrollFrame" && scroll.scrollChild === content && scroll.wheel && !root.clips && b.parent === content,
+        "CSS scrolling has a native viewport and a separate content flow root");
+    rect(scroll, root, 5, 2, 62, 22, "The scrolling viewport uses the visible inset outer box");
+    check(content.bounds().height === 57 && scroll.GetVerticalScrollRange() === 35,
+        "The scroll child grows to content height while the viewport stays fixed");
+    check(b.points.get("TOPLEFT")?.target === content && b.points.get("TOPLEFT")?.y === -22,
+        "The second child is laid out in scroll-content coordinates");
+    scroll.fire("OnMouseWheel", -1);
+    check(scroll.GetVerticalScroll() === 30, "Native wheel advances the CSS scroll viewport");
+    scroll.fire("OnMouseWheel", -1);
+    check(scroll.GetVerticalScroll() === 35, "Native wheel clamps to current scroll range");
+    second.value = 45;
+    test.drain();
+    check(scroll.scrollChild === content && scroll.GetVerticalScrollRange() === 45 && root.bounds().height === 28,
+        "Child resize updates scroll range without replacing the viewport or resizing the outer frame");
+    overflow.value = "hidden";
+    test.drain(1);
+    check(String(test.errors[0]).includes("overflow is fixed") && scroll.scrollChild === content && root.clips === false,
+        "An overflow topology change reports a failure and keeps the mounted viewport");
+    test.idle(1);
+    value(mounted.dispose());
+}
+
+function reactiveDisplay() {
+    const test = fixture();
+    const display = ref("flex");
+    let node: KumiNode | undefined;
+    let refs = 0;
+    let clicks = 0;
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 70, height: 28, style: { display: "flex", gap: 4 }, ref: test.capture("root") },
+        createElement("div", { width: 20, height: 10, ref: test.capture("switch"),
+            nodeRef: next => { node = next; if (next !== undefined) refs++; }, onClick: () => { clicks++; },
+            cssVars: { "--display": display }, style: { display: "flex",
+                styleTokens: [{ path: ["display"], token: "--display", kind: "enum", fallback: "flex", values: ["flex", "none"] }] } }),
+        createElement("div", { width: 15, height: 6, ref: test.capture("sibling") })),
+    ));
+    test.drain();
+    const root = test.get("root");
+    const handle = test.get("switch");
+    const logical = defined(node, "Expected logical ref for a CSS display token");
+    const peer = test.get("sibling");
+    const allocated = test.metrics.created;
+    handle.press();
+    rect(peer, root, 24, 0, 15, 6, "A visible token box contributes layout and gap");
+    check(clicks === 1 && logical.isShown() === true, "Visible box receives native input");
+    display.value = "none";
+    test.drain();
+    handle.press();
+    rect(peer, root, 0, 0, 15, 6, "Display none removes the box and its gap from flow");
+    check(clicks === 1 && !handle.IsShown() && logical.isShown() === false && node === logical && refs === 1,
+        "The hidden display token preserves the logical/native target while removing it from input");
+    display.value = "flex";
+    test.drain();
+    handle.press();
+    rect(peer, root, 24, 0, 15, 6, "Restoring display returns the same box to flow");
+    check(clicks === 2 && test.get("switch") === handle && test.metrics.created === allocated && refs === 1,
+        "Restoring display reuses the original frame, node and input scripts");
+    test.idle();
+    value(mounted.dispose());
+}
+
+function keyedAbsoluteAndOverflow() {
+    const test = fixture();
+    const overlay = createElement("div", {
+        key: "staticOverlay", width: 16, height: 5, style: { position: "absolute", right: 3, top: 4 },
+        ref: test.capture("overlay"),
+    });
+    const rows = ref<readonly typeof overlay[]>([overlay]);
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+        width: 70, height: 30, style: { display: "flex", gap: 4 }, ref: test.capture("root"),
+    }, jsxList(() => rows.value), createElement("div", {
+        width: 10, height: 5, ref: test.capture("peer"),
+    }))));
+    test.drain();
+    const root = test.get("root");
+    const original = test.get("overlay");
+    rect(original, root, 51, 4, 16, 5, "An absolute keyed row anchors to the containing box");
+    rect(test.get("peer"), root, 0, 0, 10, 5, "An absolute keyed row contributes neither a track nor a gap");
+    rows.value = [{ ...overlay, props: { ...overlay.props, style: { ...overlay.props.style, overflow: "hidden" } } }];
+    test.drain(1);
+    check(String(test.errors[0]).includes("overflow is fixed") && test.get("overlay") === original,
+        "A retained key keeps its old native branch when overflow changes");
+    value(mounted.dispose());
+}
+
+function radiusWithoutCssPaint() {
+    const test = fixture();
+    const allocated = test.metrics.created;
+    const mounted = value(mountNative(test.parent, test.runtime,
+        () => createElement("div", { width: 24, height: 12, style: { borderRadius: 4 } })));
+    check(test.metrics.created === allocated + 1, "A radius by itself needs neither a CSS surface nor a registered mask");
+    value(mounted.dispose());
+}
+
+flexAndBorderBox();
+gridAndPosition();
+clippingAndManualContent();
+scrolling();
+reactiveDisplay();
+keyedAbsoluteAndOverflow();
+radiusWithoutCssPaint();
+
+print("CSS native layout: " + String(checks) + " checks passed");

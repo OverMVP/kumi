@@ -1,5 +1,7 @@
 # Working on kumi
 
+- Follow [the shared Lua runtime contract](docs/shared-lua-runtime.md) when generating or loading addon bundles.
+
 - Keep TSX, reactive scheduling, context, and themes in `src/`. It has no game, DOM, or addon dependencies.
 - Expose stores in `@kumi/state`, form controllers in `@kumi/form`, and route matching in `@kumi/router`.
 - Import reactive primitives by name from `@kumi/state`. Mount component setup with its reactive scope and use a service scope for long-lived subscriptions.
@@ -24,9 +26,16 @@
 - Use the optional `createButton` factory in `mountNative` for host-owned button art. The factory supplies a native Button and attaches its label with `SetFontString`. Kumi applies layout, enabled state, value, and action bindings. Keep unstyled buttons on the plain native path.
 - Use `hookScript` and `hookSecureMethod` for scoped post-hooks on native frames. Capture a scope during setup for later callbacks, and leave the original script or method intact. See [Scoped native hooks](docs/native-hooks.md).
 - Use one `createSpecialWindowProxy` per window manager. Keep window roots unnamed by this feature and arm the proxy from the current top entry. Registration and cleanup run beyond the active native stack. See [Scoped special windows](docs/special-window.md).
+- Share one `createElementEventCoordinator` across an application's native mounts and bundles. Use transient layers for popovers, and window layers for persistent panels. Element bindings use scoped post-hooks for protected frames and foreign scripts. Queue protected installations and input flag cleanup. Supply the tooltip port from the host. See [Native element events](docs/element-events.md).
+- Use `nodeRef` for logical native view traversal. Preserve JSX ancestry across portals and stable keyed rows. Materialize node handles on demand and reuse ordered child snapshots until a branch changes. Retire logical branches with their scopes. Treat missing and secret rectangles as unavailable. Keep native handles at service boundaries. See [Mounted element nodes](docs/element-nodes.md).
+- Compile CSS state variants to paint-only rules. Reuse the native interaction scripts and scoped color transitions, and leave layout writes out of paint changes. Reserve `:hover` for interactive UI because it enables native mouse motion. See [State styles](docs/style-states.md).
+- Compile native CSS classes with typed fallbacks, preserve scalar padding defaults, normalize class names in JSX, and bind only the token-backed paint and geometry fields. Keep overflow topology fixed and pass secret text straight to the client. Allocate rounded masks for CSS borders and backgrounds. See [Native CSS](docs/css-v1.md).
 - Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
 
 - Create protected unit controls with `createSecureUnitButton` in `wow/`. Keep Blizzard targeting, right-click menus and optional ping support on secure attributes. Build or reconfigure those buttons outside combat. Use scoped protected layout updates to reconcile current geometry and visibility after lockdown. Unreadable or non-boolean lockdown state keeps the request waiting. See [Protected layout](docs/protected-layout.md).
+- Install common protected click actions, flyouts, paging, state drivers and temporary click bindings through the typed `@kumi/wow` builders. Keep their restricted Lua in `wow/` and their active settings in the addon. Use the protected layout queue for setup and reconfiguration. Let the builder release its native installation through the owning frame budget if the scope closes in combat. See [Secure builders](docs/secure-builders.md).
+- Use `secureTargetVisibility` for an accessible native frame with a separate Kumi-owned state controller. The builder queues combat changes and restores the target's visibility on release.
+- Use direct `secureSnippet` calls from `@kumi/wow` for application-specific restricted handlers. Declare refs in the call and pass its descriptor to the typed installer. Read changing data from secure attributes and keep persistent data ownership in the caller. See [Compiled snippets](docs/secure-builders.md#compiled-snippets).
 - Import native frame, region, and animation types from `@kumi/wow`. Use `canAccessRegion` and `setFrameEventListening` when working with Blizzard-owned frame subscriptions. Keep template-specific properties in the addon.
 - Keep the backdrop mixin methods on `BackdropFrame`. The literal `"BackdropTemplate"` overload preserves the original frame kind. Backdrop color getters return zero values or four potentially restricted channels. Reveal the channels before comparison or restore through the mixin setters.
 - Keep tooltip ownership and optional item ID methods in the native GameTooltip type. Preserve secret text in its `SetText` signature.

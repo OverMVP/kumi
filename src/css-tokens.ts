@@ -1,0 +1,211 @@
+import type { CssTokenRecipe } from "./css-v1";
+import { parseGridSpan, parseGridTracks } from "./grid-tracks";
+import { fail, ok, type Result } from "./result";
+import type { StyleEnvironment } from "./style-variables";
+
+type WithRecipes = { readonly styleTokens?: readonly CssTokenRecipe[] };
+type Field = string | number;
+type Bag = Record<Field, unknown>;
+
+function digit(code: number) { return code >= 48 && code <= 57; }
+
+function decimal(text: string): number | undefined {
+    const start = text.startsWith("-") || text.startsWith("+") ? 1 : 0;
+    let dot = false;
+    let digits = 0;
+    for (let index = start; index < text.length; index++) {
+        const code = text.charCodeAt(index);
+        if (digit(code)) digits++;
+        else if (code === 46 && !dot) dot = true;
+        else return;
+    }
+    if (digits === 0 || text.endsWith(".")) return;
+    const number = Number(text);
+    return Number.isFinite(number) ? number : undefined;
+}
+
+function pixels(text: string): number | undefined {
+    const unit = text.endsWith("px");
+    const parsed = decimal(unit ? text.slice(0, -2) : text);
+    return unit || parsed === 0 ? parsed : undefined;
+}
+
+function whitespace(code: number) { return code === 32 || (code >= 9 && code <= 13); }
+
+function words(text: string): string[] {
+    const result: string[] = [];
+    let start = 0;
+    while (start < text.length) {
+        if (whitespace(text.charCodeAt(start))) { start++; continue; }
+        let end = start + 1;
+        while (end < text.length && !whitespace(text.charCodeAt(end))) end++;
+        result.push(text.slice(start, end));
+        start = end;
+    }
+    return result;
+}
+
+function color(text: string): string | undefined {
+    if (text.length !== 7 || !text.startsWith("#")) return;
+    const lower = text.toLowerCase();
+    for (let i = 1; i < lower.length; i++) {
+        const code = lower.charCodeAt(i);
+        if (!digit(code) && (code < 97 || code > 102)) return;
+    }
+    return text;
+}
+
+function edges(text: string, signed: boolean, side: unknown) {
+    const tokens = words(text);
+    if (tokens.length === 0 || tokens.length > 4) return;
+    const sizes: number[] = [];
+    for (const token of tokens) {
+        const size = pixels(token);
+        if (size === undefined || (!signed && size < 0)) return;
+        sizes.push(size);
+    }
+    if (side === undefined && !signed) return sizes.length === 1 ? sizes[0] : sizes;
+    if (typeof side !== "number" || side < 0 || side > 3) return;
+    if (side === 0) return sizes[0];
+    if (side === 1) return sizes[1] ?? sizes[0];
+    if (side === 2) return sizes[2] ?? sizes[0];
+    return sizes[3] ?? sizes[1] ?? sizes[0];
+}
+
+function edge(text: string, part: unknown): string | number | undefined {
+    let width: number | undefined;
+    let paint: string | undefined;
+    let solid = false;
+    for (const token of words(text)) {
+        const size = pixels(token);
+        const ink = color(token);
+        if (size !== undefined && size >= 0 && width === undefined) width = size;
+        else if (ink !== undefined && paint === undefined) paint = ink;
+        else if (token === "solid" && !solid) solid = true;
+        else return;
+    }
+    if (width === undefined || paint === undefined) return;
+    if (part === "width") return width;
+    if (part === "color") return paint;
+}
+
+function shadow(text: string, part: unknown): string | number | undefined {
+    const tokens = words(text);
+    if (tokens.length !== 3) return;
+    const first = color(tokens[0]);
+    const x = pixels(tokens[first === undefined ? 0 : 1]);
+    const y = pixels(tokens[first === undefined ? 1 : 2]);
+    const ink = first ?? color(tokens[2]);
+    if (x === undefined || y === undefined || ink === undefined) return;
+    if (part === "x") return x;
+    if (part === "y") return y;
+    if (part === "color") return ink;
+}
+
+function nameChar(code: number) {
+    return digit(code) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 45 || code === 95;
+}
+
+function image(text: string): { path: string } | { atlas: string } | undefined {
+    if (!text.endsWith(")")) return;
+    if (text.startsWith("atlas(")) {
+        let atlas = text.slice(6, -1).trim();
+        const quote = atlas.charAt(0);
+        if ((quote === '"' || quote === "'") && atlas.endsWith(quote)) atlas = atlas.slice(1, -1);
+        if (atlas === "") return;
+        for (let i = 0; i < atlas.length; i++) if (!nameChar(atlas.charCodeAt(i))) return;
+        return { atlas };
+    }
+    if (!text.startsWith("url(")) return;
+    const reference = text.slice(4, -1).trim();
+    const quote = reference.charAt(0);
+    if ((quote !== '"' && quote !== "'") || !reference.endsWith(quote)) return;
+    const path = reference.slice(1, -1);
+    const relative = path.startsWith("./") ? path.slice(2) : path;
+    for (const segment of relative.split("/")) {
+        if (segment === "" || !nameChar(segment.charCodeAt(0)) || !nameChar(segment.charCodeAt(segment.length - 1))) return;
+        for (let i = 1; i < segment.length - 1; i++) {
+            const code = segment.charCodeAt(i);
+            if (!nameChar(code) && code !== 32 && code !== 46) return;
+        }
+    }
+    return { path };
+}
+
+function decode(raw: string, recipe: CssTokenRecipe): unknown {
+    const text = raw.trim();
+    const { kind, add, part, values } = recipe;
+    if (kind === "color") return color(text);
+    if (kind === "enum") return values?.includes(text) === true ? text : undefined;
+    if (kind === "backgroundImage") return image(text);
+    if (kind === "margin" || kind === "padding") return edges(text, kind === "margin", part);
+    if (kind === "border") return edge(text, part);
+    if (kind === "textShadow") return shadow(text, part);
+    if (kind === "gridTracks") return parseGridTracks(text) === undefined ? undefined : text;
+    if (kind === "gridColumn") {
+        const columns = parseGridSpan(text);
+        return columns === undefined ? undefined : `span ${columns}`;
+    }
+    if (kind === "size" && text === "auto" && add === undefined) return text;
+    const length = kind === "length" || kind === "signedLength" || kind === "positiveLength" || kind === "size" || kind === "radius";
+    const number = kind === "fontWeight" && add === undefined && (text === "normal" || text === "bold")
+        ? text === "normal" ? 400 : 700 : length ? pixels(text) : decimal(text);
+    if (number === undefined) return;
+    const value = number + (add ?? 0);
+    if (!Number.isFinite(value)) return;
+    if (kind === "integer" && !Number.isInteger(value)) return;
+    if (kind === "positiveLength" && value <= 0) return;
+    if (kind === "opacity" && value > 1) return;
+    if (kind !== "signedLength" && kind !== "integer" && value < 0) return;
+    if (values !== undefined && !values.includes(value)) return;
+    return value;
+}
+
+function replace(target: Bag | unknown[], path: readonly Field[], at: number, value: unknown): void {
+    const key = path[at];
+    const sequence = Array.isArray(target) && typeof key === "number" ? target as unknown[] : undefined;
+    let next = value;
+    if (at < path.length - 1) {
+        const previous = sequence === undefined ? (target as Bag)[key] : sequence[key as number];
+        const copy = Array.isArray(previous) ? [...previous] : { ...(previous as Bag) };
+        replace(copy, path, at + 1, value);
+        next = copy;
+    }
+    if (sequence === undefined) (target as Bag)[key] = next;
+    else sequence[key as number] = next;
+}
+
+export function resolveCssTokens<Style extends WithRecipes>(this: void, base: Style, environment?: StyleEnvironment): Result<Style> {
+    if (base.styleTokens === undefined || environment === undefined) return ok(base);
+    let values: Bag | undefined;
+    const sourced = new Map<string, string | undefined>();
+    for (const recipe of base.styleTokens) {
+        if (!sourced.has(recipe.token)) {
+            const authored = environment(recipe.token);
+            if (!authored.ok) return authored;
+            sourced.set(recipe.token, authored.value);
+        }
+        const token = sourced.get(recipe.token);
+        if (token === undefined) continue;
+        const parsed = decode(token, recipe);
+        if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${recipe.path.join(".")}`);
+        if (parsed === recipe.fallback) continue;
+        values ??= { ...base };
+        replace(values, recipe.path, 0, parsed);
+    }
+    if (values === undefined) return ok(base);
+    const { minWidth, maxWidth, minHeight, maxHeight } = values;
+    if (typeof minWidth === "number" && typeof maxWidth === "number" && minWidth > maxWidth) return fail("CSS min-width exceeds max-width");
+    if (typeof minHeight === "number" && typeof maxHeight === "number" && minHeight > maxHeight) return fail("CSS min-height exceeds max-height");
+    return ok(values as Style);
+}
+
+export function mergeCssTokens(this: void, previous: readonly CssTokenRecipe[] | undefined,
+    next: WithRecipes): readonly CssTokenRecipe[] | undefined {
+    if (previous === undefined) return next.styleTokens;
+    const fields = next as Bag;
+    const retained = previous.filter(recipe => fields[recipe.path[0]] === undefined);
+    const added = next.styleTokens;
+    if (added !== undefined) return [...retained, ...added];
+    return retained.length > 0 ? retained : undefined;
+}

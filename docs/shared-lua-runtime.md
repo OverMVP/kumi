@@ -1,0 +1,7 @@
+# Shared Lua runtime
+
+The Lua 5.1 builder uses the full `lualib_bundle` from TypeScriptToLua 1.37.1. It validates that the factory uses its own lexical bindings and portable Lua globals, then hashes the factory and its sorted export manifest. Nested functions may use their own varargs. The shared factory has no access to addon file varargs, the consumer's addon table, localization, or resource paths.
+
+The host puts `KumiGenerated/SharedRuntime.lua` first among generated Lua files in the Core TOC. It initializes the registry on the Core addon table and evaluates the library factory once on first demand. Every consumer uses the shared export table for `lualib_bundle` and its own loader for other keys. External plugins use the Core addon table resolved by the host from their TOC dependency. Embedded entries use the Core addon table from their file arguments.
+
+The builder removes each consumer's bundled factory and checks that the consumer carries exactly one matching stamp after minification. The stamp includes the schema, pinned compiler version, Lua target, and manifest hash. The emitted guard fails before the consumer entry runs and names the addon plus the expected and actual stamp. The host should validate the complete staged set against the registry stamp before packaging a release. Rebuild the registry and all consumers together when updating the compiler or runtime schema.

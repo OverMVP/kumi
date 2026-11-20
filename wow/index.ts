@@ -13,6 +13,14 @@ export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOpt
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { reparentFrame } from "./reparent-frame";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
+export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "./secure-clicks";
+export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,
+    SecureFlyoutSide, SecureKeyPressInstallation, SecureKeyPressOptions, SecureKeyPressSettings, SecureToggleOptions } from "./secure-clicks";
+export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
+export { secureOverrideBindings, type SecureOverrideBindingInstallation, type SecureOverrideClick } from "./secure-bindings";
+export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
+export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
+export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
@@ -27,6 +35,8 @@ export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispat
 export { moduleEvents, OnEvent } from "./module-events";
 export { hookScript, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
+export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
+export type { ElementTooltipPort, NativeElementEventHost } from "./element-events";
 export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
 export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";

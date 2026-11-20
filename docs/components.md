@@ -17,6 +17,8 @@ Native colors accept `#rrggbb` or a token such as `var(--panel, #181820)`. Pass 
 When `panelColor` is a ref, a change repaints the mounted properties that read it. Native layout still uses
 the declared dimensions.
 
+For a generated native style, set `backgroundColor` on frames and `color` on text. Pass the default palette in the `theme` mount option and use `cssVars` on a subtree for live overrides. [CSS variables](css-v1.md#variables)
+
 ## Class colors
 
 Use `createClassColorLookup()` to share a class-color cache between WoW views. `read(classFile)` returns a readable RGB tuple for calculations. `native(classFile)` returns a boolean followed by the native RGB channels on success, including any secret channels. Forward those channels to a native setter that accepts them. The host chooses the fallback palette. `clear()` invalidates the instance’s cache. `readClassColor(classFile)` uses the standalone default cache.
