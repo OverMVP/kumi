@@ -1,17 +1,20 @@
 import type { Binding, Element, RuntimeScope } from "../src";
 import { solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
-import { fail, ok, type Result } from "../src/result";
+import { fail, ok, type Failure, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, FrameParent } from "./frames";
 import { api, isSecret, reveal } from "./native";
 import { hookScript } from "./native-hooks";
 import { protect } from "./protect";
+import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./protected-layout";
 
 type Layout = Omit<Element<"frame">["props"], "ref">;
 type Geometry = Pick<FontString, "ClearAllPoints" | "SetPoint" | "SetSize" | "SetShown" | "IsShown" | "GetSize" | "IsForbidden" | "GetObjectType">
-    & Partial<Pick<Frame, "IsProtected">>;
+    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "IsAnchoringRestricted" | "GetDebugName">>;
 type Measure = NonNullable<FlexNode["measure"]>;
+type Role = "region" | "anchor" | "ancestor";
+type LayoutFailure = Failure & { readonly combat?: true };
 
 const layoutJob = { label: "Native layout" };
 const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
@@ -116,16 +119,39 @@ function sameLayoutValue(previous: unknown, current: unknown): boolean {
     return fields.length === Object.keys(next).length && fields.every(([key, value]) => sameLayoutValue(value, next[key]));
 }
 
-function acceptRegion(region: Geometry): Result<void> {
+function layoutFailure(region: Geometry, kind: string, role: Role, reason: string, combat?: true): LayoutFailure {
+    const name = protect(() => readableString(region.GetDebugName?.()));
+    const description = name.ok && name.value ? `${kind} ${name.value}` : kind;
+    return { ok: false, reason: `${reason} (layout ${role}: ${description})`, combat };
+}
+
+function acceptRegion(region: Geometry, role: Role = "region"): Result<void> {
     if (!canAccessRegion(region)) return fail("Layout region is inaccessible");
     const kind = reveal(region.GetObjectType());
     if (kind === undefined) return fail("Layout region is unreadable");
     if (kind !== "FontString" && kind !== "Texture" && typeof region.IsProtected !== "function") {
-        return fail("Layout requires readable frame protection. Use an explicit anchor.");
+        return layoutFailure(region, kind, role, "Layout requires readable frame protection. Use an explicit anchor.");
     }
     if (typeof region.IsProtected === "function") {
-        const [state] = region.IsProtected();
-        if (reveal(state) !== false) return fail("Layout requires unprotected frames. Use an explicit anchor for protected frames.");
+        const [state, explicit] = region.IsProtected();
+        const protectedState = reveal(state);
+        const explicitState = reveal(explicit);
+        const inherited = protectedState === true && explicitState === false;
+        const unsafe = "Layout requires unprotected frames. Use an explicit anchor for protected frames.";
+        if (explicitState === true || protectedState !== false && !inherited) return layoutFailure(region, kind, role, unsafe);
+        // Protection propagates up through parents and anchors. An ancestor is inspected,
+        // while the actual layout regions and anchor are the objects used for geometry.
+        if (role === "ancestor") return ok(undefined);
+        const restricted = region.IsAnchoringRestricted?.();
+        if ((region.IsAnchoringRestricted !== undefined || inherited) && reveal(restricted) !== false) {
+            return layoutFailure(region, kind, role, "Layout requires a readable and unrestricted anchor.");
+        }
+        if (inherited) {
+            if (reveal(api.InCombatLockdown()) !== false) {
+                return layoutFailure(region, kind, role, "Layout is waiting for inherited protection to clear after combat.", true);
+            }
+            if (reveal(region.CanChangeProtectedState?.()) !== true) return layoutFailure(region, kind, role, unsafe);
+        }
     }
     return ok(undefined);
 }
@@ -137,7 +163,7 @@ function acceptParent(parent: FrameParent): Result<Frame> {
     const visited = new Set<Frame>();
     while (current !== undefined) {
         if (visited.has(current) || typeof current.IsProtected !== "function") return fail("Layout requires readable parent protection");
-        const accessible = acceptRegion(current);
+        const accessible = acceptRegion(current, current === initial ? "anchor" : "ancestor");
         if (!accessible.ok) return accessible;
         visited.add(current);
         const owner = current.GetParent();
@@ -162,6 +188,7 @@ type Flow = NativeLayoutItem | { rows: readonly NativeLayoutItem[] };
 export interface NativeLayoutGroup {
     readonly enqueue: (this: void) => void;
     readonly children: Flow[];
+    readonly visibility: Set<NativeLayoutItem>;
     readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined) => Measure;
 }
 
@@ -187,13 +214,10 @@ export class NativeLayoutItem {
             if (!shown.ok) return shown;
             const visible = shown.value !== false;
             if (visible === this.shown && this.style !== undefined && sameLayoutValue(this.style, next.value)) return;
-            if (visible !== this.shown && this.lastRect !== undefined) {
-                const accepted = acceptRegion(this.region);
-                if (!accepted.ok) return accepted;
-                if (!visible) this.region.SetShown(false);
-            }
+            const hide = !visible && this.shown;
             this.style = next.value;
             this.shown = visible;
+            if (hide) this.updateVisibility();
             this.group.enqueue();
         });
         if (!sub.ok) return sub;
@@ -203,7 +227,21 @@ export class NativeLayoutItem {
 
     visibility(shown: boolean): void {
         this.visual = shown;
-        if (this.lastRect !== undefined && acceptRegion(this.region).ok) this.region.SetShown(shown && this.shown);
+        this.updateVisibility();
+    }
+
+    private updateVisibility() {
+        if (this.lastRect === undefined) return;
+        if (acceptRegion(this.region).ok) this.commitVisibility();
+        else {
+            this.group.visibility.add(this);
+            this.group.enqueue();
+        }
+    }
+
+    commitVisibility(): void {
+        this.region.SetShown(this.shown && this.visual);
+        this.group.visibility.delete(this);
     }
 
     snapshot(): Snapshot {
@@ -245,7 +283,7 @@ export class NativeLayoutItem {
         if (previous === undefined || previous.width !== rect.width) this.afterWidth?.(rect.width);
         this.lastRect = rect;
         if (previous === undefined || reveal(region.IsShown()) !== (this.shown && this.visual)) {
-            region.SetShown(this.shown && this.visual);
+            this.commitVisibility();
         }
     }
 }
@@ -259,6 +297,12 @@ interface Snapshot {
 function validateTree(tree: Snapshot): Result<void> {
     const own = acceptRegion(tree.item.region);
     if (!own.ok) return own;
+    if (tree.item.inFlow) {
+        const anchor = reveal(tree.item.parent) as Frame | undefined;
+        if (anchor === undefined) return fail("Layout requires a readable native parent");
+        const accepted = acceptRegion(anchor, "anchor");
+        if (!accepted.ok) return accepted;
+    }
     for (const child of tree.entries ?? []) {
         const nested = validateTree(child);
         if (!nested.ok) return nested;
@@ -386,8 +430,12 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let availableWidth = props.fullWidth ? readSize(owner).width : undefined;
     let scale = reveal(frame.GetEffectiveScale());
     let committing = false;
+    let waiting = false;
+    let deferred: ProtectedLayoutUpdate | undefined;
+    let lastFailure: string | undefined;
     let root: NativeLayoutItem;
-    const enqueue = () => { if (scope.isActive()) scope.frameJobs.queue(key, layout, layoutJob); };
+    const visibility = new Set<NativeLayoutItem>();
+    const enqueue = () => { if (scope.isActive() && !waiting) scope.frameJobs.queue(key, layout, layoutJob); };
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue));
 
     function layout(this: void) {
@@ -397,19 +445,42 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             const tree = root.snapshot();
             const allowed = validateTree(tree);
             if (!allowed.ok) return allowed;
+            for (const item of visibility) {
+                const safe = acceptRegion(item.region);
+                if (!safe.ok) return safe;
+            }
             const result = solveLayout(tree.node, { width: availableWidth });
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             const pixel = localPixel(frame);
             committing = true;
             commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel);
+            for (const item of [...visibility]) item.commitVisibility();
             return ok(undefined);
         });
         committing = false;
         const result = attempt.ok ? attempt.value : attempt;
-        if (!result.ok) return result;
+        if (result.ok) { lastFailure = undefined; return; }
+        if ((result as LayoutFailure).combat === true) {
+            if (deferred === undefined) {
+                const update = createProtectedLayoutUpdate(() => {
+                    waiting = false;
+                    return layout();
+                }, { scope, label: layoutJob.label });
+                if (!update.ok) return update;
+                deferred = update.value;
+            }
+            waiting = true;
+            const next = deferred.request();
+            if (!next.ok) { waiting = false; return next; }
+            return;
+        }
+        if (lastFailure !== result.reason) {
+            lastFailure = result.reason;
+            return result;
+        }
     }
 
-    root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true, { enqueue, children: [], textMeasure });
+    root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true, { enqueue, children: [], visibility, textMeasure });
     const cleanup = scope.onDispose(() => scope.frameJobs.cancel(key));
     if (!cleanup.ok) return cleanup;
     const resize = hookScript(owner, "OnSizeChanged", () => {
@@ -429,12 +500,13 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
 export function attachLayoutItem(this: void, group: NativeLayoutGroup, region: Geometry, parent: FrameParent, props: Layout,
     scope: RuntimeScope, container = false, measure?: Measure, detached = false, minContentWidth?: FlexNode["minContentWidth"],
     afterWidth?: (this: void, width: number) => void): Result<NativeLayoutItem> {
-    const safe = acceptRegion(region);
+    const safe = validateLayoutParent(region, parent);
     if (!safe.ok) return safe;
     const item = new NativeLayoutItem(region, parent, true, props.fullWidth === true, container, group, measure, minContentWidth, afterWidth);
     const remove = scope.onDispose(() => {
         const index = group.children.indexOf(item);
         if (index >= 0) group.children.splice(index, 1);
+        group.visibility.delete(item);
         if (acceptRegion(region).ok) region.SetShown(false);
         group.enqueue();
     });
