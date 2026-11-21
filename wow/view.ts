@@ -94,6 +94,10 @@ export interface NativeViewOptions extends NativeTextHost {
     statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope): void;
+    /** Style a native check button and its caption with host-owned art. State textures follow `SetChecked`/`SetEnabled`. */
+    checkbox?(this: void, check: FrameMap["CheckButton"], caption: FontString, props: Element<"checkbox">["props"], scope: RuntimeScope): void;
+    /** Style a native slider and its caption with host-owned art. The stock template remains when this is omitted. */
+    range?(this: void, slider: FrameMap["Slider"], caption: FontString, props: Element<"range">["props"], scope: RuntimeScope): void;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
 }
 
@@ -723,6 +727,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 paint?.set("disabled", !enabled);
             });
             if (failure) return failure;
+            options?.checkbox?.(check, caption, node.props, scope);
             if (onChange !== undefined) {
                 check.SetScript("OnClick", () => {
                     if (!scope.isActive()) return;
@@ -762,6 +767,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 paint?.set("disabled", !enabled);
             });
             if (failure) return failure;
+            options?.range?.(slider, caption, node.props, scope);
             if (onChange !== undefined) {
                 slider.SetScript("OnValueChanged", (_, raw, userInput) => {
                     if (!userInput || !scope.isActive()) return;
