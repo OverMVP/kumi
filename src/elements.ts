@@ -104,7 +104,8 @@ type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 export type ElementKey = string | number;
 
-type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn">;
+type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn"
+    | "position" | "top" | "right" | "bottom" | "left">;
 type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
 export interface NativeStyle extends NativeLayoutStyle, CssV1Style {

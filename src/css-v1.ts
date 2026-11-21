@@ -1,5 +1,6 @@
 import type { Binding } from "./elements";
 import type { StatePaint } from "./style-states";
+import type { LayoutDisplay, LayoutPosition } from "./flex-layout";
 
 export type CssSide = "top" | "right" | "bottom" | "left";
 export type CssOverflow = "hidden" | "scroll";
@@ -30,7 +31,8 @@ export interface CssTokenRecipe {
 }
 
 export interface CssV1Style {
-    position?: "absolute";
+    /** `static` (default), `relative` (shifted after layout) or `absolute` (out of flow, in the containing block). */
+    position?: LayoutPosition;
     top?: Binding<number>;
     right?: Binding<number>;
     bottom?: Binding<number>;
@@ -47,5 +49,5 @@ export interface CssV1Style {
     overflow?: CssOverflow;
     styleTokens?: readonly CssTokenRecipe[];
     /** @internal The flow mode of a live CSS display binding. */
-    layoutDisplay?: Binding<"flex" | "grid">;
+    layoutDisplay?: Binding<LayoutDisplay>;
 }

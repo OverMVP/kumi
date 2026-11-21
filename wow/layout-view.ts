@@ -1,5 +1,5 @@
 import type { Binding, Element, RuntimeScope } from "../src";
-import { solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
+import { layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
@@ -19,9 +19,12 @@ type LayoutFailure = Failure & { readonly combat?: true };
 const layoutJob = { label: "Native layout" };
 const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
 const lengthKeys = ["width", "height", "flexBasis"] as const;
+const insetKeys = ["top", "right", "bottom", "left"] as const;
 const alignment = ["flex-start", "center", "flex-end", "stretch"] as const;
 const enums = {
     flexDirection: ["row", "column"],
+    flexWrap: ["nowrap", "wrap"],
+    position: ["static", "relative", "absolute"],
     justifyContent: ["flex-start", "center", "flex-end", "space-between"],
     alignItems: ["start", "end", ...alignment],
     justifyItems: ["start", "center", "end", "stretch"],
@@ -73,8 +76,17 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         const size = readLayoutValue(key === "flexBasis" ? style?.flexBasis : props[key] ?? style?.[key]);
         if (!size.ok) return size;
         if (size.value === undefined) continue;
-        if (size.value !== "auto" && !validNumber(size.value)) return fail("Invalid layout " + key);
+        if (size.value !== "auto" && !validNumber(size.value) && (key === "flexBasis" || layoutPercent(size.value) === undefined)) {
+            return fail("Invalid layout " + key);
+        }
         result[key] = size.value;
+    }
+    for (const key of insetKeys) {
+        const inset = readLayoutValue(style?.[key]);
+        if (!inset.ok) return inset;
+        if (inset.value === undefined) continue;
+        if (!validNumber(inset.value, true)) return fail("Invalid layout " + key);
+        result[key] = inset.value;
     }
     for (const key of ["padding", "margin"] as const) {
         const next = readLayoutValue(style?.[key]);

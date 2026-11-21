@@ -37,7 +37,9 @@ function numeric(kind, unit, accepts, values, alias) {
 const length = numeric("length", "px", value => value >= 0);
 const signedLength = numeric("signedLength", "px", () => true);
 const positiveLength = numeric("positiveLength", "px", value => value > 0);
-const size = { ...length, kind: "size", parse: value => value === "auto" ? value : length.parse(value) };
+const percent = new RegExp(`^${decimal}%$`);
+// A size is auto, a length, or a percentage of the parent's content box (kept as "50%" for the layout solver).
+const size = { ...length, kind: "size", parse: value => value === "auto" || percent.test(value) ? value : length.parse(value) };
 const number = numeric("number", "", value => value >= 0);
 const integer = numeric("integer", "", Number.isInteger);
 const opacity = numeric("opacity", "", value => value >= 0 && value <= 1);
@@ -59,7 +61,7 @@ const scalarProperties = {
     "background-color": ["backgroundColor", color],
     "background-image": ["backgroundImage", image],
     opacity: ["opacity", opacity],
-    position: ["position", keywords("absolute")],
+    position: ["position", keywords("static", "relative", "absolute")],
     width: ["width", size],
     height: ["height", size],
     "min-width": ["minWidth", length],
@@ -71,13 +73,14 @@ const scalarProperties = {
     "text-transform": ["textTransform", keywords("none", "uppercase", "lowercase", "capitalize")],
     "text-overflow": ["textOverflow", keywords("ellipsis")],
     "white-space": ["whiteSpace", keywords("nowrap")],
-    display: ["display", keywords("flex", "grid", "none")],
+    display: ["display", keywords("block", "inline", "inline-block", "flex", "grid", "none")],
     overflow: ["overflow", keywords("hidden", "scroll")],
     gap: ["gap", length],
     columns: ["columns", columnCount],
     "max-scale": ["maxScale", number],
     "z-index": ["zIndex", integer],
     "flex-direction": ["flexDirection", keywords("row", "column")],
+    "flex-wrap": ["flexWrap", keywords("nowrap", "wrap")],
     "justify-content": ["justifyContent", keywords("flex-start", "center", "flex-end", "space-between")],
     "align-items": ["alignItems", keywords(...alignment, "start", "end")],
     "align-self": ["alignSelf", keywords("auto", ...alignment)],

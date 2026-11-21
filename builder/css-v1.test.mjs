@@ -61,7 +61,8 @@ test("compiles absolute position, inset shorthand and the individual bounds in d
         assert.throws(() => single(side, "auto"), /Invalid value for/);
         assert.throws(() => single(side, "1"), /Invalid value for/);
     }
-    assert.throws(() => single("position", "relative"), /Invalid value for position/);
+    for (const position of ["static", "relative", "absolute"]) assert.deepEqual(single("position", position), { position });
+    assert.throws(() => single("position", "fixed"), /Invalid value for position/);
     assert.throws(() => single("inset", "0 auto"), /Invalid value for inset/);
     assert.throws(() => single("inset", "0 0 0 0 0"), /Invalid value for inset/);
 });
@@ -142,10 +143,14 @@ test("validates typography properties and registered font weights", () => {
     })) for (const value of values) assert.throws(() => single(prop, value), /Invalid value for/, prop + " " + value);
 });
 
-test("preserves flex/grid display, adds none, and keeps overflow fixed at mount", () => {
-    for (const display of ["flex", "grid", "none"]) assert.deepEqual(single("display", display), { display });
+test("compiles block, inline and flex/grid display, none, wrapping and percent sizes; keeps overflow fixed at mount", () => {
+    for (const display of ["block", "inline", "inline-block", "flex", "grid", "none"]) assert.deepEqual(single("display", display), { display });
     for (const overflow of ["hidden", "scroll"]) assert.deepEqual(single("overflow", overflow), { overflow });
-    assert.throws(() => single("display", "block"), /Invalid value for display/);
+    for (const wrap of ["nowrap", "wrap"]) assert.deepEqual(single("flex-wrap", wrap), { flexWrap: wrap });
+    assert.deepEqual(single("width", "50%"), { width: "50%" });
+    assert.deepEqual(single("height", "12.5%"), { height: "12.5%" });
+    assert.throws(() => single("width", "-5%"), /Invalid value for width/);
+    assert.throws(() => single("display", "table"), /Invalid value for display/);
     assert.throws(() => single("overflow", "auto"), /Invalid value for overflow/);
     assert.throws(() => single("overflow", "hidden scroll"), /Invalid value for overflow/);
     assert.throws(() => single("overflow", "hidden", { state: true }), /Unsupported property overflow in a style state/);

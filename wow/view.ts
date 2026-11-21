@@ -1,4 +1,4 @@
-import type { Anchor, Binding, Element, Job, Runtime, RuntimeScope, StatusBarValue, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, Element, Job, NativeStyle, Runtime, RuntimeScope, StatusBarValue, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
 import { attachMediaReads, markMediaReads } from "../src/media-query";
@@ -102,6 +102,14 @@ export interface NativeViewOptions extends NativeTextHost {
     /** Style a native dropdown button with host-owned art. Its label stays the template's `Text`; the menu stays Blizzard's. */
     listbox?(this: void, dropdown: FrameMap["DropdownButton"], props: Element<"listbox">["props"], scope: RuntimeScope): void;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
+    /**
+     * Lay the view out as CSS does. A frame without `display` is a block: its children stack, fill its width and size
+     * it. Text is inline and controls are inline-block: runs of them share wrapping lines. Every element without
+     * `anchor` or `position: absolute` takes part in its parent's flow, with padding, margins and percent sizes.
+     * `anchor` stays the explicit native escape hatch and leaves the flow. Without this option only display flex and
+     * grid lay children out, and a child without an anchor is centered on its parent.
+     */
+    cssFlow?: boolean;
 }
 
 type MountOptions = NativeViewOptions & { newEventScope(this: void): RuntimeScope; mediaContainer?: Frame };
@@ -177,15 +185,16 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         anchor(point, x, y + motionOffset);
     });
     const layoutFailure = anchored
+        // A percent size needs a flow to resolve against; out of flow it is ignored, as an auto size is.
         ?? (item === undefined && !props.fullWidth && width !== undefined ? bind(scope, width, value => {
-            if (value !== "auto") {
+            if (typeof value === "number") {
                 region.SetWidth(value);
                 const plain = reveal(value);
                 if (plain !== undefined) afterWidth?.(plain);
             }
         }) : undefined)
         ?? (item === undefined && height !== undefined ? bind(scope, height, value => {
-            if (value !== "auto") region.SetHeight(value);
+            if (typeof value === "number") region.SetHeight(value);
         }) : undefined)
         ?? (baseOpacity !== undefined ? bind(scope, baseOpacity, value => {
             const next = reveal(value);
@@ -396,13 +405,39 @@ function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], 
         { parent, anchor: region, base: style }, color);
 }
 
+type ImageSize = Binding<number | "auto"> | undefined;
+/** An image's manual size: a static percent needs a flow, so out of flow it counts as auto. */
+function fixedSize<T>(size: T): Exclude<T, `${number}%`> | undefined {
+    return typeof size === "string" && size.endsWith("%") ? undefined : size as Exclude<T, `${number}%`>;
+}
+
+const inlineBlocks: Partial<Record<UIElement["kind"], true>> = {
+    button: true, checkbox: true, range: true, listbox: true, editbox: true, image: true, statusbar: true,
+};
+
+/** CSS defaults for `cssFlow`: a frame is a block, text is inline, a control is inline-block. Anchored nodes keep theirs. */
+function withDefaultDisplay(node: UIElement): UIElement {
+    const props = node.props as { anchor?: unknown; style?: NativeStyle };
+    if (props.anchor !== undefined || props.style?.display !== undefined || props.style?.layoutDisplay !== undefined) return node;
+    const display = node.kind === "frame" ? "block" : node.kind === "text" ? "inline" : inlineBlocks[node.kind] ? "inline-block" : undefined;
+    if (display === undefined) return node;
+    return { ...node, props: { ...node.props, style: { ...props.style, display } } } as UIElement;
+}
+
+function flowContainer(display: NativeStyle["display"]) {
+    return display === "flex" || display === "grid" || display === "block" || display === "inline" || display === "inline-block";
+}
+
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle): Failure | undefined {
     const { style } = node.props;
     const display = style?.display;
-    const container = (display === "flex" || display === "grid") && style?.overflow !== "scroll";
-    const geometry = includeCssBorderPadding(scope, node.props, liveStyle);
+    const container = flowContainer(display) && style?.overflow !== "scroll";
+    let geometry = includeCssBorderPadding(scope, node.props, liveStyle);
+    // A block that is not in a flow (a view root) takes its parent's width, as a block in the page does.
+    if (options.cssFlow === true && flow === undefined && display === "block"
+        && geometry.width === undefined && geometry.style?.width === undefined) geometry = { ...geometry, fullWidth: true };
     const flex = flow !== undefined && node.props.anchor === undefined && node.props.style?.position !== "absolute"
         ? attachLayoutItem(flow, frame, parent, geometry, scope, container)
         : container ? mountLayoutRoot(frame, parent, geometry, scope) : undefined;
@@ -447,7 +482,15 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         style = prepared.value.props.style;
         node = { ...node, props: prepared.value.props } as UIElement;
     }
-    if (node.kind !== "frame" && style?.display !== undefined && style.display !== "none") {
+    if (options.cssFlow === true) {
+        node = withDefaultDisplay(node);
+        style = "style" in node.props ? (node.props as { style?: NativeStyle }).style : style;
+        // A block outside any flow (the view root) starts at its parent's top-left corner, as the page's first box does.
+        if (node.kind === "frame" && flow === undefined && node.props.anchor === undefined && style?.position !== "absolute") {
+            node = { ...node, props: { ...node.props, anchor: { point: "TOPLEFT" } } };
+        }
+    }
+    if (node.kind !== "frame" && (style?.display === "flex" || style?.display === "grid" || style?.display === "block")) {
         return fail("Layout containers require a native frame");
     }
     if (node.kind !== "frame" && style?.overflow === "scroll") {
@@ -556,7 +599,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "image": {
             const { src, width, height, style } = node.props;
             const automatic = flow !== undefined && node.props.anchor === undefined;
-            const dimensions = automatic ? undefined : manualImageSize(scope, src, width ?? style?.width, height ?? style?.height);
+            const dimensions = automatic ? undefined : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
             if (dimensions?.ok === false) return dimensions;
             const order = style?.zIndex;
             const texture = order === undefined || !Number.isInteger(order)
