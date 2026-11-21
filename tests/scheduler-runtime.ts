@@ -1,4 +1,4 @@
-import type { FrameStep } from "../src/frame-scheduler";
+import { createFrameScheduler, type FrameStep } from "../src/frame-scheduler";
 import { createScheduler, type Job } from "../src/scheduler";
 
 function check(condition: unknown, message: string) {
@@ -194,6 +194,56 @@ function checkCycles() {
     check(selfRuns === 101 && failures.length === 2, "A new external invalidation can run a previously blocked effect");
 }
 
+function checkSharedFrameBudget() {
+    let time = 0;
+    let combat = true;
+    let clockStep: FrameStep | undefined;
+    const frames = createFrameScheduler({
+        nowMs: () => time,
+        inCombat: () => combat,
+        start(step) {
+            clockStep = step;
+            return () => { clockStep = undefined; };
+        },
+    });
+    const order: string[] = [];
+    const user = { lane: "user" } as const;
+    const idle = { lane: "idle" } as const;
+    function spend(label: string) {
+        order.push(label);
+        time += combat ? 2 : 4;
+    }
+    frames.queue(true, () => { spend("user"); return true; }, user);
+    frames.queue("normal", () => { spend("old normal"); });
+    frames.queue("normal", () => { spend("normal"); });
+    frames.queue("idle", () => { spend("idle"); }, idle);
+    const stale = clockStep;
+    check(frames.inspect().jobs.length === 3 && frames.inspect().current.batched === 1, "Keyed work is coalesced in the shared queue");
+    check(frames.step() === 3 && order.join() === "user", "Initial priority spends the combat frame on one user job");
+    stale?.();
+    check(order.length === 1, "An explicitly stepped frame invalidates its previously scheduled wake");
+    clockStep?.();
+    check(order.join() === "user,normal", "A continually requeued user job leaves the next frame to normal work");
+    for (let frame = 2; frame < 20; frame++) clockStep?.();
+    check(!order.includes("idle") && order.length === 20, "Continuous combat work stays within one slow job per frame and defers idle");
+    time = 5000;
+    clockStep?.();
+    check(order[20] === "idle", "Aged idle work receives a turn while combat user work continues");
+    combat = false;
+    frames.cancel(true);
+    frames.queue(false, () => {
+        spend("parent");
+        frames.queue("child", () => { spend("child"); });
+        check(frames.step(true) === 0, "Nested diagnostic steps cannot dispatch");
+    }, user);
+    frames.queue("idle ready", () => { spend("released"); }, idle);
+    frames.combatChanged();
+    const start = order.length;
+    check(frames.step(true) === 1 && order.slice(start).join() === "parent,released", "Explicit steps retain cutoff and admit idle outside combat");
+    check(frames.step(true) === 0 && order.slice(start).join() === "parent,released,child", "Jobs queued by jobs run once in the next step");
+    check(clockStep === undefined, "An empty shared queue leaves no scheduled wake");
+}
+
 checkSteadyExternalLoad();
 checkSteadyDerivedLoad();
 checkFiniteFanout();
@@ -201,3 +251,4 @@ checkExternalRefresh();
 checkTickUnderExternalLoad();
 checkTickOrder();
 checkCycles();
+checkSharedFrameBudget();

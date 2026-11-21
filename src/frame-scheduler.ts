@@ -2,7 +2,7 @@ import { direct, type Failure, type Protect } from "./result";
 import type { Cancel, Clock } from "./scheduler";
 
 export type FrameLane = "user" | "normal" | "idle";
-export type FrameKey = string | number | object;
+export type FrameKey = string | number | boolean | object;
 export type FrameJob = (this: void) => void | boolean | Failure;
 export type FrameStep = (this: void) => number | undefined;
 
@@ -34,6 +34,10 @@ export interface FrameScheduler {
     queued(this: void, key: FrameKey): FrameLane | undefined;
     remainingMs(this: void): number;
     combatChanged(this: void): void;
+    /** @internal Runs an explicit diagnostic frame. Nested calls do not dispatch. */
+    step(this: void, unlimited?: boolean): number;
+    /** @internal Inspect queued work and counters without scheduling anything. */
+    inspect(this: void): FrameDiagnostics;
 }
 
 interface Entry {
@@ -51,6 +55,15 @@ interface Entry {
 interface Queue { head?: Entry; tail?: Entry }
 const lanes: readonly FrameLane[] = ["user", "normal", "idle"];
 const rank: Record<FrameLane, number> = { user: 1, normal: 2, idle: 3 };
+
+interface FrameStatistics { ran: number; batched: number; sliced: number; deferred: number; worstMs: number }
+interface FrameDiagnostics {
+    readonly jobs: readonly { key: FrameKey; lane: FrameLane; label: string; waitedMs: number }[];
+    readonly last: Readonly<FrameStatistics>;
+    readonly current: Readonly<FrameStatistics>;
+}
+
+function statistics(): FrameStatistics { return { ran: 0, batched: 0, sliced: 0, deferred: 0, worstMs: 0 }; }
 
 function nonnegative(value: number | undefined, fallback: number) {
     return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback;
@@ -97,6 +110,11 @@ export function createFrameScheduler(
     let due: number | undefined;
     let running = false;
     let deadline: number | undefined;
+    let nextLane = 0;
+    let generation = 0;
+    let secondStart = now();
+    let current = statistics();
+    let last = statistics();
 
     function fighting() { return driver.inCombat?.() === true; }
 
@@ -138,18 +156,27 @@ export function createFrameScheduler(
         return idleDelayMs();
     }
 
+    function stopWake() {
+        generation++;
+        cancelDriver?.();
+        cancelDriver = due = undefined;
+    }
+
     function wake() {
         if (running) return;
         const delay = delayMs();
         if (delay === undefined) {
-            cancelDriver?.();
-            cancelDriver = due = undefined;
+            nextLane = 0;
+            stopWake();
             return;
         }
         const startAt = now() + delay;
         if (due !== undefined && due <= startAt) return;
-        cancelDriver?.();
-        const result = protect(() => driver.start(step, delay / 1000));
+        stopWake();
+        const request = generation;
+        const result = protect(() => driver.start(() => {
+            if (request === generation) return drive();
+        }, delay / 1000));
         if (!result.ok) {
             cancelDriver = due = undefined;
             onError?.(result, "Frame scheduler");
@@ -164,38 +191,67 @@ export function createFrameScheduler(
         return Math.max(0, Math.min(own, driver.remainingMs?.() ?? own));
     }
 
-    function step() {
+    function roll(time: number) {
+        if (time - secondStart < 1000) return;
+        last = current;
+        current = statistics();
+        secondStart = time;
+    }
+
+    function ready(lane: FrameLane, cutoff: number, time: number, waitForIdle: boolean) {
+        const queue = queues[lane];
+        while (queue.head && queue.head.order <= cutoff) {
+            const entry = queue.head;
+            remove(entry);
+            if (lane !== "idle" || !waitForIdle || time - entry.queuedAt >= idleWait) return entry;
+            append(entry);
+        }
+    }
+
+    function runFrame(unlimited: boolean) {
         running = true;
         const time = now();
         const inCombat = fighting();
-        deadline = time + (inCombat ? combatBudget : normalBudget);
+        roll(time);
+        deadline = unlimited ? Infinity : time + (inCombat ? combatBudget : normalBudget);
         const cutoff = serial;
         let count = 0;
-        for (const lane of lanes) {
-            const queue = queues[lane];
-            while (queue.head && queue.head.order <= cutoff && count < maxJobs) {
-                if (count > 0 && remainingMs() <= 0) break;
-                const entry = queue.head;
-                remove(entry);
-                if (lane === "idle" && driver.nowMs && inCombat && time - entry.queuedAt < idleWait) {
-                    append(entry);
-                    continue;
-                }
-                count++;
-                entry.running = true;
-                const result = protect(entry.run);
-                entry.running = false;
-                if (byKey.get(entry.key) === entry) {
-                    if (result.ok && result.value === true) append(entry);
-                    else byKey.delete(entry.key);
-                }
-                const failure = result.ok ? result.value : result;
-                if (typeof failure === "object") onError?.(failure, entry.label);
+        const waitForIdle = !unlimited && driver.nowMs !== undefined && inCombat;
+        while (unlimited || count < maxJobs && (count === 0 || remainingMs() > 0)) {
+            let entry: Entry | undefined;
+            for (let offset = 0; offset < lanes.length; offset++) {
+                const index = (nextLane + offset) % lanes.length;
+                entry = ready(lanes[index], cutoff, time, waitForIdle);
+                if (!entry) continue;
+                // Carry the turn across budget boundaries, including a frame spent on one slow job.
+                nextLane = (index + 1) % lanes.length;
+                break;
             }
-            if (count >= maxJobs || count > 0 && remainingMs() <= 0) break;
+            if (!entry) break;
+            count++;
+            entry.running = true;
+            const result = protect(entry.run);
+            entry.running = false;
+            if (byKey.get(entry.key) === entry) {
+                if (result.ok && result.value === true) {
+                    current.sliced++;
+                    append(entry);
+                } else byKey.delete(entry.key);
+            }
+            const failure = result.ok ? result.value : result;
+            if (typeof failure === "object") onError?.(failure, entry.label);
         }
         deadline = undefined;
         running = false;
+        current.ran += count;
+        current.worstMs = Math.max(current.worstMs, now() - time);
+        if (byKey.size > 0) current.deferred++;
+        else nextLane = 0;
+    }
+
+    function drive() {
+        if (running) return;
+        runFrame(false);
         const delay = delayMs();
         if (delay === undefined) {
             cancelDriver = due = undefined;
@@ -205,16 +261,38 @@ export function createFrameScheduler(
         return delay / 1000;
     }
 
+    function step(unlimited = false) {
+        if (running) return 0;
+        stopWake();
+        runFrame(unlimited);
+        wake();
+        return byKey.size;
+    }
+
+    function inspect(): FrameDiagnostics {
+        const time = now();
+        roll(time);
+        const jobs: FrameDiagnostics["jobs"][number][] = [];
+        for (const lane of lanes) {
+            for (let entry = queues[lane].head; entry; entry = entry.next) {
+                jobs.push({ key: entry.key, lane, label: entry.label, waitedMs: time - entry.queuedAt });
+            }
+        }
+        return { jobs, last: { ...last }, current: { ...current } };
+    }
+
     function queue(key: FrameKey, run: FrameJob, options?: FrameJobOptions) {
         const lane = options?.lane ?? "normal";
-        const current = byKey.get(key);
-        if (current && !current.running) {
-            current.run = run;
-            current.label = options?.label ?? current.label;
-            if (rank[lane] < rank[current.lane]) {
-                remove(current);
-                current.lane = lane;
-                append(current);
+        const pending = byKey.get(key);
+        if (pending && !pending.running) {
+            roll(now());
+            current.batched++;
+            pending.run = run;
+            pending.label = options?.label ?? pending.label;
+            if (rank[lane] < rank[pending.lane]) {
+                remove(pending);
+                pending.lane = lane;
+                append(pending);
             }
         } else {
             const entry = { key, run, lane, label: options?.label ?? "Frame job", queuedAt: now(), order: 0, running: false };
@@ -232,5 +310,5 @@ export function createFrameScheduler(
         wake();
     }
 
-    return { queue, cancel, remainingMs, queued: key => byKey.get(key)?.lane, combatChanged: wake };
+    return { queue, cancel, remainingMs, queued: key => byKey.get(key)?.lane, combatChanged: wake, step, inspect };
 }

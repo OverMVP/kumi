@@ -18,6 +18,7 @@
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
 - Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries. Start an independent cause for external invalidations. Limit repeated runs along the active causal chain and keep the native frame budget and tick ordering shared.
+- Rotate eligible frame lanes within the same budget while retaining FIFO within each lane. Use the existing runtime frame jobs for host compatibility and leave diagnostic stepping explicit and non-reentrant.
 - Let nextTick wait for the reactive work already pending and its descendants. Later external invalidations use a new batch. Run ready callbacks in order under the same normal frame budget.
 - Map native `style.zIndex` to parent-relative frame levels and OVERLAY sublevels. Let hosts choose the native view’s root strata and optional absolute level through `mountNative`’s `rootLayer` option. Keep JSX `zIndex` local to the layout. Include the shared Sass layer mixin in project templates.
 - Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
