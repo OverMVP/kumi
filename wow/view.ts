@@ -93,11 +93,14 @@ export interface NativeViewOptions extends NativeTextHost {
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
-    input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope): void;
+    /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
+    input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope, hint?: FontString): void;
     /** Style a native check button and its caption with host-owned art. State textures follow `SetChecked`/`SetEnabled`. */
     checkbox?(this: void, check: FrameMap["CheckButton"], caption: FontString, props: Element<"checkbox">["props"], scope: RuntimeScope): void;
     /** Style a native slider and its caption with host-owned art. The stock template remains when this is omitted. */
     range?(this: void, slider: FrameMap["Slider"], caption: FontString, props: Element<"range">["props"], scope: RuntimeScope): void;
+    /** Style a native dropdown button with host-owned art. Its label stays the template's `Text`; the menu stays Blizzard's. */
+    listbox?(this: void, dropdown: FrameMap["DropdownButton"], props: Element<"listbox">["props"], scope: RuntimeScope): void;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
 }
 
@@ -702,7 +705,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 });
                 scope.onDispose(() => ref(undefined));
             }
-            options?.input?.(edit, node.props, scope);
+            options?.input?.(edit, node.props, scope, hint);
             return bindControlPaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
                 : { read: () => edit.GetTextColor(), write: (r, g, b, a) => edit.SetTextColor(r, g, b, a) })
                 ?? finishViewNode(scope, mountViewNode(scope, group, "editbox", edit, node.props), node.props.nodeRef);
@@ -795,6 +798,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     paint?.set("disabled", !enabled);
                 });
             if (failure) return failure;
+            options?.listbox?.(dropdown, node.props, scope);
             dropdown.SetupMenu((_, menu) => {
                 for (const { key, label } of items) menu.CreateRadio(label, () => current === key, () => {
                     if (scope.isActive() && dropdown.IsEnabled() && current !== key) onChange?.(key);
