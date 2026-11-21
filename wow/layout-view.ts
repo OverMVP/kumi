@@ -132,6 +132,9 @@ function acceptRegion(region: Geometry, role: Role = "region"): Result<void> {
     if (kind !== "FontString" && kind !== "Texture" && typeof region.IsProtected !== "function") {
         return layoutFailure(region, kind, role, "Layout requires readable frame protection. Use an explicit anchor.");
     }
+    // Protection propagates up to parents and anchor targets, never down to children. Layout only inspects
+    // an ancestor and writes no geometry to it, so its protection (UIParent is explicitly protected) is irrelevant.
+    if (role === "ancestor") return ok(undefined);
     if (typeof region.IsProtected === "function") {
         const [state, explicit] = region.IsProtected();
         const protectedState = reveal(state);
@@ -139,9 +142,6 @@ function acceptRegion(region: Geometry, role: Role = "region"): Result<void> {
         const inherited = protectedState === true && explicitState === false;
         const unsafe = "Layout requires unprotected frames. Use an explicit anchor for protected frames.";
         if (explicitState === true || protectedState !== false && !inherited) return layoutFailure(region, kind, role, unsafe);
-        // Protection propagates up through parents and anchors. An ancestor is inspected,
-        // while the actual layout regions and anchor are the objects used for geometry.
-        if (role === "ancestor") return ok(undefined);
         const restricted = region.IsAnchoringRestricted?.();
         if ((region.IsAnchoringRestricted !== undefined || inherited) && reveal(restricted) !== false) {
             return layoutFailure(region, kind, role, "Layout requires a readable and unrestricted anchor.");
@@ -156,14 +156,14 @@ function acceptRegion(region: Geometry, role: Role = "region"): Result<void> {
     return ok(undefined);
 }
 
-function acceptParent(parent: FrameParent): Result<Frame> {
+function acceptParent(parent: FrameParent, initialRole: Role = "anchor"): Result<Frame> {
     let current = reveal(parent) as Frame | undefined;
     if (current === undefined) return fail("Layout requires a readable native parent");
     const initial = current;
     const visited = new Set<Frame>();
     while (current !== undefined) {
         if (visited.has(current) || typeof current.IsProtected !== "function") return fail("Layout requires readable parent protection");
-        const accessible = acceptRegion(current, current === initial ? "anchor" : "ancestor");
+        const accessible = acceptRegion(current, current === initial ? initialRole : "ancestor");
         if (!accessible.ok) return accessible;
         visited.add(current);
         const owner = current.GetParent();
@@ -421,7 +421,8 @@ function localPixel(frame: Frame): number {
 }
 
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope): Result<NativeLayoutItem> {
-    const supported = acceptParent(parent);
+    // The root keeps its own anchors: layout only reads the parent's width, so the parent is not an anchor target.
+    const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;
     const safe = acceptRegion(frame);
     if (!safe.ok) return safe;

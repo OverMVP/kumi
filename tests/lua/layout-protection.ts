@@ -70,6 +70,7 @@ native.CreateFrame = () => ({
 const world = new Region("WorldFrame");
 const top = new Region("UIParent", world);
 top.protectedState = true;
+top.explicitlyProtected = true; // FrameXML declares UIParent protected="true" (12.1.5 client).
 top.canChange = false;
 const host = new Region("Settings", top, "Frame");
 const root = new Region("SettingsBody", host, "ScrollFrame");
@@ -79,7 +80,7 @@ secure.protectedState = secure.explicitlyProtected = true;
 
 combat = true;
 check(validateLayoutParent(asFrame(root), asParent(host)).ok,
-    "An unprotected layout and anchor below a read-only implicitly protected UIParent are safe in combat");
+    "An unprotected layout and anchor below a read-only, explicitly protected UIParent are safe in combat");
 host.explicitlyProtected = true;
 host.protectedState = true;
 combat = false;
@@ -106,6 +107,10 @@ const runtime = createRuntime(() => () => {}, result => { failures.push(result.r
 const scope = runtime.scope();
 const height = ref(28);
 const shown = ref(true);
+const directScope = runtime.scope();
+const direct = mountLayoutRoot(asFrame(new Region("HudRoot", top)), asParent(top), {}, directScope);
+check(direct.ok, "A layout root parented to the explicitly protected UIParent only reads it and mounts");
+directScope.dispose();
 const mounted = mountLayoutRoot(asFrame(root), asParent(host), { fullWidth: true }, scope);
 if (!mounted.ok) error(mounted.reason);
 const denied = attachLayoutItem(mounted.value.group, asFrame(secure), asParent(root), { height: 24 }, scope);
