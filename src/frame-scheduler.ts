@@ -15,6 +15,8 @@ export interface FrameTiming {
     nowMs?: (this: void) => number;
     inCombat?: (this: void) => boolean;
     remainingMs?: (this: void) => number;
+    /** Diagnostics: called after each job with its label and how long it ran (only when set; costs a clock read). */
+    onJob?: (this: void, label: string, elapsedMs: number) => void;
 }
 
 export interface FrameDriver extends FrameTiming {
@@ -74,6 +76,7 @@ export function createFrameDriver(clock: Clock, timing: FrameTiming = {}): Frame
         nowMs: timing.nowMs,
         inCombat: timing.inCombat,
         remainingMs: timing.remainingMs,
+        onJob: timing.onJob,
         start(step, delaySeconds) {
             let timer: Cancel | undefined;
             let active = true;
@@ -230,8 +233,11 @@ export function createFrameScheduler(
             if (!entry) break;
             count++;
             entry.running = true;
+            const observe = driver.onJob;
+            const started = observe === undefined ? 0 : now();
             const result = protect(entry.run);
             entry.running = false;
+            if (observe !== undefined) observe(entry.label, now() - started);
             if (byKey.get(entry.key) === entry) {
                 if (result.ok && result.value === true) {
                     current.sliced++;
