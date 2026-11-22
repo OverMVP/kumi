@@ -114,3 +114,15 @@ test("wrapping text gives way in a 1fr 1fr grid: the columns stay equal", () => 
     assert.deepEqual(childRects(layout).map(r => [r.x, r.width]), [[0, 200], [210, 200]]);
     assert.equal(layout.children[0].children[0].rect.width, 188);
 });
+
+test("a flex item in a column keeps its height or content as min-height: auto, and the column counts it", () => {
+    const column = node({ display: "flex", flexDirection: "column", gap: 8 }, [
+        node({ height: 48, flexGrow: 1, flexBasis: 0 }),
+        node({ flexGrow: 1, flexBasis: 0 }, [node({ height: 30 })]),
+        node({ height: 20, minHeight: 0, flexGrow: 1, flexBasis: 0 }),
+        node({ height: 29 }),
+    ]);
+    const layout = solveLayout(column, { width: 300 });
+    assert.deepEqual(childRects(layout), [rect(0, 0, 300, 48), rect(0, 56, 300, 30), rect(0, 94, 300, 0), rect(0, 102, 300, 29)]);
+    assert.equal(layout.rect.height, 131);
+});

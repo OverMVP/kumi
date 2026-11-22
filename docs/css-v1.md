@@ -19,6 +19,7 @@ Pass `cssFlow: true` in the native mount options to lay a view out as a browser 
 - `display: block` is the default for a frame. Its children stack top to bottom, fill its content width and give it its height. Touching sibling margins collapse. Block children keep their size: they neither grow into free space nor shrink.
 - `display: inline` is the default for text, and `inline-block` for buttons, checkboxes, ranges, listboxes, edit boxes, images and status bars. A run of inline-level children shares wrapping line boxes, bottoms aligned.
 - `display: flex` and `grid` work as before. `flex-wrap: wrap` breaks a row into lines, stacked with `row-gap`.
+- In a column, a flex item's `min-height` is `auto`, as in CSS: a `flex: 1` item does not shrink below its height, or below its content if it is a container, and the column counts it. Set `min-height: 0` to let it shrink. Text and other leaves without a height have no automatic minimum. A row's `min-width: auto` is not implemented yet.
 - Every container takes `padding`. Width, height and flex basis accept a percentage of the parent's content box.
 - `position: static` is the default. `relative` shifts the laid-out box by its insets and leaves its neighbors in place. `absolute` leaves the flow and is placed by its insets in its parent's box: the parent is the containing block.
 - The view root is a block at its parent's top-left corner, as wide as its parent.

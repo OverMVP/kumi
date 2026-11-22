@@ -258,7 +258,7 @@ function measureAxis(item: Item, dimension: Dimension) {
     else if (!onMainAxis && item.lines !== undefined) content = wrappedExtent(item, children, dimension, child => child[dimension].preferred);
     else {
         for (const child of children) {
-            const box = child[dimension];
+            const box = onMainAxis ? automaticMinimum(child, dimension, child[dimension]) : child[dimension];
             const base = onMainAxis ? flexBasis(child, box.preferred) : box.preferred;
             const outer = clamp(base, box) + margins(box);
             content = onMainAxis ? content + outer : Math.max(content, outer);
@@ -368,12 +368,24 @@ function distribute(items: readonly FlexibleItem[], space: FlexSpace) {
     return false;
 }
 
+/**
+ * CSS `min-height: auto` of a flex item in a column: it does not shrink below its specified height, or below its
+ * content when it is a container (2026-11-22: a `flex: 1` field with height 48 straight in a column resolved to 0 and the
+ * next field overlapped it). Text and other leaves without a height keep no minimum here, nor does a row's width yet.
+ */
+function automaticMinimum(child: Item, dimension: Dimension, box: Axis): Axis {
+    if (dimension !== "height" || child.source.style.minHeight !== undefined) return box;
+    if (box.specified === undefined && child.children === undefined) return box;
+    const floor = Math.max(box.minimum, box.preferred);
+    return floor === box.minimum ? box : { ...box, minimum: floor, maximum: Math.max(floor, box.maximum) };
+}
+
 function resolveMainAxis(children: readonly Item[], dimension: Dimension, inner: number, gap: number, block = false) {
     let available = inner - gap * Math.max(0, children.length - 1);
     let hypotheticalTotal = 0;
     const items: FlexibleItem[] = [];
     for (const child of children) {
-        const box = child[dimension];
+        const box = block ? child[dimension] : automaticMinimum(child, dimension, child[dimension]);
         const base = flexBasis(child, preferredSize(child, dimension, inner));
         const hypothetical = clamp(base, box);
         hypotheticalTotal += hypothetical;
