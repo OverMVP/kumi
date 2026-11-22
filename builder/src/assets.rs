@@ -1,5 +1,4 @@
 use image::codecs::png::PngEncoder;
-use image::codecs::tga::TgaEncoder;
 use image::{
     DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat, ImageReader,
     RgbaImage,
@@ -9,6 +8,24 @@ use std::io::{self, Cursor, Read};
 use std::path::Path;
 
 const MAX_TEXTURE_SIZE: u32 = 4096;
+
+/// An uncompressed 32-bit TGA with its origin at the bottom left (descriptor 0x08), the layout of every TGA the
+/// client is known to read (2026-11-22): the `image` crate writes a top-left origin, which not every reader honors.
+fn encode_tga(image: &RgbaImage) -> Vec<u8> {
+    let (width, height) = image.dimensions();
+    let mut bytes = Vec::with_capacity(18 + (width * height * 4) as usize);
+    bytes.extend_from_slice(&[0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    bytes.extend_from_slice(&(width as u16).to_le_bytes());
+    bytes.extend_from_slice(&(height as u16).to_le_bytes());
+    bytes.extend_from_slice(&[32, 0x08]);
+    for y in (0..height).rev() {
+        for x in 0..width {
+            let [r, g, b, a] = image.get_pixel(x, y).0;
+            bytes.extend_from_slice(&[b, g, r, a]);
+        }
+    }
+    bytes
+}
 
 fn publish(path: &Path, bytes: &[u8], check: bool) -> io::Result<()> {
     if fs::read(path).ok().as_deref() == Some(bytes) {
@@ -110,14 +127,34 @@ pub fn build(
         image::imageops::replace(&mut padded, &image, 0, 0);
         padded
     };
-    let mut tga = Vec::new();
-    TgaEncoder::new(&mut tga).disable_rle().write_image(
-        texture.as_raw(),
-        texture_width,
-        texture_height,
-        ExtendedColorType::Rgba8,
-    )?;
+    let tga = encode_tga(&texture);
     publish(output, &tga, check)?;
     println!("{width} {height} {texture_width} {texture_height}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tga_rows_run_bottom_up_in_bgra() {
+        let mut image = RgbaImage::new(2, 2);
+        image.put_pixel(0, 0, image::Rgba([1, 2, 3, 4]));
+        image.put_pixel(1, 1, image::Rgba([5, 6, 7, 8]));
+        let tga = encode_tga(&image);
+        assert_eq!(
+            &tga[..18],
+            &[0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 32, 8]
+        );
+        // The bottom row comes first: (0, 1) then (1, 1); then the top row (0, 0), (1, 0).
+        assert_eq!(
+            &tga[18..],
+            &[0, 0, 0, 0, 7, 6, 5, 8, 3, 2, 1, 4, 0, 0, 0, 0]
+        );
+        let decoded = image::load_from_memory_with_format(&tga, ImageFormat::Tga)
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(decoded, image);
+    }
 }
