@@ -415,10 +415,14 @@ const inlineBlocks: Partial<Record<UIElement["kind"], true>> = {
     button: true, checkbox: true, range: true, listbox: true, editbox: true, image: true, statusbar: true,
 };
 
-/** CSS defaults for `cssFlow`: a frame is a block, text is inline, a control is inline-block. Anchored nodes keep theirs. */
+/**
+ * CSS defaults for `cssFlow`: a frame is a block, text is inline, a control is inline-block. Anchored and absolutely
+ * positioned nodes keep theirs: they are placed by hand, and their children keep that placement too.
+ */
 function withDefaultDisplay(node: UIElement): UIElement {
     const props = node.props as { anchor?: unknown; style?: NativeStyle };
-    if (props.anchor !== undefined || props.style?.display !== undefined || props.style?.layoutDisplay !== undefined) return node;
+    if (props.anchor !== undefined || props.style?.position === "absolute" || props.style?.display !== undefined
+        || props.style?.layoutDisplay !== undefined) return node;
     const display = node.kind === "frame" ? "block" : node.kind === "text" ? "inline" : inlineBlocks[node.kind] ? "inline-block" : undefined;
     if (display === undefined) return node;
     return { ...node, props: { ...node.props, style: { ...props.style, display } } } as UIElement;

@@ -22,6 +22,7 @@ Pass `cssFlow: true` in the native mount options to lay a view out as a browser 
 - In a column, a flex item's `min-height` is `auto`, as in CSS: a `flex: 1` item does not shrink below its height, or below its content if it is a container, and the column counts it. Set `min-height: 0` to let it shrink. Text and other leaves without a height have no automatic minimum. A row's `min-width: auto` is not implemented yet.
 - Every container takes `padding`. Width, height and flex basis accept a percentage of the parent's content box.
 - `position: static` is the default. `relative` shifts the laid-out box by its insets and leaves its neighbors in place. `absolute` leaves the flow and is placed by its insets in its parent's box: the parent is the containing block.
+- `inset` sets all four insets. `margin: auto` on an axis with both insets centers an absolute box between them at its own size, as `inset: 0; margin: auto` does in a browser with a sized box: `top: 8px; left: 0; right: 0; margin: 0 auto` is a box centered at the top. This is how a view places a box by hand instead of a native `anchor`. An absolute box keeps its children's placement like an anchored one: it gets no default display.
 - The view root is a block at its parent's top-left corner, as wide as its parent.
 - `anchor` stays the explicit native escape hatch. An anchored element leaves the flow and keeps its hand placement.
 

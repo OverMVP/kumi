@@ -439,5 +439,10 @@ function define<K extends Kind>(kind: K) {
 
 export const Fragment = define("fragment");
 export const Transition = define("transition");
-export const Slot = define("slot");
+/** A host widget placed in the view; like the intrinsic elements it takes style classes. */
+export const Slot = (props: WithStyleClasses<PropsWithChildren<Props["slot"]>>): Element<"slot"> => {
+    const { className, style } = props;
+    return createNode("slot", (className === undefined || typeof className === "string" ? props
+        : { ...props, ...resolveStyleClasses(className, style) }) as PropsWithChildren<Props["slot"]>);
+};
 export const Portal = define("portal");

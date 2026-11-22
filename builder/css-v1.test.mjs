@@ -26,7 +26,7 @@ test("compiles ordered margin shorthands and individual sides into dense native 
         assert.throws(() => single("margin-" + side, "1px 2px"), /Invalid value for margin-/);
         assert.throws(() => single("margin-" + side, "2%"), /Invalid value for margin-/);
     }
-    for (const value of ["", "auto", "1 2px", "2rem", "1px, 2px", "1px 2px 3px 4px 5px"]) {
+    for (const value of ["", "auto auto auto auto auto", "1 2px", "2rem", "1px, 2px", "1px 2px 3px 4px 5px"]) {
         assert.throws(() => single("margin", value), /Invalid value for margin/, value);
     }
 });
@@ -310,4 +310,12 @@ test("supports legacy property adapters, duplicate checks, and the array/scalar 
     assert.throws(() => compileCssDeclarations([{
         prop: "position", value: "sticky", error: message => new SyntaxError("panel.css:2 " + message),
     }]), /^SyntaxError: panel\.css:2 Invalid value for position: sticky/);
+});
+
+test("compiles auto margins to centering flags beside the numeric margins", () => {
+    assert.deepEqual(single("margin", "auto"), { autoMargin: [true, true, true, true] });
+    assert.deepEqual(single("margin", "4px auto"), { margin: [4, 0, 4, 0], autoMargin: [false, true, false, true] });
+    assert.deepEqual(compile([["inset", "0"], ["margin", "auto 0"]]),
+        { top: 0, right: 0, bottom: 0, left: 0, margin: [0, 0, 0, 0], autoMargin: [true, false, true, false] });
+    assert.deepEqual(compile([["margin-left", "auto"], ["margin-right", "auto"]]), { autoMargin: [false, true, false, true] });
 });

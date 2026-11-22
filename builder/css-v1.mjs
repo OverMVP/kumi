@@ -251,6 +251,26 @@ export function compileCssDeclarations(declarations, {
             for (const field of ["x", "y", "color"]) write(["textShadow", field], fields[field]);
             return true;
         }
+        if ((property === "margin" || side?.[0] === "margin") && /(^|\s)auto(\s|$)/.test(source.trim())) {
+            // `auto` margins: the numeric sides stay margins, the auto ones are flags that center an absolute box.
+            const words = source.trim().split(/\s+/);
+            if (side?.[0] === "margin" ? words.length !== 1 : words.length < 1 || words.length > 4) return false;
+            const flags = output.autoMargin ? [...output.autoMargin] : [false, false, false, false];
+            const parts = side?.[0] === "margin" ? [[side[1], words[0]]] : rectangle(words).map((word, index) => [index, word]);
+            for (const [index, word] of parts) {
+                if (word === "auto") {
+                    flags[index] = true;
+                    continue;
+                }
+                const resolved = bind(word, signedLength, tokens);
+                if (resolved === undefined) return false;
+                flags[index] = false;
+                output.margin ??= [0, 0, 0, 0];
+                write(["margin", index], resolved);
+            }
+            write(["autoMargin"], { value: flags }, false);
+            return true;
+        }
         if (property === "margin" || property === "padding" || property === "inset") {
             const values = compileInsets(source, property, property === "padding" ? length : signedLength, tokens);
             if (values === undefined) return false;

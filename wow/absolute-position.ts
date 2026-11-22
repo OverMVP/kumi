@@ -4,7 +4,7 @@ import type { RuntimeScope } from "../src/runtime";
 import type { FrameParent } from "./frames";
 import { readLayoutValue, validateLayoutParent } from "./layout-view";
 
-type Position = Pick<NativeStyle, "left" | "right" | "top" | "bottom">;
+type Position = Pick<NativeStyle, "left" | "right" | "top" | "bottom" | "autoMargin">;
 type Size = NativeStyle["width"];
 type Region = Parameters<typeof validateLayoutParent>[0];
 
@@ -20,6 +20,8 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         const w = readLayoutValue(width);
         const h = readLayoutValue(height);
         const shift = readLayoutValue(offset);
+        const margins = readLayoutValue(style.autoMargin);
+        if (!margins.ok) return margins;
         if (!left.ok) return left;
         if (!right.ok) return right;
         if (!top.ok) return top;
@@ -29,15 +31,19 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         if (!shift.ok) return shift;
         const sides = [left.value, right.value, top.value, bottom.value];
         if (sides.some(value => value !== undefined && !Number.isFinite(value))) return fail("Invalid CSS absolute inset");
-        const fillX = fullWidth === true || (w.value === undefined || w.value === "auto") && left.value !== undefined && right.value !== undefined;
-        const fillY = (h.value === undefined || h.value === "auto") && top.value !== undefined && bottom.value !== undefined;
-        const side = fillX || left.value !== undefined || right.value === undefined ? "LEFT" : "RIGHT";
-        const edge = top.value !== undefined || bottom.value === undefined ? "TOP" : "BOTTOM";
-        const next = `${edge}${side}` as Anchor["point"];
+        // Auto margins between two insets center the box on that axis (CSS `inset` + `margin: auto`), at its own size.
+        const auto = margins.value;
+        const centerX = fullWidth !== true && auto?.[1] === true && auto[3] === true && left.value !== undefined && right.value !== undefined;
+        const centerY = auto?.[0] === true && auto[2] === true && top.value !== undefined && bottom.value !== undefined;
+        const fillX = !centerX && (fullWidth === true || (w.value === undefined || w.value === "auto") && left.value !== undefined && right.value !== undefined);
+        const fillY = !centerY && (h.value === undefined || h.value === "auto") && top.value !== undefined && bottom.value !== undefined;
+        const side = centerX ? "" : fillX || left.value !== undefined || right.value === undefined ? "LEFT" : "RIGHT";
+        const edge = centerY ? "" : top.value !== undefined || bottom.value === undefined ? "TOP" : "BOTTOM";
+        const next = (`${edge}${side}` || "CENTER") as Anchor["point"];
         const another = fillX || fillY ? `${fillY ? "BOTTOM" : edge}${fillX ? "RIGHT" : side}` as Anchor["point"] : undefined;
         const moving = shift.value ?? 0;
-        const nextX = side === "LEFT" ? left.value ?? 0 : -(right.value ?? 0);
-        const nextY = (edge === "TOP" ? -(top.value ?? 0) : bottom.value ?? 0) + moving;
+        const nextX = centerX ? ((left.value ?? 0) - (right.value ?? 0)) / 2 : side === "LEFT" ? left.value ?? 0 : -(right.value ?? 0);
+        const nextY = (centerY ? ((bottom.value ?? 0) - (top.value ?? 0)) / 2 : edge === "TOP" ? -(top.value ?? 0) : bottom.value ?? 0) + moving;
         const anotherX = fillX ? -(right.value ?? 0) : nextX;
         const anotherY = fillY ? (bottom.value ?? 0) + moving : nextY;
         if (point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY) return;

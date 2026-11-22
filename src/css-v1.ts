@@ -37,6 +37,9 @@ export interface CssV1Style {
     right?: Binding<number>;
     bottom?: Binding<number>;
     left?: Binding<number>;
+    /** Sides whose margin is `auto` (top, right, bottom, left): an absolute box with both insets on an axis is centered
+     *  between them, its own size or its content's (as `width: fit-content`). */
+    autoMargin?: Binding<readonly [boolean, boolean, boolean, boolean]>;
     border?: CssBorder;
     borderRadius?: number;
     backgroundImage?: StatePaint["backgroundImage"];
