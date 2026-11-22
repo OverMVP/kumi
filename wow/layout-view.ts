@@ -11,9 +11,7 @@ import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./prote
 
 type Layout = Omit<Element<"frame">["props"], "ref">;
 type Geometry = Pick<FontString, "ClearAllPoints" | "SetPoint" | "SetSize" | "SetShown" | "IsShown" | "GetSize" | "IsForbidden" | "GetObjectType">
-    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "IsAnchoringRestricted" | "GetDebugName">>
-    & { IsRectValid?(this: Geometry): unknown };
-type RectParent = { IsRectValid?(this: RectParent): unknown };
+    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "IsAnchoringRestricted" | "GetDebugName">>;
 type Measure = NonNullable<FlexNode["measure"]>;
 type Role = "region" | "anchor" | "ancestor";
 type LayoutFailure = Failure & { readonly combat?: true };
@@ -36,7 +34,6 @@ const empty: LayoutSize = { width: 0, height: 0 };
 // The client gives a region with a zero side no rect, and its anchored children none either (a browser still paints
 // an empty box's overflow). Laid-out boxes keep a sliver instead (2026-11-21, owner's /ku probe dumps).
 const sliver = 0.01;
-const repairJob = { label: "Native layout anchors" };
 
 export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined): Result<T | undefined> {
     if (isSecret(binding)) return fail("Layout properties require readable values");
@@ -262,23 +259,6 @@ export class NativeLayoutItem {
         this.group.visibility.delete(this);
     }
 
-    /**
-     * The client can leave a region without a rect when its anchor was set while the parent had none yet (a page body
-     * still being placed), and does not resolve it again on its own (2026-11-21: the first section of a settings page
-     * stayed invisible). Set the same anchor again once the parent has a rect. Returns true while still waiting.
-     */
-    repairAnchor(): boolean {
-        const last = this.lastRect;
-        if (!this.inFlow || last === undefined || reveal(this.region.IsShown()) !== true) return false;
-        if (reveal(this.region.IsRectValid?.()) !== false) return false;
-        const parent = reveal(this.parent) as RectParent | undefined;
-        if (parent === undefined || reveal(parent.IsRectValid?.()) !== true) return true;
-        if (!acceptRegion(this.region).ok) return false;
-        this.region.ClearAllPoints();
-        this.region.SetPoint("TOPLEFT", this.parent, "TOPLEFT", last.x, -last.y);
-        return false;
-    }
-
     snapshot(): Snapshot {
         const entries = this.isContainer ? this.visibleChildren() : undefined;
         return {
@@ -361,12 +341,6 @@ function finiteLayout(result: FlexLayout): boolean {
     const { x, y, width, height } = result.rect;
     return Number.isFinite(x) && Number.isFinite(y) && validNumber(width) && validNumber(height)
         && result.children.every(child => finiteLayout(child));
-}
-
-function repairTree(tree: Snapshot): boolean {
-    let waiting = tree.item.repairAnchor();
-    for (const child of tree.entries ?? []) waiting = repairTree(child) || waiting;
-    return waiting;
 }
 
 function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixel: number): void {
@@ -478,12 +452,6 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let root: NativeLayoutItem;
     const visibility = new Set<NativeLayoutItem>();
     const enqueue = () => { if (scope.isActive() && !waiting) scope.frameJobs.queue(key, layout, layoutJob); };
-    const repairKey = {};
-    let repairs = 0;
-    function repair(this: void) {
-        const attempt = protect(() => repairTree(root.snapshot()));
-        if (attempt.ok && attempt.value && scope.isActive() && ++repairs < 120) scope.frameJobs.queue(repairKey, repair, repairJob);
-    }
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue));
 
     function layout(this: void) {
@@ -503,8 +471,6 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             committing = true;
             commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel);
             for (const item of [...visibility]) item.commitVisibility();
-            repairs = 0;
-            scope.frameJobs.queue(repairKey, repair, repairJob);
             return ok(undefined);
         });
         committing = false;
@@ -531,7 +497,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     }
 
     root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true, { enqueue, children: [], visibility, textMeasure });
-    const cleanup = scope.onDispose(() => { scope.frameJobs.cancel(key); scope.frameJobs.cancel(repairKey); });
+    const cleanup = scope.onDispose(() => scope.frameJobs.cancel(key));
     if (!cleanup.ok) return cleanup;
     const resize = hookScript(owner, "OnSizeChanged", () => {
         if (committing) return;
