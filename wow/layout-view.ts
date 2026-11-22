@@ -11,7 +11,9 @@ import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./prote
 
 type Layout = Omit<Element<"frame">["props"], "ref">;
 type Geometry = Pick<FontString, "ClearAllPoints" | "SetPoint" | "SetSize" | "SetShown" | "IsShown" | "GetSize" | "IsForbidden" | "GetObjectType">
-    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "IsAnchoringRestricted" | "GetDebugName">>;
+    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "IsAnchoringRestricted" | "GetDebugName">>
+    & { IsRectValid?(this: Geometry): unknown; IsVisible?(this: Geometry): unknown };
+type RectParent = { IsRectValid?(this: RectParent): unknown };
 type Measure = NonNullable<FlexNode["measure"]>;
 type Role = "region" | "anchor" | "ancestor";
 type LayoutFailure = Failure & { readonly combat?: true };
@@ -34,6 +36,9 @@ const empty: LayoutSize = { width: 0, height: 0 };
 // The client gives a region with a zero side no rect, and its anchored children none either (a browser still paints
 // an empty box's overflow). Laid-out boxes keep a sliver instead (2026-11-21, owner's /ku probe dumps).
 const sliver = 0.01;
+const repairJob = { label: "Native layout anchors" };
+// Frames a stale anchor is waited on: the page body around it gets its rect within a few frames.
+const repairFrames = 20;
 
 export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined): Result<T | undefined> {
     if (isSecret(binding)) return fail("Layout properties require readable values");
@@ -285,21 +290,47 @@ export class NativeLayoutItem {
         return entries;
     }
 
-    commit(rect: LayoutRect): void {
+    /** Places the region; true when its anchor or size changed (a candidate for `repairAnchor`). */
+    commit(rect: LayoutRect): boolean {
         const previous = this.lastRect;
         const { region, parent } = this;
+        let moved = false;
         if (this.inFlow && (previous === undefined || previous.x !== rect.x || previous.y !== rect.y)) {
             if (previous === undefined) region.ClearAllPoints();
             region.SetPoint("TOPLEFT", parent, "TOPLEFT", rect.x, -rect.y);
+            moved = true;
         }
         if (previous === undefined || previous.width !== rect.width || previous.height !== rect.height) {
             region.SetSize(Math.max(sliver, rect.width), Math.max(sliver, rect.height));
+            moved = true;
         }
         if (previous === undefined || previous.width !== rect.width) this.afterWidth?.(rect.width);
         this.lastRect = rect;
         if (previous === undefined || reveal(region.IsShown()) !== (this.shown && this.visual)) {
             this.commitVisibility();
         }
+        return moved && this.inFlow;
+    }
+
+    /**
+     * The client can leave a shown region without a rect when its anchor was set while the parent had none yet (a page
+     * body still being placed), and does not resolve it again on its own: the first section of a settings page stays
+     * invisible and leaves a gap above the rest (2026-11-21; 2026-11-22 owner's /ku probe dumps - the probe sets the same
+     * anchor again and the section appears). Set the anchor again once the parent has a rect. "done" also covers
+     * regions that need nothing or never will (hidden, or a parent that is hidden); "wait" while the parent has no rect.
+     */
+    repairAnchor(): "done" | "wait" {
+        const last = this.lastRect;
+        const { region } = this;
+        if (last === undefined || reveal(region.IsVisible?.()) !== true) return "done";
+        if (reveal(region.IsRectValid?.()) !== false) return "done";
+        const parent = reveal(this.parent) as RectParent | undefined;
+        if (parent === undefined) return "done";
+        if (reveal(parent.IsRectValid?.()) !== true) return "wait";
+        if (!acceptRegion(region).ok) return "done";
+        region.ClearAllPoints();
+        region.SetPoint("TOPLEFT", this.parent, "TOPLEFT", last.x, -last.y);
+        return "done";
     }
 }
 
@@ -343,13 +374,13 @@ function finiteLayout(result: FlexLayout): boolean {
         && result.children.every(child => finiteLayout(child));
 }
 
-function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixel: number): void {
+function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixel: number, moved: NativeLayoutItem[]): void {
     const rect = result.rect;
-    tree.item.commit(snappedRect(rect, origin, pixel));
+    if (tree.item.commit(snappedRect(rect, origin, pixel))) moved.push(tree.item);
     const entries = tree.entries;
     if (entries === undefined) return;
     const point = { ...rect, x: origin.x + rect.x, y: origin.y + rect.y };
-    for (let index = 0; index < entries.length; index++) commitTree(entries[index], result.children[index], point, pixel);
+    for (let index = 0; index < entries.length; index++) commitTree(entries[index], result.children[index], point, pixel, moved);
 }
 
 function readableString(value: unknown): string | undefined {
@@ -452,6 +483,21 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let root: NativeLayoutItem;
     const visibility = new Set<NativeLayoutItem>();
     const enqueue = () => { if (scope.isActive() && !waiting) scope.frameJobs.queue(key, layout, layoutJob); };
+    // Only the regions the last layout moved are checked, parents first, for a few frames at most; a region drops out
+    // as soon as it has a rect or has been anchored again (A279 walked the whole tree for up to 120 frames).
+    const repairKey = {};
+    let pending: NativeLayoutItem[] = [];
+    let repairs = 0;
+    function repair(this: void) {
+        const attempt = protect(() => {
+            const waiting: NativeLayoutItem[] = [];
+            for (const item of pending) if (item.repairAnchor() === "wait") waiting.push(item);
+            return ok(waiting);
+        });
+        pending = attempt.ok && attempt.value.ok ? attempt.value.value : [];
+        if (pending.length > 0 && scope.isActive() && ++repairs < repairFrames) scope.frameJobs.queue(repairKey, repair, repairJob);
+        else pending = [];
+    }
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue));
 
     function layout(this: void) {
@@ -469,8 +515,15 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             const pixel = localPixel(frame);
             committing = true;
-            commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel);
+            const moved: NativeLayoutItem[] = [];
+            commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved);
             for (const item of [...visibility]) item.commitVisibility();
+            if (moved.length > 0) {
+                const queued = new Set(pending);
+                for (const item of moved) if (!queued.has(item)) pending.push(item);
+                repairs = 0;
+                scope.frameJobs.queue(repairKey, repair, repairJob);
+            }
             return ok(undefined);
         });
         committing = false;
@@ -497,7 +550,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     }
 
     root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true, { enqueue, children: [], visibility, textMeasure });
-    const cleanup = scope.onDispose(() => scope.frameJobs.cancel(key));
+    const cleanup = scope.onDispose(() => { scope.frameJobs.cancel(key); scope.frameJobs.cancel(repairKey); pending = []; });
     if (!cleanup.ok) return cleanup;
     const resize = hookScript(owner, "OnSizeChanged", () => {
         if (committing) return;
