@@ -39,7 +39,9 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         const fillY = !centerY && (h.value === undefined || h.value === "auto") && top.value !== undefined && bottom.value !== undefined;
         const side = centerX ? "" : fillX || left.value !== undefined || right.value === undefined ? "LEFT" : "RIGHT";
         const edge = centerY ? "" : top.value !== undefined || bottom.value === undefined ? "TOP" : "BOTTOM";
-        const next = (`${edge}${side}` || "CENTER") as Anchor["point"];
+        // An explicit check: an empty string is truthy in Lua, so `|| "CENTER"` would pass "" to SetPoint.
+        const joined = `${edge}${side}`;
+        const next = (joined === "" ? "CENTER" : joined) as Anchor["point"];
         const another = fillX || fillY ? `${fillY ? "BOTTOM" : edge}${fillX ? "RIGHT" : side}` as Anchor["point"] : undefined;
         const moving = shift.value ?? 0;
         const nextX = centerX ? ((left.value ?? 0) - (right.value ?? 0)) / 2 : side === "LEFT" ? left.value ?? 0 : -(right.value ?? 0);
