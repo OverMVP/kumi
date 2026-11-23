@@ -411,8 +411,23 @@ function hasVertexChannel(value: VertexChannel | undefined): value is VertexChan
     return isSecret(value) || value !== undefined;
 }
 
-function bindImageColor(texture: Texture, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
-    options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle) {
+function captureImageTint(texture: Texture) {
+    // The texture setter accepts the original opaque channels.
+    const [red, green, blue, alpha] = texture.GetVertexColor();
+    if (!hasVertexChannel(red) || !hasVertexChannel(green) || !hasVertexChannel(blue) || !hasVertexChannel(alpha)) return;
+    return () => texture.SetVertexColor(red, green, blue, alpha);
+}
+
+function captureStatusBarTint(bar: StatusBar) {
+    const [rawRed, rawGreen, rawBlue, rawAlpha] = bar.GetStatusBarColor();
+    const red = reveal(rawRed), green = reveal(rawGreen), blue = reveal(rawBlue), alpha = reveal(rawAlpha);
+    if (red === undefined || green === undefined || blue === undefined || alpha === undefined) return;
+    return () => bar.SetStatusBarColor(red, green, blue, alpha);
+}
+
+function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
+    setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined,
+    motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle) {
     const hasColor = style?.color !== undefined || paint?.usesColor === true
         || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true;
     if (!hasColor) return;
@@ -421,13 +436,8 @@ function bindImageColor(texture: Texture, style: Layout["style"], paint: NativeP
     return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion }, undefined, {
         fallback: () => ok((liveStyle?.() ?? style)?.color),
         write: (r, g, b, a) => {
-            if (restoreTint === undefined) {
-                // The native setter can accept the original opaque channels.
-                const [red, green, blue, alpha] = texture.GetVertexColor();
-                if (!hasVertexChannel(red) || !hasVertexChannel(green) || !hasVertexChannel(blue) || !hasVertexChannel(alpha)) return;
-                restoreTint = () => texture.SetVertexColor(red, green, blue, alpha);
-            }
-            texture.SetVertexColor(r, g, b, a);
+            restoreTint ??= captureTint();
+            if (restoreTint !== undefined) setTint(r, g, b, a);
         },
         restore: () => {
             restoreTint?.();
@@ -651,7 +661,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "image", texture, node.props);
             options?.image?.(texture, parent, node.props);
-            return bindImageColor(texture, style, paint, scope, options, motion, environment, liveStyle)
+            return bindNativeTint(scope, style, paint, options, (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
+                () => captureImageTint(texture), motion, environment, liveStyle)
                 ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
                 ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
@@ -666,8 +677,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const logical = mountViewNode(scope, group, "statusbar", bar, node.props);
             options?.statusbar?.(bar, node.props, scope);
             return bindStatusBar(scope, bar, node.props)
-                ?? bindFramePaint(bar, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
-                    : { read: () => bar.GetStatusBarColor(), write: (r, g, b, a) => bar.SetStatusBarColor(r, g, b, a) })
+                ?? bindNativeTint(scope, style, paint, options, (r, g, b, a) => bar.SetStatusBarColor(r, g, b, a),
+                    () => captureStatusBarTint(bar), motion, environment, liveStyle)
+                ?? bindFramePaint(bar, style, paint, scope, options, motion, environment, liveStyle)
                 ?? attachRef(scope, node.props.ref, bar)
                 ?? bindElementEvents(bar, node.props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);

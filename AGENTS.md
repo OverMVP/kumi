@@ -38,6 +38,7 @@
 - Compile CSS state variants to paint-only rules. Reuse the native interaction scripts and scoped color transitions, and leave layout writes out of paint changes. Reserve `:hover` for interactive UI because it enables native mouse motion. See [State styles](docs/style-states.md).
 - Apply authored native image `color` as a texture tint. Resolve live CSS variables and let active state colors take precedence. Capture the host tint before the first CSS write and restore the original channels when CSS stops supplying a color.
 - Preserve the alpha byte in live CSS color tokens when painting plain backgrounds, rounded surfaces and borders, including state transitions. Keep surface alpha separate from text and control opacity.
+- Apply status bar `color` to the fill through `SetStatusBarColor`. Retain the host's readable tint before the first CSS write and restore it when the CSS color clears. Leave the host tint alone when it cannot be saved.
 - Keep the CSS state property allowlist in `builder/style-states.mjs`. Reuse it for admission and preserve the value handling of each builder call path.
 - Compile native CSS classes with typed fallbacks, preserve scalar padding defaults, normalize class names in JSX, and bind only the token-backed paint and geometry fields. Keep overflow topology fixed and pass secret text straight to the client. Allocate rounded masks for CSS borders and backgrounds. See [Native CSS](docs/css-v1.md).
 - Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
