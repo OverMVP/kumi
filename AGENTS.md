@@ -59,7 +59,7 @@
 - Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
 - The WoW CVar schema covers colorblind mode, the simulator filter and its numeric strength.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
-- Limit concurrent host Node transpilers in the Rust CLI. Builds and checks use two workers by default. Accept `--jobs 1` for serial builds and reject values other than 1 or 2 before starting any transpilers.
+- Limit concurrent host Node transpilers in the Rust CLI. Builds and checks use two workers by default. Accept `--jobs 1` for serial builds and reject values other than 1 or 2 before starting any transpilers. Keep worker startup and completion failures local to the selected target.
 - Generate plugin activation files from explicitly configured feature declarations. Keep the entry and the TOC dependency summary under `build/entries` or `.kumi/entries`. The host owns packaging and plugin lifecycle.
 - Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
 - Keep `KumiConfig` in `config.ts`. Bundle placement is build metadata that the host packager applies. Module imports describe public service dependencies and work in either placement.

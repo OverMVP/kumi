@@ -2,7 +2,7 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{absolute, Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, Output, Stdio};
 use std::thread;
 
 mod assets;
@@ -26,6 +26,14 @@ fn modules(directory: &Path) -> io::Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+fn wait_for_node_output(
+    worker: io::Result<thread::ScopedJoinHandle<'_, io::Result<Output>>>,
+) -> io::Result<Output> {
+    worker?
+        .join()
+        .unwrap_or_else(|_| Err(io::Error::other("Node build worker panicked")))
 }
 
 fn build() -> Result<bool, Box<dyn std::error::Error>> {
@@ -186,12 +194,12 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                     if check {
                         command.arg("--check");
                     }
-                    scope.spawn(move || command.output())
+                    thread::Builder::new().spawn_scoped(scope, move || command.output())
                 })
                 .collect();
             children
                 .into_iter()
-                .map(|child| child.join().expect("Node build worker panicked"))
+                .map(wait_for_node_output)
                 .collect::<Vec<_>>()
         });
         for (module, result) in batch.iter().zip(outputs) {
@@ -232,5 +240,27 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn node_worker_failures_are_reported_as_io_errors() {
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            wait_for_node_output(Err(denied)).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+
+        thread::scope(|scope| {
+            let worker = thread::Builder::new().spawn_scoped(scope, || panic!("worker failed"));
+            assert_eq!(
+                wait_for_node_output(worker).unwrap_err().to_string(),
+                "Node build worker panicked"
+            );
+        });
     }
 }
