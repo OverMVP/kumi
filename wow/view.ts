@@ -6,11 +6,11 @@ import { ref } from "../src/reactivity";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
-import { hexToRGB } from "../utils/colors";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
 import { bindAbsolutePosition } from "./absolute-position";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
+import { readCssColor } from "./css-color";
 import { bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
 import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurface } from "./css-box";
 import type { CssSurfaceOptions } from "./css-surfaces";
@@ -268,12 +268,12 @@ function mountBackground(frame: Frame, color: string | undefined, scope: Runtime
     const texture = frame.CreateTexture(undefined, "BACKGROUND", undefined, -8);
     texture.SetAllPoints(frame);
     return bindColor(scope, color, environment, value => {
-        const channels = hexToRGB(value);
+        const channels = readCssColor(value);
         if (channels === undefined) {
             texture.Hide();
             return;
         }
-        texture.SetColorTexture(channels[0], channels[1], channels[2], 1);
+        texture.SetColorTexture(channels[0], channels[1], channels[2], channels[3]);
         texture.Show();
     });
 }
