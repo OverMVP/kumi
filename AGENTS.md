@@ -17,6 +17,7 @@
 - Use `createRoundedTextures` for native nine-slice art. Supply the supported radii and square fallback from the addon. Provide an asset directory or a resolver that returns the exact variant as a native path or FileID. Return undefined for absent variants so the helper can try the next candidate. Keep theme tokens and texture ownership markers in the host. Bind a status bar fill to a mask fixed to the full bar. Pass its current mask to overlays that share its shape.
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
+- Name computed bindings when a missing reactive scope should identify the owning component and field.
 - Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries. Start an independent cause for external invalidations. Limit repeated runs along the active causal chain and keep the native frame budget and tick ordering shared.
 - Rotate eligible frame lanes within the same budget while retaining FIFO within each lane. Use the existing runtime frame jobs for host compatibility and leave diagnostic stepping explicit and non-reentrant.
 - Let hosts style native checkboxes and sliders through the optional `checkbox` and `range` view options, as with `input`. Keep the stock template when they are omitted.
