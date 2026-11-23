@@ -8,7 +8,8 @@ import type { RuntimeScope } from "../src/runtime";
 import { prepareStyleStates, type StatePaint } from "../src/style-states";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
 import type { TransitionOptions } from "../src/transition";
-import { hexToRGB, type RGBA } from "../utils/colors";
+import type { RGBA } from "../utils/colors";
+import { readCssColor } from "./css-color";
 import type { ElementStyleInput } from "./element-events";
 import { borderSides, type CssSurface } from "./css-surfaces";
 import type { ReadCssStyle } from "./css-style";
@@ -105,8 +106,7 @@ export function bindColorChannel(this: void, scope: RuntimeScope,
             }
         }
         if (current !== undefined && previous === literal) return;
-        const rgb = literal === undefined ? undefined : hexToRGB(literal);
-        const next: Color | undefined = rgb === undefined ? fallback : [rgb[0], rgb[1], rgb[2], 1];
+        const next = (literal === undefined ? undefined : readCssColor(literal)) ?? fallback;
         if (next === undefined) {
             transition?.cancel(key);
             if (current !== undefined) restore?.();
@@ -158,7 +158,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
                 if (baseColor === undefined) return ok(undefined);
                 const current = appearance.value;
                 return current.ok ? ok(reveal(current.value.borderColor) ?? baseColor) : current;
-            }, undefined, (r, g, b) => border.write(side, r, g, b), options);
+            }, undefined, (r, g, b, a) => border.write(side, r, g, b, a), options);
             if (failure !== undefined) return failure;
         }
     }

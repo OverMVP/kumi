@@ -4,7 +4,8 @@ import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { StatePaint } from "../src/style-states";
 import { resolveStyleValue, type StyleEnvironment } from "../src/style-variables";
-import { hexToRGB, type RGB } from "../utils/colors";
+import type { RGBA } from "../utils/colors";
+import { readCssColor } from "./css-color";
 import type { Frame, MaskTexture, Texture } from "./frames";
 import { isSecret, reveal } from "./native";
 import type { RoundedTextures } from "./rounded-texture";
@@ -20,11 +21,12 @@ interface SurfaceTexture {
     red?: number;
     green?: number;
     blue?: number;
+    alpha?: number;
 }
 
 interface NativeBorder {
     insets: Insets;
-    colors: Partial<Record<CssSide, { literal: string; rgb: RGB }>>;
+    colors: Partial<Record<CssSide, { literal: string; rgba: RGBA }>>;
 }
 
 export interface CssSurfaceOptions {
@@ -39,7 +41,7 @@ export interface CssSurface {
     setBorder(this: void, border?: CssBorder, radius?: number): Result<void>;
     readonly borderPaint?: {
         read(this: void, side: CssSide): string | undefined;
-        write(this: void, side: CssSide, red: number, green: number, blue: number): void;
+        write(this: void, side: CssSide, red: number, green: number, blue: number, alpha: number): void;
     };
     setBackgroundColor(this: void, r: number, g: number, b: number, a: number): void;
     setBackgroundImage(this: void, image?: BackgroundImage): void;
@@ -72,9 +74,9 @@ function readBorder(border: CssBorder | undefined, environment: StyleEnvironment
         const resolved = resolveStyleValue(color, environment);
         if (!resolved.ok) return resolved;
         const literal = reveal(resolved.value);
-        const rgb = typeof literal === "string" ? hexToRGB(literal) : undefined;
-        if (literal === undefined || rgb === undefined) return fail(`Invalid ${side} border color`);
-        colors[side] = { literal, rgb };
+        const rgba = typeof literal === "string" ? readCssColor(literal) : undefined;
+        if (literal === undefined || rgba === undefined) return fail(`Invalid ${side} border color`);
+        colors[side] = { literal, rgba };
     }
     return ok({ insets: borderInsets(border), colors });
 }
@@ -90,7 +92,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     const edges: Record<CssSide, SurfaceTexture[]> = { top: [], right: [], bottom: [], left: [] };
     const used: Record<CssSide, number> = { top: 0, right: 0, bottom: 0, left: 0 };
     const borderState = options.borderState === true
-        ? { base: ref<NativeBorder["colors"]>({}), drawn: {} as Partial<Record<CssSide, RGB>> }
+        ? { base: ref<NativeBorder["colors"]>({}), drawn: {} as Partial<Record<CssSide, RGBA>> }
         : undefined;
     let color: SurfaceTexture | undefined;
     let image: SurfaceTexture | undefined;
@@ -106,12 +108,13 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         layer.shown = visible;
     }
 
-    function tint(layer: SurfaceTexture, red: number, green: number, blue: number) {
-        if (layer.red === red && layer.green === green && layer.blue === blue) return;
-        layer.texture.SetVertexColor(red, green, blue, 1);
+    function tint(layer: SurfaceTexture, red: number, green: number, blue: number, alpha: number) {
+        if (layer.red === red && layer.green === green && layer.blue === blue && layer.alpha === alpha) return;
+        layer.texture.SetVertexColor(red, green, blue, alpha);
         layer.red = red;
         layer.green = green;
         layer.blue = blue;
+        layer.alpha = alpha;
     }
 
     function attach(layer: SurfaceTexture, next: MaskTexture) {
@@ -256,13 +259,13 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             for (const side of borderSides) {
                 const base = colors[side];
                 if (base === undefined && borderState !== undefined) borderState.drawn[side] = undefined;
-                const paint = base === undefined ? undefined : borderState?.drawn[side] ?? base.rgb;
+                const paint = base === undefined ? undefined : borderState?.drawn[side] ?? base.rgba;
                 const parts = edges[side];
                 for (let index = 0; index < parts.length; index++) {
                     const part = parts[index];
                     if (paint === undefined || index >= used[side]) shown(part, false);
                     else {
-                        tint(part, paint[0], paint[1], paint[2]);
+                        tint(part, paint[0], paint[1], paint[2], paint[3]);
                         shown(part, true);
                     }
                 }
@@ -275,14 +278,15 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
 
     const borderPaint: CssSurface["borderPaint"] = borderState === undefined ? undefined : {
         read: side => borderState.base.value[side]?.literal,
-        write(side, red, green, blue) {
+        write(side, red, green, blue, alpha) {
             if (!scope.isActive() || borderState.base.value[side] === undefined) return;
-            const drawn = borderState.drawn[side] ??= [red, green, blue];
+            const drawn = borderState.drawn[side] ??= [red, green, blue, alpha];
             drawn[0] = red;
             drawn[1] = green;
             drawn[2] = blue;
+            drawn[3] = alpha;
             const parts = edges[side];
-            for (let index = 0; index < used[side]; index++) tint(parts[index], red, green, blue);
+            for (let index = 0; index < used[side]; index++) tint(parts[index], red, green, blue, alpha);
         },
     };
 

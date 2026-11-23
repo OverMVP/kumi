@@ -46,7 +46,7 @@ function words(text: string): string[] {
 }
 
 function color(text: string): string | undefined {
-    if (text.length !== 7 || !text.startsWith("#")) return;
+    if ((text.length !== 7 && text.length !== 9) || !text.startsWith("#")) return;
     const lower = text.toLowerCase();
     for (let i = 1; i < lower.length; i++) {
         const code = lower.charCodeAt(i);

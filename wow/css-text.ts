@@ -3,7 +3,8 @@ import type { Binding, Element, NativeStyle } from "../src/elements";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
-import { hexToRGB, type RGBA } from "../utils/colors";
+import type { RGBA } from "../utils/colors";
+import { readCssColor } from "./css-color";
 import type { FontString } from "./frames";
 import { luaString } from "./lua-string";
 import { isSecret, reveal, type SecretValue } from "./native";
@@ -85,14 +86,6 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
     };
 }
 
-function channels(value: string): RGBA | undefined {
-    if (isSecret(value)) return;
-    const rgb = hexToRGB(value.length === 9 && value.startsWith("#") ? value.slice(0, 7) : value);
-    if (rgb === undefined) return;
-    const alpha = value.length === 9 ? hexToRGB(value.slice(7) + "0000")?.[0] : 1;
-    if (alpha !== undefined) return [rgb[0], rgb[1], rgb[2], alpha];
-}
-
 function nativeColor(text: FontString): RGBA {
     const [rawRed, rawGreen, rawBlue, rawAlpha] = text.GetTextColor();
     const red = reveal(rawRed), green = reveal(rawGreen), blue = reveal(rawBlue), alpha = reveal(rawAlpha);
@@ -110,7 +103,7 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
         if (!resolved.ok) return resolved;
         const value = reveal(resolved.value);
         if (previous === value) return;
-        const next = value === undefined ? fallback : channels(value) ?? fallback;
+        const next = value === undefined ? fallback : readCssColor(value) ?? fallback;
         if (next !== undefined) {
             fallback ??= nativeColor(text);
             text.SetTextColor(next[0], next[1], next[2], next[3]);
@@ -176,7 +169,7 @@ export function bindTextTypography(this: void, text: FontString, scope: RuntimeS
         if (previousShadow?.x !== shadow.x || previousShadow?.y !== shadow.y) text.SetShadowOffset(shadow.x, -shadow.y);
         const color = reveal(resolved.value);
         if (color !== previousShadowColor) {
-            const rgba = color === undefined ? undefined : channels(color);
+            const rgba = color === undefined ? undefined : readCssColor(color);
             if (rgba !== undefined) text.SetShadowColor(rgba[0], rgba[1], rgba[2], rgba[3]);
             else if (previousShadowColor !== undefined) text.SetShadowColor(0, 0, 0, 0);
         }
