@@ -151,7 +151,12 @@ interface NativeProps {
         onShow?(this: void): void;
         onHide?(this: void): void;
     };
-    image: ElementLayout<"image"> & ElementEvents & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
+    image: ElementLayout<"image"> & ElementEvents & {
+        src: ImageAsset;
+        alt?: string;
+        inheritColor?: boolean;
+        ref?: ElementRef<"image">;
+    };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
         ref?: ElementRef<"scrollview">;

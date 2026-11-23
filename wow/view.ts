@@ -427,14 +427,17 @@ function captureStatusBarTint(bar: StatusBar) {
 
 function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
     setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined,
-    motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle) {
-    const hasColor = style?.color !== undefined || paint?.usesColor === true
+    motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, inheritedColor?: NativeTextStyle["color"]) {
+    const hasColor = inheritedColor !== undefined || style?.color !== undefined || paint?.usesColor === true
         || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true;
     if (!hasColor) return;
 
     let restoreTint: (() => void) | undefined;
     return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion }, undefined, {
-        fallback: () => ok((liveStyle?.() ?? style)?.color),
+        fallback: () => {
+            const authored = (liveStyle?.() ?? style)?.color;
+            return authored === undefined ? inheritedColor?.() ?? ok(undefined) : ok(authored);
+        },
         write: (r, g, b, a) => {
             restoreTint ??= captureTint();
             if (restoreTint !== undefined) setTint(r, g, b, a);
@@ -662,7 +665,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const logical = mountViewNode(scope, group, "image", texture, node.props);
             options?.image?.(texture, parent, node.props);
             return bindNativeTint(scope, style, paint, options, (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
-                () => captureImageTint(texture), motion, environment, liveStyle)
+                () => captureImageTint(texture), motion, environment, liveStyle, node.props.inheritColor === true ? typography?.color : undefined)
                 ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
                 ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);

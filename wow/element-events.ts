@@ -99,7 +99,8 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
     style?: ElementStyleInput): Failure | undefined {
     const hover = style?.needs("hover") === true;
     const activeStyle = style?.needs("active") === true;
-    if (!hasElementInput(input) && !hover && !activeStyle) return;
+    const disabledStyle = style?.needs("disabled") === true ? button : undefined;
+    if (!hasElementInput(input) && !hover && !activeStyle && disabledStyle === undefined) return;
     if (!canChange(frame)) return fail("Element input target is inaccessible or restricted");
     if (input.tooltip !== undefined && host?.tooltip === undefined) return fail("Element tooltip requires the host tooltip port");
     const outside = input.onClickOutside !== undefined || input.onDismiss !== undefined || input.ignoreOutside === true;
@@ -195,6 +196,16 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
             callback: (this: void, self: Frame, ...args: CommonScripts[Script]) => void) {
             return installScript(() => frame.GetScript?.(script), value => frame.SetScript(script, value),
                 handler => hookScript(frame, script, handler, owner), callback, hookOnly, restorers);
+        }
+
+        if (disabledStyle !== undefined) {
+            function watchEnabled(native: Button, script: "OnEnable" | "OnDisable", disabled: boolean) {
+                return installScript(() => native.GetScript?.(script), value => native.SetScript(script, value),
+                    handler => hookScript(native, script, handler, owner),
+                    () => { if (live()) style?.set("disabled", disabled); }, hookOnly, restorers);
+            }
+            const failure = watchEnabled(disabledStyle, "OnEnable", false) ?? watchEnabled(disabledStyle, "OnDisable", true);
+            if (failure !== undefined) return failure;
         }
 
         if (input.onClick !== undefined && button !== undefined) {

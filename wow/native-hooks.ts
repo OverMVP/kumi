@@ -132,11 +132,16 @@ function register(registry: object, frame: Frame, key: string, callback: Callbac
 /** Run after a native frame script while its owner scope is active. */
 export function hookScript<Native extends Frame, Script extends keyof CommonScripts>(this: void, frame: Native, script: Script,
     callback: (this: void, self: NoInfer<Native>, ...args: CommonScripts[Script]) => void,
-    ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
-    return register(scripts, frame, script, callback as Callback, ownerScope, () => {
+    ownerScope?: RuntimeScope): Result<Cancel>;
+export function hookScript<Native extends Button>(this: void, frame: Native, script: "OnEnable" | "OnDisable",
+    callback: (this: void, self: NoInfer<Native>) => void, ownerScope?: RuntimeScope): Result<Cancel>;
+export function hookScript(this: void, frame: Frame, script: keyof CommonScripts | "OnEnable" | "OnDisable",
+    callback: Callback, ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
+    return register(scripts, frame, script, callback, ownerScope, () => {
+        const native = frame as Button;
         if (typeof reveal(frame.HasScript) !== "function" || typeof reveal(frame.HookScript) !== "function"
-            || reveal(frame.HasScript(script)) !== true) return fail("Frame does not support the script");
-        return ok<Install>(dispatch => frame.HookScript(script, dispatch));
+            || reveal(native.HasScript(script)) !== true) return fail("Frame does not support the script");
+        return ok<Install>(dispatch => native.HookScript(script, dispatch));
     });
 }
 
