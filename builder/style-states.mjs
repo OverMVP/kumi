@@ -47,8 +47,12 @@ const stateProperties = {
     "background-image": ["backgroundImage", parseBackgroundImage],
 };
 
+export function supportsStateProperty(property) {
+    return Object.hasOwn(stateProperties, property);
+}
+
 export function parseStateDeclaration(property, input, tokens) {
-    if (!Object.hasOwn(stateProperties, property)) {
+    if (!supportsStateProperty(property)) {
         throw new Error(`Unsupported property ${property} in a style state`);
     }
     const [key, parse] = stateProperties[property];

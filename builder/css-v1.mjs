@@ -1,4 +1,4 @@
-import { parseStateDeclaration } from "./style-states.mjs";
+import { parseStateDeclaration, supportsStateProperty } from "./style-states.mjs";
 
 // These are the radii with shipped fill and outline textures.
 export const cssRadii = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
@@ -9,7 +9,6 @@ const sidesByProperty = new Map(sides.flatMap((side, index) => [
     ["margin-" + side, ["margin", index]], [side, [side]], ["border-" + side, ["border", side]],
 ]));
 const ordered = new Set(["margin", "border", "inset", ...sidesByProperty.keys()]);
-const stateProperties = new Set(["color", "background-color", "border-color", "opacity", "background-image"]);
 const decimal = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const unitlessNumber = new RegExp(`^[+-]?${decimal}$`);
 const pixels = new RegExp(`^[+-]?${decimal}px$`);
@@ -312,7 +311,7 @@ export function compileCssDeclarations(declarations, {
     for (const declaration of declarations) {
         const { prop } = declaration;
         try {
-            if (state && !stateProperties.has(prop)) throw new Error(`Unsupported property ${prop} in a style state`);
+            if (state && !supportsStateProperty(prop)) throw new Error(`Unsupported property ${prop} in a style state`);
             if (reactive && prop === "overflow") throw new Error("Overflow is fixed at mount");
             if (seen.has(prop) && !ordered.has(prop)) throw new Error(`Duplicate property ${prop}`);
             if (!declare(prop, declaration.value.trim())) {
