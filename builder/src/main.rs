@@ -3,6 +3,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{absolute, Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::thread;
 
 mod assets;
 mod compiler;
@@ -36,6 +37,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut api_only = false;
     let mut diff = false;
     let mut lua_only = false;
+    let mut jobs = 2;
     let mut routes_only = false;
     let mut routes_dir = None;
     let mut compile_source = None;
@@ -67,6 +69,18 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--diff" => diff = true,
             "--dev" => dev = true,
             "--lua-only" => lua_only = true,
+            "--jobs" => {
+                jobs = match args.next().as_deref() {
+                    Some("1") => 1,
+                    Some("2") => 2,
+                    Some(value) => {
+                        return Err(
+                            format!("Invalid --jobs value {value:?}. Expected 1 or 2.").into()
+                        )
+                    }
+                    None => return Err("Expected 1 or 2 after --jobs".into()),
+                };
+            }
             "--workspace" => workspace = absolute(args.next().ok_or_else(value)?)?,
             "--packager" => packager = Some(absolute(args.next().ok_or_else(value)?)?),
             "--addons-dir" => addons_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
@@ -153,36 +167,44 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
 
     let entries = entries::generate(&workspace, &root, &output, &selected, check)?;
     let executable = env::current_exe()?;
-    let mut children = Vec::new();
-    for module in selected {
-        let mut command = Command::new("node");
-        command
-            .current_dir(&root)
-            .args(["scripts/build.mjs", &module])
-            .env("KUMI_OUTPUT", &output)
-            .env("KUMI_PACK_BIN", &executable)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if let Some(entry) = entries.get(&module) {
-            command.env("KUMI_BUNDLE_ENTRY", entry);
-        }
-        if check {
-            command.arg("--check");
-        }
-        children.push((module, command.spawn()));
-    }
-
     let mut succeeded = true;
-    for (module, child) in children {
-        match child.and_then(|child| child.wait_with_output()) {
-            Ok(output) => {
-                io::stdout().write_all(&output.stdout)?;
-                io::stderr().write_all(&output.stderr)?;
-                succeeded &= output.status.success();
-            }
-            Err(error) => {
-                eprintln!("{module}: {error}");
-                succeeded = false;
+    for batch in selected.chunks(jobs) {
+        let outputs = thread::scope(|scope| {
+            let children: Vec<_> = batch
+                .iter()
+                .map(|module| {
+                    let mut command = Command::new("node");
+                    command
+                        .current_dir(&root)
+                        .args(["scripts/build.mjs", module])
+                        .env("KUMI_OUTPUT", &output)
+                        .env("KUMI_PACK_BIN", &executable)
+                        .stdin(Stdio::inherit());
+                    if let Some(entry) = entries.get(module) {
+                        command.env("KUMI_BUNDLE_ENTRY", entry);
+                    }
+                    if check {
+                        command.arg("--check");
+                    }
+                    scope.spawn(move || command.output())
+                })
+                .collect();
+            children
+                .into_iter()
+                .map(|child| child.join().expect("Node build worker panicked"))
+                .collect::<Vec<_>>()
+        });
+        for (module, result) in batch.iter().zip(outputs) {
+            match result {
+                Ok(output) => {
+                    io::stdout().write_all(&output.stdout)?;
+                    io::stderr().write_all(&output.stderr)?;
+                    succeeded &= output.status.success();
+                }
+                Err(error) => {
+                    eprintln!("{module}: {error}");
+                    succeeded = false;
+                }
             }
         }
     }
