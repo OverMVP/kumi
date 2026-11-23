@@ -32,8 +32,9 @@ type ColorWriter = (this: void, red: number, green: number, blue: number, alpha:
 export interface NativeStateColor {
     readonly base?: Binding<string>;
     readonly fallback?: (this: void) => Result<string | undefined>;
-    readonly read: ColorReader;
+    readonly read?: ColorReader;
     readonly write: ColorWriter;
+    readonly restore?: (this: void) => void;
 }
 
 type NativeStateSurface = { parent: Frame; anchor: FrameParent; css?: CssSurface; base?: NativeStyle };
@@ -79,7 +80,7 @@ function easing(motion?: TransitionOptions): Ease {
 
 export function bindColorChannel(this: void, scope: RuntimeScope,
     read: (this: void) => Result<Binding<string> | undefined>, fallback: Color | undefined,
-    write: ColorWriter, options: ThemePaint): Failure | undefined {
+    write: ColorWriter, options: ThemePaint, restore?: (this: void) => void): Failure | undefined {
     const key = {};
     const duration = options.motion === undefined ? 0 : options.motion.duration ?? 0.18;
     const ease = easing(options.motion);
@@ -108,6 +109,7 @@ export function bindColorChannel(this: void, scope: RuntimeScope,
         const next: Color | undefined = rgb === undefined ? fallback : [rgb[0], rgb[1], rgb[2], 1];
         if (next === undefined) {
             transition?.cancel(key);
+            if (current !== undefined) restore?.();
             current = undefined;
             previous = undefined;
             return;
@@ -141,7 +143,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
                 if (appearance.value.color !== undefined) return ok(appearance.value.color);
             }
             return color.fallback?.() ?? ok(color.base ?? state?.style.color);
-        }, readColor(color.read), color.write, options);
+        }, color.read === undefined ? undefined : readColor(color.read), color.write, options, color.restore);
         if (failure !== undefined) return failure;
     }
     if (surface === undefined) return;

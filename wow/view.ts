@@ -405,6 +405,37 @@ function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], 
         { parent, anchor: region, base: style }, color);
 }
 
+type VertexChannel = Parameters<Texture["SetVertexColor"]>[0];
+
+function hasVertexChannel(value: VertexChannel | undefined): value is VertexChannel {
+    return isSecret(value) || value !== undefined;
+}
+
+function bindImageColor(texture: Texture, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
+    options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle) {
+    const hasColor = style?.color !== undefined || paint?.usesColor === true
+        || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true;
+    if (!hasColor) return;
+
+    let restoreTint: (() => void) | undefined;
+    return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion }, undefined, {
+        fallback: () => ok((liveStyle?.() ?? style)?.color),
+        write: (r, g, b, a) => {
+            if (restoreTint === undefined) {
+                // The native setter can accept the original opaque channels.
+                const [red, green, blue, alpha] = texture.GetVertexColor();
+                if (!hasVertexChannel(red) || !hasVertexChannel(green) || !hasVertexChannel(blue) || !hasVertexChannel(alpha)) return;
+                restoreTint = () => texture.SetVertexColor(red, green, blue, alpha);
+            }
+            texture.SetVertexColor(r, g, b, a);
+        },
+        restore: () => {
+            restoreTint?.();
+            restoreTint = undefined;
+        },
+    });
+}
+
 type ImageSize = Binding<number | "auto"> | undefined;
 /** An image's manual size: a static percent needs a flow, so out of flow it counts as auto. */
 function fixedSize<T>(size: T): Exclude<T, `${number}%`> | undefined {
@@ -620,13 +651,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "image", texture, node.props);
             options?.image?.(texture, parent, node.props);
-            const hasColor = style?.color !== undefined || paint?.usesColor === true
-                || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true;
-            return (hasColor ? bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion }, undefined, {
-                fallback: () => ok((liveStyle?.() ?? style)?.color),
-                read: () => texture.GetVertexColor(),
-                write: (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
-            }) : undefined) ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
+            return bindImageColor(texture, style, paint, scope, options, motion, environment, liveStyle)
+                ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
                 ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
