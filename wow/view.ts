@@ -620,8 +620,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "image", texture, node.props);
             options?.image?.(texture, parent, node.props);
-            return bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
-                : { read: () => texture.GetVertexColor(), write: (r, g, b, a) => texture.SetVertexColor(r, g, b, a) })
+            const hasColor = style?.color !== undefined || paint?.usesColor === true
+                || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true;
+            return (hasColor ? bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion }, undefined, {
+                fallback: () => ok((liveStyle?.() ?? style)?.color),
+                read: () => texture.GetVertexColor(),
+                write: (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
+            }) : undefined) ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
                 ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }

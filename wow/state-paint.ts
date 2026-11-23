@@ -133,13 +133,14 @@ function layer(surface: NativeStateSurface, level: number): Texture {
 
 export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePaintState | undefined, options: ThemePaint,
     surface?: NativeStateSurface, color?: NativeStateColor): Failure | undefined {
-    if (state === undefined && surface?.base === undefined) return;
-    if (state?.usesColor === true && color !== undefined) {
+    if (color !== undefined) {
         const failure = bindColorChannel(scope, () => {
-            const appearance = state.evaluate();
-            if (!appearance.ok) return appearance;
-            if (appearance.value.color !== undefined) return ok(appearance.value.color);
-            return color.fallback?.() ?? ok(color.base ?? state.style.color);
+            if (state?.usesColor === true) {
+                const appearance = state.evaluate();
+                if (!appearance.ok) return appearance;
+                if (appearance.value.color !== undefined) return ok(appearance.value.color);
+            }
+            return color.fallback?.() ?? ok(color.base ?? state?.style.color);
         }, readColor(color.read), color.write, options);
         if (failure !== undefined) return failure;
     }
