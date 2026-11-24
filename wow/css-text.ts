@@ -6,7 +6,7 @@ import type { RuntimeScope } from "../src/runtime";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
 import type { RGBA } from "../utils/colors";
 import { readCssColor } from "./css-color";
-import type { FontString } from "./frames";
+import type { FontString, FrameMap } from "./frames";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal, type SecretValue } from "./native";
 import type { NativePaintState, TextColorStateChange } from "./state-paint";
@@ -48,6 +48,25 @@ type TextRead = string | SecretValue<string>;
 
 const headingSizes = [24, 20, 18, 16, 14, 12];
 const alignment = { left: "LEFT", center: "CENTER", right: "RIGHT" } as const;
+
+export function bindEditTextAlign(this: void, edit: FrameMap["EditBox"], scope: RuntimeScope,
+    style: NativeStyle | undefined, live?: (this: void) => NativeStyle): Failure | undefined {
+    const authored = reveal(style?.textAlign);
+    if (authored === undefined) return;
+    if (live === undefined || style?.styleTokens?.some(recipe => recipe.path[0] === "textAlign") !== true) {
+        edit.SetJustifyH(alignment[authored]);
+        return;
+    }
+
+    let previous: CssTextAlign | undefined;
+    const observed = scope.watchEffect(() => {
+        const next = reveal(live().textAlign);
+        if (next === undefined || next === previous) return;
+        edit.SetJustifyH(alignment[next]);
+        previous = next;
+    });
+    return observed.ok ? undefined : observed;
+}
 
 function read<T>(value: Value<T> | undefined): T | undefined {
     // All typography leaf types are ordinary values; functions are live readers.

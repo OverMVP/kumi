@@ -13,7 +13,7 @@ import { bindAbsolutePosition, type NativeStartTarget } from "./absolute-positio
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
-import { bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
+import { bindEditTextAlign, bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
 import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurface } from "./css-box";
 import type { CssSurfaceOptions } from "./css-surfaces";
 import { prepareDropdownArt } from "./dropdown-art";
@@ -1074,6 +1074,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             const insets = unstyled || styledInput !== undefined ? bindEditInsets(edit, style?.padding, scope) : undefined;
             if (insets !== undefined) return insets;
+            const alignment = bindEditTextAlign(edit, scope, style, liveStyle);
+            if (alignment !== undefined) return alignment;
             const authoredColor = (unstyled || styledInput !== undefined) && (style?.color !== undefined
                 || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true);
             const text = paint?.usesColor === true || authoredColor

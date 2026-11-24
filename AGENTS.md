@@ -68,6 +68,7 @@
 - Use `createContainedFrame` for explicitly supplied previews. Capture a growth limit from the supplier's own scale before applying fit and keep that limit across geometry changes.
 - Use `centerOnly` when the borrowed preview keeps its own dimensions and inherits the holder's scale. No size hooks are needed for that placement.
 - Apply authored padding and text color to unstyled native edit boxes. Capture text insets after host setup and restore them when CSS padding stops applying. Keep template defaults for edit boxes without these styles.
+- Apply authored `text-align` to native edit boxes after host setup. Keep the host's horizontal alignment when the edit box has no authored alignment.
 - Preserve the alpha byte in live CSS color tokens when painting plain backgrounds, rounded surfaces and borders, including state transitions. Keep surface alpha separate from text and control opacity.
 - Apply status bar `color` to the fill through `SetStatusBarColor`. Retain the host's readable tint before the first CSS write and restore it when the CSS color clears. Leave the host tint alone when it cannot be saved.
 - Keep the CSS state property allowlist in `builder/style-states.mjs`. Reuse it for admission and preserve the value handling of each builder call path.
