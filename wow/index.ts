@@ -10,7 +10,7 @@ export { createFontCache, type FontCache, type FontCacheOptions, type FontObject
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { reparentFrame } from "./reparent-frame";
-export { bindContainedFrame } from "./contained-frame";
+export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
 export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "./secure-clicks";
 export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,

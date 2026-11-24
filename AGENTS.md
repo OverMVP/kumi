@@ -43,6 +43,7 @@
 - Flush a manually batched button or edit box subtree when native interaction changes its paint state. Keep inherited text and image colors live through state token resolution.
 - Bind an optional positive native `rootScale` independently of the view's manual content queue. Keep root layout dimensions in the view's own coordinates.
 - Use `bindContainedFrame` to center borrowed frames and refit when the current frame or its declared host changes size. Leave selection, visibility and disposal of the borrowed frame with its owner.
+- Use `createContainedFrame` for explicitly supplied previews. Capture a growth limit from the supplier's own scale before applying fit and keep that limit across geometry changes.
 - Apply authored padding and text color to unstyled native edit boxes. Capture text insets after host setup and restore them when CSS padding stops applying. Keep template defaults for edit boxes without these styles.
 - Preserve the alpha byte in live CSS color tokens when painting plain backgrounds, rounded surfaces and borders, including state transitions. Keep surface alpha separate from text and control opacity.
 - Apply status bar `color` to the fill through `SetStatusBarColor`. Retain the host's readable tint before the first CSS write and restore it when the CSS color clears. Leave the host tint alone when it cannot be saved.
