@@ -143,7 +143,7 @@ export interface NativeViewOptions extends NativeTextHost {
     /** Supply CSS and decoration for a native dropdown without changing menu behavior. */
     listboxSkin?: NativeListboxSkin;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
-    /** Supply replaceable caller-owned frames for a slot with static absolute positioning and no stretching. */
+    /** Supply replaceable caller-owned frames for static absolute positioning. A placement-only request keeps visibility with the caller. */
     borrowedSlot?(this: void, parent: Frame, name: string): BorrowedSlot | undefined;
     /**
      * Lay the view out as CSS does. A frame without `display` is a block: its children stack, fill its width and size
@@ -819,7 +819,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "image": {
-            const { src, width, height, style, verticalGradient, nativePixelSnap } = node.props;
+            const { src, width, height, style, verticalGradient, nativePixelSnap, nativeDesaturated } = node.props;
             const automatic = flow !== undefined && node.props.anchor === undefined;
             const dimensions = automatic ? undefined : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
             if (dimensions?.ok === false) return dimensions;
@@ -841,6 +841,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 } : undefined, undefined, paint);
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "image", texture, node.props);
+            if (nativeDesaturated !== undefined) {
+                const desaturated = bind(scope, nativeDesaturated, value => texture.SetDesaturated(value));
+                if (desaturated !== undefined) return desaturated;
+            }
             if (verticalGradient !== undefined) {
                 const createColor = api.CreateColor;
                 if (createColor !== undefined && texture.SetGradient !== undefined) {

@@ -9,7 +9,7 @@ import { weakKeys } from "./lua-table";
 import { isSecret, reveal } from "./native";
 import { clearLogicalGroup, mountLogicalGroup, mountViewNode, type LogicalGroup } from "./view-nodes";
 
-export type BorrowedSlot = ReadonlyRef<{ readonly frame: Frame } | undefined>;
+export type BorrowedSlot = ReadonlyRef<{ readonly frame: Frame; readonly placementOnly?: true } | undefined>;
 
 const attachments = weakKeys(new LuaMap<Frame, (this: void) => void>());
 const positioning = new Set(["position", "left", "right", "top", "bottom", "margin", "autoMargin"]);
@@ -44,7 +44,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
         return fail("A borrowed slot must retain the frame's own dimensions");
     }
     const branch = mountLogicalGroup(scope, group);
-    let active: { frame: Frame; owner: RuntimeScope } | undefined;
+    let active: { frame: Frame; owner: RuntimeScope; placementOnly: boolean } | undefined;
     let handled: BorrowedSlot["value"];
 
     function release(this: void) {
@@ -57,7 +57,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
     }
 
     const cleanup = scope.onDispose(() => {
-        const frame = active?.frame;
+        const frame = active?.placementOnly === false ? active.frame : undefined;
         release();
         if (frame !== undefined && reveal(frame.GetParent()) === parent) frame.Hide();
     });
@@ -65,10 +65,9 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
     const observed = scope.watchEffect(() => {
         const request = source.value;
         if (request === handled) return;
-        const frame = request?.frame;
-        if (frame === undefined) {
+        if (request === undefined) {
             const previous = active;
-            if (previous !== undefined) {
+            if (previous !== undefined && !previous.placementOnly) {
                 const { frame } = previous;
                 const currentParent = frame.GetParent();
                 if (isSecret(currentParent)) return fail("The borrowed frame parent is unreadable");
@@ -84,18 +83,20 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
                         return restoreFailure === undefined ? failure : fail(failure.reason + ". Could not show the borrowed frame: " + restoreFailure.reason);
                     }
                 }
-                if (active === previous) release();
             }
+            if (active === previous) release();
             handled = request;
             return;
         }
+        const { frame } = request;
         const anchor = validateLayoutParent(frame, parent);
         if (!anchor.ok) return anchor;
         const previousParent = frame.GetParent();
         if (isSecret(previousParent)) return fail("The borrowed frame parent is unreadable");
-        const previousShown = reveal(frame.IsShown());
-        if (previousShown === undefined) return fail("The borrowed frame visibility is unreadable");
-        if (active?.frame === frame && previousParent === parent && previousShown) {
+        const placementOnly = request.placementOnly === true;
+        const previousShown = placementOnly ? undefined : reveal(frame.IsShown());
+        if (!placementOnly && previousShown === undefined) return fail("The borrowed frame visibility is unreadable");
+        if (active?.frame === frame && active.placementOnly === false && previousParent === parent && previousShown === true) {
             handled = request;
             return;
         }
@@ -111,7 +112,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             points.push([point, reveal(relative) as Frame | undefined, reveal(edge), reveal(x), reveal(y)]);
         }
         const owner = scope.fork();
-        const replaced = active?.frame === frame ? undefined : active?.frame;
+        const replaced = active?.placementOnly === false && active.frame !== frame ? active.frame : undefined;
         let changedPoints = false;
         let hidReplaced = false;
         const placed = scope.protect(() => {
@@ -119,7 +120,8 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             if (reveal(frame.GetParent()) !== parent) return fail("The client did not adopt the frame for the native slot");
             changedPoints = true;
             frame.ClearAllPoints();
-            const failure = bindAbsolutePosition(frame, parent, owner, style, undefined, undefined) ?? show(frame);
+            const failure = bindAbsolutePosition(frame, parent, owner, style, undefined, undefined)
+                ?? (placementOnly ? undefined : show(frame));
             if (failure !== undefined) return failure;
             if (!scope.isActive()) return fail("The borrowed slot was disposed during attachment");
             if (reveal(frame.GetParent()) !== parent) return fail("The borrowed frame moved during attachment");
@@ -146,7 +148,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
                     frame.ClearAllPoints();
                     for (const [point, relative, edge, x, y] of points) frame.SetPoint(point, relative, edge, x, y);
                 }
-                if (reveal(frame.IsShown()) !== previousShown) frame.SetShown(previousShown);
+                if (previousShown !== undefined && reveal(frame.IsShown()) !== previousShown) frame.SetShown(previousShown);
                 if (hidReplaced && replaced !== undefined && active?.frame === replaced && reveal(replaced.GetParent()) === parent) {
                     return show(replaced);
                 }
@@ -157,7 +159,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
         attachments.get(frame)?.();
         release();
         attachments.set(frame, release);
-        active = { frame, owner };
+        active = { frame, owner, placementOnly };
         handled = request;
         mountViewNode(owner, branch, "slot", frame, props);
     });

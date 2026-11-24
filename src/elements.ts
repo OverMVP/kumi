@@ -163,6 +163,8 @@ interface NativeProps {
         verticalGradient?: ImageVerticalGradient;
         /** Disable native texture snapping for geometry already measured in physical pixels. */
         nativePixelSnap?: false;
+        /** Bind the texture's native desaturated state. */
+        nativeDesaturated?: Binding<boolean>;
         ref?: ElementRef<"image">;
     };
     scrollview: ElementLayout<"scrollview"> & {
