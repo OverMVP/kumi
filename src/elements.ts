@@ -158,6 +158,8 @@ interface NativeProps {
         alt?: string;
         inheritColor?: boolean;
         verticalGradient?: ImageVerticalGradient;
+        /** Disable native texture snapping for geometry already measured in physical pixels. */
+        nativePixelSnap?: false;
         ref?: ElementRef<"image">;
     };
     scrollview: ElementLayout<"scrollview"> & {

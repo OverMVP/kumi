@@ -10,6 +10,7 @@ import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnviro
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
 import { bindAbsolutePosition } from "./absolute-position";
+import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
 import { bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
@@ -142,6 +143,8 @@ export interface NativeViewOptions extends NativeTextHost {
     /** Supply CSS and decoration for a native dropdown without changing menu behavior. */
     listboxSkin?: NativeListboxSkin;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
+    /** Supply replaceable caller-owned native frames. Each new value requests an attachment. */
+    borrowedSlot?(this: void, parent: Frame, name: string): BorrowedSlot | undefined;
     /**
      * Lay the view out as CSS does. A frame without `display` is a block: its children stack, fill its width and size
      * it. Text is inline and controls are inline-block: runs of them share wrapping lines. Every element without
@@ -764,6 +767,14 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return attachRef(scope, node.props.ref, scroll.frame) ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "slot": {
+            const borrowed = options.borrowedSlot?.(parent, node.props.name);
+            if (borrowed !== undefined) {
+                const showByDefault = node.props.shown === undefined && node.props.style?.display !== "none";
+                return bindBorrowedSlot(parent, borrowed, scope, (widget, owner) =>
+                    place(widget, parent, node.props, owner, motion, flow)
+                        ?? finishViewNode(owner, mountViewNode(owner, group, "slot", widget, node.props), node.props.nodeRef),
+                showByDefault);
+            }
             const widget = options?.slot?.(parent, node.props.name, scope);
             if (!widget) return fail(`No native widget for slot '${node.props.name}'`);
             return place(widget, parent, node.props, scope, motion, flow)
@@ -811,7 +822,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "image": {
-            const { src, width, height, style, verticalGradient } = node.props;
+            const { src, width, height, style, verticalGradient, nativePixelSnap } = node.props;
             const automatic = flow !== undefined && node.props.anchor === undefined;
             const dimensions = automatic ? undefined : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
             if (dimensions?.ok === false) return dimensions;
@@ -819,6 +830,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const texture = order === undefined || !Number.isInteger(order)
                 ? parent.CreateTexture(undefined, "ARTWORK")
                 : parent.CreateTexture(undefined, "OVERLAY", undefined, drawOrder(order));
+            if (nativePixelSnap === false) {
+                texture.SetSnapToPixelGrid?.(false);
+                texture.SetTexelSnappingBias?.(0);
+            }
             texture.SetTexture(src.path);
             texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
             const paint = createNativePaintState(style, environment);
