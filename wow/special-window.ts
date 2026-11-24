@@ -233,7 +233,7 @@ function bind(registration: Registration, initialOwner: RuntimeScope): Result<Sp
 }
 
 /** One native special-window proxy for a manager. First registration and arming occur at the next clock boundary. */
-export function createSpecialWindowProxy(this: void, parent: Frame, namePrefix: string,
+export function createSpecialWindowProxy(this: void, parent: Frame | undefined, namePrefix: string,
     ownerScope: RuntimeScope | undefined = currentScope()): Result<SpecialWindowProxy> {
     if (!ownerScope?.isActive()) return fail("Special window proxy requires an active scope");
     const prefix = reveal(namePrefix);
@@ -241,7 +241,7 @@ export function createSpecialWindowProxy(this: void, parent: Frame, namePrefix: 
     const [ran, result] = protectNative(() => {
         const list = readList();
         if (list === undefined) return fail("UISpecialFrames is unavailable");
-        if (!isUnprotected(parent)) return fail("Special window parent is protected or inaccessible");
+        if (isSecret(parent) || parent !== undefined && !isUnprotected(parent)) return fail("Special window parent is protected or inaccessible");
 
         const name = prefix + "_" + ++sequence;
         if (occupied(rawField(api, name))) return fail("Special window global name already exists");

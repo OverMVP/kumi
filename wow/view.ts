@@ -199,7 +199,7 @@ function interactiveControlPaint(paint: NativePaintState | undefined, flush?: Ma
     if (paint === undefined || (flush === undefined && onChange === undefined)) return paint;
     return {
         needs: paint.needs,
-        set(state: Parameters<NativePaintState["set"]>[0], active: boolean) {
+        set(this: void, state: Parameters<NativePaintState["set"]>[0], active: boolean) {
             const previous = paint.current();
             const changed = onChange !== undefined && paint.needs(state) && paint.isActive(state) !== active;
             paint.set(state, active);

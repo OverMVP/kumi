@@ -62,10 +62,18 @@ export function createSharedLuaRuntime({ parse, library, compiler, target }) {
     if (compiler !== expectedCompiler || target !== "5.1") {
         throw new Error(`Shared Lua requires TSTL ${expectedCompiler} / Lua 5.1; got TSTL ${compiler} / Lua ${target}. Update the pin and rebuild every bundle together.`);
     }
-    const factory = library.replaceAll("\r\n", "\n").trimEnd();
+    const normalized = library.replaceAll("\r\n", "\n").trimEnd();
+    // TSTL 1.37.1 guards stack collection but not Error stringification. WoW has no debug table.
+    const callerLookup = 'local caller = debug.getinfo(3, "f")';
+    const callerIndex = normalized.indexOf(callerLookup);
+    const factory = normalized.replace(callerLookup,
+        `if debug == nil then return description end\n            ${callerLookup}`);
     const chunk = parseChunk(parse, factory);
     checkFactoryContext(chunk);
     const exports = listExports(chunk.body);
+    if (exports.includes("Error") && (callerIndex === -1 || normalized.indexOf(callerLookup, callerIndex + callerLookup.length) !== -1)) {
+        throw new Error("Pinned TSTL Error stringifier has changed");
+    }
     const manifest = { schema, compiler, target, modules: [{ key: sharedLuaKey, exports, hash: sha256(factory) }] };
     const stamp = `kumi-shared/${schema};tstl=${compiler};lua=${target};sha256=${sha256(JSON.stringify(manifest))}`;
     const quotedStamp = JSON.stringify(stamp);
