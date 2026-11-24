@@ -666,7 +666,8 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 }
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
-    motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle): Failure | undefined {
+    motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
+    rootButton?: (this: void, button: FrameMap["Button"]) => void): Failure | undefined {
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
     const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
     const listboxSkin = node.kind === "listbox" ? options.listboxSkin : undefined;
@@ -895,6 +896,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (created?.ok === false) return created;
             const custom = created?.value;
             const button = custom ?? createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
+            rootButton?.(button);
             const paint = createNativePaintState(node.props.style, environment);
             const startAfter = options.buttonStartAfter?.(parent, node.props);
             const failure = placeFrame(button, parent, node.props, scope, motion, false, flow, paint,
@@ -1375,7 +1377,7 @@ function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, l
     return created.ok ? created.value : created;
 }
 
-/** Build one WoW frame tree and bind reactive props for its mounted lifetime. */
+/** Build one WoW frame tree, or mount an unstyled Button directly under its native parent. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
     const requestedLayer = options?.rootLayer;
@@ -1409,6 +1411,22 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             const child = tree.children.length === 1 ? tree.children[0] : undefined;
             if (!child) return fail("A native view must return one root frame");
             tree = child;
+        }
+        if (tree.kind === "button" && tree.props.unstyled === true) {
+            if (layer !== undefined || options?.rootScale !== undefined || options?.unanchoredRoot === true) {
+                return fail("Native root layer, scale and unanchored placement require a frame root");
+            }
+            if (!accessibleLayerRegion(parent)) return fail("Native root button requires an accessible frame parent");
+            let frame: FrameMap["Button"] | undefined;
+            const theme = extendStyleEnvironment(undefined, options?.theme, isSecret);
+            const failure = mountChild(parent as Frame, tree, owner, mountedOptions, { scope: owner }, motion, theme, undefined, undefined, button => {
+                frame = button;
+                scope.onDispose(() => button.Hide());
+            });
+            if (failure !== undefined) return failure;
+            if (frame === undefined) return fail("Native root button was not mounted");
+            mountedTree = true;
+            return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
         }
         if (tree.kind !== "frame") return fail("A native view must return a frame");
         let frame: Frame;
