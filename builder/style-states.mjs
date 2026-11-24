@@ -1,6 +1,7 @@
 const localClass = /^\.([a-z][a-zA-Z0-9]*)$/;
 const styleStates = new Set(["hover", "active", "focus", "disabled", "checked"]);
-const hexColor = /^#[0-9a-f]{6}$/i;
+const hexColor = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
+const rgbaColor = /^rgba\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d*\.?\d+)\s*\)$/i;
 const opacity = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
 const tokenReference = /^var\((--[a-z][\w-]*)\)$/;
 const textureUrl = /^url\(\s*(["'])([^"']+)\1\s*\)$/;
@@ -31,8 +32,14 @@ function parseBackgroundImage(value) {
     if (relative.split("/").every(segment => pathSegment.test(segment))) return { path };
 }
 
-function stateColor(value) {
+export function parseStyleColor(value) {
     if (hexColor.test(value)) return value;
+    const rgba = rgbaColor.exec(value);
+    if (!rgba) return;
+    const [red, green, blue, alpha] = rgba.slice(1).map(Number);
+    if (red > 255 || green > 255 || blue > 255 || alpha > 1) return;
+    const bytes = alpha === 1 ? [red, green, blue] : [red, green, blue, alpha * 255];
+    return "#" + bytes.map(channel => Math.round(channel).toString(16).padStart(2, "0")).join("");
 }
 
 function stateOpacity(value) {
@@ -40,9 +47,9 @@ function stateOpacity(value) {
 }
 
 const stateProperties = {
-    color: ["color", stateColor],
-    "background-color": ["backgroundColor", stateColor],
-    "border-color": ["borderColor", stateColor],
+    color: ["color", parseStyleColor],
+    "background-color": ["backgroundColor", parseStyleColor],
+    "border-color": ["borderColor", parseStyleColor],
     opacity: ["opacity", stateOpacity],
     "background-image": ["backgroundImage", parseBackgroundImage],
 };
@@ -61,7 +68,7 @@ export function parseStateDeclaration(property, input, tokens) {
 
     const value = parse(token ? tokens.get(token) : input);
     if (value === undefined) throw new Error(`Invalid value for ${property}: ${input}`);
-    return [key, token && parse === stateColor ? `var(${token}, ${value})` : value];
+    return [key, token && parse === parseStyleColor ? `var(${token}, ${value})` : value];
 }
 
 // A stable sort preserves declaration order when specificity and disabled match.

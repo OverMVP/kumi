@@ -1,4 +1,4 @@
-import { parseStateDeclaration, supportsStateProperty } from "./style-states.mjs";
+import { parseStateDeclaration, parseStyleColor, supportsStateProperty } from "./style-states.mjs";
 
 // These are the radii with shipped fill and outline textures.
 export const cssRadii = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
@@ -44,7 +44,7 @@ const integer = numeric("integer", "", Number.isInteger);
 const opacity = numeric("opacity", "", value => value >= 0 && value <= 1);
 const columns = Array.from({ length: 10 }, (_, index) => index + 1);
 const columnCount = numeric("integer", "", value => columns.includes(value), columns);
-const color = { kind: "color", parse: value => /^#[0-9a-f]{6}$/i.test(value) ? value : undefined };
+const color = { kind: "color", parse: parseStyleColor };
 const image = {
     kind: "backgroundImage",
     parse(value) {

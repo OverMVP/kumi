@@ -11,15 +11,24 @@ function digit(code: number) { return code >= 48 && code <= 57; }
 
 function decimal(text: string): number | undefined {
     const start = text.startsWith("-") || text.startsWith("+") ? 1 : 0;
-    let dot = false;
-    let digits = 0;
-    for (let index = start; index < text.length; index++) {
-        const code = text.charCodeAt(index);
-        if (digit(code)) digits++;
-        else if (code === 46 && !dot) dot = true;
-        else return;
+    let index = start;
+    while (digit(text.charCodeAt(index))) index++;
+    const hasWhole = index > start;
+    if (text.charCodeAt(index) === 46) {
+        const fraction = ++index;
+        while (digit(text.charCodeAt(index))) index++;
+        if (fraction === index) return;
+    } else if (!hasWhole) return;
+    const separator = text.charCodeAt(index);
+    if (separator === 69 || separator === 101) {
+        index++;
+        const sign = text.charCodeAt(index);
+        if (sign === 43 || sign === 45) index++;
+        const exponent = index;
+        while (digit(text.charCodeAt(index))) index++;
+        if (exponent === index) return;
     }
-    if (digits === 0 || text.endsWith(".")) return;
+    if (index !== text.length) return;
     const number = Number(text);
     return Number.isFinite(number) ? number : undefined;
 }

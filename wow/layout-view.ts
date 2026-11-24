@@ -395,7 +395,7 @@ function readableString(value: unknown): string | undefined {
     return typeof plain === "string" ? plain : undefined;
 }
 
-function createTextMeasurer(root: Frame, retry: (this: void) => void): NativeLayoutGroup["textMeasure"] {
+function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (this: void) => number): NativeLayoutGroup["textMeasure"] {
     let scratch: FontString | undefined;
     return (text, source) => {
         let lastText: string | undefined;
@@ -406,6 +406,8 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void): NativeLay
         let lastWrap = false;
         let lastWidth: number | undefined;
         let natural: LayoutSize | undefined;
+        let snapped: LayoutSize | undefined;
+        let measuredPixel: number | undefined;
         let wrapped: LayoutSize | undefined;
         let fallback = empty;
         let retried = false;
@@ -443,13 +445,23 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void): NativeLay
                 lastSpacing = validNumber(spacing, true) ? spacing : undefined;
                 lastWrap = wrap;
                 natural = undefined;
+                snapped = undefined;
                 wrapped = undefined;
                 retried = false;
             }
             if (content === "" || content === undefined) return empty;
             if (width === undefined || !wrap) {
                 natural ??= measure(undefined);
-                if (natural !== undefined) return fallback = natural;
+                if (natural !== undefined) {
+                    if (wrap) return fallback = natural;
+                    // The native box snaps both edges independently. Reserve enough pixels for the full label.
+                    const unit = pixel();
+                    if (snapped === undefined || unit !== measuredPixel) {
+                        measuredPixel = unit;
+                        snapped = { width: Math.ceil(natural.width / unit) * unit, height: natural.height };
+                    }
+                    return fallback = snapped;
+                }
             } else {
                 if (lastWidth !== width) {
                     lastWidth = width;
@@ -505,7 +517,8 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         if (pending.length > 0 && scope.isActive() && ++repairs < repairFrames) scope.frameJobs.queue(repairKey, repair, repairJob);
         else pending = [];
     }
-    const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue));
+    let pixel = 1;
+    const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue), () => pixel);
 
     function layout(this: void) {
         const attempt = protect(() => {
@@ -518,9 +531,9 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
                 const safe = acceptRegion(item.region);
                 if (!safe.ok) return safe;
             }
+            pixel = localPixel(frame);
             const result = solveLayout(tree.node, { width: availableWidth });
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
-            const pixel = localPixel(frame);
             committing = true;
             const moved: NativeLayoutItem[] = [];
             commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved);

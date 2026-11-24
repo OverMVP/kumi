@@ -227,6 +227,7 @@ interface NativeProps {
         checked: Binding<boolean>;
         disabled?: Binding<boolean>;
         label: string;
+        ariaLabel?: string;
         onChange?(this: void, checked: boolean): void;
     };
     range: ElementLayout<"range"> & {
