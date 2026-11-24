@@ -127,6 +127,8 @@ export interface NativeViewOptions extends NativeTextHost {
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
     input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope, hint?: FontString): void;
+    /** Supply default CSS for an edit box and its placeholder. Unstyled boxes keep their own surface and insets. */
+    inputSkin?: NativeControlSkinStyle;
     /** Style a native check button and its caption with host-owned art. State textures follow `SetChecked`/`SetEnabled`. */
     checkbox?(this: void, check: FrameMap["CheckButton"], caption: FontString, props: Element<"checkbox">["props"], scope: RuntimeScope): void;
     /** Supply decorative children and CSS for a native check button with the usual native input. */
@@ -597,7 +599,7 @@ function hideCheckboxArt(check: FrameMap["CheckButton"], caption: FontString) {
 
 function bindSkinCaption(caption: FontString, label: string, style: StyleClass, scope: RuntimeScope,
     options: NativeViewOptions, environment?: StyleEnvironment,
-    position?: { parent: Frame; onTextPaint: NonNullable<Parameters<typeof bindTextColor>[3]> }) {
+    position?: { parent: Frame; onTextPaint?: Parameters<typeof bindTextColor>[3] }) {
     const prepared = prepareCssStyle(scope, { style: resolveStyleClasses(style).style }, environment, false);
     if (!prepared.ok) return prepared;
     const props = prepared.value.props;
@@ -657,8 +659,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
     const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
     const listboxSkin = node.kind === "listbox" ? options.listboxSkin : undefined;
-    const skin = checkboxSkin ?? rangeSkin ?? listboxSkin;
-    if (skin !== undefined && (node.kind === "checkbox" || node.kind === "range" || node.kind === "listbox")) {
+    const inputSkin = node.kind === "editbox" ? options.inputSkin : undefined;
+    const styledInput = node.kind === "editbox" && node.props.unstyled !== true ? inputSkin : undefined;
+    const skin = checkboxSkin ?? rangeSkin ?? listboxSkin ?? styledInput;
+    if (skin !== undefined && (node.kind === "checkbox" || node.kind === "range" || node.kind === "listbox" || node.kind === "editbox")) {
         const { style } = resolveStyleClasses(skin.control, node.props.style);
         node = { ...node, props: { ...node.props, style } } as UIElement;
     }
@@ -667,9 +671,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const interactive = (node.kind === "button" || node.kind === "editbox") && style?.stateStyles?.some(variant =>
         variant.when.some(state => state === "hover" || state === "active" || state === "disabled"
             || (node.kind === "editbox" && state === "focus"))) === true;
-    const manualControl = skin !== undefined || interactive ? options.manualControl?.(scope, skin !== undefined) : undefined;
+    const skinnedHint = inputSkin !== undefined && node.kind === "editbox" && node.props.placeholder !== undefined && node.props.placeholder !== "";
+    const decorated = skin !== undefined || skinnedHint;
+    const manualControl = decorated || interactive ? options.manualControl?.(scope, decorated) : undefined;
     scope = manualControl?.scope ?? scope;
-    const theme = skin?.defaultTheme;
+    const theme = (skin ?? (skinnedHint ? inputSkin : undefined))?.defaultTheme;
     const defaults = extendStyleEnvironment(undefined, typeof theme === "function" ? theme(parent, scope, manualControl?.flush) : theme, isSecret);
     const parentEnvironment: StyleEnvironment | undefined = inherited === undefined || defaults === undefined
         ? inherited ?? defaults
@@ -893,6 +899,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "editbox": {
             const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
             const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
+            if (styledInput !== undefined) {
+                for (const raw of [...edit.GetRegions()]) {
+                    const region = reveal(raw) as Texture | undefined;
+                    if (region !== undefined && reveal(region.GetObjectType()) === "Texture") region.Hide();
+                }
+            }
             if (unstyled) edit.SetFontObject(GameFontNormal);
             const paint = createNativePaintState(node.props.style, environment);
             const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
@@ -922,20 +934,25 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (bound) return bound;
             if (onChange || hint) {
                 edit.SetScript("OnTextChanged", (_, userInput) => {
-                    if (!userInput || !enabled || !scope.isActive()) return;
+                    if (!scope.isActive()) return;
+                    if (userInput ? !enabled : !skinnedHint) return;
                     const text = reveal(edit.GetText());
                     if (text === undefined) return;
                     hint?.SetShown(text === "");
-                    onChange?.(text);
+                    if (userInput) onChange?.(text);
                 });
             }
             const focusPaint = paint?.needs("focus") === true;
-            if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", () => {
+            const nativeFocus = styledInput === undefined ? undefined : edit.GetScript("OnEditFocusGained");
+            const nativeBlur = styledInput === undefined ? undefined : edit.GetScript("OnEditFocusLost");
+            if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", frame => {
+                nativeFocus?.(frame);
                 if (!enabled || !scope.isActive()) return;
                 if (focusPaint) eventPaint?.set("focus", true);
                 onFocus?.();
             });
-            if (onBlur || focusPaint) edit.SetScript("OnEditFocusLost", () => {
+            if (onBlur || focusPaint) edit.SetScript("OnEditFocusLost", frame => {
+                nativeBlur?.(frame);
                 if (!scope.isActive()) return;
                 if (focusPaint) eventPaint?.set("focus", false);
                 onBlur?.();
@@ -948,8 +965,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (onEscape) edit.SetScript("OnEscapePressed", () => { if (enabled && scope.isActive()) onEscape(); });
             scope.onDispose(() => {
                 edit.SetScript("OnTextChanged", undefined);
-                if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", undefined);
-                edit.SetScript("OnEditFocusLost", undefined);
+                if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", nativeFocus);
+                edit.SetScript("OnEditFocusLost", nativeBlur);
                 if (onEnter) edit.SetScript("OnEnterPressed", undefined);
                 if (onEscape) edit.SetScript("OnEscapePressed", undefined);
                 edit.ClearFocus();
@@ -968,9 +985,25 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 scope.onDispose(() => ref(undefined));
             }
             options?.input?.(edit, node.props, scope, hint);
-            const insets = unstyled ? bindEditInsets(edit, style?.padding, scope) : undefined;
+            if (styledInput !== undefined) {
+                function syncEnabled() {
+                    const actual = reveal(edit.IsEnabled());
+                    if (actual === undefined) return;
+                    enabled = actual;
+                    eventPaint?.set("disabled", !actual);
+                }
+                syncEnabled();
+                const hooked = hookSecureMethod(edit, "SetEnabled", syncEnabled, scope);
+                if (!hooked.ok) return hooked;
+            }
+            if (hint !== undefined && placeholder !== undefined && inputSkin !== undefined) {
+                const styled = bindSkinCaption(hint, placeholder, inputSkin.caption, scope, options, environment,
+                    styledInput === undefined ? undefined : { parent: edit });
+                if (styled !== undefined) return styled;
+            }
+            const insets = unstyled || styledInput !== undefined ? bindEditInsets(edit, style?.padding, scope) : undefined;
             if (insets !== undefined) return insets;
-            const authoredColor = unstyled && (style?.color !== undefined
+            const authoredColor = (unstyled || styledInput !== undefined) && (style?.color !== undefined
                 || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true);
             const text = paint?.usesColor === true || authoredColor
                 ? bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle }, undefined, {
@@ -980,7 +1013,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 }) : undefined;
             return text ?? bindFramePaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle)
                 ?? (eventPaint === undefined ? undefined
-                    : bindElementEvents(edit, {}, scope, options.newEventScope, options.elementEvents, undefined, true, undefined, eventPaint))
+                    : bindElementEvents(edit, {}, scope, options.newEventScope, options.elementEvents, undefined, true, undefined,
+                        eventPaint, styledInput !== undefined))
                 ?? finishViewNode(scope, mountViewNode(scope, group, "editbox", edit, node.props), node.props.nodeRef);
         }
         case "checkbox": {
