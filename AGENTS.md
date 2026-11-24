@@ -181,6 +181,8 @@ Pass secret text directly to a FontString without using it in formatting, compar
 
 Use the typed anchor and texture-coordinate APIs to capture and restore native regions.
 
+- Use `anchorNativeRegion` for layouts that follow external WoW regions, measured offsets, or native animation. Use CSS or JSX for geometry owned by a view. Snapshot anchors with `captureNativeAnchors` before temporarily taking over a host frame and restore them with `restoreNativeAnchors`.
+
 `kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
 `createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Service modules declare local providers with typed tokens and factories and export only registered tokens. Provider dependencies resolve inside the owning module. Keep raw host data outside the inter-module import graph. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`. Providers can inject `moduleScope` with a host fork function. Register cleanup as resources are acquired. Failed attempts dispose their own scope and preserve resolved import scopes.

@@ -12,6 +12,8 @@ export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle
 export { reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
+export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, readNativeAnchor, restoreNativeAnchors,
+    type NativeAnchor, type NativeAnchorPoint, type NativeAnchorRegion } from "./native-placement";
 export { mountNativeWidthReserve, setNativeRightInset } from "./width-reserve";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
 export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "./secure-clicks";
