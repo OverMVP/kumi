@@ -67,8 +67,9 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
     }
 
     function colorSource(this: void): Result<string | undefined> {
-        const current = paint?.usesColor === true ? paint.current().color : undefined;
-        const authored = current ?? color ?? (live === undefined ? style?.color : live().color);
+        const current = paint?.usesColor === true ? paint.evaluate() : undefined;
+        if (current?.ok === false) return current;
+        const authored = current?.value.color ?? color ?? (live === undefined ? style?.color : live().color);
         if (authored === undefined) return parent?.color?.() ?? ok(undefined);
         const plain = styleValue(authored, isSecret);
         if (!plain.ok || plain.value === undefined) return plain;

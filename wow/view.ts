@@ -112,7 +112,28 @@ export interface NativeViewOptions extends NativeTextHost {
     cssFlow?: boolean;
 }
 
-type MountOptions = NativeViewOptions & { newEventScope(this: void): RuntimeScope; mediaContainer?: Frame };
+type MountOptions = NativeViewOptions & {
+    newEventScope(this: void): RuntimeScope;
+    manualButton?(this: void, owner: RuntimeScope): ManualButtonBindings | undefined;
+    mediaContainer?: Frame;
+};
+
+interface ManualButtonBindings {
+    scope: RuntimeScope;
+    flush(this: void): void;
+}
+
+function interactiveButtonPaint(paint: NativePaintState | undefined, flush?: ManualButtonBindings["flush"]) {
+    if (paint === undefined || flush === undefined) return paint;
+    return {
+        needs: paint.needs,
+        set(state: Parameters<NativePaintState["set"]>[0], active: boolean) {
+            const previous = paint.current();
+            paint.set(state, active);
+            if (paint.current() !== previous) flush();
+        },
+    };
+}
 
 function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptions) {
     if (options.media === undefined) return fail("Media queries require a breakpoint table in the native view options");
@@ -520,6 +541,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
     const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
     let style = props?.style;
+    const manualButton = node.kind === "button" && style?.stateStyles?.some(variant =>
+        variant.when.some(state => state === "hover" || state === "active" || state === "disabled")) === true
+        ? options.manualButton?.(scope) : undefined;
+    scope = manualButton?.scope ?? scope;
     const media = node.mediaReads !== undefined || style?.mediaStyles !== undefined ? bindViewMedia(node, scope, options) : undefined;
     if (media?.ok === false) return media;
     let liveStyle: ReadCssStyle | undefined;
@@ -719,7 +744,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return bindFramePaint(button, node.props.style, paint, scope, options, motion, environment, liveStyle,
                 label === undefined ? undefined : { read: () => label.GetTextColor(), write: (r, g, b, a) => label.SetTextColor(r, g, b, a) })
                 ?? attachRef(scope, node.props.ref, button)
-                ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined, logical, paint)
+                ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined,
+                    logical, interactiveButtonPaint(paint, manualButton?.flush))
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "editbox": {
@@ -961,30 +987,45 @@ function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["sr
 
 function manualBindings(scope: RuntimeScope) {
     const effects = new Set<Job>();
-    const bindingScope: RuntimeScope = {
-        ...scope,
-        watchEffect(effect) {
-            const first = scope.protect(effect);
-            if (!first.ok) return first;
-            if (first.value) return first.value;
-            effects.add(effect);
-            return ok(() => { effects.delete(effect); });
-        },
-    };
+    let flushing = false;
+    // Keep host commits in mount order and let a pointer event refresh only its button subtree.
+    function bindingScope(local?: Set<Job>): RuntimeScope {
+        return {
+            ...scope,
+            watchEffect(effect) {
+                const first = scope.protect(effect);
+                if (!first.ok) return first;
+                if (first.value) return first.value;
+                effects.add(effect);
+                local?.add(effect);
+                return ok(() => { effects.delete(effect); local?.delete(effect); });
+            },
+        };
+    }
+    const owner = bindingScope();
     scope.onDispose(() => effects.clear());
 
-    function flush() {
-        if (!scope.isActive()) return ok(undefined);
+    function flush(batch: Set<Job> = effects) {
+        if (flushing || !scope.isActive()) return ok(undefined);
+        flushing = true;
         const result = scope.protect(() => {
-            for (const effect of effects) {
+            for (const effect of batch) {
                 const failure = effect();
                 if (failure) return failure;
             }
         });
+        flushing = false;
         return result.ok ? result.value ?? ok(undefined) : result;
     }
 
-    return { scope: bindingScope, flush };
+    function button(parent: RuntimeScope): { scope: RuntimeScope; flush(this: void): ReturnType<typeof flush> } | undefined {
+        if (parent !== owner) return;
+        const local = new Set<Job>();
+        scope.onDispose(() => local.clear());
+        return { scope: bindingScope(local), flush: () => flush(local) };
+    }
+
+    return { scope: owner, flush: () => flush(), button };
 }
 
 function readRootLayer(layer: NativeRootLayer): Result<NativeRootLayer> {
@@ -1051,10 +1092,20 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
     const layer = checkedLayer?.value;
     const scope = runtime.scope();
     const manual = options?.bindings === "manual" ? manualBindings(scope) : undefined;
+    let mountedTree = false;
     const result = withReactiveScope(scope, () => {
         const mark = markMediaReads();
         let tree = attachMediaReads(render(scope), mark);
-        const mountedOptions = { ...options, newEventScope: () => runtime.scope() };
+        const mountedOptions: MountOptions = { ...options, newEventScope: () => runtime.scope() };
+        if (manual !== undefined) mountedOptions.manualButton = owner => {
+            const button = manual.button(owner);
+            if (button === undefined) return;
+            return { scope: button.scope, flush: () => {
+                if (!mountedTree) return;
+                const flushed = button.flush();
+                if (!flushed.ok) api.geterrorhandler()(flushed.reason);
+            } };
+        };
         const owner = manual?.scope ?? scope;
         let motion: TransitionOptions | undefined;
         while (tree.kind === "transition" || tree.kind === "fragment") {
@@ -1090,6 +1141,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         const failure = mountFrame(frame, parent, tree, owner, mountedOptions, { scope: owner }, motion, theme,
             layer?.level !== undefined, undefined, undefined, liveStyle);
         if (failure) return failure;
+        mountedTree = true;
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
     });
     const mounted = result.ok ? result.value : result;
