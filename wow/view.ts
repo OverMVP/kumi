@@ -18,7 +18,7 @@ import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurfac
 import type { CssSurfaceOptions } from "./css-surfaces";
 import { prepareDropdownArt } from "./dropdown-art";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
-import { mountScrollView, type CreateScrollArea } from "./scroll-view";
+import { mountScrollView, type CreateScrollArea, type ScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
@@ -51,7 +51,7 @@ declare module "../src/elements" {
     /** Native handles passed to JSX `ref` callbacks in WoW. */
     interface NativeHandles {
         frame: Frame;
-        scrollview: Frame;
+        scrollview: ScrollArea;
         image: Texture;
         text: FontString;
         statusbar: StatusBar;
@@ -728,6 +728,13 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         ?? finishViewNode(scope, logical, node.props.nodeRef);
 }
 
+function imageFillsAxis(length: NativeStyle["width"], start: NativeStyle["left"], end: NativeStyle["right"]): boolean {
+    if (start === undefined || end === undefined) return false;
+    const value = reveal(length);
+    // With auto sizing, two insets determine the rendered dimension. Keep the existing edge-to-edge 100% form.
+    return length === undefined || value === "auto" || value === "100%" && reveal(start) === 0 && reveal(end) === 0;
+}
+
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
@@ -910,9 +917,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const { src, width, height, style, verticalGradient, nativePixelSnap, nativeDesaturated } = node.props;
             const automatic = flow !== undefined && node.props.anchor === undefined;
             const fillsParent = node.props.anchor === undefined && width === undefined && height === undefined
-                && style?.position === "absolute" && reveal(style.width) === "100%" && reveal(style.height) === "100%"
-                && reveal(style.left) === 0 && reveal(style.right) === 0 && reveal(style.top) === 0 && reveal(style.bottom) === 0
-                && style.margin === undefined && style.autoMargin === undefined;
+                && style?.position === "absolute" && style.margin === undefined && style.autoMargin === undefined
+                && imageFillsAxis(style.width, style.left, style.right) && imageFillsAxis(style.height, style.top, style.bottom);
             const dimensions = automatic || fillsParent ? undefined
                 : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
             if (dimensions?.ok === false) return dimensions;

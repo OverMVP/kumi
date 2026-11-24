@@ -181,6 +181,7 @@ Pass secret text directly to a FontString without using it in formatting, compar
 
 Use the typed anchor and texture-coordinate APIs to capture and restore native regions.
 
+- Outside combat, absolute CSS can position an otherwise eligible child against its protected parent. The parent stays an anchor target and the child still passes the normal geometry checks. Images with opposing insets and auto sizing stretch to those insets.
 - Use `anchorNativeRegion` for layouts that follow external WoW regions, measured offsets, or native animation. Use CSS or JSX for geometry owned by a view. Snapshot anchors with `captureNativeAnchors` before temporarily taking over a host frame and restore them with `restoreNativeAnchors`.
 
 `kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.

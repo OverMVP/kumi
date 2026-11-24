@@ -145,7 +145,7 @@ function layoutFailure(region: Geometry, kind: string, role: Role, reason: strin
     return { ok: false, reason: `${reason} (layout ${role}: ${description})`, combat };
 }
 
-function acceptRegion(region: Geometry, role: Role = "region"): Result<void> {
+function acceptRegion(region: Geometry, role: Role = "region", placement?: "absolute"): Result<void> {
     if (!canAccessRegion(region)) return fail("Layout region is inaccessible");
     const kind = reveal(region.GetObjectType());
     if (kind === undefined) return fail("Layout region is unreadable");
@@ -159,6 +159,13 @@ function acceptRegion(region: Geometry, role: Role = "region"): Result<void> {
         const [state, explicit] = region.IsProtected();
         const protectedState = reveal(state);
         const explicitState = reveal(explicit);
+        if (role === "anchor" && placement === "absolute" && protectedState === true && explicitState === true) {
+            // Absolute placement changes the child only. A protected parent can be its anchor outside combat.
+            if (reveal(api.InCombatLockdown()) !== false) {
+                return layoutFailure(region, kind, role, "Absolute layout is waiting for its protected anchor to leave combat.", true);
+            }
+            return ok(undefined);
+        }
         const inherited = protectedState === true && explicitState === false;
         const unsafe = "Layout requires unprotected frames. Use an explicit anchor for protected frames.";
         if (explicitState === true || protectedState !== false && !inherited) return layoutFailure(region, kind, role, unsafe);
@@ -176,14 +183,14 @@ function acceptRegion(region: Geometry, role: Role = "region"): Result<void> {
     return ok(undefined);
 }
 
-function acceptParent(parent: FrameParent, initialRole: Role = "anchor"): Result<Frame> {
+function acceptParent(parent: FrameParent, initialRole: Role = "anchor", placement?: "absolute"): Result<Frame> {
     let current = reveal(parent) as Frame | undefined;
     if (current === undefined) return fail("Layout requires a readable native parent");
     const initial = current;
     const visited = new Set<Frame>();
     while (current !== undefined) {
         if (visited.has(current) || typeof current.IsProtected !== "function") return fail("Layout requires readable parent protection");
-        const accessible = acceptRegion(current, current === initial ? initialRole : "ancestor");
+        const accessible = acceptRegion(current, current === initial ? initialRole : "ancestor", placement);
         if (!accessible.ok) return accessible;
         visited.add(current);
         const owner = current.GetParent();
@@ -193,9 +200,9 @@ function acceptParent(parent: FrameParent, initialRole: Role = "anchor"): Result
     return ok(initial);
 }
 
-export function validateLayoutParent(this: void, region: Geometry, parent: FrameParent): Result<Frame> {
+export function validateLayoutParent(this: void, region: Geometry, parent: FrameParent, placement?: "absolute"): Result<Frame> {
     const safe = acceptRegion(region);
-    return safe.ok ? acceptParent(parent) : safe;
+    return safe.ok ? acceptParent(parent, "anchor", placement) : safe;
 }
 
 function readSize(region: Pick<Geometry, "GetSize">): LayoutSize {

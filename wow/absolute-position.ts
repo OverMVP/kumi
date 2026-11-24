@@ -88,7 +88,7 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         const anotherY = fillY ? (bottom.value ?? 0) + moving : nextY;
         if (!needsRepair && point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY
             && previousStart === after && previousEnd === before) return;
-        const permitted = validateLayoutParent(region, parent);
+        const permitted = validateLayoutParent(region, parent, "absolute");
         if (!permitted.ok) return permitted;
         const start = after === undefined ? permitted : validateLayoutParent(region, after);
         if (!start.ok) return start;
