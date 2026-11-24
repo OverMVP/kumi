@@ -257,16 +257,17 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         const { insets, colors } = read.value;
         if (artwork !== undefined) {
             const edge = colors.top;
-            if (radius <= 0 || !insets.every(amount => amount === 1) || edge === undefined
+            if (!insets.every(amount => amount === 1) || edge === undefined
                 || !borderSides.every(side => colors[side]?.literal === edge.literal)) {
-                return fail("Native rounded art requires a positive radius and a uniform 1px CSS border");
+                return fail("Native rounded art requires a uniform 1px CSS border");
             }
             const configured = scope.protect(() => {
+                const initial = outline === undefined;
                 if (outline === undefined) {
                     outline = makeLayer("BORDER", -8, false);
                     outline.texture.SetAllPoints(frame);
                 }
-                if (previousRadius !== radius) {
+                if (initial || previousRadius !== radius) {
                     if (color !== undefined) artwork(color.texture, radius, false);
                     artwork(outline.texture, radius, true);
                     previousRadius = radius;

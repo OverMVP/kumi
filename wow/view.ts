@@ -30,7 +30,8 @@ import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
 import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
-import { bindStatePaint, createNativePaintState, type NativePaintState, type NativeStateColor, type TextColorStateChange } from "./state-paint";
+import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
+    type NativeStateColor, type TextColorStateChange } from "./state-paint";
 import type { FlexNode } from "../src/flex-layout";
 
 type Frame = FrameMap["Frame"];
@@ -135,6 +136,8 @@ export interface NativeViewOptions extends NativeTextHost {
     buttonStartAfter?(this: void, parent: Frame, props: Element<"button">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     /** Duration in seconds for native text inheriting an interactive button's CSS color. Zero paints immediately. */
     inheritedTextColorDuration?(this: void, change: TextColorStateChange): number;
+    /** Set scoped color timing for a button's CSS surface and foreground. Increment repaint to finish its current colors. */
+    buttonPaintMotion?(this: void, button: FrameMap["Button"], props: Element<"button">["props"]): NativeButtonPaintMotion | undefined;
     /** Observe a native Button's changed CSS input flag. Return true to flush changed manual bindings. */
     buttonPaintStateChanged?(this: void, button: FrameMap["Button"], state: Parameters<NativePaintState["set"]>[0],
         active: boolean): boolean | void;
@@ -284,9 +287,9 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     const height = props.height ?? props.style?.height;
     const absoluteOffset = absolute && motion !== undefined ? ref(0) : undefined;
     const baseOpacity = props.opacity ?? props.style?.opacity;
-    const drawAlpha = paint?.usesOpacity === true ? () => {
+    const drawAlpha = paint?.usesOpacity === true ? (force = false) => {
         const next = (stateOpacity ?? opacity) * motionAlpha;
-        if (lastAlpha === next) return;
+        if (!force && lastAlpha === next) return;
         region.SetAlpha(next);
         lastAlpha = next;
     } : undefined;
@@ -332,12 +335,16 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         }) : undefined);
     if (layoutFailure) return layoutFailure;
     if (drawAlpha !== undefined && paint !== undefined) {
+        let previousRepaint: number | undefined;
         const opacityPaint = scope.watchEffect(() => {
             const appearance = paint.evaluate();
             if (!appearance.ok) return appearance;
+            const repaint = paint.repaint?.value;
+            const force = previousRepaint !== undefined && previousRepaint !== repaint;
+            previousRepaint = repaint;
             const next = reveal(appearance.value.opacity);
             stateOpacity = next;
-            drawAlpha();
+            drawAlpha(force);
         });
         if (!opacityPaint.ok) return opacityPaint;
     }
@@ -492,7 +499,7 @@ function bindRegionEvents(parent: Frame, region: Region, props: Element<"text">[
 
 function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor,
-    nativeRoundedArt?: true) {
+    nativeRoundedArt?: true, buttonTiming?: ButtonPaintTiming) {
     if (nativeRoundedArt === true && style === undefined) return fail("Native rounded art requires CSS surface styles");
     if (style?.overflow === "hidden") {
         if (typeof frame.SetClipsChildren !== "function") return fail("CSS overflow hidden requires native clipping");
@@ -501,16 +508,16 @@ function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaint
     if (style !== undefined && (nativeRoundedArt === true || hasCssSurface(style, paint))) {
         const surface = mountCssSurface(scope, frame, style, paint, options.rounded, environment, liveStyle, nativeRoundedArt);
         if (!surface.ok) return surface;
-        return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
+        return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle, buttonTiming },
             { parent: frame, anchor: frame, base: style, css: surface.value }, color);
     }
     if (liveStyle !== undefined && style?.mediaStyles?.some(variant => variant.style.backgroundColor !== undefined
         || variant.style.styleTokens?.some(recipe => recipe.path[0] === "backgroundColor") === true) === true) {
-        return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
+        return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle, buttonTiming },
             { parent: frame, anchor: frame, base: { backgroundColor: style.backgroundColor ?? "" } }, color);
     }
     if (paint === undefined) return mountBackground(frame, style?.backgroundColor, scope, environment);
-    return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
+    return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle, buttonTiming },
         { parent: frame, anchor: frame }, color);
 }
 
@@ -557,13 +564,13 @@ function captureStatusBarTint(bar: StatusBar) {
 function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
     setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined,
     motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, inheritedColor?: NativeTextStyle["color"],
-    variables?: StyleVariables) {
+    variables?: StyleVariables, buttonTiming?: ButtonPaintTiming, visible?: (this: void) => boolean) {
     const hasColor = inheritedColor !== undefined || style?.color !== undefined || paint?.usesColor === true
         || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true;
     if (!hasColor) return;
 
     let restoreTint: (() => void) | undefined;
-    return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion }, undefined, {
+    return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, buttonTiming, visible }, undefined, {
         fallback: () => {
             const current = liveStyle?.() ?? style;
             const authored = current?.color;
@@ -861,7 +868,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 changedMetrics();
             });
             return configured ?? (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color,
-                undefined, typographyStyle?.colorMotion, options.reduceMotion))
+                undefined, typographyStyle?.colorMotion, options.reduceMotion, typographyStyle?.buttonTiming))
                 ?? bindRegionPaint(parent, text, style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
                     : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
                         write: (r, g, b, a) => text.SetTextColor(r, g, b, a) })
@@ -916,9 +923,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 } else texture.SetColorTexture(...verticalGradient.fallback);
             }
             options?.image?.(texture, parent, node.props);
+            const inherited = node.props.inheritColor === true ? typography : undefined;
             return bindNativeTint(scope, style, paint, options, (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
-                () => captureImageTint(texture), motion, environment, liveStyle, node.props.inheritColor === true ? typography?.color : undefined,
-                node.props.cssVars)
+                () => captureImageTint(texture), motion, environment, liveStyle, inherited?.color,
+                node.props.cssVars, inherited?.buttonTiming, inherited?.buttonTiming === undefined ? undefined : () => reveal(texture.IsVisible()) === true)
                 ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
                 ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
@@ -950,13 +958,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const button = custom ?? createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
             rootButton?.attach(button);
             const duration = options.inheritedTextColorDuration;
-            const paint = createNativePaintState(node.props.style, environment, duration !== undefined);
+            const colorMotion = options.buttonPaintMotion?.(button, node.props);
+            const paint = createNativePaintState(node.props.style, environment, duration !== undefined, colorMotion?.repaint);
+            const buttonTiming: ButtonPaintTiming | undefined = colorMotion === undefined ? undefined
+                : { ...colorMotion, change: paint?.colorChange, visible: () => reveal(button.IsVisible()) === true };
             const startAfter = options.buttonStartAfter?.(parent, node.props);
             const geometry = rootButton?.unanchored === true ? { ...node.props, unanchored: true } : node.props;
-            const failure = placeFrame(button, parent, geometry, scope, motion, false, flow, paint,
-                startAfter === undefined ? undefined : { kind: "button", target: startAfter })
-                ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
-                ?? (disabled === undefined ? undefined : bind(scope, disabled, next => {
+            const bindFlags = () => (disabled === undefined ? undefined : bind(scope, disabled, next => {
                     if (isSecret(next)) return;
                     button.SetEnabled(!next);
                     paint?.set("disabled", next);
@@ -964,24 +972,34 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     const selected = reveal(next);
                     if (selected !== undefined) paint.set("checked", selected);
                 }));
+            // In a manual paint batch the authored flags must refresh before opacity and color consume them.
+            const failure = (buttonTiming === undefined ? undefined : bindFlags())
+                ?? placeFrame(button, parent, geometry, scope, motion, false, flow, paint,
+                    startAfter === undefined ? undefined : { kind: "button", target: startAfter })
+                ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
+                ?? (buttonTiming === undefined ? bindFlags() : undefined);
             if (failure) return failure;
             if (disabled === undefined && paint?.needs("disabled") === true) paint.set("disabled", reveal(button.IsEnabled()) === false);
             const logical = mountViewNode(scope, group, "button", button, node.props);
             bindButtonDrag(button, scope, node.props);
-            const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle, duration);
+            const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle, duration, buttonTiming);
             for (const child of node.children) {
                 const childFailure = mountChild(button, child, scope, options, logical, undefined, environment, undefined, appearance);
                 if (childFailure) return childFailure;
             }
             const label = paint?.usesColor === true ? button.GetFontString() : undefined;
             const observedState = options.buttonPaintStateChanged;
+            const stateChanged = observedState === undefined && buttonTiming === undefined ? undefined
+                : (state: Parameters<NativePaintState["set"]>[0], active: boolean) => {
+                    const refresh = observedState?.(button, state, active);
+                    return buttonTiming !== undefined || refresh === true;
+                };
             return bindFramePaint(button, node.props.style, paint, scope, options, motion, environment, liveStyle,
                 label === undefined ? undefined : { read: () => label.GetTextColor(), write: (r, g, b, a) => label.SetTextColor(r, g, b, a) },
-                node.props.nativeRoundedArt)
+                node.props.nativeRoundedArt, buttonTiming)
                 ?? attachRef(scope, node.props.ref, button)
                 ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined,
-                    logical, interactiveControlPaint(paint, manualControl?.flush, observedState === undefined ? undefined
-                        : (state, active) => observedState(button, state, active)))
+                    logical, interactiveControlPaint(paint, manualControl?.flush, stateChanged))
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "editbox": {

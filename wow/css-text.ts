@@ -9,7 +9,7 @@ import { readCssColor } from "./css-color";
 import type { FontString, FrameMap } from "./frames";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal, type SecretValue } from "./native";
-import type { NativePaintState, TextColorStateChange } from "./state-paint";
+import { bindColorChannel, type ButtonPaintTiming, type NativePaintState, type TextColorStateChange } from "./state-paint";
 
 type Transform = NonNullable<CssV1Style["textTransform"]>;
 type ColorRead = (this: void) => Result<string | undefined>;
@@ -34,6 +34,7 @@ interface TextColorMotion {
 export type NativeTextStyle = TypographySources & {
     readonly color?: ColorRead;
     readonly colorMotion?: TextColorMotion;
+    readonly buttonTiming?: ButtonPaintTiming;
     readonly shadowEnvironment?: StyleEnvironment;
 };
 
@@ -76,10 +77,10 @@ function read<T>(value: Value<T> | undefined): T | undefined {
 /** Carry nearest property sources through the logical JSX mount, including portal branches. */
 export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined, style: NativeStyle | undefined,
     environment?: StyleEnvironment, paint?: NativePaintState, color?: Binding<string>,
-    live?: (this: void) => NativeStyle, duration?: TextColorDuration): NativeTextStyle | undefined {
+    live?: (this: void) => NativeStyle, duration?: TextColorDuration, buttonTiming?: ButtonPaintTiming): NativeTextStyle | undefined {
     if (style?.fontSize === undefined && style?.fontWeight === undefined && style?.textAlign === undefined
         && style?.textShadow === undefined && style?.textTransform === undefined && style?.color === undefined
-        && color === undefined && paint?.usesColor !== true) return parent;
+        && color === undefined && paint?.usesColor !== true && buttonTiming === undefined) return parent;
 
     function property<Key extends keyof Typography>(name: Key): Value<Typography[Key]> | undefined {
         const initial: Partial<Typography> | undefined = style;
@@ -115,6 +116,7 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
         color: ownColor ? colorSource : parent?.color,
         colorMotion: !ownColor ? parent?.colorMotion
             : duration === undefined || colorChange === undefined ? undefined : { change: colorChange, duration },
+        buttonTiming: buttonTiming ?? parent?.buttonTiming,
     };
 }
 
@@ -128,9 +130,19 @@ function nativeColor(text: FontString): RGBA {
 /** Subscribe only when a color source is present, and never schedule geometry from a paint write. */
 export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined,
     onTextPaint?: (this: void, paint: (this: void) => Failure | undefined) => void,
-    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean): Failure | undefined {
+    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean, buttonTiming?: ButtonPaintTiming): Failure | undefined {
     if (source === undefined) return;
     const readColor = source;
+    if (buttonTiming !== undefined) {
+        let original: RGBA | undefined;
+        return bindColorChannel(scope, readColor, undefined, (r, g, b, a) => {
+            original ??= nativeColor(text);
+            text.SetTextColor(r, g, b, a);
+        }, { buttonTiming, reduceMotion, visible: () => reveal(text.IsVisible()) === true }, () => {
+            if (original !== undefined) text.SetTextColor(...original);
+            original = undefined;
+        });
+    }
     let fallback: RGBA | undefined;
     let previous: string | undefined;
     let drawn: Readonly<RGBA> | undefined;
