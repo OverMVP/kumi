@@ -84,6 +84,13 @@ interface NativeControlSkinStyle {
         | ((this: void, parent: Frame, scope: RuntimeScope, flush?: (this: void) => void) => StyleVariables);
 }
 
+interface NativeInputSkin extends NativeControlSkinStyle {
+    /** Extend this skin to unstyled edit boxes without selecting a native template. */
+    readonly unstyled?: true;
+    /** Keep a native caption when the authored placeholder is an empty string. */
+    readonly emptyCaption?: true;
+}
+
 export interface NativeCheckboxSkin extends NativeControlSkinStyle {
     render(this: void, check: FrameMap["CheckButton"], checked: ReadonlyRef<boolean>, flush?: (this: void) => void): UIElement;
 }
@@ -146,7 +153,7 @@ export interface NativeViewOptions extends NativeTextHost {
     /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
     input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope, hint?: FontString): void;
     /** Supply default CSS for an edit box and its placeholder. Unstyled boxes keep their own surface and insets. */
-    inputSkin?: NativeControlSkinStyle;
+    inputSkin?: NativeInputSkin;
     /** Style a native check button and its caption with host-owned art. State textures follow `SetChecked`/`SetEnabled`. */
     checkbox?(this: void, check: FrameMap["CheckButton"], caption: FontString, props: Element<"checkbox">["props"], scope: RuntimeScope): void;
     /** Supply decorative children and CSS for a native check button with the usual native input. */
@@ -714,12 +721,12 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
-    rootButton?: { unanchored?: boolean; attach(this: void, button: FrameMap["Button"]): void }): Failure | undefined {
+    rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
     const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
     const listboxSkin = node.kind === "listbox" ? options.listboxSkin : undefined;
     const inputSkin = node.kind === "editbox" ? options.inputSkin : undefined;
-    const styledInput = node.kind === "editbox" && node.props.unstyled !== true ? inputSkin : undefined;
+    const styledInput = node.kind === "editbox" && (node.props.unstyled !== true || inputSkin?.unstyled === true) ? inputSkin : undefined;
     const skin = checkboxSkin ?? rangeSkin ?? listboxSkin ?? styledInput;
     if (skin !== undefined && (node.kind === "checkbox" || node.kind === "range" || node.kind === "listbox" || node.kind === "editbox")) {
         const { style } = resolveStyleClasses(skin.control, node.props.style);
@@ -730,7 +737,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const interactive = (node.kind === "button" || node.kind === "editbox") && style?.stateStyles?.some(variant =>
         variant.when.some(state => state === "hover" || state === "active" || state === "disabled"
             || (node.kind === "editbox" && state === "focus"))) === true;
-    const skinnedHint = inputSkin !== undefined && node.kind === "editbox" && node.props.placeholder !== undefined && node.props.placeholder !== "";
+    const skinnedHint = inputSkin !== undefined && node.kind === "editbox" && node.props.placeholder !== undefined
+        && (node.props.placeholder !== "" || styledInput?.emptyCaption === true);
     const decorated = skin !== undefined || skinnedHint;
     const manualControl = decorated || interactive ? options.manualControl?.(scope, decorated) : undefined;
     scope = manualControl?.scope ?? scope;
@@ -956,14 +964,14 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (created?.ok === false) return created;
             const custom = created?.value;
             const button = custom ?? createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
-            rootButton?.attach(button);
+            rootControl?.attach(button);
             const duration = options.inheritedTextColorDuration;
             const colorMotion = options.buttonPaintMotion?.(button, node.props);
             const paint = createNativePaintState(node.props.style, environment, duration !== undefined, colorMotion?.repaint);
             const buttonTiming: ButtonPaintTiming | undefined = colorMotion === undefined ? undefined
                 : { ...colorMotion, change: paint?.colorChange, visible: () => reveal(button.IsVisible()) === true };
             const startAfter = options.buttonStartAfter?.(parent, node.props);
-            const geometry = rootButton?.unanchored === true ? { ...node.props, unanchored: true } : node.props;
+            const geometry = rootControl?.unanchored === true ? { ...node.props, unanchored: true } : node.props;
             const bindFlags = () => (disabled === undefined ? undefined : bind(scope, disabled, next => {
                     if (isSecret(next)) return;
                     button.SetEnabled(!next);
@@ -1005,6 +1013,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "editbox": {
             const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
             const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
+            rootControl?.attach(edit);
             if (styledInput !== undefined) {
                 for (const raw of [...edit.GetRegions()]) {
                     const region = reveal(raw) as Texture | undefined;
@@ -1014,17 +1023,20 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (unstyled) edit.SetFontObject(GameFontNormal);
             const paint = createNativePaintState(node.props.style, environment);
             const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
-            const placed = placeFrame(edit, parent, node.props, scope, motion, false, flow, paint);
+            const geometry = rootControl?.unanchored === true ? { ...node.props, unanchored: true } : node.props;
+            const placed = placeFrame(edit, parent, geometry, scope, motion, false, flow, paint);
             if (placed) return placed;
             edit.SetAutoFocus(false);
             if (type === "password") edit.SetPassword(true);
             if (maxLetters !== undefined) edit.SetMaxLetters(maxLetters);
-            const hint = placeholder ? edit.CreateFontString(undefined, "OVERLAY", "GameFontDisableSmall") : undefined;
+            const hint = placeholder || skinnedHint ? edit.CreateFontString(undefined, "OVERLAY", "GameFontDisableSmall") : undefined;
             if (hint) {
-                hint.SetPoint("LEFT", edit, "LEFT", 5, 0);
-                hint.SetPoint("RIGHT", edit, "RIGHT", -5, 0);
-                hint.SetJustifyH("LEFT");
-                hint.SetText(placeholder);
+                if (styledInput?.unstyled !== true || styledInput.caption.position !== "absolute") {
+                    hint.SetPoint("LEFT", edit, "LEFT", 5, 0);
+                    hint.SetPoint("RIGHT", edit, "RIGHT", -5, 0);
+                    hint.SetJustifyH("LEFT");
+                }
+                hint.SetText(placeholder ?? "");
             }
             let enabled = true;
             const bound = bind(scope, value, next => {
@@ -1119,7 +1131,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     read: () => edit.GetTextColor(),
                     write: (r, g, b, a) => edit.SetTextColor(r, g, b, a),
                 }) : undefined;
-            return text ?? bindFramePaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle)
+            return text ?? bindFramePaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle, undefined,
+                node.props.nativeRoundedArt)
                 ?? (eventPaint === undefined ? undefined
                     : bindElementEvents(edit, {}, scope, options.newEventScope, options.elementEvents, undefined, true, undefined,
                         eventPaint, styledInput !== undefined))
@@ -1507,22 +1520,23 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             if (!child) return fail("A native view must return one root frame");
             tree = child;
         }
-        if (tree.kind === "button" && tree.props.unstyled === true) {
+        if ((tree.kind === "button" || tree.kind === "editbox") && tree.props.unstyled === true) {
+            const kind = tree.kind === "button" ? "button" : "edit box";
             if (layer !== undefined || options?.rootScale !== undefined) {
                 return fail("Native root layer and scale require a frame root");
             }
-            if (!accessibleLayerRegion(parent)) return fail("Native root button requires an accessible frame parent");
-            let frame: FrameMap["Button"] | undefined;
+            if (!accessibleLayerRegion(parent)) return fail(`Native root ${kind} requires an accessible frame parent`);
+            let frame: Frame | undefined;
             const theme = extendStyleEnvironment(undefined, options?.theme, isSecret);
             const failure = mountChild(parent as Frame, tree, owner, mountedOptions, { scope: owner }, motion, theme, undefined, undefined, {
                 unanchored: options?.unanchoredRoot,
-                attach(button) {
-                    frame = button;
-                    scope.onDispose(() => button.Hide());
+                attach(control) {
+                    frame = control;
+                    scope.onDispose(() => control.Hide());
                 },
             });
             if (failure !== undefined) return failure;
-            if (frame === undefined) return fail("Native root button was not mounted");
+            if (frame === undefined) return fail(`Native root ${kind} was not mounted`);
             mountedTree = true;
             return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
         }

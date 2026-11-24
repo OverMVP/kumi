@@ -62,6 +62,7 @@
 - Use `inheritedTextColorDuration` to supply timing for FontStrings that inherit a button's CSS color. Paint initial, hidden and reduced-motion colors immediately. Retarget a visible active transition on theme changes and otherwise apply the new theme color immediately. Keep image tint independent of text interpolation.
 - Use `buttonPaintStateChanged` to observe a button's native CSS input changes even when the paint is unchanged. For images with `inheritColor`, an explicitly supplied local color variable that resolves to no value falls back to inherited color.
 - Use `nativeRoundedArt` for a CSS color fill and optional uniform 1px border that need the host's nine-slice textures. A zero radius uses the host's square artwork.
+- An unstyled edit box can be mounted as a native root. An explicit `inputSkin.unstyled` styles it without loading the input template. `emptyCaption` keeps a native caption for an authored empty placeholder.
 - Use `buttonPaintMotion` to time a native button's CSS surface and foreground. Increment its repaint revision to apply its current colors immediately. Retarget running colors when the palette changes.
   The art border overlays the frame. Only authored padding insets its contents.
 - Use `propagateClicks={false}` to capture clicks on a native hit region with or without a click handler.

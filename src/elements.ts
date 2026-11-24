@@ -211,6 +211,7 @@ interface NativeProps {
         label?: string;
         placeholder?: string;
         unstyled?: boolean;
+        nativeRoundedArt?: true;
         disabled?: Binding<boolean>;
         maxLetters?: number;
         ref?: FocusRef;
