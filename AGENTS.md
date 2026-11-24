@@ -51,7 +51,7 @@
   Confirm an explicit detach before releasing the slot. Scope disposal always drops the attachment.
   A placement-only request leaves Show and Hide under the caller's ownership.
 - Use `nativePixelSnap={false}` for image regions whose measured geometry already accounts for physical pixels.
-- Use `nativeDesaturated` to bind a native texture's grayscale state without changing the source asset.
+- Use `nativeDesaturated` to bind a native texture's grayscale state without changing the source asset or remounting a retained keyed row.
 - Use `nativeRoundedArt` for a CSS color fill and uniform 1px border that need the host's two native nine-slice textures.
   The art border overlays the frame. Only authored padding insets its contents.
 - Use `propagateClicks={false}` to capture clicks on a native hit region with or without a click handler.
