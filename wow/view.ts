@@ -76,7 +76,8 @@ export interface NativeCheckboxSkin {
     readonly control: StyleClass;
     readonly caption: StyleClass;
     /** Used where the view and the control do not supply a variable. */
-    readonly defaultTheme?: StyleVariables;
+    readonly defaultTheme?: StyleVariables
+        | ((this: void, parent: Frame, scope: RuntimeScope, flush?: (this: void) => void) => StyleVariables);
     render(this: void, check: FrameMap["CheckButton"], checked: ReadonlyRef<boolean>): UIElement;
 }
 
@@ -618,14 +619,6 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         const { style } = resolveStyleClasses(checkboxSkin.control, node.props.style);
         node = { ...node, props: { ...node.props, style } };
     }
-    const defaults = extendStyleEnvironment(undefined, checkboxSkin?.defaultTheme, isSecret);
-    const parentEnvironment: StyleEnvironment | undefined = inherited === undefined || defaults === undefined
-        ? inherited ?? defaults
-        : name => {
-            const value = inherited(name);
-            return value.ok && value.value === undefined ? defaults(name) : value;
-        };
-    const environment = "cssVars" in node.props ? extendStyleEnvironment(parentEnvironment, node.props.cssVars, isSecret) : parentEnvironment;
     const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
     let style = props?.style;
     const interactive = (node.kind === "button" || node.kind === "editbox") && style?.stateStyles?.some(variant =>
@@ -633,6 +626,15 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             || (node.kind === "editbox" && state === "focus"))) === true;
     const manualControl = checkboxSkin !== undefined || interactive ? options.manualControl?.(scope, checkboxSkin !== undefined) : undefined;
     scope = manualControl?.scope ?? scope;
+    const theme = checkboxSkin?.defaultTheme;
+    const defaults = extendStyleEnvironment(undefined, typeof theme === "function" ? theme(parent, scope, manualControl?.flush) : theme, isSecret);
+    const parentEnvironment: StyleEnvironment | undefined = inherited === undefined || defaults === undefined
+        ? inherited ?? defaults
+        : name => {
+            const value = inherited(name);
+            return value.ok && value.value === undefined ? defaults(name) : value;
+        };
+    const environment = "cssVars" in node.props ? extendStyleEnvironment(parentEnvironment, node.props.cssVars, isSecret) : parentEnvironment;
     const media = node.mediaReads !== undefined || style?.mediaStyles !== undefined ? bindViewMedia(node, scope, options) : undefined;
     if (media?.ok === false) return media;
     let liveStyle: ReadCssStyle | undefined;
