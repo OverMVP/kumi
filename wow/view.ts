@@ -9,7 +9,7 @@ import { resolveStyleClasses } from "../src/style-classes";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
-import { bindAbsolutePosition } from "./absolute-position";
+import { bindAbsolutePosition, type NativeStartTarget } from "./absolute-position";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
@@ -126,6 +126,7 @@ export interface NativeViewOptions extends NativeTextHost {
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     /** Let stretched, centered CSS text start at the right edge of a live native target. */
     textStartAfter?(this: void, parent: Frame, props: Element<"text">["props"]): ReadonlyRef<Frame | undefined> | undefined;
+    buttonStartAfter?(this: void, parent: Frame, props: Element<"button">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
@@ -239,21 +240,22 @@ function drawOrder(order: number): number {
 }
 
 function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
-    scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent, paint?: NativePaintState) {
+    scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent, paint?: NativePaintState,
+    startAfter?: NativeStartTarget) {
     const order = skipStyleLevel ? undefined : props.style?.zIndex;
     if (order !== undefined && Number.isInteger(order)) {
         const owner = parent as FrameParent & Partial<Pick<Frame, "GetFrameLevel">>;
         const level = reveal(owner.GetFrameLevel?.());
         if (level !== undefined) frame.SetFrameLevel(Math.max(0, Math.min(maximumFrameLevel, level + 1 + order)));
     }
-    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint);
+    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter);
 }
 
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
-    afterWidth?: (this: void, width: number) => void, startAfter?: ReadonlyRef<Frame | undefined>) {
+    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget) {
     const absolute = props.anchor === undefined && props.style?.position === "absolute";
-    if (startAfter !== undefined && !absolute) return fail("A native text start target requires absolute CSS positioning");
+    if (startAfter !== undefined && !absolute) return fail("A native start target requires absolute CSS positioning");
     const attached = flex !== undefined && !(flex instanceof NativeLayoutItem) && props.anchor === undefined && !absolute
         ? attachLayoutItem(flex, region, parent, props, scope, false, measure, false, minContentWidth, afterWidth)
         : undefined;
@@ -795,8 +797,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText) : undefined;
             const minimum = measure === undefined ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
             const paint = createNativePaintState(style, environment);
+            const startAfter = options.textStartAfter?.(parent, node.props);
             const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width,
-                options.textStartAfter?.(parent, node.props));
+                startAfter === undefined ? undefined : { kind: "text", target: startAfter });
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "text", text, node.props);
             options?.text?.(text, node.props, scope);
@@ -893,7 +896,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const custom = created?.value;
             const button = custom ?? createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
             const paint = createNativePaintState(node.props.style, environment);
-            const failure = placeFrame(button, parent, node.props, scope, motion, false, flow, paint)
+            const startAfter = options.buttonStartAfter?.(parent, node.props);
+            const failure = placeFrame(button, parent, node.props, scope, motion, false, flow, paint,
+                startAfter === undefined ? undefined : { kind: "button", target: startAfter })
                 ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
                 ?? (disabled === undefined ? undefined : bind(scope, disabled, next => {
                     if (isSecret(next)) return;
@@ -914,7 +919,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             const label = paint?.usesColor === true ? button.GetFontString() : undefined;
             return bindFramePaint(button, node.props.style, paint, scope, options, motion, environment, liveStyle,
-                label === undefined ? undefined : { read: () => label.GetTextColor(), write: (r, g, b, a) => label.SetTextColor(r, g, b, a) })
+                label === undefined ? undefined : { read: () => label.GetTextColor(), write: (r, g, b, a) => label.SetTextColor(r, g, b, a) },
+                node.props.nativeRoundedArt)
                 ?? attachRef(scope, node.props.ref, button)
                 ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined,
                     logical, interactiveControlPaint(paint, manualControl?.flush))

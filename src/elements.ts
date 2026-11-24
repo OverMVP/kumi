@@ -196,6 +196,8 @@ interface NativeProps {
         value: Binding<string>;
         ariaLabel?: string;
         unstyled?: boolean;
+        /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
+        nativeRoundedArt?: true;
         disabled?: Binding<boolean>;
         checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
