@@ -148,6 +148,8 @@ type ElementLayout<Kind extends MountedElementKind> = NativeLayout & { nodeRef?:
 interface NativeProps {
     frame: ElementLayout<"frame"> & ElementEvents & {
         ref?: ElementRef<"frame">;
+        /** The native frame's own scale in parent coordinates. */
+        nativeScale?: Binding<number>;
         onShow?(this: void): void;
         onHide?(this: void): void;
     };

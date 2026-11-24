@@ -149,6 +149,14 @@ function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope,
     return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
 }
 
+function bindFrameScale(frame: Frame, scope: RuntimeScope, value: Binding<number> | undefined): Failure | undefined {
+    if (value === undefined) return;
+    return bind(scope, value, next => {
+        const scale = reveal(next);
+        if (scale !== undefined && Number.isFinite(scale) && scale > 0) frame.SetScale(scale);
+    });
+}
+
 function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope): Failure | undefined {
     if (padding === undefined) return;
     type Insets = readonly [number, number, number, number];
@@ -637,9 +645,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         }
         case "portal":
             return mountPortal(parent, node, scope, options, group, environment, typography);
-        case "frame":
-            return mountFrame(createFrame("Frame", undefined, parent), parent, node, scope, options, group, motion, environment, false, flow,
-                typography, liveStyle);
+        case "frame": {
+            const frame = createFrame("Frame", undefined, parent);
+            return bindFrameScale(frame, scope, node.props.nativeScale)
+                ?? mountFrame(frame, parent, node, scope, options, group, motion, environment, false, flow, typography, liveStyle);
+        }
         case "scrollview": {
             const scroll = mountScrollView(parent, scope, node.props, options?.scrollArea);
             const paint = createNativePaintState(node.props.style, environment);
@@ -1181,13 +1191,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             frame = created.value;
         }
         const rootScale = options?.rootScale;
-        if (rootScale !== undefined) {
-            const scaled = bind(scope, rootScale, next => {
-                const scale = reveal(next);
-                if (scale !== undefined && Number.isFinite(scale) && scale > 0) frame.SetScale(scale);
-            });
-            if (scaled !== undefined) return scaled;
-        }
+        const scaleFailure = bindFrameScale(frame, rootScale === undefined ? owner : scope, rootScale ?? tree.props.nativeScale);
+        if (scaleFailure !== undefined) return scaleFailure;
         const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
         const media = tree.mediaReads !== undefined || tree.props.style?.mediaStyles !== undefined
             ? bindViewMedia(tree, owner, mountedOptions) : undefined;
