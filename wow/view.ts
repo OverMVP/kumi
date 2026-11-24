@@ -93,6 +93,8 @@ export interface NativeRangeSkin extends NativeControlSkinStyle {
     render(this: void): { track: UIElement; fill: UIElement; thumb: UIElement };
 }
 
+type NativeRangeArtOptions = Pick<NativeViewOptions, "bindings" | "image" | "theme">;
+
 export interface NativeListboxSkin extends NativeControlSkinStyle {
     render(this: void): UIElement;
 }
@@ -614,6 +616,18 @@ function hideStockControlArt(control: Frame, caption: FontString) {
         const region = reveal(raw) as Pick<Frame, "Hide"> | undefined;
         if (region !== undefined && region !== caption) region.Hide();
     }
+}
+
+function mountRangeArtView(slider: FrameMap["Slider"], size: number, render: NativeRangeSkin["render"], scope: RuntimeScope,
+    options: MountOptions, group: LogicalGroup, environment?: StyleEnvironment) {
+    const art = mountRangeArt(slider, size, scope);
+    if (!art.ok) return art;
+    const visual = withReactiveScope(scope, render);
+    if (!visual.ok) return visual;
+    const failure = mountChild(art.value.track, visual.value.track, scope, options, group, undefined, environment)
+        ?? mountChild(art.value.fill, visual.value.fill, scope, options, group, undefined, environment)
+        ?? mountChild(art.value.thumb, visual.value.thumb, scope, options, group, undefined, environment);
+    return failure ?? art;
 }
 
 function hideCheckboxArt(check: FrameMap["CheckButton"], caption: FontString) {
@@ -1172,10 +1186,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             const logical = mountViewNode(scope, group, "range", slider, node.props);
             if (rangeSkin !== undefined) {
-                const art = mountRangeArt(slider, rangeSkin.thumbSize, scope);
-                if (!art.ok) return art;
-                const visual = withReactiveScope(scope, rangeSkin.render);
-                if (!visual.ok) return visual;
+                const backdrop = slider as unknown as { SetBackdrop?(this: object, info?: unknown): void };
+                backdrop.SetBackdrop?.(undefined);
                 const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
                 if (eventPaint?.needs("disabled") === true) {
                     const hooked = hookSecureMethod(slider, "SetEnabled", native => {
@@ -1184,13 +1196,14 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     }, scope);
                     if (!hooked.ok) return hooked;
                 }
-                return bindSkinCaption(caption, label, rangeSkin.caption, scope, options, environment)
-                    ?? mountChild(art.value.track, visual.value.track, scope, options, logical, undefined, environment)
-                    ?? mountChild(art.value.fill, visual.value.fill, scope, options, logical, undefined, environment)
-                    ?? mountChild(art.value.thumb, visual.value.thumb, scope, options, logical, undefined, environment)
-                    ?? bindFramePaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                const captionFailure = bindSkinCaption(caption, label, rangeSkin.caption, scope, options, environment);
+                if (captionFailure !== undefined) return captionFailure;
+                const art = mountRangeArtView(slider, rangeSkin.thumbSize, rangeSkin.render, scope, options, logical, environment);
+                if (!art.ok) return art;
+                return bindFramePaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
                     ?? bindElementEvents(slider, {}, scope, options.newEventScope, options.elementEvents, undefined, false,
                         logical, eventPaint, true)
+                    ?? art.value.installThumb()
                     ?? finishViewNode(scope, logical, node.props.nodeRef);
             }
             return bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true
@@ -1345,6 +1358,26 @@ function manualBindings(scope: RuntimeScope) {
     }
 
     return { scope: owner, flush: () => flush(), control };
+}
+
+/** Mount decorative art on a host-owned horizontal slider. The host owns the native input. */
+export function mountNativeRangeArt(this: void, slider: FrameMap["Slider"], owner: RuntimeScope, thumbSize: number,
+    render: NativeRangeSkin["render"], options?: NativeRangeArtOptions) {
+    const scope = owner.fork();
+    if (!scope.isActive()) return fail("The reactive scope has been disposed");
+    const manual = options?.bindings === "manual" ? manualBindings(scope) : undefined;
+    const bindings = manual?.scope ?? scope;
+    const result = scope.protect(() => {
+        const mountedOptions: MountOptions = { ...options, newEventScope: () => scope.fork() };
+        const theme = extendStyleEnvironment(undefined, options?.theme, isSecret);
+        const art = mountRangeArtView(slider, thumbSize, render, bindings, mountedOptions, { scope: bindings }, theme);
+        if (!art.ok) return art;
+        const failure = art.value.installThumb();
+        return failure ?? ok({ dispose: scope.dispose, flushBindings: manual?.flush });
+    });
+    const mounted = result.ok ? result.value : result;
+    if (!mounted.ok) scope.dispose();
+    return mounted;
 }
 
 function readRootLayer(layer: NativeRootLayer): Result<NativeRootLayer> {

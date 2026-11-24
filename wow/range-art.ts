@@ -1,25 +1,49 @@
 import { fail, ok } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import { createFrame, type FrameMap } from "./frames";
-import { isSecret } from "./native";
+import { createFrame, type FrameMap, type Texture } from "./frames";
+import { isSecret, reveal } from "./native";
+import { protect } from "./protect";
 
 /** Place the skin's hosts on the same travel interval as the native slider thumb. */
 export function mountRangeArt(this: void, slider: FrameMap["Slider"], size: number, scope: RuntimeScope) {
     if (isSecret(size) || !Number.isFinite(size) || size <= 0) return fail("Invalid native slider thumb size");
-    const backdrop = slider as unknown as { SetBackdrop?(this: object, info?: unknown): void };
-    backdrop.SetBackdrop?.(undefined);
 
     const nativeThumb = slider.CreateTexture(undefined, "OVERLAY");
+    let previousThumb: { texture: Texture; shown: boolean } | undefined;
+    const cleanup = scope.onDispose(() => {
+        if (previousThumb === undefined) {
+            nativeThumb.Hide();
+            return;
+        }
+        const { texture, shown } = previousThumb;
+        const current = protect(() => slider.GetThumbTexture());
+        if (current.ok && !isSecret(current.value)) {
+            if (current.value !== nativeThumb) {
+                nativeThumb.Hide();
+                return;
+            }
+            protect(() => slider.SetThumbTexture(texture));
+            const restored = protect(() => slider.GetThumbTexture());
+            if (restored.ok && !isSecret(restored.value) && restored.value === texture) {
+                nativeThumb.Hide();
+                texture.SetShown(shown);
+                return;
+            }
+        }
+        // Keep a visible native thumb when an existing one cannot be restored.
+        nativeThumb.SetAlpha(1);
+        nativeThumb.Show();
+    });
+    if (!cleanup.ok) return cleanup;
     nativeThumb.SetTexture("Interface\\Buttons\\WHITE8X8");
-    nativeThumb.SetAlpha(0);
     nativeThumb.SetSize(size, size);
-    slider.SetThumbTexture(nativeThumb);
 
     const track = createFrame("Frame", undefined, slider);
+    scope.onDispose(() => track.Hide());
     const fill = createFrame("Frame", undefined, slider);
+    scope.onDispose(() => fill.Hide());
     const thumb = createFrame("Frame", undefined, slider);
-    const cleanup = scope.onDispose(() => { track.Hide(); fill.Hide(); thumb.Hide(); });
-    if (!cleanup.ok) return cleanup;
+    scope.onDispose(() => thumb.Hide());
 
     track.SetHeight(size);
     track.SetPoint("LEFT", slider, "LEFT", size / 2, 0);
@@ -29,5 +53,22 @@ export function mountRangeArt(this: void, slider: FrameMap["Slider"], size: numb
     fill.SetPoint("RIGHT", nativeThumb, "CENTER");
     thumb.SetPoint("TOPLEFT", nativeThumb, "TOPLEFT");
     thumb.SetPoint("BOTTOMRIGHT", nativeThumb, "BOTTOMRIGHT");
-    return ok({ track, fill, thumb });
+
+    function installThumb() {
+        if (!scope.isActive()) return fail("The reactive scope has been disposed");
+        const previous = slider.GetThumbTexture() as Texture | undefined;
+        if (isSecret(previous)) return fail("Native slider thumb is unreadable");
+        if (previous !== undefined) {
+            const shown = reveal(previous.IsShown());
+            if (shown === undefined) return fail("Native slider thumb visibility is unreadable");
+            previousThumb = { texture: previous, shown };
+        }
+        slider.SetThumbTexture(nativeThumb);
+        const installed = slider.GetThumbTexture();
+        if (isSecret(installed) || installed !== nativeThumb) return fail("Native slider thumb was not installed");
+        previous?.Hide();
+        nativeThumb.SetAlpha(0);
+    }
+
+    return ok({ track, fill, thumb, installThumb });
 }

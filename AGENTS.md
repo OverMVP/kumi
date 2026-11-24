@@ -45,6 +45,7 @@
 - Use `unanchoredRoot` when the host owns a native view's root anchors. It skips only the implicit root anchor.
 - Use `checkboxSkin` for decorative CheckButton children and CSS. Keep checked and enabled input on the native control.
 - Use `rangeSkin` to decorate the native slider's track, fill and thumb. Keep input and thumb travel in the native slider.
+- Use `mountNativeRangeArt` to decorate a host-owned horizontal Slider without taking over its scripts or backdrop. Let the art own its native thumb until release.
 - Use `listboxSkin` to style a native dropdown. The client owns the menu, selected text and input scripts.
 - Use `inputSkin` for standard edit box CSS and placeholder styling. Unstyled boxes keep their authored surface and insets.
 - Use `borrowedSlot` for replaceable caller-owned frames with static CSS absolute placement. The slot keeps the frame's own dimensions and paint, and a new request can transfer it between slots.
