@@ -562,13 +562,14 @@ function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: Nati
             const authored = current?.color;
             if (inheritedColor === undefined) return ok(authored);
             if (authored === undefined) return inheritedColor();
-            const recipe = current?.styleTokens?.find(({ path }) => path.length === 1 && path[0] === "color");
-            // An explicitly supplied local variable can be unset at runtime. The compiled default still applies
-            // when the image has no such binding.
-            const value = recipe !== undefined && variables?.[recipe.token] !== undefined
-                ? resolveStyleValue(`var(${recipe.token})`, environment)
-                : resolveStyleValue(authored, environment);
-            return value.ok && value.value === undefined ? inheritedColor() : value;
+            let unset = false;
+            const value = resolveStyleValue(authored, name => {
+                const resolved = environment?.(name) ?? ok(undefined);
+                if (resolved.ok && resolved.value === undefined && variables?.[name] !== undefined) unset = true;
+                return resolved;
+            });
+            // A local binding can explicitly clear the authored color. With no binding, keep the CSS fallback.
+            return value.ok && (unset || value.value === undefined) ? inheritedColor() : value;
         },
         write: (r, g, b, a) => {
             restoreTint ??= captureTint();
