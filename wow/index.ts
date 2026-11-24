@@ -11,6 +11,7 @@ export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOpt
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
+export { mountNativeWidthReserve, setNativeRightInset } from "./width-reserve";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
 export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "./secure-clicks";
 export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,

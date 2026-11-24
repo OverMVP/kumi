@@ -68,6 +68,7 @@
 - Use `bindContainedFrame` to center borrowed frames and refit when the current frame or its declared host changes size. Leave selection, visibility and disposal of the borrowed frame with its owner.
 - Use `createContainedFrame` for explicitly supplied previews. Capture a growth limit from the supplier's own scale before applying fit and keep that limit across geometry changes.
 - Use `centerOnly` when the borrowed preview keeps its own dimensions and inherits the holder's scale. No size hooks are needed for that placement.
+- Use `setNativeRightInset` to replace only the right point of an existing native region. Use `mountNativeWidthReserve` for caller-owned controls whose holder follows the control width. Keep the reservation policy in the host.
 - Apply authored padding and text color to unstyled native edit boxes. Capture text insets after host setup and restore them when CSS padding stops applying. Keep template defaults for edit boxes without these styles.
 - Apply authored `text-align` to native edit boxes after host setup. Keep the host's horizontal alignment when the edit box has no authored alignment.
 - Preserve the alpha byte in live CSS color tokens when painting plain backgrounds, rounded surfaces and borders, including state transitions. Keep surface alpha separate from text and control opacity.
