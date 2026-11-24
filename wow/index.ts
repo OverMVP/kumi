@@ -55,7 +55,7 @@ export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation } from "./animation";
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
-export { mountNative, statusBarValue } from "./view";
+export { applyFrameScale, mountNative, statusBarValue } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
 export type { FrameStrata } from "./frame-layer";
 export type { CreateScrollArea, ScrollArea } from "./scroll-view";

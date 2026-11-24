@@ -149,12 +149,15 @@ function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope,
     return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
 }
 
+/** Apply a readable, positive scale to an existing native frame. */
+export function applyFrameScale(this: void, frame: Frame, value: number): void {
+    const scale = reveal(value);
+    if (scale !== undefined && Number.isFinite(scale) && scale > 0) frame.SetScale(scale);
+}
+
 function bindFrameScale(frame: Frame, scope: RuntimeScope, value: Binding<number> | undefined): Failure | undefined {
     if (value === undefined) return;
-    return bind(scope, value, next => {
-        const scale = reveal(next);
-        if (scale !== undefined && Number.isFinite(scale) && scale > 0) frame.SetScale(scale);
-    });
+    return bind(scope, value, next => applyFrameScale(frame, next));
 }
 
 function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope): Failure | undefined {
