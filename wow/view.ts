@@ -77,6 +77,8 @@ export interface NativeViewOptions extends NativeTextHost {
      * mountNative(parent, runtime, render, { rootLayer: { strata: "DIALOG", level: 40 } });
      */
     rootLayer?: NativeRootLayer;
+    /** Scale the native root independently of its logical layout and manual content bindings. */
+    rootScale?: Binding<number>;
     theme?: StyleVariables;
     elementEvents?: NativeElementEventHost;
     portalRoot?: Frame;
@@ -1177,6 +1179,14 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             const created = createLayeredRoot(parent, scope, layer);
             if (!created.ok) return created;
             frame = created.value;
+        }
+        const rootScale = options?.rootScale;
+        if (rootScale !== undefined) {
+            const scaled = bind(scope, rootScale, next => {
+                const scale = reveal(next);
+                if (scale !== undefined && Number.isFinite(scale) && scale > 0) frame.SetScale(scale);
+            });
+            if (scaled !== undefined) return scaled;
         }
         const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
         const media = tree.mediaReads !== undefined || tree.props.style?.mediaStyles !== undefined
