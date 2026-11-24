@@ -132,7 +132,7 @@ export interface NativeViewOptions extends NativeTextHost {
 
 type MountOptions = NativeViewOptions & {
     newEventScope(this: void): RuntimeScope;
-    manualControl?(this: void, owner: RuntimeScope): ManualControlBindings | undefined;
+    manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
 };
 
@@ -628,10 +628,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const environment = "cssVars" in node.props ? extendStyleEnvironment(parentEnvironment, node.props.cssVars, isSecret) : parentEnvironment;
     const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
     let style = props?.style;
-    const manualControl = (node.kind === "button" || node.kind === "editbox" || checkboxSkin !== undefined) && style?.stateStyles?.some(variant =>
+    const interactive = (node.kind === "button" || node.kind === "editbox") && style?.stateStyles?.some(variant =>
         variant.when.some(state => state === "hover" || state === "active" || state === "disabled"
-            || (node.kind === "editbox" && state === "focus"))) === true
-        ? options.manualControl?.(scope) : undefined;
+            || (node.kind === "editbox" && state === "focus"))) === true;
+    const manualControl = checkboxSkin !== undefined || interactive ? options.manualControl?.(scope, checkboxSkin !== undefined) : undefined;
     scope = manualControl?.scope ?? scope;
     const media = node.mediaReads !== undefined || style?.mediaStyles !== undefined ? bindViewMedia(node, scope, options) : undefined;
     if (media?.ok === false) return media;
@@ -1127,9 +1127,10 @@ function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["sr
 
 function manualBindings(scope: RuntimeScope) {
     const effects = new Set<Job>();
+    const localBatches = new Map<RuntimeScope, readonly Set<Job>[]>();
     let flushing = false;
     // Keep host commits in mount order and let an interaction refresh only its control subtree.
-    function bindingScope(local?: Set<Job>): RuntimeScope {
+    function bindingScope(batches: readonly Set<Job>[] = []): RuntimeScope {
         return {
             ...scope,
             watchEffect(effect) {
@@ -1137,8 +1138,11 @@ function manualBindings(scope: RuntimeScope) {
                 if (!first.ok) return first;
                 if (first.value) return first.value;
                 effects.add(effect);
-                local?.add(effect);
-                return ok(() => { effects.delete(effect); local?.delete(effect); });
+                for (const batch of batches) batch.add(effect);
+                return ok(() => {
+                    effects.delete(effect);
+                    for (const batch of batches) batch.delete(effect);
+                });
             },
         };
     }
@@ -1158,11 +1162,16 @@ function manualBindings(scope: RuntimeScope) {
         return result.ok ? result.value ?? ok(undefined) : result;
     }
 
-    function control(parent: RuntimeScope): { scope: RuntimeScope; flush(this: void): ReturnType<typeof flush> } | undefined {
-        if (parent !== owner) return;
+    function control(parent: RuntimeScope, nested: boolean): { scope: RuntimeScope; flush(this: void): ReturnType<typeof flush> } | undefined {
+        const ancestors = nested ? localBatches.get(parent) : undefined;
+        if (parent !== owner && ancestors === undefined) return;
         const local = new Set<Job>();
-        scope.onDispose(() => local.clear());
-        return { scope: bindingScope(local), flush: () => flush(local) };
+        // A parent interaction still paints its full subtree. A nested check can flush just its own art.
+        const batches = [...(ancestors ?? []), local];
+        const bindings = bindingScope(batches);
+        localBatches.set(bindings, batches);
+        scope.onDispose(() => { localBatches.delete(bindings); local.clear(); });
+        return { scope: bindings, flush: () => flush(local) };
     }
 
     return { scope: owner, flush: () => flush(), control };
@@ -1237,8 +1246,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         const mark = markMediaReads();
         let tree = attachMediaReads(render(scope), mark);
         const mountedOptions: MountOptions = { ...options, newEventScope: () => runtime.scope() };
-        if (manual !== undefined) mountedOptions.manualControl = owner => {
-            const control = manual.control(owner);
+        if (manual !== undefined) mountedOptions.manualControl = (owner, nested) => {
+            const control = manual.control(owner, nested);
             if (control === undefined) return;
             return { scope: control.scope, flush: () => {
                 if (!mountedTree) return;
