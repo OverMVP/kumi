@@ -2,6 +2,7 @@ import type { Anchor, Binding, NativeStyle } from "../src/elements";
 import type { ReadonlyRef } from "../src/reactivity";
 import { fail, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
+import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, FrameParent } from "./frames";
 import { readLayoutValue, validateLayoutParent } from "./layout-view";
 import { isSecret, reveal } from "./native";
@@ -24,6 +25,7 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
     let point: Anchor["point"] | undefined, opposite: Anchor["point"] | undefined;
     let previousStart: Frame | undefined;
     let previousEnd: FontString | undefined;
+    let needsRepair = false;
     let x = 0, y = 0, oppositeX = 0, oppositeY = 0;
     const observe = scope.watchEffect(() => {
         const left = readLayoutValue(style.left);
@@ -77,23 +79,43 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         const nextY = (centerY ? ((bottom.value ?? 0) - (top.value ?? 0)) / 2 : edge === "TOP" ? -(top.value ?? 0) : bottom.value ?? 0) + moving;
         const anotherX = fillX ? -(right.value ?? 0) : nextX;
         const anotherY = fillY ? (bottom.value ?? 0) + moving : nextY;
-        if (point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY
+        if (!needsRepair && point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY
             && previousStart === after && previousEnd === before) return;
         const permitted = validateLayoutParent(region, parent);
         if (!permitted.ok) return permitted;
         const start = after === undefined ? permitted : validateLayoutParent(region, after);
         if (!start.ok) return start;
         if (before !== undefined) {
-            if (before === region || reveal(before.GetObjectType()) !== "FontString") return fail("Invalid native end target");
+            if (before === region || !canAccessRegion(before) || reveal(before.GetObjectType()) !== "FontString") {
+                return fail("Invalid native end target");
+            }
             const targetParent = reveal(before.GetParent()) as FrameParent | undefined;
             if (targetParent === undefined) return fail("The native end target has no readable parent");
             const end = validateLayoutParent(before, targetParent);
             if (!end.ok) return end;
         }
-        if (point !== undefined) region.ClearAllPoints();
-        const relative = after === undefined ? next : next === "TOPLEFT" ? "TOPRIGHT" : "RIGHT";
-        region.SetPoint(next, start.value, relative, nextX, nextY);
-        if (another !== undefined) region.SetPoint(another, before ?? permitted.value, before === undefined ? another : "LEFT", anotherX, anotherY);
+        if (endBefore === undefined) {
+            if (point !== undefined) region.ClearAllPoints();
+            const relative = after === undefined ? next : next === "TOPLEFT" ? "TOPRIGHT" : "RIGHT";
+            region.SetPoint(next, start.value, relative, nextX, nextY);
+            if (another !== undefined) region.SetPoint(another, permitted.value, another, anotherX, anotherY);
+        } else {
+            const applied = scope.protect(() => {
+                if (point !== undefined || needsRepair) region.ClearAllPoints();
+                region.SetPoint(next, permitted.value, next, nextX, nextY);
+                if (before !== undefined && another !== undefined) region.SetPoint(another, before, "LEFT", anotherX, anotherY);
+            });
+            if (!applied.ok) {
+                const restored = scope.protect(() => {
+                    region.ClearAllPoints();
+                    if (point !== undefined) region.SetPoint(point, permitted.value, point, x, y);
+                    if (opposite !== undefined && previousEnd !== undefined) region.SetPoint(opposite, previousEnd, "LEFT", oppositeX, oppositeY);
+                });
+                needsRepair = !restored.ok;
+                return restored.ok ? applied : fail(applied.reason + ". Could not restore native text anchors: " + restored.reason);
+            }
+            needsRepair = false;
+        }
         point = next; opposite = another;
         x = nextX; y = nextY; oppositeX = anotherX; oppositeY = anotherY;
         previousStart = after;
