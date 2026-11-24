@@ -108,6 +108,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     let hasMaskAnchor = false;
     let previousInsets = zeroInsets;
     let previousRadius = 0;
+    let artworkRadius: number | undefined;
 
     function shown(layer: SurfaceTexture, visible: boolean) {
         if (layer.shown === visible) return;
@@ -257,24 +258,27 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         const { insets, colors } = read.value;
         if (artwork !== undefined) {
             const edge = colors.top;
-            if (!insets.every(amount => amount === 1) || edge === undefined
-                || !borderSides.every(side => colors[side]?.literal === edge.literal)) {
+            if (border !== undefined && (!insets.every(amount => amount === 1) || edge === undefined
+                || !borderSides.every(side => colors[side]?.literal === edge.literal))) {
                 return fail("Native rounded art requires a uniform 1px CSS border");
             }
             const configured = scope.protect(() => {
-                const initial = outline === undefined;
-                if (outline === undefined) {
-                    outline = makeLayer("BORDER", -8, false);
-                    outline.texture.SetAllPoints(frame);
+                const changed = artworkRadius !== radius;
+                if (changed && color !== undefined) artwork(color.texture, radius, false);
+                if (edge === undefined) {
+                    if (outline !== undefined) shown(outline, false);
+                    if (borderState !== undefined) borderState.drawn.top = undefined;
+                } else {
+                    if (outline === undefined) {
+                        outline = makeLayer("BORDER", -8, false);
+                        outline.texture.SetAllPoints(frame);
+                    }
+                    if (changed || !outline.shown) artwork(outline.texture, radius, true);
+                    const [r, g, b, a] = borderState?.drawn.top ?? edge.rgba;
+                    tint(outline, r, g, b, a);
+                    shown(outline, true);
                 }
-                if (initial || previousRadius !== radius) {
-                    if (color !== undefined) artwork(color.texture, radius, false);
-                    artwork(outline.texture, radius, true);
-                    previousRadius = radius;
-                }
-                const [r, g, b, a] = borderState?.drawn.top ?? edge.rgba;
-                tint(outline, r, g, b, a);
-                shown(outline, true);
+                artworkRadius = radius;
                 if (borderState !== undefined) borderState.base.value = colors;
             });
             return configured;
