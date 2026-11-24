@@ -23,6 +23,7 @@ import { api, isSecret, reveal } from "./native";
 import { hookSecureMethod } from "./native-hooks";
 import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
+import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
@@ -72,13 +73,22 @@ export interface NativeRootLayer {
     readonly level?: number;
 }
 
-export interface NativeCheckboxSkin {
+interface NativeControlSkinStyle {
     readonly control: StyleClass;
     readonly caption: StyleClass;
     /** Used where the view and the control do not supply a variable. */
     readonly defaultTheme?: StyleVariables
         | ((this: void, parent: Frame, scope: RuntimeScope, flush?: (this: void) => void) => StyleVariables);
+}
+
+export interface NativeCheckboxSkin extends NativeControlSkinStyle {
     render(this: void, check: FrameMap["CheckButton"], checked: ReadonlyRef<boolean>, flush?: (this: void) => void): UIElement;
+}
+
+export interface NativeRangeSkin extends NativeControlSkinStyle {
+    /** The native thumb width and height in slider coordinates. */
+    readonly thumbSize: number;
+    render(this: void): { track: UIElement; fill: UIElement; thumb: UIElement };
 }
 
 export interface NativeViewOptions extends NativeTextHost {
@@ -118,6 +128,8 @@ export interface NativeViewOptions extends NativeTextHost {
     checkboxSkin?: NativeCheckboxSkin;
     /** Style a native slider and its caption with host-owned art. The stock template remains when this is omitted. */
     range?(this: void, slider: FrameMap["Slider"], caption: FontString, props: Element<"range">["props"], scope: RuntimeScope): void;
+    /** Supply a native slider's track, variable fill and thumb decoration. Input and thumb movement stay native. */
+    rangeSkin?: NativeRangeSkin;
     /** Style a native dropdown button with host-owned art. Its label stays the template's `Text`; the menu stays Blizzard's. */
     listbox?(this: void, dropdown: FrameMap["DropdownButton"], props: Element<"listbox">["props"], scope: RuntimeScope): void;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
@@ -559,17 +571,32 @@ function flowContainer(display: NativeStyle["display"]) {
     return display === "flex" || display === "grid" || display === "block" || display === "inline" || display === "inline-block";
 }
 
-function hideCheckboxArt(check: FrameMap["CheckButton"], caption: FontString) {
-    for (const raw of [...check.GetRegions(), ...check.GetChildren()]) {
+function hideStockControlArt(control: Frame, caption: FontString) {
+    for (const raw of [...control.GetRegions(), ...control.GetChildren()]) {
         const region = reveal(raw) as Pick<Frame, "Hide"> | undefined;
         if (region !== undefined && region !== caption) region.Hide();
     }
+}
+
+function hideCheckboxArt(check: FrameMap["CheckButton"], caption: FontString) {
+    hideStockControlArt(check, caption);
     check.ClearNormalTexture();
     check.ClearPushedTexture();
     check.ClearHighlightTexture();
     check.ClearDisabledTexture();
     reveal(check.GetCheckedTexture())?.SetAlpha(0);
     reveal(check.GetDisabledCheckedTexture())?.SetAlpha(0);
+}
+
+function bindSkinCaption(caption: FontString, label: string, style: StyleClass, scope: RuntimeScope,
+    options: NativeViewOptions, environment?: StyleEnvironment) {
+    const prepared = prepareCssStyle(scope, { style: resolveStyleClasses(style).style }, environment, false);
+    if (!prepared.ok) return prepared;
+    const props = prepared.value.props;
+    options.text?.(caption, { ...props, value: label }, scope);
+    const appearance = inheritTextStyle(undefined, props.style, environment, undefined, undefined, prepared.value.read);
+    return bindTextTypography(caption, scope, {}, appearance, options)
+        ?? bindTextColor(caption, scope, appearance?.color);
 }
 
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
@@ -615,18 +642,20 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle): Failure | undefined {
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
-    if (node.kind === "checkbox" && checkboxSkin !== undefined) {
-        const { style } = resolveStyleClasses(checkboxSkin.control, node.props.style);
-        node = { ...node, props: { ...node.props, style } };
+    const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
+    const skin = checkboxSkin ?? rangeSkin;
+    if (skin !== undefined && (node.kind === "checkbox" || node.kind === "range")) {
+        const { style } = resolveStyleClasses(skin.control, node.props.style);
+        node = { ...node, props: { ...node.props, style } } as UIElement;
     }
     const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
     let style = props?.style;
     const interactive = (node.kind === "button" || node.kind === "editbox") && style?.stateStyles?.some(variant =>
         variant.when.some(state => state === "hover" || state === "active" || state === "disabled"
             || (node.kind === "editbox" && state === "focus"))) === true;
-    const manualControl = checkboxSkin !== undefined || interactive ? options.manualControl?.(scope, checkboxSkin !== undefined) : undefined;
+    const manualControl = skin !== undefined || interactive ? options.manualControl?.(scope, skin !== undefined) : undefined;
     scope = manualControl?.scope ?? scope;
-    const theme = checkboxSkin?.defaultTheme;
+    const theme = skin?.defaultTheme;
     const defaults = extendStyleEnvironment(undefined, typeof theme === "function" ? theme(parent, scope, manualControl?.flush) : theme, isSecret);
     const parentEnvironment: StyleEnvironment | undefined = inherited === undefined || defaults === undefined
         ? inherited ?? defaults
@@ -982,19 +1011,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     manualControl?.flush();
                 }, scope);
                 if (!hooked.ok) return hooked;
-                const styled = resolveStyleClasses(checkboxSkin.caption).style;
-                const prepared = prepareCssStyle(scope, { style: styled }, environment, false);
-                if (!prepared.ok) return prepared;
-                const captionProps = prepared.value.props;
-                const captionText = inheritTextStyle(undefined, captionProps.style, environment, undefined, undefined, prepared.value.read);
-                options.text?.(caption, { ...captionProps, value: label }, scope);
                 const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
                 const art = withReactiveScope(scope, () => checkboxSkin.render(check, visual, manualControl?.flush));
                 if (!art.ok) return art;
                 // CheckButton uses ButtonScripts even though its stock texture accessors have different types.
                 const buttonEvents = check as unknown as FrameMap["Button"];
-                return bindTextTypography(caption, scope, {}, captionText, options)
-                    ?? bindTextColor(caption, scope, captionText?.color)
+                return bindSkinCaption(caption, label, checkboxSkin.caption, scope, options, environment)
                     ?? mountChild(check, art.value, scope, options, logical, undefined, environment, undefined, appearance)
                     ?? bindControlPaint(check, node.props.style, paint, scope, options, motion, environment, liveStyle)
                     ?? bindElementEvents(check, {}, scope, options.newEventScope, options.elementEvents, buttonEvents, false,
@@ -1031,6 +1053,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 paint?.set("disabled", !enabled);
             });
             if (failure) return failure;
+            if (rangeSkin !== undefined) hideStockControlArt(slider, caption);
             options?.range?.(slider, caption, node.props, scope);
             if (onChange !== undefined) {
                 slider.SetScript("OnValueChanged", (_, raw, userInput) => {
@@ -1042,9 +1065,30 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 });
                 scope.onDispose(() => slider.SetScript("OnValueChanged", undefined));
             }
-            return bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
-                : { read: () => caption.GetTextColor(), write: (r, g, b, a) => caption.SetTextColor(r, g, b, a) })
-                ?? finishViewNode(scope, mountViewNode(scope, group, "range", slider, node.props), node.props.nodeRef);
+            const logical = mountViewNode(scope, group, "range", slider, node.props);
+            if (rangeSkin !== undefined) {
+                const art = mountRangeArt(slider, rangeSkin.thumbSize, scope);
+                if (!art.ok) return art;
+                const visual = withReactiveScope(scope, rangeSkin.render);
+                if (!visual.ok) return visual;
+                const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
+                if (eventPaint?.needs("disabled") === true) {
+                    const hooked = hookSecureMethod(slider, "SetEnabled", native => {
+                        const enabled = reveal(native.IsEnabled());
+                        if (enabled !== undefined) eventPaint.set("disabled", !enabled);
+                    }, scope);
+                    if (!hooked.ok) return hooked;
+                }
+                return bindSkinCaption(caption, label, rangeSkin.caption, scope, options, environment)
+                    ?? mountChild(art.value.track, visual.value.track, scope, options, logical, undefined, environment)
+                    ?? mountChild(art.value.fill, visual.value.fill, scope, options, logical, undefined, environment)
+                    ?? mountChild(art.value.thumb, visual.value.thumb, scope, options, logical, undefined, environment)
+                    ?? bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                    ?? finishViewNode(scope, logical, node.props.nodeRef);
+            }
+            return bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true
+                ? undefined : { read: () => caption.GetTextColor(), write: (r, g, b, a) => caption.SetTextColor(r, g, b, a) })
+                ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "listbox": {
             const { value, disabled, label, items = [], placeholder = label, onChange } = node.props;
