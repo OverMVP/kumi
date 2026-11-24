@@ -53,6 +53,7 @@
 - Use `nativePixelSnap={false}` for image regions whose measured geometry already accounts for physical pixels.
 - Use `nativeDesaturated` to bind a native texture's grayscale state without changing the source asset or remounting a retained keyed row.
 - Use `nativeMaxLines` when a wrapping FontString should display a bounded number of lines. CSS `nowrap` still takes precedence.
+- Use `textStartAfter` for centered absolute text with left/right insets that follows a native target's right edge. The text's right edge remains with its parent.
 - Use `nativeRoundedArt` for a CSS color fill and uniform 1px border that need the host's two native nine-slice textures.
   The art border overlays the frame. Only authored padding insets its contents.
 - Use `propagateClicks={false}` to capture clicks on a native hit region with or without a click handler.

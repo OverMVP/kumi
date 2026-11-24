@@ -1,16 +1,19 @@
 import type { Anchor, Binding, NativeStyle } from "../src/elements";
+import type { ReadonlyRef } from "../src/reactivity";
 import { fail, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import type { FrameParent } from "./frames";
+import type { Frame, FrameParent } from "./frames";
 import { readLayoutValue, validateLayoutParent } from "./layout-view";
+import { isSecret } from "./native";
 
 type Position = Pick<NativeStyle, "left" | "right" | "top" | "bottom" | "autoMargin">;
 type Size = NativeStyle["width"];
 type Region = Parameters<typeof validateLayoutParent>[0];
 
 export function bindAbsolutePosition(this: void, region: Region, parent: FrameParent, scope: RuntimeScope, style: Position,
-    width: Size, height: Size, fullWidth?: boolean, offset?: Binding<number>): Failure | undefined {
+    width: Size, height: Size, fullWidth?: boolean, offset?: Binding<number>, startAfter?: ReadonlyRef<Frame | undefined>): Failure | undefined {
     let point: Anchor["point"] | undefined, opposite: Anchor["point"] | undefined;
+    let previousStart: Frame | undefined;
     let x = 0, y = 0, oppositeX = 0, oppositeY = 0;
     const observe = scope.watchEffect(() => {
         const left = readLayoutValue(style.left);
@@ -43,19 +46,28 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         const joined = `${edge}${side}`;
         const next = (joined === "" ? "CENTER" : joined) as Anchor["point"];
         const another = fillX || fillY ? `${fillY ? "BOTTOM" : edge}${fillX ? "RIGHT" : side}` as Anchor["point"] : undefined;
+        if (startAfter !== undefined && (next !== "LEFT" || another !== "RIGHT")) {
+            return fail("A native text start target requires centered CSS text stretched between left and right insets");
+        }
+        const after = startAfter?.value;
+        if (startAfter !== undefined && isSecret(after)) return fail("The native text start target is unreadable");
         const moving = shift.value ?? 0;
         const nextX = centerX ? ((left.value ?? 0) - (right.value ?? 0)) / 2 : side === "LEFT" ? left.value ?? 0 : -(right.value ?? 0);
         const nextY = (centerY ? ((bottom.value ?? 0) - (top.value ?? 0)) / 2 : edge === "TOP" ? -(top.value ?? 0) : bottom.value ?? 0) + moving;
         const anotherX = fillX ? -(right.value ?? 0) : nextX;
         const anotherY = fillY ? (bottom.value ?? 0) + moving : nextY;
-        if (point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY) return;
+        if (point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY
+            && previousStart === after) return;
         const permitted = validateLayoutParent(region, parent);
         if (!permitted.ok) return permitted;
+        const start = after === undefined ? permitted : validateLayoutParent(region, after);
+        if (!start.ok) return start;
         if (point !== undefined) region.ClearAllPoints();
-        region.SetPoint(next, permitted.value, next, nextX, nextY);
+        region.SetPoint(next, start.value, after === undefined ? next : "RIGHT", nextX, nextY);
         if (another !== undefined) region.SetPoint(another, permitted.value, another, anotherX, anotherY);
         point = next; opposite = another;
         x = nextX; y = nextY; oppositeX = anotherX; oppositeY = anotherY;
+        previousStart = after;
     });
     return observe.ok ? undefined : observe;
 }

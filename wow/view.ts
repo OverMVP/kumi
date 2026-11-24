@@ -124,6 +124,8 @@ export interface NativeViewOptions extends NativeTextHost {
     createButton?(this: void, parent: Frame, props: Element<"button">["props"], scope: RuntimeScope): FrameMap["Button"] | undefined;
     frame?(this: void, frame: Frame, props: Element<"frame">["props"], scope: RuntimeScope): void;
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
+    /** Let stretched, centered CSS text start at the right edge of a live native target. */
+    textStartAfter?(this: void, parent: Frame, props: Element<"text">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
@@ -249,8 +251,9 @@ function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameP
 
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
-    afterWidth?: (this: void, width: number) => void) {
+    afterWidth?: (this: void, width: number) => void, startAfter?: ReadonlyRef<Frame | undefined>) {
     const absolute = props.anchor === undefined && props.style?.position === "absolute";
+    if (startAfter !== undefined && !absolute) return fail("A native text start target requires absolute CSS positioning");
     const attached = flex !== undefined && !(flex instanceof NativeLayoutItem) && props.anchor === undefined && !absolute
         ? attachLayoutItem(flex, region, parent, props, scope, false, measure, false, minContentWidth, afterWidth)
         : undefined;
@@ -282,7 +285,7 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     };
     const skipAnchor = item?.inFlow || props.unanchored === true && props.anchor === undefined;
     const anchored = absolute && props.style !== undefined ? bindAbsolutePosition(region, parent, scope, props.style, width, height, props.fullWidth,
-        absoluteOffset) : skipAnchor ? undefined : bind(scope, props.anchor ?? { point: "CENTER" }, next => {
+        absoluteOffset, startAfter) : skipAnchor ? undefined : bind(scope, props.anchor ?? { point: "CENTER" }, next => {
         const nextX = next.x ?? 0, nextY = next.y ?? 0;
         if (point === next.point && x === nextX && y === nextY) return;
         if (point !== undefined && point !== next.point) region.ClearAllPoints();
@@ -792,7 +795,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText) : undefined;
             const minimum = measure === undefined ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
             const paint = createNativePaintState(style, environment);
-            const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width);
+            const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width,
+                options.textStartAfter?.(parent, node.props));
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "text", text, node.props);
             options?.text?.(text, node.props, scope);
