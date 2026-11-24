@@ -24,7 +24,7 @@ interface Row<View> {
 const layoutProps = new Set(["anchor", "width", "height", "opacity", "shown"]);
 const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     frame: new Set(["nativeScale"]),
-    image: new Set(["nativeDesaturated"]),
+    image: new Set(["nativeDesaturated", "verticalGradient"]),
     text: new Set(["value", "color", "fontSize"]),
     button: new Set(["value", "disabled", "checked"]),
     editbox: new Set(["value"]),

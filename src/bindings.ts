@@ -1,14 +1,15 @@
 import type { Anchor, Binding } from "./elements";
+import type { ImageVerticalGradient } from "./images";
 import type { RuntimeScope } from "./runtime";
 import type { Failure } from "./result";
 
-type BoundValue = string | boolean | number | Anchor;
+type BoundValue = string | boolean | number | Anchor | ImageVerticalGradient;
 
 /** Apply a static property once or subscribe to one reactive property for the mount's lifetime. */
 export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void,
     equals: (this: void, previous: T | undefined, current: T) => boolean = (previous, current) => previous === current): Failure | undefined {
-    if (typeof value !== "object" || "point" in value) {
+    if (typeof value !== "object" || !("value" in value)) {
         apply(value as T);
         return;
     }

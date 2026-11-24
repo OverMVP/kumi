@@ -160,7 +160,7 @@ interface NativeProps {
         src: ImageAsset;
         alt?: string;
         inheritColor?: boolean;
-        verticalGradient?: ImageVerticalGradient;
+        verticalGradient?: Binding<ImageVerticalGradient>;
         /** Disable native texture snapping for geometry already measured in physical pixels. */
         nativePixelSnap?: false;
         /** Bind the texture's native desaturated state. */
@@ -291,7 +291,7 @@ interface BuiltInProps extends NativeProps {
     transition: TransitionOptions;
     portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };
-    slot: ElementLayout<"slot"> & { name: string };
+    slot: ElementLayout<"slot"> & { name: string; optional?: true };
 }
 
 type CustomTag = Exclude<Extract<keyof CustomElements, string>, NativeTag | keyof BuiltInProps>;

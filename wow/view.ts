@@ -109,6 +109,8 @@ export interface NativeListboxSkin extends NativeControlSkinStyle {
 
 export interface NativeViewOptions extends NativeTextHost {
     bindings?: "manual";
+    /** Mount textures and text directly on a borrowed frame. Disposal hides only the new regions. */
+    regionsOnly?: boolean;
     /**
      * Apply a strata and optional absolute frame level to the native root at mount time.
      * An explicit level takes precedence over the root's `style.zIndex`.
@@ -116,6 +118,8 @@ export interface NativeViewOptions extends NativeTextHost {
      * mountNative(parent, runtime, render, { rootLayer: { strata: "DIALOG", level: 40 } });
      */
     rootLayer?: NativeRootLayer;
+    /** Create the native frame root with BackdropTemplate and an optional global name. */
+    rootBackdrop?: { name?: string };
     /** Scale the native root independently of its logical layout and manual content bindings. */
     rootScale?: Binding<number>;
     /** Leave root placement to the host when the view declares neither an anchor nor absolute position. */
@@ -492,6 +496,7 @@ function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope
 function bindRegionEvents(parent: Frame, region: Region, props: Element<"text">["props"] | Element<"image">["props"],
     scope: RuntimeScope, options: MountOptions, logical: LogicalNode, paint?: NativePaintState) {
     if (!hasElementInput(props) && paint?.needs("hover") !== true && paint?.needs("active") !== true) return;
+    if (options.regionsOnly === true) return fail("Native region mounts do not create input frames");
     const input = createFrame("Frame", undefined, parent);
     input.SetAllPoints(region);
     logical.hitTarget = input;
@@ -537,6 +542,10 @@ function bindControlPaint(frame: Frame, style: Layout["style"], paint: NativePai
 
 function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor) {
+    if (options.regionsOnly === true && (style?.border !== undefined || style?.backgroundColor !== undefined
+        || style?.backgroundImage !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true)) {
+        return fail("Native region mounts use region tint for paint, without a separate CSS surface");
+    }
     if (style !== undefined && (style.border !== undefined || style.borderRadius !== undefined) && hasCssSurface(style, paint)) {
         const host = createFrame("Frame", undefined, parent);
         host.SetAllPoints(region);
@@ -834,7 +843,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const borrowed = options.borrowedSlot?.(parent, node.props.name);
             if (borrowed !== undefined) return bindBorrowedSlot(parent, borrowed, scope, group, node.props, motion !== undefined);
             const widget = options?.slot?.(parent, node.props.name, scope);
-            if (!widget) return fail(`No native widget for slot '${node.props.name}'`);
+            if (!widget) {
+                if (node.props.optional === true) return;
+                return fail(`No native widget for slot '${node.props.name}'`);
+            }
             return place(widget, parent, node.props, scope, motion, flow)
                 ?? finishViewNode(scope, mountViewNode(scope, group, "slot", widget, node.props), node.props.nodeRef);
         }
@@ -844,6 +856,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const order = style?.zIndex;
             const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal",
                 order === undefined || !Number.isInteger(order) ? undefined : drawOrder(order));
+            if (options.regionsOnly === true) scope.onDispose(() => text.Hide());
             if (node.props.nativeMaxLines !== undefined) {
                 const maxLines = reveal(node.props.nativeMaxLines);
                 if (maxLines !== undefined && Number.isInteger(maxLines) && maxLines > 0) text.SetMaxLines?.(maxLines);
@@ -907,6 +920,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const texture = order === undefined || !Number.isInteger(order)
                 ? parent.CreateTexture(undefined, "ARTWORK")
                 : parent.CreateTexture(undefined, "OVERLAY", undefined, drawOrder(order));
+            if (options.regionsOnly === true) scope.onDispose(() => texture.Hide());
             if (nativePixelSnap === false) {
                 texture.SetSnapToPixelGrid?.(false);
                 texture.SetTexelSnappingBias?.(0);
@@ -930,10 +944,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             if (verticalGradient !== undefined) {
                 const createColor = api.CreateColor;
-                if (createColor !== undefined && texture.SetGradient !== undefined) {
-                    texture.SetColorTexture(1, 1, 1, 1);
-                    texture.SetGradient("VERTICAL", createColor(...verticalGradient.bottom), createColor(...verticalGradient.top));
-                } else texture.SetColorTexture(...verticalGradient.fallback);
+                const hasGradient = createColor !== undefined && texture.SetGradient !== undefined;
+                if (hasGradient) texture.SetColorTexture(1, 1, 1, 1);
+                const gradientFailure = bindValue(scope, verticalGradient, gradient => {
+                    if (hasGradient) texture.SetGradient?.("VERTICAL", createColor(...gradient.bottom), createColor(...gradient.top));
+                    else texture.SetColorTexture(...gradient.fallback);
+                });
+                if (gradientFailure !== undefined) return gradientFailure;
             }
             options?.image?.(texture, parent, node.props);
             const inherited = node.props.inheritColor === true ? typography : undefined;
@@ -1462,20 +1479,22 @@ function unprotected(region: LayerRegion): boolean {
     return reveal(state) === false;
 }
 
-function createRootFrame(parent: FrameParent, scope: RuntimeScope): Frame {
-    const frame = createFrame("Frame", undefined, parent);
+function createRootFrame(parent: FrameParent, scope: RuntimeScope, backdrop?: NativeViewOptions["rootBackdrop"]): Frame {
+    const frame = backdrop === undefined ? createFrame("Frame", undefined, parent)
+        : createFrame("Frame", backdrop.name, parent, "BackdropTemplate");
     scope.onDispose(() => frame.Hide());
     return frame;
 }
 
-function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, level }: NativeRootLayer): Result<Frame> {
+function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, level }: NativeRootLayer,
+    backdrop?: NativeViewOptions["rootBackdrop"]): Result<Frame> {
     const created = protect(() => {
         if (!accessibleLayerRegion(parent)) return fail("Native root parent is inaccessible");
         const inCombat = reveal(api.InCombatLockdown());
         if (typeof inCombat !== "boolean") return fail("Combat lockdown is unreadable");
         if (inCombat && !unprotected(parent)) return fail("Cannot layer a native root under a protected parent in combat");
 
-        const frame = createRootFrame(parent, scope);
+        const frame = createRootFrame(parent, scope, backdrop);
         if (!accessibleLayerRegion(frame)) return fail("Native root frame is inaccessible");
         if (inCombat && !unprotected(frame)) return fail("Cannot layer a protected native root in combat");
 
@@ -1490,7 +1509,12 @@ function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, l
     return created.ok ? created.value : created;
 }
 
-/** Build one WoW frame tree, or mount an unstyled Button directly under its native parent. */
+function isNativeRegionTree(tree: UIElement): boolean {
+    if (tree.kind === "fragment") return tree.children.every(child => isNativeRegionTree(child));
+    return (tree.kind === "text" || tree.kind === "image") && tree.children.length === 0;
+}
+
+/** Mount a WoW frame tree, an unstyled control, or scoped regions on a borrowed frame. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
     const requestedLayer = options?.rootLayer;
@@ -1514,6 +1538,22 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             } };
         };
         const owner = manual?.scope ?? scope;
+        if (options?.regionsOnly === true) {
+            if (layer !== undefined || options.rootScale !== undefined || options.rootBackdrop !== undefined) {
+                return fail("Native root layer, scale and backdrop require a frame root");
+            }
+            if (!isNativeRegionTree(tree)) return fail("Native region mounts accept only text, images and fragments");
+            if (!accessibleLayerRegion(parent)) return fail("Native region mounts require an accessible frame parent");
+            const frame = parent as Frame;
+            if (typeof frame.CreateTexture !== "function" || typeof frame.CreateFontString !== "function") {
+                return fail("Native region mounts require a frame parent");
+            }
+            const theme = extendStyleEnvironment(undefined, options.theme, isSecret);
+            const failure = mountChild(frame, tree, owner, mountedOptions, { scope: owner }, undefined, theme);
+            if (failure !== undefined) return failure;
+            mountedTree = true;
+            return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
+        }
         let motion: TransitionOptions | undefined;
         while (tree.kind === "transition" || tree.kind === "fragment") {
             if (tree.mediaReads !== undefined) {
@@ -1530,6 +1570,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             if (layer !== undefined || options?.rootScale !== undefined) {
                 return fail("Native root layer and scale require a frame root");
             }
+            if (options?.rootBackdrop !== undefined) return fail("Native root backdrop requires a frame root");
             if (!accessibleLayerRegion(parent)) return fail(`Native root ${kind} requires an accessible frame parent`);
             let frame: Frame | undefined;
             const theme = extendStyleEnvironment(undefined, options?.theme, isSecret);
@@ -1548,9 +1589,9 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         if (tree.kind !== "frame") return fail("A native view must return a frame");
         let frame: Frame;
         if (layer === undefined) {
-            frame = createRootFrame(parent, scope);
+            frame = createRootFrame(parent, scope, options?.rootBackdrop);
         } else {
-            const created = createLayeredRoot(parent, scope, layer);
+            const created = createLayeredRoot(parent, scope, layer, options?.rootBackdrop);
             if (!created.ok) return created;
             frame = created.value;
         }

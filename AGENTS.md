@@ -60,6 +60,10 @@
 - Use `frameEndBefore` for a centered absolute frame with a single right anchor that follows a native FontString's left edge. An empty target keeps that anchor on the parent.
 - Use `buttonStartAfter` for a fixed-size absolute button with a single left or top-left anchor relative to a native target. An unstyled button can opt into `nativeRoundedArt` for a decorative fill and border.
 - Mount an unstyled button as the root of `mountNative` when the button itself must be the direct child and returned frame. Root layer and root scale stay with frame roots. Use `unanchoredRoot` for either root kind when the host owns placement.
+- Use `rootBackdrop` when the frame root must carry BackdropTemplate or a global native name. The renderer still owns the frame's mount and disposal.
+- Bind an image's `verticalGradient` to a ref when its colors change with the theme. The native renderer keeps the same Texture and uses the solid fallback if gradient support is absent.
+- Use `regionsOnly` to mount text or images directly on a caller-owned frame. The view owns the created regions and preserves the parent's geometry and visibility on disposal.
+- Use an optional `Slot` when the host may legitimately omit its widget. An empty optional slot creates no native region or logical node.
 - Use `inheritedTextColorDuration` to supply timing for FontStrings that inherit a button's CSS color. Paint initial, hidden and reduced-motion colors immediately. Retarget a visible active transition on theme changes and otherwise apply the new theme color immediately. Keep image tint independent of text interpolation.
 - Use `buttonPaintStateChanged` to observe a button's native CSS input changes even when the paint is unchanged. For images with `inheritColor`, an explicitly supplied local color variable that resolves to no value falls back to inherited color.
 - Use `nativeRoundedArt` for a CSS color fill and optional uniform 1px border that need the host's nine-slice textures. A zero radius uses the host's square artwork.
