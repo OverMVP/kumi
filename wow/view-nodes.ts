@@ -59,12 +59,15 @@ export function mountLogicalGroup(this: void, scope: RuntimeScope, group: Logica
     const branch: LogicalGroup = { scope, parent };
     if (attached) append(group, branch);
     if (scope !== group.scope) {
-        scope.onDispose(() => {
-            if (parent !== undefined) parent.snapshot = undefined;
-            branch.entries = undefined;
-        });
+        scope.onDispose(() => clearLogicalGroup(branch));
     }
     return branch;
+}
+
+export function clearLogicalGroup(this: void, group: LogicalGroup) {
+    group.entries = undefined;
+    const parent = logicalParent(group);
+    if (parent !== undefined) parent.snapshot = undefined;
 }
 
 export function orderLogicalRows(this: void, group: LogicalGroup, rows: readonly { logical: LogicalGroup }[]) {

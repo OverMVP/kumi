@@ -143,7 +143,7 @@ export interface NativeViewOptions extends NativeTextHost {
     /** Supply CSS and decoration for a native dropdown without changing menu behavior. */
     listboxSkin?: NativeListboxSkin;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
-    /** Supply replaceable caller-owned native frames. Each new value requests an attachment. */
+    /** Supply replaceable caller-owned frames for a slot with static absolute positioning and no stretching. */
     borrowedSlot?(this: void, parent: Frame, name: string): BorrowedSlot | undefined;
     /**
      * Lay the view out as CSS does. A frame without `display` is a block: its children stack, fill its width and size
@@ -768,13 +768,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         }
         case "slot": {
             const borrowed = options.borrowedSlot?.(parent, node.props.name);
-            if (borrowed !== undefined) {
-                const showByDefault = node.props.shown === undefined && node.props.style?.display !== "none";
-                return bindBorrowedSlot(parent, borrowed, scope, (widget, owner) =>
-                    place(widget, parent, node.props, owner, motion, flow)
-                        ?? finishViewNode(owner, mountViewNode(owner, group, "slot", widget, node.props), node.props.nodeRef),
-                showByDefault);
-            }
+            if (borrowed !== undefined) return bindBorrowedSlot(parent, borrowed, scope, group, node.props, motion !== undefined);
             const widget = options?.slot?.(parent, node.props.name, scope);
             if (!widget) return fail(`No native widget for slot '${node.props.name}'`);
             return place(widget, parent, node.props, scope, motion, flow)

@@ -47,7 +47,7 @@
 - Use `rangeSkin` to decorate the native slider's track, fill and thumb. Keep input and thumb travel in the native slider.
 - Use `listboxSkin` to style a native dropdown. The client owns the menu, selected text and input scripts.
 - Use `inputSkin` for standard edit box CSS and placeholder styling. Unstyled boxes keep their authored surface and insets.
-- Use `borrowedSlot` to place a replaceable caller-owned native frame from JSX. A new request adopts the frame; another slot can take it over.
+- Use `borrowedSlot` for replaceable caller-owned frames with static CSS absolute placement. The slot keeps the frame's own dimensions and paint, and a new request can transfer it between slots.
 - Use `nativePixelSnap={false}` for image regions whose measured geometry already accounts for physical pixels.
 - Use a frame's optional `nativeScale` binding to scale its native subtree. Apply it in the frame's binding scope and give an explicit host `rootScale` priority on the root.
 - Use `applyFrameScale` for one-shot scaling of an existing native frame. It applies the same checks as view scale bindings.
