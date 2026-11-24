@@ -18,9 +18,14 @@ export interface NativeStartTarget {
 
 export type NativeTextEndTarget = ReadonlyRef<FontString | undefined>;
 
+export interface NativeEndTarget {
+    kind: "text" | "frame";
+    target: NativeTextEndTarget;
+}
+
 export function bindAbsolutePosition(this: void, region: Region, parent: FrameParent, scope: RuntimeScope, style: Position,
     width: Size, height: Size, fullWidth?: boolean, offset?: Binding<number>, startAfter?: NativeStartTarget,
-    endBefore?: NativeTextEndTarget): Failure | undefined {
+    endBefore?: NativeEndTarget): Failure | undefined {
     if (startAfter !== undefined && endBefore !== undefined) return fail("Absolute text supports one external anchor target");
     let point: Anchor["point"] | undefined, opposite: Anchor["point"] | undefined;
     let previousStart: Frame | undefined;
@@ -66,13 +71,15 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         }
         const after = startAfter?.target.value;
         if (startAfter !== undefined && isSecret(after)) return fail("The native start target is unreadable");
-        const before = endBefore?.value;
-        if (endBefore !== undefined) {
-            if (next !== "LEFT" || second !== "RIGHT") {
-                return fail("A native text end target requires centered CSS text with left and right insets");
-            }
-            if (isSecret(before)) return fail("The native end target is unreadable");
+        const before = endBefore?.target.value;
+        const frameEnd = endBefore?.kind === "frame";
+        if (endBefore?.kind === "text" && (next !== "LEFT" || second !== "RIGHT")) {
+            return fail("A native text end target requires centered CSS text with left and right insets");
         }
+        if (frameEnd && (next !== "RIGHT" || second !== undefined)) {
+            return fail("A native frame end target requires a single centered CSS right anchor");
+        }
+        if (endBefore !== undefined && isSecret(before)) return fail("The native end target is unreadable");
         const another = endBefore !== undefined && before === undefined ? undefined : second;
         const moving = shift.value ?? 0;
         const nextX = centerX ? ((left.value ?? 0) - (right.value ?? 0)) / 2 : side === "LEFT" ? left.value ?? 0 : -(right.value ?? 0);
@@ -100,19 +107,24 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
             region.SetPoint(next, start.value, relative, nextX, nextY);
             if (another !== undefined) region.SetPoint(another, permitted.value, another, anotherX, anotherY);
         } else {
+            const firstTarget = frameEnd ? before : undefined;
             const applied = scope.protect(() => {
                 if (point !== undefined || needsRepair) region.ClearAllPoints();
-                region.SetPoint(next, permitted.value, next, nextX, nextY);
+                region.SetPoint(next, firstTarget ?? permitted.value, firstTarget === undefined ? next : "LEFT", nextX, nextY);
                 if (before !== undefined && another !== undefined) region.SetPoint(another, before, "LEFT", anotherX, anotherY);
             });
             if (!applied.ok) {
                 const restored = scope.protect(() => {
                     region.ClearAllPoints();
-                    if (point !== undefined) region.SetPoint(point, permitted.value, point, x, y);
+                    const previousFirst = frameEnd ? previousEnd : undefined;
+                    if (point !== undefined) {
+                        region.SetPoint(point, previousFirst ?? permitted.value, previousFirst === undefined ? point : "LEFT", x, y);
+                    }
                     if (opposite !== undefined && previousEnd !== undefined) region.SetPoint(opposite, previousEnd, "LEFT", oppositeX, oppositeY);
                 });
                 needsRepair = !restored.ok;
-                return restored.ok ? applied : fail(applied.reason + ". Could not restore native text anchors: " + restored.reason);
+                const kind = frameEnd ? "frame" : "text";
+                return restored.ok ? applied : fail(applied.reason + ". Could not restore native " + kind + " anchors: " + restored.reason);
             }
             needsRepair = false;
         }

@@ -9,7 +9,7 @@ import { resolveStyleClasses } from "../src/style-classes";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
-import { bindAbsolutePosition, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
+import { bindAbsolutePosition, type NativeEndTarget, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
@@ -130,6 +130,8 @@ export interface NativeViewOptions extends NativeTextHost {
     textStartAfter?(this: void, parent: Frame, props: Element<"text">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     /** While a target is present, let centered absolute text end at the left edge of that FontString. */
     textEndBefore?(this: void, parent: Frame, props: Element<"text">["props"]): NativeTextEndTarget | undefined;
+    /** Let a centered absolute frame's single right anchor follow a FontString's left edge. */
+    frameEndBefore?(this: void, parent: FrameParent, props: Element<"frame">["props"]): NativeTextEndTarget | undefined;
     buttonStartAfter?(this: void, parent: Frame, props: Element<"button">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     /** Duration in seconds for native text inheriting an interactive button's CSS color. Zero paints immediately. */
     inheritedTextColorDuration?(this: void, change: TextColorStateChange): number;
@@ -253,19 +255,19 @@ function drawOrder(order: number): number {
 
 function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
     scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent, paint?: NativePaintState,
-    startAfter?: NativeStartTarget) {
+    startAfter?: NativeStartTarget, endBefore?: NativeEndTarget) {
     const order = skipStyleLevel ? undefined : props.style?.zIndex;
     if (order !== undefined && Number.isInteger(order)) {
         const owner = parent as FrameParent & Partial<Pick<Frame, "GetFrameLevel">>;
         const level = reveal(owner.GetFrameLevel?.());
         if (level !== undefined) frame.SetFrameLevel(Math.max(0, Math.min(maximumFrameLevel, level + 1 + order)));
     }
-    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter);
+    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore);
 }
 
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
-    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeTextEndTarget) {
+    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget) {
     const absolute = props.anchor === undefined && props.style?.position === "absolute";
     if (startAfter !== undefined && !absolute) return fail("A native start target requires absolute CSS positioning");
     if (endBefore !== undefined && !absolute) return fail("A native end target requires absolute CSS positioning");
@@ -677,7 +679,9 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         : container ? mountLayoutRoot(frame, parent, geometry, scope) : undefined;
     if (flex?.ok === false) return flex;
     const paint = createNativePaintState(style, environment);
-    const placed = placeFrame(frame, parent, geometry, scope, motion, skipStyleLevel, flex?.value, paint)
+    const endBefore = options.frameEndBefore?.(parent, node.props);
+    const placed = placeFrame(frame, parent, geometry, scope, motion, skipStyleLevel, flex?.value, paint, undefined,
+        endBefore === undefined ? undefined : { kind: "frame", target: endBefore })
         ?? bindFramePaint(frame, style, paint, scope, options, motion, environment, liveStyle, undefined, node.props.nativeRoundedArt);
     if (placed) return placed;
     options?.frame?.(frame, node.props, scope);
@@ -835,8 +839,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const minimum = measure === undefined ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
             const paint = createNativePaintState(style, environment);
             const startAfter = options.textStartAfter?.(parent, node.props);
+            const endBefore = options.textEndBefore?.(parent, node.props);
             const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width,
-                startAfter === undefined ? undefined : { kind: "text", target: startAfter }, options.textEndBefore?.(parent, node.props));
+                startAfter === undefined ? undefined : { kind: "text", target: startAfter },
+                endBefore === undefined ? undefined : { kind: "text", target: endBefore });
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "text", text, node.props);
             options?.text?.(text, node.props, scope);
