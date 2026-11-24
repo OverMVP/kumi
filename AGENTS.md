@@ -45,6 +45,7 @@
 - Use `unanchoredRoot` when the host owns a native view's root anchors. It skips only the implicit root anchor.
 - Use `checkboxSkin` for decorative CheckButton children and CSS. Keep checked and enabled input on the native control.
 - Use `rangeSkin` to decorate the native slider's track, fill and thumb. Keep input and thumb travel in the native slider.
+- Use `listboxSkin` to style a native dropdown. The client owns the menu, selected text and input scripts.
 - Use a frame's optional `nativeScale` binding to scale its native subtree. Apply it in the frame's binding scope and give an explicit host `rootScale` priority on the root.
 - Use `applyFrameScale` for one-shot scaling of an existing native frame. It applies the same checks as view scale bindings.
 - Use `bindContainedFrame` to center borrowed frames and refit when the current frame or its declared host changes size. Leave selection, visibility and disposal of the borrowed frame with its owner.

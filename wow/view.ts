@@ -15,6 +15,7 @@ import { readCssColor } from "./css-color";
 import { bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
 import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurface } from "./css-box";
 import type { CssSurfaceOptions } from "./css-surfaces";
+import { prepareDropdownArt } from "./dropdown-art";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
@@ -91,6 +92,10 @@ export interface NativeRangeSkin extends NativeControlSkinStyle {
     render(this: void): { track: UIElement; fill: UIElement; thumb: UIElement };
 }
 
+export interface NativeListboxSkin extends NativeControlSkinStyle {
+    render(this: void): UIElement;
+}
+
 export interface NativeViewOptions extends NativeTextHost {
     bindings?: "manual";
     /**
@@ -132,6 +137,8 @@ export interface NativeViewOptions extends NativeTextHost {
     rangeSkin?: NativeRangeSkin;
     /** Style a native dropdown button with host-owned art. Its label stays the template's `Text`; the menu stays Blizzard's. */
     listbox?(this: void, dropdown: FrameMap["DropdownButton"], props: Element<"listbox">["props"], scope: RuntimeScope): void;
+    /** Supply CSS and decoration for a native dropdown without changing menu behavior. */
+    listboxSkin?: NativeListboxSkin;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
     /**
      * Lay the view out as CSS does. A frame without `display` is a block: its children stack, fill its width and size
@@ -589,14 +596,20 @@ function hideCheckboxArt(check: FrameMap["CheckButton"], caption: FontString) {
 }
 
 function bindSkinCaption(caption: FontString, label: string, style: StyleClass, scope: RuntimeScope,
-    options: NativeViewOptions, environment?: StyleEnvironment) {
+    options: NativeViewOptions, environment?: StyleEnvironment,
+    position?: { parent: Frame; onTextPaint: NonNullable<Parameters<typeof bindTextColor>[3]> }) {
     const prepared = prepareCssStyle(scope, { style: resolveStyleClasses(style).style }, environment, false);
     if (!prepared.ok) return prepared;
     const props = prepared.value.props;
+    if (position !== undefined && props.style?.position === "absolute") {
+        caption.ClearAllPoints();
+        const placed = place(caption, position.parent, props, scope);
+        if (placed !== undefined) return placed;
+    }
     options.text?.(caption, { ...props, value: label }, scope);
     const appearance = inheritTextStyle(undefined, props.style, environment, undefined, undefined, prepared.value.read);
     return bindTextTypography(caption, scope, {}, appearance, options)
-        ?? bindTextColor(caption, scope, appearance?.color);
+        ?? bindTextColor(caption, scope, appearance?.color, position?.onTextPaint);
 }
 
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
@@ -643,8 +656,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle): Failure | undefined {
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
     const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
-    const skin = checkboxSkin ?? rangeSkin;
-    if (skin !== undefined && (node.kind === "checkbox" || node.kind === "range")) {
+    const listboxSkin = node.kind === "listbox" ? options.listboxSkin : undefined;
+    const skin = checkboxSkin ?? rangeSkin ?? listboxSkin;
+    if (skin !== undefined && (node.kind === "checkbox" || node.kind === "range" || node.kind === "listbox")) {
         const { style } = resolveStyleClasses(skin.control, node.props.style);
         node = { ...node, props: { ...node.props, style } } as UIElement;
     }
@@ -1105,6 +1119,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     paint?.set("disabled", !enabled);
                 });
             if (failure) return failure;
+            const art = listboxSkin === undefined ? undefined : prepareDropdownArt(dropdown, scope);
+            if (art?.ok === false) return art;
             options?.listbox?.(dropdown, node.props, scope);
             dropdown.SetupMenu((_, menu) => {
                 for (const { key, label } of items) menu.CreateRadio(label, () => current === key, () => {
@@ -1112,13 +1128,28 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 });
             });
             scope.onDispose(() => dropdown.SetupMenu(() => {}));
-            return bind(scope, value, next => {
+            const selection = bind(scope, value, next => {
                 if (isSecret(next)) return;
                 current = next;
                 dropdown.SetDefaultText(items.find(item => item.key === next)?.label ?? placeholder);
                 dropdown.GenerateMenu();
-            }) ?? bindControlPaint(dropdown, node.props.style, paint, scope, options, motion, environment, liveStyle)
-                ?? finishViewNode(scope, mountViewNode(scope, group, "listbox", dropdown, node.props), node.props.nodeRef);
+            });
+            if (selection !== undefined) return selection;
+            const logical = mountViewNode(scope, group, "listbox", dropdown, node.props);
+            if (listboxSkin !== undefined && art?.ok === true) {
+                const visual = withReactiveScope(scope, listboxSkin.render);
+                if (!visual.ok) return visual;
+                const { caption, onTextPaint } = art.value;
+                return (caption === undefined ? undefined : bindSkinCaption(caption, label, listboxSkin.caption, scope,
+                    options, environment, { parent: dropdown, onTextPaint }))
+                    ?? mountChild(dropdown, visual.value, scope, options, logical, undefined, environment)
+                    ?? bindFramePaint(dropdown, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                    ?? bindElementEvents(dropdown, {}, scope, options.newEventScope, options.elementEvents, dropdown, false,
+                        logical, interactiveControlPaint(paint, manualControl?.flush), true)
+                    ?? finishViewNode(scope, logical, node.props.nodeRef);
+            }
+            return bindControlPaint(dropdown, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         default:
             return fail(`Cannot mount '${node.kind}' inside a native frame`);

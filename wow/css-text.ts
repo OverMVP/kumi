@@ -95,23 +95,27 @@ function nativeColor(text: FontString): RGBA {
 }
 
 /** Subscribe only when a color source is present, and never schedule geometry from a paint write. */
-export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined): Failure | undefined {
+export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined,
+    onTextPaint?: (this: void, paint: (this: void) => Failure | undefined) => void): Failure | undefined {
     if (source === undefined) return;
+    const readColor = source;
     let fallback: RGBA | undefined;
     let previous: string | undefined;
-    const watched = scope.watchEffect(() => {
-        const resolved = source();
+    function apply(force: boolean) {
+        const resolved = readColor();
         if (!resolved.ok) return resolved;
         const value = reveal(resolved.value);
-        if (previous === value) return;
+        if (!force && previous === value) return;
         const next = value === undefined ? fallback : readCssColor(value) ?? fallback;
         if (next !== undefined) {
             fallback ??= nativeColor(text);
             text.SetTextColor(next[0], next[1], next[2], next[3]);
         }
         previous = value;
-    });
-    return watched.ok ? undefined : watched;
+    }
+    const watched = scope.watchEffect(() => apply(false));
+    if (!watched.ok) return watched;
+    onTextPaint?.(() => scope.isActive() ? apply(true) : undefined);
 }
 
 function sizeValue(binding: Binding<number>): Result<number | undefined> {
