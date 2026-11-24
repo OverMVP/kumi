@@ -54,6 +54,7 @@
 - Use `nativePixelSnap={false}` for image regions whose measured geometry already accounts for physical pixels.
 - Use `nativeDesaturated` to bind a native texture's grayscale state without changing the source asset or remounting a retained keyed row.
 - Use `nativeMaxLines` when a wrapping FontString should display a bounded number of lines. CSS `nowrap` still takes precedence.
+- Use `nativeTextSpacing` and `nativeTextVerticalAlign` for explicitly authored FontString line gaps and vertical justification. Apply them after host font setup and preserve native defaults for other text.
 - Use `textStartAfter` for centered absolute text with left/right insets that follows a native target's right edge. The text's right edge remains with its parent.
 - Use `textEndBefore` for centered absolute text whose right edge follows a native FontString's left edge. An empty target keeps the text's single left anchor. Restore the last applied anchors when an update fails.
 - Use `frameEndBefore` for a centered absolute frame with a single right anchor that follows a native FontString's left edge. An empty target keeps that anchor on the parent.

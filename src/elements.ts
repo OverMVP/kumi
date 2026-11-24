@@ -178,6 +178,8 @@ interface NativeProps {
         value: Binding<string>;
         /** Limit the visible native FontString lines while retaining ordinary wrapping. */
         nativeMaxLines?: number;
+        nativeTextSpacing?: number;
+        nativeTextVerticalAlign?: "TOP" | "MIDDLE" | "BOTTOM";
         font?: string;
         fontSize?: Binding<number>;
         color?: Binding<string>;

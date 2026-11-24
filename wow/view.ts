@@ -875,7 +875,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 else text.SetTextHeight(next);
                 changedMetrics();
             });
-            return configured ?? (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color,
+            if (configured !== undefined) return configured;
+            const spacing = reveal(node.props.nativeTextSpacing);
+            if (spacing !== undefined && Number.isFinite(spacing)) text.SetSpacing(spacing);
+            const vertical = reveal(node.props.nativeTextVerticalAlign);
+            if (vertical !== undefined) text.SetJustifyV(vertical);
+            return (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color,
                 undefined, typographyStyle?.colorMotion, options.reduceMotion, typographyStyle?.buttonTiming))
                 ?? bindRegionPaint(parent, text, style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
                     : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
