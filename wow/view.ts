@@ -306,7 +306,7 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
             return;
         }
         motionOffset = offset;
-        if (!item?.inFlow) anchor(point ?? "CENTER", x, y + offset);
+        if (!skipAnchor) anchor(point ?? "CENTER", x, y + offset);
     }) : applyShown;
     if (motion || (item === undefined && props.shown !== undefined)) return bind(scope, props.shown ?? true, show);
 }
