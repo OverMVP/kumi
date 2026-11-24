@@ -176,6 +176,8 @@ interface NativeProps {
     };
     text: ElementLayout<"text"> & ElementEvents & {
         value: Binding<string>;
+        /** Limit the visible native FontString lines while retaining ordinary wrapping. */
+        nativeMaxLines?: number;
         font?: string;
         fontSize?: Binding<number>;
         color?: Binding<string>;

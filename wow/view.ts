@@ -783,6 +783,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const order = style?.zIndex;
             const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal",
                 order === undefined || !Number.isInteger(order) ? undefined : drawOrder(order));
+            if (node.props.nativeMaxLines !== undefined) {
+                const maxLines = reveal(node.props.nativeMaxLines);
+                if (maxLines !== undefined && Number.isInteger(maxLines) && maxLines > 0) text.SetMaxLines?.(maxLines);
+            }
             const typographyStyle = inheritTextStyle(typography, style, environment, undefined, node.props.color, liveStyle);
             const content = createTextContent(text, style, typographyStyle, options);
             const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText) : undefined;
