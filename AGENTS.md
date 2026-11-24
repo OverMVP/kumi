@@ -149,6 +149,8 @@ Current implementation: scoped WoW events, typed frame creation, and client-deri
 
 Image dimensions accept bindings. Preserve the intrinsic aspect ratio when one dimension is omitted. The WoW host can apply texture-specific styling through the native image hook.
 
+An absolute native image with zero insets, no margins and CSS width and height of 100% uses both native corner points to follow its parent size.
+
 Native WoW JSX supports frame, text, image, statusbar, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
 
 Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `<div>` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.

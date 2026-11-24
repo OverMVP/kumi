@@ -876,7 +876,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "image": {
             const { src, width, height, style, verticalGradient, nativePixelSnap, nativeDesaturated } = node.props;
             const automatic = flow !== undefined && node.props.anchor === undefined;
-            const dimensions = automatic ? undefined : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
+            const fillsParent = node.props.anchor === undefined && width === undefined && height === undefined
+                && style?.position === "absolute" && reveal(style.width) === "100%" && reveal(style.height) === "100%"
+                && reveal(style.left) === 0 && reveal(style.right) === 0 && reveal(style.top) === 0 && reveal(style.bottom) === 0
+                && style.margin === undefined && style.autoMargin === undefined;
+            const dimensions = automatic || fillsParent ? undefined
+                : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
             if (dimensions?.ok === false) return dimensions;
             const order = style?.zIndex;
             const texture = order === undefined || !Number.isInteger(order)
@@ -889,7 +894,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             texture.SetTexture(src.path);
             texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
             const paint = createNativePaintState(style, environment);
-            const placed = place(texture, parent, dimensions ? { ...node.props, ...dimensions.value } : node.props, scope, motion, flow,
+            // Both native points carry the parent size, including resizes after this image is mounted.
+            const geometry = fillsParent ? { ...node.props, style: { ...style, width: "auto" as const, height: "auto" as const } }
+                : dimensions === undefined ? node.props : { ...node.props, ...dimensions.value };
+            const placed = place(texture, parent, geometry, scope, motion, flow,
                 automatic ? width => {
                     const natural = imageSize(src, width);
                     return { width: natural.width ?? 0, height: natural.height ?? 0 };
