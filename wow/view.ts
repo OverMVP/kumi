@@ -1018,9 +1018,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 const buttonEvents = check as unknown as FrameMap["Button"];
                 return bindSkinCaption(caption, label, checkboxSkin.caption, scope, options, environment)
                     ?? mountChild(check, art.value, scope, options, logical, undefined, environment, undefined, appearance)
-                    ?? bindControlPaint(check, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                    ?? bindFramePaint(check, node.props.style, paint, scope, options, motion, environment, liveStyle)
                     ?? bindElementEvents(check, {}, scope, options.newEventScope, options.elementEvents, buttonEvents, false,
-                        logical, interactiveControlPaint(paint, manualControl?.flush))
+                        logical, interactiveControlPaint(paint, manualControl?.flush), true)
                     ?? finishViewNode(scope, logical, node.props.nodeRef);
             }
             return bindControlPaint(check, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true
@@ -1083,7 +1083,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     ?? mountChild(art.value.track, visual.value.track, scope, options, logical, undefined, environment)
                     ?? mountChild(art.value.fill, visual.value.fill, scope, options, logical, undefined, environment)
                     ?? mountChild(art.value.thumb, visual.value.thumb, scope, options, logical, undefined, environment)
-                    ?? bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                    ?? bindFramePaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                    ?? bindElementEvents(slider, {}, scope, options.newEventScope, options.elementEvents, undefined, false,
+                        logical, eventPaint, true)
                     ?? finishViewNode(scope, logical, node.props.nodeRef);
             }
             return bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true

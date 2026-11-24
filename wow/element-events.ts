@@ -96,7 +96,7 @@ function protectedFrame(frame: Frame) {
 
 export function bindElementEvents(this: void, frame: Frame, input: ElementInput, owner: RuntimeScope, newScope: ScopeFactory,
     host?: NativeElementEventHost, button?: Button, borrowed = false, logical?: LogicalNode,
-    style?: ElementStyleInput): Failure | undefined {
+    style?: ElementStyleInput, preserveNativeClicks = false): Failure | undefined {
     const hover = style?.needs("hover") === true;
     const activeStyle = style?.needs("active") === true;
     const disabledStyle = style?.needs("disabled") === true ? button : undefined;
@@ -258,7 +258,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
             if (failure !== undefined) return failure;
         }
         const click = input.onClick !== undefined || activeStyle;
-        if ((click || motion) && typeof frame.SetMouseClickEnabled === "function") {
+        if (!preserveNativeClicks && (click || motion) && typeof frame.SetMouseClickEnabled === "function") {
             const nativeClick = frame.GetScript?.("OnMouseDown") !== undefined || frame.GetScript?.("OnMouseUp") !== undefined
                 || frame.GetScript?.("OnDragStart") !== undefined || button?.GetScript?.("OnClick") !== undefined;
             if (click || !nativeClick) {
@@ -269,7 +269,8 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
             changeInputFlag(() => reveal(frame.IsMouseMotionEnabled?.()), state => frame.SetMouseMotionEnabled(state), true, restorers);
         }
         let propagate = input.propagateClicks;
-        if (propagate === undefined && activeStyle && input.onClick === undefined && button === undefined && !borrowed) propagate = true;
+        if (!preserveNativeClicks && propagate === undefined && activeStyle && input.onClick === undefined
+            && button === undefined && !borrowed) propagate = true;
         if (click && propagate !== undefined && typeof frame.SetPropagateMouseClicks === "function") {
             changeInputFlag(() => reveal(frame.CanPropagateMouseClicks?.()), state => frame.SetPropagateMouseClicks(state),
                 propagate, restorers);
