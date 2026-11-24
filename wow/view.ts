@@ -149,16 +149,29 @@ function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope,
 
 function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope): Failure | undefined {
     if (padding === undefined) return;
-    let previous: readonly [number, number, number, number] | undefined;
+    type Insets = readonly [number, number, number, number];
+    let original: Insets | undefined;
+    let previous: Insets | undefined;
     const observed = scope.watchEffect(() => {
         const read = readLayoutValue(padding);
         if (!read.ok) return read;
         const value = read.value;
-        if (value === undefined) return;
+        if (value === undefined) {
+            if (original === undefined) return;
+            edit.SetTextInsets(...original);
+            original = undefined;
+            previous = undefined;
+            return;
+        }
         const [top, right = top, bottom = top, left = right] = typeof value === "number" ? [value] : value;
         const insets = [left, right, top, bottom] as const;
         if (insets.some(amount => isSecret(amount) || !Number.isFinite(amount) || amount < 0)) return fail("Invalid edit box padding");
-        if (previous !== undefined && insets.every((amount, index) => amount === previous![index])) return;
+        const applied = previous;
+        if (applied !== undefined && insets.every((amount, index) => amount === applied[index])) return;
+        if (original === undefined) {
+            const [nativeLeft, nativeRight, nativeTop, nativeBottom] = edit.GetTextInsets();
+            original = [nativeLeft, nativeRight, nativeTop, nativeBottom];
+        }
         edit.SetTextInsets(left, right, top, bottom);
         previous = insets;
     });
@@ -780,8 +793,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (unstyled) edit.SetFontObject(GameFontNormal);
             const paint = createNativePaintState(node.props.style, environment);
             const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
-            const placed = placeFrame(edit, parent, node.props, scope, motion, false, flow, paint)
-                ?? (unstyled ? bindEditInsets(edit, style?.padding, scope) : undefined);
+            const placed = placeFrame(edit, parent, node.props, scope, motion, false, flow, paint);
             if (placed) return placed;
             edit.SetAutoFocus(false);
             if (type === "password") edit.SetPassword(true);
@@ -853,6 +865,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 scope.onDispose(() => ref(undefined));
             }
             options?.input?.(edit, node.props, scope, hint);
+            const insets = unstyled ? bindEditInsets(edit, style?.padding, scope) : undefined;
+            if (insets !== undefined) return insets;
             const authoredColor = unstyled && (style?.color !== undefined
                 || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true);
             const text = paint?.usesColor === true || authoredColor
