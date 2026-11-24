@@ -667,7 +667,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
-    rootButton?: (this: void, button: FrameMap["Button"]) => void): Failure | undefined {
+    rootButton?: { unanchored?: boolean; attach(this: void, button: FrameMap["Button"]): void }): Failure | undefined {
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
     const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
     const listboxSkin = node.kind === "listbox" ? options.listboxSkin : undefined;
@@ -896,10 +896,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (created?.ok === false) return created;
             const custom = created?.value;
             const button = custom ?? createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
-            rootButton?.(button);
+            rootButton?.attach(button);
             const paint = createNativePaintState(node.props.style, environment);
             const startAfter = options.buttonStartAfter?.(parent, node.props);
-            const failure = placeFrame(button, parent, node.props, scope, motion, false, flow, paint,
+            const geometry = rootButton?.unanchored === true ? { ...node.props, unanchored: true } : node.props;
+            const failure = placeFrame(button, parent, geometry, scope, motion, false, flow, paint,
                 startAfter === undefined ? undefined : { kind: "button", target: startAfter })
                 ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
                 ?? (disabled === undefined ? undefined : bind(scope, disabled, next => {
@@ -1413,15 +1414,18 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             tree = child;
         }
         if (tree.kind === "button" && tree.props.unstyled === true) {
-            if (layer !== undefined || options?.rootScale !== undefined || options?.unanchoredRoot === true) {
-                return fail("Native root layer, scale and unanchored placement require a frame root");
+            if (layer !== undefined || options?.rootScale !== undefined) {
+                return fail("Native root layer and scale require a frame root");
             }
             if (!accessibleLayerRegion(parent)) return fail("Native root button requires an accessible frame parent");
             let frame: FrameMap["Button"] | undefined;
             const theme = extendStyleEnvironment(undefined, options?.theme, isSecret);
-            const failure = mountChild(parent as Frame, tree, owner, mountedOptions, { scope: owner }, motion, theme, undefined, undefined, button => {
-                frame = button;
-                scope.onDispose(() => button.Hide());
+            const failure = mountChild(parent as Frame, tree, owner, mountedOptions, { scope: owner }, motion, theme, undefined, undefined, {
+                unanchored: options?.unanchoredRoot,
+                attach(button) {
+                    frame = button;
+                    scope.onDispose(() => button.Hide());
+                },
             });
             if (failure !== undefined) return failure;
             if (frame === undefined) return fail("Native root button was not mounted");
