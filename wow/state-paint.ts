@@ -5,7 +5,7 @@ import type { Binding, NativeStyle } from "../src/elements";
 import { ref } from "../src/reactivity";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import { prepareStyleStates, type StatePaint } from "../src/style-states";
+import { prepareStyleStates, type StatePaint, type StyleState } from "../src/style-states";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
 import type { TransitionOptions } from "../src/transition";
 import type { RGBA } from "../utils/colors";
@@ -25,6 +25,12 @@ export interface NativePaintState extends ElementStyleInput {
     readonly usesBorderColor: boolean;
     current(this: void): Readonly<StatePaint>;
     evaluate(this: void): Result<Readonly<StatePaint>>;
+    colorChange?(this: void): TextColorStateChange | undefined;
+}
+
+export interface TextColorStateChange {
+    readonly state: StyleState;
+    readonly active: boolean;
 }
 
 type ColorReader = (this: void) => LuaMultiReturn<[unknown, unknown, unknown, unknown]>;
@@ -45,11 +51,13 @@ const transparent: Color = [0, 0, 0, 0];
 const white: Color = [1, 1, 1, 1];
 const empty: Readonly<StatePaint> = {};
 
-export function createNativePaintState(this: void, style: NativeStyle | undefined, environment?: StyleEnvironment): NativePaintState | undefined {
+export function createNativePaintState(this: void, style: NativeStyle | undefined, environment?: StyleEnvironment,
+    trackChanges = false): NativePaintState | undefined {
     const variants = style?.stateStyles;
     if (style === undefined || variants === undefined || variants.length === 0) return;
     const state = prepareStyleStates({}, variants);
     const current = ref(state.current());
+    let change: TextColorStateChange | undefined;
     return {
         style,
         usesOpacity: variants.some(({ paint }) => paint.opacity !== undefined),
@@ -60,10 +68,13 @@ export function createNativePaintState(this: void, style: NativeStyle | undefine
         needs: state.needs,
         set(condition, active) {
             const paint = state.set(condition, active);
-            if (paint !== undefined) current.value = paint;
+            if (paint === undefined) return;
+            if (trackChanges) change = { state: condition, active };
+            current.value = paint;
         },
         current: () => current.value,
         evaluate: () => resolveCssTokens(current.value, environment),
+        colorChange: trackChanges ? () => change : undefined,
     };
 }
 

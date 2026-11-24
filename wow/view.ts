@@ -30,7 +30,7 @@ import { protect } from "./protect";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
 import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
-import { bindStatePaint, createNativePaintState, type NativePaintState, type NativeStateColor } from "./state-paint";
+import { bindStatePaint, createNativePaintState, type NativePaintState, type NativeStateColor, type TextColorStateChange } from "./state-paint";
 import type { FlexNode } from "../src/flex-layout";
 
 type Frame = FrameMap["Frame"];
@@ -127,6 +127,8 @@ export interface NativeViewOptions extends NativeTextHost {
     /** Let stretched, centered CSS text start at the right edge of a live native target. */
     textStartAfter?(this: void, parent: Frame, props: Element<"text">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     buttonStartAfter?(this: void, parent: Frame, props: Element<"button">["props"]): ReadonlyRef<Frame | undefined> | undefined;
+    /** Duration in seconds for native text inheriting an interactive button's CSS color. Zero paints immediately. */
+    inheritedTextColorDuration?(this: void, change: TextColorStateChange): number;
     statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
@@ -818,7 +820,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 else text.SetTextHeight(next);
                 changedMetrics();
             });
-            return configured ?? (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color))
+            return configured ?? (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color,
+                undefined, typographyStyle?.colorMotion, options.reduceMotion))
                 ?? bindRegionPaint(parent, text, style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
                     : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
                         write: (r, g, b, a) => text.SetTextColor(r, g, b, a) })
@@ -897,7 +900,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const custom = created?.value;
             const button = custom ?? createFrame("Button", undefined, parent, plain ? undefined : "UIPanelButtonTemplate");
             rootButton?.attach(button);
-            const paint = createNativePaintState(node.props.style, environment);
+            const duration = options.inheritedTextColorDuration;
+            const paint = createNativePaintState(node.props.style, environment, duration !== undefined);
             const startAfter = options.buttonStartAfter?.(parent, node.props);
             const geometry = rootButton?.unanchored === true ? { ...node.props, unanchored: true } : node.props;
             const failure = placeFrame(button, parent, geometry, scope, motion, false, flow, paint,
@@ -915,7 +919,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (disabled === undefined && paint?.needs("disabled") === true) paint.set("disabled", reveal(button.IsEnabled()) === false);
             const logical = mountViewNode(scope, group, "button", button, node.props);
             bindButtonDrag(button, scope, node.props);
-            const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
+            const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle, duration);
             for (const child of node.children) {
                 const childFailure = mountChild(button, child, scope, options, logical, undefined, environment, undefined, appearance);
                 if (childFailure) return childFailure;

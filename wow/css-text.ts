@@ -1,3 +1,4 @@
+import { createColorTransitions, type ColorTransitions } from "../animation/color-transition";
 import type { CssFontWeight, CssTextAlign, CssTextShadow, CssV1Style } from "../src/css-v1";
 import type { Binding, Element, NativeStyle } from "../src/elements";
 import { ok, type Failure, type Result } from "../src/result";
@@ -7,8 +8,8 @@ import type { RGBA } from "../utils/colors";
 import { readCssColor } from "./css-color";
 import type { FontString } from "./frames";
 import { luaString } from "./lua-string";
-import { isSecret, reveal, type SecretValue } from "./native";
-import type { NativePaintState } from "./state-paint";
+import { api, isSecret, reveal, type SecretValue } from "./native";
+import type { NativePaintState, TextColorStateChange } from "./state-paint";
 
 type Transform = NonNullable<CssV1Style["textTransform"]>;
 type ColorRead = (this: void) => Result<string | undefined>;
@@ -23,9 +24,16 @@ interface Typography {
 }
 
 type TypographySources = { readonly [Property in keyof Typography]?: Value<Typography[Property]> };
+type TextColorDuration = (this: void, change: TextColorStateChange) => number;
+
+interface TextColorMotion {
+    readonly change: NonNullable<NativePaintState["colorChange"]>;
+    readonly duration: TextColorDuration;
+}
 
 export type NativeTextStyle = TypographySources & {
     readonly color?: ColorRead;
+    readonly colorMotion?: TextColorMotion;
     readonly shadowEnvironment?: StyleEnvironment;
 };
 
@@ -49,7 +57,7 @@ function read<T>(value: Value<T> | undefined): T | undefined {
 /** Carry nearest property sources through the logical JSX mount, including portal branches. */
 export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined, style: NativeStyle | undefined,
     environment?: StyleEnvironment, paint?: NativePaintState, color?: Binding<string>,
-    live?: (this: void) => NativeStyle): NativeTextStyle | undefined {
+    live?: (this: void) => NativeStyle, duration?: TextColorDuration): NativeTextStyle | undefined {
     if (style?.fontSize === undefined && style?.fontWeight === undefined && style?.textAlign === undefined
         && style?.textShadow === undefined && style?.textTransform === undefined && style?.color === undefined
         && color === undefined && paint?.usesColor !== true) return parent;
@@ -76,6 +84,8 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
         return resolveStyleValue(plain.value, environment);
     }
 
+    const ownColor = color !== undefined || style?.color !== undefined || paint?.usesColor === true;
+    const colorChange = paint?.colorChange;
     return {
         fontSize: property("fontSize"),
         fontWeight: property("fontWeight"),
@@ -83,7 +93,9 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
         textShadow: property("textShadow"),
         textTransform: property("textTransform"),
         shadowEnvironment: style?.textShadow === undefined ? parent?.shadowEnvironment : environment,
-        color: color !== undefined || style?.color !== undefined || paint?.usesColor === true ? colorSource : parent?.color,
+        color: ownColor ? colorSource : parent?.color,
+        colorMotion: !ownColor ? parent?.colorMotion
+            : duration === undefined || colorChange === undefined ? undefined : { change: colorChange, duration },
     };
 }
 
@@ -96,20 +108,49 @@ function nativeColor(text: FontString): RGBA {
 
 /** Subscribe only when a color source is present, and never schedule geometry from a paint write. */
 export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined,
-    onTextPaint?: (this: void, paint: (this: void) => Failure | undefined) => void): Failure | undefined {
+    onTextPaint?: (this: void, paint: (this: void) => Failure | undefined) => void,
+    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean): Failure | undefined {
     if (source === undefined) return;
     const readColor = source;
     let fallback: RGBA | undefined;
     let previous: string | undefined;
+    let drawn: Readonly<RGBA> | undefined;
+    let target: Readonly<RGBA> | undefined;
+    let previousChange: TextColorStateChange | undefined;
+    let transition: ColorTransitions<FontString> | undefined;
+    const duration = motion === undefined ? undefined : (change: TextColorStateChange) =>
+        reveal(text.IsVisible()) === true && reduceMotion?.() !== true ? motion.duration(change) : 0;
+    if (duration !== undefined) {
+        transition = createColorTransitions(scope, {
+            now: () => api.GetTime(),
+            maxStep: 0.05,
+            paint: (_, value) => {
+                const finish = transition?.running(text) === true && previousChange !== undefined && duration(previousChange) <= 0;
+                if (finish) transition?.cancel(text);
+                const next = finish ? target ?? value : value;
+                text.SetTextColor(next[0], next[1], next[2], next[3]);
+                drawn = [next[0], next[1], next[2], next[3]];
+            },
+        });
+    }
     function apply(force: boolean) {
         const resolved = readColor();
         if (!resolved.ok) return resolved;
         const value = reveal(resolved.value);
+        const change = motion?.change();
+        const stateChanged = change !== undefined && change !== previousChange;
+        previousChange = change;
         if (!force && previous === value) return;
         const next = value === undefined ? fallback : readCssColor(value) ?? fallback;
         if (next !== undefined) {
             fallback ??= nativeColor(text);
-            text.SetTextColor(next[0], next[1], next[2], next[3]);
+            if (transition === undefined) text.SetTextColor(next[0], next[1], next[2], next[3]);
+            else {
+                target = next;
+                const seconds = stateChanged && !force && drawn !== undefined ? duration?.(change) ?? 0 : 0;
+                const failure = transition.start(text, drawn ?? next, next, seconds, "out");
+                if (failure !== undefined) return failure;
+            }
         }
         previous = value;
     }
