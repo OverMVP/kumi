@@ -9,7 +9,7 @@ import { resolveStyleClasses } from "../src/style-classes";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
-import { bindAbsolutePosition, type NativeStartTarget } from "./absolute-position";
+import { bindAbsolutePosition, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
@@ -128,6 +128,8 @@ export interface NativeViewOptions extends NativeTextHost {
     text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
     /** Let stretched, centered CSS text start at the right edge of a live native target. */
     textStartAfter?(this: void, parent: Frame, props: Element<"text">["props"]): ReadonlyRef<Frame | undefined> | undefined;
+    /** While a target is present, let centered absolute text end at the left edge of that FontString. */
+    textEndBefore?(this: void, parent: Frame, props: Element<"text">["props"]): NativeTextEndTarget | undefined;
     buttonStartAfter?(this: void, parent: Frame, props: Element<"button">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     /** Duration in seconds for native text inheriting an interactive button's CSS color. Zero paints immediately. */
     inheritedTextColorDuration?(this: void, change: TextColorStateChange): number;
@@ -263,9 +265,10 @@ function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameP
 
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
-    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget) {
+    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeTextEndTarget) {
     const absolute = props.anchor === undefined && props.style?.position === "absolute";
     if (startAfter !== undefined && !absolute) return fail("A native start target requires absolute CSS positioning");
+    if (endBefore !== undefined && !absolute) return fail("A native end target requires absolute CSS positioning");
     const attached = flex !== undefined && !(flex instanceof NativeLayoutItem) && props.anchor === undefined && !absolute
         ? attachLayoutItem(flex, region, parent, props, scope, false, measure, false, minContentWidth, afterWidth)
         : undefined;
@@ -297,7 +300,7 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     };
     const skipAnchor = item?.inFlow || props.unanchored === true && props.anchor === undefined;
     const anchored = absolute && props.style !== undefined ? bindAbsolutePosition(region, parent, scope, props.style, width, height, props.fullWidth,
-        absoluteOffset, startAfter) : skipAnchor ? undefined : bind(scope, props.anchor ?? { point: "CENTER" }, next => {
+        absoluteOffset, startAfter, endBefore) : skipAnchor ? undefined : bind(scope, props.anchor ?? { point: "CENTER" }, next => {
         const nextX = next.x ?? 0, nextY = next.y ?? 0;
         if (point === next.point && x === nextX && y === nextY) return;
         if (point !== undefined && point !== next.point) region.ClearAllPoints();
@@ -833,7 +836,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const paint = createNativePaintState(style, environment);
             const startAfter = options.textStartAfter?.(parent, node.props);
             const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width,
-                startAfter === undefined ? undefined : { kind: "text", target: startAfter });
+                startAfter === undefined ? undefined : { kind: "text", target: startAfter }, options.textEndBefore?.(parent, node.props));
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "text", text, node.props);
             options?.text?.(text, node.props, scope);

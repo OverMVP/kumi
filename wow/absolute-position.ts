@@ -2,9 +2,9 @@ import type { Anchor, Binding, NativeStyle } from "../src/elements";
 import type { ReadonlyRef } from "../src/reactivity";
 import { fail, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import type { Frame, FrameParent } from "./frames";
+import type { FontString, Frame, FrameParent } from "./frames";
 import { readLayoutValue, validateLayoutParent } from "./layout-view";
-import { isSecret } from "./native";
+import { isSecret, reveal } from "./native";
 
 type Position = Pick<NativeStyle, "left" | "right" | "top" | "bottom" | "autoMargin">;
 type Size = NativeStyle["width"];
@@ -15,10 +15,15 @@ export interface NativeStartTarget {
     target: ReadonlyRef<Frame | undefined>;
 }
 
+export type NativeTextEndTarget = ReadonlyRef<FontString | undefined>;
+
 export function bindAbsolutePosition(this: void, region: Region, parent: FrameParent, scope: RuntimeScope, style: Position,
-    width: Size, height: Size, fullWidth?: boolean, offset?: Binding<number>, startAfter?: NativeStartTarget): Failure | undefined {
+    width: Size, height: Size, fullWidth?: boolean, offset?: Binding<number>, startAfter?: NativeStartTarget,
+    endBefore?: NativeTextEndTarget): Failure | undefined {
+    if (startAfter !== undefined && endBefore !== undefined) return fail("Absolute text supports one external anchor target");
     let point: Anchor["point"] | undefined, opposite: Anchor["point"] | undefined;
     let previousStart: Frame | undefined;
+    let previousEnd: FontString | undefined;
     let x = 0, y = 0, oppositeX = 0, oppositeY = 0;
     const observe = scope.watchEffect(() => {
         const left = readLayoutValue(style.left);
@@ -50,33 +55,49 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         // An explicit check: an empty string is truthy in Lua, so `|| "CENTER"` would pass "" to SetPoint.
         const joined = `${edge}${side}`;
         const next = (joined === "" ? "CENTER" : joined) as Anchor["point"];
-        const another = fillX || fillY ? `${fillY ? "BOTTOM" : edge}${fillX ? "RIGHT" : side}` as Anchor["point"] : undefined;
-        if (startAfter?.kind === "text" && (next !== "LEFT" || another !== "RIGHT")) {
+        const second = fillX || fillY ? `${fillY ? "BOTTOM" : edge}${fillX ? "RIGHT" : side}` as Anchor["point"] : undefined;
+        if (startAfter?.kind === "text" && (next !== "LEFT" || second !== "RIGHT")) {
             return fail("A native text start target requires centered CSS text stretched between left and right insets");
         }
-        if (startAfter?.kind === "button" && (another !== undefined || (next !== "LEFT" && next !== "TOPLEFT"))) {
+        if (startAfter?.kind === "button" && (second !== undefined || (next !== "LEFT" && next !== "TOPLEFT"))) {
             return fail("A native button start target requires a single left or top-left CSS anchor");
         }
         const after = startAfter?.target.value;
         if (startAfter !== undefined && isSecret(after)) return fail("The native start target is unreadable");
+        const before = endBefore?.value;
+        if (endBefore !== undefined) {
+            if (next !== "LEFT" || second !== "RIGHT") {
+                return fail("A native text end target requires centered CSS text with left and right insets");
+            }
+            if (isSecret(before)) return fail("The native end target is unreadable");
+        }
+        const another = endBefore !== undefined && before === undefined ? undefined : second;
         const moving = shift.value ?? 0;
         const nextX = centerX ? ((left.value ?? 0) - (right.value ?? 0)) / 2 : side === "LEFT" ? left.value ?? 0 : -(right.value ?? 0);
         const nextY = (centerY ? ((bottom.value ?? 0) - (top.value ?? 0)) / 2 : edge === "TOP" ? -(top.value ?? 0) : bottom.value ?? 0) + moving;
         const anotherX = fillX ? -(right.value ?? 0) : nextX;
         const anotherY = fillY ? (bottom.value ?? 0) + moving : nextY;
         if (point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY
-            && previousStart === after) return;
+            && previousStart === after && previousEnd === before) return;
         const permitted = validateLayoutParent(region, parent);
         if (!permitted.ok) return permitted;
         const start = after === undefined ? permitted : validateLayoutParent(region, after);
         if (!start.ok) return start;
+        if (before !== undefined) {
+            if (before === region || reveal(before.GetObjectType()) !== "FontString") return fail("Invalid native end target");
+            const targetParent = reveal(before.GetParent()) as FrameParent | undefined;
+            if (targetParent === undefined) return fail("The native end target has no readable parent");
+            const end = validateLayoutParent(before, targetParent);
+            if (!end.ok) return end;
+        }
         if (point !== undefined) region.ClearAllPoints();
         const relative = after === undefined ? next : next === "TOPLEFT" ? "TOPRIGHT" : "RIGHT";
         region.SetPoint(next, start.value, relative, nextX, nextY);
-        if (another !== undefined) region.SetPoint(another, permitted.value, another, anotherX, anotherY);
+        if (another !== undefined) region.SetPoint(another, before ?? permitted.value, before === undefined ? another : "LEFT", anotherX, anotherY);
         point = next; opposite = another;
         x = nextX; y = nextY; oppositeX = anotherX; oppositeY = anotherY;
         previousStart = after;
+        previousEnd = before;
     });
     return observe.ok ? undefined : observe;
 }
