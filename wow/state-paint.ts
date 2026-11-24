@@ -151,7 +151,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
     const border = surface.css?.borderPaint;
     if (state?.usesBorderColor === true && border !== undefined && base?.border !== undefined) {
         const appearance = scope.computedResult(state.evaluate, "CSS border state");
-        for (const side of borderSides) {
+        for (const side of border.sides ?? borderSides) {
             if (base.border[side] === undefined) continue;
             const failure = bindColorChannel(scope, () => {
                 const baseColor = border.read(side);

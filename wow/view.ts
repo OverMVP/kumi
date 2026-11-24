@@ -471,13 +471,15 @@ function bindRegionEvents(parent: Frame, region: Region, props: Element<"text">[
 }
 
 function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
-    options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor) {
+    options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor,
+    nativeRoundedArt?: true) {
+    if (nativeRoundedArt === true && style === undefined) return fail("Native rounded art requires CSS surface styles");
     if (style?.overflow === "hidden") {
         if (typeof frame.SetClipsChildren !== "function") return fail("CSS overflow hidden requires native clipping");
         frame.SetClipsChildren(true);
     }
-    if (style !== undefined && hasCssSurface(style, paint)) {
-        const surface = mountCssSurface(scope, frame, style, paint, options.rounded, environment, liveStyle);
+    if (style !== undefined && (nativeRoundedArt === true || hasCssSurface(style, paint))) {
+        const surface = mountCssSurface(scope, frame, style, paint, options.rounded, environment, liveStyle, nativeRoundedArt);
         if (!surface.ok) return surface;
         return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle },
             { parent: frame, anchor: frame, base: style, css: surface.value }, color);
@@ -634,7 +636,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     if (flex?.ok === false) return flex;
     const paint = createNativePaintState(style, environment);
     const placed = placeFrame(frame, parent, geometry, scope, motion, skipStyleLevel, flex?.value, paint)
-        ?? bindFramePaint(frame, style, paint, scope, options, motion, environment, liveStyle);
+        ?? bindFramePaint(frame, style, paint, scope, options, motion, environment, liveStyle, undefined, node.props.nativeRoundedArt);
     if (placed) return placed;
     options?.frame?.(frame, node.props, scope);
     const logical = mountViewNode(scope, group, "frame", frame, node.props);

@@ -30,7 +30,8 @@ interface NativeBorder {
 }
 
 export interface CssSurfaceOptions {
-    readonly rounded?: Pick<RoundedTextures, "applyMask">;
+    readonly rounded?: Pick<RoundedTextures, "applyMask"> & Partial<Pick<RoundedTextures, "apply">>;
+    readonly nativeRoundedArt?: boolean;
     readonly environment?: StyleEnvironment;
     readonly color?: boolean;
     readonly image?: boolean;
@@ -40,6 +41,7 @@ export interface CssSurfaceOptions {
 export interface CssSurface {
     setBorder(this: void, border?: CssBorder, radius?: number): Result<void>;
     readonly borderPaint?: {
+        readonly sides?: readonly CssSide[];
         read(this: void, side: CssSide): string | undefined;
         write(this: void, side: CssSide, red: number, green: number, blue: number, alpha: number): void;
     };
@@ -88,6 +90,10 @@ function sameInsets(left: Insets, right: Insets) {
 /** Draw in the outer box. Only a border configuration touches native anchors. */
 export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, options: CssSurfaceOptions = {}): Result<CssSurface> {
     if (!scope.isActive()) return fail("CSS surface requires an active scope");
+    const artwork = options.nativeRoundedArt === true ? options.rounded?.apply : undefined;
+    if (options.nativeRoundedArt === true && (artwork === undefined || options.color !== true || options.image === true)) {
+        return fail("Native rounded art requires a host texture port and a CSS color fill");
+    }
     const layers: SurfaceTexture[] = [];
     const edges: Record<CssSide, SurfaceTexture[]> = { top: [], right: [], bottom: [], left: [] };
     const used: Record<CssSide, number> = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -96,6 +102,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         : undefined;
     let color: SurfaceTexture | undefined;
     let image: SurfaceTexture | undefined;
+    let outline: SurfaceTexture | undefined;
     let mask: MaskTexture | undefined;
     let maskRadius: number | undefined;
     let hasMaskAnchor = false;
@@ -248,6 +255,29 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         const read = readBorder(border, options.environment);
         if (!read.ok) return read;
         const { insets, colors } = read.value;
+        if (artwork !== undefined) {
+            const edge = colors.top;
+            if (radius <= 0 || !insets.every(amount => amount === 1) || edge === undefined
+                || !borderSides.every(side => colors[side]?.literal === edge.literal)) {
+                return fail("Native rounded art requires a positive radius and a uniform 1px CSS border");
+            }
+            const configured = scope.protect(() => {
+                if (outline === undefined) {
+                    outline = makeLayer("BORDER", -8, false);
+                    outline.texture.SetAllPoints(frame);
+                }
+                if (previousRadius !== radius) {
+                    if (color !== undefined) artwork(color.texture, radius, false);
+                    artwork(outline.texture, radius, true);
+                    previousRadius = radius;
+                }
+                const [r, g, b, a] = borderState?.drawn.top ?? edge.rgba;
+                tint(outline, r, g, b, a);
+                shown(outline, true);
+                if (borderState !== undefined) borderState.base.value = colors;
+            });
+            return configured;
+        }
         const configured = scope.protect(() => {
             if (radius !== previousRadius || !sameInsets(previousInsets, insets)) {
                 const masked = setMask(radius > 0 ? radius : insets.some(value => value > 0) ? 0 : undefined);
@@ -277,6 +307,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     }
 
     const borderPaint: CssSurface["borderPaint"] = borderState === undefined ? undefined : {
+        sides: artwork === undefined ? undefined : ["top"],
         read: side => borderState.base.value[side]?.literal,
         write(side, red, green, blue, alpha) {
             if (!scope.isActive() || borderState.base.value[side] === undefined) return;
@@ -285,6 +316,10 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             drawn[1] = green;
             drawn[2] = blue;
             drawn[3] = alpha;
+            if (outline !== undefined) {
+                tint(outline, red, green, blue, alpha);
+                return;
+            }
             const parts = edges[side];
             for (let index = 0; index < used[side]; index++) tint(parts[index], red, green, blue, alpha);
         },
@@ -329,7 +364,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
 
     const created = scope.protect(() => {
         if (options.color === true) {
-            color = makeLayer("BACKGROUND", -8, true);
+            color = makeLayer("BACKGROUND", -8, artwork === undefined);
             color.texture.SetAllPoints(frame);
         }
         if (options.image === true) {

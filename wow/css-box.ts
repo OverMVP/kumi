@@ -21,9 +21,9 @@ export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePain
 }
 
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
-    rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle): Result<CssSurface> {
+    rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle, nativeRoundedArt?: true): Result<CssSurface> {
     const created = createCssSurface(scope, frame, {
-        rounded, environment, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
+        rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
         image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
     });

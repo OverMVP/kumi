@@ -50,6 +50,8 @@
 - Use `borrowedSlot` for replaceable caller-owned frames with static CSS absolute placement. The slot keeps the frame's own dimensions and paint, and a new request can transfer it between slots.
   Confirm an explicit detach before releasing the slot. Scope disposal always drops the attachment.
 - Use `nativePixelSnap={false}` for image regions whose measured geometry already accounts for physical pixels.
+- Use `nativeRoundedArt` for a CSS color fill and uniform 1px border that need the host's two native nine-slice textures.
+- Use `propagateClicks={false}` to capture clicks on a native hit region with or without a click handler.
 - Use a frame's optional `nativeScale` binding to scale its native subtree. Apply it in the frame's binding scope and give an explicit host `rootScale` priority on the root.
 - Use `applyFrameScale` for one-shot scaling of an existing native frame. It applies the same checks as view scale bindings.
 - Use `bindContainedFrame` to center borrowed frames and refit when the current frame or its declared host changes size. Leave selection, visibility and disposal of the borrowed frame with its owner.

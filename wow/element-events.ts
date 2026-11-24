@@ -34,7 +34,7 @@ type ScopeFactory = (this: void) => RuntimeScope;
 export function hasElementInput(this: void, input: ElementInput) {
     return input.onClick !== undefined || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined
         || input.onShow !== undefined || input.onHide !== undefined || input.onClickOutside !== undefined
-        || input.onDismiss !== undefined || input.ignoreOutside === true || input.tooltip !== undefined;
+        || input.onDismiss !== undefined || input.ignoreOutside === true || input.tooltip !== undefined || input.propagateClicks === false;
 }
 
 function targetHit(this: void, raw: unknown): boolean | undefined {
@@ -257,7 +257,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 ?? listen("OnHide", () => { synchronize(true); }) ?? synchronize(false);
             if (failure !== undefined) return failure;
         }
-        const click = input.onClick !== undefined || activeStyle;
+        const click = input.onClick !== undefined || activeStyle || input.propagateClicks === false;
         if (!preserveNativeClicks && (click || motion) && typeof frame.SetMouseClickEnabled === "function") {
             const nativeClick = frame.GetScript?.("OnMouseDown") !== undefined || frame.GetScript?.("OnMouseUp") !== undefined
                 || frame.GetScript?.("OnDragStart") !== undefined || button?.GetScript?.("OnClick") !== undefined;

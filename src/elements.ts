@@ -89,6 +89,7 @@ export interface ElementEvents {
     dismissOn?: { outside?: boolean; escape?: boolean };
     inside?: readonly InsideTarget[];
     ignoreOutside?: boolean;
+    /** Explicitly disabling propagation captures native clicks even without an onClick action. */
     propagateClicks?: boolean;
     tooltip?: ElementTooltip;
 }
@@ -150,6 +151,8 @@ interface NativeProps {
         ref?: ElementRef<"frame">;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
+        /** Use the host's two native nine-slice textures for a rounded fill and uniform 1px border. */
+        nativeRoundedArt?: true;
         onShow?(this: void): void;
         onHide?(this: void): void;
     };
