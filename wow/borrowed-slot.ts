@@ -20,6 +20,12 @@ function show(frame: Frame): Failure | undefined {
     if (reveal(frame.IsShown()) !== true) return fail("The client did not show the borrowed frame");
 }
 
+function hide(frame: Frame): Failure | undefined {
+    if (reveal(frame.IsShown()) === false) return;
+    frame.Hide();
+    if (reveal(frame.IsShown()) !== false) return fail("The client did not hide the borrowed frame");
+}
+
 /** Place a caller-owned frame on request. Moving it to another slot cancels the previous layout. */
 export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot, scope: RuntimeScope, group: LogicalGroup,
     props: Element<"slot">["props"], animated: boolean) {
@@ -41,24 +47,45 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
     let active: { frame: Frame; owner: RuntimeScope } | undefined;
     let handled: BorrowedSlot["value"];
 
-    function release(hide: boolean) {
+    function release(this: void) {
         const previous = active;
         if (previous === undefined) return;
         active = undefined;
         attachments.delete(previous.frame);
         clearLogicalGroup(branch);
         previous.owner.dispose();
-        if (hide && reveal(previous.frame.GetParent()) === parent) previous.frame.Hide();
     }
 
-    const cleanup = scope.onDispose(() => release(true));
+    const cleanup = scope.onDispose(() => {
+        const frame = active?.frame;
+        release();
+        if (frame !== undefined && reveal(frame.GetParent()) === parent) frame.Hide();
+    });
     if (!cleanup.ok) return cleanup;
     const observed = scope.watchEffect(() => {
         const request = source.value;
         if (request === handled) return;
         const frame = request?.frame;
         if (frame === undefined) {
-            release(true);
+            const previous = active;
+            if (previous !== undefined) {
+                const { frame } = previous;
+                const currentParent = frame.GetParent();
+                if (isSecret(currentParent)) return fail("The borrowed frame parent is unreadable");
+                if (currentParent === parent) {
+                    const shown = reveal(frame.IsShown());
+                    if (shown === undefined) return fail("The borrowed frame visibility is unreadable");
+                    const hidden = scope.protect(() => hide(frame));
+                    const failure = hidden.ok ? hidden.value : hidden;
+                    if (failure !== undefined) {
+                        if (!shown || active !== previous || reveal(frame.GetParent()) !== parent) return failure;
+                        const restored = scope.protect(() => show(frame));
+                        const restoreFailure = restored.ok ? restored.value : restored;
+                        return restoreFailure === undefined ? failure : fail(failure.reason + ". Could not show the borrowed frame: " + restoreFailure.reason);
+                    }
+                }
+                if (active === previous) release();
+            }
             handled = request;
             return;
         }
@@ -101,8 +128,8 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
                 if (shown === undefined) return fail("The replaced frame visibility is unreadable");
                 if (shown) {
                     hidReplaced = true;
-                    replaced.Hide();
-                    if (reveal(replaced.IsShown()) !== false) return fail("The client did not hide the replaced frame");
+                    const failure = hide(replaced);
+                    if (failure !== undefined) return failure;
                 }
             }
             if (!scope.isActive()) return fail("The borrowed slot was disposed during replacement");
@@ -128,8 +155,8 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             return restoreFailure === undefined ? failure : fail(failure.reason + ". Could not restore the borrowed frame: " + restoreFailure.reason);
         }
         attachments.get(frame)?.();
-        release(false);
-        attachments.set(frame, () => release(false));
+        release();
+        attachments.set(frame, release);
         active = { frame, owner };
         handled = request;
         mountViewNode(owner, branch, "slot", frame, props);
