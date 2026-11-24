@@ -1,10 +1,11 @@
-import type { Anchor, Binding, Element, Job, NativeStyle, Runtime, RuntimeScope, StatusBarValue, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StatusBarValue, StyleClass, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
 import { attachMediaReads, markMediaReads } from "../src/media-query";
 import { ref } from "../src/reactivity";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
+import { resolveStyleClasses } from "../src/style-classes";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
@@ -19,6 +20,7 @@ import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
+import { hookSecureMethod } from "./native-hooks";
 import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { protect } from "./protect";
@@ -70,6 +72,14 @@ export interface NativeRootLayer {
     readonly level?: number;
 }
 
+export interface NativeCheckboxSkin {
+    readonly control: StyleClass;
+    readonly caption: StyleClass;
+    /** Used where the view and the control do not supply a variable. */
+    readonly defaultTheme?: StyleVariables;
+    render(this: void, check: FrameMap["CheckButton"], checked: ReadonlyRef<boolean>): UIElement;
+}
+
 export interface NativeViewOptions extends NativeTextHost {
     bindings?: "manual";
     /**
@@ -103,6 +113,8 @@ export interface NativeViewOptions extends NativeTextHost {
     input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope, hint?: FontString): void;
     /** Style a native check button and its caption with host-owned art. State textures follow `SetChecked`/`SetEnabled`. */
     checkbox?(this: void, check: FrameMap["CheckButton"], caption: FontString, props: Element<"checkbox">["props"], scope: RuntimeScope): void;
+    /** Supply decorative children and CSS for a native check button with the usual native input. */
+    checkboxSkin?: NativeCheckboxSkin;
     /** Style a native slider and its caption with host-owned art. The stock template remains when this is omitted. */
     range?(this: void, slider: FrameMap["Slider"], caption: FontString, props: Element<"range">["props"], scope: RuntimeScope): void;
     /** Style a native dropdown button with host-owned art. Its label stays the template's `Text`; the menu stays Blizzard's. */
@@ -546,6 +558,19 @@ function flowContainer(display: NativeStyle["display"]) {
     return display === "flex" || display === "grid" || display === "block" || display === "inline" || display === "inline-block";
 }
 
+function hideCheckboxArt(check: FrameMap["CheckButton"], caption: FontString) {
+    for (const raw of [...check.GetRegions(), ...check.GetChildren()]) {
+        const region = reveal(raw) as Pick<Frame, "Hide"> | undefined;
+        if (region !== undefined && region !== caption) region.Hide();
+    }
+    check.ClearNormalTexture();
+    check.ClearPushedTexture();
+    check.ClearHighlightTexture();
+    check.ClearDisabledTexture();
+    reveal(check.GetCheckedTexture())?.SetAlpha(0);
+    reveal(check.GetDisabledCheckedTexture())?.SetAlpha(0);
+}
+
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle, unanchored = false): Failure | undefined {
@@ -588,10 +613,22 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle): Failure | undefined {
-    const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
+    const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
+    if (node.kind === "checkbox" && checkboxSkin !== undefined) {
+        const { style } = resolveStyleClasses(checkboxSkin.control, node.props.style);
+        node = { ...node, props: { ...node.props, style } };
+    }
+    const defaults = extendStyleEnvironment(undefined, checkboxSkin?.defaultTheme, isSecret);
+    const parentEnvironment: StyleEnvironment | undefined = inherited === undefined || defaults === undefined
+        ? inherited ?? defaults
+        : name => {
+            const value = inherited(name);
+            return value.ok && value.value === undefined ? defaults(name) : value;
+        };
+    const environment = "cssVars" in node.props ? extendStyleEnvironment(parentEnvironment, node.props.cssVars, isSecret) : parentEnvironment;
     const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
     let style = props?.style;
-    const manualControl = (node.kind === "button" || node.kind === "editbox") && style?.stateStyles?.some(variant =>
+    const manualControl = (node.kind === "button" || node.kind === "editbox" || checkboxSkin !== undefined) && style?.stateStyles?.some(variant =>
         variant.when.some(state => state === "hover" || state === "active" || state === "disabled"
             || (node.kind === "editbox" && state === "focus"))) === true
         ? options.manualControl?.(scope) : undefined;
@@ -907,6 +944,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const caption = check.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
             caption.SetPoint("LEFT", check, "RIGHT", 4, 0);
             caption.SetText(label);
+            if (checkboxSkin !== undefined) hideCheckboxArt(check, caption);
             let current = false;
             const paint = createNativePaintState(node.props.style, environment);
             const failure = placeFrame(check, parent, node.props, scope, motion, false, flow, paint) ?? bind(scope, checked, value => {
@@ -931,9 +969,39 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 });
                 scope.onDispose(() => check.SetScript("OnClick", undefined));
             }
-            return bindControlPaint(check, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
-                : { read: () => caption.GetTextColor(), write: (r, g, b, a) => caption.SetTextColor(r, g, b, a) })
-                ?? finishViewNode(scope, mountViewNode(scope, group, "checkbox", check, node.props), node.props.nodeRef);
+            const logical = mountViewNode(scope, group, "checkbox", check, node.props);
+            if (checkboxSkin !== undefined) {
+                const visual = ref(reveal(check.GetChecked()) === true);
+                const hooked = hookSecureMethod(check, "SetChecked", native => {
+                    const next = reveal(native.GetChecked());
+                    if (next === undefined || next === visual.value) return;
+                    visual.value = next;
+                    paint?.set("checked", next);
+                    manualControl?.flush();
+                }, scope);
+                if (!hooked.ok) return hooked;
+                const styled = resolveStyleClasses(checkboxSkin.caption).style;
+                const prepared = prepareCssStyle(scope, { style: styled }, environment, false);
+                if (!prepared.ok) return prepared;
+                const captionProps = prepared.value.props;
+                const captionText = inheritTextStyle(undefined, captionProps.style, environment, undefined, undefined, prepared.value.read);
+                options.text?.(caption, { ...captionProps, value: label }, scope);
+                const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
+                const art = withReactiveScope(scope, () => checkboxSkin.render(check, visual));
+                if (!art.ok) return art;
+                // CheckButton uses ButtonScripts even though its stock texture accessors have different types.
+                const buttonEvents = check as unknown as FrameMap["Button"];
+                return bindTextTypography(caption, scope, {}, captionText, options)
+                    ?? bindTextColor(caption, scope, captionText?.color)
+                    ?? mountChild(check, art.value, scope, options, logical, undefined, environment, undefined, appearance)
+                    ?? bindControlPaint(check, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                    ?? bindElementEvents(check, {}, scope, options.newEventScope, options.elementEvents, buttonEvents, false,
+                        logical, interactiveControlPaint(paint, manualControl?.flush))
+                    ?? finishViewNode(scope, logical, node.props.nodeRef);
+            }
+            return bindControlPaint(check, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true
+                ? undefined : { read: () => caption.GetTextColor(), write: (r, g, b, a) => caption.SetTextColor(r, g, b, a) })
+                ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "range": {
             const { value, disabled, label, min, max, step = 1, onChange } = node.props;

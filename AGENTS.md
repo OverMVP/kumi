@@ -43,6 +43,7 @@
 - Flush a manually batched button or edit box subtree when native interaction changes its paint state. Keep inherited text and image colors live through state token resolution.
 - Bind an optional positive native `rootScale` independently of the view's manual content queue. Keep root layout dimensions in the view's own coordinates.
 - Use `unanchoredRoot` when the host owns a native view's root anchors. It skips only the implicit root anchor.
+- Use `checkboxSkin` for decorative CheckButton children and CSS. Keep checked and enabled input on the native control.
 - Use a frame's optional `nativeScale` binding to scale its native subtree. Apply it in the frame's binding scope and give an explicit host `rootScale` priority on the root.
 - Use `applyFrameScale` for one-shot scaling of an existing native frame. It applies the same checks as view scale bindings.
 - Use `bindContainedFrame` to center borrowed frames and refit when the current frame or its declared host changes size. Leave selection, visibility and disposal of the borrowed frame with its owner.
