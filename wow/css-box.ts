@@ -36,28 +36,28 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     return installed.ok ? created : installed;
 }
 
-function padding(style: NativeStyle | undefined, live?: ReadCssStyle): Result<Inset> {
+function padding(style: NativeStyle | undefined, live?: ReadCssStyle, decorativeBorder = false): Result<Inset> {
     const read = readLayoutValue(style?.padding);
     if (!read.ok) return read;
-    const [bt, br, bb, bl] = borderInsets((live?.() ?? style)?.border);
+    const [bt, br, bb, bl] = borderInsets(decorativeBorder ? undefined : (live?.() ?? style)?.border);
     const amount = read.value ?? 0;
     if (typeof amount === "number") return ok([amount + bt, amount + br, amount + bb, amount + bl]);
     const [top, right, bottom, left] = amount;
     return ok([top + bt, (right ?? top) + br, (bottom ?? top) + bb, (left ?? right ?? top) + bl]);
 }
 
-export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: FrameProps, live?: ReadCssStyle): FrameProps {
+export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: FrameProps, live?: ReadCssStyle, decorativeBorder = false): FrameProps {
     const style = props.style;
-    if (style?.border === undefined) return props;
+    if (decorativeBorder || style?.border === undefined) return props;
     const adjusted = scope.computedResult(() => padding(style, live), "CSS border padding");
     return { ...props, style: { ...style, padding: adjusted } };
 }
 
-function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle): Result<Frame> {
+function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle, decorativeBorder = false): Result<Frame> {
     const content = createFrame("Frame", undefined, frame);
     let last: Inset | undefined;
     const placed = scope.watchEffect(() => {
-        const read = padding(style, live);
+        const read = padding(style, live, decorativeBorder);
         if (!read.ok) return read;
         const next = read.value;
         if (last !== undefined && last.every((value, index) => value === next[index])) return;
@@ -72,10 +72,10 @@ function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, liv
 
 /** Choose native clipping and the standalone flow root for a CSS scrolling box. */
 export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle,
-    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle): Result<Content> {
+    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle, decorativeBorder = false): Result<Content> {
     const overflow = style.overflow;
-    const needsInset = style.border !== undefined && layout === undefined;
-    const content = needsInset ? insetContent(scope, frame, style, live) : ok(frame);
+    const needsInset = layout === undefined && (decorativeBorder ? style.padding !== undefined : style.border !== undefined);
+    const content = needsInset ? insetContent(scope, frame, style, live, decorativeBorder) : ok(frame);
     if (!content.ok) return content;
     if (overflow !== "scroll") return ok({ frame: content.value, layout });
 

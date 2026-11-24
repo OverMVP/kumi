@@ -625,7 +625,8 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     const { style } = node.props;
     const display = style?.display;
     const container = flowContainer(display) && style?.overflow !== "scroll";
-    let geometry: Layout = includeCssBorderPadding(scope, node.props, liveStyle);
+    const decorativeBorder = node.props.nativeRoundedArt === true;
+    let geometry: Layout = includeCssBorderPadding(scope, node.props, liveStyle, decorativeBorder);
     if (unanchored) geometry = { ...geometry, unanchored: true };
     // A block that is not in a flow (a view root) takes its parent's width, as a block in the page does.
     if (options.cssFlow === true && flow === undefined && display === "block"
@@ -644,7 +645,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     let childParent = frame;
     let childrenLayout = container ? flex?.value.group : undefined;
     if (style !== undefined && (style.border !== undefined || style.overflow !== undefined)) {
-        const content = mountCssContent(scope, frame, style, childrenLayout, options.scrollArea, liveStyle);
+        const content = mountCssContent(scope, frame, style, childrenLayout, options.scrollArea, liveStyle, decorativeBorder);
         if (!content.ok) return content;
         childParent = content.value.frame;
         childrenLayout = content.value.layout;

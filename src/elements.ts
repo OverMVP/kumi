@@ -151,7 +151,7 @@ interface NativeProps {
         ref?: ElementRef<"frame">;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
-        /** Use the host's two native nine-slice textures for a rounded fill and uniform 1px border. */
+        /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
         nativeRoundedArt?: true;
         onShow?(this: void): void;
         onHide?(this: void): void;
