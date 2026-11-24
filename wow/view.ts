@@ -34,7 +34,9 @@ type Region = Pick<FontString, "ClearAllPoints" | "SetWidth" | "SetHeight" | "Se
     | "SetAlpha" | "GetSize" | "IsForbidden" | "GetObjectType">;
 type LayoutParent = NativeLayoutGroup | NativeLayoutItem;
 /** Layout props shared by every native element. Each kind keeps its own typed `ref`. */
-type Layout = Pick<Element<"frame">["props"], "width" | "height" | "fullWidth" | "anchor" | "shown" | "opacity" | "style">;
+type Layout = Pick<Element<"frame">["props"], "width" | "height" | "fullWidth" | "anchor" | "shown" | "opacity" | "style"> & {
+    unanchored?: boolean;
+};
 type StatusBarProps = Element<"statusbar">["props"];
 type NativeStatusBarValue = Parameters<StatusBar["SetValue"]>[0];
 const headingSizes = [24, 20, 18, 16, 14, 12] as const;
@@ -79,6 +81,8 @@ export interface NativeViewOptions extends NativeTextHost {
     rootLayer?: NativeRootLayer;
     /** Scale the native root independently of its logical layout and manual content bindings. */
     rootScale?: Binding<number>;
+    /** Leave root placement to the host when the view declares neither an anchor nor absolute position. */
+    unanchoredRoot?: boolean;
     theme?: StyleVariables;
     elementEvents?: NativeElementEventHost;
     portalRoot?: Frame;
@@ -239,8 +243,9 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         region.SetPoint(left, parent, left, x, y);
         region.SetPoint(right, parent, right, x, y);
     };
+    const skipAnchor = item?.inFlow || props.unanchored === true && props.anchor === undefined;
     const anchored = absolute && props.style !== undefined ? bindAbsolutePosition(region, parent, scope, props.style, width, height, props.fullWidth,
-        absoluteOffset) : item?.inFlow ? undefined : bind(scope, props.anchor ?? { point: "CENTER" }, next => {
+        absoluteOffset) : skipAnchor ? undefined : bind(scope, props.anchor ?? { point: "CENTER" }, next => {
         const nextX = next.x ?? 0, nextY = next.y ?? 0;
         if (point === next.point && x === nextX && y === nextY) return;
         if (point !== undefined && point !== next.point) region.ClearAllPoints();
@@ -543,11 +548,12 @@ function flowContainer(display: NativeStyle["display"]) {
 
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
-    flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle): Failure | undefined {
+    flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle, unanchored = false): Failure | undefined {
     const { style } = node.props;
     const display = style?.display;
     const container = flowContainer(display) && style?.overflow !== "scroll";
-    let geometry = includeCssBorderPadding(scope, node.props, liveStyle);
+    let geometry: Layout = includeCssBorderPadding(scope, node.props, liveStyle);
+    if (unanchored) geometry = { ...geometry, unanchored: true };
     // A block that is not in a flow (a view root) takes its parent's width, as a block in the page does.
     if (options.cssFlow === true && flow === undefined && display === "block"
         && geometry.width === undefined && geometry.style?.width === undefined) geometry = { ...geometry, fullWidth: true };
@@ -1208,7 +1214,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             liveStyle = styled.value.read;
         }
         const failure = mountFrame(frame, parent, tree, owner, mountedOptions, { scope: owner }, motion, theme,
-            layer?.level !== undefined, undefined, undefined, liveStyle);
+            layer?.level !== undefined, undefined, undefined, liveStyle, options?.unanchoredRoot);
         if (failure) return failure;
         mountedTree = true;
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
