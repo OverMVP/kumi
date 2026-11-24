@@ -130,11 +130,11 @@ function register(registry: object, frame: Frame, key: string, callback: Callbac
 }
 
 /** Run after a native frame script while its owner scope is active. */
+export function hookScript<Native extends Button>(this: void, frame: Native, script: "OnEnable" | "OnDisable",
+    callback: (this: void, self: NoInfer<Native>) => void, ownerScope?: RuntimeScope): Result<Cancel>;
 export function hookScript<Native extends Frame, Script extends keyof CommonScripts>(this: void, frame: Native, script: Script,
     callback: (this: void, self: NoInfer<Native>, ...args: CommonScripts[Script]) => void,
     ownerScope?: RuntimeScope): Result<Cancel>;
-export function hookScript<Native extends Button>(this: void, frame: Native, script: "OnEnable" | "OnDisable",
-    callback: (this: void, self: NoInfer<Native>) => void, ownerScope?: RuntimeScope): Result<Cancel>;
 export function hookScript(this: void, frame: Frame, script: keyof CommonScripts | "OnEnable" | "OnDisable",
     callback: Callback, ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
     return register(scripts, frame, script, callback, ownerScope, () => {
