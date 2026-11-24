@@ -129,6 +129,9 @@ export interface NativeViewOptions extends NativeTextHost {
     buttonStartAfter?(this: void, parent: Frame, props: Element<"button">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     /** Duration in seconds for native text inheriting an interactive button's CSS color. Zero paints immediately. */
     inheritedTextColorDuration?(this: void, change: TextColorStateChange): number;
+    /** Observe a native Button's changed CSS input flag. Return true to flush changed manual bindings. */
+    buttonPaintStateChanged?(this: void, button: FrameMap["Button"], state: Parameters<NativePaintState["set"]>[0],
+        active: boolean): boolean | void;
     statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
@@ -171,14 +174,17 @@ interface ManualControlBindings {
     flush(this: void): void;
 }
 
-function interactiveControlPaint(paint: NativePaintState | undefined, flush?: ManualControlBindings["flush"]) {
-    if (paint === undefined || flush === undefined) return paint;
+function interactiveControlPaint(paint: NativePaintState | undefined, flush?: ManualControlBindings["flush"],
+    onChange?: (this: void, state: Parameters<NativePaintState["set"]>[0], active: boolean) => boolean | void) {
+    if (paint === undefined || (flush === undefined && onChange === undefined)) return paint;
     return {
         needs: paint.needs,
         set(state: Parameters<NativePaintState["set"]>[0], active: boolean) {
             const previous = paint.current();
+            const changed = onChange !== undefined && paint.needs(state) && paint.isActive(state) !== active;
             paint.set(state, active);
-            if (paint.current() !== previous) flush();
+            const bindingsChanged = changed && onChange?.(state, active) === true;
+            if (paint.current() !== previous || bindingsChanged) flush?.();
         },
     };
 }
@@ -543,7 +549,8 @@ function captureStatusBarTint(bar: StatusBar) {
 
 function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
     setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined,
-    motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, inheritedColor?: NativeTextStyle["color"]) {
+    motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, inheritedColor?: NativeTextStyle["color"],
+    variables?: StyleVariables) {
     const hasColor = inheritedColor !== undefined || style?.color !== undefined || paint?.usesColor === true
         || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true;
     if (!hasColor) return;
@@ -551,8 +558,17 @@ function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: Nati
     let restoreTint: (() => void) | undefined;
     return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion }, undefined, {
         fallback: () => {
-            const authored = (liveStyle?.() ?? style)?.color;
-            return authored === undefined ? inheritedColor?.() ?? ok(undefined) : ok(authored);
+            const current = liveStyle?.() ?? style;
+            const authored = current?.color;
+            if (inheritedColor === undefined) return ok(authored);
+            if (authored === undefined) return inheritedColor();
+            const recipe = current?.styleTokens?.find(({ path }) => path.length === 1 && path[0] === "color");
+            // An explicitly supplied local variable can be unset at runtime. The compiled default still applies
+            // when the image has no such binding.
+            const value = recipe !== undefined && variables?.[recipe.token] !== undefined
+                ? resolveStyleValue(`var(${recipe.token})`, environment)
+                : resolveStyleValue(authored, environment);
+            return value.ok && value.value === undefined ? inheritedColor() : value;
         },
         write: (r, g, b, a) => {
             restoreTint ??= captureTint();
@@ -869,7 +885,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             options?.image?.(texture, parent, node.props);
             return bindNativeTint(scope, style, paint, options, (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
-                () => captureImageTint(texture), motion, environment, liveStyle, node.props.inheritColor === true ? typography?.color : undefined)
+                () => captureImageTint(texture), motion, environment, liveStyle, node.props.inheritColor === true ? typography?.color : undefined,
+                node.props.cssVars)
                 ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
                 ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
@@ -925,12 +942,14 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 if (childFailure) return childFailure;
             }
             const label = paint?.usesColor === true ? button.GetFontString() : undefined;
+            const observedState = options.buttonPaintStateChanged;
             return bindFramePaint(button, node.props.style, paint, scope, options, motion, environment, liveStyle,
                 label === undefined ? undefined : { read: () => label.GetTextColor(), write: (r, g, b, a) => label.SetTextColor(r, g, b, a) },
                 node.props.nativeRoundedArt)
                 ?? attachRef(scope, node.props.ref, button)
                 ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined,
-                    logical, interactiveControlPaint(paint, manualControl?.flush))
+                    logical, interactiveControlPaint(paint, manualControl?.flush, observedState === undefined ? undefined
+                        : (state, active) => observedState(button, state, active)))
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "editbox": {

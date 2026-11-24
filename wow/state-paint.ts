@@ -25,6 +25,7 @@ export interface NativePaintState extends ElementStyleInput {
     readonly usesBorderColor: boolean;
     current(this: void): Readonly<StatePaint>;
     evaluate(this: void): Result<Readonly<StatePaint>>;
+    isActive(this: void, state: StyleState): boolean;
     colorChange?(this: void): TextColorStateChange | undefined;
 }
 
@@ -66,6 +67,7 @@ export function createNativePaintState(this: void, style: NativeStyle | undefine
         usesBackgroundImage: variants.some(({ paint }) => paint.backgroundImage !== undefined),
         usesBorderColor: variants.some(({ paint }) => paint.borderColor !== undefined),
         needs: state.needs,
+        isActive: state.isActive,
         set(condition, active) {
             const paint = state.set(condition, active);
             if (paint === undefined) return;

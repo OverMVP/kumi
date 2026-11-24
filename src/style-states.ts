@@ -22,6 +22,7 @@ export interface PreparedStyleStates {
     current(this: void): Readonly<StatePaint>;
     /** Whether a state appears in any variant and needs to be observed by the host. */
     needs(this: void, state: StyleState): boolean;
+    isActive(this: void, state: StyleState): boolean;
     /** Update a flag and return the new cached snapshot only if its paint changed. */
     set(this: void, state: StyleState, on: boolean): Readonly<StatePaint> | undefined;
 }
@@ -107,6 +108,7 @@ export function prepareStyleStates(this: void, base: Readonly<StatePaint>, varia
     return {
         current: () => paints[active]!,
         needs: state => has(needed, bits[state]),
+        isActive: state => has(active, bits[state]),
         set: (state, on) => {
             const bit = bits[state];
             if (!has(needed, bit) || has(active, bit) === on) return;
