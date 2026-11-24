@@ -23,7 +23,7 @@ import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
-import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, type NativeLayoutGroup } from "./layout-view";
+import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
 import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type NativePaintState, type NativeStateColor } from "./state-paint";
 import type { FlexNode } from "../src/flex-layout";
@@ -114,16 +114,16 @@ export interface NativeViewOptions extends NativeTextHost {
 
 type MountOptions = NativeViewOptions & {
     newEventScope(this: void): RuntimeScope;
-    manualButton?(this: void, owner: RuntimeScope): ManualButtonBindings | undefined;
+    manualControl?(this: void, owner: RuntimeScope): ManualControlBindings | undefined;
     mediaContainer?: Frame;
 };
 
-interface ManualButtonBindings {
+interface ManualControlBindings {
     scope: RuntimeScope;
     flush(this: void): void;
 }
 
-function interactiveButtonPaint(paint: NativePaintState | undefined, flush?: ManualButtonBindings["flush"]) {
+function interactiveControlPaint(paint: NativePaintState | undefined, flush?: ManualControlBindings["flush"]) {
     if (paint === undefined || flush === undefined) return paint;
     return {
         needs: paint.needs,
@@ -145,6 +145,24 @@ function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptio
 function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void) {
     return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
+}
+
+function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope): Failure | undefined {
+    if (padding === undefined) return;
+    let previous: readonly [number, number, number, number] | undefined;
+    const observed = scope.watchEffect(() => {
+        const read = readLayoutValue(padding);
+        if (!read.ok) return read;
+        const value = read.value;
+        if (value === undefined) return;
+        const [top, right = top, bottom = top, left = right] = typeof value === "number" ? [value] : value;
+        const insets = [left, right, top, bottom] as const;
+        if (insets.some(amount => isSecret(amount) || !Number.isFinite(amount) || amount < 0)) return fail("Invalid edit box padding");
+        if (previous !== undefined && insets.every((amount, index) => amount === previous![index])) return;
+        edit.SetTextInsets(left, right, top, bottom);
+        previous = insets;
+    });
+    return observed.ok ? undefined : observed;
 }
 
 function drawOrder(order: number): number {
@@ -541,10 +559,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const environment = "cssVars" in node.props ? extendStyleEnvironment(inherited, node.props.cssVars, isSecret) : inherited;
     const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
     let style = props?.style;
-    const manualButton = node.kind === "button" && style?.stateStyles?.some(variant =>
-        variant.when.some(state => state === "hover" || state === "active" || state === "disabled")) === true
-        ? options.manualButton?.(scope) : undefined;
-    scope = manualButton?.scope ?? scope;
+    const manualControl = (node.kind === "button" || node.kind === "editbox") && style?.stateStyles?.some(variant =>
+        variant.when.some(state => state === "hover" || state === "active" || state === "disabled"
+            || (node.kind === "editbox" && state === "focus"))) === true
+        ? options.manualControl?.(scope) : undefined;
+    scope = manualControl?.scope ?? scope;
     const media = node.mediaReads !== undefined || style?.mediaStyles !== undefined ? bindViewMedia(node, scope, options) : undefined;
     if (media?.ok === false) return media;
     let liveStyle: ReadCssStyle | undefined;
@@ -752,7 +771,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 label === undefined ? undefined : { read: () => label.GetTextColor(), write: (r, g, b, a) => label.SetTextColor(r, g, b, a) })
                 ?? attachRef(scope, node.props.ref, button)
                 ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined,
-                    logical, interactiveButtonPaint(paint, manualButton?.flush))
+                    logical, interactiveControlPaint(paint, manualControl?.flush))
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "editbox": {
@@ -760,7 +779,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
             if (unstyled) edit.SetFontObject(GameFontNormal);
             const paint = createNativePaintState(node.props.style, environment);
-            const placed = placeFrame(edit, parent, node.props, scope, motion, false, flow, paint);
+            const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
+            const placed = placeFrame(edit, parent, node.props, scope, motion, false, flow, paint)
+                ?? (unstyled ? bindEditInsets(edit, style?.padding, scope) : undefined);
             if (placed) return placed;
             edit.SetAutoFocus(false);
             if (type === "password") edit.SetPassword(true);
@@ -796,12 +817,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const focusPaint = paint?.needs("focus") === true;
             if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", () => {
                 if (!enabled || !scope.isActive()) return;
-                if (focusPaint) paint?.set("focus", true);
+                if (focusPaint) eventPaint?.set("focus", true);
                 onFocus?.();
             });
             if (onBlur || focusPaint) edit.SetScript("OnEditFocusLost", () => {
                 if (!scope.isActive()) return;
-                if (focusPaint) paint?.set("focus", false);
+                if (focusPaint) eventPaint?.set("focus", false);
                 onBlur?.();
             });
             if (onEnter) edit.SetScript("OnEnterPressed", () => {
@@ -832,8 +853,17 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 scope.onDispose(() => ref(undefined));
             }
             options?.input?.(edit, node.props, scope, hint);
-            return bindControlPaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
-                : { read: () => edit.GetTextColor(), write: (r, g, b, a) => edit.SetTextColor(r, g, b, a) })
+            const authoredColor = unstyled && (style?.color !== undefined
+                || style?.mediaStyles?.some(variant => variant.style.color !== undefined) === true);
+            const text = paint?.usesColor === true || authoredColor
+                ? bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle }, undefined, {
+                    fallback: () => ok((liveStyle?.() ?? style)?.color),
+                    read: () => edit.GetTextColor(),
+                    write: (r, g, b, a) => edit.SetTextColor(r, g, b, a),
+                }) : undefined;
+            return text ?? bindFramePaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle)
+                ?? (eventPaint === undefined ? undefined
+                    : bindElementEvents(edit, {}, scope, options.newEventScope, options.elementEvents, undefined, true, undefined, eventPaint))
                 ?? finishViewNode(scope, mountViewNode(scope, group, "editbox", edit, node.props), node.props.nodeRef);
         }
         case "checkbox": {
@@ -995,7 +1025,7 @@ function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["sr
 function manualBindings(scope: RuntimeScope) {
     const effects = new Set<Job>();
     let flushing = false;
-    // Keep host commits in mount order and let a pointer event refresh only its button subtree.
+    // Keep host commits in mount order and let an interaction refresh only its control subtree.
     function bindingScope(local?: Set<Job>): RuntimeScope {
         return {
             ...scope,
@@ -1025,14 +1055,14 @@ function manualBindings(scope: RuntimeScope) {
         return result.ok ? result.value ?? ok(undefined) : result;
     }
 
-    function button(parent: RuntimeScope): { scope: RuntimeScope; flush(this: void): ReturnType<typeof flush> } | undefined {
+    function control(parent: RuntimeScope): { scope: RuntimeScope; flush(this: void): ReturnType<typeof flush> } | undefined {
         if (parent !== owner) return;
         const local = new Set<Job>();
         scope.onDispose(() => local.clear());
         return { scope: bindingScope(local), flush: () => flush(local) };
     }
 
-    return { scope: owner, flush: () => flush(), button };
+    return { scope: owner, flush: () => flush(), control };
 }
 
 function readRootLayer(layer: NativeRootLayer): Result<NativeRootLayer> {
@@ -1104,12 +1134,12 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         const mark = markMediaReads();
         let tree = attachMediaReads(render(scope), mark);
         const mountedOptions: MountOptions = { ...options, newEventScope: () => runtime.scope() };
-        if (manual !== undefined) mountedOptions.manualButton = owner => {
-            const button = manual.button(owner);
-            if (button === undefined) return;
-            return { scope: button.scope, flush: () => {
+        if (manual !== undefined) mountedOptions.manualControl = owner => {
+            const control = manual.control(owner);
+            if (control === undefined) return;
+            return { scope: control.scope, flush: () => {
                 if (!mountedTree) return;
-                const flushed = button.flush();
+                const flushed = control.flush();
                 if (!flushed.ok) api.geterrorhandler()(flushed.reason);
             } };
         };
