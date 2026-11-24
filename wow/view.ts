@@ -153,7 +153,7 @@ export interface NativeViewOptions extends NativeTextHost {
     /** Supply CSS and decoration for a native dropdown without changing menu behavior. */
     listboxSkin?: NativeListboxSkin;
     slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
-    /** Supply replaceable caller-owned frames for static absolute positioning. A placement-only request keeps visibility with the caller. */
+    /** Supply caller-owned frames for absolute positioning. Placement-only requests keep visibility with the caller and can bind a single right inset. */
     borrowedSlot?(this: void, parent: Frame, name: string): BorrowedSlot | undefined;
     /**
      * Lay the view out as CSS does. A frame without `display` is a block: its children stack, fill its width and size

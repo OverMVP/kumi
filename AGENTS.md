@@ -48,7 +48,7 @@
 - Use `mountNativeRangeArt` to decorate a host-owned horizontal Slider without taking over its scripts or backdrop. Let the art own its native thumb until release.
 - Use `listboxSkin` to style a native dropdown. The client owns the menu, selected text and input scripts.
 - Use `inputSkin` for standard edit box CSS and placeholder styling. Unstyled boxes keep their authored surface and insets.
-- Use `borrowedSlot` for replaceable caller-owned frames with static CSS absolute placement. The slot keeps the frame's own dimensions and paint, and a new request can transfer it between slots.
+- Use `borrowedSlot` for replaceable caller-owned frames with CSS absolute placement. The slot keeps the frame's own dimensions and paint. A placement-only slot can update one right inset without replacing its logical child.
   Confirm an explicit detach before releasing the slot. Scope disposal always drops the attachment.
   A placement-only request leaves Show and Hide under the caller's ownership.
 - Use `nativePixelSnap={false}` for image regions whose measured geometry already accounts for physical pixels.

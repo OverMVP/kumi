@@ -4,7 +4,7 @@ import { fail, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { bindAbsolutePosition } from "./absolute-position";
 import type { Frame } from "./frames";
-import { validateLayoutParent } from "./layout-view";
+import { readLayoutValue, validateLayoutParent } from "./layout-view";
 import { weakKeys } from "./lua-table";
 import { isSecret, reveal } from "./native";
 import { clearLogicalGroup, mountLogicalGroup, mountViewNode, type LogicalGroup } from "./view-nodes";
@@ -26,17 +26,33 @@ function hide(frame: Frame): Failure | undefined {
     if (reveal(frame.IsShown()) !== false) return fail("The client did not hide the borrowed frame");
 }
 
+function confirmRightInset(frame: Frame, parent: Frame, inset: number): Failure | undefined {
+    const [point, relative, edge, x] = frame.GetPoint(1);
+    const ownPoint = reveal(point);
+    const offset = reveal(x);
+    if (reveal(frame.GetNumPoints()) !== 1 || ownPoint === undefined || !ownPoint.endsWith("RIGHT")
+        || reveal(relative) !== parent || reveal(edge) !== ownPoint
+        || offset === undefined || !Number.isFinite(offset) || Math.abs(offset + inset) > Math.max(1e-6, Math.abs(inset) * 1e-6)) {
+        return fail("The client did not apply the borrowed frame right inset");
+    }
+}
+
 /** Place a caller-owned frame on request. Moving it to another slot cancels the previous layout. */
 export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot, scope: RuntimeScope, group: LogicalGroup,
     props: Element<"slot">["props"], animated: boolean) {
     const { style, anchor, width, height, fullWidth, opacity, shown, nodeRef } = props;
-    if (style?.position !== "absolute" || Object.entries(style).some(([key, value]) => value !== undefined && !positioning.has(key))
+    const rawRight = style?.right;
+    const liveRight = !isSecret(rawRight) && typeof rawRight === "object" && rawRight !== null;
+    if (style?.position !== "absolute" || Object.entries(style).some(([key, value]) => value !== undefined && !positioning.has(key)
+        && !(key === "styleTokens" && liveRight && style.styleTokens?.every(recipe => recipe.path.length === 1 && recipe.path[0] === "right")))
         || animated || anchor !== undefined || props.cssVars !== undefined
         || width !== undefined || height !== undefined || fullWidth || opacity !== undefined || shown !== undefined || nodeRef !== undefined) {
         return fail("A borrowed slot supports only static CSS absolute positioning");
     }
     const { left, right, top, bottom, margin, autoMargin } = style;
-    if ([left, right, top, bottom].some(side => side !== undefined && (isSecret(side) || typeof side !== "number" || !Number.isFinite(side)))
+    if ((liveRight && left !== undefined)
+        || [left, liveRight ? undefined : right, top, bottom].some(side =>
+            side !== undefined && (isSecret(side) || typeof side !== "number" || !Number.isFinite(side)))
         || (margin !== undefined && margin !== 0 && (!Array.isArray(margin) || margin.some(side => side !== 0)))
         || (autoMargin !== undefined && !Array.isArray(autoMargin))
         || (left !== undefined && right !== undefined && !(autoMargin?.[1] && autoMargin[3]))
@@ -46,6 +62,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
     const branch = mountLogicalGroup(scope, group);
     let active: { frame: Frame; owner: RuntimeScope; placementOnly: boolean } | undefined;
     let handled: BorrowedSlot["value"];
+    let placedRight: number | undefined;
 
     function release(this: void) {
         const previous = active;
@@ -64,7 +81,15 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
     if (!cleanup.ok) return cleanup;
     const observed = scope.watchEffect(() => {
         const request = source.value;
-        if (request === handled) return;
+        // A transfer leaves the prior request in the caller's ref but retires this slot's lease.
+        if (request === handled && active === undefined) return;
+        const nextRight = liveRight && request !== undefined ? readLayoutValue(right) : undefined;
+        if (nextRight?.ok === false) return nextRight;
+        const inset = nextRight?.value;
+        if (nextRight !== undefined && (request?.placementOnly !== true || typeof inset !== "number" || !Number.isFinite(inset))) {
+            return fail("A live borrowed slot right inset requires placement-only ownership and a finite number");
+        }
+        if (request === handled && inset === placedRight) return;
         if (request === undefined) {
             const previous = active;
             if (previous !== undefined && !previous.placementOnly) {
@@ -86,6 +111,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             }
             if (active === previous) release();
             handled = request;
+            placedRight = undefined;
             return;
         }
         const { frame } = request;
@@ -94,6 +120,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
         const previousParent = frame.GetParent();
         if (isSecret(previousParent)) return fail("The borrowed frame parent is unreadable");
         const placementOnly = request.placementOnly === true;
+        const retained = liveRight && active?.frame === frame && active.placementOnly && placementOnly && previousParent === parent;
         const previousShown = placementOnly ? undefined : reveal(frame.IsShown());
         if (!placementOnly && previousShown === undefined) return fail("The borrowed frame visibility is unreadable");
         if (active?.frame === frame && active.placementOnly === false && previousParent === parent && previousShown === true) {
@@ -120,7 +147,8 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             if (reveal(frame.GetParent()) !== parent) return fail("The client did not adopt the frame for the native slot");
             changedPoints = true;
             frame.ClearAllPoints();
-            const failure = bindAbsolutePosition(frame, parent, owner, style, undefined, undefined)
+            const failure = bindAbsolutePosition(frame, parent, owner, liveRight ? { ...style, right: inset } : style, undefined, undefined)
+                ?? (inset === undefined ? undefined : confirmRightInset(frame, parent, inset))
                 ?? (placementOnly ? undefined : show(frame));
             if (failure !== undefined) return failure;
             if (!scope.isActive()) return fail("The borrowed slot was disposed during attachment");
@@ -156,12 +184,16 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             const restoreFailure = restored.ok ? restored.value : restored;
             return restoreFailure === undefined ? failure : fail(failure.reason + ". Could not restore the borrowed frame: " + restoreFailure.reason);
         }
-        attachments.get(frame)?.();
-        release();
-        attachments.set(frame, release);
-        active = { frame, owner, placementOnly };
         handled = request;
-        mountViewNode(owner, branch, "slot", frame, props);
+        placedRight = inset;
+        if (retained) owner.dispose();
+        else {
+            attachments.get(frame)?.();
+            release();
+            attachments.set(frame, release);
+            active = { frame, owner, placementOnly };
+            mountViewNode(owner, branch, "slot", frame, props);
+        }
     });
     return observed.ok ? undefined : observed;
 }
