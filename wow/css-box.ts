@@ -2,7 +2,7 @@ import type { Element, NativeStyle } from "../src/elements";
 import { ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { StyleEnvironment } from "../src/style-variables";
-import { createFrame, type Frame } from "./frames";
+import { createFrame, type Frame, type FrameParent } from "./frames";
 import { borderInsets, createCssSurface, type CssSurface, type CssSurfaceOptions } from "./css-surfaces";
 import type { ReadCssStyle } from "./css-style";
 import { hookScript } from "./native-hooks";
@@ -99,7 +99,9 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
         scroll.frame.SetContentHeight(Math.max(1, next));
     }, scope);
     if (!resize.ok) return resize;
-    const root = mountLayoutRoot(scroll.content, scroll.frame, { style: contentStyle, fullWidth: true }, scope);
+    // A host can wrap the viewport in a wider frame that owns padding and the scrollbar.
+    const viewport = (reveal(scroll.content.GetParent()) as FrameParent | undefined) ?? scroll.frame;
+    const root = mountLayoutRoot(scroll.content, viewport, { style: contentStyle, fullWidth: true }, scope);
     if (!root.ok) return root;
     scroll.notifyVisible();
     return ok({ frame: scroll.content, layout: root.value.group });

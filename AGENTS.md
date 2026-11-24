@@ -168,6 +168,7 @@ The WoW adapter declares legacy macro-book calls and slot constants omitted by t
 - Keep color token references live through native style bindings. Inherit JSX CSS variables by subtree and repaint only the mounted properties that use them. Keep palettes and profile policies in the host addon.
 
 - Use <scrollview> for vertical scrolling. Set its viewport height and bind its content extent. The WoW host can supply a scrolling area with its own scrollbar and motion. Keep row pooling and application data in the consuming component.
+- Size CSS scroll content against its native viewport. A custom scroll area can wrap that viewport in a wider frame.
 
 - Intrinsic button drag handlers report vertical displacement in host layout pixels, positive down. Keep event conversion and cancellation in the renderer. Keep application ordering in the consuming component.
 
