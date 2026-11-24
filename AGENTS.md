@@ -56,7 +56,7 @@
 - Use `textStartAfter` for centered absolute text with left/right insets that follows a native target's right edge. The text's right edge remains with its parent.
 - Use `buttonStartAfter` for a fixed-size absolute button with a single left or top-left anchor relative to a native target. An unstyled button can opt into `nativeRoundedArt` for a decorative fill and border.
 - Mount an unstyled button as the root of `mountNative` when the button itself must be the direct child and returned frame. Root layer and root scale stay with frame roots. Use `unanchoredRoot` for either root kind when the host owns placement.
-- Use `inheritedTextColorDuration` to supply timing for FontStrings that inherit a button's CSS color. Paint the initial color, reduced motion, and theme-only updates immediately. Keep image tint independent of text interpolation.
+- Use `inheritedTextColorDuration` to supply timing for FontStrings that inherit a button's CSS color. Paint initial, hidden and reduced-motion colors immediately. Retarget a visible active transition on theme changes and otherwise apply the new theme color immediately. Keep image tint independent of text interpolation.
 - Use `nativeRoundedArt` for a CSS color fill and uniform 1px border that need the host's two native nine-slice textures.
   The art border overlays the frame. Only authored padding insets its contents.
 - Use `propagateClicks={false}` to capture clicks on a native hit region with or without a click handler.

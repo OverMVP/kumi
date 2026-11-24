@@ -125,11 +125,13 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
             now: () => api.GetTime(),
             maxStep: 0.05,
             paint: (_, value) => {
-                const finish = transition?.running(text) === true && previousChange !== undefined && duration(previousChange) <= 0;
+                const running = transition?.running(text) === true;
+                const finish = running && previousChange !== undefined && duration(previousChange) <= 0;
                 if (finish) transition?.cancel(text);
                 const next = finish ? target ?? value : value;
                 text.SetTextColor(next[0], next[1], next[2], next[3]);
-                drawn = [next[0], next[1], next[2], next[3]];
+                // The transition owns intermediate samples. Only keep colors that outlive the track.
+                if (finish || !running) drawn = next;
             },
         });
     }
@@ -147,8 +149,10 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
             if (transition === undefined) text.SetTextColor(next[0], next[1], next[2], next[3]);
             else {
                 target = next;
-                const seconds = stateChanged && !force && drawn !== undefined ? duration?.(change) ?? 0 : 0;
-                const failure = transition.start(text, drawn ?? next, next, seconds, "out");
+                const seconds = change !== undefined && !force && drawn !== undefined ? duration?.(change) ?? 0 : 0;
+                const failure = !stateChanged && seconds > 0 && transition.running(text)
+                    ? transition.retarget(text, next)
+                    : transition.start(text, drawn ?? next, next, stateChanged ? seconds : 0, "out");
                 if (failure !== undefined) return failure;
             }
         }
