@@ -1,4 +1,4 @@
-import type { ImageAsset } from "./images";
+import type { ImageAsset, ImageVerticalGradient } from "./images";
 import type { KumiNode, MountedElementKind, NodeRef } from "./element-node";
 import type { CssV1Style } from "./css-v1";
 import type { StateStyleVariant } from "./style-states";
@@ -155,6 +155,7 @@ interface NativeProps {
         src: ImageAsset;
         alt?: string;
         inheritColor?: boolean;
+        verticalGradient?: ImageVerticalGradient;
         ref?: ElementRef<"image">;
     };
     scrollview: ElementLayout<"scrollview"> & {

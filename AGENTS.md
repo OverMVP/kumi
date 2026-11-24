@@ -38,6 +38,7 @@
 - Compile CSS state variants to paint-only rules. Reuse the native interaction scripts and scoped color transitions, and leave layout writes out of paint changes. Reserve `:hover` for interactive UI because it enables native mouse motion. See [State styles](docs/style-states.md).
 - Apply authored native image `color` as a texture tint. Resolve live CSS variables and let active state colors take precedence. Capture the host tint before the first CSS write and restore the original channels when CSS stops supplying a color.
 - Let a native image with `inheritColor` use the resolved color of its logical parent, including live CSS variables and active states. Give an authored image color priority.
+- Use an image's `verticalGradient` for a native bottom-to-top RGBA fill with an explicit solid fallback. Keep geometry in its layout and leave the CSS grammar unchanged.
 - Keep button `:disabled` paint synchronized with native enable and disable scripts as well as declarative bindings. Keep the common signature last in scoped script hook overloads for callers that extract its parameter types.
 - Flush manually batched native button paint after client interaction changes its state. Keep inherited text and image colors live through state token resolution.
 - Preserve the alpha byte in live CSS color tokens when painting plain backgrounds, rounded surfaces and borders, including state transitions. Keep surface alpha separate from text and control opacity.

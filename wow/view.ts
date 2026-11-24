@@ -670,7 +670,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "image": {
-            const { src, width, height, style } = node.props;
+            const { src, width, height, style, verticalGradient } = node.props;
             const automatic = flow !== undefined && node.props.anchor === undefined;
             const dimensions = automatic ? undefined : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
             if (dimensions?.ok === false) return dimensions;
@@ -688,6 +688,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 } : undefined, undefined, paint);
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "image", texture, node.props);
+            if (verticalGradient !== undefined) {
+                const createColor = api.CreateColor;
+                if (createColor !== undefined && texture.SetGradient !== undefined) {
+                    texture.SetColorTexture(1, 1, 1, 1);
+                    texture.SetGradient("VERTICAL", createColor(...verticalGradient.bottom), createColor(...verticalGradient.top));
+                } else texture.SetColorTexture(...verticalGradient.fallback);
+            }
             options?.image?.(texture, parent, node.props);
             return bindNativeTint(scope, style, paint, options, (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
                 () => captureImageTint(texture), motion, environment, liveStyle, node.props.inheritColor === true ? typography?.color : undefined)

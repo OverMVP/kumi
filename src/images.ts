@@ -1,6 +1,14 @@
 import type { Binding } from "./elements";
 import { fail, ok, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
+import type { RGBA } from "../utils/colors";
+
+/** A WoW image can paint a vertical fill in place of its source texture. */
+export interface ImageVerticalGradient {
+    readonly bottom: Readonly<RGBA>;
+    readonly top: Readonly<RGBA>;
+    readonly fallback: Readonly<RGBA>;
+}
 
 /** A statically imported image, resolved for the target at build time. */
 export interface ImageAsset {
