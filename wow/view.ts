@@ -78,7 +78,7 @@ export interface NativeCheckboxSkin {
     /** Used where the view and the control do not supply a variable. */
     readonly defaultTheme?: StyleVariables
         | ((this: void, parent: Frame, scope: RuntimeScope, flush?: (this: void) => void) => StyleVariables);
-    render(this: void, check: FrameMap["CheckButton"], checked: ReadonlyRef<boolean>): UIElement;
+    render(this: void, check: FrameMap["CheckButton"], checked: ReadonlyRef<boolean>, flush?: (this: void) => void): UIElement;
 }
 
 export interface NativeViewOptions extends NativeTextHost {
@@ -989,7 +989,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 const captionText = inheritTextStyle(undefined, captionProps.style, environment, undefined, undefined, prepared.value.read);
                 options.text?.(caption, { ...captionProps, value: label }, scope);
                 const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
-                const art = withReactiveScope(scope, () => checkboxSkin.render(check, visual));
+                const art = withReactiveScope(scope, () => checkboxSkin.render(check, visual, manualControl?.flush));
                 if (!art.ok) return art;
                 // CheckButton uses ButtonScripts even though its stock texture accessors have different types.
                 const buttonEvents = check as unknown as FrameMap["Button"];
