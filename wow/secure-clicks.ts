@@ -1,3 +1,4 @@
+import type { OwnedArray, OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal } from "./native";
@@ -79,13 +80,14 @@ function readableFlag(value: boolean): boolean {
 }
 
 function pressSettings(settings: SecureKeyPressSettings) {
-    const { keyDown, attribute = "metKeyDown", clicks = defaultClicks } = settings;
+    const { keyDown, attribute = "metKeyDown", clicks: supplied = defaultClicks } = settings;
+    const clicks = supplied as OwnedReadonlyArray<string>;
     if (!readableFlag(keyDown) || !attributeName(attribute) || attribute === useKeyDown || !readableArray(clicks)
         || clicks.some(value => isSecret(value) || typeof value !== "string"
             || (luaString.match(value, "^[A-Za-z]+Up$") === undefined && luaString.match(value, "^[A-Za-z]+Down$") === undefined))) {
         return fail("Invalid secure key press settings");
     }
-    return ok({ keyDown, attribute, clicks: [...clicks] });
+    return ok({ keyDown, attribute, clicks: [...clicks] as OwnedArray<string> });
 }
 
 function pressBody(attribute: string) {
@@ -100,7 +102,7 @@ self:SetAttribute("useOnKeyDown", pressed)`;
 }
 
 function preparePress(transaction: SecureTransaction, button: SecureButton, settings: {
-    readonly keyDown: boolean; readonly attribute: string; readonly clicks: readonly string[];
+    readonly keyDown: boolean; readonly attribute: string; readonly clicks: OwnedReadonlyArray<string>;
 }): Result<void> {
     const attribute = transaction.write(button, settings.attribute, settings.keyDown);
     if (!attribute.ok) return attribute;
@@ -226,7 +228,7 @@ return false`);
 
 interface PopupLease {
     readonly catcher: SecureButton;
-    readonly slots: readonly SecureButton[];
+    readonly slots: OwnedReadonlyArray<SecureButton>;
     readonly closeOnCombat: boolean;
     readonly transaction: SecureTransaction;
     count: number;
@@ -235,7 +237,7 @@ interface PopupLease {
 
 const popups = new Map<SecureFrame, PopupLease>();
 
-function acquirePopup(transaction: SecureTransaction, popup: SecureFrame, catcher: SecureButton, slots: readonly SecureButton[],
+function acquirePopup(transaction: SecureTransaction, popup: SecureFrame, catcher: SecureButton, slots: OwnedReadonlyArray<SecureButton>,
     closeOnCombat: boolean): Result<void> {
     const mounted = popups.get(popup);
     if (mounted !== undefined && (!mounted.ready || mounted.catcher !== catcher || mounted.slots.length !== slots.length
@@ -311,26 +313,27 @@ function flyoutNames(attributes: SecureFlyoutAttributes | undefined, numberOfSlo
 }
 
 function validActions(actions: readonly SecureFlyoutAction[], side: SecureFlyoutSide, slots: number): boolean {
+    const list = actions as OwnedReadonlyArray<SecureFlyoutAction>;
     return !isSecret(side) && (side === "left" || side === "up") && readableArray(actions)
-        && actions.length <= slots && actions.every(action =>
+        && list.length <= slots && list.every(action =>
             !isSecret(action) && typeof action === "object" && action !== null && !isSecret(action.kind)
             && (action.kind === "spell" || action.kind === "action") && positiveInteger(action.id));
 }
 
-function writeActions(transaction: SecureTransaction, button: SecureButton, actions: readonly SecureFlyoutAction[] | undefined,
+function writeActions(transaction: SecureTransaction, button: SecureButton, actions: OwnedReadonlyArray<SecureFlyoutAction> | undefined,
     side: SecureFlyoutSide, names: FlyoutNames, slots: number): Result<void> {
     const write = actions === undefined
         ? (name: string) => transaction.capture(button, name)
         : (name: string, value?: string | number) => transaction.write(button, name, value);
     for (let index = 1; index <= slots; index++) {
-        const action = actions?.[index - 1];
+        const action = actions === undefined ? undefined : actions[index - 1];
         const spell = write(names.spellPrefix + index, action?.kind === "spell" ? action.id : undefined);
         if (!spell.ok) return spell;
         const slot = write(names.actionPrefix + index, action?.kind === "action" ? action.id : undefined);
         if (!slot.ok) return slot;
     }
     const direction = write(names.side, side);
-    return direction.ok ? write(names.count, actions?.length) : direction;
+    return direction.ok ? write(names.count, actions === undefined ? undefined : actions.length) : direction;
 }
 
 function flyoutBody(names: FlyoutNames, slots: number) {
@@ -373,7 +376,9 @@ end`;
 }
 
 export function secureFlyout(this: void, button: SecureButton, options: SecureFlyoutOptions): Result<SecureFlyoutInstallation> {
-    const { popup, catcher, slots, actions, closeOnCombat = false, side = "up", attributes, keyPress } = options;
+    const { popup, catcher, slots: suppliedSlots, actions: suppliedActions, closeOnCombat = false, side = "up", attributes, keyPress } = options;
+    const slots = suppliedSlots as OwnedReadonlyArray<SecureButton>;
+    const actions = suppliedActions as OwnedReadonlyArray<SecureFlyoutAction> | undefined;
     if (!readableArray(slots) || slots.length === 0 || slots.length > maxFlyoutSlots
         || new Set<SecureFrame>([button, popup, catcher, ...slots]).size !== slots.length + 3
         || !readableFlag(closeOnCombat) || isSecret(actions) || !validActions(actions ?? [], side, slots.length)) {
@@ -385,15 +390,18 @@ export function secureFlyout(this: void, button: SecureButton, options: SecureFl
     const named = flyoutNames(attributes, slots.length, press?.attribute);
     if (!named.ok) return named;
     const names = named.value;
+    const clicks = press === undefined ? [] : press.clicks;
+    const actionIdentity = actions === undefined ? [missingInput]
+        : actions.flatMap(action => [action.kind, action.id]) as OwnedArray<string | number>;
     const identity = ["flyout", popup, catcher, closeOnCombat, side, names.count, names.spellPrefix, names.actionPrefix, names.side,
-        press?.keyDown ?? missingInput, press?.attribute ?? missingInput, press?.clicks.length ?? 0, ...(press?.clicks ?? []),
-        slots.length, ...slots, ...(actions?.flatMap(action => [action.kind, action.id]) ?? [missingInput])];
+        press?.keyDown ?? missingInput, press?.attribute ?? missingInput, clicks.length, ...clicks,
+        slots.length, ...slots, ...actionIdentity];
     return installSecure(button, click, options, identity, (transaction, dispose, update) => {
         for (const frame of [button, popup, catcher, ...slots]) {
             const valid = secureFrame(frame, frame === button || frame === popup || frame === catcher);
             if (!valid.ok) return valid;
         }
-        const popupSetup = acquirePopup(transaction, popup, catcher, [...slots], closeOnCombat);
+        const popupSetup = acquirePopup(transaction, popup, catcher, [...slots] as OwnedArray<SecureButton>, closeOnCombat);
         if (!popupSetup.ok) return popupSetup;
         const ref = transaction.ref(button, popupRef, popup);
         if (!ref.ok) return ref;
@@ -415,7 +423,7 @@ export function secureFlyout(this: void, button: SecureButton, options: SecureFl
         return ok({
             dispose,
             update: (next, direction) => update(() => validActions(next, direction, slots.length)
-                ? secureUpdate(changes => writeActions(changes, button, next, direction, names, slots.length))
+                ? secureUpdate(changes => writeActions(changes, button, next as OwnedReadonlyArray<SecureFlyoutAction>, direction, names, slots.length))
                 : fail("Invalid secure flyout action list or direction")),
             setKeyDown: keyDown => update(() => press === undefined ? fail("The flyout has no key press configuration")
                 : updateKeyDown(button, press.attribute, keyDown)),

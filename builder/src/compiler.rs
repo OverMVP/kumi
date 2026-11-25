@@ -117,7 +117,7 @@ impl<'a> Emitter<'a> {
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
                 | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
                 | "math.floor" | "math.ceil" | "math.abs" | "math.sqrt" | "string.lower"
-                | "string.upper")],
+                | "string.upper" | "pairs" | "table" | "type")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -829,6 +829,26 @@ impl<'a> Emitter<'a> {
                 ("for-native-iterator", [mode @ ("0" | "1"), name]) => {
                     let name = identifier(name)?;
                     writeln!(out, "{pad}for {name} in {} do", self.expression(indent)?)?;
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
+                    writeln!(out, "{pad}end")?;
+                }
+                ("for-native-pairs", [mode @ ("0" | "1"), key, value]) => {
+                    let key = if *key == "-" {
+                        "ignored_key".into()
+                    } else {
+                        identifier(key)?
+                    };
+                    let value = if *value == "-" {
+                        "ignored_value".into()
+                    } else {
+                        identifier(value)?
+                    };
+                    let (tag, arguments) = self.record()?;
+                    if tag != "call" {
+                        return Err("Expected a native pairs call".into());
+                    }
+                    let iterator = self.call(tag, &arguments, indent)?;
+                    writeln!(out, "{pad}for {key}, {value} in {iterator} do")?;
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }

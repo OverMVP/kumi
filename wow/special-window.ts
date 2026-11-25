@@ -1,4 +1,5 @@
 import type { LuaMultiReturn } from "@kumi/wow-generated";
+import type { OwnedLuaArray } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -11,7 +12,7 @@ import { api, isSecret, reveal } from "./native";
 import { protectNative } from "./protect";
 
 type CloseHandler = (this: void) => void;
-type SpecialFrames = unknown[];
+type SpecialFrames = OwnedLuaArray<unknown>;
 
 export interface SpecialWindowProxy {
     setCloseHandler(this: void, close?: CloseHandler): Result<void>;

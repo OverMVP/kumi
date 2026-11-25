@@ -111,6 +111,9 @@ const hostGlobals = new Map([
     ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
     ["string", ["wow/lua-string.ts"]],
     ["CreateFrame", ["wow/frames.ts"]],
+    ["pairs", ["wow/special-window.ts"]],
+    ["table", ["wow/special-window.ts"]],
+    ["type", ["wow/special-window.ts"]],
 ]);
 
 function hostGlobal(symbol) {
@@ -1361,8 +1364,10 @@ function forOf(node) {
     const array = nativeArrayReference(node.expression) || knownTuple(checker.getTypeAtLocation(node.expression));
     const arrayOrSet = arrayOrSetReference(node.expression);
     const iterator = nativeLuaStringCall(node.expression, "gmatch");
+    const rawPairs = ts.isCallExpression(node.expression) && ts.isIdentifier(node.expression.expression)
+        && node.expression.expression.text === "pairs" && hostGlobal(valueSymbol(node.expression.expression));
     const projection = collectionProjection(node.expression);
-    if ((!kind && !array && !arrayOrSet && !iterator && !projection) || kind === "weakmap"
+    if ((!kind && !array && !arrayOrSet && !iterator && !rawPairs && !projection) || kind === "weakmap"
         || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
         unsupported(node, "Iteration currently requires a native collection and a const binding");
@@ -1372,6 +1377,11 @@ function forOf(node) {
     if (iterator) {
         if (!ts.isIdentifier(name)) unsupported(name, "This native iterator uses a single capture");
         emit("for-native-iterator", continued, identifier(name));
+    } else if (rawPairs) {
+        if (!ts.isArrayBindingPattern(name) || name.elements.length !== 2 || name.elements.some(element => element.initializer)) {
+            unsupported(name, "Native pairs require key and value bindings without defaults");
+        }
+        emit("for-native-pairs", continued, ...tupleLocals(name));
     } else if (projection) {
         if (!ts.isIdentifier(name)) unsupported(name, "Expected a local binding for a Map key or value");
         if (projection.field === "key") emit("for-collection", continued, identifier(name));
@@ -1402,7 +1412,8 @@ function forOf(node) {
         });
         emit("for-collection", continued, ...names);
     }
-    expression(projection?.source ?? node.expression);
+    if (rawPairs) call(node.expression, "multi");
+    else expression(projection?.source ?? node.expression);
     body(node.statement);
 }
 

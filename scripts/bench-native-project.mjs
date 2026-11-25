@@ -47,6 +47,8 @@ const nativeFlowEntry = join(root, "wow/layout-view.ts");
 const placementEntry = join(root, "examples/native-compiler/placement.ts");
 const secureStateEntry = join(root, "wow/secure-state.ts");
 const surfacesEntry = join(root, "wow/css-surfaces.ts");
+const secureControlsEntry = join(root, "examples/native-compiler/secure-controls.ts");
+const specialWindowEntry = join(root, "wow/special-window.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -122,6 +124,8 @@ try {
     check(run(pack, ["compile", placementEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", secureStateEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", surfacesEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", secureControlsEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", specialWindowEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -143,6 +147,8 @@ try {
     await copyFile(join(root, ".kumi/compiler/placement.lua"), join(output, "placement-native.lua"));
     await copyFile(join(root, ".kumi/compiler/secure-state.lua"), join(output, "secure-state-native.lua"));
     await copyFile(join(root, ".kumi/compiler/css-surfaces.lua"), join(output, "surfaces-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/secure-controls.lua"), join(output, "secure-controls-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/special-window.lua"), join(output, "special-window-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -220,6 +226,8 @@ for (const [file, name] of [
     [placementEntry, "placement-legacy.lua"],
     [secureStateEntry, "secure-state-legacy.lua"],
     [surfacesEntry, "surfaces-legacy.lua"],
+    [secureControlsEntry, "secure-controls-legacy.lua"],
+    [specialWindowEntry, "special-window-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1691,6 +1699,144 @@ function(fixture, runtimeFixture)
     assert(scope.dispose().ok and not textures[1].shown and not mask.shown)
 end
 """
+secure_controls_abi = """
+function(fixture, runtimeFixture)
+    local originalScript = function() end
+    local function frame(name)
+        local native = { attributes = { ["kumi-secure-OnClick"] = false }, script = originalScript }
+        function native:IsProtected() return true, true end
+        function native:GetName() return name end
+        function native:HasAccessConstraints() return false end
+        function native:HasAnyForbiddenAspects() return false end
+        function native:HasScript(event) return event == "OnClick" end
+        function native:GetScript(event) assert(event == "OnClick"); return self.script end
+        function native:GetAttribute(key) return self.attributes[key] end
+        function native:SetAttribute(key, value) self.attributes[key] = value end
+        return native
+    end
+    local button, target = frame("KumiButton"), frame("KumiTarget")
+    local bindings, clears = {}, 0
+    _G.InCombatLockdown = function() return false end
+    _G.CreateFrame = function() return {} end
+    _G.SecureHandlerWrapScript = function(owner, event, header, source)
+        assert(owner == button and event == "OnClick" and header == button)
+        owner.script, owner.source = function() end, source
+    end
+    _G.SecureHandlerUnwrapScript = function(owner, event)
+        assert(event == "OnClick")
+        owner.script, owner.source = originalScript, nil
+    end
+    _G.SecureHandlerSetFrameRef = function(owner, label, reference) owner.attributes["frameref-" .. label] = reference end
+    _G.ClearOverrideBindings = function(owner)
+        assert(owner == button)
+        bindings, clears = {}, clears + 1
+    end
+    _G.SetOverrideBindingClick = function(...)
+        local owner, priority, key, name, click = ...
+        assert(select("#", ...) == 5 and owner == button)
+        bindings[#bindings + 1] = { priority, key, name, click }
+    end
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local scope = runtime.scope()
+    local options = { scope = scope }
+    local passthrough = fixture.secureClickPassthrough(button, options)
+    assert(passthrough.ok and button.script ~= originalScript and button.source:find("return nil, true", 1, true))
+    assert(passthrough.value.dispose().ok and button.script == originalScript and button.attributes["kumi-secure-OnClick"] == false)
+    local token = fixture.secureSnippet("return false", { event = "OnClick", refs = { child = target } })
+    local wrapped = fixture.wrapSecureSnippet(button, button, token, options)
+    assert(wrapped.ok and button.attributes["frameref-child"] == target and button.source:find("return false", 1, true))
+    local override = fixture.secureOverrideBindings(button, {{ key = "ALT-A", button = target, priority = false }}, options)
+    assert(override.ok and clears == 1 and #bindings == 1 and bindings[1][1] == false and bindings[1][3] == "KumiTarget")
+    assert(override.value.update({{ key = "ALT-B", button = target, priority = true, mouseButton = "RightButton" }}).ok)
+    assert(clears == 2 and bindings[1][1] == true and bindings[1][4] == "RightButton")
+    assert(scope.dispose().ok and clears == 3 and #bindings == 0)
+    assert(button.script == originalScript and button.attributes["frameref-child"] == nil
+        and button.attributes["kumi-secure-OnClick"] == false)
+    local popup, catcher, first, second = frame("Popup"), frame("Catcher"), frame("First"), frame("Second")
+    for _, native in ipairs({ button, popup, catcher, first, second }) do
+        native.scripts, native.shown = {}, false
+        function native:HasScript() return true end
+        function native:GetScript(event) return self.scripts[event] end
+        function native:IsShown() return self.shown end
+        function native:Show() self.shown = true end
+        function native:Hide() self.shown = false end
+        function native:RegisterForClicks(...) self.registered = {...} end
+    end
+    _G.SecureHandlerWrapScript = function(owner, event) owner.scripts[event] = function() end end
+    _G.SecureHandlerUnwrapScript = function(owner, event) owner.scripts[event] = nil end
+    _G.ClearOverrideBindings = function(owner) assert(owner == popup) end
+    local flyoutScope = runtime.scope()
+    local flyout = fixture.secureFlyout(button, { scope = flyoutScope, popup = popup, catcher = catcher, slots = { first, second },
+        actions = { { kind = "spell", id = 17 }, { kind = "action", id = 29 } }, side = "left" })
+    assert(flyout.ok, flyout.reason)
+    assert(button.attributes["metflyout-count"] == 2 and button.attributes["metflyout-side"] == "left"
+        and button.attributes["metflyout-spell1"] == 17 and button.attributes["metflyout-action2"] == 29)
+    assert(flyout.value.update({ { kind = "action", id = 4 } }, "up").ok)
+    assert(button.attributes["metflyout-count"] == 1 and button.attributes["metflyout-action1"] == 4
+        and button.attributes["metflyout-spell1"] == nil and button.attributes["metflyout-action2"] == nil)
+    assert(flyoutScope.dispose().ok and button.attributes["metflyout-count"] == nil and button.scripts.OnClick == nil)
+    _G.InCombatLockdown, _G.CreateFrame, _G.SecureHandlerWrapScript, _G.SecureHandlerUnwrapScript = nil, nil, nil, nil
+    _G.SecureHandlerSetFrameRef, _G.ClearOverrideBindings, _G.SetOverrideBindingClick = nil, nil, nil
+end
+"""
+special_window_abi = """
+function(fixture, runtimeFixture)
+    local frames, timers, closed = {}, {}, 0
+    local list = { "ForeignWindow", [5] = "SparseWindow", owner = "another addon" }
+    _G.UISpecialFrames = list
+    _G.geterrorhandler = function() return function(reason) error(reason, 0) end end
+    _G.C_Timer = { NewTimer = function(_, callback)
+        local timer = { callback = callback }
+        function timer:Cancel() self.callback = nil end
+        timers[#timers + 1] = timer
+        return timer
+    end }
+    _G.CreateFrame = function(kind, name, parent)
+        assert(kind == "Frame" and parent == nil and _G[name] == nil)
+        local frame = { name = name, shown = true }
+        function frame:IsForbidden() return false end
+        function frame:IsProtected() return false, false end
+        function frame:GetName() return self.name end
+        function frame:IsShown() return self.shown end
+        function frame:Show() self.shown = true end
+        function frame:Hide()
+            if not self.shown then return end
+            self.shown = false
+            if self.onHide then self.onHide(self) end
+        end
+        function frame:SetScript(script, handler) assert(script == "OnHide"); self.onHide = handler end
+        _G[name] = frame
+        frames[#frames + 1] = frame
+        return frame
+    end
+    local function settle()
+        local ready = timers
+        timers = {}
+        for _, timer in ipairs(ready) do if timer.callback then timer.callback() end end
+    end
+    local function registered(name)
+        for _, value in pairs(list) do if value == name then return true end end
+        return false
+    end
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local owner = runtime.scope()
+    local result = fixture.createSpecialWindowProxy(nil, "KumiFixture", owner)
+    assert(result.ok, result.reason)
+    local proxy, frame = result.value, frames[1]
+    assert(not frame.shown and not registered(frame.name))
+    assert(proxy.setCloseHandler(function() closed = closed + 1 end).ok)
+    settle()
+    assert(frame.shown and registered(frame.name))
+    frame:Hide()
+    frame:Show()
+    frame:Hide()
+    assert(closed == 1)
+    assert(owner.dispose().ok and frame.onHide == nil and registered(frame.name))
+    settle()
+    assert(not registered(frame.name) and list[1] == "ForeignWindow" and list[5] == "SparseWindow" and list.owner == "another addon")
+    _G.UISpecialFrames, _G.C_Timer, _G.CreateFrame, _G.geterrorhandler, _G[frame.name] = nil, nil, nil, nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1793,6 +1939,8 @@ for variant in ["legacy", "native"]:
         state.eval(placement_abi)(state.execute((directory / ("placement-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(secure_state_abi)(state.execute((directory / ("secure-state-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(surfaces_abi)(state.execute((directory / ("surfaces-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
+        state.eval(secure_controls_abi)(state.execute((directory / ("secure-controls-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
+        state.eval(special_window_abi)(state.execute((directory / ("special-window-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

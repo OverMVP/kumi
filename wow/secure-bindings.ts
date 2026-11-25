@@ -1,3 +1,4 @@
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { luaString } from "./lua-string";
 import { api, isSecret } from "./native";
@@ -28,10 +29,10 @@ function validCommandPart(value: string) {
     return !isSecret(value) && typeof value === "string" && luaString.match(value, "^[^%s:%c]+$") !== undefined;
 }
 
-function prepare(clicks: readonly SecureOverrideClick[]): Result<NativeClick[]> {
+function prepare(clicks: readonly SecureOverrideClick[]): Result<OwnedArray<NativeClick>> {
     if (!readableArray(clicks)) return fail("A readable list of secure click bindings is required");
-    const prepared: NativeClick[] = [];
-    for (const click of clicks) {
+    const prepared = ownedArray<NativeClick>();
+    for (const click of clicks as OwnedReadonlyArray<SecureOverrideClick>) {
         if (isSecret(click) || typeof click !== "object" || click === null) return fail("Invalid secure click binding");
         const { key, mouseButton, priority = false, button } = click;
         if (!validCommandPart(key) || isSecret(mouseButton) || (mouseButton !== undefined && !validCommandPart(mouseButton))
@@ -45,19 +46,20 @@ function prepare(clicks: readonly SecureOverrideClick[]): Result<NativeClick[]> 
     return ok(prepared);
 }
 
-function replace(owner: SecureFrame, clicks: readonly NativeClick[]) {
+function replace(owner: SecureFrame, clicks: OwnedReadonlyArray<NativeClick>) {
     api.ClearOverrideBindings(owner);
     for (const click of clicks) api.SetOverrideBindingClick(owner, click.priority, click.key, click.name, click.mouseButton);
 }
 
 export function secureOverrideBindings(this: void, owner: SecureFrame, clicks: readonly SecureOverrideClick[],
     options: SecureOptions = {}): Result<SecureOverrideBindingInstallation> {
-    if (!readableArray(clicks) || clicks.some(click =>
+    const ordered = clicks as OwnedReadonlyArray<SecureOverrideClick>;
+    if (!readableArray(clicks) || ordered.some(click =>
         isSecret(click) || typeof click !== "object" || click === null
         || isSecret(click.key) || isSecret(click.button) || isSecret(click.mouseButton) || isSecret(click.priority))) {
         return fail("A readable list of secure click bindings is required");
     }
-    const identity = clicks.flatMap(click => [click.key, click.button, click.mouseButton ?? missingInput, click.priority ?? false]);
+    const identity = ordered.flatMap(click => [click.key, click.button, click.mouseButton ?? missingInput, click.priority ?? false]);
     return installSecure(owner, "override bindings", options, identity, (transaction, dispose, update) => {
         const valid = secureFrame(owner);
         if (!valid.ok) return valid;
