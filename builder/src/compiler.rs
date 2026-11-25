@@ -116,8 +116,9 @@ impl<'a> Emitter<'a> {
                 "global",
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
                 | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
-                | "math.floor" | "math.ceil" | "math.abs" | "math.sqrt" | "string.lower"
-                | "string.upper" | "pairs" | "table" | "type" | "tonumber")],
+                | "GameFontNormal" | "DoReadyCheck" | "math.floor" | "math.ceil"
+                | "math.abs" | "math.sqrt" | "string.lower" | "string.upper" | "pairs"
+                | "table" | "type" | "tonumber")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -300,8 +301,8 @@ impl<'a> Emitter<'a> {
             ("object", [count]) => self.object(count.parse()?, indent),
             ("array", [count]) => self.array(count.parse()?, indent),
             ("array-copy", []) => Ok(format!("{{ unpack({}) }}", self.expression(indent)?)),
-            ("arrow", names) => {
-                let (names, prologue) = parameters(names, false, indent + 1)?;
+            ("arrow" | "object-method", names) => {
+                let (names, prologue) = parameters(names, tag == "object-method", indent + 1)?;
                 Ok(format!(
                     "function({names})\n{prologue}{}{pad}end",
                     self.block(indent + 1)?

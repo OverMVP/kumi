@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformModuleDeclarations } from "../builder/module-declarations.mjs";
+import { transformSecureSnippets } from "../builder/secure-snippet.mjs";
+import { transformJsx } from "../builder/jsx-lists.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pack = process.argv[2] && resolve(process.argv[2]);
@@ -262,12 +264,17 @@ for (const [file, name] of [
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
     };
     const host = ts.createCompilerHost(luaOptions);
-    if (file === decoratedEntry) {
+    if ([decoratedEntry, secureControlsEntry, kumiLayoutEntry].includes(file)) {
         const original = ts.createProgram([file], luaOptions, host);
         const readSource = host.readFile;
         host.readFile = path => {
             const source = readSource(path);
-            if (source !== undefined) return transformModuleDeclarations(ts, path, source, { program: original, rejectUnknown: true }) ?? source;
+            if (source === undefined) return;
+            if (file === decoratedEntry) return transformModuleDeclarations(ts, path, source, { program: original, rejectUnknown: true }) ?? source;
+            if (file === kumiLayoutEntry) return transformJsx(ts, path, source) ?? source;
+            return transformSecureSnippets(ts, path, source, { program: original, isMarkerSymbol: symbol =>
+                symbol?.name === "secureSnippet" && resolve(symbol.valueDeclaration.getSourceFile().fileName) === join(root, "wow/secure-snippet.ts"),
+            }) ?? source;
         };
     }
     const program = ts.createProgram([file], luaOptions, host);
@@ -1810,9 +1817,10 @@ function(fixture, runtimeFixture)
     local passthrough = fixture.secureClickPassthrough(button, options)
     assert(passthrough.ok and button.script ~= originalScript and button.source:find("return nil, true", 1, true))
     assert(passthrough.value.dispose().ok and button.script == originalScript and button.attributes["kumi-secure-OnClick"] == false)
-    local token = fixture.secureSnippet("return false", { event = "OnClick", refs = { child = target } })
+    local token = fixture.hideOnClick(target)
     local wrapped = fixture.wrapSecureSnippet(button, button, token, options)
     assert(wrapped.ok and button.attributes["frameref-child"] == target and button.source:find("return false", 1, true))
+    assert(button.source:find(':GetFrameRef("child")', 1, true) and button.source:find(":Hide()", 1, true))
     local override = fixture.secureOverrideBindings(button, {{ key = "ALT-A", button = target, priority = false }}, options)
     assert(override.ok and clears == 1 and #bindings == 1 and bindings[1][1] == false and bindings[1][3] == "KumiTarget")
     assert(override.value.update({{ key = "ALT-B", button = target, priority = true, mouseButton = "RightButton" }}).ok)
@@ -1959,6 +1967,10 @@ function(fixture)
     local first, second = unpack(select.props.items)
     assert(first.key == "first" and first.label == "Preset")
     assert(second.key == "second" and second.label == "second")
+    local otherReads = 0
+    local rows = setmetatable({}, { __index = function() otherReads = otherReads + 1; return {{ id = "a", caption = "Ready" }} end })
+    local list = fixture.authoredList(rows).children[1]
+    assert(list.kind == "keyedList" and type(list.props.mount) == "function" and otherReads == 0)
     local geometry = fixture.solveLayout({
         style = { display = "grid", width = 120, height = 60, padding = {4, 6, 8}, columnGap = 4,
             gridTemplateColumns = {{ kind = "fixed", size = 40 }, { kind = "fraction", factor = 1 }},

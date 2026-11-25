@@ -28,3 +28,7 @@ export function authoredLayout(title: ReadonlyRef<Result<string>>) {
         </frame>
     );
 }
+
+export function authoredList(rows: ReadonlyRef<readonly { id: string; caption: string }[]>) {
+    return <frame>{rows.value.map(row => <text key={row.id} value={row.caption} />)}</frame>;
+}

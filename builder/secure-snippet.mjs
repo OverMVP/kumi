@@ -27,7 +27,7 @@ function luaString(text) {
     return '"' + escaped + '"';
 }
 
-export function transformSecureSnippets(ts, path, source, { program }) {
+export function transformSecureSnippets(ts, path, source, { program, isMarkerSymbol }) {
     if (!/\.tsx?$/.test(path) || path.endsWith(".d.ts") || !source.includes("secureSnippet")) return;
     const file = program.getSourceFile(path);
     if (!file || file.text !== source) return;
@@ -41,9 +41,11 @@ export function transformSecureSnippets(ts, path, source, { program }) {
 
     function isMarker(node) {
         if (!ts.isIdentifier(node)) return false;
-        const declaration = checker.getSymbolAtLocation(node)?.declarations?.find(ts.isImportSpecifier);
+        const symbol = checker.getSymbolAtLocation(node);
+        const declaration = symbol?.declarations?.find(ts.isImportSpecifier);
         if (!declaration || declaration.isTypeOnly) return false;
         const clause = declaration.parent.parent;
+        if (isMarkerSymbol) return !clause.isTypeOnly && isMarkerSymbol(checker.getAliasedSymbol(symbol));
         return !clause.isTypeOnly && clause.parent.moduleSpecifier.text === "@kumi/wow"
             && (declaration.propertyName ?? declaration.name).text === "secureSnippet";
     }

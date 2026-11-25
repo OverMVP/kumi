@@ -41,25 +41,45 @@ async function checkedProgram() {
     const host = ts.createCompilerHost(options);
     const original = ts.createProgram(paths, options, host);
     diagnostics(ts.getPreEmitDiagnostics(original));
-    const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile && file.text.includes("@")
-        && !/[\\/]node_modules[\\/]/i.test(file.fileName)
-        && (inRoot(workspaceRoot, file.fileName) || inRoot(sdkRoot, file.fileName)));
+    const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile
+        && !/[\\/]node_modules[\\/]/i.test(file.fileName) && (file.text.includes("@") || file.text.includes("secureSnippet") || file.fileName.endsWith(".tsx"))
+        && (inRoot(workspaceRoot, file.fileName) || inRoot(sdkRoot, file.fileName))).map(file => file.fileName);
     if (!candidates.length) return original;
-    const { transformModuleDeclarations } = await import(pathToFileURL(resolve(sdkRoot, "builder/module-declarations.mjs")).href);
+    const frontend = name => import(pathToFileURL(resolve(sdkRoot, `builder/${name}.mjs`)).href);
+    const [{ transformSecureSnippets }, { transformModuleDeclarations }, { transformJsx }] = await Promise.all([
+        frontend("secure-snippet"), frontend("module-declarations"), frontend("jsx-lists"),
+    ]);
     const canonical = path => host.getCanonicalFileName(resolve(path));
     const changes = new Map();
-    for (const file of candidates) {
-        const source = transformModuleDeclarations(ts, file.fileName, file.text, {
-            program: original, rejectUnknown: true, isMarkerSymbol: moduleMarker,
-        });
-        if (source !== undefined) changes.set(canonical(file.fileName), source);
-    }
-    if (!changes.size) return original;
     const read = host.readFile;
     host.readFile = file => changes.get(canonical(file)) ?? read(file);
-    const lowered = ts.createProgram(paths, options, host);
-    diagnostics(ts.getPreEmitDiagnostics(lowered));
+    for (const path of candidates) {
+        const file = original.getSourceFile(path);
+        const source = transformSecureSnippets(ts, path, file.text, { program: original, isMarkerSymbol: secureSnippetMarker });
+        if (source !== undefined) changes.set(canonical(path), source);
+    }
+    const secured = changes.size ? ts.createProgram(paths, options, host) : original;
+    let rewritten = false;
+    for (const path of candidates) {
+        const file = secured.getSourceFile(path);
+        if (file === undefined) continue;
+        const declared = transformModuleDeclarations(ts, path, file.text, {
+            program: secured, rejectUnknown: true, isMarkerSymbol: moduleMarker,
+        }) ?? file.text;
+        const source = transformJsx(ts, path, declared) ?? declared;
+        if (source === file.text) continue;
+        rewritten = true;
+        changes.set(canonical(path), source);
+    }
+    const lowered = rewritten ? ts.createProgram(paths, options, host) : secured;
+    if (lowered !== original) diagnostics(ts.getPreEmitDiagnostics(lowered));
     return lowered;
+}
+
+function secureSnippetMarker(symbol) {
+    const declaration = symbol?.valueDeclaration;
+    return symbol?.name === "secureSnippet" && declaration && ts.isFunctionDeclaration(declaration)
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "wow/secure-snippet.ts";
 }
 
 const program = await checkedProgram();
@@ -111,6 +131,8 @@ const hostGlobals = new Map([
     ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
     ["string", ["wow/lua-string.ts"]],
     ["CreateFrame", ["wow/frames.ts"]],
+    ["GameFontNormal", ["wow/view.ts"]],
+    ["DoReadyCheck", ["wow/index.ts"]],
     ["pairs", ["wow/special-window.ts"]],
     ["table", ["wow/special-window.ts"]],
     ["type", ["wow/special-window.ts"]],
@@ -180,11 +202,11 @@ function body(node, params = []) {
     statements(ts.isBlock(node) ? node.statements : [node], parameterPrelude(params));
 }
 
-function parameters(nodes) {
+function parameters(nodes, usesSelf = false) {
     const names = [];
     for (const param of nodes) {
         if (ts.isIdentifier(param.name) && param.name.text === "this") {
-            if (param.type?.kind !== K.VoidKeyword) unsupported(param, "A declared function must use this: void");
+            if (!usesSelf && param.type?.kind !== K.VoidKeyword) unsupported(param, "A declared function must use this: void");
             continue;
         }
         const name = parameterName(param);
@@ -943,19 +965,26 @@ function call(node, mode = "scalar") {
     callArguments(node.arguments);
 }
 
-function objectMethod(node) {
-    if (!node.body || node.asteriskToken || node.modifiers?.length) unsupported(node);
+function objectMethodHasSelf(node) {
     const key = propertyName(node.name);
     const method = checker.getSignatureFromDeclaration(node);
     const context = checker.getContextualType(node.parent);
     const candidates = method?.thisParameter ? [method]
         : context && checker.getTypeOfPropertyOfType(context, key)?.getCallSignatures();
-    if (!candidates?.length || candidates.some(signature => !signature.thisParameter
-        || !(checker.getTypeOfSymbolAtLocation(signature.thisParameter, node).flags & T.Void))) {
-        unsupported(node, "Object method requires a declared or contextual this: void");
+    if (!candidates?.length || candidates.some(signature => !signature.thisParameter)) {
+        unsupported(node, "Object method requires a declared or contextual this type");
     }
-    emit("field", text(key));
-    emit("arrow", ...parameters(node.parameters));
+    const receivers = candidates.map(signature => checker.getTypeOfSymbolAtLocation(signature.thisParameter, node));
+    if (receivers.every(type => type.flags & T.Void)) return false;
+    if (receivers.every(tableType)) return true;
+    unsupported(node, "Object method requires one calling convention and a known table receiver");
+}
+
+function objectMethod(node) {
+    if (!node.body || node.asteriskToken || node.modifiers?.length) unsupported(node);
+    const usesSelf = objectMethodHasSelf(node);
+    emit("field", text(propertyName(node.name)));
+    emit(usesSelf ? "object-method" : "arrow", ...parameters(node.parameters, usesSelf));
     body(node.body, node.parameters);
 }
 
@@ -1129,6 +1158,9 @@ function expression(node) {
         let parent = node.parent;
         while (parent && !ts.isSourceFile(parent)) {
             if (ts.isClassElement(parent) && ts.isClassDeclaration(parent.parent)) return emit("self");
+            if (ts.isMethodDeclaration(parent) && ts.isObjectLiteralExpression(parent.parent) && objectMethodHasSelf(parent)) {
+                return emit("self");
+            }
             if (ts.isFunctionDeclaration(parent) || ts.isFunctionExpression(parent) || ts.isMethodDeclaration(parent)) break;
             parent = parent.parent;
         }
@@ -1239,6 +1271,10 @@ function expression(node) {
         }
         if (node.elements.length === 1 && ts.isSpreadElement(node.elements[0])) {
             const source = node.elements[0].expression;
+            if (denseMultiCall(source)) {
+                emit("multi-array");
+                return call(source, "multi");
+            }
             if (nativeArrayReference(source) || knownTuple(checker.getTypeAtLocation(source))) {
                 emit("array-copy");
                 return expression(source);
@@ -1248,6 +1284,12 @@ function expression(node) {
         for (const element of node.elements) {
             if (ts.isSpreadElement(element)) {
                 const source = element.expression;
+                if (denseMultiCall(source)) {
+                    emit("spread-array");
+                    emit("multi-array");
+                    call(source, "multi");
+                    continue;
+                }
                 const type = checker.getTypeAtLocation(source);
                 const item = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
                 if (!item || !(denseArrayReference(source) || knownTuple(type))) unsupported(element, "Array spread requires a proven dense sequence");
