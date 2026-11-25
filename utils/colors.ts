@@ -54,6 +54,11 @@ export function rgbToHex(this: void, [red, green, blue]: Readonly<RGB>): string 
     return "#" + toHexChannel(red) + toHexChannel(green) + toHexChannel(blue);
 }
 
+export function rgbaToHex(this: void, red: number, green: number, blue: number, alpha: number): string {
+    const color = rgbToHex([red, green, blue]);
+    return alpha === 1 ? color : color + toHexChannel(alpha);
+}
+
 export function hexToRGB(this: void, value: string): RGB | undefined {
     const hex = (value.startsWith("#") ? value.slice(1) : value).toLowerCase();
     if (hex.length !== 6) return undefined;

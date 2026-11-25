@@ -228,12 +228,16 @@ interface NativeProps {
         disabled?: Binding<boolean>;
         label: string;
         ariaLabel?: string;
+        /** The label may be presented by the containing field. */
+        hideLabel?: true;
         onChange?(this: void, checked: boolean): void;
     };
     range: ElementLayout<"range"> & {
         value: Binding<number>;
         disabled?: Binding<boolean>;
         label: string;
+        /** The label may be presented by the containing field. */
+        hideLabel?: true;
         min: number;
         max: number;
         step?: number;

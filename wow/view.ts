@@ -1175,6 +1175,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const caption = check.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
             caption.SetPoint("LEFT", check, "RIGHT", 4, 0);
             caption.SetText(label);
+            if (node.props.hideLabel) caption.Hide();
             if (checkboxSkin !== undefined) hideCheckboxArt(check, caption);
             let current = false;
             const paint = createNativePaintState(node.props.style, environment);
@@ -1240,6 +1241,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const caption = slider.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
             caption.SetPoint("BOTTOM", slider, "TOP", 0, 4);
             caption.SetText(label);
+            if (node.props.hideLabel) caption.Hide();
             let current = min;
             const paint = createNativePaintState(node.props.style, environment);
             const failure = placeFrame(slider, parent, node.props, scope, motion, false, flow, paint) ?? bind(scope, value, next => {
