@@ -1,3 +1,4 @@
+import type { OwnedArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -103,17 +104,17 @@ export function combineFailure(failure: Failure, cleanup: Result<void>): Failure
 }
 
 export class SecureTransaction {
-    private readonly steps: Step[] = [];
-    private readonly reservations: Cancel[] = [];
+    private readonly steps = [] as Step[] as OwnedArray<Step>;
+    private readonly reservations = [] as Cancel[] as OwnedArray<Cancel>;
 
     defer(this: SecureTransaction, undo: Step): void {
         this.steps.push(undo);
     }
 
     claim(this: SecureTransaction, frame: SecureFrame, key: string): Result<void> {
-        let keys = rawget<Set<string>>(claims, frame);
+        let keys = rawget<OwnedSet<string>>(claims, frame);
         if (keys === undefined) {
-            keys = new Set();
+            keys = new Set<string>() as OwnedSet<string>;
             rawset(claims, frame, keys);
         }
         if (keys.has(key)) return fail("Secure frame already owns " + key);
@@ -217,7 +218,9 @@ export function secureUpdate(run: (this: void, transaction: SecureTransaction) =
 }
 
 function sameInputs(first: readonly unknown[], second: readonly unknown[]): boolean {
-    return first.length === second.length && first.every((value, index) => value === second[index]);
+    const previous = first as OwnedReadonlyArray<unknown>;
+    const current = second as OwnedReadonlyArray<unknown>;
+    return previous.length === current.length && previous.every((value, index) => value === current[index]);
 }
 
 export function installSecure<T extends SecureInstallation>(
@@ -259,7 +262,7 @@ export function installSecure<T extends SecureInstallation>(
         // Cleanup can outlive the view. It borrows the selected frame budget
         // and releases its own pending job once it has retired the native state.
         const cleanupOwner: RuntimeScope = {
-            ...budget,
+            ...budget as OwnedRecord<RuntimeScope>,
             isActive: () => !finished,
             onDispose: cancel => {
                 stopWaiting = cancel;

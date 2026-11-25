@@ -45,6 +45,7 @@ const roundingEntry = join(root, "wow/rounded-texture.ts");
 const reparentEntry = join(root, "wow/reparent-frame.ts");
 const nativeFlowEntry = join(root, "wow/layout-view.ts");
 const placementEntry = join(root, "examples/native-compiler/placement.ts");
+const secureStateEntry = join(root, "wow/secure-state.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -118,6 +119,7 @@ try {
     check(run(pack, ["compile", reparentEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", nativeFlowEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", placementEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", secureStateEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -137,6 +139,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/reparent-frame.lua"), join(output, "reparent-native.lua"));
     await copyFile(join(root, ".kumi/compiler/layout-view.lua"), join(output, "native-flow.lua"));
     await copyFile(join(root, ".kumi/compiler/placement.lua"), join(output, "placement-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/secure-state.lua"), join(output, "secure-state-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -212,6 +215,7 @@ for (const [file, name] of [
     [reparentEntry, "reparent-legacy.lua"],
     [nativeFlowEntry, "legacy-flow.lua"],
     [placementEntry, "placement-legacy.lua"],
+    [secureStateEntry, "secure-state-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1560,6 +1564,65 @@ function(fixture, runtimeFixture)
     _G.CreateFrame, _G.InCombatLockdown = nil, nil
 end
 """
+secure_state_abi = """
+function(fixture, runtimeFixture)
+    local combat, step = false, nil
+    local attributes, changes, events = { ["statehidden"] = false }, {}, {}
+    local frame = { shown = true }
+    function frame:IsProtected() return true, true end
+    function frame:IsShown() return self.shown end
+    function frame:Show() self.shown = true end
+    function frame:Hide() self.shown = false end
+    function frame:HasAccessConstraints() return false end
+    function frame:HasAnyForbiddenAspects() return false end
+    function frame:GetAttribute(name) return attributes[name] end
+    function frame:SetAttribute(name, value) assert(not combat); attributes[name] = value end
+    _G.InCombatLockdown = function() return combat end
+    _G.RegisterStateDriver = function(owner, state, request)
+        assert(not combat and owner == frame and state == "visibility")
+        changes[#changes + 1] = "add " .. request
+        attributes.statehidden = request == "hide"
+        frame.shown = request ~= "hide"
+    end
+    _G.UnregisterStateDriver = function(owner, state)
+        assert(not combat and owner == frame and state == "visibility")
+        changes[#changes + 1] = "remove"
+    end
+    _G.CreateFrame = function()
+        local eventFrame = {}
+        function eventFrame:RegisterEvent(event) events[event] = self; return true end
+        function eventFrame:UnregisterEvent(event) events[event] = nil; return true end
+        function eventFrame:SetScript(name, callback) assert(name == "OnEvent"); self.fire = callback end
+        function eventFrame:IsEventRegistered(event) return events[event] == self end
+        return eventFrame
+    end
+    local driver = { start = function(nextStep)
+        assert(step == nil)
+        step = nextStep
+        return function() if step == nextStep then step = nil end end
+    end }
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
+    local scope = runtime.scope()
+    local menu = fixture.stateDriver(frame, "visibility", "hide", { scope = scope })
+    assert(menu.ok and not frame.shown and attributes.statehidden == true)
+    local duplicate = fixture.stateDriver(frame, "visibility", "hide", { scope = scope })
+    assert(duplicate.ok and duplicate.value == menu.value and #changes == 1)
+    combat = true
+    assert(not menu.value.update("show").ok and #changes == 1)
+    combat = false
+    assert(menu.value.update("show").ok and frame.shown)
+    combat = true
+    assert(scope.dispose().ok and #changes == 2)
+    local wake = assert(events.PLAYER_REGEN_ENABLED)
+    combat = false
+    wake:fire("PLAYER_REGEN_ENABLED")
+    assert(#changes == 2 and step ~= nil)
+    assert(step() == nil)
+    assert(table.concat(changes, "|") == "add hide|add show|remove")
+    assert(frame.shown and attributes.statehidden == false and events.PLAYER_REGEN_ENABLED == nil)
+    _G.InCombatLockdown, _G.CreateFrame, _G.RegisterStateDriver, _G.UnregisterStateDriver = nil, nil, nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1660,6 +1723,7 @@ for variant in ["legacy", "native"]:
         state.eval(reparent_abi)(state.execute((directory / ("reparent-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(flow_abi)(state.execute((directory / (variant + "-flow.lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(placement_abi)(state.execute((directory / ("placement-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
+        state.eval(secure_state_abi)(state.execute((directory / ("secure-state-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

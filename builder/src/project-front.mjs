@@ -105,8 +105,8 @@ const hostGlobals = new Map([
     ["pcall", ["wow/protect.ts"]],
     ["_G", ["wow/native.ts"]],
     ["issecretvalue", ["wow/native.ts"]],
-    ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts"]],
-    ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts"]],
+    ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts"]],
+    ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts"]],
     ["getmetatable", ["wow/native-placement.ts"]],
     ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
     ["string", ["wow/lua-string.ts"]],
@@ -246,9 +246,12 @@ function classBody(node) {
         const method = ts.isGetAccessorDeclaration(member) ? "getter"
             : ts.isSetAccessorDeclaration(member) ? "setter"
             : member.modifiers?.some(modifier => modifier.kind === K.StaticKeyword) ? "static-method" : "method";
-        if (member.parameters.some(param => ts.isIdentifier(param.name) && param.name.text === "this")) unsupported(member, "Native class members have an implicit receiver");
-        emit(method, text(propertyName(member.name)), ...parameters(member.parameters));
-        body(member.body, member.parameters);
+        const receiver = member.parameters[0];
+        const explicit = receiver && ts.isIdentifier(receiver.name) && receiver.name.text === "this";
+        if (explicit && receiver.type?.kind === K.VoidKeyword) unsupported(receiver, "A native class member requires a receiver");
+        const params = explicit ? member.parameters.slice(1) : member.parameters;
+        emit(method, text(propertyName(member.name)), ...parameters(params));
+        body(member.body, params);
     }
     const params = constructor?.parameters ?? [];
     const parameterFields = params.filter(param => param.modifiers?.some(modifier => classModifiers.includes(modifier.kind)));
@@ -1546,7 +1549,7 @@ function exportSymbols(file) {
 }
 
 function staticData(node) {
-    if (ts.isStringLiteral(node) || ts.isNumericLiteral(node) || [K.TrueKeyword, K.FalseKeyword, K.NullKeyword].includes(node.kind)) return true;
+    if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node) || [K.TrueKeyword, K.FalseKeyword, K.NullKeyword].includes(node.kind)) return true;
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return staticData(node.expression);
     if (ts.isPrefixUnaryExpression(node)) return node.operator === K.MinusToken && ts.isNumericLiteral(node.operand);
     if (ts.isIdentifier(node)) return node.text === "undefined" && !checker.getSymbolAtLocation(node)?.declarations?.length;
@@ -1578,6 +1581,10 @@ function moduleInitializer(node) {
         return moduleInitializer(node.expression);
     }
     if (ts.isIdentifier(node) || ts.isArrowFunction(node) || staticData(node)) return;
+    if (ts.isTemplateExpression(node)) {
+        for (const span of node.templateSpans) moduleInitializer(span.expression);
+        return;
+    }
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
     if (collectionConstructor(node) && (node.arguments ?? []).every(staticData)) return;
     if (nativeLuaStringCall(node, "char") && node.arguments.every(ts.isNumericLiteral)) return;

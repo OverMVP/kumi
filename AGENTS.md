@@ -134,6 +134,7 @@
 - Capture a native dense multiple return in local arrays without extra arity work. Keep results that may contain nil on the explicit Lua tuple path. Verify frame reparenting preserves relative levels and respects combat lockdown.
 - Compare the live native layout engine on the same mocked frames. Assert flow compaction, restored geometry and subscription cleanup when a child is hidden or disposed.
 - Preserve optional slots when saving and restoring native anchors. Check invalid insets before writing and restore the caller's control if width-reserve installation fails.
+- Preserve the explicit receiver of secure transaction methods. Verify duplicate ownership and defer secure cleanup through combat lockdown using the Lua 5.1 mock.
 - Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
