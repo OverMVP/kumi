@@ -1,3 +1,4 @@
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
 import type { Frame } from "./frames";
@@ -17,10 +18,10 @@ function unprotected(frame: LevelFrame): boolean {
 
 function readStrata(frame: Frame): number {
     const value = reveal(frame.GetFrameStrata());
-    return typeof value === "string" ? (strata as readonly string[]).indexOf(value) : -1;
+    return typeof value === "string" ? (strata as readonly string[] as OwnedReadonlyArray<string>).indexOf(value) : -1;
 }
 
-function collectLevels(parent: LevelFrame, levels: Descendant[], depth: number): boolean {
+function collectLevels(parent: LevelFrame, levels: OwnedArray<Descendant>, depth: number): boolean {
     if (depth === maximumDepth) return true;
     const children = parent.GetChildren();
     for (const child of children) {
@@ -55,7 +56,7 @@ function reparent(frame: Frame, parent: Frame): Result<void> {
     }
 
     // Record levels before native SetParent, which can shift descendants on its own.
-    const descendants: Descendant[] = [];
+    const descendants = ownedArray<Descendant>();
     if (!collectLevels(frame, descendants, 0)) return fail("A descendant frame level is unreadable");
 
     frame.SetParent(parent);

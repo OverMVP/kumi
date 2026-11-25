@@ -327,7 +327,7 @@ function denseArrayReference(node) {
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
     return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
         && declaration.getStart() < node.getStart() && declaration.parent.flags & ts.NodeFlags.Const
-        && (ts.isArrayLiteralExpression(declaration.initializer) || denseArrayReference(declaration.initializer));
+        && (denseMultiCall(declaration.initializer) || denseArrayReference(declaration.initializer));
 }
 
 function nativeArrayReference(node) {
@@ -417,14 +417,24 @@ function denseValue(node) {
 }
 
 function denseType(node, type) {
+    if (!knownPresent(type)) unsupported(node, "A dense array value must be known to be present");
+}
+
+function knownPresent(type) {
     if (type.flags & T.TypeParameter) {
         const constraint = checker.getBaseConstraintOfType(type);
-        if (constraint && constraint !== type) return denseType(node, constraint);
+        if (constraint && constraint !== type) return knownPresent(constraint);
     }
     const alternatives = type.isUnion() ? type.types : [type];
-    if (alternatives.some(value => value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter | T.Void))) {
-        unsupported(node, "A dense array value must be known to be present");
-    }
+    return alternatives.every(value => !(value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter | T.Void)));
+}
+
+function denseMultiCall(node) {
+    if (!ts.isCallExpression(node) || node.flags & ts.NodeFlags.OptionalChain) return false;
+    const type = checker.getTypeAtLocation(node);
+    if (!type.getProperty("__tstlMultiReturn")) return false;
+    const item = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
+    return item !== undefined && knownPresent(item);
 }
 
 function numericIndex(node) {
@@ -1307,6 +1317,10 @@ function localDeclaration(declaration, predeclared) {
     const name = identifier(declaration.name);
     const capturesSelf = !predeclared && initializer && referencesBinding(initializer, checker.getSymbolAtLocation(declaration.name));
     emit(predeclared ? "assign" : capturesSelf ? "local-initializer" : "local", name);
+    if (initializer && declaration.parent.flags & ts.NodeFlags.Const && denseMultiCall(initializer)) {
+        emit("multi-array");
+        return call(initializer, "multi");
+    }
     if (initializer) return expression(initializer);
     emit("literal", "nil");
 }

@@ -277,6 +277,13 @@ impl<'a> Emitter<'a> {
                 | "array-pop",
                 _,
             ) => Ok(format!("({})", self.call(tag, &args, indent)?)),
+            ("multi-array", []) => {
+                let (tag, arguments) = self.record()?;
+                if !matches!(tag, "call" | "method") {
+                    return Err("Expected a native call to capture multiple values".into());
+                }
+                Ok(format!("{{ {} }}", self.call(tag, &arguments, indent)?))
+            }
             ("object", [count]) => self.object(count.parse()?, indent),
             ("array", [count]) => self.array(count.parse()?, indent),
             ("array-copy", []) => Ok(format!("{{ unpack({}) }}", self.expression(indent)?)),

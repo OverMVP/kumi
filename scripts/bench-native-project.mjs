@@ -42,6 +42,7 @@ const eventsEntry = join(root, "wow/event-dispatcher.ts");
 const startupEntry = join(root, "examples/native-compiler/addon-start.ts");
 const fontEntry = join(root, "wow/font-cache.ts");
 const roundingEntry = join(root, "wow/rounded-texture.ts");
+const reparentEntry = join(root, "wow/reparent-frame.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -112,6 +113,7 @@ try {
     check(run(pack, ["compile", startupEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", fontEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", roundingEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", reparentEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -128,6 +130,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/addon-start.lua"), join(output, "startup-native.lua"));
     await copyFile(join(root, ".kumi/compiler/font-cache.lua"), join(output, "font-native.lua"));
     await copyFile(join(root, ".kumi/compiler/rounded-texture.lua"), join(output, "rounding-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/reparent-frame.lua"), join(output, "reparent-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -200,6 +203,7 @@ for (const [file, name] of [
     [eventsEntry, "events-legacy.lua"],
     [startupEntry, "startup-legacy.lua"],
     [fontEntry, "font-legacy.lua"], [roundingEntry, "rounding-legacy.lua"],
+    [reparentEntry, "reparent-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1385,6 +1389,38 @@ function(fixture)
     assert(texture.art == "white" and texture.alpha == 0)
 end
 """
+reparent_abi = """
+function(fixture)
+    local combat, writes = false, 0
+    _G.InCombatLockdown = function() return combat end
+    local function frame(strata, level, parent, protected)
+        local object = { strata = strata, level = level, parent = parent, protected = protected, children = {} }
+        if parent then parent.children[#parent.children + 1] = object end
+        function object:IsForbidden() return false end
+        function object:IsProtected() return self.protected == true, self.protected == true end
+        function object:GetChildren() return unpack(self.children) end
+        function object:GetFrameLevel() return self.level end
+        function object:GetFrameStrata() return self.strata end
+        function object:GetParent() return self.parent end
+        function object:SetFrameLevel(value) self.level = value; writes = writes + 1 end
+        function object:SetFrameStrata(value) self.strata = value; writes = writes + 1 end
+        function object:SetParent(value) self.parent = value; writes = writes + 1 end
+        return object
+    end
+    local old, next = frame("LOW", 1), frame("DIALOG", 10)
+    local root = frame("LOW", 2, old)
+    local one, two = frame("LOW", 3, root), frame("LOW", 4, root)
+    local protected = frame("LOW", 4, root, true)
+    local nested = frame("LOW", 5, one)
+    assert(fixture.reparentFrame(root, next).ok)
+    assert(root.parent == next and root.strata == "DIALOG" and root.level == 11)
+    assert(one.level == 12 and two.level == 13 and nested.level == 14 and protected.level == 4 and writes == 6)
+    assert(fixture.reparentFrame(root, next).ok and writes == 6)
+    combat = true
+    assert(not fixture.reparentFrame(protected, next).ok and protected.parent == root and writes == 6)
+    _G.InCombatLockdown = nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1482,6 +1518,7 @@ for variant in ["legacy", "native"]:
         state.eval(startup_abi)(state.execute((directory / ("startup-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(fonts_abi)(state.execute((directory / ("font-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(rounding_abi)(state.execute((directory / ("rounding-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(reparent_abi)(state.execute((directory / ("reparent-" + variant + ".lua")).read_text(encoding="utf-8")))
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
