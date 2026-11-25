@@ -122,6 +122,7 @@
 - Keep intrinsic JSX tags and both JSX runtimes in the core. Put the animation entry point in `motion/`. Keep styled and compound controls in the consuming project's UI kit. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
 - Normalize browser-like intrinsic tags in the JSX factory. `span` maps to text, `input` dispatches by `type`, and `select` maps to a listbox with string options. Keep value and callback types on the native node contract.
 - Use `createElement` and `Fragment` as the named classic JSX factories in native examples. Keep examples in the standalone typecheck and put the starter runtime and native mount in its entry point.
+- Preserve JSX attribute evaluation, component and fragment order and text normalization when passing TSX to classic factories. Exercise the fixture on Lua 5.1 with the standalone and previous compilers.
 - Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.

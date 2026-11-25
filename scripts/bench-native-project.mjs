@@ -30,6 +30,7 @@ const scopeEntry = join(root, "examples/native-compiler/scope.ts");
 const collectionEntry = join(root, "examples/native-compiler/collections.ts");
 const reactivityEntry = join(root, "src/reactivity.ts");
 const scheduledEntry = join(root, "examples/native-compiler/scheduled-scope.ts");
+const layoutEntry = join(root, "examples/native-compiler/static-layout.tsx");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -78,11 +79,13 @@ try {
     check(run(pack, ["compile", collectionEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", reactivityEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", scheduledEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", layoutEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
     await copyFile(join(root, ".kumi/compiler/reactivity.lua"), join(output, "reactivity-native.lua"));
     await copyFile(join(root, ".kumi/compiler/scheduled-scope.lua"), join(output, "scheduled-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/static-layout.lua"), join(output, "layout-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -141,7 +144,7 @@ const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
 for (const [file, name] of [
     [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
     [reactivityEntry, "reactivity-legacy.lua"],
-    [scheduledEntry, "scheduled-legacy.lua"],
+    [scheduledEntry, "scheduled-legacy.lua"], [layoutEntry, "layout-legacy.lua"],
 ]) {
     const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -702,6 +705,10 @@ for variant in ["legacy", "native"]:
         frames = state.eval(scheduled_abi)(scheduled)
         store = state.eval(store_abi)(scheduled, quantum)
         state.eval(persisted_abi)(scheduled)
+        layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
+        assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
+        assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
+        assert layout.second.kind == "fragment" and layout.second.props is None and layout.second.first == "ready to mount"
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides", "schedulerFrames", "storeMountInstructions",
                                  "storeUpdateInstructions", "storeFrames", "storeCells", "storeWrites"], (*row, frames, *store))))

@@ -12,6 +12,7 @@ const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, ty
 const display = {
     getCurrentDirectory: ts.sys.getCurrentDirectory, getCanonicalFileName: name => name, getNewLine: () => "\n",
 };
+let declarations = [];
 
 function diagnostics(errors) {
     if (errors.length) throw new Error(ts.formatDiagnosticsWithColorAndContext(errors, display).trimEnd());
@@ -23,9 +24,10 @@ if (tsconfig) {
     });
     diagnostics(config.errors);
     Object.assign(options, config.options, { noEmit: true });
+    declarations = config.fileNames.filter(file => file.endsWith(".d.ts"));
 }
 
-const program = ts.createProgram([entry], options);
+const program = ts.createProgram([entry, ...declarations], options);
 diagnostics(ts.getPreEmitDiagnostics(program));
 const checker = program.getTypeChecker();
 const { SyntaxKind: K, TypeFlags: T } = ts;
@@ -500,7 +502,93 @@ function nativeRecord(node) {
     return returns.length > 0 && returns.every(value => value && ts.isObjectLiteralExpression(value));
 }
 
+const jsxEntities = { amp: "&", apos: "'", gt: ">", lt: "<", nbsp: "\u00a0", quot: '"' };
+
+function jsxString(node, value) {
+    return value.replace(/&(#x[\da-fA-F]+|#\d+|\w+);/g, (entity, word) => {
+        if (word.startsWith("#")) {
+            const hexadecimal = word.startsWith("#x");
+            const code = Number.parseInt(word.slice(hexadecimal ? 2 : 1), hexadecimal ? 16 : 10);
+            if (code > 0x10ffff || code >= 0xd800 && code <= 0xdfff) unsupported(node, "JSX text has an invalid code point");
+            return String.fromCodePoint(code);
+        }
+        if (Object.hasOwn(jsxEntities, word)) return jsxEntities[word];
+        unsupported(node, `JSX entity ${entity} is outside the native subset`);
+    });
+}
+
+function jsxText(node) {
+    const lines = node.text.split(/\r\n|[\r\n\u2028\u2029]/);
+    if (lines.length === 1) return jsxString(node, lines[0]);
+    const parts = [];
+    for (let index = 0; index < lines.length; index++) {
+        let line = lines[index];
+        if (index > 0) line = line.trimStart();
+        if (index < lines.length - 1) line = line.trimEnd();
+        if (line) parts.push(jsxString(node, line));
+    }
+    return parts.length ? parts.join(" ") : undefined;
+}
+
+function jsxFactory(name, node) {
+    if (!name || !/^[$A-Z_a-z][$\w]*$/.test(name)) unsupported(node, "Classic JSX requires an unqualified factory name");
+    const symbol = checker.resolveName(name, node, ts.SymbolFlags.Value, true);
+    reference(symbol, node);
+}
+
+function jsxProps(attributes) {
+    if (!attributes?.length) return emit("literal", "nil");
+    emit("object", attributes.length);
+    for (const attr of attributes) {
+        if (ts.isJsxSpreadAttribute(attr)) {
+            if (!nativeRecord(attr.expression)) unsupported(attr, "JSX spread requires a proven native record");
+            emit("spread-fields");
+            expression(attr.expression);
+            continue;
+        }
+        emit("field", text(propertyName(attr.name)));
+        if (!attr.initializer) emit("literal", "true");
+        else if (ts.isStringLiteral(attr.initializer)) emit("string", text(jsxString(attr, attr.initializer.text)));
+        else if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) expression(attr.initializer.expression);
+        else unsupported(attr, "Unsupported JSX property value");
+    }
+}
+
+function jsx(node) {
+    const pragmas = node.getSourceFile().pragmas;
+    const pragma = (key, argument) => {
+        const found = pragmas.get(key);
+        return (Array.isArray(found) ? found[0] : found)?.arguments[argument];
+    };
+    if (options.jsx !== ts.JsxEmit.React || pragma("jsxruntime", "runtime") === "automatic") {
+        unsupported(node, "The native compiler requires classic JSX factories");
+    }
+    const fragment = ts.isJsxFragment(node);
+    const opening = ts.isJsxElement(node) ? node.openingElement : node;
+    const children = [];
+    for (const child of node.children ?? []) {
+        if (ts.isJsxText(child)) {
+            const value = jsxText(child);
+            if (value !== undefined) children.push(value);
+        } else if (ts.isJsxExpression(child)) {
+            if (child.dotDotDotToken) unsupported(child, "JSX spread children are unsupported");
+            if (child.expression) children.push(child.expression);
+        } else children.push(child);
+    }
+    emit("call", 2 + children.length);
+    jsxFactory(pragma("jsx", "factory") ?? options.jsxFactory, node);
+    if (fragment) jsxFactory(pragma("jsxfrag", "factory") ?? options.jsxFragmentFactory, node);
+    else if (ts.isIdentifier(opening.tagName) && ts.isIntrinsicJsxName(opening.tagName.text)) emit("string", text(opening.tagName.text));
+    else expression(opening.tagName);
+    jsxProps(opening.attributes?.properties);
+    for (const child of children) {
+        if (typeof child === "string") emit("string", text(child));
+        else expression(child);
+    }
+}
+
 function expression(node) {
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) return jsx(node);
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
         || ts.isSatisfiesExpression(node)) return expression(node.expression);
     if (node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) {
@@ -886,7 +974,7 @@ function statement(node) {
 function moduleOf(node) {
     const symbol = checker.getSymbolAtLocation(node.moduleSpecifier);
     const file = symbol?.declarations?.find(ts.isSourceFile);
-    if (!file || file.isDeclarationFile || !file.fileName.endsWith(".ts")) {
+    if (!file || file.isDeclarationFile || !/\.tsx?$/.test(file.fileName)) {
         unsupported(node, "Runtime imports must resolve to a TypeScript implementation");
     }
     return file;
@@ -996,6 +1084,7 @@ async function visit(file, origin) {
         for (const forward of forwarded) emit("re-export", ...forward);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
+            if (ts.isModuleDeclaration(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) continue;
             if (ts.isExportDeclaration(node)) {
                 if (node.isTypeOnly || node.moduleSpecifier) continue;
                 if (!node.exportClause || !ts.isNamedExports(node.exportClause)) unsupported(node);
