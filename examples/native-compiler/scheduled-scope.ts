@@ -1,4 +1,5 @@
 import { createScope, ref } from "../../src/reactivity";
+import { attachMediaReads, createMediaHooks, createMediaObserver, markMediaReads, type MediaRead } from "../../src/media-query";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
 import { ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
@@ -17,6 +18,18 @@ export function scopedRuntime(clock: Clock, options: SchedulerOptions) {
 export function scopedComputed(scope: RuntimeScope | undefined, read: (this: void) => number) {
     if (scope === undefined) return ok(computed(read, "Counter"));
     return withReactiveScope(scope, () => computed(read, "Counter"));
+}
+
+export function scopedMedia(scope: RuntimeScope) {
+    return withReactiveScope(scope, () => {
+        const breakpoints = { base: 0, compact: 480, wide: 900 } as const;
+        const hooks = createMediaHooks(breakpoints);
+        const mark = markMediaReads();
+        const query = hooks.useMediaQuery({ minWidth: "compact" });
+        const empty: { readonly mediaReads?: readonly MediaRead[] } = {};
+        const element = attachMediaReads(empty, mark);
+        return { element, query, observer: createMediaObserver(breakpoints, ref(false)) };
+    });
 }
 
 interface Settings {

@@ -22,6 +22,22 @@ local function arrayJoin(array, separator)
     return table.concat(parts, separator or ",")
 end
 
+local function arrayTakeTail(array, offset)
+    local length = #array
+    local start = offset
+    if start ~= start then start = 0 end
+    if start < 0 then start = math.max(0, length + math.ceil(start)) else start = math.floor(start) end
+    local tail = {}
+    for index = start + 1, length do tail[#tail + 1] = array[index] end
+    for index = length, start + 1, -1 do array[index] = nil end
+    return tail
+end
+
+local function arraySort(array, compare)
+    table.sort(array, function(left, right) return compare(left, right) < 0 end)
+    return array
+end
+
 function arrays.push(array, value)
     if value == nil then error("Cannot append nil to a dense Kumi array", 2) end
     local next = #array + 1

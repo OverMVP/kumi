@@ -271,7 +271,7 @@ function numericIndex(node) {
 }
 
 function nativeBase(type) {
-    return type.flags & T.TypeParameter ? checker.getBaseConstraintOfType(type) ?? type : type;
+    return checker.getBaseConstraintOfType(type) ?? type;
 }
 
 function knownString(value) {
@@ -517,6 +517,12 @@ function call(node, multi = false) {
             expression(target);
             for (const argument of node.arguments) expression(argument);
             return;
+        }
+        if ((method === "splice" || method === "sort") && node.arguments.length === 1) {
+            emit("call", 2);
+            emit("global", method === "splice" ? "arrayTakeTail" : "arraySort");
+            expression(target);
+            return expression(node.arguments[0]);
         }
         unsupported(node, "Array method is outside the native dense subset");
     }
@@ -835,6 +841,11 @@ function expression(node) {
             assignable(node.left);
             return expression(node.right);
         }
+        if (op === K.QuestionQuestionEqualsToken) {
+            emit("nullish-assignment");
+            assignable(node.left);
+            return expression(node.right);
+        }
         if (op === K.PlusEqualsToken || op === K.MinusEqualsToken) return compoundAssignment(node);
         if (op === K.EqualsEqualsToken || op === K.ExclamationEqualsToken) {
             if (node.left.kind !== K.NullKeyword && node.right.kind !== K.NullKeyword) {
@@ -891,9 +902,10 @@ function expression(node) {
 }
 
 function statements(nodes, defaults = []) {
-    emit("block", nodes.length + defaults.length);
+    const executable = nodes.filter(node => !ts.isTypeAliasDeclaration(node) && !ts.isInterfaceDeclaration(node));
+    emit("block", executable.length + defaults.length);
     for (const param of defaults) parameterDefault(param);
-    for (const node of nodes) statement(node);
+    for (const node of executable) statement(node);
 }
 
 function localDeclaration(node) {
@@ -1040,6 +1052,10 @@ function statement(node) {
             emit("nil-assign", identifier(value.left));
             return expression(value.right);
         }
+        if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.QuestionQuestionEqualsToken) {
+            emit("effect-value");
+            return expression(value);
+        }
         if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.EqualsToken) {
             if (ts.isPropertyAccessExpression(value.left) && value.left.name.text === "length"
                 && !(value.left.flags & ts.NodeFlags.OptionalChain) && denseArrayReference(value.left.expression)) {
@@ -1126,6 +1142,7 @@ function moduleInitializer(node) {
     if (ts.isIdentifier(node) || ts.isArrowFunction(node) || ts.isStringLiteral(node)
         || ts.isNumericLiteral(node) || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return;
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
+    if (collectionConstructor(node) && !node.arguments?.length) return;
     if (ts.isArrayLiteralExpression(node)) {
         for (const element of node.elements) moduleInitializer(element);
         return;

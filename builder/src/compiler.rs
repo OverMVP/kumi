@@ -95,7 +95,11 @@ impl<'a> Emitter<'a> {
                 self.numbers = true;
                 Ok((*name).into())
             }
-            ("global", [name @ ("isLuaArray" | "arrayIncludes" | "arrayJoin")]) => {
+            (
+                "global",
+                [name @ ("isLuaArray" | "arrayIncludes" | "arrayJoin" | "arrayTakeTail"
+                | "arraySort")],
+            ) => {
                 self.arrays = true;
                 Ok((*name).into())
             }
@@ -184,6 +188,7 @@ impl<'a> Emitter<'a> {
                 ))
             }
             ("assignment", []) => self.assignment(indent, None),
+            ("nullish-assignment", []) => self.assignment(indent, Some("??")),
             ("compound", [operator @ ("+" | "-" | "..")]) => {
                 self.assignment(indent, Some(operator))
             }
@@ -330,7 +335,13 @@ impl<'a> Emitter<'a> {
             _ => return Err("Invalid assignment target".into()),
         };
         let value = self.expression(indent)?;
-        let rhs = if let Some(operator) = compound {
+        let rhs = if compound == Some("??") {
+            write!(
+                setup,
+                "local current = {target}; if current ~= nil then return current end; "
+            )?;
+            value
+        } else if let Some(operator) = compound {
             write!(setup, "local current = {target}; ")?;
             format!("current {operator} ({value})")
         } else {

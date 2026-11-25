@@ -183,3 +183,7 @@ export function registryValue(key: object, value: boolean) {
     setRawField(registry, key, value);
     return rawField<boolean>(registry, key);
 }
+
+export function cachedFlag(read: (this: void) => { flag?: boolean }, fallback: (this: void) => boolean) {
+    return read().flag ??= fallback();
+}

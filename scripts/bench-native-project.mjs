@@ -355,6 +355,12 @@ function(addon, native)
     issecretvalue = nil
     local readable = addon.readHostValue(false)
     assert(not readable.secret and readable.readable == false and addon.registryValue(opaque, false) == false)
+    local cache, targets, defaults = {}, 0, 0
+    local function target() targets = targets + 1; return cache end
+    local function default() defaults = defaults + 1; return false end
+    assert(addon.cachedFlag(target, default) == false and cache.flag == false)
+    -- The previous compiler reads its receiver again when returning ??=.
+    assert(addon.cachedFlag(target, default) == false and targets == (native and 2 or 4) and defaults == 1)
     local edges = addon.numericExtremes(-math.huge)
     assert(edges.min == -math.huge and edges.max == 1 and not edges.finite)
     if native then
@@ -770,6 +776,36 @@ function(module)
     assert(base.opacity == 0.4 and #base.styleTokens == 1 and #base.stateStyles == 1 and #base.mediaStyles == 1)
 end
 """
+media_abi = """
+function(fixture)
+    local pending
+    local driver = { start = function(step)
+        pending = step
+        return function() if pending == step then pending = nil end end
+    end }
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
+    local scope = runtime.scope()
+    local result = fixture.scopedMedia(scope)
+    assert(result.ok)
+    local media = result.value
+    local observer = media.observer
+    local min = observer.matches({ minWidth = "compact" })
+    local max = observer.matches({ maxWidth = "compact" })
+    assert(min == observer.matches({ minWidth = "compact" }) and min.value == false and max.value == true)
+    assert(media.query.value == false and #media.element.mediaReads == 1)
+    media.element.mediaReads[1](observer, scope)
+    observer.resize(480)
+    local step = assert(pending)
+    assert(step() == nil and observer.breakpoint.value == "compact")
+    pending = nil
+    assert(media.query.value == true and min.value == true and max.value == true)
+    observer.resize(900)
+    assert(observer.breakpoint.value == "wide" and max.value == false and pending == nil)
+    assert(scope.dispose().ok)
+    observer.resize(0)
+    assert(pending == nil and media.query.value == true and runtime.errors.value == nil)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -800,6 +836,7 @@ for variant in ["legacy", "native"]:
         frames = state.eval(scheduled_abi)(scheduled)
         store = state.eval(store_abi)(scheduled, quantum)
         state.eval(persisted_abi)(scheduled)
+        state.eval(media_abi)(scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
