@@ -1,6 +1,8 @@
 use crate::native_ir::SignalFactory;
 
 pub fn emit(ir: SignalFactory) -> String {
+    // Missing current falls through the non-value branch of __index.
+    // A first write to that slot falls through to rawset in __newindex.
     format!(
         r#"-- kumi-native-1 / SignalFactoryV1 / {source}
 local module = {{}}
@@ -9,7 +11,7 @@ function module.createSignalFactory(track, notify, makeDependency)
     meta.__index = function(cell, key)
         if key == "value" then
             track(cell.observers)
-            return rawget(cell, "current")
+            return cell.current
         end
         return nil
     end
@@ -18,14 +20,14 @@ function module.createSignalFactory(track, notify, makeDependency)
             rawset(cell, key, next)
             return
         end
-        local current = rawget(cell, "current")
+        local current = cell.current
         local equals = cell.equals
         if equals == true then
             if next == current then return end
         elseif equals ~= false and equals(current, next) then
             return
         end
-        rawset(cell, "current", next)
+        cell.current = next
         notify(cell.observers)
     end
     return function(initial, equals)
