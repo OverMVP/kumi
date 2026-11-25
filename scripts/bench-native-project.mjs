@@ -254,6 +254,11 @@ function(addon, native)
     local rest = addon.readRest("Hello", false, nil, true, nil)
     assert(rest.first == "Hello" and rest.before == false and rest.missing == nil
         and rest.after == true and rest.present == 2)
+    local tupleReads = 0
+    local tuple = addon.readTuple(function() tupleReads = tupleReads + 1; return { false, 9 } end)
+    assert(tuple.before == false and tuple.after == false and tupleReads == 1)
+    local pattern = addon.readPattern("run-X-Yx")
+    assert(pattern.last == 4 and pattern.tokens == "runXYx" and pattern.replacements == 1)
     local initial = addon.initialLayout()
     assert(initial[1] == 420 and initial[2] == 120)
     assert(addon.enterModule().value == 1 and addon.enterModule().value == 2)

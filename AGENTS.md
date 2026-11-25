@@ -191,6 +191,8 @@ Preserve native class receivers and the ordinary Lua access path for user getter
 
 Bind host globals only through their SDK declarations in `wow/native.ts`, `wow/protect.ts`, and `wow/lua-table.ts`. Keep secret values behind the existing guards. Use raw table helpers on SDK registries that use frame handles as keys.
 
+Bind native pattern operations through `wow/lua-string.ts`. Preserve Lua iterator calls and multiple results. In ordinary TypeScript tuple destructuring, evaluate the source once and apply defaults only to absent positions.
+
 Preserve the order of receiver lookup and arguments in an optional call. A missing receiver or callback skips arguments, and an explicit native `this` still receives its original object. Named re-exports and namespace imports resolve to the same module instance as direct imports. Default style exports keep their own tables, and star exports follow the checker's binding selection.
 
 Capture rest arguments as Lua varargs and keep populated slots at their original indices. Check own keys when a JSX child list can contain explicit nil slots.

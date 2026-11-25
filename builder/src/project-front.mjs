@@ -72,6 +72,7 @@ const hostGlobals = new Map([
     ["rawget", "wow/lua-table.ts"],
     ["rawset", "wow/lua-table.ts"],
     ["setmetatable", "wow/lua-table.ts"],
+    ["string", "wow/lua-string.ts"],
 ]);
 
 function hostGlobal(symbol) {
@@ -153,6 +154,14 @@ function nativeClass(node) {
     const declaration = valueSymbol(ts.isPropertyAccessExpression(node) ? node.name : node)?.valueDeclaration;
     return declaration && ts.isClassDeclaration(declaration) && ts.isSourceFile(declaration.parent)
         && !declaration.getSourceFile().isDeclarationFile;
+}
+
+function nativeLuaStringCall(node, method) {
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)
+        || node.expression.name.text !== method) return false;
+    const declaration = valueSymbol(node.expression.expression)?.valueDeclaration;
+    return declaration && ts.isVariableDeclaration(declaration) && declaration.name.getText() === "luaString"
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "wow/lua-string.ts";
 }
 
 const classModifiers = [K.PublicKeyword, K.PrivateKeyword, K.ProtectedKeyword, K.ReadonlyKeyword];
@@ -289,6 +298,11 @@ function numericIndex(node) {
 
 function nativeBase(type) {
     return checker.getBaseConstraintOfType(type) ?? type;
+}
+
+function knownTuple(value) {
+    const type = nativeBase(value);
+    return type.isUnion() ? type.types.every(knownTuple) : checker.isTupleType(type);
 }
 
 function knownString(value) {
@@ -812,7 +826,7 @@ function expression(node) {
         return tableIndex(node, true);
     }
     if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
-        if (nativeArrayReference(node.expression) || checker.isTupleType(checker.getTypeAtLocation(node.expression))) {
+        if (nativeArrayReference(node.expression) || knownTuple(checker.getTypeAtLocation(node.expression))) {
             emit("array-index");
             expression(node.expression);
             return numericIndex(node.argumentExpression);
@@ -1005,16 +1019,26 @@ function localDeclaration(node) {
         return expression(initializer);
     }
     if (ts.isArrayBindingPattern(declaration.name)) {
-        if (!initializer || !ts.isCallExpression(initializer) || initializer.flags & ts.NodeFlags.OptionalChain) {
-            unsupported(node, "Array assignment currently requires a direct Lua multiple return call");
-        }
-        const locals = declaration.name.elements.map(element => {
-            if (!ts.isBindingElement(element) || element.dotDotDotToken || element.initializer) unsupported(element);
+        if (!initializer) unsupported(node, "Array destructuring requires an initializer");
+        const bindings = declaration.name.elements;
+        const locals = bindings.map(element => {
+            if (ts.isOmittedExpression(element)) return "-";
+            if (!ts.isBindingElement(element) || element.dotDotDotToken) unsupported(element);
             return identifier(element.name);
         });
-        if (!locals.length) unsupported(node, "Expected at least one result binding");
-        emit("multi-local", ...locals);
-        return call(initializer, true);
+        if (!locals.some(name => name !== "-")) unsupported(node, "Expected at least one result binding");
+        const type = checker.getTypeAtLocation(initializer);
+        if (type.getProperty("__tstlMultiReturn")) {
+            if (!ts.isCallExpression(initializer) || initializer.flags & ts.NodeFlags.OptionalChain
+                || bindings.some(element => element.initializer)) unsupported(node, "Destructure native multiple results directly, without defaults");
+            emit("multi-local", ...locals);
+            return call(initializer, true);
+        }
+        if (!knownTuple(type) && !nativeArrayReference(initializer)) unsupported(node, "Array destructuring requires a native tuple or sequence");
+        emit("tuple-local", ...locals.map((name, index) => bindings[index].initializer ? `${name}:default` : name));
+        expression(initializer);
+        for (const element of bindings) if (element.initializer) expression(element.initializer);
+        return;
     }
     emit("local", identifier(declaration.name));
     if (initializer) return expression(initializer);
@@ -1024,17 +1048,21 @@ function localDeclaration(node) {
 function forOf(node) {
     const kind = collectionReference(node.expression);
     const array = denseArrayReference(node.expression) || nativeRest(node.expression);
-    if ((!kind && !array) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
+    const iterator = nativeLuaStringCall(node.expression, "gmatch");
+    if ((!kind && !array && !iterator) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
         unsupported(node, "Iteration currently requires a native collection and a const binding");
     }
     const [{ name }] = node.initializer.declarations;
     const continued = hasContinue(node.statement) ? 1 : 0;
-    if (array) {
+    if (iterator) {
+        if (!ts.isIdentifier(name)) unsupported(name, "This native iterator uses a single capture");
+        emit("for-native-iterator", continued, identifier(name));
+    } else if (array) {
         if (ts.isIdentifier(name)) emit("for-array", continued, identifier(name));
         else if (denseArrayReference(node.expression) && ts.isArrayBindingPattern(name)) {
             const element = checker.getIndexTypeOfType(checker.getTypeAtLocation(node.expression), ts.IndexKind.Number);
-            if (!element || !checker.isTupleType(element)) unsupported(name, "Array loop destructuring requires tuple items");
+            if (!element || !knownTuple(element)) unsupported(name, "Array loop destructuring requires tuple items");
             const names = name.elements.map(binding => {
                 if (ts.isOmittedExpression(binding)) return "-";
                 if (!ts.isBindingElement(binding) || binding.dotDotDotToken || binding.initializer) unsupported(binding);
@@ -1231,6 +1259,11 @@ function moduleInitializer(node) {
         || ts.isNumericLiteral(node) || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return;
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
     if (collectionConstructor(node) && !node.arguments?.length) return;
+    if (nativeLuaStringCall(node, "char") && node.arguments.every(ts.isNumericLiteral)) return;
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.PlusToken) {
+        moduleInitializer(node.left);
+        return moduleInitializer(node.right);
+    }
     if (ts.isArrayLiteralExpression(node)) {
         for (const element of node.elements) moduleInitializer(element);
         return;

@@ -1,5 +1,6 @@
 import { createContext } from "../../src/context";
 import { rawField, setRawField, weakKeys } from "../../wow/lua-table";
+import { luaString } from "../../wow/lua-string";
 import { api, isSecret, reveal } from "../../wow/native";
 import { protect, protectNative } from "../../wow/protect";
 import type { Frame } from "../../wow/frames";
@@ -8,6 +9,7 @@ import type { LuaMultiReturn } from "@kumi/wow-generated";
 const moduleContext = createContext<number>();
 let moduleEntries = 0;
 const initialSizes = [420, 120];
+const textPattern = luaString.char(37) + "a+";
 
 export function enterModule() {
     moduleEntries = moduleEntries + 1;
@@ -20,6 +22,19 @@ export function initialLayout() {
 
 export function readRest(first: string, ...values: (boolean | undefined)[]) {
     return { first, before: values[0], missing: values[1], after: values[2], present: Object.keys(values).length };
+}
+
+export function readTuple(read: (this: void) => readonly [boolean, number, boolean?]) {
+    const [before, , after = before] = read();
+    return { before, after };
+}
+
+export function readPattern(value: string) {
+    const [, last] = luaString.find(value, "-", 1, true);
+    const [, replacements] = luaString.gsub(value, "x", "y");
+    let tokens = "";
+    for (const word of luaString.gmatch(value, textPattern)) tokens += word;
+    return { last, replacements, tokens };
 }
 
 export function createScope() {

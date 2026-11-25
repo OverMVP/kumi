@@ -109,8 +109,8 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "setmetatable"
-                | "tostring" | "math.huge" | "math.floor" | "math.ceil" | "math.abs"
-                | "string.lower" | "string.upper")],
+                | "string" | "tostring" | "math.huge" | "math.floor" | "math.ceil"
+                | "math.abs" | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -575,7 +575,13 @@ impl<'a> Emitter<'a> {
                 ("multi-local", names) if !names.is_empty() => {
                     let names = names
                         .iter()
-                        .map(|name| identifier(name))
+                        .map(|name| {
+                            if *name == "-" {
+                                Ok("_".into())
+                            } else {
+                                identifier(name)
+                            }
+                        })
                         .collect::<Compile<Vec<_>>>()?
                         .join(", ");
                     let (operation, operands) = self.record()?;
@@ -584,6 +590,36 @@ impl<'a> Emitter<'a> {
                         "{pad}local {names} = {}",
                         self.call(operation, &operands, indent)?
                     )?;
+                }
+                ("tuple-local", bindings) if !bindings.is_empty() => {
+                    let mut names = Vec::new();
+                    let mut positions = Vec::new();
+                    for (index, binding) in bindings.iter().enumerate() {
+                        if *binding == "-" {
+                            continue;
+                        }
+                        let (name, default) = match binding.strip_suffix(":default") {
+                            Some(name) => (identifier(name)?, true),
+                            None => (identifier(binding)?, false),
+                        };
+                        names.push(name.clone());
+                        positions.push((name, index + 1, default));
+                    }
+                    writeln!(out, "{pad}local {}", names.join(", "))?;
+                    writeln!(out, "{pad}do")?;
+                    writeln!(
+                        out,
+                        "{pad}    local tuple = {}",
+                        self.expression(indent + 1)?
+                    )?;
+                    for (name, index, default) in positions {
+                        writeln!(out, "{pad}    {name} = tuple[{index}]")?;
+                        if default {
+                            let value = self.expression(indent + 1)?;
+                            writeln!(out, "{pad}    if {name} == nil then {name} = {value} end")?;
+                        }
+                    }
+                    writeln!(out, "{pad}end")?;
                 }
                 ("assign", [name]) => writeln!(
                     out,
@@ -653,6 +689,12 @@ impl<'a> Emitter<'a> {
                     let name = identifier(name)?;
                     let source = self.expression(indent)?;
                     writeln!(out, "{pad}for _, {name} in ipairs({source}) do")?;
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
+                    writeln!(out, "{pad}end")?;
+                }
+                ("for-native-iterator", [mode @ ("0" | "1"), name]) => {
+                    let name = identifier(name)?;
+                    writeln!(out, "{pad}for {name} in {} do", self.expression(indent)?)?;
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
