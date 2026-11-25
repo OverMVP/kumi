@@ -50,17 +50,18 @@ fn parameters(names: &[&str], receiver: bool, indent: usize) -> Compile<(String,
     }
     let mut prologue = String::new();
     for (index, name) in names.iter().enumerate() {
-        if let Some(rest) = name.strip_prefix("rest:") {
+        let forwarded = name.strip_prefix("forwarded-rest:");
+        if let Some(rest) = forwarded.or_else(|| name.strip_prefix("rest:")) {
             if index + 1 != names.len() {
                 return Err("Rest parameter must be last".into());
             }
             formal.push("...".into());
-            writeln!(
-                prologue,
-                "{}local {} = {{...}}",
-                "    ".repeat(indent),
-                identifier(rest)?
-            )?;
+            let pad = "    ".repeat(indent);
+            let rest = identifier(rest)?;
+            writeln!(prologue, "{pad}local {rest} = {{...}}")?;
+            if forwarded.is_some() {
+                writeln!(prologue, "{pad}local {rest}_count = select(\"#\", ...)")?;
+            }
         } else {
             formal.push(identifier(name)?);
         }
@@ -486,7 +487,28 @@ impl<'a> Emitter<'a> {
     }
 
     fn arguments(&mut self, count: usize, indent: usize) -> Compile<Vec<String>> {
-        (0..count).map(|_| self.expression(indent)).collect()
+        let mut arguments = Vec::new();
+        for index in 0..count {
+            let next = self.records.clone().next().unwrap_or_default();
+            if next == "spread-array" || next.starts_with("spread-rest\t") {
+                if index + 1 != count {
+                    return Err("Spread must be in the last argument position".into());
+                }
+                let (tag, fields) = self.record()?;
+                let spread = match (tag, fields.as_slice()) {
+                    ("spread-array", []) => format!("unpack({})", self.expression(indent)?),
+                    ("spread-rest", [binding]) => {
+                        let name = identifier(binding)?;
+                        format!("unpack({name}, 1, {name}_count)")
+                    }
+                    _ => return Err("Invalid spread instruction".into()),
+                };
+                arguments.push(spread);
+            } else {
+                arguments.push(self.expression(indent)?);
+            }
+        }
+        Ok(arguments)
     }
 
     fn return_value(&mut self, indent: usize, out: &mut String) -> Compile<()> {

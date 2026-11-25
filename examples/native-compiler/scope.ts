@@ -31,6 +31,22 @@ export function nilAndFalse(selected: boolean) {
     return { empty, flag, chosen: flag ?? true };
 }
 
+type HostArgs = (boolean | undefined)[];
+type HostArity = (this: void, prefix: string, ...args: HostArgs) => number;
+
+export function directArgs(callback: HostArity, ...args: HostArgs) {
+    return callback("direct", ...args);
+}
+
+export function capturedArgs(callback: HostArity, ...args: HostArgs) {
+    return () => callback("captured", ...args);
+}
+
+export function denseArgs(callback: HostArity) {
+    const args = [false, true] as const;
+    return callback("dense", ...args);
+}
+
 export function readTuple(read: (this: void) => readonly [boolean, number, boolean?]) {
     const [before, , after = before] = read();
     return { before, after };

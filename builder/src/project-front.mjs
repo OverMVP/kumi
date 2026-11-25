@@ -37,6 +37,7 @@ const text = value => Buffer.from(value, "utf8").toString("hex");
 const ids = new Map();
 const stack = [];
 const bindings = new Map();
+const forwardedRest = new WeakSet();
 let unique = 0;
 
 function unsupported(node, message = `${K[node.kind]} is outside the Kumi compiler subset`) {
@@ -136,7 +137,7 @@ function parameters(nodes) {
             continue;
         }
         const name = identifier(param.name);
-        names.push(param.dotDotDotToken ? `rest:${name}` : name);
+        names.push(param.dotDotDotToken ? `${forwardedRest.has(param) ? "forwarded-rest" : "rest"}:${name}` : name);
     }
     return names;
 }
@@ -273,7 +274,45 @@ function nativeRest(node) {
         return nativeRest(node.expression);
     }
     const declaration = ts.isIdentifier(node) && valueSymbol(node)?.valueDeclaration;
-    return declaration && ts.isParameter(declaration) && declaration.dotDotDotToken !== undefined;
+    return declaration && ts.isParameter(declaration) && declaration.dotDotDotToken ? declaration : undefined;
+}
+
+function rememberForwardedRest(node) {
+    if (ts.isSpreadElement(node) && (ts.isCallExpression(node.parent) || ts.isNewExpression(node.parent))) {
+        const parameter = nativeRest(node.expression);
+        if (parameter) forwardedRest.add(parameter);
+    }
+    ts.forEachChild(node, rememberForwardedRest);
+}
+
+function outerExpression(node) {
+    let enclosing = node;
+    while (ts.isAsExpression(enclosing.parent) || ts.isParenthesizedExpression(enclosing.parent)
+        || ts.isSatisfiesExpression(enclosing.parent) || ts.isNonNullExpression(enclosing.parent)) enclosing = enclosing.parent;
+    return enclosing;
+}
+
+function validateForwardedRest(node) {
+    if (ts.isTypeNode(node)) return;
+    if (ts.isIdentifier(node) && forwardedRest.has(nativeRest(node))) {
+        const use = outerExpression(node);
+        const parent = use.parent;
+        if (ts.isParameter(parent) && parent.name === node || ts.isSpreadElement(parent)
+            || ts.isForOfStatement(parent) && parent.expression === use) return;
+        if ((ts.isElementAccessExpression(parent) || ts.isPropertyAccessExpression(parent) && parent.name.text === "length")
+            && parent.expression === use) {
+            const access = outerExpression(parent);
+            const operation = access.parent;
+            const write = ts.isBinaryExpression(operation) && operation.left === access
+                && operation.operatorToken.kind >= K.FirstAssignment && operation.operatorToken.kind <= K.LastAssignment
+                || ts.isDeleteExpression(operation)
+                || (ts.isPrefixUnaryExpression(operation) || ts.isPostfixUnaryExpression(operation))
+                    && (operation.operator === K.PlusPlusToken || operation.operator === K.MinusMinusToken);
+            if (!write) return;
+        }
+        unsupported(node, "A forwarded rest sequence may only be read or spread");
+    }
+    ts.forEachChild(node, validateForwardedRest);
 }
 
 function collectionSnapshot(node) {
@@ -483,6 +522,25 @@ function numericIntrinsic(node) {
     return intrinsic[node.name.text];
 }
 
+function callArguments(args) {
+    for (const [index, arg] of args.entries()) {
+        if (!ts.isSpreadElement(arg)) {
+            expression(arg);
+            continue;
+        }
+        if (index + 1 !== args.length) unsupported(arg, "Argument spread must be last");
+        const parameter = nativeRest(arg.expression);
+        if (parameter) emit("spread-rest", identifier(parameter.name));
+        else {
+            if (!denseArrayReference(arg.expression) && !knownTuple(checker.getTypeAtLocation(arg.expression))) {
+                unsupported(arg, "Argument spread requires a native tuple or dense sequence");
+            }
+            emit("spread-array");
+            expression(arg.expression);
+        }
+    }
+}
+
 function optionalCall(node, signature) {
     const callee = node.expression;
     const member = ts.isPropertyAccessExpression(callee);
@@ -507,7 +565,7 @@ function optionalCall(node, signature) {
         emit("optional-call", node.arguments.length);
         expression(callee);
     }
-    for (const arg of node.arguments) expression(arg);
+    callArguments(node.arguments);
 }
 
 function call(node, multi = false) {
@@ -561,7 +619,7 @@ function call(node, multi = false) {
     if (number) {
         emit("call", node.arguments.length);
         emit("global", number);
-        for (const arg of node.arguments) expression(arg);
+        callArguments(node.arguments);
         return;
     }
     if (ts.isPropertyAccessExpression(node.expression) && declaration && ts.isMethodSignature(declaration)
@@ -618,7 +676,7 @@ function call(node, multi = false) {
         emit("call", node.arguments.length);
         expression(node.expression);
     }
-    for (const argument of node.arguments) expression(argument);
+    callArguments(node.arguments);
 }
 
 function objectMethod(node) {
@@ -861,7 +919,7 @@ function expression(node) {
         if (nativeClass(node.expression)) {
             emit("call", node.arguments?.length ?? 0);
             expression(node.expression);
-            for (const argument of node.arguments ?? []) expression(argument);
+            callArguments(node.arguments ?? []);
             return;
         }
         unsupported(node, "Construction requires a declared class or an empty native collection");
@@ -1358,6 +1416,8 @@ async function visit(file, origin) {
         const lowered = frontend.lowerSignalFactory(ts, program, sdkRoot, file.fileName);
         emit("native-signal", ids.size + 1, lowered.source, lowered.fingerprint);
     } else {
+        rememberForwardedRest(file);
+        validateForwardedRest(file);
         const imports = [];
         const forwarded = new Map();
         const exports = exportSymbols(file);

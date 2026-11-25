@@ -53,6 +53,7 @@ const structural = join(fixtures, "structural-map.ts");
 const foreignArray = join(fixtures, "foreign-array.ts");
 const detachedMethod = join(fixtures, "detached-method.ts");
 const foreignRecord = join(fixtures, "foreign-record.ts");
+const escapingRest = join(fixtures, "escaping-rest.ts");
 const stylesheet = join(fixtures, "stylesheet.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
@@ -67,6 +68,7 @@ await writeFile(structural, 'export function read(value: Map<string, boolean>) {
 await writeFile(foreignArray, 'export function append(values: string[]) { return values.push("entry"); }\n');
 await writeFile(detachedMethod, 'class View { read() { return 1; } }\nexport function read(view: View) { return view.read; }\n');
 await writeFile(foreignRecord, 'export function copy(source: { value: boolean }) { return { ...source }; }\n');
+await writeFile(escapingRest, 'export function relay(close: (this: void, ...v: string[]) => void, ...args: string[]) { args[0] = "mutated"; close(...args); }\n');
 await writeFile(join(fixtures, "style.module.scss.ts"), 'export default { opacity: false, inset: -2 };\nexport const mode = "source";\nexport const visible = false;\n');
 await writeFile(join(fixtures, "style-index.ts"), 'export * from "./style.module.scss";\nexport { default as style } from "./style.module.scss";\nexport const mode = "wrapper";\n');
 await writeFile(stylesheet, 'import style from "./style.module.scss";\nimport * as library from "./style-index";\n'
@@ -138,6 +140,9 @@ try {
     const record = compileFixture(foreignRecord);
     assert.equal(record.status, 1, record.stderr);
     assert.match(record.stderr, /Object spread requires a proven native record/u);
+    const restEscape = compileFixture(escapingRest);
+    assert.equal(restEscape.status, 1, restEscape.stderr);
+    assert.match(restEscape.stderr, /A forwarded rest sequence may only be read or spread/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
     check(compileFixture(stylesheet));
@@ -256,6 +261,22 @@ function(addon, native)
     local rest = addon.readRest("Hello", false, nil, true, nil)
     assert(rest.first == "Hello" and rest.before == false and rest.missing == nil
         and rest.after == true and rest.present == 2)
+    local function countArgs(prefix, ...)
+        local first, missing, third = ...
+        if prefix == "dense" then
+            assert(first == false and missing == true)
+        elseif prefix == "captured" and not native then
+            assert(first == false and missing == nil and third == nil)
+        else
+            assert(first == false and missing == nil and third == true)
+        end
+        return select("#", ...)
+    end
+    assert(addon.directArgs(countArgs, false, nil, true, nil) == 4)
+    local captured = addon.capturedArgs(countArgs, false, nil, true, nil)
+    -- The previous compiler uses unpack(args) for a captured rest table and loses slots after its first hole.
+    assert(captured() == (native and 4 or 1))
+    assert(addon.denseArgs(countArgs) == 2)
     local tupleReads = 0
     local tuple = addon.readTuple(function() tupleReads = tupleReads + 1; return { false, 9 } end)
     assert(tuple.before == false and tuple.after == false and tupleReads == 1)

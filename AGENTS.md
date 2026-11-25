@@ -199,6 +199,8 @@ Preserve the order of receiver lookup and arguments in an optional call. A missi
 
 Capture rest arguments as Lua varargs and keep populated slots at their original indices. Check own keys when a JSX child list can contain explicit nil slots.
 
+Preserve the received argument count when forwarding a rest parameter through a closure. Emit unpacking only for a final spread argument whose representation has been checked.
+
 Compile the production `createElement` factory in the Lua 5.1 regression. Exercise class overrides, keyed children in fragments, children after nil, lazy reactive text and native select options.
 
 Resolve qualified classic JSX factories through their checker symbols, and require a free calling convention when invoking a factory by a qualified name.
