@@ -31,6 +31,7 @@ const collectionEntry = join(root, "examples/native-compiler/collections.ts");
 const reactivityEntry = join(root, "src/reactivity.ts");
 const scheduledEntry = join(root, "examples/native-compiler/scheduled-scope.ts");
 const layoutEntry = join(root, "examples/native-compiler/static-layout.tsx");
+const kumiLayoutEntry = join(root, "examples/native-compiler/kumi-layout.tsx");
 const gridEntry = join(root, "src/grid-tracks.ts");
 const tokensEntry = join(root, "src/css-tokens.ts");
 const classesEntry = join(root, "src/style-classes.ts");
@@ -88,6 +89,7 @@ try {
     check(run(pack, ["compile", reactivityEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", scheduledEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", layoutEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", kumiLayoutEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", gridEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", tokensEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", classesEntry, ...args.slice(2)], clean));
@@ -97,6 +99,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/reactivity.lua"), join(output, "reactivity-native.lua"));
     await copyFile(join(root, ".kumi/compiler/scheduled-scope.lua"), join(output, "scheduled-native.lua"));
     await copyFile(join(root, ".kumi/compiler/static-layout.lua"), join(output, "layout-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/kumi-layout.lua"), join(output, "kumi-layout-native.lua"));
     await copyFile(join(root, ".kumi/compiler/grid-tracks.lua"), join(output, "grid-native.lua"));
     await copyFile(join(root, ".kumi/compiler/css-tokens.lua"), join(output, "tokens-native.lua"));
     await copyFile(join(root, ".kumi/compiler/style-classes.lua"), join(output, "classes-native.lua"));
@@ -161,6 +164,7 @@ for (const [file, name] of [
     [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
     [reactivityEntry, "reactivity-legacy.lua"],
     [scheduledEntry, "scheduled-legacy.lua"], [layoutEntry, "layout-legacy.lua"],
+    [kumiLayoutEntry, "kumi-layout-legacy.lua"],
     [gridEntry, "grid-legacy.lua"], [tokensEntry, "tokens-legacy.lua"],
     [classesEntry, "classes-legacy.lua"],
 ]) {
@@ -828,6 +832,28 @@ function(fixture)
     assert(text.binding.value == current and reads == 2)
 end
 """
+kumi_layout_abi = """
+function(fixture)
+    local reads = 0
+    local title = setmetatable({ owner = true }, { __index = function(_, key)
+        if key == "value" then
+            reads = reads + 1
+            return { ok = true, value = " preset" }
+        end
+    end })
+    local view = fixture.authoredLayout(title)
+    assert(view.kind == "frame" and #view.children == 2)
+    assert(view.props.width == 420 and view.props.height == 120)
+    assert(view.props.className == "wizard-card" and view.props.style.opacity == 0.9)
+    local header, select = unpack(view.children)
+    assert(header.kind == "text" and header.key == "title" and #header.children == 0 and reads == 0)
+    assert(header.props.value.value.value == "Kumi & WoW preset" and reads == 1)
+    assert(select.kind == "listbox" and select.props.label == "Plan" and #select.children == 0)
+    local first, second = unpack(select.props.items)
+    assert(first.key == "first" and first.label == "Preset")
+    assert(second.key == "second" and second.label == "second")
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -864,6 +890,7 @@ for variant in ["legacy", "native"]:
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
         assert layout.second.kind == "fragment" and layout.second.props is None and layout.second.first == "ready to mount"
+        state.eval(kumi_layout_abi)(state.execute((directory / ("kumi-layout-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(grid_abi)(state.execute((directory / ("grid-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(tokens_abi)(state.execute((directory / ("tokens-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(classes_abi)(state.execute((directory / ("classes-" + variant + ".lua")).read_text(encoding="utf-8")))

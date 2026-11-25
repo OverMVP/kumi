@@ -123,7 +123,7 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("isLuaArray" | "arrayIncludes" | "arrayJoin" | "arrayTakeTail"
-                | "arraySort")],
+                | "arraySort" | "arrayEvery" | "arraySome" | "arrayFlatMap")],
             ) => {
                 self.arrays = true;
                 Ok((*name).into())
@@ -170,6 +170,11 @@ impl<'a> Emitter<'a> {
                 self.expression(indent)?,
                 quote(&decode(key)?)
             )),
+            ("has-property", [key]) => Ok(format!(
+                "(({})[{}] ~= nil)",
+                self.expression(indent)?,
+                quote(&decode(key)?)
+            )),
             ("optional-property", [key]) => {
                 let local = self
                     .records
@@ -202,6 +207,18 @@ impl<'a> Emitter<'a> {
             ("object-keys", []) => {
                 self.tables = true;
                 Ok(format!("objectKeys({})", self.expression(indent)?))
+            }
+            ("object-entries", []) => {
+                self.tables = true;
+                Ok(format!("objectEntries({})", self.expression(indent)?))
+            }
+            ("object-descriptor", []) => {
+                self.tables = true;
+                Ok(format!(
+                    "objectDescriptor({}, {})",
+                    self.expression(indent)?,
+                    self.expression(indent)?
+                ))
             }
             ("array-length" | "string-length", []) => {
                 Ok(format!("(#({}))", self.expression(indent)?))
@@ -636,6 +653,18 @@ impl<'a> Emitter<'a> {
                     let name = identifier(name)?;
                     let source = self.expression(indent)?;
                     writeln!(out, "{pad}for _, {name} in ipairs({source}) do")?;
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
+                    writeln!(out, "{pad}end")?;
+                }
+                ("for-array-tuple", [mode @ ("0" | "1"), names @ ..]) => {
+                    let source = self.expression(indent)?;
+                    writeln!(out, "{pad}for _, tuple in ipairs({source}) do")?;
+                    for (index, name) in names.iter().enumerate() {
+                        if *name != "-" {
+                            let name = identifier(name)?;
+                            writeln!(out, "{pad}    local {name} = tuple[{}]", index + 1)?;
+                        }
+                    }
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }

@@ -38,6 +38,37 @@ local function arraySort(array, compare)
     return array
 end
 
+local function arrayEvery(array, test)
+    for index = 1, #array do
+        if not test(array[index], index - 1, array) then return false end
+    end
+    return true
+end
+
+local function arraySome(array, test)
+    for index = 1, #array do
+        if test(array[index], index - 1, array) then return true end
+    end
+    return false
+end
+
+local function arrayFlatMap(array, map)
+    local result = {}
+    local next = 1
+    for index = 1, #array do
+        local value = map(array[index], index - 1, array)
+        if isLuaArray(value) then
+            for entry = 1, #value do
+                result[next] = value[entry]
+                next = next + 1
+            end
+        else
+            result[next] = value
+            next = next + 1
+        end
+    end
+    return result
+end
 function arrays.push(array, value)
     if value == nil then error("Cannot append nil to a dense Kumi array", 2) end
     local next = #array + 1

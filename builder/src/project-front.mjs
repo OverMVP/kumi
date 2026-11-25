@@ -237,7 +237,7 @@ function denseArrayReference(node) {
         return denseArrayReference(node.expression);
     }
     if (isSetSnapshot(node)) return true;
-    if (ts.isCallExpression(node) && standardMember(node.expression, "Object", "keys")) return true;
+    if (ts.isCallExpression(node) && ["keys", "entries"].some(name => standardMember(node.expression, "Object", name))) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
         && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
     if (!ts.isIdentifier(node)) return false;
@@ -309,6 +309,12 @@ function recordType(value) {
     const type = nativeBase(value);
     if (type.isUnionOrIntersection()) return type.types.every(recordType);
     return Boolean(type.flags & (T.Object | T.NonPrimitive)) && !checker.isArrayType(type) && !checker.isTupleType(type);
+}
+
+function tableType(value) {
+    const type = nativeBase(value);
+    if (type.isUnionOrIntersection()) return type.types.every(tableType);
+    return Boolean(type.flags & (T.Object | T.NonPrimitive)) && type.getCallSignatures().length === 0;
 }
 
 function tableIndex(node, optional = false) {
@@ -391,6 +397,8 @@ const numericMembers = {
     Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", min: "numberMin", max: "numberMax" },
     Number: { isFinite: "numberFinite", isInteger: "numberInteger" },
 };
+
+const arrayCallbacks = { every: "arrayEvery", some: "arraySome", flatMap: "arrayFlatMap" };
 
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
@@ -490,13 +498,22 @@ function call(node, multi = false) {
         emit("global", "isLuaArray");
         return expression(node.arguments[0]);
     }
-    if (standardMember(node.expression, "Object", "keys") && node.arguments.length === 1) {
+    if (["keys", "entries"].some(name => standardMember(node.expression, "Object", name)) && node.arguments.length === 1) {
         const target = node.arguments[0];
         if (!(recordType(checker.getTypeAtLocation(target)) || nativeArrayReference(target)) || collectionReference(target)) {
-            unsupported(target, "Object.keys requires a record or proven native sequence");
+            unsupported(target, "Own key enumeration requires a record or proven native sequence");
         }
-        emit("object-keys");
+        emit(node.expression.name.text === "keys" ? "object-keys" : "object-entries");
         return expression(target);
+    }
+    if (standardMember(node.expression, "Object", "getOwnPropertyDescriptor") && node.arguments.length === 2) {
+        const [target, key] = node.arguments;
+        if (!tableType(checker.getTypeAtLocation(target)) || !knownString(checker.getTypeAtLocation(key))) {
+            unsupported(node, "Own descriptor lookup requires a table and a string key");
+        }
+        emit("object-descriptor");
+        expression(target);
+        return expression(key);
     }
     if (standardMember(node.expression, "Object", "assign") && node.arguments.length === 2) {
         if (!node.arguments.every(nativeRecord)) unsupported(node, "Object.assign requires proven native records");
@@ -539,6 +556,12 @@ function call(node, multi = false) {
         if ((method === "splice" || method === "sort") && node.arguments.length === 1) {
             emit("call", 2);
             emit("global", method === "splice" ? "arrayTakeTail" : "arraySort");
+            expression(target);
+            return expression(node.arguments[0]);
+        }
+        if (Object.hasOwn(arrayCallbacks, method) && node.arguments.length === 1) {
+            emit("call", 2);
+            emit("global", arrayCallbacks[method]);
             expression(target);
             return expression(node.arguments[0]);
         }
@@ -766,7 +789,7 @@ function expression(node) {
         return tableIndex(node, true);
     }
     if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
-        if (nativeArrayReference(node.expression)) {
+        if (nativeArrayReference(node.expression) || checker.isTupleType(checker.getTypeAtLocation(node.expression))) {
             emit("array-index");
             expression(node.expression);
             return numericIndex(node.argumentExpression);
@@ -857,6 +880,13 @@ function expression(node) {
             if (!nativeClass(node.right)) unsupported(node.right, "Instance tests require a declared native class");
             emit("instance-of");
             expression(node.left);
+            return expression(node.right);
+        }
+        if (op === K.InKeyword) {
+            if (!ts.isStringLiteral(node.left) || !tableType(checker.getTypeAtLocation(node.right))) {
+                unsupported(node, "Membership tests require a string literal and a table");
+            }
+            emit("has-property", text(node.left.text));
             return expression(node.right);
         }
         if (op === K.EqualsToken) {
@@ -976,8 +1006,19 @@ function forOf(node) {
     }
     const [{ name }] = node.initializer.declarations;
     const continued = hasContinue(node.statement) ? 1 : 0;
-    if (array) emit("for-array", continued, identifier(name));
-    else if (kind === "set") emit("for-collection", continued, identifier(name));
+    if (array) {
+        if (ts.isIdentifier(name)) emit("for-array", continued, identifier(name));
+        else if (denseArrayReference(node.expression) && ts.isArrayBindingPattern(name)) {
+            const element = checker.getIndexTypeOfType(checker.getTypeAtLocation(node.expression), ts.IndexKind.Number);
+            if (!element || !checker.isTupleType(element)) unsupported(name, "Array loop destructuring requires tuple items");
+            const names = name.elements.map(binding => {
+                if (ts.isOmittedExpression(binding)) return "-";
+                if (!ts.isBindingElement(binding) || binding.dotDotDotToken || binding.initializer) unsupported(binding);
+                return identifier(binding.name);
+            });
+            emit("for-array-tuple", continued, ...names);
+        } else unsupported(name);
+    } else if (kind === "set") emit("for-collection", continued, identifier(name));
     else {
         if (!ts.isArrayBindingPattern(name) || name.elements.length !== 2) {
             unsupported(name, "A Map loop requires key and value bindings");
@@ -1179,11 +1220,19 @@ function moduleInitializer(node) {
     }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken) {
         const symbol = checker.getSymbolAtLocation(node.expression);
+        const staticArguments = node.arguments.every(arg => ts.isStringLiteral(arg) || ts.isNumericLiteral(arg)
+            || arg.kind === K.TrueKeyword || arg.kind === K.FalseKeyword);
+        const local = symbol?.valueDeclaration;
+        if (staticArguments && local && local.getSourceFile() === node.getSourceFile() && ts.isFunctionDeclaration(local)
+            && ts.isSourceFile(local.parent) && local.parameters.every(param => ts.isIdentifier(param.name) && !param.initializer)
+            && local.body?.statements.length === 1) {
+            const [statement] = local.body.statements;
+            if (ts.isReturnStatement(statement) && statement.expression && ts.isArrowFunction(statement.expression)) return;
+        }
         if (symbol?.flags & ts.SymbolFlags.Alias && bindings.has(symbol)) {
             // Imported modules are initialized. Literal arguments cannot run
             // code in this module before its remaining bindings are initialized.
-            if (node.arguments.every(arg => ts.isStringLiteral(arg) || ts.isNumericLiteral(arg)
-                || arg.kind === K.TrueKeyword || arg.kind === K.FalseKeyword)) return;
+            if (staticArguments) return;
             const target = checker.getAliasedSymbol(symbol);
             const declaration = target.valueDeclaration;
             if (target.name === "createSignalFactory" && declaration &&

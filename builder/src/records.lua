@@ -4,6 +4,20 @@ local function objectKeys(record)
     return keys
 end
 
+local function objectEntries(record)
+    local entries = {}
+    for key, value in pairs(record) do entries[#entries + 1] = { key, value } end
+    return entries
+end
+
+local function objectDescriptor(record, key)
+    if type(record) ~= "table" then return end
+    local value = rawget(record, key)
+    if value ~= nil then
+        return { value = value, writable = true, enumerable = true, configurable = true }
+    end
+end
+
 local function copyFields(target, source)
     for key, value in pairs(source) do target[key] = value end
     return target

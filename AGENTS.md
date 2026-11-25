@@ -195,6 +195,8 @@ Preserve the order of receiver lookup and arguments in an optional call. A missi
 
 Capture rest arguments as Lua varargs and keep populated slots at their original indices. Check own keys when a JSX child list can contain explicit nil slots.
 
+Compile the production `createElement` factory in the Lua 5.1 regression. Exercise class overrides, keyed children in fragments, children after nil, lazy reactive text and native select options.
+
 Limit native object spread to materialized records from known object literals and compiled record factories. Copy own fields in spread order. Keep host and structural objects on the normal property access path.
 
 Lower standard numeric operations by their checker symbols. Keep TypeScript remainder, finite checks, NaN and signed zero semantics when crossing to Lua 5.1.
