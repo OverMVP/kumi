@@ -23,9 +23,15 @@ local classPrototypes = setmetatable({}, { __mode = "k" })
 local function classValue(construct, prototype, methods, statics, name)
     local class = setmetatable(statics, { __call = function(_, ...) return construct(...) end })
     class.name = name
+    class.prototype = methods
     methods.constructor = class
     classPrototypes[class] = prototype
     return class
+end
+
+local function constructClass(class, ...)
+    if not classPrototypes[class] then error("Expected a compiled Kumi class", 2) end
+    return class(...)
 end
 
 local function classInstance(value, class)

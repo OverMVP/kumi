@@ -191,6 +191,8 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI. Use declared class identity for instance checks, and keep text children lazy when joining nested text bindings.
 
+Resolve constructor providers against compiled class identity. Preserve imported service values, dependency order, lifecycle calls, and circular dependency error paths.
+
 Bind host globals through the SDK locations that declare the host ABI. Keep secret values behind the existing guards. Use raw tables for frame registries and preserve optional arguments through the `wow/frames.ts` host calls.
 
 Preserve native hook installation guards and listener lifetime. A listener added during dispatch joins the next event, and a disposed owner stops receiving calls.

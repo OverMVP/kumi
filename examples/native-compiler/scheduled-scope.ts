@@ -1,5 +1,7 @@
 import { createScope, ref } from "../../src/reactivity";
 import { attachMediaReads, createMediaHooks, createMediaObserver, markMediaReads, type MediaRead } from "../../src/media-query";
+import { ownedMap } from "../../src/owned-collections";
+import { createServiceProvider, provide, resolveProviders, serviceToken, type ServiceToken } from "../../src/providers";
 import { TextBinding, type TextRef } from "../../src/text-children";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
 import { ok, type Failure } from "../../src/result";
@@ -57,6 +59,44 @@ export function styleEnvironment(parent: StyleEnvironment, local: StyleVariables
 
 export function settingsCVars(raw: RawCVars) {
     return createCVars({ compact: cvar.boolean, count: cvar.integer(0, 5), size: cvar.oneOf("small", "wide") }, raw);
+}
+
+interface SourceSettings { enabled: boolean }
+const sourceSettings = serviceToken<SourceSettings>("Source settings");
+const settingsPanel = serviceToken<SettingsPanel>("Settings panel");
+const copiedSettings = serviceToken<SourceSettings>("Copied settings");
+
+class SettingsPanel {
+    constructor(readonly source: SourceSettings) {}
+    get enabled() { return this.source.enabled; }
+}
+
+class PlainService {
+    isReady = true;
+}
+
+export function scopedProviders(scope: RuntimeScope, source: SourceSettings, track: (this: void, phase: string) => void) {
+    const imported = ownedMap<ServiceToken<object>, object>();
+    imported.set(sourceSettings, source);
+    const providers = [
+        createServiceProvider({ provide: settingsPanel, useClass: SettingsPanel, inject: [sourceSettings], lifecycle: {
+            initialize: () => { track("initialize"); },
+            destroy: () => { track("destroy"); },
+        } }),
+        createServiceProvider(PlainService),
+        provide(copiedSettings, { inject: [sourceSettings], useFactory: input => ({ enabled: input.enabled }) }),
+    ];
+    return resolveProviders("settings", providers, { panel: settingsPanel, source: sourceSettings,
+        copied: copiedSettings, plain: PlainService }, imported, undefined, () => ok(scope));
+}
+
+export function providerCycle() {
+    const first = serviceToken<SourceSettings>("First");
+    const second = serviceToken<SourceSettings>("Second");
+    return resolveProviders("settings", [
+        provide(first, { inject: [second], useFactory: value => value }),
+        provide(second, { inject: [first], useFactory: value => value }),
+    ], { first });
 }
 
 interface Settings {

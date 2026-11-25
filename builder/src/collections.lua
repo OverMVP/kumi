@@ -131,5 +131,16 @@ do
             if getmetatable(owner) == set then return collections.iterate(owner) end
             return ipairs(owner)
         end,
+        copyMap = function(source)
+            if getmetatable(source) ~= map then error("Expected a native Kumi Map", 2) end
+            local result = collections.map()
+            for _, key, value in collections.iterate(source) do put(result, key, value) end
+            return result
+        end,
+        setFromArray = function(source)
+            local result = collections.set()
+            for index = 1, #source do put(result, source[index]) end
+            return result
+        end,
     }
 end

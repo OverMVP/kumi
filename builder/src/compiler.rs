@@ -128,9 +128,9 @@ impl<'a> Emitter<'a> {
             }
             (
                 "global",
-                [name @ ("isLuaArray" | "arrayIncludes" | "arrayJoin" | "arrayTakeTail"
-                | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
-                | "arrayFlatMap")],
+                [name @ ("isLuaArray" | "arrayIncludes" | "arrayIndexOf" | "arrayJoin"
+                | "arrayTakeTail" | "arraySort" | "arrayEvery" | "arraySome"
+                | "arrayForEach" | "arrayMap" | "arrayFlatMap")],
             ) => {
                 self.arrays = true;
                 Ok((*name).into())
@@ -138,6 +138,10 @@ impl<'a> Emitter<'a> {
             ("global", ["copyFields"]) => {
                 self.tables = true;
                 Ok("copyFields".into())
+            }
+            ("global", ["constructClass"]) => {
+                self.classes = true;
+                Ok("constructClass".into())
             }
             (
                 "global",
@@ -150,6 +154,10 @@ impl<'a> Emitter<'a> {
             ("collection", [kind @ ("map" | "set" | "weakmap")]) => {
                 self.collections = true;
                 Ok(format!("collections.{kind}()"))
+            }
+            ("collection-init", [kind @ ("copyMap" | "setFromArray")]) => {
+                self.collections = true;
+                Ok(format!("collections.{kind}({})", self.expression(indent)?))
             }
             ("collection-snapshot", [field @ ("key" | "value")]) => {
                 self.collections = true;
@@ -221,6 +229,10 @@ impl<'a> Emitter<'a> {
             ("object-entries", []) => {
                 self.tables = true;
                 Ok(format!("objectEntries({})", self.expression(indent)?))
+            }
+            ("object-values", []) => {
+                self.tables = true;
+                Ok(format!("objectValues({})", self.expression(indent)?))
             }
             ("object-descriptor", []) => {
                 self.tables = true;

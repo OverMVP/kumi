@@ -271,7 +271,7 @@ function denseArrayReference(node) {
     }
     if (ts.isArrayLiteralExpression(node)) return true;
     if (collectionSnapshot(node)) return true;
-    if (ts.isCallExpression(node) && ["keys", "entries"].some(name => standardMember(node.expression, "Object", name))) return true;
+    if (ts.isCallExpression(node) && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
         && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
     if (!ts.isIdentifier(node)) return false;
@@ -487,7 +487,7 @@ function compoundAssignment(node) {
 function collectionMember(declaration, receiver) {
     if (!declaration || !ts.isMethodSignature(declaration) || !ts.isInterfaceDeclaration(declaration.parent)
         || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
-    const kind = declaration.parent.name.text;
+    const kind = declaration.parent.name.text.replace(/^Readonly/, "");
     if (kind !== "Map" && kind !== "Set" && kind !== "WeakMap") return false;
     if (collectionReference(receiver) !== kind.toLowerCase()) unsupported(receiver, "Collection receiver has no proven native representation");
     const methods = kind === "WeakMap" ? ["get", "has", "set", "delete"]
@@ -621,12 +621,12 @@ function call(node, mode = "scalar") {
         emit("global", "isLuaArray");
         return expression(node.arguments[0]);
     }
-    if (["keys", "entries"].some(name => standardMember(node.expression, "Object", name)) && node.arguments.length === 1) {
+    if (["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name)) && node.arguments.length === 1) {
         const target = node.arguments[0];
         if (!(recordType(checker.getTypeAtLocation(target)) || nativeArrayReference(target)) || collectionReference(target)) {
             unsupported(target, "Own key enumeration requires a record or proven native sequence");
         }
-        emit(node.expression.name.text === "keys" ? "object-keys" : "object-entries");
+        emit(`object-${node.expression.name.text}`);
         return expression(target);
     }
     if (standardMember(node.expression, "Object", "getOwnPropertyDescriptor") && node.arguments.length === 2) {
@@ -675,6 +675,12 @@ function call(node, mode = "scalar") {
             expression(target);
             for (const argument of node.arguments) expression(argument);
             return;
+        }
+        if (method === "indexOf" && node.arguments.length === 1) {
+            emit("call", 2);
+            emit("global", "arrayIndexOf");
+            expression(target);
+            return expression(node.arguments[0]);
         }
         if ((method === "splice" || method === "sort") && node.arguments.length === 1) {
             emit("call", 2);
@@ -948,8 +954,33 @@ function expression(node) {
     if (ts.isNewExpression(node)) {
         const collection = collectionConstructor(node);
         if (collection && !node.arguments?.length) return emit("collection", collection);
+        if (collection && node.arguments?.length === 1) {
+            const [source] = node.arguments;
+            const type = checker.getTypeAtLocation(source);
+            if (collection === "map" && collectionReference(source) === "map") {
+                emit("collection-init", "copyMap");
+                return expression(source);
+            }
+            if (collection === "set" && (denseArrayReference(source) || knownTuple(type))) {
+                const item = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
+                if (!item) unsupported(source, "A native Set initializer requires a known element type");
+                denseType(source, item);
+                emit("collection-init", "setFromArray");
+                return expression(source);
+            }
+            unsupported(source, "Collection initialization requires a proven native collection or dense sequence");
+        }
         if (nativeClass(node.expression)) {
             emit("call", node.arguments?.length ?? 0);
+            expression(node.expression);
+            callArguments(node.arguments ?? []);
+            return;
+        }
+        const declaration = checker.getResolvedSignature(node)?.getDeclaration();
+        if (!collection && declaration && !declaration.getSourceFile().isDeclarationFile
+            && checker.getSignaturesOfType(checker.getTypeAtLocation(node.expression), ts.SignatureKind.Construct).length) {
+            emit("call", 1 + (node.arguments?.length ?? 0));
+            emit("global", "constructClass");
             expression(node.expression);
             callArguments(node.arguments ?? []);
             return;
@@ -1441,7 +1472,7 @@ function moduleInitializer(node) {
     }
     if (ts.isIdentifier(node) || ts.isArrowFunction(node) || staticData(node)) return;
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
-    if (collectionConstructor(node) && !node.arguments?.length) return;
+    if (collectionConstructor(node) && (node.arguments ?? []).every(staticData)) return;
     if (nativeLuaStringCall(node, "char") && node.arguments.every(ts.isNumericLiteral)) return;
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.PlusToken) {
         moduleInitializer(node.left);
@@ -1461,7 +1492,7 @@ function moduleInitializer(node) {
         return;
     }
     if (ts.isCallExpression(node) && node.arguments.length === 1
-        && ["keys", "entries"].some(name => standardMember(node.expression, "Object", name))) return moduleInitializer(node.arguments[0]);
+        && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return moduleInitializer(node.arguments[0]);
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken) {
         const symbol = checker.getSymbolAtLocation(node.expression);
         const staticArguments = node.arguments.every(staticData);

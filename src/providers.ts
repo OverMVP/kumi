@@ -1,6 +1,7 @@
 import { fail, ok, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import type { FeatureLifecycle } from "./feature-scope";
+import { ownedArray, type OwnedArray, type OwnedMap, type OwnedReadonlyArray } from "./owned-collections";
 
 export interface ServiceToken<Value extends object> {
     readonly name: string;
@@ -58,10 +59,10 @@ export function createServiceProvider(declaration: ProviderDeclaration): Service
     if (declaration.useValue !== undefined) return provide(token, { useValue: declaration.useValue });
     const dependencies = declaration.inject;
     const factory = declaration.useFactory;
-    if (factory) return { token, dependencies, create: values => factory(...values as readonly never[]) };
+    if (factory) return { token, dependencies, create: values => factory(...values as OwnedReadonlyArray<never>) };
     const Service = declaration.useClass;
     return {
-        token, dependencies, create: values => new Service(...values as readonly never[]),
+        token, dependencies, create: values => new Service(...values as OwnedReadonlyArray<never>),
         lifecycle: declaration.lifecycle as ClassLifecycle<object> | undefined,
     };
 }
@@ -96,8 +97,14 @@ export function provide(token: ServiceToken<object>, options: {
     return {
         token,
         dependencies: options.inject,
-        create: values => options.useFactory(...values as never[]),
+        create: values => options.useFactory(...values as OwnedReadonlyArray<never>),
     };
+}
+
+interface PendingProvider {
+    scope: RuntimeScope;
+    lifecycle: ClassLifecycle<object>;
+    instance: object;
 }
 
 export function resolveProviders<Exports extends ServiceExports>(moduleId: string,
@@ -106,11 +113,13 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
     resolveInput?: (this: void, token: ServiceToken<object>) => Result<object> | undefined,
     resolveScope?: (this: void) => Result<RuntimeScope>, feature?: FeatureLifecycle): Result<PublicServices<Exports>> {
     const definitions = new Map<ServiceToken<object>, ServiceProvider>();
-    const values = new Map(imported);
+    const inherited = imported as OwnedMap<ServiceToken<object>, object>;
+    const values = new Map(inherited);
+    const declarations = providers as OwnedReadonlyArray<ServiceProvider>;
     const path: ServiceToken<object>[] = [];
-    let pending: { scope: RuntimeScope; lifecycle: ClassLifecycle<object>; instance: object }[] | undefined;
+    let pending: OwnedArray<PendingProvider> | undefined;
 
-    for (const provider of providers) {
+    for (const provider of declarations) {
         if (definitions.has(provider.token) || values.has(provider.token)) {
             return fail(`Module ${moduleId}: duplicate provider ${provider.token.name}`);
         }
@@ -124,13 +133,15 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
         if (!provider) return resolveInput?.(token) ?? fail(`Module ${moduleId}: missing provider ${token.name}`);
         const cycle = path.indexOf(token);
         if (cycle >= 0) {
-            const chain = [...path.slice(cycle), token].map(item => item.name).join(" -> ");
-            return fail(`Module ${moduleId}: circular provider dependency ${chain}`);
+            const chain: string[] = [];
+            for (let index = cycle; index < path.length; index++) chain.push(path[index].name);
+            chain.push(token.name);
+            return fail(`Module ${moduleId}: circular provider dependency ${chain.join(" -> ")}`);
         }
 
         path.push(token);
         const dependencies: object[] = [];
-        for (const dependency of provider.dependencies) {
+        for (const dependency of provider.dependencies as OwnedReadonlyArray<ServiceToken<object>>) {
             const result = resolve(dependency);
             if (!result.ok) {
                 path.pop();
@@ -164,7 +175,7 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
                     return registered;
                 }
             }
-            pending ??= [];
+            pending ??= ownedArray<PendingProvider>();
             pending.push({ scope: scope.value, lifecycle, instance });
         }
         values.set(token, instance);
@@ -172,16 +183,17 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
     }
 
     for (const token of Object.values(publicTokens)) {
-        if (!definitions.has(token) && !imported.has(token)) {
+        if (!definitions.has(token) && !inherited.has(token)) {
             return fail(`Module ${moduleId}: cannot export unregistered provider ${token.name}`);
         }
     }
-    for (const provider of providers) {
+    for (const provider of declarations) {
         const result = resolve(provider.token);
         if (!result.ok) return result;
     }
     if (pending !== undefined) {
-        for (const { lifecycle, instance, scope } of pending) {
+        for (const entry of pending) {
+            const { lifecycle, instance, scope } = entry;
             if (!scope.isActive()) return fail("Module scope closed before initialization");
             const initialized = lifecycle.initialize?.(instance);
             if (initialized?.ok === false) return initialized;
@@ -191,7 +203,8 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
         const readInput: ResolveProviderInput = <Value extends object>(token: ServiceToken<Value>) =>
             (resolveInput?.(token) as Result<Value> | undefined) ?? fail("Missing activation input: " + token.name);
         if (feature !== undefined) {
-            for (const { lifecycle, instance } of pending) {
+            for (const entry of pending) {
+                const { lifecycle, instance } = entry;
                 const { enable, disable, subscribe } = lifecycle;
                 if (enable === undefined && disable === undefined && subscribe === undefined) continue;
                 feature.add({
@@ -202,7 +215,8 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
             }
         } else {
             let active = false;
-            for (const { lifecycle, instance, scope } of pending) {
+            for (const entry of pending) {
+                const { lifecycle, instance, scope } = entry;
                 const subscribed = lifecycle.subscribe?.(instance, scope, () => active && scope.isActive(), readInput);
                 if (subscribed?.ok === false) return subscribed;
                 if (!scope.isActive()) return fail("Module scope closed during subscription");

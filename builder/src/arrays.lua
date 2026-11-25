@@ -16,6 +16,13 @@ local function arrayIncludes(array, expected, offset)
     return false
 end
 
+local function arrayIndexOf(array, expected)
+    for index = 1, #array do
+        if rawequal(array[index], expected) then return index - 1 end
+    end
+    return -1
+end
+
 local function arrayJoin(array, separator)
     local parts = {}
     for index = 1, #array do parts[index] = tostring(array[index]) end

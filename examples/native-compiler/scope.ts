@@ -14,6 +14,7 @@ const initialSizes = [420, 120];
 const textPattern = luaString.char(37) + "a+";
 const alignments = ["center", "stretch"] as const;
 const optionEntries = Object.entries({ alignment: ["start", ...alignments] as const });
+const presetFlags = new Set([false, true, false]);
 
 export function enterModule() {
     moduleEntries = moduleEntries + 1;
@@ -26,6 +27,10 @@ export function initialLayout() {
 
 export function staticOptions() {
     return optionEntries;
+}
+
+export function seededFlags() {
+    return { count: presetFlags.size, disabled: presetFlags.has(false) };
 }
 
 export function assembleOptions(first: (this: void) => string, fill: (this: void) => readonly [string, boolean], last: (this: void) => string) {

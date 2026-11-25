@@ -10,6 +10,12 @@ local function objectEntries(record)
     return entries
 end
 
+local function objectValues(record)
+    local values = {}
+    for _, value in pairs(record) do values[#values + 1] = value end
+    return values
+end
+
 local function objectDescriptor(record, key)
     if type(record) ~= "table" then return end
     local value = rawget(record, key)

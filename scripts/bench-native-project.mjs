@@ -257,6 +257,8 @@ function(addon, native)
     assert(addon.mutuallyRecursive(6) == true and addon.mutuallyRecursive(7) == false)
     local options = addon.staticOptions()
     assert(#options == 1 and options[1][1] == "alignment" and table.concat(options[1][2], "|") == "start|center|stretch")
+    local flags = addon.seededFlags()
+    assert(flags.count == 2 and flags.disabled == true)
     local optionOrder = {}
     local assembled = addon.assembleOptions(
         function() optionOrder[#optionOrder + 1] = "first"; return "start" end,
@@ -1043,6 +1045,23 @@ function(fixture)
     InCombatLockdown, CreateFrame = nil, nil
 end
 """
+providers_abi = """
+function(fixture)
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local scope = runtime.scope()
+    local source, phases = { enabled = false }, {}
+    local result = fixture.scopedProviders(scope, source, function(phase) phases[#phases + 1] = phase end)
+    assert(result.ok and table.concat(phases, "|") == "initialize")
+    local data = result.value
+    assert(data.source == source and data.panel.source == source and data.panel.enabled == false)
+    assert(data.copied ~= source and data.copied.enabled == false and data.plain.isReady == true)
+    source.enabled = true
+    assert(data.panel.enabled == true and data.copied.enabled == false)
+    assert(scope.dispose().ok and table.concat(phases, "|") == "initialize|destroy")
+    local cycle = fixture.providerCycle()
+    assert(not cycle.ok and cycle.reason == "Module settings: circular provider dependency First -> Second -> First")
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1132,6 +1151,7 @@ for variant in ["legacy", "native"]:
         state.eval(color_abi)(scheduled)
         state.eval(hooks_abi)(scheduled)
         state.eval(protected_layout_abi)(scheduled)
+        state.eval(providers_abi)(scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
