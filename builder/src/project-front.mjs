@@ -661,9 +661,26 @@ function jsxText(node) {
     return parts.length ? parts.join(" ") : undefined;
 }
 
-function jsxFactory(name, node) {
-    if (!name || !/^[$A-Z_a-z][$\w]*$/.test(name)) unsupported(node, "Classic JSX requires an unqualified factory name");
-    const symbol = checker.resolveName(name, node, ts.SymbolFlags.Value, true);
+function jsxFactory(name, node, invoke = false) {
+    const [root, ...members] = name?.split(".") ?? [];
+    if (!root || ![root, ...members].every(part => /^[$A-Z_a-z][$\w]*$/.test(part))) {
+        unsupported(node, "Classic JSX requires a named factory");
+    }
+    const symbol = checker.resolveName(root, node, ts.SymbolFlags.Value, true);
+    if (members.length && symbol) {
+        let type = checker.getTypeOfSymbolAtLocation(symbol, node);
+        for (const key of members) {
+            const member = checker.getPropertyOfType(type, key);
+            if (!member) unsupported(node, `JSX factory member '${key}' cannot be resolved`);
+            type = checker.getTypeOfSymbolAtLocation(member, node);
+        }
+        if (invoke && type.getCallSignatures().some(signature => {
+            const declaration = signature.getDeclaration();
+            return signature.thisParameter && !(checker.getTypeOfSymbolAtLocation(signature.thisParameter, node).flags & T.Void)
+                || !signature.thisParameter && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration));
+        })) unsupported(node, "A qualified JSX factory must have a free calling convention");
+    }
+    for (const member of members.reverse()) emit("property", text(member));
     reference(symbol, node);
 }
 
@@ -707,7 +724,7 @@ function jsx(node) {
         } else children.push(child);
     }
     emit("call", 2 + children.length);
-    jsxFactory(pragma("jsx", "factory") ?? options.jsxFactory, node);
+    jsxFactory(pragma("jsx", "factory") ?? options.jsxFactory, node, true);
     if (fragment) jsxFactory(pragma("jsxfrag", "factory") ?? options.jsxFragmentFactory, node);
     else if (ts.isIdentifier(opening.tagName) && ts.isIntrinsicJsxName(opening.tagName.text)) emit("string", text(opening.tagName.text));
     else expression(opening.tagName);

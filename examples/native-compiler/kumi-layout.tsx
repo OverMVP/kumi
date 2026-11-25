@@ -1,5 +1,8 @@
+/** @jsx UI.createElement */
+/** @jsxFrag UI.Fragment */
 /// <reference path="../../src/jsx.d.ts" />
-import { createElement, Fragment, type PropsWithChildren } from "../../src/elements";
+import * as UI from "../../src/elements";
+import type { PropsWithChildren } from "../../src/elements";
 import type { ReadonlyRef } from "../../src/reactivity";
 import type { Result } from "../../src/result";
 

@@ -197,6 +197,8 @@ Capture rest arguments as Lua varargs and keep populated slots at their original
 
 Compile the production `createElement` factory in the Lua 5.1 regression. Exercise class overrides, keyed children in fragments, children after nil, lazy reactive text and native select options.
 
+Resolve qualified classic JSX factories through their checker symbols, and require a free calling convention when invoking a factory by a qualified name.
+
 Limit native object spread to materialized records from known object literals and compiled record factories. Copy own fields in spread order. Keep host and structural objects on the normal property access path.
 
 Lower standard numeric operations by their checker symbols. Keep TypeScript remainder, finite checks, NaN and signed zero semantics when crossing to Lua 5.1.
