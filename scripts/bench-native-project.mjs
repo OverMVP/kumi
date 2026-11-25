@@ -247,6 +247,9 @@ end
 report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}}
 abi = """
 function(addon, native)
+    local rest = addon.readRest("Hello", false, nil, true, nil)
+    assert(rest.first == "Hello" and rest.before == false and rest.missing == nil
+        and rest.after == true and rest.present == 2)
     local initial = addon.initialLayout()
     assert(initial[1] == 420 and initial[2] == 120)
     assert(addon.enterModule().value == 1 and addon.enterModule().value == 2)

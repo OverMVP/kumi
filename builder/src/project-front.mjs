@@ -133,8 +133,8 @@ function parameters(nodes) {
             if (param.type?.kind !== K.VoidKeyword) unsupported(param, "A declared function must use this: void");
             continue;
         }
-        if (param.dotDotDotToken) unsupported(param, "Rest parameters are unsupported");
-        names.push(identifier(param.name));
+        const name = identifier(param.name);
+        names.push(param.dotDotDotToken ? `rest:${name}` : name);
     }
     return names;
 }
@@ -248,10 +248,18 @@ function denseArrayReference(node) {
 }
 
 function nativeArrayReference(node) {
-    if (denseArrayReference(node)) return true;
+    if (denseArrayReference(node) || nativeRest(node)) return true;
     const symbol = checker.getTypeAtLocation(node).getSymbol();
     return symbol?.name === "OwnedLuaArray" && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts");
+}
+
+function nativeRest(node) {
+    if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
+        return nativeRest(node.expression);
+    }
+    const declaration = ts.isIdentifier(node) && valueSymbol(node)?.valueDeclaration;
+    return declaration && ts.isParameter(declaration) && declaration.dotDotDotToken !== undefined;
 }
 
 function isSetSnapshot(node) {
@@ -483,11 +491,12 @@ function call(node, multi = false) {
         return expression(node.arguments[0]);
     }
     if (standardMember(node.expression, "Object", "keys") && node.arguments.length === 1) {
-        if (!recordType(checker.getTypeAtLocation(node.arguments[0])) || collectionReference(node.arguments[0])) {
-            unsupported(node, "Object.keys requires a record");
+        const target = node.arguments[0];
+        if (!(recordType(checker.getTypeAtLocation(target)) || nativeArrayReference(target)) || collectionReference(target)) {
+            unsupported(target, "Object.keys requires a record or proven native sequence");
         }
         emit("object-keys");
-        return expression(node.arguments[0]);
+        return expression(target);
     }
     if (standardMember(node.expression, "Object", "assign") && node.arguments.length === 2) {
         if (!node.arguments.every(nativeRecord)) unsupported(node, "Object.assign requires proven native records");
@@ -960,7 +969,7 @@ function localDeclaration(node) {
 
 function forOf(node) {
     const kind = collectionReference(node.expression);
-    const array = denseArrayReference(node.expression);
+    const array = denseArrayReference(node.expression) || nativeRest(node.expression);
     if ((!kind && !array) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
         unsupported(node, "Iteration currently requires a native collection and a const binding");

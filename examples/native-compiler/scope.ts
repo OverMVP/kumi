@@ -18,6 +18,10 @@ export function initialLayout() {
     return initialSizes;
 }
 
+export function readRest(first: string, ...values: (boolean | undefined)[]) {
+    return { first, before: values[0], missing: values[1], after: values[2], present: Object.keys(values).length };
+}
+
 export function createScope() {
     const context = createContext<string>();
     const run = <Value>(value: string, render: (this: void) => Value) => context.run(value, render, protect);

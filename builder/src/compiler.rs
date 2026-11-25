@@ -43,6 +43,31 @@ fn identifier(name: &str) -> Compile<String> {
     Ok(format!("v_{name}"))
 }
 
+fn parameters(names: &[&str], receiver: bool, indent: usize) -> Compile<(String, String)> {
+    let mut formal = Vec::new();
+    if receiver {
+        formal.push("self".into());
+    }
+    let mut prologue = String::new();
+    for (index, name) in names.iter().enumerate() {
+        if let Some(rest) = name.strip_prefix("rest:") {
+            if index + 1 != names.len() {
+                return Err("Rest parameter must be last".into());
+            }
+            formal.push("...".into());
+            writeln!(
+                prologue,
+                "{}local {} = {{...}}",
+                "    ".repeat(indent),
+                identifier(rest)?
+            )?;
+        } else {
+            formal.push(identifier(name)?);
+        }
+    }
+    Ok((formal.join(", "), prologue))
+}
+
 struct Emitter<'a> {
     records: std::str::Lines<'a>,
     collections: bool,
@@ -219,13 +244,9 @@ impl<'a> Emitter<'a> {
             }
             ("array-copy", []) => Ok(format!("{{ unpack({}) }}", self.expression(indent)?)),
             ("arrow", names) => {
-                let names = names
-                    .iter()
-                    .map(|name| identifier(name))
-                    .collect::<Compile<Vec<_>>>()?
-                    .join(", ");
+                let (names, prologue) = parameters(names, false, indent + 1)?;
                 Ok(format!(
-                    "function({names})\n{}{pad}end",
+                    "function({names})\n{prologue}{}{pad}end",
                     self.block(indent + 1)?
                 ))
             }
@@ -526,14 +547,11 @@ impl<'a> Emitter<'a> {
                     }
                     writeln!(out, "{pad}end")?;
                 }
-                ("local-function", [name, parameters @ ..]) => {
+                ("local-function", [name, params @ ..]) => {
                     let name = identifier(name)?;
-                    let parameters = parameters
-                        .iter()
-                        .map(|name| identifier(name))
-                        .collect::<Compile<Vec<_>>>()?
-                        .join(", ");
-                    writeln!(out, "{pad}local function {name}({parameters})")?;
+                    let (params, prologue) = parameters(params, false, indent + 1)?;
+                    writeln!(out, "{pad}local function {name}({params})")?;
+                    out.push_str(&prologue);
                     out.push_str(&self.block(indent + 1)?);
                     writeln!(out, "{pad}end")?;
                 }
@@ -759,18 +777,15 @@ impl<'a> Emitter<'a> {
                         identifier(name)?
                     )?;
                 }
-                ("function", [export, name, parameters @ ..]) => {
+                ("function", [export, name, params @ ..]) => {
                     let local = identifier(name)?;
                     if locals.len() >= 190 || locals.contains(&local) {
                         return Err("Invalid or excessive Lua module locals".into());
                     }
                     locals.push(local.clone());
-                    let parameters = parameters
-                        .iter()
-                        .map(|name| identifier(name))
-                        .collect::<Compile<Vec<_>>>()?
-                        .join(", ");
-                    writeln!(functions, "{local} = function({parameters})")?;
+                    let (params, prologue) = parameters(params, false, 1)?;
+                    writeln!(functions, "{local} = function({params})")?;
+                    functions.push_str(&prologue);
                     functions.push_str(&self.block(1)?);
                     functions.push_str("end\n");
                     if *export != "-" {
@@ -831,17 +846,13 @@ impl<'a> Emitter<'a> {
             let [key, params @ ..] = member.as_slice() else {
                 return Err("Missing class member name".into());
             };
-            let mut params = params
-                .iter()
-                .map(|name| identifier(name))
-                .collect::<Compile<Vec<_>>>()?;
-            params.insert(0, "self".into());
+            let (params, prologue) = parameters(params, true, 2)?;
             writeln!(
                 out,
-                "    {table}[{}] = function({})",
-                quote(&decode(key)?),
-                params.join(", ")
+                "    {table}[{}] = function({params})",
+                quote(&decode(key)?)
             )?;
+            out.push_str(&prologue);
             out.push_str(&self.block(2)?);
             out.push_str("    end\n");
         }
@@ -851,12 +862,10 @@ impl<'a> Emitter<'a> {
         let [fields, params @ ..] = constructor.as_slice() else {
             return Err("Invalid native class constructor".into());
         };
-        let params = params
-            .iter()
-            .map(|name| identifier(name))
-            .collect::<Compile<Vec<_>>>()?;
+        let (params, prologue) = parameters(params, false, 2)?;
         out.push_str("    local prototype = classPrototype(methods, getters, setters)\n");
-        writeln!(out, "    local function construct({})", params.join(", "))?;
+        writeln!(out, "    local function construct({params})")?;
+        out.push_str(&prologue);
         out.push_str(&self.block(2)?);
         out.push_str("        local self = setmetatable({}, prototype)\n");
         for _ in 0..fields.parse::<usize>()? {
