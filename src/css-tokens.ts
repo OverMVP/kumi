@@ -197,7 +197,7 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
         const token = sourced.get(recipe.token);
         if (token === undefined) continue;
         const parsed = decode(token, recipe);
-        if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${recipe.path.join(".")}`);
+        if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${recipe.path.join(".")}: ${token.slice(0, 80)}`);
         if (parsed === recipe.fallback) continue;
         values ??= { ...base };
         replace(values, recipe.path, 0, parsed);

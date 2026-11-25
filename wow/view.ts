@@ -217,8 +217,8 @@ function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptio
 }
 
 function bind<T extends string | boolean | number | Anchor>(scope: RuntimeScope, value: Binding<T>,
-    apply: (this: void, value: T) => void) {
-    return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current);
+    apply: (this: void, value: T) => void, validate?: (this: void, value: T) => Failure | undefined) {
+    return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current, validate);
 }
 
 /** Apply a readable, positive scale to an existing native frame. */
@@ -910,7 +910,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     if (content === undefined) text.SetText(next);
                     else content.set(next);
                     if (measure !== undefined) flow?.enqueue();
-                }) ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options, logical, paint)
+                }, next => isSecret(next) || typeof next === "string" ? undefined : fail("Native text requires a string value"))
+                ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options, logical, paint)
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "image": {
