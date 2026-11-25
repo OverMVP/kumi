@@ -43,6 +43,7 @@ const startupEntry = join(root, "examples/native-compiler/addon-start.ts");
 const fontEntry = join(root, "wow/font-cache.ts");
 const roundingEntry = join(root, "wow/rounded-texture.ts");
 const reparentEntry = join(root, "wow/reparent-frame.ts");
+const nativeFlowEntry = join(root, "wow/layout-view.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -114,6 +115,7 @@ try {
     check(run(pack, ["compile", fontEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", roundingEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", reparentEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", nativeFlowEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -131,6 +133,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/font-cache.lua"), join(output, "font-native.lua"));
     await copyFile(join(root, ".kumi/compiler/rounded-texture.lua"), join(output, "rounding-native.lua"));
     await copyFile(join(root, ".kumi/compiler/reparent-frame.lua"), join(output, "reparent-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/layout-view.lua"), join(output, "native-flow.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -204,6 +207,7 @@ for (const [file, name] of [
     [startupEntry, "startup-legacy.lua"],
     [fontEntry, "font-legacy.lua"], [roundingEntry, "rounding-legacy.lua"],
     [reparentEntry, "reparent-legacy.lua"],
+    [nativeFlowEntry, "legacy-flow.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1421,6 +1425,78 @@ function(fixture)
     _G.InCombatLockdown = nil
 end
 """
+flow_abi = """
+function(fixture, runtimeFixture)
+    local step, writes = nil, 0
+    local driver = { start = function(nextStep)
+        assert(step == nil)
+        step = nextStep
+        return function() if step == nextStep then step = nil end end
+    end }
+    local function settle()
+        for _ = 1, 10 do
+            if not step then return end
+            local current = step
+            if current() == nil and step == current then step = nil end
+        end
+        error("layout did not settle")
+    end
+    _G.GetPhysicalScreenSize = function() return 1024, 768 end
+    _G.InCombatLockdown = function() return false end
+    local function frame(parent)
+        local object = { parent = parent, shown = true, width = 120, height = 0, scripts = {} }
+        function object:IsForbidden() return false end
+        function object:IsProtected() return false, false end
+        function object:GetObjectType() return "Frame" end
+        function object:GetParent() return self.parent end
+        function object:GetEffectiveScale() return 1 end
+        function object:GetSize() return self.width, self.height end
+        function object:SetSize(w, h) self.width, self.height = w, h; writes = writes + 1 end
+        function object:IsShown() return self.shown end
+        function object:SetShown(value) self.shown = value; writes = writes + 1 end
+        function object:ClearAllPoints() self.x, self.y = nil, nil; writes = writes + 1 end
+        function object:SetPoint(anchor, target, from, x, y)
+            assert(anchor == "TOPLEFT" and target == self.parent and from == "TOPLEFT")
+            self.x, self.y = x, y; writes = writes + 1
+        end
+        function object:HookScript(name, callback) self.scripts[name] = callback end
+        function object:HasScript(name) return name == "OnSizeChanged" end
+        function object:GetScript(name) return self.scripts[name] end
+        return object
+    end
+    local parent = frame(nil)
+    local root = frame(parent)
+    local left, right = frame(root), frame(root)
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
+    local scope = runtime.scope()
+    local function expect(result) assert(result.ok, result.reason); return result.value end
+    local layout = expect(fixture.mountLayoutRoot(root, parent, {
+        fullWidth = true, style = { display = "flex", flexDirection = "column", gap = 2, padding = { 2, 1 } },
+    }, scope))
+    local hidden = runtimeFixture.scheduledScope(function() error("unexpected timer") end).ref(true)
+    local leftScope, rightScope = scope.fork(), scope.fork()
+    expect(fixture.attachLayoutItem(layout.group, left, root, { width = 40, height = 10, shown = hidden }, leftScope))
+    expect(fixture.attachLayoutItem(layout.group, right, root, { width = 40, height = 20 }, rightScope))
+    settle()
+    assert(root.width == 120 and root.height == 36 and right.y == -14 and left.shown and right.shown)
+    local before = writes
+    hidden.value = false
+    settle()
+    assert(root.height == 24 and right.y == -2 and not left.shown and right.shown and writes > before)
+    hidden.value = true
+    settle()
+    assert(root.height == 36 and right.y == -14 and left.shown)
+    assert(leftScope.dispose().ok)
+    settle()
+    assert(root.height == 24 and right.y == -2 and not left.shown)
+    assert(scope.dispose().ok)
+    before = writes
+    hidden.value = true
+    settle()
+    assert(writes == before)
+    _G.GetPhysicalScreenSize, _G.InCombatLockdown = nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1519,6 +1595,7 @@ for variant in ["legacy", "native"]:
         state.eval(fonts_abi)(state.execute((directory / ("font-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(rounding_abi)(state.execute((directory / ("rounding-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(reparent_abi)(state.execute((directory / ("reparent-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(flow_abi)(state.execute((directory / (variant + "-flow.lua")).read_text(encoding="utf-8")), scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

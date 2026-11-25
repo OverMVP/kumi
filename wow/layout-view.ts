@@ -1,6 +1,7 @@
 import type { Binding, Element, RuntimeScope } from "../src";
 import { layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
+import type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, FrameParent } from "./frames";
@@ -68,8 +69,15 @@ function validNumber(value: unknown, signed = false): value is number {
 }
 
 function insets(value: unknown, signed: boolean): boolean {
-    return validNumber(value, signed) || Array.isArray(value) && value.length >= 2 && value.length <= 4
-        && value.every(amount => validNumber(amount, signed));
+    if (validNumber(value, signed)) return true;
+    if (isSecret(value) || !Array.isArray(value)) return false;
+    const amounts = value as OwnedLuaArray<unknown>;
+    const length = amounts.length;
+    if (length < 2 || length > 4) return false;
+    for (let index = 0; index < length; index++) {
+        if (!validNumber(amounts[index], signed)) return false;
+    }
+    return true;
 }
 
 function resolveLayout(props: Layout): Result<LayoutStyle> {
@@ -115,7 +123,7 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         const next = readLayoutValue(style?.[key as keyof typeof enums]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
-        if (!(choices as readonly string[]).includes(next.value)) return fail("Invalid layout " + key);
+        if (!(choices as readonly string[] as OwnedReadonlyArray<string>).includes(next.value)) return fail("Invalid layout " + key);
         (result as Record<string, unknown>)[key] = next.value;
     }
     for (const key of ["gridTemplateColumns", "gridTemplateRows"] as const) {
@@ -139,7 +147,14 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
 function sameLayoutValue(previous: unknown, current: unknown): boolean {
     if (previous === current) return true;
     if (Array.isArray(previous) && Array.isArray(current)) {
-        return previous.length === current.length && previous.every((item, index) => sameLayoutValue(item, current[index]));
+        const before = previous as OwnedLuaArray<unknown>;
+        const after = current as OwnedLuaArray<unknown>;
+        const length = before.length;
+        if (length !== after.length) return false;
+        for (let index = 0; index < length; index++) {
+            if (!sameLayoutValue(before[index], after[index])) return false;
+        }
+        return true;
     }
     if (typeof previous !== "object" || previous === null || typeof current !== "object" || current === null) return false;
     const fields = Object.entries(previous);
@@ -149,7 +164,7 @@ function sameLayoutValue(previous: unknown, current: unknown): boolean {
 
 function layoutFailure(region: Geometry, kind: string, role: Role, reason: string, combat?: true): LayoutFailure {
     const name = protect(() => readableString(region.GetDebugName?.()));
-    const description = name.ok && name.value ? `${kind} ${name.value}` : kind;
+    const description = name.ok && name.value !== undefined && name.value !== "" ? `${kind} ${name.value}` : kind;
     return { ok: false, reason: `${reason} (layout ${role}: ${description})`, combat };
 }
 
@@ -222,8 +237,8 @@ type Flow = NativeLayoutItem | { rows: readonly NativeLayoutItem[] };
 
 export interface NativeLayoutGroup {
     readonly enqueue: (this: void) => void;
-    readonly children: Flow[];
-    readonly visibility: Set<NativeLayoutItem>;
+    readonly children: OwnedArray<Flow>;
+    readonly visibility: OwnedSet<NativeLayoutItem>;
     readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined) => Measure;
 }
 
@@ -238,7 +253,7 @@ export class NativeLayoutItem {
     constructor(readonly region: Geometry, readonly parent: FrameParent, readonly inFlow: boolean,
         readonly fullWidth: boolean, readonly isContainer: boolean, group: NativeLayoutGroup, private readonly measure?: Measure,
         private readonly minContentWidth?: FlexNode["minContentWidth"], private readonly afterWidth?: (this: void, width: number) => void) {
-        this.group = { ...group, children: [] };
+        this.group = { ...group as OwnedRecord<NativeLayoutGroup>, children: [] as Flow[] as OwnedArray<Flow> };
     }
 
     bind(props: Layout, scope: RuntimeScope): Result<void> {
@@ -288,17 +303,17 @@ export class NativeLayoutItem {
             node: {
                 style: this.style ?? {},
                 fullWidth: this.fullWidth,
-                children: entries?.map(({ node }) => node),
+                children: entries === undefined ? undefined : entries.map(({ node }) => node),
                 measure: this.isContainer ? undefined : this.measure ?? (() => this.naturalSize ??= readSize(this.region)),
                 minContentWidth: this.minContentWidth,
             },
         };
     }
 
-    private visibleChildren(): Snapshot[] {
-        const entries: Snapshot[] = [];
+    private visibleChildren(): OwnedArray<Snapshot> {
+        const entries = [] as Snapshot[] as OwnedArray<Snapshot>;
         for (const child of this.group.children) {
-            const items = child instanceof NativeLayoutItem ? [child] : child.rows;
+            const items = child instanceof NativeLayoutItem ? [child] : child.rows as OwnedReadonlyArray<NativeLayoutItem>;
             for (const item of items) {
                 if (item.shown) entries.push(item.snapshot());
             }
@@ -355,7 +370,7 @@ export class NativeLayoutItem {
 interface Snapshot {
     item: NativeLayoutItem;
     node: FlexNode;
-    entries?: Snapshot[];
+    entries?: OwnedArray<Snapshot>;
 }
 
 function validateTree(tree: Snapshot): Result<void> {
@@ -389,16 +404,18 @@ function snappedRect(rect: LayoutRect, point: LayoutRect, pixel: number): Layout
 function finiteLayout(result: FlexLayout): boolean {
     const { x, y, width, height } = result.rect;
     return Number.isFinite(x) && Number.isFinite(y) && validNumber(width) && validNumber(height)
-        && result.children.every(child => finiteLayout(child));
+        && (result.children as OwnedReadonlyArray<FlexLayout>).every(child => finiteLayout(child));
 }
 
-function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixel: number, moved: NativeLayoutItem[], writes?: LayoutWrites): void {
+function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixel: number,
+    moved: OwnedArray<NativeLayoutItem>, writes?: LayoutWrites): void {
     const rect = result.rect;
     if (tree.item.commit(snappedRect(rect, origin, pixel), writes)) moved.push(tree.item);
     const entries = tree.entries;
     if (entries === undefined) return;
-    const point = { ...rect, x: origin.x + rect.x, y: origin.y + rect.y };
-    for (let index = 0; index < entries.length; index++) commitTree(entries[index], result.children[index], point, pixel, moved, writes);
+    const point = { ...rect as OwnedRecord<LayoutRect>, x: origin.x + rect.x, y: origin.y + rect.y };
+    const children = result.children as OwnedReadonlyArray<FlexLayout>;
+    for (let index = 0; index < entries.length; index++) commitTree(entries[index], children[index], point, pixel, moved, writes);
 }
 
 function readableString(value: unknown): string | undefined {
@@ -512,22 +529,22 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let deferred: ProtectedLayoutUpdate | undefined;
     let lastFailure: string | undefined;
     let root: NativeLayoutItem;
-    const visibility = new Set<NativeLayoutItem>();
+    const visibility = new Set<NativeLayoutItem>() as OwnedSet<NativeLayoutItem>;
     const enqueue = () => { if (scope.isActive() && !waiting) scope.frameJobs.queue(key, layout, layoutJob); };
     // Only the regions the last layout moved are checked, parents first, for a few frames at most; a region drops out
     // as soon as it has a rect or has been anchored again (A279 walked the whole tree for up to 120 frames).
     const repairKey = {};
-    let pending: NativeLayoutItem[] = [];
+    let pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     let repairs = 0;
     function repair(this: void) {
         const attempt = protect(() => {
-            const waiting: NativeLayoutItem[] = [];
+            const waiting = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
             for (const item of pending) if (item.repairAnchor() === "wait") waiting.push(item);
             return ok(waiting);
         });
-        pending = attempt.ok && attempt.value.ok ? attempt.value.value : [];
+        pending = attempt.ok && attempt.value.ok ? attempt.value.value : [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
         if (pending.length > 0 && scope.isActive() && ++repairs < repairFrames) scope.frameJobs.queue(repairKey, repair, repairJob);
-        else pending = [];
+        else pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     }
     let pixel = 1;
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue), () => pixel);
@@ -547,7 +564,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             const result = solveLayout(tree.node, { width: availableWidth });
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             committing = true;
-            const moved: NativeLayoutItem[] = [];
+            const moved = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
             const writes = diagnostics?.enabled() === true ? { count: 0 } : undefined;
             commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved, writes);
             for (const item of [...visibility]) item.commitVisibility(writes);
@@ -583,8 +600,13 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         }
     }
 
-    root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true, { enqueue, children: [], visibility, textMeasure });
-    const cleanup = scope.onDispose(() => { scope.frameJobs.cancel(key); scope.frameJobs.cancel(repairKey); pending = []; });
+    root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true,
+        { enqueue, children: [] as Flow[] as OwnedArray<Flow>, visibility, textMeasure });
+    const cleanup = scope.onDispose(() => {
+        scope.frameJobs.cancel(key);
+        scope.frameJobs.cancel(repairKey);
+        pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
+    });
     if (!cleanup.ok) return cleanup;
     const resize = hookScript(owner, "OnSizeChanged", () => {
         if (committing) return;

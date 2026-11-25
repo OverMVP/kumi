@@ -534,13 +534,12 @@ function assignable(node) {
 }
 
 function compoundAssignment(node) {
-    const typeFlags = part => checker.getTypeAtLocation(part).flags;
-    const left = typeFlags(node.left);
-    const right = typeFlags(node.right);
+    const left = checker.getTypeAtLocation(node.left);
+    const right = checker.getTypeAtLocation(node.right);
     const plus = node.operatorToken.kind === K.PlusEqualsToken;
     let operator;
-    if (left & T.NumberLike && right & T.NumberLike) operator = plus ? "+" : "-";
-    else if (plus && left & T.StringLike && right & T.StringLike) operator = "..";
+    if (knownNumber(left) && knownNumber(right)) operator = plus ? "+" : "-";
+    else if (plus && knownString(left) && knownString(right)) operator = "..";
     else unsupported(node, "Compound assignment requires matching numeric or string operands");
     emit("compound", operator);
     assignable(node.left);
@@ -746,15 +745,16 @@ function call(node, mode = "scalar") {
             for (const argument of node.arguments) expression(argument);
             return;
         }
-        if (method === "splice" && node.arguments.length === 1 || method === "sort" && node.arguments.length <= 1) {
+        if (method === "splice" && (node.arguments.length === 1 || node.arguments.length === 2)
+            || method === "sort" && node.arguments.length <= 1) {
             if (method === "sort" && (!node.arguments.length || !checker.getTypeAtLocation(node.arguments[0]).getCallSignatures().length)) {
                 const item = checker.getIndexTypeOfType(checker.getTypeAtLocation(target), ts.IndexKind.Number);
                 if (!item || !knownString(item)) unsupported(target, "Default sorting requires a dense string sequence");
             }
             emit("call", node.arguments.length + 1);
-            emit("global", method === "splice" ? "arrayTakeTail" : "arraySort");
+            emit("global", method === "sort" ? "arraySort" : node.arguments.length === 1 ? "arrayTakeTail" : "arraySplice");
             expression(target);
-            if (node.arguments.length) expression(node.arguments[0]);
+            for (const argument of node.arguments) expression(argument);
             return;
         }
         if (Object.hasOwn(arrayCallbacks, method) && node.arguments.length === 1) {
@@ -1123,9 +1123,9 @@ function expression(node) {
         emit("arrow", ...parameters(node.parameters));
         if (ts.isBlock(node.body)) body(node.body, node.parameters);
         else {
-            const defaults = node.parameters.filter(param => param.initializer);
-            emit("block", 1 + defaults.length);
-            for (const param of defaults) parameterDefault(param);
+            const prelude = parameterPrelude(node.parameters);
+            emit("block", 1 + prelude.length);
+            for (const step of prelude) step();
             emit("return");
             expression(node.body);
         }

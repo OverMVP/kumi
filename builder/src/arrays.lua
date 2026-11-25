@@ -53,6 +53,19 @@ local function arrayTakeTail(array, offset)
     return tail
 end
 
+local function arraySplice(array, offset, count)
+    local removed = {}
+    if count == nil or not (count > 0) then return removed end
+    local length = #array
+    local first = arrayOffset(offset, length, 0)
+    local removedCount = math.min(length - first, math.floor(count))
+    if removedCount == 0 then return removed end
+    for index = 1, removedCount do removed[index] = array[first + index] end
+    for index = first + 1, length - removedCount do array[index] = array[index + removedCount] end
+    for index = length, length - removedCount + 1, -1 do array[index] = nil end
+    return removed
+end
+
 local function arraySort(array, compare)
     if compare == nil then table.sort(array)
     else table.sort(array, function(left, right) return compare(left, right) < 0 end) end
