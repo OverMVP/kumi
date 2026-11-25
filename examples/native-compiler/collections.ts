@@ -31,3 +31,17 @@ export function mapSpecialKeys(nan: number) {
     values.set(nan, true);
     return { nilPresent: values.has(undefined), nilValue: values.get(undefined), nanValue: values.get(nan) };
 }
+import { ownedMap, ownedSet, type OwnedMap, type OwnedSet } from "../../src/owned-collections";
+
+
+function updateOwned(map: OwnedMap<string, number>, set: OwnedSet<string>) {
+    map.set("seen", 13);
+    set.add("seen");
+}
+
+export function readOwned() {
+    const map = ownedMap<string, number>();
+    const set = ownedSet<string>();
+    updateOwned(map, set);
+    return { value: map.get("seen"), contains: set.has("seen") };
+}

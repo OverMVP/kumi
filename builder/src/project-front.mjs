@@ -81,6 +81,10 @@ function reference(symbol, node) {
         unsupported(node, "Value requires a runtime import");
     }
     const declaration = symbol.valueDeclaration;
+    if (declaration && ts.isVariableDeclaration(declaration) &&
+        ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient) {
+        unsupported(node, "Ambient variable has no native runtime binding");
+    }
     if (declaration && declaration.getStart(file) > node.getStart(file)
         && (ts.isVariableDeclaration(declaration) || ts.isFunctionDeclaration(declaration) && !ts.isSourceFile(declaration.parent))) {
         unsupported(node, "Local binding must be declared before it is referenced");
@@ -124,6 +128,12 @@ function collectionConstructor(node) {
 }
 
 function collectionReference(node) {
+    const type = checker.getTypeAtLocation(node);
+    const symbol = type.getSymbol();
+    if ((symbol?.name === "OwnedMap" || symbol?.name === "OwnedSet") && symbol.declarations?.some(declaration =>
+        relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
+        return symbol.name === "OwnedMap" ? "map" : "set";
+    }
     if (!ts.isIdentifier(node)) return;
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
     if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
@@ -468,6 +478,9 @@ async function visit(file, origin) {
         for (const dependency of imports) emit("import", ...dependency);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
+            if (ts.isVariableStatement(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient
+                && node.declarationList.declarations.every(({ type }) =>
+                    type && ts.isTypeOperatorNode(type) && type.operator === K.UniqueKeyword)) continue;
             if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.BlockScoped
                 && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
                 const [declaration, ...rest] = node.declarationList.declarations;

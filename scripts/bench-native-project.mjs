@@ -254,6 +254,8 @@ function(addon, native)
     end)
     assert(map.first == false and map.second == true and map.size == 2)
     assert(table.concat(entries, "|") == "first:false|second:nil")
+    local owned = addon.readOwned()
+    assert(owned.value == 13 and owned.contains == true)
     if native then
         local visited = {}
         assert(addon.observeMutations(function(key) visited[#visited + 1] = key end) == 1)

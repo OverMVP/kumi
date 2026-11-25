@@ -1,0 +1,18 @@
+declare const collectionOwner: unique symbol;
+
+/** Internal collection types created by the SDK. */
+export interface OwnedMap<Key, Value> extends Map<Key, Value> {
+    readonly [collectionOwner]: "map";
+}
+
+export interface OwnedSet<Value> extends Set<Value> {
+    readonly [collectionOwner]: "set";
+}
+
+export function ownedMap<Key, Value>(): OwnedMap<Key, Value> {
+    return new Map<Key, Value>() as OwnedMap<Key, Value>;
+}
+
+export function ownedSet<Value>(): OwnedSet<Value> {
+    return new Set<Value>() as OwnedSet<Value>;
+}

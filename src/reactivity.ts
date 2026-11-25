@@ -1,6 +1,7 @@
 import type { Cancel, Job, Scheduler } from "./scheduler";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
+import { ownedMap, ownedSet, type OwnedMap, type OwnedSet } from "./owned-collections";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -22,11 +23,11 @@ export interface WatchOptions<T> {
     equals?: Equality<T>;
 }
 
-type Dependency = Set<Observer>;
+type Dependency = OwnedSet<Observer>;
 type Cleanup = (this: void) => unknown;
 interface Observer {
     dependencies: Dependency[];
-    seen: Map<Dependency, number>;
+    seen: OwnedMap<Dependency, number>;
     revision: number;
     invalidate: Job;
 }
@@ -36,7 +37,7 @@ const computations: { readonly name?: string }[] = [];
 const closed = fail("The reactive scope has been disposed");
 
 function createObserver(invalidate: Job): Observer {
-    return { dependencies: [], seen: new Map(), revision: 0, invalidate };
+    return { dependencies: [], seen: ownedMap(), revision: 0, invalidate };
 }
 
 function track(dependency: Dependency) {
@@ -81,14 +82,14 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
     return result;
 }
 
-const newSignal = createSignalFactory(track, notify, () => new Set<Observer>());
+const newSignal = createSignalFactory(track, notify, ownedSet);
 
 export function ref<T>(value: T, options?: RefOptions<T>): Ref<T> {
     return newSignal(value, options?.equals);
 }
 
 class Computed<T> implements ReadonlyRef<Result<T>> {
-    private readonly observers: Dependency = new Set();
+    private readonly observers = ownedSet<Observer>();
     private readonly observer = createObserver(() => {
         if (this.dirty || this.stopped) return;
         this.dirty = true;
@@ -143,7 +144,7 @@ function cleanupFailure(value: unknown): Failure | undefined {
 
 export function createScope(scheduler: Scheduler) {
     const { protect } = scheduler;
-    const cleanup = new Set<Cleanup>();
+    const cleanup = ownedSet<Cleanup>();
     let disposed = false;
 
     function onDispose(stop: Cleanup) {
