@@ -61,6 +61,17 @@ export function destructuredDefaults({ ready = false, secondary = ready }: { rea
     return { ready, secondary, same };
 }
 
+interface CallOwner { readonly label: string }
+type ReceiverCallback = (this: CallOwner, amount: number) => string;
+
+export function withReceiver(make: (this: void) => ReceiverCallback, owner: (this: void) => CallOwner, value: (this: void) => number) {
+    return make().call(owner(), value());
+}
+
+export function customCall(service: { call(this: CallOwner, suffix: string): string; label: string }) {
+    return service.call("!");
+}
+
 type HostArgs = (boolean | undefined)[];
 type HostArity = (this: void, prefix: string, ...args: HostArgs) => number;
 

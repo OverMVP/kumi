@@ -33,8 +33,9 @@ function drains(cast: UnitCast) {
 /** Drive the fill natively when WoW supplies a duration, with a readable timing fallback. */
 export function createCastClock(this: void, { view, bar, text, hideOnFinish = true, onFinish, wrapTick }: CastClockOptions) {
     const clearTimer = (bar as CastBar).ClearTimerDuration;
-    const directions = api.Enum?.StatusBarTimerDirection;
-    const interpolation = api.Enum?.StatusBarInterpolation?.Immediate;
+    const enums = api.Enum;
+    const directions = enums?.StatusBarTimerDirection;
+    const interpolation = enums === undefined ? undefined : enums.StatusBarInterpolation?.Immediate;
     const formattedText = text?.SetFormattedText as ((this: FontString, format: string, value: number | SecretValue<number>) => void) | undefined;
     let active: ActiveCast | undefined;
     let animation: AnimationGroup | undefined;
@@ -79,7 +80,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
     }
 
     function tickNative(this: void, cast: UnitCast) {
-        if (!text || !formattedText) return;
+        if (text === undefined || formattedText === undefined) return;
         const refreshed = getUnitCastDuration(cast.unit, cast.channel, cast.empowerStages !== undefined);
         const duration = isSecret(refreshed) || refreshed !== undefined ? refreshed : cast.duration;
         if (isSecret(duration) || duration !== undefined) {
@@ -105,7 +106,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
         const now = api.GetTime();
         const progress = Math.max(0, Math.min(1, (now - active.start) / Math.max(0.001, active.end - active.start)));
         bar.SetValue(active.drains ? 1 - progress : progress);
-        if (active.showText && text && formattedText && now >= nextTextAt) {
+        if (active.showText && text !== undefined && formattedText !== undefined && now >= nextTextAt) {
             formattedText.call(text, secondsFormat, Math.max(0, active.end - now));
             nextTextAt = now + textInterval;
         }
@@ -128,15 +129,15 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
     function play(this: void) {
         if (!active || reveal(view.IsVisible()) !== true) return;
         if (active.kind === "fallback") {
-            if (!driver) {
+            if (driver === undefined) {
                 driver = createFrame("Frame", undefined, view);
                 driver.SetScript("OnUpdate", wrapTick?.(tickFallback) ?? tickFallback);
             }
             driver.Show();
             tickFallback();
-        } else if (active.showText && text && formattedText) {
+        } else if (active.showText && text !== undefined && formattedText !== undefined) {
             tickNative(active.cast);
-            if (!animation) {
+            if (animation === undefined) {
                 animation = view.CreateAnimationGroup();
                 animation.SetLooping("REPEAT");
                 animation.CreateAnimation("Animation").SetDuration(textInterval);

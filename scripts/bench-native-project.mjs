@@ -318,6 +318,14 @@ function(addon, native)
     assert(missing.empty == nil and missing.flag == nil and missing.chosen == true)
     assert(kept.empty == nil and kept.flag == false and kept.chosen == false)
     assert(addon.mutuallyRecursive(6) == true and addon.mutuallyRecursive(7) == false)
+    local order, owner = {}, { label = "format" }
+    assert(addon.withReceiver(function()
+        order[#order + 1] = "lookup"
+        return function(self, amount) assert(self == owner); return self.label .. amount end
+    end, function() order[#order + 1] = "owner"; return owner end,
+        function() order[#order + 1] = "value"; return 42 end) == "format42")
+    assert(table.concat(order, "|") == "lookup|owner|value")
+    assert(addon.customCall({ label = "custom", call = function(self, suffix) return self.label .. suffix end }) == "custom!")
     local options = addon.staticOptions()
     assert(#options == 1 and options[1][1] == "alignment" and table.concat(options[1][2], "|") == "start|center|stretch")
     local flags = addon.seededFlags()

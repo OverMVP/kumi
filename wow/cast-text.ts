@@ -27,7 +27,7 @@ export function paintCastSpell(this: void, name: FontString, icon: Texture | und
     }
     if (!named) name.SetText("");
     const report = nameSource + " " + String(named);
-    if (!icon) return report;
+    if (icon === undefined) return report;
 
     let shown = false;
     if (isSecret(display.icon) || display.icon !== undefined) {

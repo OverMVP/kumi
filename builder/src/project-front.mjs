@@ -669,6 +669,24 @@ function optionalCall(node, signature) {
     callArguments(node.arguments);
 }
 
+function nativeReceiverCall(node, declaration) {
+    if (!ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== "call"
+        || !declaration || !ts.isMethodSignature(declaration) || !ts.isInterfaceDeclaration(declaration.parent)
+        || !["Function", "CallableFunction"].includes(declaration.parent.name.text)
+        || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+    const target = node.expression.expression;
+    const signatures = checker.getTypeAtLocation(target).getCallSignatures();
+    if (!node.arguments.length || ts.isSpreadElement(node.arguments[0]) || !signatures.length
+        || signatures.some(signature => !signature.thisParameter
+            || !tableType(checker.getTypeOfSymbolAtLocation(signature.thisParameter, target)))) {
+        unsupported(node, "Function.call requires a callable with an explicit table receiver");
+    }
+    emit("call", node.arguments.length);
+    expression(target);
+    callArguments(node.arguments);
+    return true;
+}
+
 function call(node, mode = "scalar") {
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
@@ -687,6 +705,7 @@ function call(node, mode = "scalar") {
     const declaration = signature.getDeclaration();
     if (node.flags & ts.NodeFlags.OptionalChain) return optionalCall(node, signature);
     if (nativeStringCall(node, declaration)) return;
+    if (nativeReceiverCall(node, declaration)) return;
     if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
         emit("call", 1);
         emit("global", "isLuaArray");
