@@ -57,6 +57,11 @@ local function arrayMap(array, map)
     for index = 1, #array do result[index] = map(array[index], index - 1, array) end
     return result
 end
+
+local function arrayAppend(target, source)
+    local offset = #target
+    for index = 1, #source do target[offset + index] = source[index] end
+end
 local function arrayFlatMap(array, map)
     local result = {}
     local next = 1

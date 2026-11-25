@@ -269,7 +269,7 @@ function denseArrayReference(node) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.QuestionQuestionToken) {
         return denseArrayReference(node.left) && denseArrayReference(node.right);
     }
-    if (ts.isArrayLiteralExpression(node) && node.elements.length === 0) return true;
+    if (ts.isArrayLiteralExpression(node)) return true;
     if (collectionSnapshot(node)) return true;
     if (ts.isCallExpression(node) && ["keys", "entries"].some(name => standardMember(node.expression, "Object", name))) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
@@ -974,6 +974,16 @@ function expression(node) {
         }
         emit("array", node.elements.length);
         for (const element of node.elements) {
+            if (ts.isSpreadElement(element)) {
+                const source = element.expression;
+                const type = checker.getTypeAtLocation(source);
+                const item = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
+                if (!item || !(denseArrayReference(source) || knownTuple(type))) unsupported(element, "Array spread requires a proven dense sequence");
+                denseType(element, item);
+                emit("spread-array");
+                expression(source);
+                continue;
+            }
             denseValue(element);
             expression(element);
         }
@@ -1419,6 +1429,7 @@ function staticData(node) {
     if (ts.isStringLiteral(node) || ts.isNumericLiteral(node) || [K.TrueKeyword, K.FalseKeyword, K.NullKeyword].includes(node.kind)) return true;
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return staticData(node.expression);
     if (ts.isPrefixUnaryExpression(node)) return node.operator === K.MinusToken && ts.isNumericLiteral(node.operand);
+    if (ts.isIdentifier(node)) return node.text === "undefined" && !checker.getSymbolAtLocation(node)?.declarations?.length;
     if (ts.isArrayLiteralExpression(node)) return node.elements.every(staticData);
     return ts.isObjectLiteralExpression(node) && node.properties.every(property => ts.isPropertyAssignment(property)
         && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && staticData(property.initializer));
@@ -1438,16 +1449,19 @@ function moduleInitializer(node) {
     }
     if (ts.isPropertyAccessExpression(node)) return moduleInitializer(node.expression);
     if (ts.isArrayLiteralExpression(node)) {
-        for (const element of node.elements) moduleInitializer(element);
+        for (const element of node.elements) moduleInitializer(ts.isSpreadElement(element) ? element.expression : element);
         return;
     }
     if (ts.isObjectLiteralExpression(node)) {
         for (const property of node.properties) {
             if (ts.isPropertyAssignment(property)) moduleInitializer(property.initializer);
+            else if (ts.isSpreadAssignment(property)) moduleInitializer(property.expression);
             else if (!ts.isShorthandPropertyAssignment(property)) unsupported(property);
         }
         return;
     }
+    if (ts.isCallExpression(node) && node.arguments.length === 1
+        && ["keys", "entries"].some(name => standardMember(node.expression, "Object", name))) return moduleInitializer(node.arguments[0]);
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken) {
         const symbol = checker.getSymbolAtLocation(node.expression);
         const staticArguments = node.arguments.every(staticData);

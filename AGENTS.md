@@ -213,6 +213,8 @@ Resolve qualified classic JSX factories through their checker symbols, and requi
 
 Limit native object spread to materialized records from known object literals and compiled record factories. Copy own fields in spread order. Keep host and structural objects on the normal property access path.
 
+Preserve array spread and expression evaluation order. Emit a Lua table constructor for a dense final spread and emit ordered appends when later entries follow a spread.
+
 Lower standard numeric operations by their checker symbols. Keep TypeScript remainder, finite checks, NaN and signed zero semantics when crossing to Lua 5.1.
 
 Represent `null` and `undefined` as Lua `nil` for WoW. Keep `false` as a value through nullish defaults, positional results and comparisons.

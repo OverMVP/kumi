@@ -12,6 +12,8 @@ const moduleContext = createContext<number>();
 let moduleEntries = 0;
 const initialSizes = [420, 120];
 const textPattern = luaString.char(37) + "a+";
+const alignments = ["center", "stretch"] as const;
+const optionEntries = Object.entries({ alignment: ["start", ...alignments] as const });
 
 export function enterModule() {
     moduleEntries = moduleEntries + 1;
@@ -20,6 +22,14 @@ export function enterModule() {
 
 export function initialLayout() {
     return initialSizes;
+}
+
+export function staticOptions() {
+    return optionEntries;
+}
+
+export function assembleOptions(first: (this: void) => string, fill: (this: void) => readonly [string, boolean], last: (this: void) => string) {
+    return [first(), ...fill(), last()];
 }
 
 export function readRest(first: string, ...values: (boolean | undefined)[]) {

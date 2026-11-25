@@ -86,6 +86,11 @@ enum ObjectPart {
     Spread(String),
 }
 
+enum ArrayPart {
+    Value(String),
+    Spread(String),
+}
+
 impl<'a> Emitter<'a> {
     fn record(&mut self) -> Compile<(&'a str, Vec<&'a str>)> {
         let mut parts = self
@@ -261,13 +266,7 @@ impl<'a> Emitter<'a> {
                 _,
             ) => Ok(format!("({})", self.call(tag, &args, indent)?)),
             ("object", [count]) => self.object(count.parse()?, indent),
-            ("array", [count]) => {
-                let mut entries = Vec::new();
-                for _ in 0..count.parse::<usize>()? {
-                    entries.push(self.expression(indent)?);
-                }
-                Ok(format!("{{ {} }}", entries.join(", ")))
-            }
+            ("array", [count]) => self.array(count.parse()?, indent),
             ("array-copy", []) => Ok(format!("{{ unpack({}) }}", self.expression(indent)?)),
             ("arrow", names) => {
                 let (names, prologue) = parameters(names, false, indent + 1)?;
@@ -324,6 +323,40 @@ impl<'a> Emitter<'a> {
             parts.push(quote(&decode(tail)?));
         }
         Ok(format!("({})", parts.join(" .. ")))
+    }
+
+    fn array(&mut self, count: usize, indent: usize) -> Compile<String> {
+        let mut parts = Vec::with_capacity(count);
+        let mut mixed = false;
+        for index in 0..count {
+            if self.records.clone().next() == Some("spread-array") {
+                self.records.next();
+                parts.push(ArrayPart::Spread(self.expression(indent)?));
+                mixed |= index + 1 != count;
+            } else {
+                parts.push(ArrayPart::Value(self.expression(indent)?));
+            }
+        }
+        if !mixed {
+            let entries = parts
+                .into_iter()
+                .map(|part| match part {
+                    ArrayPart::Value(value) => value,
+                    ArrayPart::Spread(source) => format!("unpack({source})"),
+                })
+                .collect::<Vec<_>>();
+            return Ok(format!("{{ {} }}", entries.join(", ")));
+        }
+        self.arrays = true;
+        let mut out = String::from("(function() local values = {}; ");
+        for part in parts {
+            match part {
+                ArrayPart::Value(value) => write!(out, "values[#values + 1] = {value}; ")?,
+                ArrayPart::Spread(source) => write!(out, "arrayAppend(values, {source}); ")?,
+            }
+        }
+        out.push_str("return values end)()");
+        Ok(out)
     }
 
     fn object(&mut self, count: usize, indent: usize) -> Compile<String> {

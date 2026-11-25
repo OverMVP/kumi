@@ -255,6 +255,15 @@ function(addon, native)
     assert(missing.empty == nil and missing.flag == nil and missing.chosen == true)
     assert(kept.empty == nil and kept.flag == false and kept.chosen == false)
     assert(addon.mutuallyRecursive(6) == true and addon.mutuallyRecursive(7) == false)
+    local options = addon.staticOptions()
+    assert(#options == 1 and options[1][1] == "alignment" and table.concat(options[1][2], "|") == "start|center|stretch")
+    local optionOrder = {}
+    local assembled = addon.assembleOptions(
+        function() optionOrder[#optionOrder + 1] = "first"; return "start" end,
+        function() optionOrder[#optionOrder + 1] = "spread"; return { "center", false } end,
+        function() optionOrder[#optionOrder + 1] = "last"; return "end" end)
+    assert(table.concat(optionOrder, "|") == "first|spread|last" and #assembled == 4
+        and assembled[1] == "start" and assembled[2] == "center" and assembled[3] == false and assembled[4] == "end")
     local defaults = addon.destructuredDefaults({ ready = true })
     -- The previous compiler reads the later default before initializing the destructured binding.
     assert(defaults.ready and defaults.secondary and defaults.same == (native and true or nil))
