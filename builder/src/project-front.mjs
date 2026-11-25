@@ -174,6 +174,18 @@ function expression(node) {
         return expression(node.expression);
     }
     if (ts.isCallExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) return call(node);
+    if (ts.isArrayLiteralExpression(node)) {
+        emit("array", node.elements.length);
+        for (const element of node.elements) {
+            const type = checker.getTypeAtLocation(element);
+            const alternatives = type.isUnion() ? type.types : [type];
+            if (alternatives.some(value => value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter))) {
+                unsupported(element, "A Lua array literal requires dense, readable elements");
+            }
+            expression(element);
+        }
+        return;
+    }
     if (ts.isObjectLiteralExpression(node)) {
         emit("object", node.properties.length);
         for (const property of node.properties) {
@@ -309,7 +321,41 @@ function moduleOf(node) {
 
 function inRoot(root, file) {
     const path = relative(root, file);
-    return !isAbsolute(path) && !path.split(/[\\/]/)[0].startsWith("..");
+    return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
+}
+
+function moduleInitializer(node) {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
+        return moduleInitializer(node.expression);
+    }
+    if (ts.isIdentifier(node) || ts.isArrowFunction(node) || ts.isStringLiteral(node)
+        || ts.isNumericLiteral(node) || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return;
+    if (ts.isArrayLiteralExpression(node)) {
+        for (const element of node.elements) moduleInitializer(element);
+        return;
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+        for (const property of node.properties) {
+            if (ts.isPropertyAssignment(property)) moduleInitializer(property.initializer);
+            else if (!ts.isShorthandPropertyAssignment(property)) unsupported(property);
+        }
+        return;
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken) {
+        const symbol = checker.getSymbolAtLocation(node.expression);
+        if (symbol?.flags & ts.SymbolFlags.Alias && bindings.has(symbol)) {
+            // Imported modules are initialized. Literal arguments cannot run
+            // code in this module before its remaining bindings are initialized.
+            if (node.arguments.every(arg => ts.isStringLiteral(arg) || ts.isNumericLiteral(arg)
+                || arg.kind === K.TrueKeyword || arg.kind === K.FalseKeyword)) return;
+            const target = checker.getAliasedSymbol(symbol);
+            const declaration = target.valueDeclaration;
+            if (target.name === "createSignalFactory" && declaration &&
+                relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/signal-kernel.ts"
+                && node.arguments.every(arg => ts.isIdentifier(arg) || ts.isArrowFunction(arg))) return;
+        }
+    }
+    unsupported(node, "Module initialization requires static data or an initialized import with safe arguments");
 }
 
 async function visit(file, origin) {
@@ -354,15 +400,19 @@ async function visit(file, origin) {
         for (const dependency of imports) emit("import", ...dependency);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
-            if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.Const
+            if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.BlockScoped
                 && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
                 const [declaration, ...rest] = node.declarationList.declarations;
-                if (rest.length || !declaration.initializer || !ts.isIdentifier(declaration.initializer)) {
-                    unsupported(node, "Module constants currently alias one known value");
-                }
+                if (rest.length) unsupported(node, "Expected one module binding per statement");
                 const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
-                emit("constant", exported ? text(propertyName(declaration.name)) : "-", identifier(declaration.name));
-                expression(declaration.initializer);
+                if (exported && !(node.declarationList.flags & ts.NodeFlags.Const)) {
+                    unsupported(node, "Exported mutable bindings require a live module export");
+                }
+                emit("binding", exported ? text(propertyName(declaration.name)) : "-", identifier(declaration.name));
+                if (declaration.initializer) {
+                    moduleInitializer(declaration.initializer);
+                    expression(declaration.initializer);
+                } else emit("literal", "nil");
                 continue;
             }
             if (!ts.isFunctionDeclaration(node)) unsupported(node, "Module scope accepts imports, types and function declarations");

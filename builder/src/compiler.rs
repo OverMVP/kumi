@@ -102,6 +102,13 @@ impl<'a> Emitter<'a> {
                 }
                 Ok(format!("{{ {} }}", fields.join(", ")))
             }
+            ("array", [count]) => {
+                let mut entries = Vec::new();
+                for _ in 0..count.parse::<usize>()? {
+                    entries.push(self.expression(indent)?);
+                }
+                Ok(format!("{{ {} }}", entries.join(", ")))
+            }
             ("arrow", names) => {
                 let names = names
                     .iter()
@@ -295,7 +302,7 @@ impl<'a> Emitter<'a> {
         let mut exports = String::new();
         let mut declarations = String::new();
         let mut functions = String::new();
-        let mut constants = String::new();
+        let mut initialization = String::new();
         loop {
             let (tag, args) = self.record()?;
             match (tag, args.as_slice()) {
@@ -332,12 +339,12 @@ impl<'a> Emitter<'a> {
                         writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
                     }
                 }
-                ("constant", [export, name]) => {
+                ("binding", [export, name]) => {
                     let local = identifier(name)?;
                     if locals.len() >= 190 || locals.contains(&local) {
                         return Err("Invalid or excessive Lua module locals".into());
                     }
-                    writeln!(constants, "{local} = {}", self.expression(0)?)?;
+                    writeln!(initialization, "{local} = {}", self.expression(0)?)?;
                     if *export != "-" {
                         writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
                     }
@@ -352,7 +359,7 @@ impl<'a> Emitter<'a> {
             writeln!(out, "local {local}")?;
         }
         out.push_str(&functions);
-        out.push_str(&constants);
+        out.push_str(&initialization);
         out.push_str(&exports);
         out.push_str("return module\n");
         Ok(out)

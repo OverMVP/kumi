@@ -17,6 +17,8 @@ The [scope fixture](../examples/native-compiler/scope.ts) builds with the real [
 
 The scope fixture also checks optional access on object-typed locals and nil coalescing. A fallback evaluates once and only when its input is nil. A tail return lowers to a branch without allocating a closure. Boolean short-circuit operators require compatible truthiness on the left operand.
 
+The linker initializes each module once in dependency order. A module can keep private mutable state and export fixed bindings. Module initializers admit plain data and calls with safe arguments to initialized imports. An exported mutable binding or an initializer that can run code in a partially initialized module stops the build. The regression covers a diamond import that retains one shared state.
+
 Forwarding multiple returns, general classes, reactive scope and scheduling, TSX and CSS integration require further work. Keep standalone artifacts out of the production TOC until the relevant target passes the full Lua regression.
 
 Expected failures flow through `Result`. `@kumi/wow` exports a `protect` boundary backed by Lua `pcall` for native calls that can raise an error. Keep `try`, `catch`, `finally`, and `throw` out of framework source. The target host supplies protection when it invokes third-party code.

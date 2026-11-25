@@ -40,10 +40,15 @@ const dependent = join(fixtures, "dependent.ts");
 const unsupported = join(fixtures, "unsupported.ts");
 const typeOnly = join(fixtures, "type-only.ts");
 const receiver = join(fixtures, "implicit-self.ts");
+const diamond = join(fixtures, "diamond.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
 await writeFile(receiver, "export function run(host: { write(): void }) { host.write(); }\n");
+await writeFile(join(fixtures, "shared.ts"), "let value = 0;\nexport function tick() { value = value + 1; return value; }\n");
+await writeFile(join(fixtures, "branch.ts"), 'import { tick } from "./shared";\nexport function advance() { return tick(); }\n');
+await writeFile(diamond, 'import { tick } from "./shared";\nimport { advance } from "./branch";\n'
+    + "export function run() { return { first: tick(), second: advance() }; }\n");
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -84,6 +89,8 @@ try {
     assert.equal(implicit.status, 1, implicit.stderr);
     assert.match(implicit.stderr, /implicit-self\.ts:1:\d+: Method signatures require an explicit this type/u);
     check(compileFixture(typeOnly));
+    check(compileFixture(diamond));
+    await copyFile(join(root, ".kumi/compiler/diamond.lua"), join(output, "diamond.lua"));
     await writeFile(join(output, "diagnostics.txt"), circular.stderr + invalid.stderr + implicit.stderr);
 } finally {
     await rm(clean, { recursive: true, force: true });
@@ -180,6 +187,9 @@ end
 report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}}
 abi = """
 function(addon)
+    local initial = addon.initialLayout()
+    assert(initial[1] == 420 and initial[2] == 120)
+    assert(addon.enterModule().value == 1 and addon.enterModule().value == 2)
     local scope = addon.createScope()
     assert(scope.current() == nil)
     local outer = scope.run("outer", function()
@@ -217,6 +227,11 @@ function(addon)
     assert(addon.shouldShow(true, default) == true and right == 2)
 end
 """
+linked = LuaRuntime(unpack_returned_tuples=True)
+linked.execute("require = nil")
+diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
+values = diamond.run()
+assert values.first == 1 and values.second == 2, "diamond imports created separate module instances"
 for variant in ["legacy", "native"]:
     samples = []
     for _ in range(3):

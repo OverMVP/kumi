@@ -3,6 +3,19 @@ import { protect, protectNative } from "../../wow/protect";
 import type { Frame } from "../../wow/frames";
 import type { LuaMultiReturn } from "@kumi/wow-generated";
 
+const moduleContext = createContext<number>();
+let moduleEntries = 0;
+const initialSizes = [420, 120];
+
+export function enterModule() {
+    moduleEntries = moduleEntries + 1;
+    return moduleContext.run(moduleEntries, moduleContext.use, protect);
+}
+
+export function initialLayout() {
+    return initialSizes;
+}
+
 export function createScope() {
     const context = createContext<string>();
     const run = <Value>(value: string, render: (this: void) => Value) => context.run(value, render, protect);
