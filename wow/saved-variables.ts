@@ -25,7 +25,7 @@ export function savedVariablesStorage<State extends Record<string, SavedValue>>(
         return ok(stored);
     }
 
-    function valid<K extends keyof State>(field: K, value: unknown): value is State[K] {
+    function valid<K extends keyof State & string>(field: K, value: unknown): value is State[K] {
         return typeof value === typeof defaults[field] && (typeof value !== "number" || Number.isFinite(value));
     }
 

@@ -1,4 +1,5 @@
 import { createContext } from "../../src/context";
+import type { OwnedRecord } from "../../src/owned-collections";
 import { createFrame, createdWithSecureStateHandler, smoothStatusBarValue, type Frame, type StatusBar } from "../../wow/frames";
 import { rawField, setRawField, weakKeys } from "../../wow/lua-table";
 import { luaString } from "../../wow/lua-string";
@@ -15,6 +16,8 @@ const textPattern = luaString.char(37) + "a+";
 const alignments = ["center", "stretch"] as const;
 const optionEntries = Object.entries({ alignment: ["start", ...alignments] as const });
 const presetFlags = new Set([false, true, false]);
+const staticStyle = { visible: false, width: 420 };
+export const { visible: initialVisibility, width: initialWidth } = staticStyle;
 
 export function enterModule() {
     moduleEntries = moduleEntries + 1;
@@ -265,6 +268,18 @@ export function copyFlags() {
     const first = { ...defaults, visible: false };
     const second = { ...first, count: 2 };
     return { defaults, first, second };
+}
+
+export function optionalFlags(read: (this: void) => OwnedRecord<{ visible: boolean }> | undefined) {
+    return { visible: true, ...read(), width: 420 };
+}
+
+function addStyle(data: { visible: boolean }, extra?: { width: number }) {
+    return { ...data, ...extra, angle: Math.PI / 2 - Math.atan2(0, 1) };
+}
+
+export function authoredFlags() {
+    return { simple: addStyle({ visible: false }), width: addStyle({ visible: true }, { width: 420 }) };
 }
 
 export function readHostValue(value: unknown) {

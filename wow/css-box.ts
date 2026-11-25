@@ -1,4 +1,5 @@
 import type { Element, NativeStyle } from "../src/elements";
+import type { OwnedRecord } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { StyleEnvironment } from "../src/style-variables";
@@ -50,7 +51,7 @@ export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: 
     const style = props.style;
     if (decorativeBorder || style?.border === undefined) return props;
     const adjusted = scope.computedResult(() => padding(style, live), "CSS border padding");
-    return { ...props, style: { ...style, padding: adjusted } };
+    return { ...props as OwnedRecord<FrameProps>, style: { ...style as OwnedRecord<NativeStyle>, padding: adjusted } };
 }
 
 function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle, decorativeBorder = false): Result<Frame> {
@@ -83,7 +84,7 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
     if (scroll.failure !== undefined) return scroll.failure;
     scroll.frame.SetAllPoints(content.value);
     const display = style.display === "grid" ? "grid" : "flex";
-    const contentStyle: NativeStyle = { ...style, display, flexDirection: style.flexDirection ?? "column" };
+    const contentStyle: NativeStyle = { ...style as OwnedRecord<NativeStyle>, display, flexDirection: style.flexDirection ?? "column" };
     // The viewport uses the declared height. The scroll child uses its content's height.
     contentStyle.width = undefined;
     contentStyle.height = undefined;

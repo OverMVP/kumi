@@ -1,4 +1,6 @@
+import type { CssTokenRecipe } from "../src/css-v1";
 import type { Element } from "../src/elements";
+import type { OwnedReadonlyArray, OwnedRecord } from "../src/owned-collections";
 import type { ReadonlyRef } from "../src/reactivity";
 import { fail, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -37,6 +39,18 @@ function confirmRightInset(frame: Frame, parent: Frame, inset: number): Failure 
     }
 }
 
+function rightOnly(recipes?: readonly CssTokenRecipe[]) {
+    if (recipes === undefined) return false;
+    return (recipes as OwnedReadonlyArray<CssTokenRecipe>).every(recipe => {
+        const path = recipe.path as OwnedReadonlyArray<string | number>;
+        return path.length === 1 && path[0] === "right";
+    });
+}
+
+function invalidSide(side: unknown) {
+    return side !== undefined && (isSecret(side) || typeof side !== "number" || !Number.isFinite(side));
+}
+
 /** Place a caller-owned frame on request. Moving it to another slot cancels the previous layout. */
 export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot, scope: RuntimeScope, group: LogicalGroup,
     props: Element<"slot">["props"], animated: boolean) {
@@ -44,19 +58,20 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
     const rawRight = style?.right;
     const liveRight = !isSecret(rawRight) && typeof rawRight === "object" && rawRight !== null;
     if (style?.position !== "absolute" || Object.entries(style).some(([key, value]) => value !== undefined && !positioning.has(key)
-        && !(key === "styleTokens" && liveRight && style.styleTokens?.every(recipe => recipe.path.length === 1 && recipe.path[0] === "right")))
+        && !(key === "styleTokens" && liveRight && rightOnly(style.styleTokens)))
         || animated || anchor !== undefined || props.cssVars !== undefined
         || width !== undefined || height !== undefined || fullWidth || opacity !== undefined || shown !== undefined || nodeRef !== undefined) {
         return fail("A borrowed slot supports only static CSS absolute positioning");
     }
     const { left, right, top, bottom, margin, autoMargin } = style;
+    const centered = Array.isArray(autoMargin) ? autoMargin as unknown as readonly [boolean, boolean, boolean, boolean] : undefined;
     if ((liveRight && left !== undefined)
-        || [left, liveRight ? undefined : right, top, bottom].some(side =>
-            side !== undefined && (isSecret(side) || typeof side !== "number" || !Number.isFinite(side)))
-        || (margin !== undefined && margin !== 0 && (!Array.isArray(margin) || margin.some(side => side !== 0)))
-        || (autoMargin !== undefined && !Array.isArray(autoMargin))
-        || (left !== undefined && right !== undefined && !(autoMargin?.[1] && autoMargin[3]))
-        || (top !== undefined && bottom !== undefined && !(autoMargin?.[0] && autoMargin[2]))) {
+        || invalidSide(left) || (!liveRight && invalidSide(right)) || invalidSide(top) || invalidSide(bottom)
+        || (margin !== undefined && margin !== 0 && (!Array.isArray(margin)
+            || (margin as unknown as OwnedReadonlyArray<unknown>).some(side => side !== 0)))
+        || (autoMargin !== undefined && centered === undefined)
+        || (left !== undefined && right !== undefined && !(centered?.[1] && centered[3]))
+        || (top !== undefined && bottom !== undefined && !(centered?.[0] && centered[2]))) {
         return fail("A borrowed slot must retain the frame's own dimensions");
     }
     const branch = mountLogicalGroup(scope, group);
@@ -127,7 +142,8 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             handled = request;
             return;
         }
-        const points: Parameters<Frame["SetPoint"]>[] = [];
+        type FramePoint = Parameters<Frame["SetPoint"]>;
+        const points: { point: FramePoint[0]; relative: FramePoint[1]; edge: FramePoint[2]; x: number | undefined; y: number | undefined }[] = [];
         const count = reveal(frame.GetNumPoints());
         if (count === undefined) return fail("The borrowed frame anchors are unreadable");
         for (let index = 1; index <= count; index++) {
@@ -136,7 +152,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             if (point === undefined || isSecret(relative) || isSecret(edge) || isSecret(x) || isSecret(y)) {
                 return fail("The borrowed frame anchor is unreadable");
             }
-            points.push([point, reveal(relative) as Frame | undefined, reveal(edge), reveal(x), reveal(y)]);
+            points.push({ point, relative: reveal(relative) as Frame | undefined, edge: reveal(edge), x: reveal(x), y: reveal(y) });
         }
         const owner = scope.fork();
         const replaced = active?.placementOnly === false && active.frame !== frame ? active.frame : undefined;
@@ -147,7 +163,8 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
             if (reveal(frame.GetParent()) !== parent) return fail("The client did not adopt the frame for the native slot");
             changedPoints = true;
             frame.ClearAllPoints();
-            const failure = bindAbsolutePosition(frame, parent, owner, liveRight ? { ...style, right: inset } : style, undefined, undefined)
+            const fixed = liveRight ? { ...style as OwnedRecord<typeof style>, right: inset } : style;
+            const failure = bindAbsolutePosition(frame, parent, owner, fixed, undefined, undefined)
                 ?? (inset === undefined ? undefined : confirmRightInset(frame, parent, inset))
                 ?? (placementOnly ? undefined : show(frame));
             if (failure !== undefined) return failure;
@@ -174,7 +191,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
                 if (isSecret(restoredParent) || restoredParent !== previousParent) return fail("The original parent was not restored");
                 if (changedPoints) {
                     frame.ClearAllPoints();
-                    for (const [point, relative, edge, x, y] of points) frame.SetPoint(point, relative, edge, x, y);
+                    for (const { point, relative, edge, x, y } of points) frame.SetPoint(point, relative, edge, x, y);
                 }
                 if (previousShown !== undefined && reveal(frame.IsShown()) !== previousShown) frame.SetShown(previousShown);
                 if (hidReplaced && replaced !== undefined && active?.frame === replaced && reveal(replaced.GetParent()) === parent) {

@@ -136,7 +136,7 @@ const hostGlobals = new Map([
     ["pairs", ["wow/special-window.ts"]],
     ["table", ["wow/special-window.ts"]],
     ["type", ["wow/special-window.ts"]],
-    ["tonumber", ["wow/aura-countdown.ts"]],
+    ["tonumber", ["wow/aura-countdown.ts", "wow/number-input.ts"]],
 ]);
 
 function hostGlobal(symbol) {
@@ -603,12 +603,13 @@ function collectionMember(declaration, receiver) {
 }
 
 const numericMembers = {
-    Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", sqrt: "math.sqrt", min: "numberMin", max: "numberMax", round: "numberRound" },
+    Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", sqrt: "math.sqrt", atan2: "math.atan2",
+        min: "numberMin", max: "numberMax", round: "numberRound" },
     Number: { isFinite: "numberFinite", isNaN: "numberNaN", isInteger: "numberInteger" },
 };
 
 const arrayCallbacks = { every: "arrayEvery", some: "arraySome", forEach: "arrayForEach", map: "arrayMap",
-    filter: "arrayFilter", findIndex: "arrayFindIndex", flatMap: "arrayFlatMap" };
+    filter: "arrayFilter", find: "arrayFind", findIndex: "arrayFindIndex", flatMap: "arrayFlatMap" };
 
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
@@ -931,7 +932,7 @@ function call(node, mode = "scalar") {
             return;
         }
         if (Object.hasOwn(arrayCallbacks, method) && node.arguments.length === 1) {
-            if (method === "filter" || method === "findIndex") {
+            if (["every", "some", "filter", "find", "findIndex"].includes(method)) {
                 const signatures = checker.getTypeAtLocation(node.arguments[0]).getCallSignatures();
                 if (!signatures.length || signatures.some(signature => !luaTruthValue(checker.getReturnTypeOfSignature(signature)))) {
                     unsupported(node.arguments[0], "Array predicate must have a Lua-compatible truth value");
@@ -1029,6 +1030,59 @@ function nativeRecord(node) {
     return returns.length > 0 && returns.every(value => value && ts.isObjectLiteralExpression(value));
 }
 
+function nativeSpreadMode(node) {
+    const type = checker.getTypeAtLocation(node);
+    const source = checker.getNonNullableType(type);
+    if (nativeRecord(node) || isOwnedRecord(source) || source.flags & T.Never) return knownPresent(type) ? "present" : "nullable";
+}
+
+const parameterRecord = new WeakMap();
+
+function privateRecordParameter(parameter) {
+    if (!parameter || !ts.isParameter(parameter) || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return false;
+    if (parameterRecord.has(parameter)) return parameterRecord.get(parameter);
+    const owner = parameter.parent;
+    if (!ts.isFunctionDeclaration(owner) || !owner.name || !owner.body) return false;
+    const file = owner.getSourceFile();
+    const symbol = checker.getSymbolAtLocation(owner.name);
+    const binding = checker.getSymbolAtLocation(parameter.name);
+    if (!symbol || [...exportSymbols(file).values()].some(value => runtimeTarget(value) === symbol)) return false;
+    const index = owner.parameters.filter(current => !ts.isIdentifier(current.name) || current.name.text !== "this").indexOf(parameter);
+    if (index < 0) return false;
+    parameterRecord.set(parameter, false);
+    let called = false;
+    function rejects(node) {
+        if (ts.isTypeNode(node)) return;
+        if (ts.isIdentifier(node) && node !== owner.name) {
+            const value = ts.isShorthandPropertyAssignment(node.parent)
+                ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+            if (value === binding && ts.isAssignmentTarget(node)) return true;
+            if (value === symbol) {
+                const call = node.parent;
+                if (!ts.isCallExpression(call) || call.expression !== node || call.arguments.some(ts.isSpreadElement)) return true;
+                called = true;
+                const argument = call.arguments[index];
+                const mode = argument === undefined ? "nullable" : nativeSpreadMode(argument);
+                return mode === undefined || mode === "nullable" && parameter.initializer !== undefined
+                    && nativeSpreadMode(parameter.initializer) === undefined;
+            }
+        }
+        return ts.forEachChild(node, child => rejects(child) || undefined);
+    }
+    const proven = !rejects(file) && called;
+    parameterRecord.set(parameter, proven);
+    return proven;
+}
+
+function nativeSpread(node) {
+    const mode = nativeSpreadMode(node);
+    if (mode !== undefined) return mode;
+    if (ts.isIdentifier(node) && privateRecordParameter(valueSymbol(node)?.valueDeclaration)) {
+        return knownPresent(checker.getTypeAtLocation(node)) ? "present" : "nullable";
+    }
+    unsupported(node, "Object spread requires a proven native record");
+}
+
 const jsxEntities = { amp: "&", apos: "'", gt: ">", lt: "<", nbsp: "\u00a0", quot: '"' };
 
 function jsxString(node, value) {
@@ -1085,8 +1139,7 @@ function jsxProps(attributes) {
     emit("object", attributes.length);
     for (const attr of attributes) {
         if (ts.isJsxSpreadAttribute(attr)) {
-            if (!nativeRecord(attr.expression)) unsupported(attr, "JSX spread requires a proven native record");
-            emit("spread-fields");
+            emit("spread-fields", nativeSpread(attr.expression));
             expression(attr.expression);
             continue;
         }
@@ -1172,6 +1225,7 @@ function expression(node) {
         return reference(symbol, node);
     }
     if (ts.isPropertyAccessExpression(node)) {
+        if (standardMember(node, "Math", "PI")) return emit("global", "math.pi");
         if (node.flags & ts.NodeFlags.OptionalChain && (!node.questionDotToken || node.expression.flags & ts.NodeFlags.OptionalChain)) {
             return optionalChain(node);
         }
@@ -1317,8 +1371,7 @@ function expression(node) {
                 } else emit("field", text(propertyName(property.name)));
                 expression(property.initializer);
             } else if (ts.isSpreadAssignment(property)) {
-                if (!nativeRecord(property.expression)) unsupported(property, "Object spread requires a proven native record");
-                emit("spread-fields");
+                emit("spread-fields", nativeSpread(property.expression));
                 expression(property.expression);
             } else if (ts.isMethodDeclaration(property)) objectMethod(property);
             else unsupported(property);
@@ -1450,9 +1503,13 @@ function statements(nodes, prelude = []) {
     for (const node of executable) if (!functions.includes(node)) statement(node, hoisted);
 }
 
+function boundIdentifiers(name) {
+    if (ts.isIdentifier(name)) return [name];
+    return name.elements.flatMap(element => ts.isBindingElement(element) ? boundIdentifiers(element.name) : []);
+}
+
 function bindingNames(name) {
-    if (ts.isIdentifier(name)) return [identifier(name)];
-    return name.elements.flatMap(element => ts.isBindingElement(element) ? bindingNames(element.name) : []);
+    return boundIdentifiers(name).map(identifier);
 }
 
 function bindObject(pattern, read, own, predeclared = false) {
@@ -1842,6 +1899,10 @@ function moduleInitializer(node) {
         return moduleInitializer(node.right);
     }
     if (ts.isPropertyAccessExpression(node)) return moduleInitializer(node.expression);
+    if (ts.isElementAccessExpression(node)) {
+        moduleInitializer(node.expression);
+        return moduleInitializer(node.argumentExpression);
+    }
     if (ts.isArrayLiteralExpression(node)) {
         for (const element of node.elements) moduleInitializer(ts.isSpreadElement(element) ? element.expression : element);
         return;
@@ -1877,6 +1938,13 @@ function moduleInitializer(node) {
             // Imported modules are initialized. Static data cannot run
             // code in this module before its remaining bindings are initialized.
             if (staticArguments) return;
+            if (node.arguments.every(arg => {
+                const type = checker.getTypeAtLocation(arg);
+                return knownString(type) || knownNumber(type) || Boolean(type.flags & (T.BooleanLike | T.Undefined | T.Null));
+            })) {
+                for (const argument of node.arguments) moduleInitializer(argument);
+                return;
+            }
             const target = checker.getAliasedSymbol(symbol);
             const declaration = target.valueDeclaration;
             if (target.name === "defineModule" && declaration && node.arguments.length === 1
@@ -2002,6 +2070,17 @@ async function visit(file, origin) {
                     unsupported(node, "Exported mutable bindings require a live module export");
                 }
                 for (const declaration of node.declarationList.declarations) {
+                    if (!ts.isIdentifier(declaration.name)) {
+                        if (!declaration.initializer) unsupported(declaration, "Module bindings require an initializer");
+                        moduleInitializer(declaration.initializer);
+                        const names = boundIdentifiers(declaration.name);
+                        emit("module-locals", ...names.map(identifier));
+                        if (exported) for (const name of names) emit("export-binding", text(name.text), identifier(name));
+                        emit("module-init");
+                        emit("block", 1);
+                        localDeclaration(declaration, true);
+                        continue;
+                    }
                     emit("binding", exported ? text(propertyName(declaration.name)) : "-", identifier(declaration.name));
                     if (declaration.initializer) {
                         moduleInitializer(declaration.initializer);

@@ -1,4 +1,5 @@
 import type { ElementEvents, ElementTooltip, MouseButton } from "../src/elements";
+import { ownedArray, ownedSet, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
@@ -55,7 +56,7 @@ function hit(this: void, frame: Frame, targets?: ElementEvents["inside"], logica
     const main = logical === undefined ? targetHit(frame) : hitViewNode(logical);
     if (main === true || targets === undefined) return main;
     let known = main !== undefined;
-    for (const target of targets) {
+    for (const target of targets as OwnedReadonlyArray<(typeof targets)[number]>) {
         const outside = protect(() => targetHit(target));
         if (outside.ok && outside.value === true) return true;
         if (!outside.ok || outside.value === undefined) known = false;
@@ -64,7 +65,7 @@ function hit(this: void, frame: Frame, targets?: ElementEvents["inside"], logica
 }
 
 function installScript<Script>(read: (this: void) => Script | undefined, write: (this: void, value?: Script) => void,
-    hook: (this: void, callback: Script) => Result<Cancel>, callback: Script, hookOnly: boolean, restorers: Cancel[]) {
+    hook: (this: void, callback: Script) => Result<Cancel>, callback: Script, hookOnly: boolean, restorers: OwnedArray<Cancel>) {
     if (hookOnly || read() !== undefined) {
         const registered = hook(callback);
         if (!registered.ok) return registered;
@@ -76,7 +77,7 @@ function installScript<Script>(read: (this: void) => Script | undefined, write: 
 }
 
 function changeInputFlag(read: (this: void) => boolean | undefined, write: (this: void, state: boolean) => void,
-    state: boolean, restorers: Cancel[]) {
+    state: boolean, restorers: OwnedArray<Cancel>) {
     const previous = read();
     if (previous === state) return;
     if (previous !== undefined) restorers.push(() => { if (read() === state) write(previous); });
@@ -118,9 +119,9 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
     if (registered?.ok === false) return registered;
     const lease = registered?.value;
 
-    const restorers: Cancel[] = [];
+    const restorers = ownedArray<Cancel>();
     const motion = hover || activeStyle || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined || input.tooltip !== undefined;
-    const pressed = activeStyle || (button === undefined && input.onClick !== undefined) ? new Set<MouseButton>() : undefined;
+    const pressed = activeStyle || (button === undefined && input.onClick !== undefined) ? ownedSet<MouseButton>() : undefined;
     const observesVisibility = pressed !== undefined || outside || input.onShow !== undefined || input.onHide !== undefined
         || input.tooltip !== undefined || hover;
     let hoveredTip: Cancel | undefined;
@@ -146,7 +147,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         const visibleValue = typeof frame.IsVisible === "function" ? reveal(frame.IsVisible()) : reveal(frame.IsShown());
         const shown = visibleValue === true;
         if (!shown) {
-            pressed?.clear();
+            if (pressed !== undefined) pressed.clear();
             if (activeStyle) style?.set("active", false);
             if (hover) style?.set("hover", false);
         }

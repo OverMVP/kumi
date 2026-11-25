@@ -1,6 +1,7 @@
 import { createColorTransitions, type ColorTransitions } from "../animation/color-transition";
-import type { CssFontWeight, CssTextAlign, CssTextShadow, CssV1Style } from "../src/css-v1";
+import type { CssFontWeight, CssTextAlign, CssTextShadow, CssTokenRecipe, CssV1Style } from "../src/css-v1";
 import type { Binding, Element, NativeStyle } from "../src/elements";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
@@ -54,7 +55,9 @@ export function bindEditTextAlign(this: void, edit: FrameMap["EditBox"], scope: 
     style: NativeStyle | undefined, live?: (this: void) => NativeStyle): Failure | undefined {
     const authored = reveal(style?.textAlign);
     if (authored === undefined) return;
-    if (live === undefined || style?.styleTokens?.some(recipe => recipe.path[0] === "textAlign") !== true) {
+    const tokens = live === undefined ? undefined : style?.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
+    if (live === undefined || tokens === undefined
+        || !tokens.some(recipe => (recipe.path as OwnedReadonlyArray<string | number>)[0] === "textAlign")) {
         edit.SetJustifyH(alignment[authored]);
         return;
     }

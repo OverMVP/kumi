@@ -83,7 +83,7 @@ struct Emitter<'a> {
 
 enum ObjectPart {
     Field(String, String),
-    Spread(String),
+    Spread { source: String, nullable: bool },
 }
 
 enum ArrayPart {
@@ -117,8 +117,8 @@ impl<'a> Emitter<'a> {
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
                 | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
                 | "GameFontNormal" | "DoReadyCheck" | "math.floor" | "math.ceil"
-                | "math.abs" | "math.sqrt" | "string.lower" | "string.upper" | "pairs"
-                | "table" | "type" | "tonumber")],
+                | "math.abs" | "math.sqrt" | "math.atan2" | "math.pi" | "string.lower"
+                | "string.upper" | "pairs" | "table" | "type" | "tonumber")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -133,7 +133,7 @@ impl<'a> Emitter<'a> {
                 [name @ ("isLuaArray" | "arrayIncludes" | "arrayIndexOf" | "arrayJoin"
                 | "arraySlice" | "arrayTakeTail" | "arraySplice" | "arraySpliceInsert"
                 | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
-                | "arrayFilter" | "arrayFindIndex" | "arrayFlatMap")],
+                | "arrayFilter" | "arrayFind" | "arrayFindIndex" | "arrayFlatMap")],
             ) => {
                 self.arrays = true;
                 Ok((*name).into())
@@ -406,9 +406,12 @@ impl<'a> Emitter<'a> {
                     self.expression(indent)?,
                     self.expression(indent)?,
                 )),
-                ("spread-fields", []) => {
+                ("spread-fields", [mode @ ("present" | "nullable")]) => {
                     spread = true;
-                    parts.push(ObjectPart::Spread(self.expression(indent)?));
+                    parts.push(ObjectPart::Spread {
+                        source: self.expression(indent)?,
+                        nullable: *mode == "nullable",
+                    });
                 }
                 _ => return Err("Expected object field".into()),
             }
@@ -418,7 +421,7 @@ impl<'a> Emitter<'a> {
                 .into_iter()
                 .map(|part| match part {
                     ObjectPart::Field(key, value) => format!("[{key}] = {value}"),
-                    ObjectPart::Spread(_) => unreachable!(),
+                    ObjectPart::Spread { .. } => unreachable!(),
                 })
                 .collect::<Vec<_>>();
             return Ok(format!("{{ {} }}", fields.join(", ")));
@@ -428,7 +431,13 @@ impl<'a> Emitter<'a> {
         for part in parts {
             match part {
                 ObjectPart::Field(key, value) => write!(out, "object[{key}] = {value}; ")?,
-                ObjectPart::Spread(source) => write!(out, "copyFields(object, {source}); ")?,
+                ObjectPart::Spread { source, nullable } => {
+                    if nullable {
+                        write!(out, "do local source = {source}; if source ~= nil then copyFields(object, source) end end; ")?;
+                    } else {
+                        write!(out, "copyFields(object, {source}); ")?;
+                    }
+                }
             }
         }
         out.push_str("return object end)()");
@@ -1117,6 +1126,16 @@ impl<'a> Emitter<'a> {
                         identifier(name)?
                     )?;
                 }
+                ("module-locals", names) if !names.is_empty() => {
+                    for name in names {
+                        let name = identifier(name)?;
+                        if locals.len() >= 190 || locals.contains(&name) {
+                            return Err("Invalid or excessive Lua module locals".into());
+                        }
+                        locals.push(name);
+                    }
+                }
+                ("module-init", []) => initialization.push_str(&self.block(0)?),
                 ("function", [export, name, params @ ..]) => {
                     let local = identifier(name)?;
                     if locals.len() >= 190 || locals.contains(&local) {

@@ -2,10 +2,11 @@ import { createColorTransitions, type ColorTransitions } from "../animation/colo
 import type { Ease } from "../animation/spec";
 import { resolveCssTokens } from "../src/css-tokens";
 import type { Binding, NativeStyle } from "../src/elements";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import { prepareStyleStates, type StatePaint, type StyleState } from "../src/style-states";
+import { prepareStyleStates, type StatePaint, type StateStyleVariant, type StyleState } from "../src/style-states";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
 import type { TransitionOptions } from "../src/transition";
 import type { RGBA } from "../utils/colors";
@@ -73,7 +74,7 @@ const empty: Readonly<StatePaint> = {};
 
 export function createNativePaintState(this: void, style: NativeStyle | undefined, environment?: StyleEnvironment,
     trackChanges = false, repaint?: ReadonlyRef<number>): NativePaintState | undefined {
-    const variants = style?.stateStyles;
+    const variants = style?.stateStyles as OwnedReadonlyArray<StateStyleVariant> | undefined;
     if (style === undefined || variants === undefined || variants.length === 0) return;
     const state = prepareStyleStates({}, variants);
     const current = ref(state.current());
@@ -204,7 +205,8 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
     const border = surface.css?.borderPaint;
     if (state?.usesBorderColor === true && border !== undefined && base?.border !== undefined) {
         const appearance = scope.computedResult(state.evaluate, "CSS border state");
-        for (const side of border.sides ?? borderSides) {
+        const sides = (border.sides ?? borderSides) as OwnedReadonlyArray<(typeof borderSides)[number]>;
+        for (const side of sides) {
             if (base.border[side] === undefined) continue;
             const failure = bindColorChannel(scope, () => {
                 const baseColor = border.read(side);

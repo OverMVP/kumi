@@ -1,4 +1,5 @@
 import { bindValue, type Element, type RuntimeScope } from "../src";
+import type { OwnedRecord } from "../src/owned-collections";
 import { createFrame, type Frame, type FrameMap } from "./frames";
 import { reveal } from "./native";
 
@@ -26,7 +27,7 @@ function createDefaultArea(parent: Frame) {
         if (delta === undefined || current === undefined || maximum === undefined) return;
         viewport.SetVerticalScroll(Math.max(0, Math.min(maximum, current - delta * 30)));
     });
-    return Object.assign(viewport, {
+    return Object.assign(viewport as OwnedRecord<typeof viewport>, {
         content,
         SetContentHeight(this: object, height: number) { content.SetHeight(height); },
     });

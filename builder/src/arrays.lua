@@ -130,6 +130,13 @@ local function arrayFindIndex(array, test)
     return -1
 end
 
+local function arrayFind(array, test)
+    for index = 1, #array do
+        local value = array[index]
+        if test(value, index - 1, array) then return value end
+    end
+end
+
 local function arrayAppend(target, source)
     local offset = #target
     for index = 1, #source do target[offset + index] = source[index] end

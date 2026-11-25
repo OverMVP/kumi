@@ -58,6 +58,8 @@ const auraCountdownEntry = join(root, "wow/aura-countdown.ts");
 const animationSpecEntry = join(root, "animation/spec.ts");
 const animationCycleEntry = join(root, "animation/cycle.ts");
 const viewNodesEntry = join(root, "wow/view-nodes.ts");
+const nativeViewEntry = join(root, "examples/native-compiler/native-view.tsx");
+const wowEntry = join(root, "wow/index.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -81,6 +83,7 @@ const stylesheet = join(fixtures, "stylesheet.ts");
 const foreignModule = join(fixtures, "foreign-module.ts");
 const foreignModuleConfig = join(fixtures, "foreign-module.json");
 const ambient = join(fixtures, "unknown-host.ts");
+const replacedRecord = join(fixtures, "replaced-record.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -102,6 +105,8 @@ await writeFile(stylesheet, 'import style from "./style.module.scss";\nimport * 
 await writeFile(join(fixtures, "package-lookalike.ts"), 'export function Module(): ClassDecorator { return () => {}; }\n');
 await writeFile(foreignModule, 'import { Module } from "@kumi/core";\n@Module()\nexport class Panel {}\n');
 await writeFile(ambient, 'declare function unbound(this: void): number;\nexport function read() { return unbound(); }\n');
+await writeFile(replacedRecord, 'function copy(source: { value: boolean }, replacement: { value: boolean }) {\n'
+    + '  source = replacement; return { ...source };\n}\nexport function read(replacement: { value: boolean }) { return copy({ value: true }, replacement); }\n');
 await writeFile(foreignModuleConfig, JSON.stringify({ compilerOptions: { experimentalDecorators: true,
     paths: { "@kumi/core": ["./package-lookalike.ts"] } }, files: ["./foreign-module.ts"] }));
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
@@ -144,6 +149,8 @@ try {
     check(run(pack, ["compile", animationSpecEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", animationCycleEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", viewNodesEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", nativeViewEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", wowEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -174,8 +181,12 @@ try {
     await copyFile(join(root, ".kumi/compiler/spec.lua"), join(output, "animation-spec-native.lua"));
     await copyFile(join(root, ".kumi/compiler/cycle.lua"), join(output, "animation-cycle-native.lua"));
     await copyFile(join(root, ".kumi/compiler/view-nodes.lua"), join(output, "view-nodes-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/native-view.lua"), join(output, "native-view-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/index.lua"), join(output, "wow-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
+    const wow = await readFile(join(output, "wow-native.lua"), "utf8");
+    assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(wow), "WoW adapter depends on TSTL or require");
 
     function compileFixture(file) {
         return run(pack, ["compile", relative(root, file), "--workspace", root, "--dev"], clean);
@@ -216,6 +227,9 @@ try {
     const unknownHost = compileFixture(ambient);
     assert.equal(unknownHost.status, 1, unknownHost.stderr);
     assert.match(unknownHost.stderr, /Ambient value has no native host binding/u);
+    const changedRecord = compileFixture(replacedRecord);
+    assert.equal(changedRecord.status, 1, changedRecord.stderr);
+    assert.match(changedRecord.stderr, /Object spread requires a proven native record/u);
     assert.match(restEscape.stderr, /A forwarded rest sequence may only be read or spread/u);
     const impostor = run(pack, ["compile", foreignModule, "--workspace", root, "--tsconfig", foreignModuleConfig], clean);
     assert.equal(impostor.status, 1, impostor.stderr);
@@ -259,6 +273,7 @@ for (const [file, name] of [
     [classColorsEntry, "class-colors-legacy.lua"], [playerMapEntry, "player-map-legacy.lua"],
     [auraContainerEntry, "aura-container-legacy.lua"], [auraCountdownEntry, "aura-countdown-legacy.lua"],
     [animationSpecEntry, "animation-spec-legacy.lua"], [animationCycleEntry, "animation-cycle-legacy.lua"], [viewNodesEntry, "view-nodes-legacy.lua"],
+    [nativeViewEntry, "native-view-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -290,6 +305,7 @@ if sys.argv[1]: sys.path.insert(0, sys.argv[1])
 import lupa
 from lupa.lua51 import LuaRuntime
 directory = pathlib.Path(sys.argv[2])
+native_view = pathlib.Path(sys.argv[3]).read_text(encoding="utf-8")
 quantum = 100
 vm = """
 function(addon)
@@ -355,7 +371,7 @@ function(addon)
     return mounted, updated, frames, regions, writes, reads, notifications, hides
 end
 """
-report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}}
+report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}, "nativeView": {}}
 abi = """
 function(addon, native)
     local missing, kept = addon.nilAndFalse(false), addon.nilAndFalse(true)
@@ -563,6 +579,16 @@ function(addon, native)
     end
     trace = {}
     assert(addon.readNested(get, slot, active) == false and table.concat(trace, "|") == "base|key|argument|call")
+    local copied, calls = nil, 0
+    local function readFlags() calls = calls + 1; return copied end
+    assert(addon.optionalFlags(readFlags).visible == true and calls == 1)
+    copied = { visible = false, width = 300 }
+    local flags = addon.optionalFlags(readFlags)
+    assert(flags.visible == false and flags.width == 420 and calls == 2)
+    local authored = addon.authoredFlags()
+    assert(authored.simple.visible == false and authored.simple.width == nil and authored.width.width == 420)
+    assert(math.abs(authored.simple.angle - math.pi / 2) < 0.00001)
+    assert(addon.initialVisibility == false and addon.initialWidth == 420)
     local records = addon.copyFlags()
     assert(records.defaults.count == 1 and records.first.count == 1 and records.second.count == 2)
     assert(records.second.value == false and records.second.visible == false and records.defaults.visible == nil)
@@ -2155,8 +2181,10 @@ assert diamond.third() == 3, "named exports did not preserve the dependency inst
 stylesheet = linked.execute((directory / "stylesheet.lua").read_text(encoding="utf-8")).read()
 assert stylesheet.mode == "wrapper" and stylesheet.included == False and stylesheet.matches
 assert stylesheet.style.opacity == False and stylesheet.style.inset == -2
+assert linked.execute((directory / "wow-native.lua").read_text(encoding="utf-8")).mountNative
 for variant in ["legacy", "native"]:
     samples = []
+    view_samples = []
     for _ in range(3):
         state = LuaRuntime(unpack_returned_tuples=True)
         assert state.eval("_VERSION") == "Lua 5.1"
@@ -2213,16 +2241,25 @@ for variant in ["legacy", "native"]:
         state.eval(grid_abi)(state.execute((directory / ("grid-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(tokens_abi)(state.execute((directory / ("tokens-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(classes_abi)(state.execute((directory / ("classes-" + variant + ".lua")).read_text(encoding="utf-8")))
+        mounted_view = state.execute((directory / ("native-view-" + variant + ".lua")).read_text(encoding="utf-8"))
+        measurements = state.execute(native_view)(mounted_view, quantum)
+        view_samples.append({kind: dict(measurements[kind]) for kind in ("manual", "watched")})
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides", "schedulerFrames", "storeMountInstructions",
                                  "storeUpdateInstructions", "storeFrames", "storeCells", "storeWrites"], (*row, frames, *store))))
     assert samples[0] == samples[1] == samples[2]
+    assert view_samples[0] == view_samples[1] == view_samples[2]
     report["runs"][variant] = samples
+    report["nativeView"][variant] = view_samples
 for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides", "schedulerFrames",
               "storeFrames", "storeCells", "storeWrites"]:
     assert report["runs"]["legacy"][0][event] == report["runs"]["native"][0][event]
+for kind in ("manual", "watched"):
+    for event in ("frames", "regions", "coldWrites", "updateWrites"):
+        assert report["nativeView"]["legacy"][0][kind][event] == report["nativeView"]["native"][0][kind][event]
 print(json.dumps(report, indent=2))
 `;
-const report = check(run("python", ["-I", "-X", "utf8", "-", process.env.KUMI_PYLIBS ?? "", output], root, python));
+const report = check(run("python", ["-I", "-X", "utf8", "-", process.env.KUMI_PYLIBS ?? "", output,
+    join(root, "tests/lua/native-view.lua")], root, python));
 await writeFile(join(output, "report.json"), report);
 process.stdout.write(report);
