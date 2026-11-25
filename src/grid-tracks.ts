@@ -1,3 +1,5 @@
+import { ownedArray, type OwnedArray } from "./owned-collections";
+
 export type GridTrack =
     | { kind: "fixed"; size: number }
     | { kind: "auto" }
@@ -88,8 +90,8 @@ class GridInput {
         return this.position === this.value.length;
     }
 
-    readTracks(allowRepeat: boolean): GridTrack[] | undefined {
-        const tracks: GridTrack[] = [];
+    readTracks(allowRepeat: boolean): OwnedArray<GridTrack> | undefined {
+        const tracks = ownedArray<GridTrack>();
         this.skipSpace();
         while (!this.atEnd() && this.peek() !== ")") {
             const word = this.readWord();
@@ -119,7 +121,7 @@ class GridInput {
         return size !== undefined ? { kind: "fixed", size } : undefined;
     }
 
-    private readRepeat(tracks: GridTrack[]): boolean {
+    private readRepeat(tracks: OwnedArray<GridTrack>): boolean {
         if (!this.take("(")) return false;
         this.skipSpace();
         const count = readCount(this.readWord());

@@ -50,6 +50,7 @@ struct Emitter<'a> {
     classes: bool,
     types: bool,
     numbers: bool,
+    strings: bool,
     tables: bool,
     loop_wrappers: Vec<bool>,
 }
@@ -83,10 +84,15 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "setmetatable"
-                | "tostring" | "math.huge" | "math.floor" | "math.ceil" | "math.abs")],
+                | "tostring" | "math.huge" | "math.floor" | "math.ceil" | "math.abs"
+                | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
-            ("global", [name @ ("numberFinite" | "numberMin" | "numberMax")]) => {
+            ("global", [name @ ("numberFinite" | "numberMin" | "numberMax" | "numberValue")]) => {
                 self.numbers = true;
+                Ok((*name).into())
+            }
+            ("global", [name @ ("byteCharAt" | "byteEndsWith" | "byteSlice")]) => {
+                self.strings = true;
                 Ok((*name).into())
             }
             ("collection", [kind @ ("map" | "set" | "weakmap")]) => {
@@ -144,7 +150,9 @@ impl<'a> Emitter<'a> {
                 self.tables = true;
                 Ok(format!("objectKeys({})", self.expression(indent)?))
             }
-            ("array-length", []) => Ok(format!("(#({}))", self.expression(indent)?)),
+            ("array-length" | "string-length", []) => {
+                Ok(format!("(#({}))", self.expression(indent)?))
+            }
             ("update-local", [operator @ ("+" | "-"), result @ ("old" | "new"), name]) => {
                 let name = identifier(name)?;
                 Ok(update_number("", &name, operator, result))
@@ -857,6 +865,9 @@ impl<'a> Emitter<'a> {
         if self.numbers {
             bundle.push_str(include_str!("numbers.lua"));
         }
+        if self.strings {
+            bundle.push_str(include_str!("strings.lua"));
+        }
         if self.tables {
             bundle.push_str(include_str!("records.lua"));
         }
@@ -915,6 +926,7 @@ pub fn compile(
         classes: false,
         types: false,
         numbers: false,
+        strings: false,
         tables: false,
         loop_wrappers: Vec::new(),
     }

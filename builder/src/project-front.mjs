@@ -89,6 +89,8 @@ function reference(symbol, node) {
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
         return emit("global", "tostring");
     }
+    if (symbol?.name === "Number" && symbol.declarations?.some(declaration =>
+        program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "numberValue");
     if (hostGlobal(symbol)) return emit("global", symbol.name);
     const file = node.getSourceFile();
     if (!symbol?.declarations?.some(declaration => declaration.getSourceFile() === file)) {
@@ -365,6 +367,26 @@ function standardMember(node, ownerName, key) {
         && member?.declarations?.some(declaration => program.isSourceFileDefaultLibrary(declaration.getSourceFile()));
 }
 
+const stringMethods = {
+    charAt: ["byteCharAt", 1, 1], endsWith: ["byteEndsWith", 1, 2],
+    slice: ["byteSlice", 0, 2], toLowerCase: ["string.lower", 0, 0], toUpperCase: ["string.upper", 0, 0],
+};
+
+function nativeStringCall(node, declaration) {
+    if (!ts.isPropertyAccessExpression(node.expression) || !declaration || !ts.isMethodSignature(declaration)
+        || !ts.isInterfaceDeclaration(declaration.parent) || declaration.parent.name.text !== "String"
+        || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+    const name = propertyName(declaration.name);
+    if (!Object.hasOwn(stringMethods, name)) unsupported(node, "String method is outside the native string subset");
+    const [target, minimum, maximum] = stringMethods[name];
+    if (node.arguments.length < minimum || node.arguments.length > maximum) unsupported(node);
+    emit("call", 1 + node.arguments.length);
+    emit("global", target);
+    expression(node.expression.expression);
+    for (const arg of node.arguments) expression(arg);
+    return true;
+}
+
 function numericIntrinsic(node) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression)) return;
     const owner = checker.getSymbolAtLocation(node.expression);
@@ -420,6 +442,7 @@ function call(node, multi = false) {
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
     if (node.flags & ts.NodeFlags.OptionalChain) return optionalCall(node, signature);
+    if (nativeStringCall(node, declaration)) return;
     if (standardMember(node.expression, "Object", "keys") && node.arguments.length === 1) {
         if (!recordType(checker.getTypeAtLocation(node.arguments[0])) || collectionReference(node.arguments[0])) {
             unsupported(node, "Object.keys requires a record");
@@ -644,6 +667,10 @@ function expression(node) {
         }
         if (node.name.text === "length") {
             const type = checker.getTypeAtLocation(node.expression);
+            if (knownString(type) && !(node.flags & ts.NodeFlags.OptionalChain)) {
+                emit("string-length");
+                return expression(node.expression);
+            }
             if (denseArrayReference(node.expression)) {
                 if (node.flags & ts.NodeFlags.OptionalChain) unsupported(node);
                 emit("array-length");
@@ -781,8 +808,11 @@ function expression(node) {
             emit("binary", op === K.EqualsEqualsEqualsToken ? "==" : "~=");
         } else if ([K.MinusToken, K.AsteriskToken, K.SlashToken, K.PercentToken, K.LessThanToken,
             K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken].includes(op)) {
-            numberOperand(node.left, "Numeric operator requires a number on the left");
-            numberOperand(node.right, "Numeric operator requires a number on the right");
+            const comparison = [K.LessThanToken, K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken].includes(op);
+            if (!comparison || !knownString(checker.getTypeAtLocation(node.left)) || !knownString(checker.getTypeAtLocation(node.right))) {
+                numberOperand(node.left, "Numeric operator requires a number on the left");
+                numberOperand(node.right, "Numeric operator requires a number on the right");
+            }
             emit("binary", node.operatorToken.getText());
         } else if (op === K.PlusToken) {
             const flags = value => checker.getTypeAtLocation(value).flags;

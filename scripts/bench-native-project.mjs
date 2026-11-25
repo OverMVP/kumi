@@ -31,6 +31,7 @@ const collectionEntry = join(root, "examples/native-compiler/collections.ts");
 const reactivityEntry = join(root, "src/reactivity.ts");
 const scheduledEntry = join(root, "examples/native-compiler/scheduled-scope.ts");
 const layoutEntry = join(root, "examples/native-compiler/static-layout.tsx");
+const gridEntry = join(root, "src/grid-tracks.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -85,12 +86,14 @@ try {
     check(run(pack, ["compile", reactivityEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", scheduledEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", layoutEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", gridEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
     await copyFile(join(root, ".kumi/compiler/reactivity.lua"), join(output, "reactivity-native.lua"));
     await copyFile(join(root, ".kumi/compiler/scheduled-scope.lua"), join(output, "scheduled-native.lua"));
     await copyFile(join(root, ".kumi/compiler/static-layout.lua"), join(output, "layout-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/grid-tracks.lua"), join(output, "grid-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -152,6 +155,7 @@ for (const [file, name] of [
     [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
     [reactivityEntry, "reactivity-legacy.lua"],
     [scheduledEntry, "scheduled-legacy.lua"], [layoutEntry, "layout-legacy.lua"],
+    [gridEntry, "grid-legacy.lua"],
 ]) {
     const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -693,6 +697,18 @@ function(fixture)
     assert(scope.dispose().ok and pending == nil)
 end
 """
+grid_abi = """
+function(module)
+    local tracks = module.parseGridTracks("repeat(2, 20PX minmax(0, 1fr)) auto")
+    assert(#tracks == 5 and tracks[1].size == 20 and tracks[2].factor == 1 and tracks[2].minimum == 0)
+    assert(tracks[3].size == 20 and tracks[4].factor == 1 and tracks[5].kind == "auto")
+    assert(module.parseGridTracks("1e2px")[1].size == 100)
+    for _, invalid in ipairs({ "repeat(0, 1fr)", "repeat(1025, 1fr)", "repeat(2, repeat(2, 1fr))", "-1.5px", "1éfr" }) do
+        assert(module.parseGridTracks(invalid) == nil)
+    end
+    assert(module.parseGridSpan("  SPAN +2 ") == 2 and module.parseGridSpan("span 0") == nil)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -727,6 +743,7 @@ for variant in ["legacy", "native"]:
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
         assert layout.second.kind == "fragment" and layout.second.props is None and layout.second.first == "ready to mount"
+        state.eval(grid_abi)(state.execute((directory / ("grid-" + variant + ".lua")).read_text(encoding="utf-8")))
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides", "schedulerFrames", "storeMountInstructions",
                                  "storeUpdateInstructions", "storeFrames", "storeCells", "storeWrites"], (*row, frames, *store))))
