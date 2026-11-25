@@ -1022,11 +1022,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     if (selected !== undefined) paint.set("checked", selected);
                 }));
             // In a manual paint batch the authored flags must refresh before opacity and color consume them.
-            const failure = (buttonTiming === undefined ? undefined : bindFlags())
+            const flagsFirst = options.bindings === "manual" || buttonTiming !== undefined;
+            const failure = (flagsFirst ? bindFlags() : undefined)
                 ?? placeFrame(button, parent, geometry, scope, motion, false, flow, paint,
                     startAfter === undefined ? undefined : { kind: "button", target: startAfter })
                 ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
-                ?? (buttonTiming === undefined ? bindFlags() : undefined);
+                ?? (flagsFirst ? undefined : bindFlags());
             if (failure) return failure;
             if (disabled === undefined && paint?.needs("disabled") === true) paint.set("disabled", reveal(button.IsEnabled()) === false);
             const logical = mountViewNode(scope, group, "button", button, node.props);

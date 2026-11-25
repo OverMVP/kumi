@@ -324,6 +324,25 @@ function mountedControls() {
     mounted.dispose();
 }
 
+function manualCheckedPaint() {
+    const test = fixture();
+    const checked = ref(false);
+    let control: Region | undefined;
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {}, createElement("button", {
+        value: "Select", checked, ref: native => { control = native as unknown as Region | undefined; },
+        style: { opacity: 0.85, stateStyles: [{ when: ["checked"], paint: { opacity: 1 } }] },
+    })), { bindings: "manual" }));
+    const flush = mounted.flushBindings;
+    check(control !== undefined && control.alpha === 0.85 && flush !== undefined, "An unselected manual button uses its base opacity");
+    checked.value = true;
+    value(flush());
+    check(Number(control.alpha) === 1, "A single manual flush paints the selected opacity");
+    checked.value = false;
+    value(flush());
+    check(Number(control.alpha) === 0.85, "A single manual flush restores the unselected opacity");
+    mounted.dispose();
+}
+
 function protectedPaint() {
     const test = fixture();
     const button = new Region("Button", test.writes, test.root);
@@ -503,6 +522,7 @@ function mountedCssInheritance() {
 
 hoverWithoutClickCapture();
 mountedControls();
+manualCheckedPaint();
 protectedPaint();
 animatedPaint();
 mountedBorderStates();
