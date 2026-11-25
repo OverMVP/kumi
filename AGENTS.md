@@ -189,7 +189,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI. Use declared class identity for instance checks, and keep text children lazy when joining nested text bindings.
 
-Bind host globals only through their SDK declarations in `wow/native.ts`, `wow/protect.ts`, and `wow/lua-table.ts`. Keep secret values behind the existing guards. Use raw table helpers on SDK registries that use frame handles as keys.
+Bind host globals through the SDK locations that declare the host ABI. Keep secret values behind the existing guards. Use raw tables for frame registries and preserve optional arguments through the `wow/frames.ts` host calls.
 
 Bind native pattern operations through `wow/lua-string.ts`. Preserve Lua iterator calls and multiple results. In ordinary TypeScript tuple destructuring, evaluate the source once and apply defaults only to absent positions.
 

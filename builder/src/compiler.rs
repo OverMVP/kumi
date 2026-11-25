@@ -109,8 +109,8 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "setmetatable"
-                | "string" | "tostring" | "math.huge" | "math.floor" | "math.ceil"
-                | "math.abs" | "string.lower" | "string.upper")],
+                | "string" | "tostring" | "CreateFrame" | "math.huge" | "math.floor"
+                | "math.ceil" | "math.abs" | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
             (
                 "global",

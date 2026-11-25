@@ -259,6 +259,28 @@ function(addon, native)
     assert(tuple.before == false and tuple.after == false and tupleReads == 1)
     local pattern = addon.readPattern("run-X-Yx")
     assert(pattern.last == 4 and pattern.tokens == "runXYx" and pattern.replacements == 1)
+    local frames = 0
+    local shared = { __eq = function() return true end }
+    CreateFrame = function(...)
+        frames = frames + 1
+        local kind, name, parent, template, id = ...
+        assert(select("#", ...) == 5 and kind == "Frame" and parent == nil)
+        if frames == 1 then
+            assert(name == "Wizard" and id == 7 and template == "BackdropTemplate, SecureHandlerStateTemplate")
+        else assert(name == nil and template == nil and id == nil) end
+        return setmetatable({}, shared)
+    end
+    local registry = addon.frameRegistry()
+    assert(registry.secured and not registry.plain and frames == 2)
+    CreateFrame = nil
+    local status, writes = {}, 0
+    status.SetValue = function(self, ...)
+        local value, interpolation = ...
+        assert(self == status and select("#", ...) == 2 and value == 12 and interpolation == 4)
+        writes = writes + 1
+    end
+    addon.statusValue(status, 12)
+    assert(writes == 1)
     local initial = addon.initialLayout()
     assert(initial[1] == 420 and initial[2] == 120)
     assert(addon.enterModule().value == 1 and addon.enterModule().value == 2)
@@ -908,6 +930,7 @@ for variant in ["legacy", "native"]:
         if variant == "native": state.execute("require = nil")
         bundle = state.execute((directory / (variant + ".lua")).read_text(encoding="utf-8"))
         row = fixture(bundle)
+        state.execute("Enum = { StatusBarInterpolation = { ExponentialEaseOut = 4 } }")
         scope = state.execute((directory / ("scope-" + variant + ".lua")).read_text(encoding="utf-8"))
         check_abi(scope, variant == "native")
         collections = state.execute((directory / ("collections-" + variant + ".lua")).read_text(encoding="utf-8"))

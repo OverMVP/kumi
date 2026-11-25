@@ -66,21 +66,22 @@ function identifier(node) {
 }
 
 const hostGlobals = new Map([
-    ["pcall", "wow/protect.ts"],
-    ["_G", "wow/native.ts"],
-    ["issecretvalue", "wow/native.ts"],
-    ["rawget", "wow/lua-table.ts"],
-    ["rawset", "wow/lua-table.ts"],
-    ["setmetatable", "wow/lua-table.ts"],
-    ["string", "wow/lua-string.ts"],
+    ["pcall", ["wow/protect.ts"]],
+    ["_G", ["wow/native.ts"]],
+    ["issecretvalue", ["wow/native.ts"]],
+    ["rawget", ["wow/lua-table.ts", "wow/frames.ts"]],
+    ["rawset", ["wow/lua-table.ts", "wow/frames.ts"]],
+    ["setmetatable", ["wow/lua-table.ts"]],
+    ["string", ["wow/lua-string.ts"]],
+    ["CreateFrame", ["wow/frames.ts"]],
 ]);
 
 function hostGlobal(symbol) {
-    const source = hostGlobals.get(symbol?.name);
-    return source && symbol.declarations?.length && symbol.declarations.every(declaration =>
+    const sources = hostGlobals.get(symbol?.name);
+    return sources && symbol.declarations?.length && symbol.declarations.every(declaration =>
         (ts.isFunctionDeclaration(declaration) && !declaration.body
             || ts.isVariableDeclaration(declaration) && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)
-        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === source);
+        && sources.includes(relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/")));
 }
 
 function reference(symbol, node) {
@@ -1251,6 +1252,15 @@ function exportSymbols(file) {
     return new Map(symbol ? checker.getExportsOfModule(symbol).map(value => [value.getName(), value]) : []);
 }
 
+function staticData(node) {
+    if (ts.isStringLiteral(node) || ts.isNumericLiteral(node) || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return true;
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return staticData(node.expression);
+    if (ts.isPrefixUnaryExpression(node)) return node.operator === K.MinusToken && ts.isNumericLiteral(node.operand);
+    if (ts.isArrayLiteralExpression(node)) return node.elements.every(staticData);
+    return ts.isObjectLiteralExpression(node) && node.properties.every(property => ts.isPropertyAssignment(property)
+        && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && staticData(property.initializer));
+}
+
 function moduleInitializer(node) {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
         return moduleInitializer(node.expression);
@@ -1264,6 +1274,7 @@ function moduleInitializer(node) {
         moduleInitializer(node.left);
         return moduleInitializer(node.right);
     }
+    if (ts.isPropertyAccessExpression(node)) return moduleInitializer(node.expression);
     if (ts.isArrayLiteralExpression(node)) {
         for (const element of node.elements) moduleInitializer(element);
         return;
@@ -1277,8 +1288,7 @@ function moduleInitializer(node) {
     }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken) {
         const symbol = checker.getSymbolAtLocation(node.expression);
-        const staticArguments = node.arguments.every(arg => ts.isStringLiteral(arg) || ts.isNumericLiteral(arg)
-            || arg.kind === K.TrueKeyword || arg.kind === K.FalseKeyword);
+        const staticArguments = node.arguments.every(staticData);
         const local = symbol?.valueDeclaration;
         if (staticArguments && local && local.getSourceFile() === node.getSourceFile() && ts.isFunctionDeclaration(local)
             && ts.isSourceFile(local.parent) && local.parameters.every(param => ts.isIdentifier(param.name) && !param.initializer)
@@ -1287,7 +1297,7 @@ function moduleInitializer(node) {
             if (ts.isReturnStatement(statement) && statement.expression && ts.isArrowFunction(statement.expression)) return;
         }
         if (symbol?.flags & ts.SymbolFlags.Alias && bindings.has(symbol)) {
-            // Imported modules are initialized. Literal arguments cannot run
+            // Imported modules are initialized. Static data cannot run
             // code in this module before its remaining bindings are initialized.
             if (staticArguments) return;
             const target = checker.getAliasedSymbol(symbol);

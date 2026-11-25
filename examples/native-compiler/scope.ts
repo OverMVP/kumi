@@ -1,9 +1,9 @@
 import { createContext } from "../../src/context";
+import { createFrame, createdWithSecureStateHandler, smoothStatusBarValue, type Frame, type StatusBar } from "../../wow/frames";
 import { rawField, setRawField, weakKeys } from "../../wow/lua-table";
 import { luaString } from "../../wow/lua-string";
 import { api, isSecret, reveal } from "../../wow/native";
 import { protect, protectNative } from "../../wow/protect";
-import type { Frame } from "../../wow/frames";
 import type { LuaMultiReturn } from "@kumi/wow-generated";
 
 const moduleContext = createContext<number>();
@@ -35,6 +35,16 @@ export function readPattern(value: string) {
     let tokens = "";
     for (const word of luaString.gmatch(value, textPattern)) tokens += word;
     return { last, replacements, tokens };
+}
+
+export function frameRegistry() {
+    const secured = createFrame("Frame", "Wizard", undefined, "BackdropTemplate, SecureHandlerStateTemplate", 7);
+    const plain = createFrame("Frame");
+    return { secured: createdWithSecureStateHandler(secured), plain: createdWithSecureStateHandler(plain) };
+}
+
+export function statusValue(bar: Pick<StatusBar, "SetValue">, value: number) {
+    smoothStatusBarValue(bar, value);
 }
 
 export function createScope() {
