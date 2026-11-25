@@ -5,13 +5,13 @@ import type { RuntimeScope } from "../src/runtime";
 import { bindAbsolutePosition } from "./absolute-position";
 import type { Frame } from "./frames";
 import { readLayoutValue, validateLayoutParent } from "./layout-view";
-import { weakKeys } from "./lua-table";
+import { rawField, setRawField, weakKeys } from "./lua-table";
 import { isSecret, reveal } from "./native";
 import { clearLogicalGroup, mountLogicalGroup, mountViewNode, type LogicalGroup } from "./view-nodes";
 
 export type BorrowedSlot = ReadonlyRef<{ readonly frame: Frame; readonly placementOnly?: true } | undefined>;
 
-const attachments = weakKeys(new LuaMap<Frame, (this: void) => void>());
+const attachments = weakKeys({});
 const positioning = new Set(["position", "left", "right", "top", "bottom", "margin", "autoMargin"]);
 
 function show(frame: Frame): Failure | undefined {
@@ -68,7 +68,7 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
         const previous = active;
         if (previous === undefined) return;
         active = undefined;
-        attachments.delete(previous.frame);
+        setRawField(attachments, previous.frame, undefined);
         clearLogicalGroup(branch);
         previous.owner.dispose();
     }
@@ -188,9 +188,9 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
         placedRight = inset;
         if (retained) owner.dispose();
         else {
-            attachments.get(frame)?.();
+            rawField<(this: void) => void>(attachments, frame)?.();
             release();
-            attachments.set(frame, release);
+            setRawField(attachments, frame, release);
             active = { frame, owner, placementOnly };
             mountViewNode(owner, branch, "slot", frame, props);
         }

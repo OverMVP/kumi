@@ -18,7 +18,16 @@ const pythonSetup = [
     "    sys.path.insert(0, sys.argv[1])",
     "from lupa.lua51 import LuaRuntime",
 ].join("\n");
-const pythonRun = pythonSetup + "\nLuaRuntime().execute(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))";
+const pythonRun = pythonSetup + `
+run = LuaRuntime().eval("""
+    function(source)
+        local chunk, syntax = loadstring(source, "@lua-fixture")
+        if not chunk then error(syntax, 0) end
+        local ok, failure = xpcall(chunk, function(value) return debug.traceback(tostring(value), 2) end)
+        if not ok then error(failure, 0) end
+    end
+""")
+run(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))`;
 const luaVersion = 'assert(_VERSION == "Lua 5.1")';
 
 function findInterpreter(pylibs) {

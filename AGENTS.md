@@ -192,6 +192,10 @@ Run `scripts/bench-native-project.mjs` with the built Rust package to compare th
 
 Create internal reactive dependency arrays, sets and observer maps through `src/owned-collections.ts`. Keep owned arrays dense and append present values only. Preserve the existing Map and Set semantics when the backend lowers these SDK-owned values.
 
+Use the SDK's `wow/lua-table.ts` boundary for weak WoW handle lookups. Keep the metatable on the owned registry table and use native frames only as keys.
+
+Keep the native mount dispatcher within Lua 5.1's 60-upvalue limit. Text and image routines have their own captures. A layout root reads its containing frame during its queued pass. The guard checks every writable region and each in-flow anchor at dispatch.
+
 The opt-in native Signal kernel replaces the internal factory module in the WoW bundle. Keep its TypeScript fallback and Rust emission in sync. The owner supplies tracking, notification, and dependency creation. The Lua backend keeps the public `ref().value` interface.
 
 `createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Service modules declare local providers with typed tokens and factories and export only registered tokens. Provider dependencies resolve inside the owning module. Keep raw host data outside the inter-module import graph. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`. Providers can inject `moduleScope` with a host fork function. Register cleanup as resources are acquired. Failed attempts dispose their own scope and preserve resolved import scopes.

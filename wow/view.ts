@@ -737,6 +737,123 @@ function imageFillsAxis(length: NativeStyle["width"], start: NativeStyle["left"]
     return length === undefined || value === "auto" || value === "100%" && reveal(start) === 0 && reveal(end) === 0;
 }
 
+function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+    motion?: TransitionOptions, environment?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
+    liveStyle?: ReadCssStyle): Failure | undefined {
+    const { value, align, font, fontSize, heading, style } = node.props;
+    const color = node.props.color ?? style?.color;
+    const order = style?.zIndex;
+    const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal",
+        order === undefined || !Number.isInteger(order) ? undefined : drawOrder(order));
+    if (options.regionsOnly === true) scope.onDispose(() => text.Hide());
+    if (node.props.nativeMaxLines !== undefined) {
+        const maxLines = reveal(node.props.nativeMaxLines);
+        if (maxLines !== undefined && Number.isInteger(maxLines) && maxLines > 0) text.SetMaxLines?.(maxLines);
+    }
+    const typographyStyle = inheritTextStyle(typography, style, environment, undefined, node.props.color, liveStyle);
+    const content = createTextContent(text, style, typographyStyle, options);
+    const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText) : undefined;
+    const minimum = measure === undefined ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
+    const paint = createNativePaintState(style, environment);
+    const startAfter = options.textStartAfter?.(parent, node.props);
+    const endBefore = options.textEndBefore?.(parent, node.props);
+    const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width,
+        startAfter === undefined ? undefined : { kind: "text", target: startAfter },
+        endBefore === undefined ? undefined : { kind: "text", target: endBefore });
+    if (placed) return placed;
+    const logical = mountViewNode(scope, group, "text", text, node.props);
+    options?.text?.(text, node.props, scope);
+    function changedMetrics(this: void) {
+        content?.refresh();
+        if (measure !== undefined) flow?.enqueue();
+    }
+    const size = fontSize ?? style?.fontSize ?? (heading === undefined ? undefined : headingSizes[heading - 1]);
+    if (typographyStyle === undefined && align !== undefined) text.SetJustifyH(align);
+    const configured = typographyStyle !== undefined
+        ? bindTextTypography(text, scope, node.props, typographyStyle, options, changedMetrics)
+        : size === undefined ? undefined : bind(scope, size, next => {
+        if (isSecret(next) || !Number.isFinite(next) || next <= 0) return;
+        if (options?.fontSize) options.fontSize(text, next);
+        else text.SetTextHeight(next);
+        changedMetrics();
+    });
+    if (configured !== undefined) return configured;
+    const spacing = reveal(node.props.nativeTextSpacing);
+    if (spacing !== undefined && Number.isFinite(spacing)) text.SetSpacing(spacing);
+    const vertical = reveal(node.props.nativeTextVerticalAlign);
+    if (vertical !== undefined) text.SetJustifyV(vertical);
+    return (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color,
+        undefined, typographyStyle?.colorMotion, options.reduceMotion, typographyStyle?.buttonTiming))
+        ?? bindRegionPaint(parent, text, style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
+            : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
+                write: (r, g, b, a) => text.SetTextColor(r, g, b, a) })
+        ?? content?.watchTransform(scope, changedMetrics)
+        ?? bind(scope, value, next => {
+            if (content === undefined) text.SetText(next);
+            else content.set(next);
+            if (measure !== undefined) flow?.enqueue();
+        }, next => isSecret(next) || typeof next === "string" ? undefined : fail("Native text requires a string value"))
+        ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options, logical, paint)
+        ?? finishViewNode(scope, logical, node.props.nodeRef);
+}
+
+function mountImage(parent: Frame, node: Element<"image">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+    motion?: TransitionOptions, environment?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
+    liveStyle?: ReadCssStyle): Failure | undefined {
+    const { src, width, height, style, verticalGradient, nativePixelSnap, nativeDesaturated } = node.props;
+    const automatic = flow !== undefined && node.props.anchor === undefined;
+    const fillsParent = node.props.anchor === undefined && width === undefined && height === undefined
+        && style?.position === "absolute" && style.margin === undefined && style.autoMargin === undefined
+        && imageFillsAxis(style.width, style.left, style.right) && imageFillsAxis(style.height, style.top, style.bottom);
+    const dimensions = automatic || fillsParent ? undefined
+        : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
+    if (dimensions?.ok === false) return dimensions;
+    const order = style?.zIndex;
+    const texture = order === undefined || !Number.isInteger(order)
+        ? parent.CreateTexture(undefined, "ARTWORK")
+        : parent.CreateTexture(undefined, "OVERLAY", undefined, drawOrder(order));
+    if (options.regionsOnly === true) scope.onDispose(() => texture.Hide());
+    if (nativePixelSnap === false) {
+        texture.SetSnapToPixelGrid?.(false);
+        texture.SetTexelSnappingBias?.(0);
+    }
+    texture.SetTexture(src.path);
+    texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
+    const paint = createNativePaintState(style, environment);
+    // Both native points carry the parent size, including resizes after this image is mounted.
+    const geometry = fillsParent ? { ...node.props, style: { ...style, width: "auto" as const, height: "auto" as const } }
+        : dimensions === undefined ? node.props : { ...node.props, ...dimensions.value };
+    const placed = place(texture, parent, geometry, scope, motion, flow,
+        automatic ? width => {
+            const natural = imageSize(src, width);
+            return { width: natural.width ?? 0, height: natural.height ?? 0 };
+        } : undefined, undefined, paint);
+    if (placed) return placed;
+    const logical = mountViewNode(scope, group, "image", texture, node.props);
+    if (nativeDesaturated !== undefined) {
+        const desaturated = bind(scope, nativeDesaturated, value => texture.SetDesaturated(value));
+        if (desaturated !== undefined) return desaturated;
+    }
+    if (verticalGradient !== undefined) {
+        const createColor = api.CreateColor;
+        const hasGradient = createColor !== undefined && texture.SetGradient !== undefined;
+        if (hasGradient) texture.SetColorTexture(1, 1, 1, 1);
+        const gradientFailure = bindValue(scope, verticalGradient, gradient => {
+            if (hasGradient) texture.SetGradient?.("VERTICAL", createColor(...gradient.bottom), createColor(...gradient.top));
+            else texture.SetColorTexture(...gradient.fallback);
+        });
+        if (gradientFailure !== undefined) return gradientFailure;
+    }
+    options?.image?.(texture, parent, node.props);
+    const inherited = node.props.inheritColor === true ? typography : undefined;
+    return bindNativeTint(scope, style, paint, options, (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
+        () => captureImageTint(texture), motion, environment, liveStyle, inherited?.color,
+        node.props.cssVars, inherited?.buttonTiming, inherited?.buttonTiming === undefined ? undefined : () => reveal(texture.IsVisible()) === true)
+        ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
+        ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
+        ?? finishViewNode(scope, logical, node.props.nodeRef);
+}
+
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
@@ -859,117 +976,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return place(widget, parent, node.props, scope, motion, flow)
                 ?? finishViewNode(scope, mountViewNode(scope, group, "slot", widget, node.props), node.props.nodeRef);
         }
-        case "text": {
-            const { value, align, font, fontSize, heading, style } = node.props;
-            const color = node.props.color ?? style?.color;
-            const order = style?.zIndex;
-            const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal",
-                order === undefined || !Number.isInteger(order) ? undefined : drawOrder(order));
-            if (options.regionsOnly === true) scope.onDispose(() => text.Hide());
-            if (node.props.nativeMaxLines !== undefined) {
-                const maxLines = reveal(node.props.nativeMaxLines);
-                if (maxLines !== undefined && Number.isInteger(maxLines) && maxLines > 0) text.SetMaxLines?.(maxLines);
-            }
-            const typographyStyle = inheritTextStyle(typography, style, environment, undefined, node.props.color, liveStyle);
-            const content = createTextContent(text, style, typographyStyle, options);
-            const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText) : undefined;
-            const minimum = measure === undefined ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
-            const paint = createNativePaintState(style, environment);
-            const startAfter = options.textStartAfter?.(parent, node.props);
-            const endBefore = options.textEndBefore?.(parent, node.props);
-            const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width,
-                startAfter === undefined ? undefined : { kind: "text", target: startAfter },
-                endBefore === undefined ? undefined : { kind: "text", target: endBefore });
-            if (placed) return placed;
-            const logical = mountViewNode(scope, group, "text", text, node.props);
-            options?.text?.(text, node.props, scope);
-            function changedMetrics(this: void) {
-                content?.refresh();
-                if (measure !== undefined) flow?.enqueue();
-            }
-            const size = fontSize ?? style?.fontSize ?? (heading === undefined ? undefined : headingSizes[heading - 1]);
-            if (typographyStyle === undefined && align !== undefined) text.SetJustifyH(align);
-            const configured = typographyStyle !== undefined
-                ? bindTextTypography(text, scope, node.props, typographyStyle, options, changedMetrics)
-                : size === undefined ? undefined : bind(scope, size, next => {
-                if (isSecret(next) || !Number.isFinite(next) || next <= 0) return;
-                if (options?.fontSize) options.fontSize(text, next);
-                else text.SetTextHeight(next);
-                changedMetrics();
-            });
-            if (configured !== undefined) return configured;
-            const spacing = reveal(node.props.nativeTextSpacing);
-            if (spacing !== undefined && Number.isFinite(spacing)) text.SetSpacing(spacing);
-            const vertical = reveal(node.props.nativeTextVerticalAlign);
-            if (vertical !== undefined) text.SetJustifyV(vertical);
-            return (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color,
-                undefined, typographyStyle?.colorMotion, options.reduceMotion, typographyStyle?.buttonTiming))
-                ?? bindRegionPaint(parent, text, style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
-                    : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
-                        write: (r, g, b, a) => text.SetTextColor(r, g, b, a) })
-                ?? content?.watchTransform(scope, changedMetrics)
-                ?? bind(scope, value, next => {
-                    if (content === undefined) text.SetText(next);
-                    else content.set(next);
-                    if (measure !== undefined) flow?.enqueue();
-                }, next => isSecret(next) || typeof next === "string" ? undefined : fail("Native text requires a string value"))
-                ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options, logical, paint)
-                ?? finishViewNode(scope, logical, node.props.nodeRef);
-        }
-        case "image": {
-            const { src, width, height, style, verticalGradient, nativePixelSnap, nativeDesaturated } = node.props;
-            const automatic = flow !== undefined && node.props.anchor === undefined;
-            const fillsParent = node.props.anchor === undefined && width === undefined && height === undefined
-                && style?.position === "absolute" && style.margin === undefined && style.autoMargin === undefined
-                && imageFillsAxis(style.width, style.left, style.right) && imageFillsAxis(style.height, style.top, style.bottom);
-            const dimensions = automatic || fillsParent ? undefined
-                : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize, fixedSize(height ?? style?.height) as ImageSize);
-            if (dimensions?.ok === false) return dimensions;
-            const order = style?.zIndex;
-            const texture = order === undefined || !Number.isInteger(order)
-                ? parent.CreateTexture(undefined, "ARTWORK")
-                : parent.CreateTexture(undefined, "OVERLAY", undefined, drawOrder(order));
-            if (options.regionsOnly === true) scope.onDispose(() => texture.Hide());
-            if (nativePixelSnap === false) {
-                texture.SetSnapToPixelGrid?.(false);
-                texture.SetTexelSnappingBias?.(0);
-            }
-            texture.SetTexture(src.path);
-            texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
-            const paint = createNativePaintState(style, environment);
-            // Both native points carry the parent size, including resizes after this image is mounted.
-            const geometry = fillsParent ? { ...node.props, style: { ...style, width: "auto" as const, height: "auto" as const } }
-                : dimensions === undefined ? node.props : { ...node.props, ...dimensions.value };
-            const placed = place(texture, parent, geometry, scope, motion, flow,
-                automatic ? width => {
-                    const natural = imageSize(src, width);
-                    return { width: natural.width ?? 0, height: natural.height ?? 0 };
-                } : undefined, undefined, paint);
-            if (placed) return placed;
-            const logical = mountViewNode(scope, group, "image", texture, node.props);
-            if (nativeDesaturated !== undefined) {
-                const desaturated = bind(scope, nativeDesaturated, value => texture.SetDesaturated(value));
-                if (desaturated !== undefined) return desaturated;
-            }
-            if (verticalGradient !== undefined) {
-                const createColor = api.CreateColor;
-                const hasGradient = createColor !== undefined && texture.SetGradient !== undefined;
-                if (hasGradient) texture.SetColorTexture(1, 1, 1, 1);
-                const gradientFailure = bindValue(scope, verticalGradient, gradient => {
-                    if (hasGradient) texture.SetGradient?.("VERTICAL", createColor(...gradient.bottom), createColor(...gradient.top));
-                    else texture.SetColorTexture(...gradient.fallback);
-                });
-                if (gradientFailure !== undefined) return gradientFailure;
-            }
-            options?.image?.(texture, parent, node.props);
-            const inherited = node.props.inheritColor === true ? typography : undefined;
-            return bindNativeTint(scope, style, paint, options, (r, g, b, a) => texture.SetVertexColor(r, g, b, a),
-                () => captureImageTint(texture), motion, environment, liveStyle, inherited?.color,
-                node.props.cssVars, inherited?.buttonTiming, inherited?.buttonTiming === undefined ? undefined : () => reveal(texture.IsVisible()) === true)
-                ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
-                ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
-                ?? finishViewNode(scope, logical, node.props.nodeRef);
-        }
+        case "text":
+            return mountText(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
+        case "image":
+            return mountImage(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
         case "statusbar": {
             const bar = createFrame("StatusBar", undefined, parent);
             scope.onDispose(() => bar.Hide());

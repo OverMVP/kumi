@@ -19,6 +19,7 @@ declare function markLoggedIn(this: void): void;
 loadstring(`
     local frames, loggedIn = {}, false
     function IsLoggedIn() return loggedIn end
+    function GetTime() return 0 end
     function markLoggedIn() loggedIn = true end
     function makeEventFrame()
         local events = {}

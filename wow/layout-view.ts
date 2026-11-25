@@ -534,7 +534,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
 
     function layout(this: void) {
         const attempt = protect(() => {
-            const live = acceptParent(owner);
+            const live = acceptParent(owner, "ancestor");
             if (!live.ok) return live;
             const tree = root.snapshot();
             const allowed = validateTree(tree);
