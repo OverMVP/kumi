@@ -318,7 +318,7 @@ function denseArrayReference(node) {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
         && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && !(node.flags & ts.NodeFlags.OptionalChain)
-        && (node.expression.name.text === "slice" || node.expression.name.text === "filter")
+        && (node.expression.name.text === "slice" || node.expression.name.text === "filter" || node.expression.name.text === "sort")
         && arrayMethod(checker.getResolvedSignature(node)?.getDeclaration()) === node.expression.name.text) {
         return denseArrayReference(node.expression.expression);
     }
@@ -731,11 +731,16 @@ function call(node, mode = "scalar") {
             for (const argument of node.arguments) expression(argument);
             return;
         }
-        if ((method === "splice" || method === "sort") && node.arguments.length === 1) {
-            emit("call", 2);
+        if (method === "splice" && node.arguments.length === 1 || method === "sort" && node.arguments.length <= 1) {
+            if (method === "sort" && (!node.arguments.length || !checker.getTypeAtLocation(node.arguments[0]).getCallSignatures().length)) {
+                const item = checker.getIndexTypeOfType(checker.getTypeAtLocation(target), ts.IndexKind.Number);
+                if (!item || !knownString(item)) unsupported(target, "Default sorting requires a dense string sequence");
+            }
+            emit("call", node.arguments.length + 1);
             emit("global", method === "splice" ? "arrayTakeTail" : "arraySort");
             expression(target);
-            return expression(node.arguments[0]);
+            if (node.arguments.length) expression(node.arguments[0]);
+            return;
         }
         if (Object.hasOwn(arrayCallbacks, method) && node.arguments.length === 1) {
             if (method === "filter") {

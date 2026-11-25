@@ -38,6 +38,7 @@ const tokensEntry = join(root, "src/css-tokens.ts");
 const classesEntry = join(root, "src/style-classes.ts");
 const decoratedEntry = join(root, "examples/native-compiler/decorated-module.ts");
 const cvarsEntry = join(root, "wow/cvars.ts");
+const eventsEntry = join(root, "wow/event-dispatcher.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -104,6 +105,7 @@ try {
     check(run(pack, ["compile", classesEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", decoratedEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", cvarsEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", eventsEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -116,6 +118,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/style-classes.lua"), join(output, "classes-native.lua"));
     await copyFile(join(root, ".kumi/compiler/decorated-module.lua"), join(output, "decorated-native.lua"));
     await copyFile(join(root, ".kumi/compiler/cvars.lua"), join(output, "cvars-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/event-dispatcher.lua"), join(output, "events-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -185,6 +188,7 @@ for (const [file, name] of [
     [classesEntry, "classes-legacy.lua"],
     [decoratedEntry, "decorated-legacy.lua"],
     [cvarsEntry, "cvars-legacy.lua"],
+    [eventsEntry, "events-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1204,6 +1208,66 @@ function(fixture)
     _G.C_CVar, _G.C_Console, _G.Enum = nil, nil, nil
 end
 """
+events_abi = """
+function(fixture, runtimeFixture, native)
+    local frames, reports, changes = {}, {}, {}
+    local secret = setmetatable({}, { __tostring = function() error("secret payload was read") end })
+    _G.issecretvalue = function(value) return value == secret end
+    _G.geterrorhandler = function() return function(reason) reports[#reports + 1] = reason end end
+    local partial
+    local function frame()
+        local holder = { registrations = {} }
+        function holder:SetScript(name, callback) assert(name == "OnEvent" and not self.fire); self.fire = callback end
+        function holder:RegisterUnitEvent(event, ...)
+            assert(select("#", ...) <= 2 and not self.registrations[event])
+            local key = table.concat({...}, ",")
+            self.registrations[event] = key
+            changes[#changes + 1] = "+" .. key
+            if partial == key then partial = nil; error(secret) end
+            return true
+        end
+        holder.RegisterEvent = holder.RegisterUnitEvent
+        function holder:IsEventRegistered(event) return self.registrations[event] ~= nil end
+        function holder:UnregisterEvent(event)
+            changes[#changes + 1] = "-" .. assert(self.registrations[event])
+            self.registrations[event] = nil
+            return true
+        end
+        frames[#frames + 1] = holder
+        return holder
+    end
+    local events = fixture.createEventDispatcher(frame)
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local owner, removed = runtime.scope(), runtime.scope()
+    local order = {}
+    local event = "UNIT_SPELLCAST_START"
+    local filters = { units = { "TARGET", "player", "target", "focus" } }
+    local first = events.on(owner, event, function(...)
+        local unit, guid, optional, tail = ...
+        assert(unit == "player" and guid == secret and optional == nil)
+        if native then assert(select("#", ...) == 4 and tail == false) end
+        order[#order + 1] = "first"
+        assert(removed.dispose().ok)
+        if #order == 1 then
+            assert(events.on(owner, event, function() order[#order + 1] = "added" end, filters).ok)
+        end
+    end, filters)
+    assert(first.ok and #frames == 2 and table.concat(changes, "|") == "+focus,player|+target")
+    assert(events.on(removed, event, function() error("removed listener ran") end, filters).ok)
+    assert(events.on(owner, event, function() error(secret) end, filters).ok)
+    frames[1]:fire(event, "player", secret, nil, false)
+    assert(table.concat(order, "|") == "first" and #reports == 1 and reports[1] == secret)
+    frames[1]:fire(event, "player", secret, nil, false)
+    assert(table.concat(order, "|") == "first|first|added" and #reports == 2)
+    assert(owner.dispose().ok and table.concat(changes, "|") == "+focus,player|+target|-focus,player|-target")
+    local retry = runtime.scope()
+    partial = "target"
+    assert(not events.on(retry, event, function() end, filters).ok)
+    assert(not frames[1]:IsEventRegistered(event) and not frames[2]:IsEventRegistered(event))
+    assert(events.on(retry, event, function() end, filters).ok and retry.dispose().ok and #frames == 2)
+    _G.issecretvalue, _G.geterrorhandler = nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1297,6 +1361,7 @@ for variant in ["legacy", "native"]:
         state.eval(keyed_abi)(scheduled)
         state.eval(decorated_abi)(state.execute((directory / ("decorated-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(cvars_abi)(state.execute((directory / ("cvars-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(events_abi)(state.execute((directory / ("events-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled, variant == "native")
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

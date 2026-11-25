@@ -54,7 +54,8 @@ local function arrayTakeTail(array, offset)
 end
 
 local function arraySort(array, compare)
-    table.sort(array, function(left, right) return compare(left, right) < 0 end)
+    if compare == nil then table.sort(array)
+    else table.sort(array, function(left, right) return compare(left, right) < 0 end) end
     return array
 end
 
