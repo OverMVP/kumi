@@ -1,0 +1,33 @@
+export function readMap(visit: (this: void, key: string, value: boolean | undefined) => void) {
+    const values = new Map<string, boolean | undefined>();
+    values.set("first", false);
+    values.set("second", undefined);
+    values.set("first", false);
+    for (const [key, value] of values) visit(key, value);
+    return { first: values.get("first"), second: values.has("second"), size: values.size };
+}
+
+export function observeMutations(visit: (this: void, key: string) => void) {
+    const observers = new Set<string>();
+    observers.add("first");
+    observers.add("deleted");
+    for (const observer of observers) {
+        visit(observer);
+        if (observer === "first") {
+            observers.delete("deleted");
+            observers.add("old tail");
+        }
+        if (observer === "old tail") {
+            observers.clear();
+            observers.add("new head");
+        }
+    }
+    return observers.size;
+}
+
+export function mapSpecialKeys(nan: number) {
+    const values = new Map<number | undefined, boolean>();
+    values.set(undefined, false);
+    values.set(nan, true);
+    return { nilPresent: values.has(undefined), nilValue: values.get(undefined), nanValue: values.get(nan) };
+}

@@ -27,6 +27,7 @@ function check(result) {
 
 const entry = join(root, "examples/native-compiler/status-panel.ts");
 const scopeEntry = join(root, "examples/native-compiler/scope.ts");
+const collectionEntry = join(root, "examples/native-compiler/collections.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -41,6 +42,7 @@ const unsupported = join(fixtures, "unsupported.ts");
 const typeOnly = join(fixtures, "type-only.ts");
 const receiver = join(fixtures, "implicit-self.ts");
 const diamond = join(fixtures, "diamond.ts");
+const structural = join(fixtures, "structural-map.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -49,6 +51,7 @@ await writeFile(join(fixtures, "shared.ts"), "let value = 0;\nexport function ti
 await writeFile(join(fixtures, "branch.ts"), 'import { tick } from "./shared";\nexport function advance() { return tick(); }\n');
 await writeFile(diamond, 'import { tick } from "./shared";\nimport { advance } from "./branch";\n'
     + "export function run() { return { first: tick(), second: advance() }; }\n");
+await writeFile(structural, 'export function read(value: Map<string, boolean>) { return value.get("key"); }\n');
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -61,8 +64,10 @@ try {
     check(run(pack, args, clean));
     check(run(pack, [...args, "--check"], clean));
     check(run(pack, ["compile", scopeEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", collectionEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -88,6 +93,9 @@ try {
     const implicit = compileFixture(receiver);
     assert.equal(implicit.status, 1, implicit.stderr);
     assert.match(implicit.stderr, /implicit-self\.ts:1:\d+: Method signatures require an explicit this type/u);
+    const foreign = compileFixture(structural);
+    assert.equal(foreign.status, 1, foreign.stderr);
+    assert.match(foreign.stderr, /Collection receiver has no proven native representation/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
     await copyFile(join(root, ".kumi/compiler/diamond.lua"), join(output, "diamond.lua"));
@@ -103,7 +111,9 @@ const display = { getCurrentDirectory: () => root, getCanonicalFileName: value =
 const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
     onUnRecoverableConfigFileDiagnostic: error => { throw new Error(ts.formatDiagnostics([error], display)); },
 });
-for (const [file, name] of [[entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"]]) {
+for (const [file, name] of [
+    [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
+]) {
     const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
     });
@@ -227,6 +237,23 @@ function(addon)
     assert(addon.shouldShow(true, default) == true and right == 2)
 end
 """
+collection_abi = """
+function(addon, native)
+    local entries = {}
+    local map = addon.readMap(function(key, value)
+        entries[#entries + 1] = key .. ":" .. tostring(value)
+    end)
+    assert(map.first == false and map.second == true and map.size == 2)
+    assert(table.concat(entries, "|") == "first:false|second:nil")
+    if native then
+        local visited = {}
+        assert(addon.observeMutations(function(key) visited[#visited + 1] = key end) == 1)
+        assert(table.concat(visited, "|") == "first|old tail|new head")
+        local unusual = addon.mapSpecialKeys(0 / 0)
+        assert(unusual.nilPresent and unusual.nilValue == false and unusual.nanValue)
+    end
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -239,11 +266,14 @@ for variant in ["legacy", "native"]:
         assert state.eval("_VERSION") == "Lua 5.1"
         fixture = state.eval(vm)
         check_abi = state.eval(abi)
+        check_collections = state.eval(collection_abi)
         if variant == "native": state.execute("require = nil")
         bundle = state.execute((directory / (variant + ".lua")).read_text(encoding="utf-8"))
         row = fixture(bundle)
         scope = state.execute((directory / ("scope-" + variant + ".lua")).read_text(encoding="utf-8"))
         check_abi(scope)
+        collections = state.execute((directory / ("collections-" + variant + ".lua")).read_text(encoding="utf-8"))
+        check_collections(collections, variant == "native")
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides"], row)))
     assert samples[0] == samples[1] == samples[2]

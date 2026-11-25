@@ -115,6 +115,33 @@ function parameters(nodes) {
     return names;
 }
 
+function collectionConstructor(node) {
+    if (!ts.isNewExpression(node) || !ts.isIdentifier(node.expression)) return;
+    const symbol = checker.getSymbolAtLocation(node.expression);
+    if ((symbol?.name === "Map" || symbol?.name === "Set") && symbol.declarations?.some(declaration =>
+        program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return symbol.name.toLowerCase();
+}
+
+function collectionReference(node) {
+    if (!ts.isIdentifier(node)) return;
+    const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
+    if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
+        && ts.isVariableDeclarationList(declaration.parent) && declaration.parent.flags & ts.NodeFlags.Const) {
+        return collectionConstructor(declaration.initializer);
+    }
+}
+
+function collectionMember(declaration, receiver) {
+    if (!declaration || !ts.isMethodSignature(declaration) || !ts.isInterfaceDeclaration(declaration.parent)
+        || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+    const kind = declaration.parent.name.text;
+    if (kind !== "Map" && kind !== "Set") return false;
+    if (collectionReference(receiver) !== kind.toLowerCase()) unsupported(receiver, "Collection receiver has no proven native representation");
+    const methods = kind === "Map" ? ["get", "has", "set", "delete", "clear"] : ["has", "add", "delete", "clear"];
+    if (!methods.includes(propertyName(declaration.name))) unsupported(declaration, "Unsupported collection method");
+    return true;
+}
+
 function call(node, multi = false) {
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
@@ -131,10 +158,11 @@ function call(node, multi = false) {
     }
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
-    if (!receiver && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
+    const member = ts.isPropertyAccessExpression(node.expression) && collectionMember(declaration, node.expression.expression);
+    if (!receiver && !member && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
         unsupported(node, "Method signatures require an explicit this type");
     }
-    const usesSelf = receiver !== undefined && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
+    const usesSelf = member || receiver !== undefined && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
     if (usesSelf) {
         if (!ts.isPropertyAccessExpression(node.expression) || node.expression.questionDotToken) {
             unsupported(node, "A native method call requires its explicit receiver");
@@ -174,6 +202,11 @@ function expression(node) {
         return expression(node.expression);
     }
     if (ts.isCallExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) return call(node);
+    if (ts.isNewExpression(node)) {
+        const collection = collectionConstructor(node);
+        if (!collection || node.arguments?.length) unsupported(node, "Only empty native Map and Set construction is supported");
+        return emit("collection", collection);
+    }
     if (ts.isArrayLiteralExpression(node)) {
         emit("array", node.elements.length);
         for (const element of node.elements) {
@@ -273,6 +306,28 @@ function localDeclaration(node) {
     emit("literal", "nil");
 }
 
+function forOf(node) {
+    const kind = collectionReference(node.expression);
+    if (!kind || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
+        || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
+        unsupported(node, "Iteration currently requires a native collection and a const binding");
+    }
+    const [{ name }] = node.initializer.declarations;
+    if (kind === "set") emit("for-collection", identifier(name));
+    else {
+        if (!ts.isArrayBindingPattern(name) || name.elements.length !== 2) {
+            unsupported(name, "A Map loop requires key and value bindings");
+        }
+        const names = name.elements.map(element => {
+            if (!ts.isBindingElement(element) || element.dotDotDotToken || element.initializer) unsupported(element);
+            return identifier(element.name);
+        });
+        emit("for-collection", ...names);
+    }
+    expression(node.expression);
+    body(node.statement);
+}
+
 function statement(node) {
     if (ts.isReturnStatement(node)) {
         emit("return");
@@ -292,6 +347,8 @@ function statement(node) {
         emit("local-function", identifier(node.name), ...parameters(node.parameters));
         return body(node.body);
     }
+    if (ts.isForOfStatement(node)) return forOf(node);
+    if (ts.isBreakStatement(node) && !node.label) return emit("break");
     if (ts.isExpressionStatement(node)) {
         const value = node.expression;
         if (ts.isCallExpression(value)) {
@@ -302,6 +359,7 @@ function statement(node) {
             if (ts.isIdentifier(value.left)) emit("assign", identifier(value.left));
             else if (ts.isPropertyAccessExpression(value.left) && ts.isIdentifier(value.left.expression)
                 && !(value.left.flags & ts.NodeFlags.OptionalChain)) {
+                if (collectionReference(value.left.expression)) unsupported(value.left, "Native collections do not accept property writes");
                 emit("write", identifier(value.left.expression), text(value.left.name.text));
             } else unsupported(value.left, "Assignment requires a local variable or a property on a local variable");
             return expression(value.right);
