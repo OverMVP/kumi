@@ -49,6 +49,7 @@ struct Emitter<'a> {
     arrays: bool,
     classes: bool,
     types: bool,
+    numbers: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -71,7 +72,15 @@ impl<'a> Emitter<'a> {
                 Ok((*value).into())
             }
             ("string", [value]) => Ok(quote(&decode(value)?)),
-            ("global", [name @ ("pcall" | "tostring")]) => Ok((*name).into()),
+            (
+                "global",
+                [name @ ("pcall" | "tostring" | "math.huge" | "math.floor" | "math.ceil"
+                | "math.abs")],
+            ) => Ok((*name).into()),
+            ("global", [name @ ("numberFinite" | "numberMin" | "numberMax")]) => {
+                self.numbers = true;
+                Ok((*name).into())
+            }
             ("collection", [kind @ ("map" | "set")]) => {
                 self.collections = true;
                 Ok(format!("collections.{kind}()"))
@@ -175,7 +184,17 @@ impl<'a> Emitter<'a> {
                 Ok(format!("(function() local value = {left}; if value == nil then return {right} end; return value end)()"))
             }
             ("not", []) => Ok(format!("(not {})", self.expression(indent)?)),
-            ("binary", [operator @ ("==" | "~=" | "+" | ".." | "and" | "or")]) => {
+            ("negate", []) => Ok(format!("(-({}))", self.expression(indent)?)),
+            ("binary", ["%"]) => {
+                let left = self.expression(indent)?;
+                let right = self.expression(indent)?;
+                Ok(format!("math.fmod({left}, {right})"))
+            }
+            (
+                "binary",
+                [operator @ ("==" | "~=" | "+" | "-" | "*" | "/" | "<" | "<=" | ">" | ">=" | ".."
+                | "and" | "or")],
+            ) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
                 Ok(format!("({left} {operator} {right})"))
@@ -368,6 +387,13 @@ impl<'a> Emitter<'a> {
                         self.call(operation, &operands, indent + 1)?
                     )?;
                 }
+                ("effect-value", []) => {
+                    writeln!(
+                        out,
+                        "{pad}do local ignored = {} end",
+                        self.expression(indent + 1)?
+                    )?;
+                }
                 ("array-write" | "array-trim", []) => {
                     self.arrays = true;
                     let array = self.expression(indent + 1)?;
@@ -415,6 +441,17 @@ impl<'a> Emitter<'a> {
                         writeln!(out, "{pad}else")?;
                         out.push_str(&self.block(indent + 1)?);
                     }
+                    writeln!(out, "{pad}end")?;
+                }
+                ("scoped-block", []) => {
+                    writeln!(out, "{pad}do")?;
+                    out.push_str(&self.block(indent + 1)?);
+                    writeln!(out, "{pad}end")?;
+                }
+                ("while", []) => {
+                    let condition = self.expression(indent)?;
+                    writeln!(out, "{pad}while {condition} do")?;
+                    out.push_str(&self.block(indent + 1)?);
                     writeln!(out, "{pad}end")?;
                 }
                 _ => return Err(format!("Unknown compiler statement '{tag}'").into()),
@@ -603,6 +640,9 @@ impl<'a> Emitter<'a> {
         if self.types {
             bundle.push_str("local function valueType(value)\n    local kind = type(value)\n    if kind == 'nil' then return 'undefined' end\n    if kind == 'table' then return 'object' end\n    return kind\nend\n");
         }
+        if self.numbers {
+            bundle.push_str(include_str!("numbers.lua"));
+        }
         bundle.push_str("local modules = {}\n");
         bundle.push_str(&out);
         Ok(bundle)
@@ -629,6 +669,7 @@ pub fn compile(
         .arg(source)
         .arg(workspace)
         .arg(sdk)
+        .env("UV_THREADPOOL_SIZE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -656,6 +697,7 @@ pub fn compile(
         arrays: false,
         classes: false,
         types: false,
+        numbers: false,
     }
     .project()?;
     if fs::read_to_string(output).ok().as_deref() != Some(&lua) {

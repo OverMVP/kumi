@@ -215,7 +215,7 @@ end
 """
 report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}}
 abi = """
-function(addon)
+function(addon, native)
     local initial = addon.initialLayout()
     assert(initial[1] == 420 and initial[2] == 120)
     assert(addon.enterModule().value == 1 and addon.enterModule().value == 2)
@@ -285,6 +285,17 @@ function(addon)
         __newindex = function(_, key, next) assert(key == "value"); value = next end,
     })
     assert(addon.writeValue(external, false) == false and value == false)
+    local budget = addon.windowBudget(6.5, { work = 2 })
+    assert(budget.remaining == 4 and budget.completed == 2 and budget.unlimited == false)
+    -- The previous backend emitted Lua's floor modulo for negative inputs.
+    assert(budget.remainder == (native and -3 or 1))
+    assert(addon.customMath({ max = function(a, b) return a + b + 100 end }) == 103)
+    local edges = addon.numericExtremes(-math.huge)
+    assert(edges.min == -math.huge and edges.max == 1 and not edges.finite)
+    if native then
+        local invalid = addon.numericExtremes(0 / 0)
+        assert(invalid.min ~= invalid.min and invalid.max ~= invalid.max and not invalid.finite)
+    end
 end
 """
 collection_abi = """
@@ -420,7 +431,7 @@ for variant in ["legacy", "native"]:
         bundle = state.execute((directory / (variant + ".lua")).read_text(encoding="utf-8"))
         row = fixture(bundle)
         scope = state.execute((directory / ("scope-" + variant + ".lua")).read_text(encoding="utf-8"))
-        check_abi(scope)
+        check_abi(scope, variant == "native")
         collections = state.execute((directory / ("collections-" + variant + ".lua")).read_text(encoding="utf-8"))
         check_collections(collections, variant == "native")
         reactivity = state.execute((directory / ("reactivity-" + variant + ".lua")).read_text(encoding="utf-8"))

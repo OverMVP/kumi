@@ -64,6 +64,8 @@ function identifier(node) {
 }
 
 function reference(symbol, node) {
+    if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
+        program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
     if (symbol?.name === "String" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
         return emit("global", "tostring");
@@ -272,6 +274,22 @@ function collectionMember(declaration, receiver) {
     return true;
 }
 
+const numericMembers = {
+    Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", min: "numberMin", max: "numberMax" },
+    Number: { isFinite: "numberFinite" },
+};
+
+function numericIntrinsic(node) {
+    if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression)) return;
+    const owner = checker.getSymbolAtLocation(node.expression);
+    const intrinsic = numericMembers[owner?.name];
+    if (!intrinsic || !owner.declarations?.some(declaration => program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return;
+    if (!Object.hasOwn(intrinsic, node.name.text)) return;
+    const member = checker.getSymbolAtLocation(node.name);
+    if (!member?.declarations?.some(declaration => program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return;
+    return intrinsic[node.name.text];
+}
+
 function call(node, multi = false) {
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
@@ -288,6 +306,13 @@ function call(node, multi = false) {
     }
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
+    const number = numericIntrinsic(node.expression);
+    if (number) {
+        emit("call", node.arguments.length);
+        emit("global", number);
+        for (const arg of node.arguments) expression(arg);
+        return;
+    }
     if (ts.isPropertyAccessExpression(node.expression) && declaration && ts.isMethodSignature(declaration)
         && ts.isInterfaceDeclaration(declaration.parent) && declaration.parent.name.text === "Array"
         && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
@@ -467,6 +492,11 @@ function expression(node) {
         }
         if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken) {
             emit("binary", op === K.EqualsEqualsEqualsToken ? "==" : "~=");
+        } else if ([K.MinusToken, K.AsteriskToken, K.SlashToken, K.PercentToken, K.LessThanToken,
+            K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken].includes(op)) {
+            numberOperand(node.left, "Numeric operator requires a number on the left");
+            numberOperand(node.right, "Numeric operator requires a number on the right");
+            emit("binary", node.operatorToken.getText());
         } else if (op === K.PlusToken) {
             const flags = value => checker.getTypeAtLocation(value).flags;
             if ((flags(node.left) & T.NumberLike) && (flags(node.right) & T.NumberLike)) emit("binary", "+");
@@ -480,6 +510,11 @@ function expression(node) {
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.ExclamationToken) {
         emit("not");
         return booleanCondition(node.operand);
+    }
+    if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken) {
+        numberOperand(node.operand, "Negation requires a known number");
+        emit("negate");
+        return expression(node.operand);
     }
     if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node))
         && (node.operator === K.PlusPlusToken || node.operator === K.MinusMinusToken)) return update(node);
@@ -547,6 +582,10 @@ function forOf(node) {
 }
 
 function statement(node) {
+    if (ts.isBlock(node)) {
+        emit("scoped-block");
+        return body(node);
+    }
     if (ts.isReturnStatement(node)) {
         let parent = node.parent;
         while (parent && !ts.isFunctionLike(parent)) parent = parent.parent;
@@ -573,9 +612,19 @@ function statement(node) {
         return body(node.body, node.parameters);
     }
     if (ts.isForOfStatement(node)) return forOf(node);
+    if (ts.isWhileStatement(node)) {
+        emit("while");
+        booleanCondition(node.expression);
+        return body(node.statement);
+    }
     if (ts.isBreakStatement(node) && !node.label) return emit("break");
     if (ts.isExpressionStatement(node)) {
         const value = node.expression;
+        if ((ts.isPrefixUnaryExpression(value) || ts.isPostfixUnaryExpression(value))
+            && (value.operator === K.PlusPlusToken || value.operator === K.MinusMinusToken)) {
+            emit("effect-value");
+            return update(value);
+        }
         if (ts.isCallExpression(value)) {
             emit("effect");
             return expression(value);

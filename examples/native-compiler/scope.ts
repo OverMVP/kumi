@@ -95,3 +95,22 @@ export function accessorClass() {
     const changed = writeValue(second, true);
     return { initial, other, toggled: first.value, changed, firstReads: first.reads, secondReads: second.reads };
 }
+
+export function windowBudget(limit: number, inputs: { readonly work: number }) {
+    let remaining = Math.max(0, Math.floor(limit));
+    let completed = 0;
+    while (remaining > 0) {
+        if (completed >= inputs.work) break;
+        remaining--;
+        completed++;
+    }
+    return { remaining, completed, remainder: -(completed + 1) % 4, unlimited: Number.isFinite(Infinity) };
+}
+
+export function numericExtremes(value: number) {
+    return { min: Math.min(1, value), max: Math.max(1, value), finite: Number.isFinite(value) };
+}
+
+export function customMath(Math: { max: (this: void, first: number, second: number) => number }) {
+    return Math.max(1, 2);
+}
