@@ -15,6 +15,8 @@ The first supported graph includes [Result](../src/result.ts) and the [Signal fa
 
 The [scope fixture](../examples/native-compiler/scope.ts) builds with the real [context](../src/context.ts) and [WoW protection adapter](../wow/protect.ts). A direct call can bind several locals when its return signature uses the SDK's generated Lua ABI. Lua supplies the values in one assignment, preserving false and nil slots. Scalar calls always produce one value. Explicit receiver methods require a member call. Global `pcall` is available through the canonical protection adapter.
 
+The scope fixture also checks optional access on object-typed locals and nil coalescing. A fallback evaluates once and only when its input is nil. A tail return lowers to a branch without allocating a closure. Boolean short-circuit operators require compatible truthiness on the left operand.
+
 Forwarding multiple returns, general classes, reactive scope and scheduling, TSX and CSS integration require further work. Keep standalone artifacts out of the production TOC until the relevant target passes the full Lua regression.
 
 Expected failures flow through `Result`. `@kumi/wow` exports a `protect` boundary backed by Lua `pcall` for native calls that can raise an error. Keep `try`, `catch`, `finally`, and `throw` out of framework source. The target host supplies protection when it invokes third-party code.

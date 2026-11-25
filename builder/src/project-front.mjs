@@ -161,8 +161,16 @@ function expression(node) {
         if (node.text === "undefined" && !symbol?.declarations?.length) return emit("literal", "nil");
         return reference(symbol, node);
     }
-    if (ts.isPropertyAccessExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) {
-        emit("property", text(node.name.text));
+    if (ts.isPropertyAccessExpression(node)) {
+        if (node.flags & ts.NodeFlags.OptionalChain) {
+            const type = checker.getTypeAtLocation(node.expression);
+            const alternatives = type.isUnion() ? type.types : [type];
+            if (!node.questionDotToken || !ts.isIdentifier(node.expression) ||
+                !alternatives.every(value => value.flags & (T.Object | T.Undefined | T.Never))) {
+                unsupported(node, "Optional access currently requires an object-typed local");
+            }
+            emit("optional-property", text(node.name.text));
+        } else emit("property", text(node.name.text));
         return expression(node.expression);
     }
     if (ts.isCallExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) return call(node);
@@ -198,6 +206,16 @@ function expression(node) {
     }
     if (ts.isBinaryExpression(node)) {
         const op = node.operatorToken.kind;
+        if (op === K.QuestionQuestionToken) {
+            emit("nullish");
+            expression(node.left);
+            return expression(node.right);
+        }
+        if (op === K.AmpersandAmpersandToken || op === K.BarBarToken) {
+            emit("binary", op === K.AmpersandAmpersandToken ? "and" : "or");
+            booleanCondition(node.left);
+            return expression(node.right);
+        }
         if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken) {
             emit("binary", op === K.EqualsEqualsEqualsToken ? "==" : "~=");
         } else if (op === K.PlusToken) {
@@ -209,6 +227,10 @@ function expression(node) {
         expression(node.left);
         expression(node.right);
         return;
+    }
+    if (ts.isPrefixUnaryExpression(node) && node.operator === K.ExclamationToken) {
+        emit("not");
+        return booleanCondition(node.operand);
     }
     unsupported(node);
 }

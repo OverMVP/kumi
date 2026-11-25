@@ -18,3 +18,15 @@ export function readProtected(read: (this: void) => LuaMultiReturn<[boolean, str
     const [success, visible, title, size, trailing] = protectNative(read);
     return { success, visible, title, size, trailing };
 }
+
+export function readLabel(options?: { label?: string | false }) {
+    return options?.label ?? "Missing";
+}
+
+export function readOnce(left: (this: void) => boolean | undefined, right: (this: void) => boolean) {
+    return left() ?? right();
+}
+
+export function shouldShow(visible: boolean | undefined, check: (this: void) => boolean) {
+    return !visible || check();
+}

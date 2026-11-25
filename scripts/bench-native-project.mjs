@@ -205,6 +205,16 @@ function(addon)
     local result = addon.readProtected(function() return false, nil, 84, nil end)
     assert(result.success == true and result.visible == false and result.title == nil
         and result.size == 84 and result.trailing == nil)
+    assert(addon.readLabel(nil) == "Missing")
+    assert(addon.readLabel({ label = false }) == false and addon.readLabel({ label = "" }) == "")
+    local left, right = 0, 0
+    local function default() right = right + 1; return true end
+    assert(addon.readOnce(function() left = left + 1; return false end, default) == false)
+    assert(left == 1 and right == 0)
+    assert(addon.readOnce(function() left = left + 1; return nil end, default) == true)
+    assert(left == 2 and right == 1)
+    assert(addon.shouldShow(nil, default) == true and right == 1)
+    assert(addon.shouldShow(true, default) == true and right == 2)
 end
 """
 for variant in ["legacy", "native"]:

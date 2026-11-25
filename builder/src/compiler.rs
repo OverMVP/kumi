@@ -73,6 +73,19 @@ impl<'a> Emitter<'a> {
                 self.expression(indent)?,
                 quote(&decode(key)?)
             )),
+            ("optional-property", [key]) => {
+                let ("ref", args) = self.record()? else {
+                    return Err("Optional property requires a local receiver".into());
+                };
+                let [name] = args.as_slice() else {
+                    return Err("Invalid optional receiver".into());
+                };
+                let receiver = identifier(name)?;
+                Ok(format!(
+                    "({receiver} and {receiver}[{}])",
+                    quote(&decode(key)?)
+                ))
+            }
             ("call" | "method", _) => Ok(format!("({})", self.call(tag, &args, indent)?)),
             ("object", [count]) => {
                 let mut fields = Vec::new();
@@ -106,7 +119,13 @@ impl<'a> Emitter<'a> {
                 let else_value = self.expression(indent)?;
                 Ok(format!("(function() if {condition} then return {then_value} else return {else_value} end end)()"))
             }
-            ("binary", [operator @ ("==" | "~=" | "+" | "..")]) => {
+            ("nullish", []) => {
+                let left = self.expression(indent)?;
+                let right = self.expression(indent)?;
+                Ok(format!("(function() local value = {left}; if value == nil then return {right} end; return value end)()"))
+            }
+            ("not", []) => Ok(format!("(not {})", self.expression(indent)?)),
+            ("binary", [operator @ ("==" | "~=" | "+" | ".." | "and" | "or")]) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
                 Ok(format!("({left} {operator} {right})"))
@@ -164,7 +183,18 @@ impl<'a> Emitter<'a> {
 
     fn return_value(&mut self, indent: usize, out: &mut String) -> Compile<()> {
         let pad = "    ".repeat(indent);
-        if self.records.clone().next() == Some("select") {
+        if self.records.clone().next() == Some("nullish") {
+            self.records.next();
+            let left = self.expression(indent + 1)?;
+            writeln!(out, "{pad}do")?;
+            writeln!(out, "{pad}    local value = {left}")?;
+            writeln!(out, "{pad}    if value == nil then")?;
+            self.return_value(indent + 2, out)?;
+            writeln!(out, "{pad}    else")?;
+            writeln!(out, "{pad}        return value")?;
+            writeln!(out, "{pad}    end")?;
+            writeln!(out, "{pad}end")?;
+        } else if self.records.clone().next() == Some("select") {
             self.records.next();
             let condition = self.expression(indent)?;
             writeln!(out, "{pad}if {condition} then")?;
