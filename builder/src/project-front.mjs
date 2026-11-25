@@ -124,6 +124,16 @@ function hostGlobal(symbol) {
         && sources.includes(relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/")));
 }
 
+function nativeMultiFunction(symbol) {
+    const declaration = symbol?.valueDeclaration;
+    if (symbol?.name !== "$multi" || !declaration || !ts.isVariableDeclaration(declaration)
+        || !(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)) return false;
+    const file = relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/");
+    if (file !== "wow/class-colors.ts" && file !== "wow/map-position.ts") return false;
+    const marker = checker.getTypeOfSymbolAtLocation(symbol, declaration).getProperty("__tstlExtension");
+    return marker && checker.getTypeOfSymbolAtLocation(marker, declaration).value === "MultiFunction";
+}
+
 function reference(symbol, node) {
     if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
@@ -690,20 +700,44 @@ function nativeReceiverCall(node, declaration) {
     return true;
 }
 
+function hasNativeMultiReturn(node, type) {
+    const brand = type.getProperty("__tstlMultiReturn");
+    if (!brand) return false;
+    const generated = ts.resolveModuleName("@kumi/wow-generated", node.getSourceFile().fileName, options, ts.sys)
+        .resolvedModule?.resolvedFileName;
+    if (!generated || !brand.declarations?.every(declaration =>
+        realpathSync(declaration.getSourceFile().fileName) === realpathSync(generated))) {
+        unsupported(node, "Lua multiple returns require the SDK generated ABI declaration");
+    }
+    return true;
+}
+
+function returnValue(node, owner) {
+    if (node && owner) {
+        const signature = checker.getSignatureFromDeclaration(owner);
+        if (signature && hasNativeMultiReturn(node, checker.getReturnTypeOfSignature(signature))) {
+            if (!ts.isCallExpression(node) || node.flags & ts.NodeFlags.OptionalChain) {
+                unsupported(node, "Return a native multiple result directly");
+            }
+            if (ts.isIdentifier(node.expression) && nativeMultiFunction(valueSymbol(node.expression))) {
+                emit("return-multi", node.arguments.length);
+                return callArguments(node.arguments);
+            }
+            emit("return-native");
+            return call(node, "multi");
+        }
+    }
+    emit("return");
+    if (node) return expression(node);
+    emit("literal", "nil");
+}
+
 function call(node, mode = "scalar") {
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
-    const brand = checker.getReturnTypeOfSignature(signature).getProperty("__tstlMultiReturn");
+    const brand = hasNativeMultiReturn(node, checker.getReturnTypeOfSignature(signature));
     if (mode === "multi" && !brand) unsupported(node, "Array assignment requires a declared Lua multiple return");
     if (mode === "scalar" && brand) unsupported(node, "Destructure a Lua multiple return in a single declaration");
-    if (brand) {
-        const generated = ts.resolveModuleName("@kumi/wow-generated", node.getSourceFile().fileName, options, ts.sys)
-            .resolvedModule?.resolvedFileName;
-        if (!generated || !brand.declarations?.every(declaration =>
-            realpathSync(declaration.getSourceFile().fileName) === realpathSync(generated))) {
-            unsupported(node, "Lua multiple returns require the SDK generated ABI declaration");
-        }
-    }
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
     if (node.flags & ts.NodeFlags.OptionalChain) return optionalCall(node, signature);
@@ -1160,8 +1194,7 @@ function expression(node) {
             const prelude = parameterPrelude(node.parameters);
             emit("block", 1 + prelude.length);
             for (const step of prelude) step();
-            emit("return");
-            expression(node.body);
+            returnValue(node.body, node);
         }
         return;
     }
@@ -1461,8 +1494,7 @@ function statement(node, predeclared = false) {
             emit("return");
             return emit("self");
         }
-        emit("return");
-        return node.expression ? expression(node.expression) : emit("literal", "nil");
+        return returnValue(node.expression, parent);
     }
     if (ts.isIfStatement(node)) {
         emit("if", node.elseStatement ? 1 : 0);
@@ -1783,7 +1815,7 @@ async function visit(file, origin) {
             if (ts.isVariableStatement(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient
                 && node.declarationList.declarations.every(({ name, type }) =>
                     type && ts.isTypeOperatorNode(type) && type.operator === K.UniqueKeyword
-                    || hostGlobal(checker.getSymbolAtLocation(name)))) continue;
+                    || hostGlobal(checker.getSymbolAtLocation(name)) || nativeMultiFunction(checker.getSymbolAtLocation(name)))) continue;
             if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.BlockScoped
                 && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
                 const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);

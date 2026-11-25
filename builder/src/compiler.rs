@@ -617,6 +617,22 @@ impl<'a> Emitter<'a> {
                 ("return", []) => {
                     self.return_value(indent, &mut out)?;
                 }
+                ("return-multi", [count]) => {
+                    let values = self.arguments(count.parse()?, indent)?.join(", ");
+                    if values.is_empty() {
+                        writeln!(out, "{pad}do return end")?;
+                    } else {
+                        writeln!(out, "{pad}do return {values} end")?;
+                    }
+                }
+                ("return-native", []) => {
+                    let (tag, arguments) = self.record()?;
+                    if !matches!(tag, "call" | "method") {
+                        return Err("Expected a native call to forward multiple values".into());
+                    }
+                    let values = self.call(tag, &arguments, indent)?;
+                    writeln!(out, "{pad}do return {values} end")?;
+                }
                 ("predeclare-locals", names) if (1..=190).contains(&names.len()) => {
                     let names = names
                         .iter()

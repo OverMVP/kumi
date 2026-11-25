@@ -49,6 +49,8 @@ const secureStateEntry = join(root, "wow/secure-state.ts");
 const surfacesEntry = join(root, "wow/css-surfaces.ts");
 const secureControlsEntry = join(root, "examples/native-compiler/secure-controls.ts");
 const specialWindowEntry = join(root, "wow/special-window.ts");
+const classColorsEntry = join(root, "wow/class-colors.ts");
+const playerMapEntry = join(root, "wow/map-position.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -126,6 +128,8 @@ try {
     check(run(pack, ["compile", surfacesEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", secureControlsEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", specialWindowEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", classColorsEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", playerMapEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -149,6 +153,8 @@ try {
     await copyFile(join(root, ".kumi/compiler/css-surfaces.lua"), join(output, "surfaces-native.lua"));
     await copyFile(join(root, ".kumi/compiler/secure-controls.lua"), join(output, "secure-controls-native.lua"));
     await copyFile(join(root, ".kumi/compiler/special-window.lua"), join(output, "special-window-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/class-colors.lua"), join(output, "class-colors-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/map-position.lua"), join(output, "player-map-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -228,6 +234,7 @@ for (const [file, name] of [
     [surfacesEntry, "surfaces-legacy.lua"],
     [secureControlsEntry, "secure-controls-legacy.lua"],
     [specialWindowEntry, "special-window-legacy.lua"],
+    [classColorsEntry, "class-colors-legacy.lua"], [playerMapEntry, "player-map-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1837,6 +1844,40 @@ function(fixture, runtimeFixture)
     _G.UISpecialFrames, _G.C_Timer, _G.CreateFrame, _G.geterrorhandler, _G[frame.name] = nil, nil, nil, nil, nil
 end
 """
+multi_abi = """
+function(classes, maps)
+    local secret, lookups = {}, 0
+    _G.issecretvalue = function(value) return value == secret end
+    _G.C_ClassColor = { GetClassColor = function(name)
+        lookups = lookups + 1
+        if name == "MAGE" then return { r = 0.1, g = 0.2, b = 0.3 } end
+        if name == "LOCK" then return { r = secret, g = 0, b = 1 } end
+    end }
+    _G.RAID_CLASS_COLORS = { LOCK = { r = 0.4, g = 0.5, b = 0.6 } }
+    local lookup = classes.createClassColorLookup()
+    local a = lookup.read("MAGE")
+    assert(a[1] == 0.1 and a[2] == 0.2 and a[3] == 0.3 and lookups == 1)
+    local found, r, g, b = lookup.native("MAGE")
+    assert(found and r == a[1] and g == a[2] and b == a[3] and lookups == 1)
+    local ordinary = lookup.read("LOCK")
+    assert(ordinary[1] == 0.4 and ordinary[2] == 0.5 and ordinary[3] == 0.6)
+    found, r, g, b = lookup.native("LOCK")
+    assert(found and r == secret and g == 0 and b == 1)
+    assert(select("#", lookup.native("UNKNOWN")) == 1 and lookup.native(nil) == false)
+    assert(select("#", maps.readPlayerMapPosition()) == 2)
+    _G.C_Map = {
+        GetBestMapForUnit = function(unit) assert(unit == "player"); return 17 end,
+        GetPlayerMapPosition = function(id, unit)
+            assert(id == 17 and unit == "player")
+            return { GetXY = function(self) assert(self.GetXY ~= nil); return secret, 0.25 end }
+        end,
+    }
+    local x, y = maps.readPlayerMapPosition()
+    assert(x == nil and y == 0.25 and select("#", maps.readPlayerMapPosition()) == 2)
+    assert(maps.formatMapCoordinates(0.125, y) == "12.5, 25.0")
+    _G.issecretvalue, _G.C_ClassColor, _G.RAID_CLASS_COLORS, _G.C_Map = nil, nil, nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1941,6 +1982,8 @@ for variant in ["legacy", "native"]:
         state.eval(surfaces_abi)(state.execute((directory / ("surfaces-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(secure_controls_abi)(state.execute((directory / ("secure-controls-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(special_window_abi)(state.execute((directory / ("special-window-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
+        state.eval(multi_abi)(state.execute((directory / ("class-colors-" + variant + ".lua")).read_text(encoding="utf-8")),
+            state.execute((directory / ("player-map-" + variant + ".lua")).read_text(encoding="utf-8")))
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

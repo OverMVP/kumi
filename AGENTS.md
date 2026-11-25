@@ -139,6 +139,7 @@
 - Lower `Function.call` with an explicit table receiver through the declared Lua calling convention. Preserve user methods named `call` and the evaluation order of the callable and its arguments.
 - Compare secure click wrappers and override bindings at the native call boundary. Preserve explicit false priorities and restore frame references and attributes on disposal.
 - Preserve Lua iterator state for native `pairs`. Verify special-window cleanup leaves unrelated and sparse registrations intact.
+- Preserve native multiple returns at the return statement and through forwarding calls. Verify opaque class color channels and independent nil map coordinates on Lua 5.1.
 - Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
