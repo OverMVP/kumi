@@ -958,6 +958,21 @@ function(fixture)
     assert(left.rect.x == 6 and left.rect.y == 4 and left.rect.width == 40 and left.rect.height == 8)
     assert(right.rect.x == 50 and right.rect.y == 4 and right.rect.width == 64 and right.rect.height == 8)
     assert(absolute.rect.x == 100 and absolute.rect.y == 7 and absolute.rect.width == 12 and absolute.rect.height == 9)
+    local base = { opacity = 0.85, color = "#ffffff" }
+    local paint = fixture.prepareStyleStates(base, {
+        { when = {"checked"}, paint = {opacity = 1} },
+        { when = {"hover"}, paint = {color = "#00ff00"} },
+        { when = {"hover", "checked"}, paint = {color = "#0000ff"} },
+        { when = {"hover", "disabled"}, paint = {color = "#ff0000", opacity = 0} },
+    })
+    assert(paint.current() == base and paint.needs("checked") and not paint.needs("focus"))
+    assert(paint.set("checked", true).opacity == 1 and paint.isActive("checked"))
+    assert(paint.set("checked", true) == nil and paint.set("hover", true).color == "#0000ff")
+    local disabled = paint.set("disabled", true)
+    assert(disabled.color == "#ff0000" and disabled.opacity == 0)
+    assert(paint.set("disabled", false).color == "#0000ff" and not paint.isActive("disabled"))
+    paint.set("hover", false)
+    assert(paint.set("checked", false) == base)
 end
 """
 linked = LuaRuntime(unpack_returned_tuples=True)

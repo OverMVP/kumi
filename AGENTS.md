@@ -219,6 +219,8 @@ Keep CSS token recipes on their existing resolve and merge paths. Copy changed r
 
 Keep authored class order and inline overrides when composing CSS. Object rest copies only the remaining own fields. Class names, state variants and media variants retain their separate fields.
 
+Keep state paint precedence by condition count, disabled state and author order, and reuse snapshot identity for unchanged paint.
+
 Keep media queries attached to the element and scope that requested them. Resolve widths at inclusive boundaries, and use the same frame scheduler for binding updates and disposal.
 
 Run `scripts/bench-native-project.mjs` with the built Rust package to compare the standalone Lua 5.1 compiler with the existing backend. It compiles `src/reactivity.ts` directly and links the real frame scheduler with a scoped watcher scenario. Check cycle recovery, conditional dependencies, cancellation, disposal, next-tick order, frame count and routine timers.
