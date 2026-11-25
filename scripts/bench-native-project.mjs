@@ -528,6 +528,89 @@ function(fixture)
     return frames
 end
 """
+store_abi = """
+function(fixture, quantum)
+    local frames, cells, writes, pending, last = 0, 0, 0, nil, {}
+    local reads, values = { enabled = 0, count = 0, unobserved = 0 }, { enabled = false, count = 0, unobserved = 7 }
+    local function read(key)
+        reads[key] = reads[key] + 1
+        return values[key]
+    end
+    local driver = {
+        start = function(step)
+            assert(pending == nil)
+            pending = step
+            return function() if pending == step then pending = nil end end
+        end,
+    }
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
+    local view = {
+        CreateFrame = function()
+            frames = frames + 1
+            local frame = {}
+            frame.CreateCell = function(self, key)
+                assert(self == frame)
+                cells = cells + 1
+                local cell = {}
+                cell.SetText = function(owner, text)
+                    assert(owner == cell)
+                    writes = writes + 1
+                    last[key] = text
+                end
+                return cell
+            end
+            return frame
+        end,
+    }
+    local function measure(work)
+        local instructions = 0
+        debug.sethook(function() instructions = instructions + quantum end, "", quantum)
+        work()
+        debug.sethook()
+        return instructions
+    end
+    local scope, store
+    local mounted = measure(function()
+        for i = 1, 200 do
+            scope = runtime.scope()
+            local result = fixture.mountSettings(view, scope, read)
+            assert(result.ok)
+            store = result.value
+        end
+    end)
+    assert(frames == 200 and cells == 400 and writes == 400 and not pending)
+    assert(reads.enabled == 200 and reads.count == 200 and reads.unobserved == 0)
+    assert(last.enabled == "Off" and last.count == "0")
+    local function frame()
+        local step = assert(pending)
+        assert(step() == nil and pending == step)
+        pending = nil
+    end
+    local updated = measure(function()
+        for i = 1, 1000 do
+            values.enabled = not values.enabled
+            store.sync("enabled")
+            frame()
+        end
+    end)
+    assert(frames == 200 and cells == 400 and writes == 1400 and not pending)
+    local measuredWrites = writes
+    assert(reads.enabled == 1200 and reads.count == 200 and reads.unobserved == 0)
+    assert(last.enabled == "Off" and last.count == "0")
+    store.sync("unobserved")
+    store.sync("enabled")
+    assert(reads.unobserved == 0 and not pending)
+    values.count = 12
+    store.sync()
+    frame()
+    assert(last.count == "12" and writes == 1401 and reads.count == 201 and reads.unobserved == 0)
+    assert(scope.dispose().ok and runtime.errors.value == nil)
+    values.enabled = true
+    store.sync("enabled")
+    assert(not pending and writes == 1401)
+    return mounted, updated, frames, cells, measuredWrites
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -552,11 +635,14 @@ for variant in ["legacy", "native"]:
         state.eval(reactive_abi)(reactivity)
         scheduled = state.execute((directory / ("scheduled-" + variant + ".lua")).read_text(encoding="utf-8"))
         frames = state.eval(scheduled_abi)(scheduled)
+        store = state.eval(store_abi)(scheduled, quantum)
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
-                                 "trackedReads", "notifications", "hides", "schedulerFrames"], (*row, frames))))
+                                 "trackedReads", "notifications", "hides", "schedulerFrames", "storeMountInstructions",
+                                 "storeUpdateInstructions", "storeFrames", "storeCells", "storeWrites"], (*row, frames, *store))))
     assert samples[0] == samples[1] == samples[2]
     report["runs"][variant] = samples
-for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides", "schedulerFrames"]:
+for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides", "schedulerFrames",
+              "storeFrames", "storeCells", "storeWrites"]:
     assert report["runs"]["legacy"][0][event] == report["runs"]["native"][0][event]
 print(json.dumps(report, indent=2))
 `;

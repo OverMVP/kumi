@@ -1,7 +1,8 @@
 import { createScope, ref } from "../../src/reactivity";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
-import type { Failure } from "../../src/result";
-import { createRuntime } from "../../src/runtime";
+import { ok, type Failure } from "../../src/result";
+import { createRuntime, type RuntimeScope } from "../../src/runtime";
+import { createStore } from "../../state/store-bindings";
 import { protect } from "../../wow/protect";
 
 export function scheduledScope(clock: Clock, onError?: (this: void, failure: Failure) => void, options?: SchedulerOptions) {
@@ -11,4 +12,40 @@ export function scheduledScope(clock: Clock, onError?: (this: void, failure: Fai
 
 export function scopedRuntime(clock: Clock, options: SchedulerOptions) {
     return createRuntime(clock, undefined, protect, options);
+}
+
+interface Settings {
+    enabled: boolean;
+    count: number;
+    unobserved: number;
+}
+
+interface SettingsCell {
+    SetText(this: object, text: string): void;
+}
+
+interface SettingsFrame {
+    CreateCell(this: object, key: "enabled" | "count"): SettingsCell;
+}
+
+interface SettingsView {
+    CreateFrame(this: void): SettingsFrame;
+}
+
+export function mountSettings(view: SettingsView, scope: RuntimeScope,
+    read: <Key extends keyof Settings>(this: void, key: Key) => Settings[Key]) {
+    const store = createStore<Settings>(read);
+    const enabled = store.field("enabled");
+    const count = store.field("count");
+    const frame = view.CreateFrame();
+    const status = frame.CreateCell("enabled");
+    const counter = frame.CreateCell("count");
+    const observeStatus = scope.watchEffect(() => { status.SetText(enabled.value ? "On" : "Off"); });
+    if (!observeStatus.ok) return observeStatus;
+    const observeCount = scope.watchEffect(() => { counter.SetText(String(count.value)); });
+    if (!observeCount.ok) {
+        observeStatus.value();
+        return observeCount;
+    }
+    return ok(store);
 }

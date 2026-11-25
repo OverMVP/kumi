@@ -1,28 +1,8 @@
-import { fail, ok, ref, type ReadonlyRef, type Ref, type Result } from "@kumi/core";
+import type { ReadonlyRef } from "../src/reactivity";
+import { fail, ok, type Result } from "../src/result";
+import { createStore } from "./store-bindings";
 
-export function createStore<State extends object>(read: <K extends keyof State>(this: void, key: K) => State[K]) {
-    const fields = new Map<keyof State, Ref<State[keyof State]>>();
-
-    function field<K extends keyof State>(key: K): ReadonlyRef<State[K]> {
-        let value = fields.get(key);
-        if (!value) {
-            value = ref(read(key));
-            fields.set(key, value);
-        }
-        return value as ReadonlyRef<State[K]>;
-    }
-
-    function sync(key?: keyof State) {
-        if (key !== undefined) {
-            const value = fields.get(key);
-            if (value) value.value = read(key);
-            return;
-        }
-        for (const [field, value] of fields) value.value = read(field);
-    }
-
-    return { field, sync };
-}
+export { createStore };
 
 // A store owns the snapshot. A host may supply synchronous storage for it.
 export interface StoreStorage<State extends object> {

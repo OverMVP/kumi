@@ -194,6 +194,8 @@ Lower standard numeric operations by their checker symbols. Keep TypeScript rema
 
 Run `scripts/bench-native-project.mjs` with the built Rust package to compare the standalone Lua 5.1 compiler with the existing backend. It compiles `src/reactivity.ts` directly and links the real frame scheduler with a scoped watcher scenario. Check cycle recovery, conditional dependencies, cancellation, disposal, next-tick order, frame count and routine timers.
 
+Keep the lazy field bindings in `state/store-bindings.ts` and the public export in `@kumi/state`. A keyed sync reads only the cached field. Run the settings fixture to compare cold mount, queued field updates and native text writes before changing this path.
+
 Create internal reactive dependency arrays, sets and observer maps through `src/owned-collections.ts`. Keep owned arrays dense and append present values only. Use `OwnedReadonlyArray` only at SDK boundaries that already require dense caller-provided arrays. Preserve Map and Set semantics and keep WeakMap keys weak.
 
 Use the SDK's `wow/lua-table.ts` boundary for weak WoW handle lookups. Keep the metatable on the owned registry table and use native frames only as keys.
