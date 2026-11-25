@@ -1,4 +1,5 @@
 import type { GridTrack } from "./grid-tracks";
+import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 
 type FlexAlignment = "flex-start" | "center" | "flex-end" | "stretch";
 type Insets = number | readonly [number, number] | readonly [number, number, number]
@@ -97,14 +98,14 @@ interface Item {
     width: Axis;
     height: Axis;
     /** In-flow children; a block parent's inline runs are wrapped in anonymous line boxes. */
-    children?: Item[];
+    children?: OwnedArray<Item>;
     /** Absolutely positioned children, placed in this item's box after its flow. */
-    absolutes?: Item[];
+    absolutes?: OwnedArray<Item>;
     grid?: Grid;
     /** Block flow: siblings' vertical margins collapse, children neither grow nor shrink. */
     block?: boolean;
     /** Wrapping row: the children's indices per line, set by the width pass. */
-    lines?: number[][];
+    lines?: OwnedArray<OwnedArray<number>>;
     /** An anonymous line box: its children's rects are moved into the block parent's space. */
     anonymous?: boolean;
     result: FlexLayout;
@@ -163,26 +164,26 @@ function emptyResult(): FlexLayout {
     return { rect: { x: 0, y: 0, width: 0, height: 0 }, children: [] };
 }
 
-function prepare(source: FlexNode, anonymous?: Item[]): Item {
+function prepare(source: FlexNode, anonymous?: OwnedArray<Item>): Item {
     const { style } = source;
     const [top, right, bottom, left] = edges(style.padding);
     const [marginTop, marginRight, marginBottom, marginLeft] = edges(style.margin);
     const block = anonymous === undefined && blockContainer(style);
     let children = anonymous;
-    let absolutes: Item[] | undefined;
+    let absolutes: OwnedArray<Item> | undefined;
     const results: FlexLayout[] = [];
     if (anonymous === undefined && source.children !== undefined) {
-        const flow: Item[] = [];
-        let run: Item[] | undefined;
-        for (const child of source.children) {
+        const flow = ownedArray<Item>();
+        let run: OwnedArray<Item> | undefined;
+        for (const child of source.children as OwnedReadonlyArray<FlexNode>) {
             const prepared = prepare(child);
             results.push(prepared.result);
             if (child.style.position === "absolute") {
-                (absolutes ??= []).push(prepared);
+                (absolutes ??= ownedArray<Item>()).push(prepared);
                 continue;
             }
             if (block && inlineLevel(child)) {
-                (run ??= []).push(prepared);
+                (run ??= ownedArray<Item>()).push(prepared);
                 continue;
             }
             if (run !== undefined) flow.push(prepare(lineBox, run));
@@ -231,7 +232,8 @@ function flexBasis(item: Item, preferred: number) {
 function measureLeaf(item: Item, dimension: Dimension) {
     const target = item[dimension];
     const width = dimension === "height" ? innerSize(item.result.rect.width, item.width) : undefined;
-    const measured = item.source.measure?.(width)[dimension] ?? 0;
+    const measure = item.source.measure;
+    const measured = measure === undefined ? 0 : measure(width)[dimension] ?? 0;
     return measured + target.paddingStart + target.paddingEnd;
 }
 
@@ -269,7 +271,7 @@ function measureAxis(item: Item, dimension: Dimension) {
 }
 
 /** A block's children stacked with collapsed sibling margins: the larger of two touching margins applies. */
-function blockExtent(children: readonly Item[], dimension: Dimension, size: (this: void, child: Item) => number) {
+function blockExtent(children: OwnedReadonlyArray<Item>, dimension: Dimension, size: (this: void, child: Item) => number) {
     let extent = 0, previous: number | undefined;
     for (const child of children) {
         const box = child[dimension];
@@ -284,7 +286,7 @@ function lineGap(item: Item) {
 }
 
 /** The height of a wrapping row's lines: each line as tall as its tallest item. */
-function wrappedExtent(item: Item, children: readonly Item[], dimension: Dimension, size: (this: void, child: Item) => number) {
+function wrappedExtent(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, size: (this: void, child: Item) => number) {
     const lines = item.lines ?? [];
     let extent = 0;
     for (const line of lines) {
@@ -322,13 +324,13 @@ interface FlexSpace {
     initial: number;
 }
 
-function remainingSpace(items: readonly FlexibleItem[], available: number) {
+function remainingSpace(items: OwnedReadonlyArray<FlexibleItem>, available: number) {
     let remaining = available;
     for (const item of items) remaining -= item.frozen ? item.target : item.base;
     return remaining;
 }
 
-function resolveWeights(items: readonly FlexibleItem[], grow: boolean) {
+function resolveWeights(items: OwnedReadonlyArray<FlexibleItem>, grow: boolean) {
     let factors = 0, weights = 0;
     for (const item of items) {
         if (item.frozen) continue;
@@ -339,7 +341,7 @@ function resolveWeights(items: readonly FlexibleItem[], grow: boolean) {
 }
 
 /** Return true when all remaining targets fit their bounds or settle in one clamp. */
-function distribute(items: readonly FlexibleItem[], space: FlexSpace) {
+function distribute(items: OwnedReadonlyArray<FlexibleItem>, space: FlexSpace) {
     const { grow } = space;
     const { factors, weights } = resolveWeights(items, grow);
     if (factors === 0) return true;
@@ -377,13 +379,13 @@ function automaticMinimum(child: Item, dimension: Dimension, box: Axis): Axis {
     if (dimension !== "height" || child.source.style.minHeight !== undefined) return box;
     if (box.specified === undefined && child.children === undefined) return box;
     const floor = Math.max(box.minimum, box.preferred);
-    return floor === box.minimum ? box : { ...box, minimum: floor, maximum: Math.max(floor, box.maximum) };
+    return floor === box.minimum ? box : { ...box as OwnedRecord<Axis>, minimum: floor, maximum: Math.max(floor, box.maximum) };
 }
 
-function resolveMainAxis(children: readonly Item[], dimension: Dimension, inner: number, gap: number, block = false) {
+function resolveMainAxis(children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, gap: number, block = false) {
     let available = inner - gap * Math.max(0, children.length - 1);
     let hypotheticalTotal = 0;
-    const items: FlexibleItem[] = [];
+    const items = ownedArray<FlexibleItem>();
     for (const child of children) {
         const box = block ? child[dimension] : automaticMinimum(child, dimension, child[dimension]);
         const base = flexBasis(child, preferredSize(child, dimension, inner));
@@ -417,7 +419,7 @@ function alignedOffset(alignment: GridAlignment | FlexStyle["justifyContent"], s
     return 0;
 }
 
-function positionRun(item: Item, children: readonly Item[], dimension: Dimension, inner: number) {
+function positionRun(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
     const { gap = 0, justifyContent } = item.source.style;
     const sizes = resolveMainAxis(children, dimension, inner, gap);
     let space = inner - gap * Math.max(0, children.length - 1);
@@ -435,7 +437,7 @@ function positionRun(item: Item, children: readonly Item[], dimension: Dimension
 }
 
 /** Block flow: children top to bottom at their own size, touching sibling margins collapsed. */
-function positionBlock(item: Item, children: readonly Item[], dimension: Dimension, inner: number) {
+function positionBlock(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
     const sizes = resolveMainAxis(children, dimension, inner, 0, true);
     let cursor = item[dimension].paddingStart;
     let previous: number | undefined;
@@ -449,10 +451,10 @@ function positionBlock(item: Item, children: readonly Item[], dimension: Dimensi
 }
 
 /** A wrapping row: break the children into lines that fit, then lay out each line as its own run. */
-function positionWrapped(item: Item, children: readonly Item[], dimension: Dimension, inner: number) {
+function positionWrapped(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
     const gap = item.source.style.gap ?? 0;
-    const lines: number[][] = [];
-    let line: number[] = [];
+    const lines = ownedArray<OwnedArray<number>>();
+    let line = ownedArray<number>();
     let used = 0;
     for (let index = 0; index < children.length; index++) {
         const child = children[index];
@@ -460,7 +462,7 @@ function positionWrapped(item: Item, children: readonly Item[], dimension: Dimen
         const outer = clamp(flexBasis(child, preferredSize(child, dimension, inner)), box) + margins(box);
         if (line.length > 0 && used + gap + outer > inner + 0.001) {
             lines.push(line);
-            line = [];
+            line = ownedArray<number>();
             used = 0;
         }
         used += (line.length > 0 ? gap : 0) + outer;
@@ -468,10 +470,10 @@ function positionWrapped(item: Item, children: readonly Item[], dimension: Dimen
     }
     if (line.length > 0) lines.push(line);
     item.lines = lines;
-    for (const indices of lines) positionRun(item, indices.map(index => children[index]), dimension, inner);
+    for (const indices of lines) positionRun(item, indices.map(index => children[index]) as OwnedArray<Item>, dimension, inner);
 }
 
-function positionMain(item: Item, children: readonly Item[], dimension: Dimension, inner: number) {
+function positionMain(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
     if (item.block) positionBlock(item, children, dimension, inner);
     else if (item.source.style.flexWrap === "wrap") positionWrapped(item, children, dimension, inner);
     else positionRun(item, children, dimension, inner);
@@ -495,7 +497,7 @@ function crossAlignment(item: Item, child: Item): GridAlignment | FlexAlignment 
     return self === undefined || self === "auto" ? item.source.style.alignItems ?? "stretch" : self;
 }
 
-function positionCross(item: Item, children: readonly Item[], dimension: Dimension, inner: number) {
+function positionCross(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
     const start = item[dimension].paddingStart;
     if (item.lines === undefined) {
         for (const child of children) positionAligned(child, dimension, start, inner, crossAlignment(item, child));
@@ -550,7 +552,7 @@ interface Track {
 }
 
 interface TrackAxis {
-    tracks: Track[];
+    tracks: OwnedArray<Track>;
     gap: number;
     intrinsicUnit: number;
 }
@@ -558,8 +560,8 @@ interface TrackAxis {
 interface Grid {
     columns: TrackAxis;
     rows: TrackAxis;
-    cells: GridCell[];
-    spanning: number[];
+    cells: OwnedArray<GridCell>;
+    spanning: OwnedArray<number>;
 }
 
 const autoTrack: GridTrack = { kind: "auto" };
@@ -570,18 +572,20 @@ function makeTrack(definition: GridTrack): Track {
     return { definition, base, start: 0, size: 0 };
 }
 
-function trackAxis(template: readonly GridTrack[] | undefined, count: number, gap: number): TrackAxis {
-    const tracks = template?.map(track => makeTrack(track)) ?? [];
+function trackAxis(template: OwnedReadonlyArray<GridTrack> | undefined, count: number, gap: number): TrackAxis {
+    const tracks = template === undefined ? ownedArray<Track>() : template.map(track => makeTrack(track)) as OwnedArray<Track>;
     while (tracks.length < count) tracks.push(makeTrack(autoTrack));
     return { tracks, gap, intrinsicUnit: 0 };
 }
 
-function prepareGrid(style: LayoutStyle, children: readonly Item[]): Grid {
-    let columns = Math.max(1, style.gridTemplateColumns?.length ?? 0);
+function prepareGrid(style: LayoutStyle, children: OwnedReadonlyArray<Item>): Grid {
+    const columnTracks = style.gridTemplateColumns as OwnedReadonlyArray<GridTrack> | undefined;
+    const rowTracks = style.gridTemplateRows as OwnedReadonlyArray<GridTrack> | undefined;
+    let columns = columnTracks === undefined ? 1 : Math.max(1, columnTracks.length);
     for (const child of children) columns = Math.max(columns, child.source.style.gridColumn ?? 1);
 
-    const cells: GridCell[] = [];
-    const spanning: number[] = [];
+    const cells = ownedArray<GridCell>();
+    const spanning = ownedArray<number>();
     let row = 0, column = 0;
     for (const child of children) {
         const span = child.source.style.gridColumn ?? 1;
@@ -596,8 +600,8 @@ function prepareGrid(style: LayoutStyle, children: readonly Item[]): Grid {
 
     spanning.sort((a, b) => cells[a].span === cells[b].span ? a - b : cells[a].span - cells[b].span);
     return {
-        columns: trackAxis(style.gridTemplateColumns, columns, style.columnGap ?? style.gap ?? 0),
-        rows: trackAxis(style.gridTemplateRows, cells.length > 0 ? row + 1 : 0, style.rowGap ?? style.gap ?? 0),
+        columns: trackAxis(columnTracks, columns, style.columnGap ?? style.gap ?? 0),
+        rows: trackAxis(rowTracks, cells.length > 0 ? row + 1 : 0, style.rowGap ?? style.gap ?? 0),
         cells, spanning,
     };
 }
@@ -620,7 +624,7 @@ function minContent(item: Item): number {
     if (children.length === 0) return padding;
     const outer = (child: Item) => Math.max(child.width.minimum, minContent(child)) + margins(child.width);
     if (item.grid !== undefined) {
-        const columns: number[] = [];
+        const columns = [] as number[] as OwnedLuaArray<number>;
         item.grid.cells.forEach((cell, index) => {
             if (cell.span === 1) columns[cell.column] = Math.max(columns[cell.column] ?? 0, outer(children[index]));
         });
@@ -650,7 +654,8 @@ function minimumContribution(item: Item, dimension: Dimension) {
     return preferredContribution(item, dimension);
 }
 
-function growIntrinsicSpan(axis: TrackAxis, child: Item, { column, span }: GridCell) {
+function growIntrinsicSpan(axis: TrackAxis, child: Item, cell: GridCell) {
+    const { column, span } = cell;
     let size = (span - 1) * axis.gap;
     let autos = 0, factors = 0;
     for (let index = column; index < column + span; index++) {
@@ -676,7 +681,7 @@ function growIntrinsicSpan(axis: TrackAxis, child: Item, { column, span }: GridC
 }
 
 /** A smaller unit can only freeze more tracks at their minima. */
-function fractionUnit(tracks: readonly Track[], start: number, count: number, available: number, divisorFloor: number): number {
+function fractionUnit(tracks: OwnedReadonlyArray<Track>, start: number, count: number, available: number, divisorFloor: number): number {
     let unit = Infinity;
     let previousCount = -1;
     for (;;) {
@@ -707,7 +712,7 @@ function gridAxis(grid: Grid, dimension: Dimension) {
     return dimension === "width" ? grid.columns : grid.rows;
 }
 
-function measureGridTracks(grid: Grid, children: readonly Item[], dimension: Dimension) {
+function measureGridTracks(grid: Grid, children: OwnedReadonlyArray<Item>, dimension: Dimension) {
     const axis = gridAxis(grid, dimension);
     for (let index = 0; index < children.length; index++) {
         const { column, row, span } = grid.cells[index];
@@ -728,7 +733,7 @@ function trackGaps(axis: TrackAxis) {
     return Math.max(0, axis.tracks.length - 1) * axis.gap;
 }
 
-function measureGridSize(grid: Grid, children: readonly Item[], dimension: Dimension) {
+function measureGridSize(grid: Grid, children: OwnedReadonlyArray<Item>, dimension: Dimension) {
     const axis = gridAxis(grid, dimension);
     let unit = 0;
     for (let index = 0; index < children.length; index++) {
@@ -744,7 +749,7 @@ function measureGridSize(grid: Grid, children: readonly Item[], dimension: Dimen
     return size;
 }
 
-function positionGrid(item: Item, grid: Grid, children: readonly Item[], dimension: Dimension, inner: number, definite: boolean) {
+function positionGrid(item: Item, grid: Grid, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, definite: boolean) {
     const axis = gridAxis(grid, dimension);
     const unit = definite ? fractionUnit(axis.tracks, 0, axis.tracks.length, inner - trackGaps(axis), 1) : axis.intrinsicUnit;
     let cursor = item[dimension].paddingStart;

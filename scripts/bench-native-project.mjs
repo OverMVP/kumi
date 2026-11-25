@@ -943,6 +943,21 @@ function(fixture)
     local first, second = unpack(select.props.items)
     assert(first.key == "first" and first.label == "Preset")
     assert(second.key == "second" and second.label == "second")
+    local geometry = fixture.solveLayout({
+        style = { display = "grid", width = 120, height = 60, padding = {4, 6, 8}, columnGap = 4,
+            gridTemplateColumns = {{ kind = "fixed", size = 40 }, { kind = "fraction", factor = 1 }},
+            gridTemplateRows = {{ kind = "fixed", size = 20 }} },
+        children = {
+            { style = { height = 8 } },
+            { style = { height = 8 } },
+            { style = { position = "absolute", right = 8, top = 7, width = 12, height = 9 } },
+        },
+    })
+    assert(geometry.rect.width == 120 and geometry.rect.height == 60 and #geometry.children == 3)
+    local left, right, absolute = unpack(geometry.children)
+    assert(left.rect.x == 6 and left.rect.y == 4 and left.rect.width == 40 and left.rect.height == 8)
+    assert(right.rect.x == 50 and right.rect.y == 4 and right.rect.width == 64 and right.rect.height == 8)
+    assert(absolute.rect.x == 100 and absolute.rect.y == 7 and absolute.rect.width == 12 and absolute.rect.height == 9)
 end
 """
 linked = LuaRuntime(unpack_returned_tuples=True)

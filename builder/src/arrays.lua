@@ -52,6 +52,11 @@ local function arraySome(array, test)
     return false
 end
 
+local function arrayMap(array, map)
+    local result = {}
+    for index = 1, #array do result[index] = map(array[index], index - 1, array) end
+    return result
+end
 local function arrayFlatMap(array, map)
     local result = {}
     local next = 1
@@ -76,6 +81,9 @@ function arrays.push(array, value)
     return next
 end
 
+local function arrayForEach(array, effect)
+    for index = 1, #array do effect(array[index], index - 1, array) end
+end
 function arrays.pop(array)
     local last = #array
     if last == 0 then return end

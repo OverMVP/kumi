@@ -237,15 +237,19 @@ function collectionReference(node) {
 }
 
 function denseArrayReference(node) {
-    const type = checker.getTypeAtLocation(node);
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     const symbol = type.getSymbol();
-    if (["OwnedArray", "OwnedReadonlyArray"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
+    if (["OwnedArray", "OwnedReadonlyArray", "OwnedLuaArray"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
-        return true;
+        return symbol.name !== "OwnedLuaArray";
     }
     if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
         return denseArrayReference(node.expression);
     }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.QuestionQuestionToken) {
+        return denseArrayReference(node.left) && denseArrayReference(node.right);
+    }
+    if (ts.isArrayLiteralExpression(node) && node.elements.length === 0) return true;
     if (collectionSnapshot(node)) return true;
     if (ts.isCallExpression(node) && ["keys", "entries"].some(name => standardMember(node.expression, "Object", name))) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
@@ -259,7 +263,7 @@ function denseArrayReference(node) {
 
 function nativeArrayReference(node) {
     if (denseArrayReference(node) || nativeRest(node)) return true;
-    const symbol = checker.getTypeAtLocation(node).getSymbol();
+    const symbol = checker.getNonNullableType(checker.getTypeAtLocation(node)).getSymbol();
     return symbol?.name === "OwnedLuaArray" && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts");
 }
@@ -428,7 +432,7 @@ const numericMembers = {
     Number: { isFinite: "numberFinite", isInteger: "numberInteger" },
 };
 
-const arrayCallbacks = { every: "arrayEvery", some: "arraySome", flatMap: "arrayFlatMap" };
+const arrayCallbacks = { every: "arrayEvery", some: "arraySome", forEach: "arrayForEach", map: "arrayMap", flatMap: "arrayFlatMap" };
 
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
@@ -815,8 +819,8 @@ function expression(node) {
                 return expression(node.expression);
             }
             if (nativeArrayReference(node.expression)) {
-                if (node.flags & ts.NodeFlags.OptionalChain) unsupported(node);
-                emit("array-length");
+                if (node.flags & ts.NodeFlags.OptionalChain && !node.questionDotToken) unsupported(node);
+                emit(node.questionDotToken ? "optional-length" : "array-length");
                 return expression(node.expression);
             }
             if (checker.isArrayType(type) || checker.isTupleType(type)) unsupported(node, "Array length requires a proven dense representation");
@@ -825,7 +829,7 @@ function expression(node) {
             const type = checker.getTypeAtLocation(node.expression);
             const alternatives = type.isUnion() ? type.types : [type];
             if (!node.questionDotToken ||
-                !alternatives.every(value => value.flags & (T.Object | T.Undefined | T.Never))) {
+                !alternatives.every(value => value.flags & (T.Object | T.Null | T.Undefined | T.Never))) {
                 unsupported(node, "Optional access requires a table or undefined");
             }
             emit("optional-property", text(node.name.text));
@@ -833,6 +837,11 @@ function expression(node) {
         return expression(node.expression);
     }
     if (ts.isElementAccessExpression(node) && node.questionDotToken) {
+        if (nativeArrayReference(node.expression) || knownTuple(checker.getNonNullableType(checker.getTypeAtLocation(node.expression)))) {
+            emit("optional-array-index");
+            expression(node.expression);
+            return numericIndex(node.argumentExpression);
+        }
         emit("optional-index");
         return tableIndex(node, true);
     }
@@ -1020,16 +1029,18 @@ function localDeclaration(declaration) {
         if (!initializer || !declaration.name.elements.length) unsupported(declaration, "Expected an initialized object binding");
         let rest = "-";
         const bindings = declaration.name.elements.flatMap(element => {
-            if (element.initializer) unsupported(element);
             if (element.dotDotDotToken) {
                 if (!nativeRecord(initializer)) unsupported(element, "Object rest requires a proven native record");
                 rest = identifier(element.name);
                 return [];
             }
-            return [identifier(element.name), text(propertyName(element.propertyName ?? element.name))];
+            const name = identifier(element.name);
+            return [element.initializer ? `${name}:default` : name, text(propertyName(element.propertyName ?? element.name))];
         });
         emit("object-local", rest, ...bindings);
-        return expression(initializer);
+        expression(initializer);
+        for (const element of declaration.name.elements) if (element.initializer) expression(element.initializer);
+        return;
     }
     if (ts.isArrayBindingPattern(declaration.name)) {
         if (!initializer) unsupported(declaration, "Array destructuring requires an initializer");
@@ -1060,7 +1071,7 @@ function localDeclaration(declaration) {
 
 function forOf(node) {
     const kind = collectionReference(node.expression);
-    const array = denseArrayReference(node.expression) || nativeRest(node.expression);
+    const array = nativeArrayReference(node.expression);
     const iterator = nativeLuaStringCall(node.expression, "gmatch");
     if ((!kind && !array && !iterator) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
@@ -1107,6 +1118,12 @@ function hasContinue(node) {
 
 function forClassic(node) {
     const declarations = node.initializer;
+    if (!declarations && !node.incrementor) {
+        emit("while", hasContinue(node.statement) ? 1 : 0);
+        if (node.condition) booleanCondition(node.condition);
+        else emit("literal", "true");
+        return body(node.statement);
+    }
     if (!declarations || !ts.isVariableDeclarationList(declarations) || !(declarations.flags & ts.NodeFlags.Let)
         || declarations.declarations.length !== 1 || !declarations.declarations[0].initializer) {
         unsupported(node, "A classic for loop requires one initialized let binding");

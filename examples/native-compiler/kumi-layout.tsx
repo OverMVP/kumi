@@ -6,6 +6,8 @@ import type { PropsWithChildren } from "../../src/elements";
 import type { ReadonlyRef } from "../../src/reactivity";
 import type { Result } from "../../src/result";
 
+export { solveLayout } from "../../src/flex-layout";
+
 function Header(props: PropsWithChildren<{ caption: string }>) {
     return <text>{props.caption}{props.children}</text>;
 }

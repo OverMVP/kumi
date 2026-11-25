@@ -211,6 +211,8 @@ Represent `null` and `undefined` as Lua `nil` for WoW. Keep `false` as a value t
 
 Use WoW's byte-string convention for compiled string operations. Keep CSS Grid scanning on the regular parser and verify valid tracks, invalid input and track limits in Lua 5.1.
 
+Keep the existing layout solver as the reference for flex, grid and absolute child positions. Use dense internal sequences for owned work lists and keep sparse column scratch space indexed as a Lua array.
+
 Keep CSS custom property lookup scoped to its element. Preserve its parent lookup, nested fallbacks, cycle handling and restricted-value guard.
 
 Keep CSS token recipes on their existing resolve and merge paths. Copy changed record branches and numbered array slots while preserving unrelated values and the original style when nothing resolves differently.

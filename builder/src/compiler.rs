@@ -123,7 +123,8 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("isLuaArray" | "arrayIncludes" | "arrayJoin" | "arrayTakeTail"
-                | "arraySort" | "arrayEvery" | "arraySome" | "arrayFlatMap")],
+                | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
+                | "arrayFlatMap")],
             ) => {
                 self.arrays = true;
                 Ok((*name).into())
@@ -199,9 +200,12 @@ impl<'a> Emitter<'a> {
                 let key = self.expression(indent)?;
                 Ok(format!("({target})[{key}]"))
             }
-            ("optional-index", []) => {
+            ("optional-index" | "optional-array-index", []) => {
                 let target = self.expression(indent)?;
-                let key = self.expression(indent)?;
+                let mut key = self.expression(indent)?;
+                if tag == "optional-array-index" {
+                    key = format!("({key}) + 1");
+                }
                 Ok(format!("(function() local target = {target}; if target ~= nil then return target[{key}] end end)()"))
             }
             ("object-keys", []) => {
@@ -223,6 +227,10 @@ impl<'a> Emitter<'a> {
             ("array-length" | "string-length", []) => {
                 Ok(format!("(#({}))", self.expression(indent)?))
             }
+            ("optional-length", []) => Ok(format!(
+                "(function() local target = {}; if target ~= nil then return #target end end)()",
+                self.expression(indent)?
+            )),
             ("update-local", [operator @ ("+" | "-"), result @ ("old" | "new"), name]) => {
                 let name = identifier(name)?;
                 Ok(update_number("", &name, operator, result))
@@ -535,12 +543,19 @@ impl<'a> Emitter<'a> {
                     let (pairs, _) = fields.as_chunks::<2>();
                     let bindings = pairs
                         .iter()
-                        .map(|field| Ok((identifier(field[0])?, quote(&decode(field[1])?))))
+                        .map(|field| {
+                            let name = field[0].strip_suffix(":default");
+                            Ok((
+                                identifier(name.unwrap_or(field[0]))?,
+                                quote(&decode(field[1])?),
+                                name.is_some(),
+                            ))
+                        })
                         .collect::<Compile<Vec<_>>>()?;
                     let rest = (*rest != "-").then(|| identifier(rest)).transpose()?;
                     let names = bindings
                         .iter()
-                        .map(|(name, _)| name.as_str())
+                        .map(|(name, _, _)| name.as_str())
                         .chain(rest.as_deref())
                         .collect::<Vec<_>>();
                     writeln!(out, "{pad}local {}", names.join(", "))?;
@@ -550,14 +565,21 @@ impl<'a> Emitter<'a> {
                         "{pad}    local source = {}",
                         self.expression(indent + 1)?
                     )?;
-                    for (name, key) in &bindings {
+                    for (name, key, default) in &bindings {
                         writeln!(out, "{pad}    {name} = source[{key}]")?;
+                        if *default {
+                            let fallback = self.expression(indent + 1)?;
+                            writeln!(
+                                out,
+                                "{pad}    if {name} == nil then {name} = {fallback} end"
+                            )?;
+                        }
                     }
                     if let Some(rest) = rest {
                         self.tables = true;
                         let skipped = bindings
                             .iter()
-                            .map(|(_, key)| format!("[{key}] = true"))
+                            .map(|(_, key, _)| format!("[{key}] = true"))
                             .collect::<Vec<_>>()
                             .join(", ");
                         writeln!(out, "{pad}    {rest} = restFields(source, {{ {skipped} }})")?;
