@@ -1,10 +1,11 @@
 import { createScope, ref } from "../../src/reactivity";
 import { attachMediaReads, createMediaHooks, createMediaObserver, markMediaReads, type MediaRead } from "../../src/media-query";
+import { createModuleContainer, defineModule, moduleInput, moduleScope, type ModuleDeclaration } from "../../src/module";
 import { ownedMap } from "../../src/owned-collections";
 import { createServiceProvider, provide, resolveProviders, serviceToken, type ServiceToken } from "../../src/providers";
 import { TextBinding, type TextRef } from "../../src/text-children";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
-import { ok, type Failure } from "../../src/result";
+import { fail, ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
 import { extendStyleEnvironment, resolveStyleValue, type StyleEnvironment, type StyleVariables } from "../../src/style-variables";
 import { computed, createStateStore, createStore, withReactiveScope, type StoreStorage } from "@kumi/state";
@@ -97,6 +98,42 @@ export function providerCycle() {
         provide(first, { inject: [second], useFactory: value => value }),
         provide(second, { inject: [first], useFactory: value => value }),
     ], { first });
+}
+
+export function scopedModules(parent: RuntimeScope, source: SourceSettings, track: (this: void, phase: string) => void) {
+    const host = moduleInput<SourceSettings>("host");
+    const modules = createModuleContainer(protect, { forkScope: () => parent.fork() });
+    const first = defineModule({ id: "source", providers: [{ provide: sourceSettings,
+        inject: [host], useFactory: (value: SourceSettings) => value,
+    }], exports: { source: sourceSettings } });
+    const second = defineModule({ id: "panel", imports: [first, first], providers: [{ provide: copiedSettings,
+        inject: [sourceSettings, moduleScope],
+        useFactory: (value: SourceSettings, scope: RuntimeScope) => {
+            track("initialize module");
+            scope.onDispose(() => { track("dispose module"); });
+            return { enabled: value.enabled };
+        },
+    }], exports: { copied: copiedSettings, source: sourceSettings } });
+    const missing = modules.resolve(second);
+    modules.bind(host, source);
+    const ready = modules.resolve(second);
+    const cached = modules.resolve(second);
+
+    let b: ModuleDeclaration<object>;
+    const a: ModuleDeclaration<object> = { kind: "module", id: "a", initialize: resolve => resolve(b) };
+    b = { kind: "module", id: "b", initialize: resolve => resolve(a) };
+    const cycle = modules.resolve(a);
+    const rollback: ModuleDeclaration<object> = {
+        kind: "module", id: "rollback", initialize: (_, scope) => {
+            const attempt = scope?.();
+            if (attempt?.ok !== true) return fail("missing rollback scope");
+            attempt.value.onDispose(() => { track("rollback module"); });
+            return fail("reject module");
+        },
+    };
+    const rejected = modules.resolve(rollback);
+    const retry: ModuleDeclaration<SourceSettings> = { kind: "module", id: "rollback", initialize: () => ok(source) };
+    return { missing, ready, cached, cycle, rejected, retry: modules.resolve(retry) };
 }
 
 interface Settings {

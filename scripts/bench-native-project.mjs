@@ -457,6 +457,14 @@ function(addon, native)
     local layout = addon.denseLayout(function(value) slots[#slots + 1] = value end)
     assert(table.concat(slots, "|") == "changed|second")
     assert(layout.length == 1 and layout.removed == "second" and layout.first == "changed" and layout.final == 0)
+    local range = addon.denseSlice(-2)
+    assert(#range.selected == 1 and range.selected[1] == true and range.last == 2)
+    assert(#range.full == 3 and range.full[1] == false and range.full[3] == false)
+    if native then
+        assert(#addon.denseSlice(math.huge).selected == 0)
+        assert(#addon.denseSlice(-math.huge).selected == 2)
+        assert(#addon.denseSlice(0 / 0).selected == 2)
+    end
     local lookup, identity = addon.weakLookup(), {}
     lookup.set(identity, false)
     assert(lookup.has(identity) and lookup.get(identity) == false and not lookup.has({}))
@@ -1060,6 +1068,17 @@ function(fixture)
     assert(scope.dispose().ok and table.concat(phases, "|") == "initialize|destroy")
     local cycle = fixture.providerCycle()
     assert(not cycle.ok and cycle.reason == "Module settings: circular provider dependency First -> Second -> First")
+    local owner = runtime.scope()
+    source.enabled = false
+    local modules = fixture.scopedModules(owner, source, function(phase) phases[#phases + 1] = phase end)
+    assert(not modules.missing.ok and modules.missing.reason:find("panel -> source -> host", 1, true))
+    assert(modules.ready.ok and modules.cached.ok and modules.ready.value == modules.cached.value)
+    assert(modules.ready.value.source == source and modules.ready.value.copied.enabled == false)
+    assert(not modules.cycle.ok and modules.cycle.reason == "Circular module dependency: a -> b -> a")
+    assert(not modules.rejected.ok and modules.rejected.reason == "reject module")
+    assert(modules.retry.ok and modules.retry.value == source)
+    assert(table.concat(phases, "|") == "initialize|destroy|initialize module|rollback module")
+    assert(owner.dispose().ok and phases[5] == "dispose module")
 end
 """
 kumi_layout_abi = """

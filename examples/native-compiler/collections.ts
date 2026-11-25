@@ -57,6 +57,11 @@ export function denseLayout(visit: (this: void, value: string) => void) {
     return { length, removed, first, final: slots.length };
 }
 
+export function denseSlice(offset: number) {
+    const values = [false, true, false];
+    return { selected: values.slice(offset, -1), full: values.slice(), last: values.indexOf(false, -1) };
+}
+
 export function weakLookup() {
     const values = new WeakMap<object, boolean | undefined>();
     return {

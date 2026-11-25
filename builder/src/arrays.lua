@@ -4,23 +4,38 @@ local function isLuaArray(value)
     return type(value) == "table" and (value[1] ~= nil or next(value) == nil)
 end
 
+local function arrayOffset(offset, length, default)
+    if offset == nil then return default end
+    if offset ~= offset then return 0 end
+    if offset < 0 then return math.max(0, length + math.ceil(offset)) end
+    return math.min(length, math.floor(offset))
+end
+
 local function arrayIncludes(array, expected, offset)
     local length = #array
-    local start = offset or 0
-    if start ~= start then start = 0 end
-    if start < 0 then start = length + math.ceil(start) else start = math.floor(start) end
-    for index = math.max(0, start) + 1, length do
+    local start = offset ~= nil and arrayOffset(offset, length, 0) or 0
+    for index = start + 1, length do
         local item = array[index]
         if rawequal(item, expected) or item ~= item and expected ~= expected then return true end
     end
     return false
 end
 
-local function arrayIndexOf(array, expected)
-    for index = 1, #array do
+local function arrayIndexOf(array, expected, offset)
+    local length = #array
+    local start = offset ~= nil and arrayOffset(offset, length, 0) or 0
+    for index = start + 1, length do
         if rawequal(array[index], expected) then return index - 1 end
     end
     return -1
+end
+
+local function arraySlice(array, start, stop)
+    local length = #array
+    local result = {}
+    local first = arrayOffset(start, length, 0)
+    for index = first + 1, arrayOffset(stop, length, length) do result[index - first] = array[index] end
+    return result
 end
 
 local function arrayJoin(array, separator)
@@ -31,9 +46,7 @@ end
 
 local function arrayTakeTail(array, offset)
     local length = #array
-    local start = offset
-    if start ~= start then start = 0 end
-    if start < 0 then start = math.max(0, length + math.ceil(start)) else start = math.floor(start) end
+    local start = arrayOffset(offset, length, 0)
     local tail = {}
     for index = start + 1, length do tail[#tail + 1] = array[index] end
     for index = length, start + 1, -1 do array[index] = nil end

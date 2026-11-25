@@ -86,6 +86,14 @@ function hostGlobal(symbol) {
         && sources.includes(relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/")));
 }
 
+const moduleMarkers = new Set(["Module", "ModuleType", "Injectable", "Inject"]);
+
+function moduleMarker(symbol) {
+    const declaration = symbol?.valueDeclaration;
+    return moduleMarkers.has(symbol?.name) && declaration
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/module.ts";
+}
+
 function reference(symbol, node) {
     if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
@@ -256,6 +264,12 @@ function collectionReference(node) {
     }
 }
 
+function arrayMethod(declaration) {
+    if (declaration && ts.isMethodSignature(declaration) && ts.isInterfaceDeclaration(declaration.parent)
+        && ["Array", "ReadonlyArray"].includes(declaration.parent.name.text)
+        && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return propertyName(declaration.name);
+}
+
 function denseArrayReference(node) {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     const symbol = type.getSymbol();
@@ -274,6 +288,10 @@ function denseArrayReference(node) {
     if (ts.isCallExpression(node) && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
         && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "slice"
+        && arrayMethod(checker.getResolvedSignature(node)?.getDeclaration()) === "slice") {
+        return denseArrayReference(node.expression.expression);
+    }
     if (!ts.isIdentifier(node)) return false;
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
     return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
@@ -652,11 +670,9 @@ function call(node, mode = "scalar") {
         callArguments(node.arguments);
         return;
     }
-    if (ts.isPropertyAccessExpression(node.expression) && declaration && ts.isMethodSignature(declaration)
-        && ts.isInterfaceDeclaration(declaration.parent) && ["Array", "ReadonlyArray"].includes(declaration.parent.name.text)
-        && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
+    const method = arrayMethod(declaration);
+    if (ts.isPropertyAccessExpression(node.expression) && method !== undefined) {
         const target = node.expression.expression;
-        const method = propertyName(declaration.name);
         if (!denseArrayReference(target)) unsupported(target, "Array operation requires a proven dense representation");
         if (method === "push" && node.arguments.length === 1) {
             denseValue(node.arguments[0]);
@@ -676,11 +692,13 @@ function call(node, mode = "scalar") {
             for (const argument of node.arguments) expression(argument);
             return;
         }
-        if (method === "indexOf" && node.arguments.length === 1) {
-            emit("call", 2);
-            emit("global", "arrayIndexOf");
+        if (method === "indexOf" && (node.arguments.length === 1 || node.arguments.length === 2)
+            || method === "slice" && node.arguments.length <= 2) {
+            emit("call", node.arguments.length + 1);
+            emit("global", method === "indexOf" ? "arrayIndexOf" : "arraySlice");
             expression(target);
-            return expression(node.arguments[0]);
+            for (const argument of node.arguments) expression(argument);
+            return;
         }
         if ((method === "splice" || method === "sort") && node.arguments.length === 1) {
             emit("call", 2);
@@ -1448,7 +1466,7 @@ function runtimeTarget(symbol) {
         if (checker.getTypeOnlyAliasDeclaration(symbol)) return;
         symbol = checker.getAliasedSymbol(symbol);
     }
-    if (symbol.flags & ts.SymbolFlags.Value) return symbol;
+    if (symbol.flags & ts.SymbolFlags.Value && !moduleMarker(symbol)) return symbol;
 }
 
 function exportSymbols(file) {
@@ -1577,6 +1595,7 @@ async function visit(file, origin) {
             for (const element of elements ?? []) {
                 const symbol = checker.getSymbolAtLocation(element.name);
                 const target = checker.getAliasedSymbol(symbol);
+                if (moduleMarker(target)) unsupported(element, "Kumi module declaration must be lowered before linking");
                 if (!target.valueDeclaration || target.valueDeclaration.getSourceFile().isDeclarationFile) {
                     unsupported(element, "Runtime import must name a compiled value export");
                 }
@@ -1588,6 +1607,7 @@ async function visit(file, origin) {
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
+            if (ts.isClassDeclaration(node) && node.name && moduleMarker(checker.getSymbolAtLocation(node.name))) continue;
             if (ts.isModuleDeclaration(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) continue;
             if (ts.isExportDeclaration(node)) {
                 if (node.isTypeOnly || node.moduleSpecifier) continue;
