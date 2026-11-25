@@ -181,7 +181,7 @@ function classBody(node) {
 function collectionConstructor(node) {
     if (!ts.isNewExpression(node) || !ts.isIdentifier(node.expression)) return;
     const symbol = checker.getSymbolAtLocation(node.expression);
-    if ((symbol?.name === "Map" || symbol?.name === "Set") && symbol.declarations?.some(declaration =>
+    if (["Map", "Set", "WeakMap"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return symbol.name.toLowerCase();
 }
 
@@ -204,7 +204,7 @@ function denseArrayReference(node) {
     if (isSetSnapshot(node)) return true;
     const type = checker.getTypeAtLocation(node);
     const symbol = type.getSymbol();
-    if (symbol?.name === "OwnedArray" && symbol.declarations?.some(declaration =>
+    if (["OwnedArray", "OwnedReadonlyArray"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
         return true;
     }
@@ -239,6 +239,18 @@ function numericIndex(node) {
     expression(node);
 }
 
+function tableIndex(node) {
+    const target = checker.getTypeAtLocation(node.expression);
+    const keys = checker.getTypeAtLocation(node.argumentExpression);
+    const alternatives = keys.isUnion() ? keys.types : [keys];
+    if (!(target.flags & T.Object) || checker.isArrayType(target) || checker.isTupleType(target)
+        || collectionReference(node.expression) || !alternatives.every(key => key.flags & T.StringLike)) {
+        unsupported(node, "Table indexing requires an object with known string keys");
+    }
+    expression(node.expression);
+    expression(node.argumentExpression);
+}
+
 function numberOperand(node, message) {
     const type = checker.getTypeAtLocation(node);
     const alternatives = type.isUnion() ? type.types : [type];
@@ -263,13 +275,44 @@ function update(node) {
     unsupported(operand, "An update requires a local variable or named property");
 }
 
+function assignable(node) {
+    if (ts.isIdentifier(node)) return emit("target-local", identifier(node));
+    if (ts.isPropertyAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
+        if (collectionReference(node.expression) || node.name.text === "length" && denseArrayReference(node.expression)) {
+            unsupported(node, "Collection operations require an explicit write");
+        }
+        emit("target-property", text(node.name.text));
+        return expression(node.expression);
+    }
+    if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
+        emit("target-index");
+        return tableIndex(node);
+    }
+    unsupported(node, "Assignment expression requires a local or property");
+}
+
+function compoundAssignment(node) {
+    const typeFlags = part => checker.getTypeAtLocation(part).flags;
+    const left = typeFlags(node.left);
+    const right = typeFlags(node.right);
+    const plus = node.operatorToken.kind === K.PlusEqualsToken;
+    let operator;
+    if (left & T.NumberLike && right & T.NumberLike) operator = plus ? "+" : "-";
+    else if (plus && left & T.StringLike && right & T.StringLike) operator = "..";
+    else unsupported(node, "Compound assignment requires matching numeric or string operands");
+    emit("compound", operator);
+    assignable(node.left);
+    return expression(node.right);
+}
+
 function collectionMember(declaration, receiver) {
     if (!declaration || !ts.isMethodSignature(declaration) || !ts.isInterfaceDeclaration(declaration.parent)
         || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
     const kind = declaration.parent.name.text;
-    if (kind !== "Map" && kind !== "Set") return false;
+    if (kind !== "Map" && kind !== "Set" && kind !== "WeakMap") return false;
     if (collectionReference(receiver) !== kind.toLowerCase()) unsupported(receiver, "Collection receiver has no proven native representation");
-    const methods = kind === "Map" ? ["get", "has", "set", "delete", "clear"] : ["has", "add", "delete", "clear"];
+    const methods = kind === "WeakMap" ? ["get", "has", "set", "delete"]
+        : kind === "Map" ? ["get", "has", "set", "delete", "clear"] : ["has", "add", "delete", "clear"];
     if (!methods.includes(propertyName(declaration.name))) unsupported(declaration, "Unsupported collection method");
     return true;
 }
@@ -306,6 +349,10 @@ function call(node, multi = false) {
     }
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
+    if (node.questionDotToken && (multi || brand || node.expression.flags & ts.NodeFlags.OptionalChain
+        || !receiver || !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void))) {
+        unsupported(node, "An optional call requires a single scalar call with this: void");
+    }
     const number = numericIntrinsic(node.expression);
     if (number) {
         emit("call", node.arguments.length);
@@ -344,10 +391,26 @@ function call(node, multi = false) {
         emit("method", node.arguments.length, text(node.expression.name.text));
         expression(node.expression.expression);
     } else {
-        emit("call", node.arguments.length);
+        emit(node.questionDotToken ? "optional-call" : "call", node.arguments.length);
         expression(node.expression);
     }
     for (const argument of node.arguments) expression(argument);
+}
+
+function objectMethod(node) {
+    if (!node.body || node.asteriskToken || node.modifiers?.length) unsupported(node);
+    const key = propertyName(node.name);
+    const method = checker.getSignatureFromDeclaration(node);
+    const context = checker.getContextualType(node.parent);
+    const candidates = method?.thisParameter ? [method]
+        : context && checker.getTypeOfPropertyOfType(context, key)?.getCallSignatures();
+    if (!candidates?.length || candidates.some(signature => !signature.thisParameter
+        || !(checker.getTypeOfSymbolAtLocation(signature.thisParameter, node).flags & T.Void))) {
+        unsupported(node, "Object method requires a declared or contextual this: void");
+    }
+    emit("field", text(key));
+    emit("arrow", ...parameters(node.parameters));
+    body(node.body, node.parameters);
 }
 
 function expression(node) {
@@ -390,20 +453,24 @@ function expression(node) {
         if (node.flags & ts.NodeFlags.OptionalChain) {
             const type = checker.getTypeAtLocation(node.expression);
             const alternatives = type.isUnion() ? type.types : [type];
-            if (!node.questionDotToken || !ts.isIdentifier(node.expression) ||
+            if (!node.questionDotToken || node.expression.flags & ts.NodeFlags.OptionalChain ||
                 !alternatives.every(value => value.flags & (T.Object | T.Undefined | T.Never))) {
-                unsupported(node, "Optional access currently requires an object-typed local");
+                unsupported(node, "Optional access requires a table or undefined");
             }
             emit("optional-property", text(node.name.text));
         } else emit("property", text(node.name.text));
         return expression(node.expression);
     }
-    if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain) && denseArrayReference(node.expression)) {
-        emit("array-index");
-        expression(node.expression);
-        return numericIndex(node.argumentExpression);
+    if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
+        if (denseArrayReference(node.expression)) {
+            emit("array-index");
+            expression(node.expression);
+            return numericIndex(node.argumentExpression);
+        }
+        emit("table-index");
+        return tableIndex(node);
     }
-    if (ts.isCallExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) return call(node);
+    if (ts.isCallExpression(node) && (node.questionDotToken || !(node.flags & ts.NodeFlags.OptionalChain))) return call(node);
     if (ts.isNewExpression(node)) {
         const collection = collectionConstructor(node);
         if (collection && !node.arguments?.length) return emit("collection", collection);
@@ -414,7 +481,7 @@ function expression(node) {
             for (const argument of node.arguments ?? []) expression(argument);
             return;
         }
-        unsupported(node, "Construction requires a declared class or empty native Map and Set");
+        unsupported(node, "Construction requires a declared class or an empty native collection");
     }
     if (ts.isArrayLiteralExpression(node)) {
         if (isSetSnapshot(node)) {
@@ -441,7 +508,8 @@ function expression(node) {
             } else if (ts.isPropertyAssignment(property)) {
                 emit("field", text(propertyName(property.name)));
                 expression(property.initializer);
-            } else unsupported(property);
+            } else if (ts.isMethodDeclaration(property)) objectMethod(property);
+            else unsupported(property);
         }
         return;
     }
@@ -470,6 +538,12 @@ function expression(node) {
     }
     if (ts.isBinaryExpression(node)) {
         const op = node.operatorToken.kind;
+        if (op === K.EqualsToken) {
+            emit("assignment");
+            assignable(node.left);
+            return expression(node.right);
+        }
+        if (op === K.PlusEqualsToken || op === K.MinusEqualsToken) return compoundAssignment(node);
         if (op === K.EqualsEqualsToken || op === K.ExclamationEqualsToken) {
             if (node.left.kind !== K.NullKeyword && node.right.kind !== K.NullKeyword) {
                 unsupported(node, "Loose equality is only supported for testing null or undefined together");
@@ -560,13 +634,14 @@ function localDeclaration(node) {
 function forOf(node) {
     const kind = collectionReference(node.expression);
     const array = denseArrayReference(node.expression);
-    if ((!kind && !array) || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
+    if ((!kind && !array) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
         unsupported(node, "Iteration currently requires a native collection and a const binding");
     }
     const [{ name }] = node.initializer.declarations;
-    if (array) emit("for-array", identifier(name));
-    else if (kind === "set") emit("for-collection", identifier(name));
+    const continued = hasContinue(node.statement) ? 1 : 0;
+    if (array) emit("for-array", continued, identifier(name));
+    else if (kind === "set") emit("for-collection", continued, identifier(name));
     else {
         if (!ts.isArrayBindingPattern(name) || name.elements.length !== 2) {
             unsupported(name, "A Map loop requires key and value bindings");
@@ -575,10 +650,35 @@ function forOf(node) {
             if (!ts.isBindingElement(element) || element.dotDotDotToken || element.initializer) unsupported(element);
             return identifier(element.name);
         });
-        emit("for-collection", ...names);
+        emit("for-collection", continued, ...names);
     }
     expression(node.expression);
     body(node.statement);
+}
+
+function hasContinue(node) {
+    if (ts.isContinueStatement(node)) return !node.label;
+    if (ts.isFunctionLike(node) || ts.isIterationStatement(node, false)) return false;
+    return ts.forEachChild(node, child => hasContinue(child) || undefined) === true;
+}
+
+function forClassic(node) {
+    const declarations = node.initializer;
+    if (!declarations || !ts.isVariableDeclarationList(declarations) || !(declarations.flags & ts.NodeFlags.Let)
+        || declarations.declarations.length !== 1 || !declarations.declarations[0].initializer) {
+        unsupported(node, "A classic for loop requires one initialized let binding");
+    }
+    const [{ name, initializer }] = declarations.declarations;
+    emit("for-classic", hasContinue(node.statement) ? 1 : 0, identifier(name));
+    expression(initializer);
+    if (node.condition) booleanCondition(node.condition);
+    else emit("literal", "true");
+    body(node.statement);
+    emit("block", node.incrementor ? 1 : 0);
+    if (node.incrementor) {
+        emit("effect-value");
+        expression(node.incrementor);
+    }
 }
 
 function statement(node) {
@@ -612,12 +712,14 @@ function statement(node) {
         return body(node.body, node.parameters);
     }
     if (ts.isForOfStatement(node)) return forOf(node);
+    if (ts.isForStatement(node)) return forClassic(node);
     if (ts.isWhileStatement(node)) {
-        emit("while");
+        emit("while", hasContinue(node.statement) ? 1 : 0);
         booleanCondition(node.expression);
         return body(node.statement);
     }
     if (ts.isBreakStatement(node) && !node.label) return emit("break");
+    if (ts.isContinueStatement(node) && !node.label) return emit("continue");
     if (ts.isExpressionStatement(node)) {
         const value = node.expression;
         if ((ts.isPrefixUnaryExpression(value) || ts.isPostfixUnaryExpression(value))
@@ -628,6 +730,10 @@ function statement(node) {
         if (ts.isCallExpression(value)) {
             emit("effect");
             return expression(value);
+        }
+        if (ts.isBinaryExpression(value) && [K.PlusEqualsToken, K.MinusEqualsToken].includes(value.operatorToken.kind)) {
+            emit("effect-value");
+            return compoundAssignment(value);
         }
         if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.QuestionQuestionEqualsToken && ts.isIdentifier(value.left)) {
             emit("nil-assign", identifier(value.left));
@@ -646,6 +752,11 @@ function statement(node) {
                 emit("array-write");
                 expression(value.left.expression);
                 numericIndex(value.left.argumentExpression);
+                return expression(value.right);
+            }
+            if (ts.isElementAccessExpression(value.left) && !(value.left.flags & ts.NodeFlags.OptionalChain)) {
+                emit("table-write");
+                tableIndex(value.left);
                 return expression(value.right);
             }
             if (ts.isIdentifier(value.left)) emit("assign", identifier(value.left));

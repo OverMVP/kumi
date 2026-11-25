@@ -13,6 +13,11 @@ export interface OwnedArray<Value> extends Array<Value> {
     readonly [collectionOwner]: "array";
 }
 
+/** Use at SDK boundaries that already require a dense sequence. */
+export interface OwnedReadonlyArray<Value> extends ReadonlyArray<Value> {
+    readonly [collectionOwner]: "array";
+}
+
 export function ownedMap<Key, Value>(): OwnedMap<Key, Value> {
     return new Map<Key, Value>() as OwnedMap<Key, Value>;
 }

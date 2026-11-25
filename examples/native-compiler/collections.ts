@@ -56,3 +56,13 @@ export function denseLayout(visit: (this: void, value: string) => void) {
     slots.length = 0;
     return { length, removed, first, final: slots.length };
 }
+
+export function weakLookup() {
+    const values = new WeakMap<object, boolean | undefined>();
+    return {
+        set: (key: object, value: boolean | undefined) => values.set(key, value),
+        has: (key: object) => values.has(key),
+        get: (key: object) => values.get(key),
+        delete: (key: object) => values.delete(key),
+    };
+}

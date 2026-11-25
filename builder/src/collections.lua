@@ -69,6 +69,34 @@ do
     local map = { __index = { get = get, has = has, set = put, delete = delete, clear = clear } }
     local set = { __index = { has = has, add = put, delete = delete, clear = clear } }
 
+    local nilWeakValue = {}
+    local function weakKey(key)
+        local kind = type(key)
+        return kind == "table" or kind == "function" or kind == "userdata"
+    end
+
+    local weakmap = { __index = {
+        get = function(self, key)
+            if not weakKey(key) then return end
+            local value = self.values[key]
+            if value ~= nilWeakValue then return value end
+        end,
+        has = function(self, key)
+            return weakKey(key) and self.values[key] ~= nil
+        end,
+        set = function(self, key, value)
+            if not weakKey(key) then error("WeakMap key must have identity", 2) end
+            if value == nil then value = nilWeakValue end
+            self.values[key] = value
+            return self
+        end,
+        delete = function(self, key)
+            if not weakKey(key) or self.values[key] == nil then return false end
+            self.values[key] = nil
+            return true
+        end,
+    } }
+
     local function step(cursor)
         local entry = cursor.pending
         if not entry then
@@ -82,6 +110,7 @@ do
     collections = {
         map = function() return setmetatable({ size = 0, entries = {} }, map) end,
         set = function() return setmetatable({ size = 0, entries = {} }, set) end,
+        weakmap = function() return setmetatable({ values = setmetatable({}, weakKeys) }, weakmap) end,
         snapshot = function(owner)
             local values, entry = {}, owner.head
             while entry do

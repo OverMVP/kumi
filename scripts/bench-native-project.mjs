@@ -14,8 +14,8 @@ await mkdir(output, { recursive: true });
 
 const load = createRequire(import.meta.url);
 
-function run(executable, args, cwd) {
-    const result = spawnSync(executable, args, { cwd, encoding: "utf8", windowsHide: true });
+function run(executable, args, cwd, input) {
+    const result = spawnSync(executable, args, { cwd, input, encoding: "utf8", windowsHide: true });
     if (result.error) throw result.error;
     return result;
 }
@@ -29,6 +29,7 @@ const entry = join(root, "examples/native-compiler/status-panel.ts");
 const scopeEntry = join(root, "examples/native-compiler/scope.ts");
 const collectionEntry = join(root, "examples/native-compiler/collections.ts");
 const reactivityEntry = join(root, "src/reactivity.ts");
+const scheduledEntry = join(root, "examples/native-compiler/scheduled-scope.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -73,10 +74,12 @@ try {
     check(run(pack, ["compile", scopeEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", collectionEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", reactivityEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", scheduledEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
     await copyFile(join(root, ".kumi/compiler/reactivity.lua"), join(output, "reactivity-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/scheduled-scope.lua"), join(output, "scheduled-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -132,6 +135,7 @@ const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
 for (const [file, name] of [
     [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
     [reactivityEntry, "reactivity-legacy.lua"],
+    [scheduledEntry, "scheduled-legacy.lua"],
 ]) {
     const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -290,6 +294,23 @@ function(addon, native)
     -- The previous backend emitted Lua's floor modulo for negative inputs.
     assert(budget.remainder == (native and -3 or 1))
     assert(addon.customMath({ max = function(a, b) return a + b + 100 end }) == 103)
+    local evaluations = 0
+    local function next() evaluations = evaluations + 1; return 42 end
+    local trigger = addon.trigger(function(value) assert(value == 42); return false end)
+    assert(addon.fireIfPresent(nil, next) == true and evaluations == 0)
+    assert(addon.fireIfPresent(trigger.fire, next) == false and evaluations == 1)
+    assert(addon.visibleIfPresent(function() evaluations = evaluations + 1 end) == true and evaluations == 2)
+    assert(addon.visibleIfPresent(function() evaluations = evaluations + 1; return { visible = false } end) == false and evaluations == 3)
+    local order, lane = {}, { normal = true }
+    local written = addon.writeLane(
+        function() order[#order + 1] = "target"; return lane end,
+        function() order[#order + 1] = "key"; return "normal" end,
+        function() order[#order + 1] = "value"; return false end)
+    assert(written == false and table.concat(order, "|") == "target|key|value|target")
+    local control = { a = 0, b = 10 }
+    assert(addon.updateLane(function() return control end, function() return -5 end) == 5)
+    assert(control.a == 5 and control.b == 5)
+    assert(addon.scanLanes() == 5)
     local edges = addon.numericExtremes(-math.huge)
     assert(edges.min == -math.huge and edges.max == 1 and not edges.finite)
     if native then
@@ -312,7 +333,13 @@ function(addon, native)
     local layout = addon.denseLayout(function(value) slots[#slots + 1] = value end)
     assert(table.concat(slots, "|") == "changed|second")
     assert(layout.length == 1 and layout.removed == "second" and layout.first == "changed" and layout.final == 0)
+    local lookup, identity = addon.weakLookup(), {}
+    lookup.set(identity, false)
+    assert(lookup.has(identity) and lookup.get(identity) == false and not lookup.has({}))
+    assert(lookup.delete(identity) and not lookup.delete(identity) and not lookup.has(identity))
     if native then
+        lookup.set(identity, nil)
+        assert(lookup.has(identity) and lookup.get(identity) == nil)
         local visited = {}
         assert(addon.observeMutations(function(key) visited[#visited + 1] = key end) == 1)
         assert(table.concat(visited, "|") == "first|old tail|new head")
@@ -414,6 +441,71 @@ function(core)
     assert(table.concat(visited, "|") == "first|second|third|fourth" and cleanup.dispose().ok)
 end
 """
+scheduled_abi = """
+function(fixture)
+    local pending, frames = nil, 0
+    local trace, errors, timers = {}, {}, {}
+    local function clock(seconds, callback)
+        local timer = { seconds = seconds, callback = callback }
+        timers[#timers + 1] = timer
+        return function() timer.callback = nil end
+    end
+    local driver = {
+        start = function(step)
+            pending = step
+            return function() if pending == step then pending = nil end end
+        end,
+    }
+    local function drain()
+        for frame = 1, 150 do
+            local step = pending
+            if not step then return end
+            frames = frames + 1
+            if step() == nil and pending == step then pending = nil end
+        end
+        error("frame scheduler did not settle")
+    end
+    local engine = fixture.scheduledScope(clock, function(failure)
+        errors[#errors + 1] = failure.reason
+    end, { maxJobs = 2, driver = driver })
+    local scheduler, scope = engine.scheduler, engine.scope
+    local source = engine.ref(false)
+    assert(scope.watch(function() return source.value end, function(value, previous)
+        assert(value == true and previous == false)
+        trace[#trace + 1] = "effect"
+    end).ok)
+    scheduler.queue(function() source.value = true end)
+    scheduler.nextTick(function() trace[#trace + 1] = "tick" end)
+    local canceled = function() error("Canceled job was dispatched") end
+    scheduler.queue(canceled)
+    scheduler.cancel(canceled)
+    drain()
+    assert(frames == 3 and table.concat(trace, "|") == "effect|tick" and #errors == 0)
+    local runs = 0
+    local function repeats()
+        runs = runs + 1
+        scheduler.queue(repeats)
+    end
+    scheduler.queue(repeats)
+    drain()
+    assert(runs == 100 and errors[1] == "Reactive updates did not settle" and #errors == 1)
+
+    local routine = engine.createRoutine(scheduler, {
+        function() trace[#trace + 1] = "routine start" end,
+        engine.wait(2),
+        function() trace[#trace + 1] = "routine finish" end,
+    })
+    assert(routine.start().ok and #timers == 1 and timers[1].seconds == 2)
+    assert(table.concat(trace, "|") == "effect|tick|routine start")
+    timers[1].callback()
+    drain()
+    assert(table.concat(trace, "|") == "effect|tick|routine start|routine finish" and #errors == 1)
+    assert(routine.start().ok and #timers == 2)
+    routine.cancel()
+    assert(timers[2].callback == nil and scope.dispose().ok and pending == nil)
+    return frames
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -436,14 +528,16 @@ for variant in ["legacy", "native"]:
         check_collections(collections, variant == "native")
         reactivity = state.execute((directory / ("reactivity-" + variant + ".lua")).read_text(encoding="utf-8"))
         state.eval(reactive_abi)(reactivity)
+        scheduled = state.execute((directory / ("scheduled-" + variant + ".lua")).read_text(encoding="utf-8"))
+        frames = state.eval(scheduled_abi)(scheduled)
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
-                                 "trackedReads", "notifications", "hides"], row)))
+                                 "trackedReads", "notifications", "hides", "schedulerFrames"], (*row, frames))))
     assert samples[0] == samples[1] == samples[2]
     report["runs"][variant] = samples
-for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides"]:
+for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides", "schedulerFrames"]:
     assert report["runs"]["legacy"][0][event] == report["runs"]["native"][0][event]
 print(json.dumps(report, indent=2))
 `;
-const report = check(run("python", ["-I", "-X", "utf8", "-c", python, process.env.KUMI_PYLIBS ?? "", output], root));
+const report = check(run("python", ["-I", "-X", "utf8", "-", process.env.KUMI_PYLIBS ?? "", output], root, python));
 await writeFile(join(output, "report.json"), report);
 process.stdout.write(report);

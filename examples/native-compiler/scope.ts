@@ -114,3 +114,45 @@ export function numericExtremes(value: number) {
 export function customMath(Math: { max: (this: void, first: number, second: number) => number }) {
     return Math.max(1, 2);
 }
+
+interface Trigger {
+    fire(this: void, value: number): boolean;
+}
+
+export function trigger(accept: (this: void, value: number) => boolean): Trigger {
+    return { fire(value) { return accept(value); } };
+}
+
+export function fireIfPresent(fire: Trigger["fire"] | undefined, next: (this: void) => number) {
+    return fire?.(next()) ?? true;
+}
+
+export function visibleIfPresent(source: (this: void) => { visible: boolean } | undefined) {
+    return source()?.visible ?? true;
+}
+
+export function writeLane(read: (this: void) => Record<"normal", boolean>, key: (this: void) => "normal", value: (this: void) => boolean) {
+    read()[key()] = value();
+    return read()["normal"];
+}
+
+export function updateLane(source: (this: void) => { a: number; b: number }, value: (this: void) => number) {
+    const target = source();
+    target.a = (target.b += value());
+    return target.a;
+}
+
+export function scanLanes() {
+    let total = 0;
+    for (let lane = 0; lane < 5; lane++) {
+        if (lane === 1) continue;
+        if (lane === 4) break;
+        let attempts = 0;
+        while (attempts < 2) {
+            attempts++;
+            if (attempts === 1) continue;
+            total += lane;
+        }
+    }
+    return total;
+}

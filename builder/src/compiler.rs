@@ -50,6 +50,7 @@ struct Emitter<'a> {
     classes: bool,
     types: bool,
     numbers: bool,
+    loop_wrappers: Vec<bool>,
 }
 
 impl<'a> Emitter<'a> {
@@ -81,7 +82,7 @@ impl<'a> Emitter<'a> {
                 self.numbers = true;
                 Ok((*name).into())
             }
-            ("collection", [kind @ ("map" | "set")]) => {
+            ("collection", [kind @ ("map" | "set" | "weakmap")]) => {
                 self.collections = true;
                 Ok(format!("collections.{kind}()"))
             }
@@ -104,22 +105,28 @@ impl<'a> Emitter<'a> {
                 quote(&decode(key)?)
             )),
             ("optional-property", [key]) => {
-                let ("ref", args) = self.record()? else {
-                    return Err("Optional property requires a local receiver".into());
-                };
-                let [name] = args.as_slice() else {
-                    return Err("Invalid optional receiver".into());
-                };
-                let receiver = identifier(name)?;
-                Ok(format!(
-                    "({receiver} and {receiver}[{}])",
-                    quote(&decode(key)?)
-                ))
+                let local = self
+                    .records
+                    .clone()
+                    .next()
+                    .is_some_and(|record| record.starts_with("ref\t"));
+                let receiver = self.expression(indent)?;
+                let key = quote(&decode(key)?);
+                if local {
+                    Ok(format!("({receiver} and {receiver}[{key}])"))
+                } else {
+                    Ok(format!("(function() local target = {receiver}; if target ~= nil then return target[{key}] end end)()"))
+                }
             }
             ("array-index", []) => {
                 let array = self.expression(indent)?;
                 let index = self.expression(indent)?;
                 Ok(format!("({array})[({index}) + 1]"))
+            }
+            ("table-index", []) => {
+                let target = self.expression(indent)?;
+                let key = self.expression(indent)?;
+                Ok(format!("({target})[{key}]"))
             }
             ("array-length", []) => Ok(format!("(#({}))", self.expression(indent)?)),
             ("update-local", [operator @ ("+" | "-"), result @ ("old" | "new"), name]) => {
@@ -136,7 +143,11 @@ impl<'a> Emitter<'a> {
                     result,
                 ))
             }
-            ("call" | "method" | "array-push" | "array-pop", _) => {
+            ("assignment", []) => self.assignment(indent, None),
+            ("compound", [operator @ ("+" | "-" | "..")]) => {
+                self.assignment(indent, Some(operator))
+            }
+            ("call" | "method" | "optional-call" | "array-push" | "array-pop", _) => {
                 Ok(format!("({})", self.call(tag, &args, indent)?))
             }
             ("object", [count]) => {
@@ -203,6 +214,38 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    fn assignment(&mut self, indent: usize, compound: Option<&str>) -> Compile<String> {
+        let (kind, fields) = self.record()?;
+        let mut setup = String::new();
+        let target = match (kind, fields.as_slice()) {
+            ("target-local", [name]) => identifier(name)?,
+            ("target-property", [key]) => {
+                write!(setup, "local target = {}; ", self.expression(indent)?)?;
+                format!("target[{}]", quote(&decode(key)?))
+            }
+            ("target-index", []) => {
+                write!(
+                    setup,
+                    "local target = {}; local key = {}; ",
+                    self.expression(indent)?,
+                    self.expression(indent)?
+                )?;
+                "target[key]".into()
+            }
+            _ => return Err("Invalid assignment target".into()),
+        };
+        let value = self.expression(indent)?;
+        let rhs = if let Some(operator) = compound {
+            write!(setup, "local current = {target}; ")?;
+            format!("current {operator} ({value})")
+        } else {
+            value
+        };
+        Ok(format!(
+            "(function() {setup}local result = {rhs}; {target} = result; return result end)()"
+        ))
+    }
+
     fn call(&mut self, tag: &str, args: &[&str], indent: usize) -> Compile<String> {
         if matches!((tag, args), ("array-push" | "array-pop", [])) {
             self.arrays = true;
@@ -217,7 +260,7 @@ impl<'a> Emitter<'a> {
             };
         }
         let (count, method) = match (tag, args) {
-            ("call", [count]) => (*count, None),
+            ("call" | "optional-call", [count]) => (*count, None),
             ("method", [count, key]) => (*count, Some(decode(key)?)),
             _ => return Err("Expected a call instruction".into()),
         };
@@ -227,7 +270,9 @@ impl<'a> Emitter<'a> {
             arguments.push(self.expression(indent)?);
         }
         let arguments = arguments.join(", ");
-        if let Some(method) = method {
+        if tag == "optional-call" {
+            Ok(format!("(function() local callback = {receiver}; if callback ~= nil then return (callback({arguments})) end end)()"))
+        } else if let Some(method) = method {
             identifier(&method)?;
             // WoW's typed native methods have identifier names. Reject Lua keywords.
             if matches!(
@@ -379,6 +424,12 @@ impl<'a> Emitter<'a> {
                     quote(&decode(key)?),
                     self.expression(indent + 1)?
                 )?,
+                ("table-write", []) => {
+                    let target = self.expression(indent + 1)?;
+                    let key = self.expression(indent + 1)?;
+                    let value = self.expression(indent + 1)?;
+                    writeln!(out, "{pad}do local target = {target}; local key = {key}; target[key] = {value} end")?;
+                }
                 ("effect", []) => {
                     let (operation, operands) = self.record()?;
                     writeln!(
@@ -410,14 +461,16 @@ impl<'a> Emitter<'a> {
                     }
                     writeln!(out, "{pad}end")?;
                 }
-                ("for-array", [name]) => {
+                ("for-array", [mode @ ("0" | "1"), name]) => {
                     let name = identifier(name)?;
                     let source = self.expression(indent)?;
                     writeln!(out, "{pad}for _, {name} in ipairs({source}) do")?;
-                    out.push_str(&self.block(indent + 1)?);
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
-                ("for-collection", names) if (1..=2).contains(&names.len()) => {
+                ("for-collection", [mode @ ("0" | "1"), names @ ..])
+                    if (1..=2).contains(&names.len()) =>
+                {
                     self.collections = true;
                     let names = names
                         .iter()
@@ -429,10 +482,35 @@ impl<'a> Emitter<'a> {
                         out,
                         "{pad}for _, {names} in collections.iterate({source}) do"
                     )?;
-                    out.push_str(&self.block(indent + 1)?);
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
-                ("break", []) => writeln!(out, "{pad}do break end")?,
+                ("for-classic", [mode @ ("0" | "1"), name]) => {
+                    let name = identifier(name)?;
+                    let initial = self.expression(indent + 1)?;
+                    let condition = self.expression(indent + 2)?;
+                    writeln!(out, "{pad}do\n{pad}    local {name}\n{pad}    {name} = {initial}\n{pad}    local carried = {name}")?;
+                    writeln!(
+                        out,
+                        "{pad}    while true do\n{pad}        local {name} = carried"
+                    )?;
+                    writeln!(out, "{pad}        if not ({condition}) then break end")?;
+                    out.push_str(&self.loop_body(indent + 2, *mode == "1")?);
+                    writeln!(
+                        out,
+                        "{pad}        do\n{pad}            local {name} = {name}"
+                    )?;
+                    out.push_str(&self.block(indent + 3)?);
+                    writeln!(out, "{pad}            carried = {name}\n{pad}        end\n{pad}    end\n{pad}end")?;
+                }
+                ("break", []) => match self.loop_wrappers.last() {
+                    Some(true) => writeln!(out, "{pad}do loop_broken = true; break end")?,
+                    Some(false) => writeln!(out, "{pad}do break end")?,
+                    None => return Err("Break without a native loop".into()),
+                },
+                ("continue", []) if self.loop_wrappers.last() == Some(&true) => {
+                    writeln!(out, "{pad}do break end")?;
+                }
                 ("if", ["0" | "1"]) => {
                     let condition = self.expression(indent)?;
                     writeln!(out, "{pad}if {condition} then")?;
@@ -448,16 +526,27 @@ impl<'a> Emitter<'a> {
                     out.push_str(&self.block(indent + 1)?);
                     writeln!(out, "{pad}end")?;
                 }
-                ("while", []) => {
+                ("while", [mode @ ("0" | "1")]) => {
                     let condition = self.expression(indent)?;
                     writeln!(out, "{pad}while {condition} do")?;
-                    out.push_str(&self.block(indent + 1)?);
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
                 _ => return Err(format!("Unknown compiler statement '{tag}'").into()),
             }
         }
         Ok(out)
+    }
+
+    fn loop_body(&mut self, indent: usize, wrapped: bool) -> Compile<String> {
+        self.loop_wrappers.push(wrapped);
+        let body = self.block(indent + usize::from(wrapped));
+        self.loop_wrappers.pop();
+        if !wrapped {
+            return body;
+        }
+        let pad = "    ".repeat(indent);
+        Ok(format!("{pad}local loop_broken = false\n{pad}repeat\n{}{pad}until true\n{pad}if loop_broken then break end\n", body?))
     }
 
     fn module(&mut self, id: usize) -> Compile<String> {
@@ -698,6 +787,7 @@ pub fn compile(
         classes: false,
         types: false,
         numbers: false,
+        loop_wrappers: Vec::new(),
     }
     .project()?;
     if fs::read_to_string(output).ok().as_deref() != Some(&lua) {

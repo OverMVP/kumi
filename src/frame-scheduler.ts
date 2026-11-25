@@ -67,6 +67,11 @@ interface FrameDiagnostics {
 
 function statistics(): FrameStatistics { return { ran: 0, batched: 0, sliced: 0, deferred: 0, worstMs: 0 }; }
 
+function snapshotStatistics(stats: FrameStatistics): FrameStatistics {
+    const { ran, batched, sliced, deferred, worstMs } = stats;
+    return { ran, batched, sliced, deferred, worstMs };
+}
+
 function nonnegative(value: number | undefined, fallback: number) {
     return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback;
 }
@@ -118,6 +123,7 @@ export function createFrameScheduler(
     let secondStart = now();
     let current = statistics();
     let last = statistics();
+    let drive: FrameStep;
 
     function report(failure: Failure, label: string) {
         // A broken error observer cannot leave the queue in its running state.
@@ -263,7 +269,7 @@ export function createFrameScheduler(
         else nextLane = 0;
     }
 
-    function drive() {
+    drive = () => {
         if (running) return;
         runFrame(false);
         const delay = delayMs();
@@ -273,7 +279,7 @@ export function createFrameScheduler(
         }
         due = now() + delay;
         return delay / 1000;
-    }
+    };
 
     function step(unlimited = false) {
         if (running) return 0;
@@ -292,7 +298,7 @@ export function createFrameScheduler(
                 jobs.push({ key: entry.key, lane, label: entry.label, waitedMs: time - entry.queuedAt });
             }
         }
-        return { jobs, last: { ...last }, current: { ...current } };
+        return { jobs, last: snapshotStatistics(last), current: snapshotStatistics(current) };
     }
 
     function queue(key: FrameKey, run: FrameJob, options?: FrameJobOptions) {
