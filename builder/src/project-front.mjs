@@ -5,9 +5,11 @@ import { pathToFileURL } from "node:url";
 
 const require = createRequire(resolve("package.json"));
 const ts = require("typescript");
-const [entry, workspace, sdk, tsconfig] = process.argv.slice(2);
+const [entry, workspace, sdk, tsconfig, mode] = process.argv.slice(2);
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
+const entryPath = realpathSync(entry);
+const addon = mode === "addon";
 const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, types: [] };
 const display = {
     getCurrentDirectory: ts.sys.getCurrentDirectory, getCanonicalFileName: name => name, getNewLine: () => "\n",
@@ -89,6 +91,7 @@ const records = ["kumi-project-1"];
 const emit = (...parts) => records.push(parts.join("\t"));
 const text = value => Buffer.from(value, "utf8").toString("hex");
 const ids = new Map();
+const textureIds = new Map();
 const stack = [];
 const bindings = new Map();
 const forwardedRest = new WeakSet();
@@ -141,10 +144,31 @@ const hostGlobals = new Map([
 
 function hostGlobal(symbol) {
     const sources = hostGlobals.get(symbol?.name);
-    return sources && symbol.declarations?.length && symbol.declarations.every(declaration =>
-        (ts.isFunctionDeclaration(declaration) && !declaration.body
-            || ts.isVariableDeclaration(declaration) && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)
-        && sources.includes(relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/")));
+    return sources && symbol.declarations?.length && symbol.declarations.every(declaration => {
+        if (!(ts.isFunctionDeclaration(declaration) && !declaration.body || ambientVariable(declaration))) return false;
+        const path = realpathSync(declaration.getSourceFile().fileName);
+        return sources.includes(relative(sdkRoot, path).replaceAll("\\", "/")) || addon && symbol.name === "tonumber"
+            && relative(workspaceRoot, path).replaceAll("\\", "/") === "dev/uikit/src/shared/services/portrait-effects/portrait-auras.ts";
+    });
+}
+
+function ambientVariable(declaration) {
+    return declaration && ts.isVariableDeclaration(declaration)
+        && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient;
+}
+
+function addonBinding(symbol) {
+    const declaration = symbol?.valueDeclaration;
+    if (!addon || !ambientVariable(declaration)) return;
+    const path = realpathSync(declaration.getSourceFile().fileName);
+    if (path === entryPath) {
+        if (symbol.name === "addonName") return "addonName";
+        if (symbol.name === "addonTable" || symbol.name === "KumiUI") return "addonTable";
+    }
+    if (relative(workspaceRoot, path).replaceAll("\\", "/") === "dev/uikit/src/platform/ui-globals.d.ts") {
+        if (symbol.name === "t") return "addonLocale";
+        if (symbol.name === "UI") return "addonUi";
+    }
 }
 
 function nativeMultiFunction(symbol) {
@@ -167,6 +191,8 @@ function reference(symbol, node) {
     if (symbol?.name === "Number" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "numberValue");
     if (hostGlobal(symbol)) return emit("global", symbol.name);
+    const addonGlobal = addonBinding(symbol);
+    if (addonGlobal) return emit("addon-global", addonGlobal);
     if (symbol?.declarations?.some(declaration => ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)) {
         unsupported(node, "Ambient value has no native host binding");
     }
@@ -1116,7 +1142,7 @@ function jsxFactory(name, node, invoke = false) {
     if (!root || ![root, ...members].every(part => /^[$A-Z_a-z][$\w]*$/.test(part))) {
         unsupported(node, "Classic JSX requires a named factory");
     }
-    const symbol = checker.resolveName(root, node, ts.SymbolFlags.Value, true);
+    const symbol = checker.resolveName(root, node, ts.SymbolFlags.Value, false);
     if (members.length && symbol) {
         let type = checker.getTypeOfSymbolAtLocation(symbol, node);
         for (const key of members) {
@@ -1828,6 +1854,27 @@ function inRoot(root, file) {
     return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
 }
 
+function directTexture(node) {
+    const specifier = node.moduleSpecifier;
+    if (!addon || !ts.isStringLiteral(specifier) || !/^\.{1,2}[/\\].+\.tga$/i.test(specifier.text)) return;
+    const declaration = checker.getSymbolAtLocation(specifier)?.declarations;
+    if (!declaration?.some(value => ts.isModuleDeclaration(value) && ts.isStringLiteral(value.name)
+        && value.name.text === "*.tga"
+        && relative(sdkRoot, realpathSync(value.getSourceFile().fileName)).replaceAll("\\", "/") === "src/image-imports.d.ts")) return;
+    if (!node.importClause?.name || node.importClause.namedBindings) unsupported(node, "A direct texture requires one default import");
+    const requested = resolve(node.getSourceFile().fileName, "..", specifier.text);
+    const root = resolve(workspaceRoot, "Assets");
+    if (!inRoot(root, requested) || !ts.sys.fileExists(requested)) unsupported(node, "A direct texture must exist inside Assets");
+    if (!inRoot(realpathSync(root), realpathSync(requested))) unsupported(node, "A direct texture must resolve inside Assets");
+    const path = relative(workspaceRoot, requested).replaceAll("\\", "/");
+    if (!textureIds.has(path)) {
+        const id = ids.size + textureIds.size + 1;
+        textureIds.set(path, id);
+        emit("direct-tga", id, text(path));
+    }
+    return textureIds.get(path);
+}
+
 function runtimeExport(element) {
     const symbol = checker.getExportSpecifierLocalTargetSymbol(element) ?? checker.getSymbolAtLocation(element.name);
     const target = runtimeTarget(symbol);
@@ -1981,11 +2028,13 @@ async function visit(file, origin) {
         unsupported(origin, `Circular runtime import: ${cycle.join(" -> ")}`);
     }
     stack.push(path);
+    const addonStartup = addon && path === entryPath && !file.statements.some(node =>
+        ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node) && node.body);
 
     if (relative(sdkRoot, path).replaceAll("\\", "/") === "src/signal-kernel.ts") {
         const frontend = await import(pathToFileURL(resolve(sdkRoot, "builder/src/ts-lower.mjs")).href);
         const lowered = frontend.lowerSignalFactory(ts, program, sdkRoot, file.fileName);
-        emit("native-signal", ids.size + 1, lowered.source, lowered.fingerprint);
+        emit("native-signal", ids.size + textureIds.size + 1, lowered.source, lowered.fingerprint);
     } else {
         rememberForwardedRest(file);
         validateForwardedRest(file);
@@ -2022,8 +2071,7 @@ async function visit(file, origin) {
             const named = clause?.namedBindings;
             const elements = named && ts.isNamedImports(named) ? named.elements.filter(element => !element.isTypeOnly) : [];
             if (!clause?.name && named && ts.isNamedImports(named) && elements.length === 0 && named.elements.length > 0) continue;
-            const dependency = moduleOf(node);
-            const id = await visit(dependency, node);
+            const id = directTexture(node) ?? await visit(moduleOf(node), node);
             if (clause?.name) imports.push(["import", identifier(clause.name), id, text("default")]);
             if (named && ts.isNamespaceImport(named)) imports.push(["import-module", identifier(named.name), id]);
             for (const element of elements ?? []) {
@@ -2036,7 +2084,7 @@ async function visit(file, origin) {
                 imports.push(["import", identifier(element.name), id, text((element.propertyName ?? element.name).text)]);
             }
         }
-        emit("module", ids.size + 1);
+        emit("module", ids.size + textureIds.size + 1);
         for (const dependency of imports) emit(...dependency);
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
         for (const node of file.statements) {
@@ -2055,14 +2103,15 @@ async function visit(file, origin) {
             }
             if (ts.isExportAssignment(node) && !node.isExportEquals) {
                 emit("binding", text("default"), `b${++unique}`);
-                moduleInitializer(node.expression);
+                if (!addonStartup) moduleInitializer(node.expression);
                 expression(node.expression);
                 continue;
             }
             if (ts.isVariableStatement(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient
                 && node.declarationList.declarations.every(({ name, type }) =>
                     type && ts.isTypeOperatorNode(type) && type.operator === K.UniqueKeyword
-                    || hostGlobal(checker.getSymbolAtLocation(name)) || nativeMultiFunction(checker.getSymbolAtLocation(name)))) continue;
+                    || hostGlobal(checker.getSymbolAtLocation(name)) || nativeMultiFunction(checker.getSymbolAtLocation(name))
+                    || addonBinding(checker.getSymbolAtLocation(name)))) continue;
             if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.BlockScoped
                 && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
                 const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
@@ -2072,7 +2121,7 @@ async function visit(file, origin) {
                 for (const declaration of node.declarationList.declarations) {
                     if (!ts.isIdentifier(declaration.name)) {
                         if (!declaration.initializer) unsupported(declaration, "Module bindings require an initializer");
-                        moduleInitializer(declaration.initializer);
+                        if (!addonStartup) moduleInitializer(declaration.initializer);
                         const names = boundIdentifiers(declaration.name);
                         emit("module-locals", ...names.map(identifier));
                         if (exported) for (const name of names) emit("export-binding", text(name.text), identifier(name));
@@ -2083,7 +2132,7 @@ async function visit(file, origin) {
                     }
                     emit("binding", exported ? text(propertyName(declaration.name)) : "-", identifier(declaration.name));
                     if (declaration.initializer) {
-                        moduleInitializer(declaration.initializer);
+                        if (!addonStartup) moduleInitializer(declaration.initializer);
                         expression(declaration.initializer);
                     } else emit("literal", "nil");
                 }
@@ -2093,6 +2142,12 @@ async function visit(file, origin) {
                 const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
                 emit("class", exported ? text(node.name.text) : "-", identifier(node.name));
                 classBody(node);
+                continue;
+            }
+            if (addonStartup && (ts.isExpressionStatement(node) || ts.isIfStatement(node))) {
+                emit("module-init");
+                emit("block", 1);
+                statement(node);
                 continue;
             }
             if (!ts.isFunctionDeclaration(node)) unsupported(node, "Module scope accepts imports, types and declarations with native lowering");
@@ -2105,11 +2160,22 @@ async function visit(file, origin) {
         emit("end-module");
     }
     stack.pop();
-    const id = ids.size + 1;
+    const id = ids.size + textureIds.size + 1;
     ids.set(path, id);
     return id;
 }
 
 const file = program.getSourceFile(entry);
+const platform = addon && program.getSourceFile(resolve(workspaceRoot, "dev/uikit/src/platform/ui-globals.d.ts"));
+const ui = platform && checker.resolveName("UI", platform, ts.SymbolFlags.Value, false);
+if (addonBinding(ui) === "addonUi") {
+    const path = realpathSync(resolve(sdkRoot, "src/index.ts"));
+    const core = checker.getTypeOfSymbolAtLocation(ui, ui.valueDeclaration).getSymbol()?.declarations?.find(ts.isSourceFile);
+    if (!core || core.isDeclarationFile || realpathSync(core.fileName) !== path) {
+        unsupported(ui.valueDeclaration, "The addon UI global must use @kumi/core from the selected SDK");
+    }
+    const id = await visit(core, file);
+    if (core !== file) emit("addon-core", id);
+}
 emit("entry", await visit(file, file));
 process.stdout.write(records.join("\n") + "\n");

@@ -53,6 +53,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut compile_source = None;
     let mut compile_config = None;
     let mut compile_sdk = None;
+    let mut compile_addon = false;
     let mut native_emission = false;
     let mut native_ir = None;
     let mut native_out = None;
@@ -79,6 +80,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "compile" => compile_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--tsconfig" => compile_config = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--addon-entry" => compile_addon = true,
             "emit-native" => native_emission = true,
             "--ir" => native_ir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--out" => native_out = Some(PathBuf::from(args.next().ok_or_else(value)?)),
@@ -164,17 +166,20 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         let config = compile_config.map(|path| workspace.join(path));
         compiler::compile(
             &root,
-            &workspace,
-            &sdk,
-            config.as_deref(),
-            &input,
-            &output.join("compiler").join(format!("{stem}.lua")),
-            check,
+            compiler::ProjectCompile {
+                workspace: &workspace,
+                sdk: &sdk,
+                config: config.as_deref(),
+                source: &input,
+                output: &output.join("compiler").join(format!("{stem}.lua")),
+                check,
+                addon: compile_addon,
+            },
         )?;
         return Ok(true);
     }
-    if compile_config.is_some() || compile_sdk.is_some() {
-        return Err("--tsconfig and --sdk-root require compile".into());
+    if compile_config.is_some() || compile_sdk.is_some() || compile_addon {
+        return Err("--tsconfig, --sdk-root and --addon-entry require compile".into());
     }
     if routes_only || routes_dir.is_some() {
         let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));

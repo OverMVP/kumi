@@ -57,6 +57,29 @@ fn publish(path: &Path, bytes: &[u8], check: bool) -> io::Result<()> {
     }
 }
 
+fn is_direct_tga(data: &[u8], width: u32, height: u32) -> bool {
+    data.get(1..3) == Some(&[0, 2])
+        && matches!(data.get(16), Some(24 | 32))
+        && width.is_power_of_two()
+        && height.is_power_of_two()
+}
+
+pub fn direct_tga_dimensions(input: &Path) -> Result<(u32, u32), Box<dyn std::error::Error>> {
+    let data = fs::read(input)?;
+    let decoder = ImageReader::with_format(Cursor::new(&data), ImageFormat::Tga).into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    if width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE || !is_direct_tga(&data, width, height)
+    {
+        return Err(format!(
+            "{}: expected a direct power-of-two WoW TGA",
+            input.display()
+        )
+        .into());
+    }
+    DynamicImage::from_decoder(decoder)?;
+    Ok((width, height))
+}
+
 pub fn build(
     input: &Path,
     output: &Path,
@@ -93,13 +116,7 @@ pub fn build(
     let png_output = output
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
-    if is_tga
-        && !png_output
-        && data.get(1..3) == Some(&[0, 2])
-        && matches!(data.get(16), Some(24 | 32))
-        && width.is_power_of_two()
-        && height.is_power_of_two()
-    {
+    if is_tga && !png_output && is_direct_tga(&data, width, height) {
         publish(output, &data, check)?;
         println!("{width} {height} {width} {height}");
         return Ok(());

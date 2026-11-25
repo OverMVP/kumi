@@ -118,6 +118,52 @@ try {
     await writeFile(join(clean, "package.json"), '{"private":true,"dependencies":{"typescript":"6.0.2"}}\n');
     const cleanRequire = createRequire(join(clean, "package.json"));
     assert.throws(() => cleanRequire.resolve("typescript-to-lua"), { code: "MODULE_NOT_FOUND" });
+    const addonWorkspace = join(output, "addon-workspace");
+    const addonConfig = join(addonWorkspace, "addon.json");
+    const addonEntry = join(addonWorkspace, "fixture-addon.ts");
+    const addonAsset = join(addonWorkspace, "Assets", "quad.tga");
+    await mkdir(dirname(addonAsset), { recursive: true });
+    const platform = join(addonWorkspace, "dev/uikit/src/platform");
+    await mkdir(platform, { recursive: true });
+    await writeFile(join(platform, "ui-globals.d.ts"), `
+declare const UI: typeof import("@kumi/core");
+declare const t: (this: void, value: string) => string;
+`);
+    await writeFile(addonConfig, JSON.stringify({ extends: config, include: ["dev/uikit/src/platform/*.d.ts"] }));
+    const texture = Buffer.alloc(18 + 2 * 4 * 3);
+    texture[2] = 2;
+    texture.writeUInt16LE(2, 12);
+    texture.writeUInt16LE(4, 14);
+    texture[16] = 24;
+    await writeFile(addonAsset, texture);
+    await writeFile(addonEntry, `
+import quad from "./Assets/quad.tga";
+import again from "./Assets/quad.tga";
+import { ok } from "@kumi/core";
+declare const KumiUI: { active: boolean; events: (this: void, value: string) => void };
+declare const addonName: string;
+KumiUI.events(addonName);
+const { active } = KumiUI;
+if (active === false) KumiUI.events(t("start"));
+export const metadata = quad;
+export const sameAsset = quad === again;
+export const sameCore = UI.ok === ok;
+export const started = active;
+`);
+    const addonArgs = ["compile", addonEntry, "--workspace", addonWorkspace, "--sdk-root", root, "--tsconfig", addonConfig, "--addon-entry", "--dev"];
+    check(run(pack, addonArgs, clean));
+    check(run(pack, [...addonArgs, "--check"], clean));
+    const addonLua = join(addonWorkspace, ".kumi/compiler/fixture-addon.lua");
+    const addonSource = await readFile(addonLua, "utf8");
+    assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(addonSource), "addon bootstrap depends on TSTL or require");
+    assert.equal(addonSource.match(/addonTexturePath\("Assets/g)?.length, 1, "texture is linked once");
+    texture.writeUInt16LE(3, 12);
+    await writeFile(addonAsset, texture);
+    const badAsset = run(pack, addonArgs, clean);
+    assert.equal(badAsset.status, 1, badAsset.stderr);
+    assert.match(badAsset.stderr, /expected a direct power-of-two WoW TGA/u);
+    assert.equal(await readFile(addonLua, "utf8"), addonSource, "a failed asset compile replaced the last output");
+    await copyFile(addonLua, join(output, "fixture-addon.lua"));
     check(run(pack, args, clean));
     check(run(pack, [...args, "--check"], clean));
     check(run(pack, ["compile", scopeEntry, ...args.slice(2)], clean));
@@ -2174,6 +2220,20 @@ end
 """
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
+linked.eval(r'''function(source)
+    local seen = {}
+    local app = { ID = "Core", active = false, L = function(key) return "locale:" .. key end,
+        events = function(event) seen[#seen + 1] = event end }
+    local chunk = assert(loadstring(source))
+    local addon = chunk("Plugin", app)
+    assert(#seen == 2 and seen[1] == "Plugin" and seen[2] == "locale:start")
+    assert(addon.started == false and addon.sameAsset and addon.sameCore)
+    local image = addon.metadata
+    assert(image.path == [[Interface\AddOns\Core\Assets\quad.tga]])
+    assert(image.width == 2 and image.height == 4 and image.uMax == 1 and image.vMax == 1)
+    app.ID = nil
+    assert(chunk("Plugin", app).metadata.path == [[Interface\AddOns\Plugin\Assets\quad.tga]])
+end''')((directory / "fixture-addon.lua").read_text(encoding="utf-8"))
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
 values = diamond.run()
 assert values.first == 1 and values.second == 2, "diamond imports created separate module instances"
