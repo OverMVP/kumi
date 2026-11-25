@@ -52,7 +52,6 @@ const diamond = join(fixtures, "diamond.ts");
 const structural = join(fixtures, "structural-map.ts");
 const foreignArray = join(fixtures, "foreign-array.ts");
 const detachedMethod = join(fixtures, "detached-method.ts");
-const distinctNull = join(fixtures, "distinct-null.ts");
 const foreignRecord = join(fixtures, "foreign-record.ts");
 const stylesheet = join(fixtures, "stylesheet.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
@@ -67,7 +66,6 @@ await writeFile(diamond, 'import { invoke } from "./relay";\nimport { advance } 
 await writeFile(structural, 'export function read(value: Map<string, boolean>) { return value.get("key"); }\n');
 await writeFile(foreignArray, 'export function append(values: string[]) { return values.push("entry"); }\n');
 await writeFile(detachedMethod, 'class View { read() { return 1; } }\nexport function read(view: View) { return view.read; }\n');
-await writeFile(distinctNull, 'export function read() { return null; }\n');
 await writeFile(foreignRecord, 'export function copy(source: { value: boolean }) { return { ...source }; }\n');
 await writeFile(join(fixtures, "style.module.scss.ts"), 'export default { opacity: false, inset: -2 };\nexport const mode = "source";\nexport const visible = false;\n');
 await writeFile(join(fixtures, "style-index.ts"), 'export * from "./style.module.scss";\nexport { default as style } from "./style.module.scss";\nexport const mode = "wrapper";\n');
@@ -137,9 +135,6 @@ try {
     const detached = compileFixture(detachedMethod);
     assert.equal(detached.status, 1, detached.stderr);
     assert.match(detached.stderr, /A class method requires its receiver at the call site/u);
-    const nullValue = compileFixture(distinctNull);
-    assert.equal(nullValue.status, 1, nullValue.stderr);
-    assert.match(nullValue.stderr, /A distinct null value has no Lua 5\.1 representation/u);
     const record = compileFixture(foreignRecord);
     assert.equal(record.status, 1, record.stderr);
     assert.match(record.stderr, /Object spread requires a proven native record/u);
@@ -251,6 +246,13 @@ end
 report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}}
 abi = """
 function(addon, native)
+    local missing, kept = addon.nilAndFalse(false), addon.nilAndFalse(true)
+    assert(missing.empty == nil and missing.flag == nil and missing.chosen == true)
+    assert(kept.empty == nil and kept.flag == false and kept.chosen == false)
+    local rgb = addon.hexToRGB("#4080FF")
+    assert(addon.isRGB(rgb) and not addon.isRGB(nil) and not addon.isRGB({ 1, 0 }))
+    assert(addon.rgbaToHex(0.25, 0.5, 1, 0.5) == "#4080ff80")
+    assert(math.abs(addon.colorContrast({0, 0, 0}, {1, 1, 1}) - 21) < 0.00001)
     local rest = addon.readRest("Hello", false, nil, true, nil)
     assert(rest.first == "Hello" and rest.before == false and rest.missing == nil
         and rest.after == true and rest.present == 2)

@@ -6,6 +6,8 @@ import { api, isSecret, reveal } from "../../wow/native";
 import { protect, protectNative } from "../../wow/protect";
 import type { LuaMultiReturn } from "@kumi/wow-generated";
 
+export { colorContrast, hexToRGB, isRGB, rgbaToHex } from "../../utils/colors";
+
 const moduleContext = createContext<number>();
 let moduleEntries = 0;
 const initialSizes = [420, 120];
@@ -22,6 +24,11 @@ export function initialLayout() {
 
 export function readRest(first: string, ...values: (boolean | undefined)[]) {
     return { first, before: values[0], missing: values[1], after: values[2], present: Object.keys(values).length };
+}
+
+export function nilAndFalse(selected: boolean) {
+    const empty = null, flag = selected ? false : empty;
+    return { empty, flag, chosen: flag ?? true };
 }
 
 export function readTuple(read: (this: void) => readonly [boolean, number, boolean?]) {

@@ -424,7 +424,7 @@ function collectionMember(declaration, receiver) {
 }
 
 const numericMembers = {
-    Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", min: "numberMin", max: "numberMax" },
+    Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", min: "numberMin", max: "numberMax", round: "numberRound" },
     Number: { isFinite: "numberFinite", isInteger: "numberInteger" },
 };
 
@@ -773,7 +773,7 @@ function expression(node) {
     if (node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) {
         return emit("literal", node.kind === K.TrueKeyword ? "true" : "false");
     }
-    if (node.kind === K.NullKeyword) unsupported(node, "A distinct null value has no Lua 5.1 representation");
+    if (node.kind === K.NullKeyword) return emit("literal", "nil");
     if (ts.isNumericLiteral(node)) return emit("number", Number(node.text));
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return emit("string", text(node.text));
     if (ts.isTemplateExpression(node)) {
@@ -973,14 +973,14 @@ function expression(node) {
         }
         if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken) {
             emit("binary", op === K.EqualsEqualsEqualsToken ? "==" : "~=");
-        } else if ([K.MinusToken, K.AsteriskToken, K.SlashToken, K.PercentToken, K.LessThanToken,
+        } else if ([K.MinusToken, K.AsteriskToken, K.AsteriskAsteriskToken, K.SlashToken, K.PercentToken, K.LessThanToken,
             K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken].includes(op)) {
             const comparison = [K.LessThanToken, K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken].includes(op);
             if (!comparison || !knownString(checker.getTypeAtLocation(node.left)) || !knownString(checker.getTypeAtLocation(node.right))) {
                 numberOperand(node.left, "Numeric operator requires a number on the left");
                 numberOperand(node.right, "Numeric operator requires a number on the right");
             }
-            emit("binary", node.operatorToken.getText());
+            emit("binary", op === K.AsteriskAsteriskToken ? "^" : node.operatorToken.getText());
         } else if (op === K.PlusToken) {
             const left = checker.getTypeAtLocation(node.left);
             const right = checker.getTypeAtLocation(node.right);
@@ -1008,14 +1008,13 @@ function expression(node) {
 
 function statements(nodes, defaults = []) {
     const executable = nodes.filter(node => !ts.isTypeAliasDeclaration(node) && !ts.isInterfaceDeclaration(node));
-    emit("block", executable.length + defaults.length);
+    const count = executable.reduce((total, node) => total + (ts.isVariableStatement(node) ? node.declarationList.declarations.length : 1), defaults.length);
+    emit("block", count);
     for (const param of defaults) parameterDefault(param);
     for (const node of executable) statement(node);
 }
 
-function localDeclaration(node) {
-    const [declaration, ...rest] = node.declarationList.declarations;
-    if (rest.length) unsupported(node, "Expected one local per statement");
+function localDeclaration(declaration) {
     const initializer = declaration.initializer;
     if (ts.isObjectBindingPattern(declaration.name)) {
         if (!initializer || !declaration.name.elements.length) unsupported(declaration, "Expected an initialized object binding");
@@ -1033,22 +1032,22 @@ function localDeclaration(node) {
         return expression(initializer);
     }
     if (ts.isArrayBindingPattern(declaration.name)) {
-        if (!initializer) unsupported(node, "Array destructuring requires an initializer");
+        if (!initializer) unsupported(declaration, "Array destructuring requires an initializer");
         const bindings = declaration.name.elements;
         const locals = bindings.map(element => {
             if (ts.isOmittedExpression(element)) return "-";
             if (!ts.isBindingElement(element) || element.dotDotDotToken) unsupported(element);
             return identifier(element.name);
         });
-        if (!locals.some(name => name !== "-")) unsupported(node, "Expected at least one result binding");
+        if (!locals.some(name => name !== "-")) unsupported(declaration, "Expected at least one result binding");
         const type = checker.getTypeAtLocation(initializer);
         if (type.getProperty("__tstlMultiReturn")) {
             if (!ts.isCallExpression(initializer) || initializer.flags & ts.NodeFlags.OptionalChain
-                || bindings.some(element => element.initializer)) unsupported(node, "Destructure native multiple results directly, without defaults");
+                || bindings.some(element => element.initializer)) unsupported(declaration, "Destructure native multiple results directly, without defaults");
             emit("multi-local", ...locals);
             return call(initializer, true);
         }
-        if (!knownTuple(type) && !nativeArrayReference(initializer)) unsupported(node, "Array destructuring requires a native tuple or sequence");
+        if (!knownTuple(type) && !nativeArrayReference(initializer)) unsupported(declaration, "Array destructuring requires a native tuple or sequence");
         emit("tuple-local", ...locals.map((name, index) => bindings[index].initializer ? `${name}:default` : name));
         expression(initializer);
         for (const element of bindings) if (element.initializer) expression(element.initializer);
@@ -1149,7 +1148,8 @@ function statement(node) {
         return;
     }
     if (ts.isVariableStatement(node) && !node.modifiers?.length && node.declarationList.flags & ts.NodeFlags.BlockScoped) {
-        return localDeclaration(node);
+        for (const declaration of node.declarationList.declarations) localDeclaration(declaration);
+        return;
     }
     if (ts.isFunctionDeclaration(node) && node.name && node.body && !node.asteriskToken && !node.modifiers?.length) {
         emit("local-function", identifier(node.name), ...parameters(node.parameters));
@@ -1267,7 +1267,7 @@ function exportSymbols(file) {
 }
 
 function staticData(node) {
-    if (ts.isStringLiteral(node) || ts.isNumericLiteral(node) || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return true;
+    if (ts.isStringLiteral(node) || ts.isNumericLiteral(node) || [K.TrueKeyword, K.FalseKeyword, K.NullKeyword].includes(node.kind)) return true;
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return staticData(node.expression);
     if (ts.isPrefixUnaryExpression(node)) return node.operator === K.MinusToken && ts.isNumericLiteral(node.operand);
     if (ts.isArrayLiteralExpression(node)) return node.elements.every(staticData);
@@ -1279,8 +1279,7 @@ function moduleInitializer(node) {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
         return moduleInitializer(node.expression);
     }
-    if (ts.isIdentifier(node) || ts.isArrowFunction(node) || ts.isStringLiteral(node)
-        || ts.isNumericLiteral(node) || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return;
+    if (ts.isIdentifier(node) || ts.isArrowFunction(node) || staticData(node)) return;
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
     if (collectionConstructor(node) && !node.arguments?.length) return;
     if (nativeLuaStringCall(node, "char") && node.arguments.every(ts.isNumericLiteral)) return;
@@ -1416,17 +1415,17 @@ async function visit(file, origin) {
                     || hostGlobal(checker.getSymbolAtLocation(name)))) continue;
             if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.BlockScoped
                 && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
-                const [declaration, ...rest] = node.declarationList.declarations;
-                if (rest.length) unsupported(node, "Expected one module binding per statement");
                 const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
                 if (exported && !(node.declarationList.flags & ts.NodeFlags.Const)) {
                     unsupported(node, "Exported mutable bindings require a live module export");
                 }
-                emit("binding", exported ? text(propertyName(declaration.name)) : "-", identifier(declaration.name));
-                if (declaration.initializer) {
-                    moduleInitializer(declaration.initializer);
-                    expression(declaration.initializer);
-                } else emit("literal", "nil");
+                for (const declaration of node.declarationList.declarations) {
+                    emit("binding", exported ? text(propertyName(declaration.name)) : "-", identifier(declaration.name));
+                    if (declaration.initializer) {
+                        moduleInitializer(declaration.initializer);
+                        expression(declaration.initializer);
+                    } else emit("literal", "nil");
+                }
                 continue;
             }
             if (ts.isClassDeclaration(node) && node.name && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {

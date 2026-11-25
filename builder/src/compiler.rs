@@ -115,7 +115,7 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("numberFinite" | "numberInteger" | "numberMin" | "numberMax"
-                | "numberValue")],
+                | "numberValue" | "numberRound")],
             ) => {
                 self.numbers = true;
                 Ok((*name).into())
@@ -287,8 +287,8 @@ impl<'a> Emitter<'a> {
             }
             (
                 "binary",
-                [operator @ ("==" | "~=" | "+" | "-" | "*" | "/" | "<" | "<=" | ">" | ">=" | ".."
-                | "and" | "or")],
+                [operator @ ("==" | "~=" | "+" | "-" | "*" | "^" | "/" | "<" | "<=" | ">" | ">="
+                | ".." | "and" | "or")],
             ) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;

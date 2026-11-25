@@ -6,6 +6,14 @@ local function numberInteger(value)
     return numberFinite(value) and value % 1 == 0
 end
 
+local function numberRound(value)
+    if not numberFinite(value) or value == 0 then return value end
+    local result = math.floor(value)
+    if value - result >= 0.5 then result = result + 1 end
+    if result == 0 and value < 0 then return -1 / math.huge end
+    return result
+end
+
 local function numberValue(value)
     local kind = type(value)
     if kind == "number" then return value end

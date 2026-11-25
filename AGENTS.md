@@ -207,6 +207,8 @@ Limit native object spread to materialized records from known object literals an
 
 Lower standard numeric operations by their checker symbols. Keep TypeScript remainder, finite checks, NaN and signed zero semantics when crossing to Lua 5.1.
 
+Represent `null` and `undefined` as Lua `nil` for WoW. Keep `false` as a value through nullish defaults, positional results and comparisons.
+
 Use WoW's byte-string convention for compiled string operations. Keep CSS Grid scanning on the regular parser and verify valid tracks, invalid input and track limits in Lua 5.1.
 
 Keep CSS custom property lookup scoped to its element. Preserve its parent lookup, nested fallbacks, cycle handling and restricted-value guard.
