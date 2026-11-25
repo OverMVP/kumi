@@ -47,7 +47,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut api_only = false;
     let mut diff = false;
     let mut lua_only = false;
-    let mut jobs = 2;
+    let mut jobs = 1;
     let mut routes_only = false;
     let mut routes_dir = None;
     let mut compile_source = None;
@@ -229,10 +229,11 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                     let mut command = Command::new("node");
                     command
                         .current_dir(&root)
-                        .args(["scripts/build.mjs", module])
+                        .args(["--v8-pool-size=1", "scripts/build.mjs", module])
                         .env("KUMI_OUTPUT", &output)
                         .env("KUMI_PACK_BIN", &executable)
                         .env("KUMI_NATIVE_KERNELS", native_kernels)
+                        .env("UV_THREADPOOL_SIZE", "1")
                         .stdin(Stdio::inherit());
                     if let Some(entry) = entries.get(module) {
                         command.env("KUMI_BUNDLE_ENTRY", entry);
@@ -267,7 +268,9 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             let mut command = Command::new("node");
             command
                 .current_dir(&root)
+                .arg("--v8-pool-size=1")
                 .arg(packager)
+                .env("UV_THREADPOOL_SIZE", "1")
                 .env("KUMI_OUTPUT", &output);
             if let Some(target) = install {
                 command.env("KUMI_ADDONS_DIR", workspace.join(target));
