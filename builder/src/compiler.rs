@@ -48,6 +48,7 @@ struct Emitter<'a> {
     collections: bool,
     arrays: bool,
     classes: bool,
+    types: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -74,6 +75,17 @@ impl<'a> Emitter<'a> {
             ("collection", [kind @ ("map" | "set")]) => {
                 self.collections = true;
                 Ok(format!("collections.{kind}()"))
+            }
+            ("set-snapshot", []) => {
+                self.collections = true;
+                Ok(format!(
+                    "collections.snapshot({})",
+                    self.expression(indent)?
+                ))
+            }
+            ("type-of", []) => {
+                self.types = true;
+                Ok(format!("valueType({})", self.expression(indent)?))
             }
             ("ref", [name]) => identifier(name),
             ("self", []) => Ok("self".into()),
@@ -333,6 +345,14 @@ impl<'a> Emitter<'a> {
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
+                ("nil-assign", [name]) => {
+                    let name = identifier(name)?;
+                    let value = self.expression(indent + 1)?;
+                    writeln!(
+                        out,
+                        "{pad}if {name} == nil then\n{pad}    {name} = {value}\n{pad}end"
+                    )?;
+                }
                 ("write", [key]) => writeln!(
                     out,
                     "{pad}do local target = {}; target[{}] = {} end",
@@ -523,6 +543,7 @@ impl<'a> Emitter<'a> {
             .collect::<Compile<Vec<_>>>()?;
         out.push_str("    local prototype = classPrototype(methods, getters, setters)\n");
         writeln!(out, "    return function({})", params.join(", "))?;
+        out.push_str(&self.block(2)?);
         out.push_str("        local self = setmetatable({}, prototype)\n");
         for _ in 0..fields.parse::<usize>()? {
             let ("class-field", field) = self.record()? else {
@@ -579,6 +600,9 @@ impl<'a> Emitter<'a> {
         if self.classes {
             bundle.push_str(include_str!("classes.lua"));
         }
+        if self.types {
+            bundle.push_str("local function valueType(value)\n    local kind = type(value)\n    if kind == 'nil' then return 'undefined' end\n    if kind == 'table' then return 'object' end\n    return kind\nend\n");
+        }
         bundle.push_str("local modules = {}\n");
         bundle.push_str(&out);
         Ok(bundle)
@@ -631,6 +655,7 @@ pub fn compile(
         collections: false,
         arrays: false,
         classes: false,
+        types: false,
     }
     .project()?;
     if fs::read_to_string(output).ok().as_deref() != Some(&lua) {

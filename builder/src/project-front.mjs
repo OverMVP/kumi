@@ -95,16 +95,16 @@ function reference(symbol, node) {
 function booleanCondition(node) {
     const type = checker.getTypeAtLocation(node);
     const alternatives = type.isUnion() ? type.types : [type];
-    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Never | T.Object)
+    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object)
         || value.getCallSignatures().length > 0)) {
         unsupported(node, "Use an explicit comparison in a condition");
     }
     expression(node);
 }
 
-function body(node) {
-    if (ts.isBlock(node)) return statements(node.statements);
-    statements([node]);
+function body(node, params = []) {
+    const defaults = params.filter(param => param.initializer);
+    statements(ts.isBlock(node) ? node.statements : [node], defaults);
 }
 
 function parameters(nodes) {
@@ -114,10 +114,15 @@ function parameters(nodes) {
             if (param.type?.kind !== K.VoidKeyword) unsupported(param, "A declared function must use this: void");
             continue;
         }
-        if (param.initializer || param.dotDotDotToken) unsupported(param, "Default and rest parameters are unsupported");
+        if (param.dotDotDotToken) unsupported(param, "Rest parameters are unsupported");
         names.push(identifier(param.name));
     }
     return names;
+}
+
+function parameterDefault(param) {
+    emit("nil-assign", identifier(param.name));
+    expression(param.initializer);
 }
 
 function valueSymbol(node) {
@@ -145,11 +150,14 @@ function classBody(node) {
         const method = ts.isGetAccessorDeclaration(member) ? "getter" : ts.isSetAccessorDeclaration(member) ? "setter" : "method";
         if (member.parameters.some(param => ts.isIdentifier(param.name) && param.name.text === "this")) unsupported(member, "Native class members have an implicit receiver");
         emit(method, text(propertyName(member.name)), ...parameters(member.parameters));
-        body(member.body);
+        body(member.body, member.parameters);
     }
     const params = constructor?.parameters ?? [];
     const parameterFields = params.filter(param => param.modifiers?.some(modifier => classModifiers.includes(modifier.kind)));
     emit("constructor", fields.length + parameterFields.length, ...parameters(params));
+    const defaults = params.filter(param => param.initializer);
+    emit("block", defaults.length);
+    for (const param of defaults) parameterDefault(param);
     const parameterInitializers = () => {
         for (const param of parameterFields) {
             emit("class-field", text(propertyName(param.name)));
@@ -191,6 +199,7 @@ function collectionReference(node) {
 }
 
 function denseArrayReference(node) {
+    if (isSetSnapshot(node)) return true;
     const type = checker.getTypeAtLocation(node);
     const symbol = type.getSymbol();
     if (symbol?.name === "OwnedArray" && symbol.declarations?.some(declaration =>
@@ -203,8 +212,20 @@ function denseArrayReference(node) {
         && ts.isArrayLiteralExpression(declaration.initializer) && declaration.parent.flags & ts.NodeFlags.Const;
 }
 
+function isSetSnapshot(node) {
+    return ts.isArrayLiteralExpression(node) && node.elements.length === 1 && ts.isSpreadElement(node.elements[0])
+        && collectionReference(node.elements[0].expression) === "set";
+}
+
 function denseValue(node) {
-    const type = checker.getTypeAtLocation(node);
+    denseType(node, checker.getTypeAtLocation(node));
+}
+
+function denseType(node, type) {
+    if (type.flags & T.TypeParameter) {
+        const constraint = checker.getBaseConstraintOfType(type);
+        if (constraint && constraint !== type) return denseType(node, constraint);
+    }
     const alternatives = type.isUnion() ? type.types : [type];
     if (alternatives.some(value => value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter | T.Void))) {
         unsupported(node, "A dense array value must be known to be present");
@@ -310,6 +331,7 @@ function expression(node) {
     if (node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) {
         return emit("literal", node.kind === K.TrueKeyword ? "true" : "false");
     }
+    if (node.kind === K.NullKeyword) unsupported(node, "A distinct null value has no Lua 5.1 representation");
     if (ts.isNumericLiteral(node)) return emit("number", Number(node.text));
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return emit("string", text(node.text));
     if (node.kind === K.ThisKeyword) {
@@ -370,6 +392,14 @@ function expression(node) {
         unsupported(node, "Construction requires a declared class or empty native Map and Set");
     }
     if (ts.isArrayLiteralExpression(node)) {
+        if (isSetSnapshot(node)) {
+            const set = node.elements[0].expression;
+            const [element] = checker.getTypeArguments(checker.getTypeAtLocation(set));
+            if (!element) unsupported(node, "A Set snapshot requires a known element type");
+            denseType(node, element);
+            emit("set-snapshot");
+            return expression(set);
+        }
         emit("array", node.elements.length);
         for (const element of node.elements) {
             denseValue(element);
@@ -392,13 +422,19 @@ function expression(node) {
     }
     if (ts.isArrowFunction(node) && !node.modifiers?.length) {
         emit("arrow", ...parameters(node.parameters));
-        if (ts.isBlock(node.body)) body(node.body);
+        if (ts.isBlock(node.body)) body(node.body, node.parameters);
         else {
-            emit("block", 1);
+            const defaults = node.parameters.filter(param => param.initializer);
+            emit("block", 1 + defaults.length);
+            for (const param of defaults) parameterDefault(param);
             emit("return");
             expression(node.body);
         }
         return;
+    }
+    if (ts.isTypeOfExpression(node)) {
+        emit("type-of");
+        return expression(node.expression);
     }
     if (ts.isConditionalExpression(node)) {
         emit("select");
@@ -409,6 +445,16 @@ function expression(node) {
     }
     if (ts.isBinaryExpression(node)) {
         const op = node.operatorToken.kind;
+        if (op === K.EqualsEqualsToken || op === K.ExclamationEqualsToken) {
+            if (node.left.kind !== K.NullKeyword && node.right.kind !== K.NullKeyword) {
+                unsupported(node, "Loose equality is only supported for testing null or undefined together");
+            }
+            const value = node.right.kind === K.NullKeyword ? node.left : node.right;
+            emit("binary", op === K.EqualsEqualsToken ? "==" : "~=");
+            if (value.kind === K.NullKeyword) emit("literal", "nil");
+            else expression(value);
+            return emit("literal", "nil");
+        }
         if (op === K.QuestionQuestionToken) {
             emit("nullish");
             expression(node.left);
@@ -440,8 +486,9 @@ function expression(node) {
     unsupported(node);
 }
 
-function statements(nodes) {
-    emit("block", nodes.length);
+function statements(nodes, defaults = []) {
+    emit("block", nodes.length + defaults.length);
+    for (const param of defaults) parameterDefault(param);
     for (const node of nodes) statement(node);
 }
 
@@ -523,7 +570,7 @@ function statement(node) {
     }
     if (ts.isFunctionDeclaration(node) && node.name && node.body && !node.asteriskToken && !node.modifiers?.length) {
         emit("local-function", identifier(node.name), ...parameters(node.parameters));
-        return body(node.body);
+        return body(node.body, node.parameters);
     }
     if (ts.isForOfStatement(node)) return forOf(node);
     if (ts.isBreakStatement(node) && !node.label) return emit("break");
@@ -532,6 +579,10 @@ function statement(node) {
         if (ts.isCallExpression(value)) {
             emit("effect");
             return expression(value);
+        }
+        if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.QuestionQuestionEqualsToken && ts.isIdentifier(value.left)) {
+            emit("nil-assign", identifier(value.left));
+            return expression(value.right);
         }
         if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.EqualsToken) {
             if (ts.isPropertyAccessExpression(value.left) && value.left.name.text === "length"
@@ -679,7 +730,7 @@ async function visit(file, origin) {
             if (!node.name || node.asteriskToken || node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) unsupported(node);
             const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
             emit("function", exported ? text(node.name.text) : "-", identifier(node.name), ...parameters(node.parameters));
-            body(node.body);
+            body(node.body, node.parameters);
         }
         emit("end-module");
     }

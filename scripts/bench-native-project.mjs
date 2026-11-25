@@ -28,6 +28,7 @@ function check(result) {
 const entry = join(root, "examples/native-compiler/status-panel.ts");
 const scopeEntry = join(root, "examples/native-compiler/scope.ts");
 const collectionEntry = join(root, "examples/native-compiler/collections.ts");
+const reactivityEntry = join(root, "src/reactivity.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -45,6 +46,7 @@ const diamond = join(fixtures, "diamond.ts");
 const structural = join(fixtures, "structural-map.ts");
 const foreignArray = join(fixtures, "foreign-array.ts");
 const detachedMethod = join(fixtures, "detached-method.ts");
+const distinctNull = join(fixtures, "distinct-null.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -56,6 +58,7 @@ await writeFile(diamond, 'import { tick } from "./shared";\nimport { advance } f
 await writeFile(structural, 'export function read(value: Map<string, boolean>) { return value.get("key"); }\n');
 await writeFile(foreignArray, 'export function append(values: string[]) { return values.push("entry"); }\n');
 await writeFile(detachedMethod, 'class View { read() { return 1; } }\nexport function read(view: View) { return view.read; }\n');
+await writeFile(distinctNull, 'export function read() { return null; }\n');
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -69,9 +72,11 @@ try {
     check(run(pack, [...args, "--check"], clean));
     check(run(pack, ["compile", scopeEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", collectionEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", reactivityEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/reactivity.lua"), join(output, "reactivity-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -106,6 +111,9 @@ try {
     const detached = compileFixture(detachedMethod);
     assert.equal(detached.status, 1, detached.stderr);
     assert.match(detached.stderr, /A class method requires its receiver at the call site/u);
+    const nullValue = compileFixture(distinctNull);
+    assert.equal(nullValue.status, 1, nullValue.stderr);
+    assert.match(nullValue.stderr, /A distinct null value has no Lua 5\.1 representation/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
     await copyFile(join(root, ".kumi/compiler/diamond.lua"), join(output, "diamond.lua"));
@@ -123,6 +131,7 @@ const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
 });
 for (const [file, name] of [
     [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
+    [reactivityEntry, "reactivity-legacy.lua"],
 ]) {
     const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -301,6 +310,99 @@ function(addon, native)
     end
 end
 """
+reactive_abi = """
+function(core)
+    local queued = {}
+    local scheduler = {
+        queue = function(job) queued[job] = true end,
+        cancel = function(job) queued[job] = nil end,
+        protect = function(job)
+            local success, value = pcall(job)
+            if success then return { ok = true, value = value } end
+            return { ok = false, reason = tostring(value) }
+        end,
+    }
+    local function flush()
+        local job = next(queued)
+        while job do
+            queued[job] = nil
+            assert(job() == nil)
+            job = next(queued)
+        end
+    end
+
+    local scope = core.createScope(scheduler)
+    local enabled, left, right = core.ref(true), core.ref(1), core.ref(10)
+    local reads, changes = 0, {}
+    local selected = scope.computed(function()
+        reads = reads + 1
+        if enabled.value then return left.value end
+        return right.value
+    end, "Selected")
+    local watching = scope.watch(function()
+        local result = selected.value
+        assert(result.ok)
+        return result.value
+    end, function(value, previous)
+        changes[#changes + 1] = tostring(previous) .. ":" .. tostring(value)
+    end, true)
+    assert(watching.ok and reads == 1 and changes[1] == "nil:1")
+    right.value = 11
+    assert(next(queued) == nil)
+    left.value = 2
+    left.value = 3
+    assert(reads == 1)
+    flush()
+    assert(reads == 2 and changes[2] == "1:3")
+    enabled.value = false
+    flush()
+    assert(reads == 3 and changes[3] == "3:11")
+    left.value = 4
+    assert(next(queued) == nil)
+    right.value = 12
+    assert(next(queued) ~= nil)
+    watching.value()
+    assert(next(queued) == nil and reads == 3 and #changes == 3)
+
+    local source = core.ref(0)
+    local rejected = scope.watchEffect(function()
+        local value = source.value
+        error("failed setup " .. tostring(value), 0)
+    end)
+    assert(not rejected.ok and rejected.reason == "failed setup 0")
+    source.value = 1
+    assert(next(queued) == nil)
+
+    local allow = core.ref(false)
+    local a, b
+    a = scope.computedResult(function() return b.value end, "A")
+    b = scope.computedResult(function()
+        if allow.value then return { ok = true, value = false } end
+        return a.value
+    end, "B")
+    local cycle = a.value
+    assert(not cycle.ok and cycle.reason == "Circular computed dependency: A -> B -> A")
+    allow.value = true
+    local recovered = a.value
+    assert(recovered.ok and recovered.value == false)
+    assert(scope.dispose().ok and not scope.isActive())
+    assert(not selected.value.ok and not a.value.ok and next(queued) == nil)
+
+    local cleanup = core.createScope(scheduler)
+    local unregister
+    local visited = {}
+    cleanup.onDispose(function() visited[#visited + 1] = "first"; unregister() end)
+    unregister = cleanup.onDispose(function()
+        visited[#visited + 1] = "second"
+        return { ok = false, reason = "reported failure" }
+    end).value
+    cleanup.onDispose(function() visited[#visited + 1] = "third"; error("thrown failure", 0) end)
+    cleanup.onDispose(function() visited[#visited + 1] = "fourth" end)
+    local result = cleanup.dispose()
+    assert(not result.ok and result.reason == "reported failure")
+    assert(table.concat(visited, "|") == "first|second|third|fourth" and cleanup.dispose().ok)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -321,6 +423,8 @@ for variant in ["legacy", "native"]:
         check_abi(scope)
         collections = state.execute((directory / ("collections-" + variant + ".lua")).read_text(encoding="utf-8"))
         check_collections(collections, variant == "native")
+        reactivity = state.execute((directory / ("reactivity-" + variant + ".lua")).read_text(encoding="utf-8"))
+        state.eval(reactive_abi)(reactivity)
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides"], row)))
     assert samples[0] == samples[1] == samples[2]

@@ -36,6 +36,16 @@ let active: Observer | undefined;
 const computations = ownedArray<{ readonly name?: string }>();
 const closed = fail("The reactive scope has been disposed");
 
+function circularDependency(target: { readonly name?: string }): Failure {
+    let path = "Circular computed dependency: ";
+    let inCycle = false;
+    for (const computation of computations) {
+        if (computation === target) inCycle = true;
+        if (inCycle) path = path + (computation.name ?? "<computed>") + " -> ";
+    }
+    return fail(path + (target.name ?? "<computed>"));
+}
+
 function createObserver(invalidate: Job): Observer {
     return { dependencies: ownedArray(), seen: ownedMap(), revision: 0, invalidate };
 }
@@ -108,11 +118,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
         // Keep even the closing edge so either side of a failed cycle can invalidate it.
         if (this.stopped) return closed;
         track(this.observers);
-        if (this.evaluating) {
-            const cycle = computations.slice(computations.indexOf(this));
-            cycle.push(this);
-            return fail("Circular computed dependency: " + cycle.map(node => node.name ?? "<computed>").join(" -> "));
-        }
+        if (this.evaluating) return circularDependency(this);
         if (this.dirty) this.evaluate();
         return this.cached;
     }
@@ -139,9 +145,10 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
 }
 
 function cleanupFailure(value: unknown): Failure | undefined {
-    if (typeof value !== "object" || value === null || !("ok" in value) || value.ok !== false
-        || !("reason" in value) || typeof value.reason !== "string") return;
-    return value as Failure;
+    if (value == null || typeof value !== "object") return;
+    const candidate = value as Partial<Failure>;
+    if (candidate.ok !== false || typeof candidate.reason !== "string") return;
+    return candidate as Failure;
 }
 
 export function createScope(scheduler: Scheduler) {
@@ -169,7 +176,7 @@ export function createScope(scheduler: Scheduler) {
     function watchEffect(effect: Job): Result<Cancel> {
         if (disposed) return closed;
         let stopped = false;
-        const observer = createObserver(() => scheduler.queue(run));
+        let observer: Observer;
 
         function run() {
             if (stopped) return;
@@ -185,6 +192,7 @@ export function createScope(scheduler: Scheduler) {
             cleanup.delete(stop);
         }
 
+        observer = createObserver(() => scheduler.queue(run));
         cleanup.add(stop);
         const result = run();
         if (result) {

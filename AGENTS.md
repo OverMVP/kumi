@@ -188,6 +188,8 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI.
 
+Run `scripts/bench-native-project.mjs` with the built Rust package to compare the standalone Lua 5.1 compiler with the existing backend. It compiles `src/reactivity.ts` directly and checks computed-cycle recovery, conditional dependencies, queued watcher cancellation, and disposal order.
+
 Create internal reactive dependency arrays, sets and observer maps through `src/owned-collections.ts`. Keep owned arrays dense and append present values only. Preserve the existing Map and Set semantics when the backend lowers these SDK-owned values.
 
 The opt-in native Signal kernel replaces the internal factory module in the WoW bundle. Keep its TypeScript fallback and Rust emission in sync. The owner supplies tracking, notification, and dependency creation. The Lua backend keeps the public `ref().value` interface.

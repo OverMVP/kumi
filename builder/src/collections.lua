@@ -82,6 +82,15 @@ do
     collections = {
         map = function() return setmetatable({ size = 0, entries = {} }, map) end,
         set = function() return setmetatable({ size = 0, entries = {} }, set) end,
+        snapshot = function(owner)
+            local values, entry = {}, owner.head
+            while entry do
+                if entry.key == nil then error("Cannot spread nil into a dense Kumi array", 2) end
+                values[#values + 1] = entry.key
+                entry = entry.following
+            end
+            return values
+        end,
         iterate = function(owner)
             if not owner.cursors then owner.cursors = setmetatable({}, weakKeys) end
             local cursor = { owner = owner, pending = owner.head }
