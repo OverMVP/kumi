@@ -188,6 +188,8 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI.
 
+Preserve the order of receiver lookup and arguments in an optional call. A missing receiver or callback skips arguments, and an explicit native `this` still receives its original object. Named re-exports resolve to the same module instance as direct imports.
+
 Limit native object spread to materialized records from known object literals and compiled record factories. Copy own fields in spread order. Keep host and structural objects on the normal property access path.
 
 Lower standard numeric operations by their checker symbols. Keep TypeScript remainder, finite checks, NaN and signed zero semantics when crossing to Lua 5.1.

@@ -153,9 +153,15 @@ impl<'a> Emitter<'a> {
             ("compound", [operator @ ("+" | "-" | "..")]) => {
                 self.assignment(indent, Some(operator))
             }
-            ("call" | "method" | "optional-call" | "array-push" | "array-pop", _) => {
-                Ok(format!("({})", self.call(tag, &args, indent)?))
-            }
+            (
+                "call"
+                | "method"
+                | "optional-call"
+                | "optional-member-call"
+                | "array-push"
+                | "array-pop",
+                _,
+            ) => Ok(format!("({})", self.call(tag, &args, indent)?)),
             ("object", [count]) => self.object(count.parse()?, indent),
             ("array", [count]) => {
                 let mut entries = Vec::new();
@@ -290,17 +296,35 @@ impl<'a> Emitter<'a> {
                 Ok(format!("arrays.pop({array})"))
             };
         }
+        if let (
+            "optional-member-call",
+            [count, key, convention @ ("self" | "free"), mode @ ("receiver" | "member" | "both")],
+        ) = (tag, args)
+        {
+            let receiver = self.expression(indent)?;
+            let mut args = self.arguments(count.parse()?, indent)?;
+            if *convention == "self" {
+                args.insert(0, "target".into());
+            }
+            let guard_receiver = if *mode == "member" {
+                ""
+            } else {
+                "if target == nil then return end; "
+            };
+            let guard_callback = if *mode == "receiver" {
+                ""
+            } else {
+                "if callback == nil then return end; "
+            };
+            return Ok(format!("(function() local target = {receiver}; {guard_receiver}local callback = target[{}]; {guard_callback}return (callback({})) end)()", quote(&decode(key)?), args.join(", ")));
+        }
         let (count, method) = match (tag, args) {
             ("call" | "optional-call", [count]) => (*count, None),
             ("method", [count, key]) => (*count, Some(decode(key)?)),
             _ => return Err("Expected a call instruction".into()),
         };
         let receiver = self.expression(indent)?;
-        let mut arguments = Vec::new();
-        for _ in 0..count.parse::<usize>()? {
-            arguments.push(self.expression(indent)?);
-        }
-        let arguments = arguments.join(", ");
+        let arguments = self.arguments(count.parse()?, indent)?.join(", ");
         if tag == "optional-call" {
             Ok(format!("(function() local callback = {receiver}; if callback ~= nil then return (callback({arguments})) end end)()"))
         } else if let Some(method) = method {
@@ -336,6 +360,10 @@ impl<'a> Emitter<'a> {
         } else {
             Ok(format!("({receiver})({arguments})"))
         }
+    }
+
+    fn arguments(&mut self, count: usize, indent: usize) -> Compile<Vec<String>> {
+        (0..count).map(|_| self.expression(indent)).collect()
     }
 
     fn return_value(&mut self, indent: usize, out: &mut String) -> Compile<()> {
@@ -602,6 +630,28 @@ impl<'a> Emitter<'a> {
                         "local {} = modules[{dependency}][{}]",
                         identifier(name)?,
                         quote(&decode(key)?)
+                    )?;
+                }
+                ("re-export", [key, dependency, original]) => {
+                    let dependency = dependency.parse::<usize>()?;
+                    if dependency == 0 || dependency >= id {
+                        return Err(
+                            "A re-exported dependency must be linked before its importer".into(),
+                        );
+                    }
+                    writeln!(
+                        exports,
+                        "module[{}] = modules[{dependency}][{}]",
+                        quote(&decode(key)?),
+                        quote(&decode(original)?)
+                    )?;
+                }
+                ("export-binding", [key, name]) => {
+                    writeln!(
+                        exports,
+                        "module[{}] = {}",
+                        quote(&decode(key)?),
+                        identifier(name)?
                     )?;
                 }
                 ("function", [export, name, parameters @ ..]) => {

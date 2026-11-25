@@ -127,6 +127,14 @@ export function fireIfPresent(fire: Trigger["fire"] | undefined, next: (this: vo
     return fire?.(next()) ?? true;
 }
 
+export function fireOnTrigger(trigger: Trigger | undefined, next: (this: void) => number) {
+    return trigger?.fire(next()) ?? true;
+}
+
+export function postIfPresent(target: { post?(this: object, value: number): boolean } | undefined, next: (this: void) => number) {
+    return target?.post?.(next()) ?? true;
+}
+
 export function visibleIfPresent(source: (this: void) => { visible: boolean } | undefined) {
     return source()?.visible ?? true;
 }

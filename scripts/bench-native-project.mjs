@@ -55,8 +55,9 @@ await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexpo
 await writeFile(receiver, "export function run(host: { write(): void }) { host.write(); }\n");
 await writeFile(join(fixtures, "shared.ts"), "let value = 0;\nexport function tick() { value = value + 1; return value; }\n");
 await writeFile(join(fixtures, "branch.ts"), 'import { tick } from "./shared";\nexport function advance() { return tick(); }\n');
-await writeFile(diamond, 'import { tick } from "./shared";\nimport { advance } from "./branch";\n'
-    + "export function run() { return { first: tick(), second: advance() }; }\n");
+await writeFile(join(fixtures, "relay.ts"), 'export { tick as invoke } from "./shared";\n');
+await writeFile(diamond, 'import { invoke } from "./relay";\nimport { advance } from "./branch";\n'
+    + "export function run() { return { first: invoke(), second: advance() }; }\nexport { invoke as third };\n");
 await writeFile(structural, 'export function read(value: Map<string, boolean>) { return value.get("key"); }\n');
 await writeFile(foreignArray, 'export function append(values: string[]) { return values.push("entry"); }\n');
 await writeFile(detachedMethod, 'class View { read() { return 1; } }\nexport function read(view: View) { return view.read; }\n');
@@ -306,6 +307,12 @@ function(addon, native)
     assert(addon.fireIfPresent(trigger.fire, next) == false and evaluations == 1)
     assert(addon.visibleIfPresent(function() evaluations = evaluations + 1 end) == true and evaluations == 2)
     assert(addon.visibleIfPresent(function() evaluations = evaluations + 1; return { visible = false } end) == false and evaluations == 3)
+    assert(addon.fireOnTrigger(nil, next) == true and evaluations == 3)
+    assert(addon.fireOnTrigger(trigger, next) == false and evaluations == 4)
+    assert(addon.postIfPresent(nil, next) == true and addon.postIfPresent({}, next) == true and evaluations == 4)
+    local receiver = {}
+    receiver.post = function(self, posted) assert(self == receiver and posted == 42); return false end
+    assert(addon.postIfPresent(receiver, next) == false and evaluations == 5)
     local order, lane = {}, { normal = true }
     local written = addon.writeLane(
         function() order[#order + 1] = "target"; return lane end,
@@ -616,6 +623,7 @@ linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
 values = diamond.run()
 assert values.first == 1 and values.second == 2, "diamond imports created separate module instances"
+assert diamond.third() == 3, "named exports did not preserve the dependency instance"
 for variant in ["legacy", "native"]:
     samples = []
     for _ in range(3):

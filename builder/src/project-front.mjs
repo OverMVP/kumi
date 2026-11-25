@@ -333,6 +333,32 @@ function numericIntrinsic(node) {
     return intrinsic[node.name.text];
 }
 
+function optionalCall(node, signature) {
+    const callee = node.expression;
+    const member = ts.isPropertyAccessExpression(callee);
+    const optionalReceiver = member && callee.questionDotToken;
+    const optionalMethod = node.questionDotToken;
+    if (!optionalReceiver && !optionalMethod || !optionalReceiver && callee.flags & ts.NodeFlags.OptionalChain
+        || optionalReceiver && callee.expression.flags & ts.NodeFlags.OptionalChain) {
+        unsupported(node, "Nested optional calls require explicit receiver checks");
+    }
+    const declaration = signature.getDeclaration();
+    const receiver = signature.thisParameter;
+    const classMethod = declaration && ts.isMethodDeclaration(declaration) && ts.isClassDeclaration(declaration.parent);
+    if (!receiver && !classMethod) unsupported(node, "Optional calls require an explicit calling convention");
+    const usesSelf = classMethod || !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
+    if (member) {
+        const mode = optionalReceiver && optionalMethod ? "both" : optionalReceiver ? "receiver" : "member";
+        emit("optional-member-call", node.arguments.length, text(callee.name.text), usesSelf ? "self" : "free", mode);
+        expression(callee.expression);
+    } else {
+        if (usesSelf) unsupported(node, "An optional method call requires its receiver");
+        emit("optional-call", node.arguments.length);
+        expression(callee);
+    }
+    for (const arg of node.arguments) expression(arg);
+}
+
 function call(node, multi = false) {
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
@@ -349,10 +375,7 @@ function call(node, multi = false) {
     }
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
-    if (node.questionDotToken && (multi || brand || node.expression.flags & ts.NodeFlags.OptionalChain
-        || !receiver || !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void))) {
-        unsupported(node, "An optional call requires a single scalar call with this: void");
-    }
+    if (node.flags & ts.NodeFlags.OptionalChain) return optionalCall(node, signature);
     const number = numericIntrinsic(node.expression);
     if (number) {
         emit("call", node.arguments.length);
@@ -391,7 +414,7 @@ function call(node, multi = false) {
         emit("method", node.arguments.length, text(node.expression.name.text));
         expression(node.expression.expression);
     } else {
-        emit(node.questionDotToken ? "optional-call" : "call", node.arguments.length);
+        emit("call", node.arguments.length);
         expression(node.expression);
     }
     for (const argument of node.arguments) expression(argument);
@@ -495,7 +518,7 @@ function expression(node) {
         emit("table-index");
         return tableIndex(node);
     }
-    if (ts.isCallExpression(node) && (node.questionDotToken || !(node.flags & ts.NodeFlags.OptionalChain))) return call(node);
+    if (ts.isCallExpression(node)) return call(node);
     if (ts.isNewExpression(node)) {
         const collection = collectionConstructor(node);
         if (collection && !node.arguments?.length) return emit("collection", collection);
@@ -814,6 +837,17 @@ function inRoot(root, file) {
     return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
 }
 
+function runtimeExport(element) {
+    const symbol = checker.getExportSpecifierLocalTargetSymbol(element) ?? checker.getSymbolAtLocation(element.name);
+    const target = symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    if (!target || !(target.flags & ts.SymbolFlags.Value)) return;
+    const declaration = target.valueDeclaration;
+    if (declaration && ts.isVariableDeclaration(declaration) && !(declaration.parent.flags & ts.NodeFlags.Const)) {
+        unsupported(element, "Exported mutable bindings require a live module export");
+    }
+    return symbol;
+}
+
 function moduleInitializer(node) {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
         return moduleInitializer(node.expression);
@@ -867,7 +901,18 @@ async function visit(file, origin) {
         emit("native-signal", ids.size + 1, lowered.source, lowered.fingerprint);
     } else {
         const imports = [];
+        const forwarded = [];
         for (const node of file.statements) {
+            if (ts.isExportDeclaration(node) && node.moduleSpecifier && !node.isTypeOnly) {
+                if (!node.exportClause || !ts.isNamedExports(node.exportClause)) unsupported(node, "Only named runtime re-exports are supported");
+                const elements = node.exportClause.elements.filter(element => !element.isTypeOnly && runtimeExport(element));
+                if (!elements.length && node.exportClause.elements.length > 0) continue;
+                const dependency = await visit(moduleOf(node), node);
+                for (const element of elements) {
+                    forwarded.push([text(element.name.text), dependency, text((element.propertyName ?? element.name).text)]);
+                }
+                continue;
+            }
             if (!ts.isImportDeclaration(node) || node.importClause?.isTypeOnly) continue;
             const clause = node.importClause;
             if (clause && (clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings))) {
@@ -880,16 +925,27 @@ async function visit(file, origin) {
             for (const element of elements ?? []) {
                 const symbol = checker.getSymbolAtLocation(element.name);
                 const target = checker.getAliasedSymbol(symbol);
-                if (!target.valueDeclaration || target.valueDeclaration.getSourceFile() !== dependency) {
-                    unsupported(element, "Runtime import must name a direct value export");
+                if (!target.valueDeclaration || target.valueDeclaration.getSourceFile().isDeclarationFile) {
+                    unsupported(element, "Runtime import must name a compiled value export");
                 }
                 imports.push([identifier(element.name), id, text((element.propertyName ?? element.name).text)]);
             }
         }
         emit("module", ids.size + 1);
         for (const dependency of imports) emit("import", ...dependency);
+        for (const forward of forwarded) emit("re-export", ...forward);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
+            if (ts.isExportDeclaration(node)) {
+                if (node.isTypeOnly || node.moduleSpecifier) continue;
+                if (!node.exportClause || !ts.isNamedExports(node.exportClause)) unsupported(node);
+                for (const element of node.exportClause.elements) {
+                    if (element.isTypeOnly) continue;
+                    const symbol = runtimeExport(element);
+                    if (symbol) emit("export-binding", text(element.name.text), binding(symbol, element));
+                }
+                continue;
+            }
             if (ts.isVariableStatement(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient
                 && node.declarationList.declarations.every(({ type }) =>
                     type && ts.isTypeOperatorNode(type) && type.operator === K.UniqueKeyword)) continue;
