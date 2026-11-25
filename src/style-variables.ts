@@ -1,4 +1,5 @@
 import type { Binding } from "./elements";
+import { ownedSet, type OwnedSet } from "./owned-collections";
 import { ok, type Result } from "./result";
 
 export type StyleVariable = `--${string}`;
@@ -33,15 +34,15 @@ export function extendStyleEnvironment(parent: StyleEnvironment | undefined, var
     restricted: RestrictedValue): StyleEnvironment | undefined {
     if (variables === undefined) return parent;
 
-    function read(name: StyleVariable, resolving?: Set<StyleVariable>): Result<string | undefined> {
+    function read(name: StyleVariable, resolving?: OwnedSet<StyleVariable>): Result<string | undefined> {
         const binding = variables?.[name];
         if (restricted(binding)) return ok(undefined);
         if (binding === undefined) return parent?.(name) ?? ok(undefined);
-        if (resolving?.has(name)) return ok(undefined);
+        if (resolving !== undefined && resolving.has(name)) return ok(undefined);
         const value = styleValue(binding, restricted);
         if (!value.ok || value.value === undefined) return value;
         if (!value.value.startsWith("var(") || !value.value.endsWith(")")) return value;
-        const chain = resolving ?? new Set<StyleVariable>();
+        const chain = resolving ?? ownedSet<StyleVariable>();
         chain.add(name);
         const result = resolveStyleValue(value.value, next => read(next, chain));
         chain.delete(name);

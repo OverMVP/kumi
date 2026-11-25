@@ -298,6 +298,13 @@ function knownString(value) {
     return Boolean(type.flags & T.StringLike);
 }
 
+function knownNumber(value) {
+    const type = nativeBase(value);
+    if (type.isUnion()) return type.types.every(knownNumber);
+    if (type.isIntersection()) return type.types.some(knownNumber);
+    return Boolean(type.flags & T.NumberLike);
+}
+
 function recordKey(value) {
     const type = nativeBase(value);
     if (type.isUnion()) return type.types.every(recordKey);
@@ -328,9 +335,7 @@ function tableIndex(node, optional = false) {
 }
 
 function numberOperand(node, message) {
-    const type = checker.getTypeAtLocation(node);
-    const alternatives = type.isUnion() ? type.types : [type];
-    if (!alternatives.every(value => value.flags & T.NumberLike)) unsupported(node, message);
+    if (!knownNumber(checker.getTypeAtLocation(node))) unsupported(node, message);
 }
 
 function update(node) {
@@ -411,6 +416,7 @@ function standardMember(node, ownerName, key) {
 const stringMethods = {
     charAt: ["byteCharAt", 1, 1], charCodeAt: ["byteCharCodeAt", 1, 1],
     endsWith: ["byteEndsWith", 1, 2], startsWith: ["byteStartsWith", 1, 2],
+    indexOf: ["byteIndexOf", 1, 2],
     slice: ["byteSlice", 0, 2], split: ["byteSplit", 0, 1], trim: ["byteTrim", 0, 0],
     toLowerCase: ["string.lower", 0, 0], toUpperCase: ["string.upper", 0, 0],
 };
@@ -948,9 +954,10 @@ function expression(node) {
             }
             emit("binary", node.operatorToken.getText());
         } else if (op === K.PlusToken) {
-            const flags = value => checker.getTypeAtLocation(value).flags;
-            if ((flags(node.left) & T.NumberLike) && (flags(node.right) & T.NumberLike)) emit("binary", "+");
-            else if ((flags(node.left) & T.StringLike) && (flags(node.right) & T.StringLike)) emit("binary", "..");
+            const left = checker.getTypeAtLocation(node.left);
+            const right = checker.getTypeAtLocation(node.right);
+            if (knownNumber(left) && knownNumber(right)) emit("binary", "+");
+            else if (knownString(left) && knownString(right)) emit("binary", "..");
             else unsupported(node, "Plus requires two known numbers or two known strings");
         } else unsupported(node.operatorToken);
         expression(node.left);

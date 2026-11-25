@@ -4,6 +4,7 @@ import { TextBinding, type TextRef } from "../../src/text-children";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
 import { ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
+import { extendStyleEnvironment, resolveStyleValue, type StyleEnvironment, type StyleVariables } from "../../src/style-variables";
 import { computed, createStateStore, createStore, withReactiveScope, type StoreStorage } from "@kumi/state";
 import { protect } from "../../wow/protect";
 
@@ -45,6 +46,15 @@ export function textBinding(source: TextRef) {
     };
 }
 
+export function styleEnvironment(parent: StyleEnvironment, local: StyleVariables, restricted: (this: void, value: unknown) => boolean) {
+    const lookup = extendStyleEnvironment(parent, local, restricted);
+    return (value: string) => resolveStyleValue(value, lookup);
+}
+
+export function settingsCVars(raw: RawCVars) {
+    return createCVars({ compact: cvar.boolean, count: cvar.integer(0, 5), size: cvar.oneOf("small", "wide") }, raw);
+}
+
 interface Settings {
     enabled: boolean;
     count: number;
@@ -84,3 +94,4 @@ export function mountSettings(view: SettingsView, scope: RuntimeScope,
     }
     return ok(store);
 }
+import { createCVars, cvar, type RawCVars } from "../../src/cvars";

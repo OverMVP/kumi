@@ -135,7 +135,7 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("byteCharAt" | "byteCharCodeAt" | "byteEndsWith" | "byteStartsWith"
-                | "byteSlice" | "byteSplit" | "byteTrim")],
+                | "byteIndexOf" | "byteSlice" | "byteSplit" | "byteTrim")],
             ) => {
                 self.strings = true;
                 Ok((*name).into())

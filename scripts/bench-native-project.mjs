@@ -832,6 +832,35 @@ function(fixture)
     assert(text.binding.value == current and reads == 2)
 end
 """
+host_settings_abi = """
+function(fixture)
+    local secret = {}
+    local restricted = setmetatable({ owner = true }, { __index = function(_, key)
+        assert(key == "value")
+        return secret
+    end })
+    local style = fixture.styleEnvironment(function(name)
+        return { ok = true, value = name == "--inherited" and "#123456" or nil }
+    end, {
+        ["--alias"] = "var(--inherited)", ["--first"] = "var(--second)",
+        ["--second"] = "var(--first, #ff0000)", ["--restricted"] = restricted,
+    }, function(value) return value == secret end)
+    assert(style("var(--alias)").value == "#123456")
+    assert(style("var(--first)").value == "#ff0000" and style("var(--first)").value == "#ff0000")
+    assert(style("var(--restricted, var(--missing, #abcdef))").value == "#abcdef")
+    assert(style("var(not-custom, #fff)").value == nil)
+    local data = { compact = "0", count = "0", size = "wide" }
+    local writes = 0
+    local cvars = fixture.settingsCVars({
+        read = function(name) return data[name] end,
+        readDefault = function(name) return data[name] end,
+        write = function(name, value) writes = writes + 1; data[name] = value; return { ok = true } end,
+    })
+    assert(cvars.read("compact") == false and cvars.read("count") == 0 and cvars.readDefault("size") == "wide")
+    assert(cvars.write("compact", true).ok and data.compact == "1" and writes == 1)
+    assert(not cvars.write("count", 9).ok and not cvars.register("size", "small").ok and writes == 1)
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -886,6 +915,7 @@ for variant in ["legacy", "native"]:
         state.eval(persisted_abi)(scheduled)
         state.eval(media_abi)(scheduled)
         state.eval(text_abi)(scheduled)
+        state.eval(host_settings_abi)(scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

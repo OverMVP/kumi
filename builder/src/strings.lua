@@ -37,6 +37,12 @@ local function byteStartsWith(value, prefix, offset)
     return value:sub(start + 1, start + #prefix) == prefix
 end
 
+local function byteIndexOf(value, needle, offset)
+    local start = relativeOffset(offset, #value, 0)
+    if offset ~= nil and offset < 0 then start = 0 end
+    local found = value:find(needle, start + 1, true)
+    return found and found - 1 or -1
+end
 local function byteTrim(value)
     return (value:match("^%s*(.-)%s*$"))
 end
