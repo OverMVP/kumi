@@ -246,7 +246,7 @@ function denseArrayReference(node) {
     if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
         return denseArrayReference(node.expression);
     }
-    if (isSetSnapshot(node)) return true;
+    if (collectionSnapshot(node)) return true;
     if (ts.isCallExpression(node) && ["keys", "entries"].some(name => standardMember(node.expression, "Object", name))) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
         && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
@@ -272,9 +272,19 @@ function nativeRest(node) {
     return declaration && ts.isParameter(declaration) && declaration.dotDotDotToken !== undefined;
 }
 
-function isSetSnapshot(node) {
-    return ts.isArrayLiteralExpression(node) && node.elements.length === 1 && ts.isSpreadElement(node.elements[0])
-        && collectionReference(node.elements[0].expression) === "set";
+function collectionSnapshot(node) {
+    if (!ts.isArrayLiteralExpression(node) || node.elements.length !== 1 || !ts.isSpreadElement(node.elements[0])) return;
+    const source = node.elements[0].expression;
+    if (collectionReference(source) === "set") return { source, field: "key" };
+    if (!ts.isCallExpression(source) || source.arguments.length || source.flags & ts.NodeFlags.OptionalChain
+        || !ts.isPropertyAccessExpression(source.expression)) return;
+    const { expression: owner, name } = source.expression;
+    if (name.text !== "keys" && name.text !== "values" || collectionReference(owner) !== "map") return;
+    const declaration = checker.getResolvedSignature(source)?.getDeclaration();
+    if (declaration && ts.isMethodSignature(declaration) && ts.isInterfaceDeclaration(declaration.parent)
+        && declaration.parent.name.text === "Map" && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
+        return { source: owner, field: name.text === "keys" ? "key" : "value" };
+    }
 }
 
 function denseValue(node) {
@@ -848,17 +858,20 @@ function expression(node) {
         unsupported(node, "Construction requires a declared class or an empty native collection");
     }
     if (ts.isArrayLiteralExpression(node)) {
-        if (isSetSnapshot(node)) {
-            const set = node.elements[0].expression;
-            const [element] = checker.getTypeArguments(checker.getTypeAtLocation(set));
-            if (!element) unsupported(node, "A Set snapshot requires a known element type");
+        const snapshot = collectionSnapshot(node);
+        if (snapshot) {
+            const element = checker.getIndexTypeOfType(checker.getTypeAtLocation(node), ts.IndexKind.Number);
+            if (!element) unsupported(node, "A collection snapshot requires a known element type");
             denseType(node, element);
-            emit("set-snapshot");
-            return expression(set);
+            emit("collection-snapshot", snapshot.field);
+            return expression(snapshot.source);
         }
-        if (node.elements.length === 1 && ts.isSpreadElement(node.elements[0]) && nativeArrayReference(node.elements[0].expression)) {
-            emit("array-copy");
-            return expression(node.elements[0].expression);
+        if (node.elements.length === 1 && ts.isSpreadElement(node.elements[0])) {
+            const source = node.elements[0].expression;
+            if (nativeArrayReference(source) || knownTuple(checker.getTypeAtLocation(source))) {
+                emit("array-copy");
+                return expression(source);
+            }
         }
         emit("array", node.elements.length);
         for (const element of node.elements) {
@@ -1077,6 +1090,7 @@ function forOf(node) {
             unsupported(name, "A Map loop requires key and value bindings");
         }
         const names = name.elements.map(element => {
+            if (ts.isOmittedExpression(element)) return "-";
             if (!ts.isBindingElement(element) || element.dotDotDotToken || element.initializer) unsupported(element);
             return identifier(element.name);
         });
@@ -1189,7 +1203,7 @@ function statement(node) {
                 return expression(value.right);
             }
             if (ts.isElementAccessExpression(value.left) && !(value.left.flags & ts.NodeFlags.OptionalChain)
-                && nativeArrayReference(value.left.expression)) {
+                && (nativeArrayReference(value.left.expression) || knownTuple(checker.getTypeAtLocation(value.left.expression)))) {
                 emit("lua-array-write");
                 expression(value.left.expression);
                 numericIndex(value.left.argumentExpression);

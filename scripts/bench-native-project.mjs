@@ -888,6 +888,39 @@ function(fixture)
     assert(not cvars.write("count", 9).ok and not cvars.register("size", "small").ok and writes == 1)
 end
 """
+color_abi = """
+function(fixture)
+    local pending
+    local driver = { start = function(step)
+        pending = step
+        return function() if pending == step then pending = nil end end
+    end }
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
+    local scope = runtime.scope()
+    local low, high = {0, 0, 0, 0}, {1, 1, 1, 1}
+    local first, second, later = {}, {}, {}
+    local time, writes = 0, 0
+    local colors
+    colors = fixture.createColorTransitions(scope, {
+        now = function() return time end,
+        maxStep = 1,
+        paint = function(key, value)
+            key.alpha = value[4]
+            writes = writes + 1
+            if key == first and value[4] == 1 then
+                assert(colors.start(later, low, high, 1, "linear") == nil)
+            end
+        end,
+    })
+    assert(colors.start(first, low, high, 1, "linear") == nil)
+    assert(colors.start(second, low, high, 1, "linear") == nil and colors.count() == 2)
+    time = 0.25
+    assert(colors.advance(time) == nil and first.alpha == 0.25 and second.alpha == 0.25 and writes == 2)
+    assert(colors.flush() == nil and first.alpha == 1 and second.alpha == 1 and writes == 4)
+    assert(colors.running(later) and colors.count() == 1 and later.alpha == nil)
+    assert(scope.dispose().ok and colors.count() == 0 and pending == nil)
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -944,6 +977,7 @@ for variant in ["legacy", "native"]:
         state.eval(media_abi)(scheduled)
         state.eval(text_abi)(scheduled)
         state.eval(host_settings_abi)(scheduled)
+        state.eval(color_abi)(scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

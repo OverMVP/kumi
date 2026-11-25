@@ -144,11 +144,11 @@ impl<'a> Emitter<'a> {
                 self.collections = true;
                 Ok(format!("collections.{kind}()"))
             }
-            ("set-snapshot", []) => {
+            ("collection-snapshot", [field @ ("key" | "value")]) => {
                 self.collections = true;
                 Ok(format!(
-                    "collections.snapshot({})",
-                    self.expression(indent)?
+                    "collections.snapshot({}, {field:?})",
+                    self.expression(indent)?,
                 ))
             }
             ("type-of", []) => {
@@ -716,7 +716,14 @@ impl<'a> Emitter<'a> {
                     self.collections = true;
                     let names = names
                         .iter()
-                        .map(|name| identifier(name))
+                        .enumerate()
+                        .map(|(index, name)| {
+                            if *name == "-" {
+                                Ok(format!("ignored{index}"))
+                            } else {
+                                identifier(name)
+                            }
+                        })
                         .collect::<Compile<Vec<_>>>()?
                         .join(", ");
                     let source = self.expression(indent)?;

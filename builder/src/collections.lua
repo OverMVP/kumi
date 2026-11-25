@@ -111,11 +111,12 @@ do
         map = function() return setmetatable({ size = 0, entries = {} }, map) end,
         set = function() return setmetatable({ size = 0, entries = {} }, set) end,
         weakmap = function() return setmetatable({ values = setmetatable({}, weakKeys) }, weakmap) end,
-        snapshot = function(owner)
+        snapshot = function(owner, field)
             local values, entry = {}, owner.head
             while entry do
-                if entry.key == nil then error("Cannot spread nil into a dense Kumi array", 2) end
-                values[#values + 1] = entry.key
+                local value = entry[field]
+                if value == nil then error("Cannot spread nil into a dense Kumi array", 2) end
+                values[#values + 1] = value
                 entry = entry.following
             end
             return values
