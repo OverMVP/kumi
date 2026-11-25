@@ -1,4 +1,5 @@
 import type { SimpleFrame } from "@kumi/wow-generated";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import type { Frame, FrameParent } from "./frames";
 import { rawField } from "./lua-table";
 import { isSecret, reveal } from "./native";
@@ -56,7 +57,8 @@ export function captureNativeAnchors(this: void, region: ReadableAnchors): Nativ
 
 export function restoreNativeAnchors(this: void, region: NativeAnchorRegion & Pick<Frame, "ClearAllPoints">, anchors: readonly NativeAnchor[]) {
     region.ClearAllPoints();
-    for (const { point, target, relative, x, y } of anchors) {
+    for (const anchor of anchors as OwnedReadonlyArray<NativeAnchor>) {
+        const { point, target, relative, x, y } = anchor;
         if (target === undefined && relative === undefined) anchorNativeRegion(region, point, x ?? 0, y ?? 0);
         else anchorNativeRegion(region, point, target, relative, x, y);
     }

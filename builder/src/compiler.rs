@@ -114,9 +114,9 @@ impl<'a> Emitter<'a> {
             ("template", [count, head]) => self.template(count.parse()?, head, indent),
             (
                 "global",
-                [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "setmetatable"
-                | "string" | "tostring" | "CreateFrame" | "math.huge" | "math.floor"
-                | "math.ceil" | "math.abs" | "string.lower" | "string.upper")],
+                [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
+                | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
+                | "math.floor" | "math.ceil" | "math.abs" | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
             (
                 "global",

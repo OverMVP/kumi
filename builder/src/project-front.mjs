@@ -107,6 +107,7 @@ const hostGlobals = new Map([
     ["issecretvalue", ["wow/native.ts"]],
     ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts"]],
     ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts"]],
+    ["getmetatable", ["wow/native-placement.ts"]],
     ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
     ["string", ["wow/lua-string.ts"]],
     ["CreateFrame", ["wow/frames.ts"]],

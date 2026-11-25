@@ -44,6 +44,7 @@ const fontEntry = join(root, "wow/font-cache.ts");
 const roundingEntry = join(root, "wow/rounded-texture.ts");
 const reparentEntry = join(root, "wow/reparent-frame.ts");
 const nativeFlowEntry = join(root, "wow/layout-view.ts");
+const placementEntry = join(root, "examples/native-compiler/placement.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -116,6 +117,7 @@ try {
     check(run(pack, ["compile", roundingEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", reparentEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", nativeFlowEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", placementEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -134,6 +136,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/rounded-texture.lua"), join(output, "rounding-native.lua"));
     await copyFile(join(root, ".kumi/compiler/reparent-frame.lua"), join(output, "reparent-native.lua"));
     await copyFile(join(root, ".kumi/compiler/layout-view.lua"), join(output, "native-flow.lua"));
+    await copyFile(join(root, ".kumi/compiler/placement.lua"), join(output, "placement-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -208,6 +211,7 @@ for (const [file, name] of [
     [fontEntry, "font-legacy.lua"], [roundingEntry, "rounding-legacy.lua"],
     [reparentEntry, "reparent-legacy.lua"],
     [nativeFlowEntry, "legacy-flow.lua"],
+    [placementEntry, "placement-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1497,6 +1501,65 @@ function(fixture, runtimeFixture)
     _G.GetPhysicalScreenSize, _G.InCombatLockdown = nil, nil
 end
 """
+placement_abi = """
+function(fixture, runtimeFixture)
+    local host
+    local function frame(parent)
+        local object = { parent = parent, points = {} }
+        function object:IsForbidden() return false end
+        function object:IsProtected() return false, false end
+        function object:GetObjectType() return "Frame" end
+        function object:GetParent() return self.parent end
+        function object:SetParent(value) self.parent = value end
+        function object:GetWidth() return 20 end
+        function object:GetHeight() return 10 end
+        function object:SetSize(w, h) self.width, self.height = w, h end
+        function object:ClearAllPoints() self.points = {} end
+        function object:SetPoint(...) self.points[#self.points + 1] = { n = select("#", ...), ... } end
+        function object:GetNumPoints() return #self.points end
+        function object:GetPoint(index) local point = self.points[index]; return unpack(point, 1, point.n) end
+        function object:HasScript() return false end
+        function object:Hide() self.hidden = true end
+        return object
+    end
+    _G.CreateFrame = function(_, _, parent) host = frame(parent); return host end
+    _G.InCombatLockdown = function() return false end
+    local owner = frame()
+    local region = frame(owner)
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local scope = runtime.scope()
+    assert(fixture.bindAbsolutePosition(region, owner, scope, { right = 3 }, 30, 20) == nil)
+    local anchor = region.points[1]
+    assert(anchor[1] == "TOPRIGHT" and anchor[2] == owner and anchor[3] == anchor[1] and anchor[4] == -3 and anchor[5] == 0)
+    local rejected = fixture.bindAbsolutePosition(region, owner, scope, { top = math.huge }, 30, 20)
+    assert(not rejected.ok and rejected.reason == "Invalid CSS absolute inset" and #region.points == 1)
+    region:ClearAllPoints()
+    region:SetPoint("TOP", nil, "TOP", 3, 5)
+    local original = fixture.captureNativeAnchors(region)
+    assert(#original == 1 and original[1].target == nil and original[1].x == 3 and original[1].y == 5)
+    fixture.restoreNativeAnchors(region, original)
+    assert(region.points[1].n == 5 and region.points[1][2] == nil and region.points[1][5] == 5)
+    local selected = region
+    local install = fixture.mountNativeWidthReserve(owner, region, 4, {
+        current = function() return selected end,
+        assign = function(value) selected = value end,
+    }, scope)
+    assert(not install.ok and install.reason == "Frame does not support the script")
+    assert(host.width == 24 and host.height == 10 and host.hidden)
+    assert(selected == region and region:GetParent() == owner and #region.points == 1)
+    assert(region.points[1].n == 5 and region.points[1][3] == "TOP" and region.points[1][5] == 5)
+    local base = frame(owner)
+    base.GetScale = function() return 2 end
+    local methods = { ClearAllPoints = base.ClearAllPoints, SetPoint = base.SetPoint }
+    local function overridden() error("the native base methods must be selected") end
+    base.ClearAllPoints, base.SetPoint = overridden, overridden
+    setmetatable(base, { __index = methods })
+    assert(fixture.centerNativeFrameWithBaseMethods(base, owner, 8, 10))
+    assert(base.points[1][1] == "CENTER" and base.points[1][4] == 4 and base.points[1][5] == 5)
+    assert(scope.dispose().ok)
+    _G.CreateFrame, _G.InCombatLockdown = nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1596,6 +1659,7 @@ for variant in ["legacy", "native"]:
         state.eval(rounding_abi)(state.execute((directory / ("rounding-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(reparent_abi)(state.execute((directory / ("reparent-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(flow_abi)(state.execute((directory / (variant + "-flow.lua")).read_text(encoding="utf-8")), scheduled)
+        state.eval(placement_abi)(state.execute((directory / ("placement-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

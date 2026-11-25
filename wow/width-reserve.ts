@@ -1,7 +1,9 @@
+import { ownedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { createFrame, type FontString, type Frame, type FrameParent } from "./frames";
 import { hookScript } from "./native-hooks";
+import { readNativeAnchor, type NativeAnchor } from "./native-placement";
 import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
 
@@ -28,14 +30,11 @@ function captureControl(control: Frame) {
     const parent = control.GetParent();
     const count = reveal(control.GetNumPoints());
     if (isSecret(parent) || count === undefined) return fail("The native control placement is unreadable");
-    const points: Parameters<Frame["SetPoint"]>[] = [];
+    const points = ownedArray<NativeAnchor>();
     for (let index = 1; index <= count; index++) {
-        const [rawPoint, relative, edge, x, y] = control.GetPoint(index);
-        const point = reveal(rawPoint);
-        if (point === undefined || isSecret(relative) || isSecret(edge) || isSecret(x) || isSecret(y)) {
-            return fail("A native control anchor is unreadable");
-        }
-        points.push([point, reveal(relative) as FrameParent | undefined, reveal(edge), reveal(x), reveal(y)]);
+        const anchor = readNativeAnchor(control, index);
+        if (anchor === undefined) return fail("A native control anchor is unreadable");
+        points.push(anchor);
     }
     return ok({ parent: parent as FrameParent | undefined, points });
 }
@@ -100,7 +99,7 @@ export function mountNativeWidthReserve(this: void, parent: Frame, control: Fram
         if (currentParent !== previousParent) control.SetParent(previousParent);
         if (reveal(control.GetParent()) !== previousParent) return fail("The original native control parent was not restored");
         control.ClearAllPoints();
-        for (const [point, relative, edge, x, y] of points) control.SetPoint(point, relative, edge, x, y);
+        for (const point of points) control.SetPoint(point.point, point.target, point.relative, point.x, point.y);
         host.Hide();
         return released.ok ? undefined : released;
     });

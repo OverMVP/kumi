@@ -23,6 +23,10 @@ export interface NativeEndTarget {
     target: NativeTextEndTarget;
 }
 
+function finiteInset(value: number | undefined): boolean {
+    return value === undefined || Number.isFinite(value);
+}
+
 export function bindAbsolutePosition(this: void, region: Region, parent: FrameParent, scope: RuntimeScope, style: Position,
     width: Size, height: Size, fullWidth?: boolean, offset?: Binding<number>, startAfter?: NativeStartTarget,
     endBefore?: NativeEndTarget): Failure | undefined {
@@ -49,8 +53,9 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         if (!w.ok) return w;
         if (!h.ok) return h;
         if (!shift.ok) return shift;
-        const sides = [left.value, right.value, top.value, bottom.value];
-        if (sides.some(value => value !== undefined && !Number.isFinite(value))) return fail("Invalid CSS absolute inset");
+        if (!finiteInset(left.value) || !finiteInset(right.value) || !finiteInset(top.value) || !finiteInset(bottom.value)) {
+            return fail("Invalid CSS absolute inset");
+        }
         // Auto margins between two insets center the box on that axis (CSS `inset` + `margin: auto`), at its own size.
         const auto = margins.value;
         const centerX = fullWidth !== true && auto?.[1] === true && auto[3] === true && left.value !== undefined && right.value !== undefined;
@@ -69,9 +74,9 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         if (startAfter?.kind === "button" && (second !== undefined || (next !== "LEFT" && next !== "TOPLEFT"))) {
             return fail("A native button start target requires a single left or top-left CSS anchor");
         }
-        const after = startAfter?.target.value;
+        const after = startAfter === undefined ? undefined : startAfter.target.value;
         if (startAfter !== undefined && isSecret(after)) return fail("The native start target is unreadable");
-        const before = endBefore?.target.value;
+        const before = endBefore === undefined ? undefined : endBefore.target.value;
         const frameEnd = endBefore?.kind === "frame";
         if (endBefore?.kind === "text" && (next !== "LEFT" || second !== "RIGHT")) {
             return fail("A native text end target requires centered CSS text with left and right insets");
