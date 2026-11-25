@@ -87,11 +87,23 @@ impl<'a> Emitter<'a> {
                 | "tostring" | "math.huge" | "math.floor" | "math.ceil" | "math.abs"
                 | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
-            ("global", [name @ ("numberFinite" | "numberMin" | "numberMax" | "numberValue")]) => {
+            (
+                "global",
+                [name @ ("numberFinite" | "numberInteger" | "numberMin" | "numberMax"
+                | "numberValue")],
+            ) => {
                 self.numbers = true;
                 Ok((*name).into())
             }
-            ("global", [name @ ("byteCharAt" | "byteEndsWith" | "byteSlice")]) => {
+            ("global", [name @ ("isLuaArray" | "arrayIncludes" | "arrayJoin")]) => {
+                self.arrays = true;
+                Ok((*name).into())
+            }
+            (
+                "global",
+                [name @ ("byteCharAt" | "byteCharCodeAt" | "byteEndsWith" | "byteStartsWith"
+                | "byteSlice" | "byteSplit" | "byteTrim")],
+            ) => {
                 self.strings = true;
                 Ok((*name).into())
             }
@@ -188,6 +200,7 @@ impl<'a> Emitter<'a> {
                 }
                 Ok(format!("{{ {} }}", entries.join(", ")))
             }
+            ("array-copy", []) => Ok(format!("{{ unpack({}) }}", self.expression(indent)?)),
             ("arrow", names) => {
                 let names = names
                     .iter()
@@ -529,6 +542,12 @@ impl<'a> Emitter<'a> {
                     let key = self.expression(indent + 1)?;
                     let value = self.expression(indent + 1)?;
                     writeln!(out, "{pad}do local target = {target}; local key = {key}; target[key] = {value} end")?;
+                }
+                ("lua-array-write", []) => {
+                    let target = self.expression(indent + 1)?;
+                    let offset = self.expression(indent + 1)?;
+                    let value = self.expression(indent + 1)?;
+                    writeln!(out, "{pad}do local target = {target}; local index = ({offset}) + 1; target[index] = {value} end")?;
                 }
                 ("effect", []) => {
                     let (operation, operands) = self.record()?;

@@ -218,22 +218,31 @@ function collectionReference(node) {
 }
 
 function denseArrayReference(node) {
-    if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
-        return denseArrayReference(node.expression);
-    }
-    if (isSetSnapshot(node)) return true;
-    if (ts.isCallExpression(node) && standardMember(node.expression, "Object", "keys")) return true;
     const type = checker.getTypeAtLocation(node);
     const symbol = type.getSymbol();
     if (["OwnedArray", "OwnedReadonlyArray"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
         return true;
     }
+    if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
+        return denseArrayReference(node.expression);
+    }
+    if (isSetSnapshot(node)) return true;
+    if (ts.isCallExpression(node) && standardMember(node.expression, "Object", "keys")) return true;
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
+        && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
     if (!ts.isIdentifier(node)) return false;
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
     return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
         && declaration.getStart() < node.getStart() && declaration.parent.flags & ts.NodeFlags.Const
         && (ts.isArrayLiteralExpression(declaration.initializer) || denseArrayReference(declaration.initializer));
+}
+
+function nativeArrayReference(node) {
+    if (denseArrayReference(node)) return true;
+    const symbol = checker.getTypeAtLocation(node).getSymbol();
+    return symbol?.name === "OwnedLuaArray" && symbol.declarations?.some(declaration =>
+        relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts");
 }
 
 function isSetSnapshot(node) {
@@ -272,6 +281,13 @@ function knownString(value) {
     return Boolean(type.flags & T.StringLike);
 }
 
+function recordKey(value) {
+    const type = nativeBase(value);
+    if (type.isUnion()) return type.types.every(recordKey);
+    if (type.isIntersection()) return type.types.some(recordKey);
+    return Boolean(type.flags & (T.StringLike | T.NumberLike));
+}
+
 function recordType(value) {
     const type = nativeBase(value);
     if (type.isUnionOrIntersection()) return type.types.every(recordType);
@@ -281,8 +297,8 @@ function recordType(value) {
 function tableIndex(node, optional = false) {
     let target = checker.getTypeAtLocation(node.expression);
     if (optional) target = checker.getNonNullableType(target);
-    if (!recordType(target) || collectionReference(node.expression) || !knownString(checker.getTypeAtLocation(node.argumentExpression))) {
-        unsupported(node, "Table indexing requires an object with known string keys");
+    if (!recordType(target) || collectionReference(node.expression) || !recordKey(checker.getTypeAtLocation(node.argumentExpression))) {
+        unsupported(node, "Table indexing requires an object with known string or number keys");
     }
     expression(node.expression);
     expression(node.argumentExpression);
@@ -303,7 +319,7 @@ function update(node) {
         return emit("update-local", operator, result, identifier(operand));
     }
     if (ts.isPropertyAccessExpression(operand) && !(operand.flags & ts.NodeFlags.OptionalChain)) {
-        if (operand.name.text === "length" && denseArrayReference(operand.expression)) {
+        if (operand.name.text === "length" && nativeArrayReference(operand.expression)) {
             unsupported(operand, "Change dense array lengths explicitly");
         }
         emit("update-property", operator, result, text(operand.name.text));
@@ -315,7 +331,7 @@ function update(node) {
 function assignable(node) {
     if (ts.isIdentifier(node)) return emit("target-local", identifier(node));
     if (ts.isPropertyAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
-        if (collectionReference(node.expression) || node.name.text === "length" && denseArrayReference(node.expression)) {
+        if (collectionReference(node.expression) || node.name.text === "length" && nativeArrayReference(node.expression)) {
             unsupported(node, "Collection operations require an explicit write");
         }
         emit("target-property", text(node.name.text));
@@ -356,7 +372,7 @@ function collectionMember(declaration, receiver) {
 
 const numericMembers = {
     Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", min: "numberMin", max: "numberMax" },
-    Number: { isFinite: "numberFinite" },
+    Number: { isFinite: "numberFinite", isInteger: "numberInteger" },
 };
 
 function standardMember(node, ownerName, key) {
@@ -368,18 +384,27 @@ function standardMember(node, ownerName, key) {
 }
 
 const stringMethods = {
-    charAt: ["byteCharAt", 1, 1], endsWith: ["byteEndsWith", 1, 2],
-    slice: ["byteSlice", 0, 2], toLowerCase: ["string.lower", 0, 0], toUpperCase: ["string.upper", 0, 0],
+    charAt: ["byteCharAt", 1, 1], charCodeAt: ["byteCharCodeAt", 1, 1],
+    endsWith: ["byteEndsWith", 1, 2], startsWith: ["byteStartsWith", 1, 2],
+    slice: ["byteSlice", 0, 2], split: ["byteSplit", 0, 1], trim: ["byteTrim", 0, 0],
+    toLowerCase: ["string.lower", 0, 0], toUpperCase: ["string.upper", 0, 0],
 };
 
+function stringDeclaration(declaration) {
+    return declaration && ts.isMethodSignature(declaration) && ts.isInterfaceDeclaration(declaration.parent)
+        && declaration.parent.name.text === "String" && program.isSourceFileDefaultLibrary(declaration.getSourceFile());
+}
+
 function nativeStringCall(node, declaration) {
-    if (!ts.isPropertyAccessExpression(node.expression) || !declaration || !ts.isMethodSignature(declaration)
-        || !ts.isInterfaceDeclaration(declaration.parent) || declaration.parent.name.text !== "String"
-        || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+    if (!ts.isPropertyAccessExpression(node.expression) || !stringDeclaration(declaration)) return false;
+    if (!knownString(checker.getTypeAtLocation(node.expression.expression))) unsupported(node, "String operation requires a primitive string");
     const name = propertyName(declaration.name);
     if (!Object.hasOwn(stringMethods, name)) unsupported(node, "String method is outside the native string subset");
     const [target, minimum, maximum] = stringMethods[name];
     if (node.arguments.length < minimum || node.arguments.length > maximum) unsupported(node);
+    if (name === "split" && node.arguments.length && !knownString(checker.getTypeAtLocation(node.arguments[0]))) {
+        unsupported(node, "String split requires a literal-string separator");
+    }
     emit("call", 1 + node.arguments.length);
     emit("global", target);
     expression(node.expression.expression);
@@ -443,6 +468,11 @@ function call(node, multi = false) {
     const declaration = signature.getDeclaration();
     if (node.flags & ts.NodeFlags.OptionalChain) return optionalCall(node, signature);
     if (nativeStringCall(node, declaration)) return;
+    if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
+        emit("call", 1);
+        emit("global", "isLuaArray");
+        return expression(node.arguments[0]);
+    }
     if (standardMember(node.expression, "Object", "keys") && node.arguments.length === 1) {
         if (!recordType(checker.getTypeAtLocation(node.arguments[0])) || collectionReference(node.arguments[0])) {
             unsupported(node, "Object.keys requires a record");
@@ -458,7 +488,7 @@ function call(node, multi = false) {
         return;
     }
     if (ts.isPropertyAccessExpression(node.expression) && declaration && ts.isMethodSignature(declaration)
-        && ts.isInterfaceDeclaration(declaration.parent) && declaration.parent.name.text === "Array"
+        && ts.isInterfaceDeclaration(declaration.parent) && ["Array", "ReadonlyArray"].includes(declaration.parent.name.text)
         && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
         const target = node.expression.expression;
         const method = propertyName(declaration.name);
@@ -472,6 +502,14 @@ function call(node, multi = false) {
         if (method === "pop" && node.arguments.length === 0) {
             emit("array-pop");
             return expression(target);
+        }
+        if (method === "includes" && (node.arguments.length === 1 || node.arguments.length === 2)
+            || method === "join" && node.arguments.length <= 1) {
+            emit("call", node.arguments.length + 1);
+            emit("global", method === "includes" ? "arrayIncludes" : "arrayJoin");
+            expression(target);
+            for (const argument of node.arguments) expression(argument);
+            return;
         }
         unsupported(node, "Array method is outside the native dense subset");
     }
@@ -671,7 +709,7 @@ function expression(node) {
                 emit("string-length");
                 return expression(node.expression);
             }
-            if (denseArrayReference(node.expression)) {
+            if (nativeArrayReference(node.expression)) {
                 if (node.flags & ts.NodeFlags.OptionalChain) unsupported(node);
                 emit("array-length");
                 return expression(node.expression);
@@ -694,7 +732,7 @@ function expression(node) {
         return tableIndex(node, true);
     }
     if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
-        if (denseArrayReference(node.expression)) {
+        if (nativeArrayReference(node.expression)) {
             emit("array-index");
             expression(node.expression);
             return numericIndex(node.argumentExpression);
@@ -723,6 +761,10 @@ function expression(node) {
             denseType(node, element);
             emit("set-snapshot");
             return expression(set);
+        }
+        if (node.elements.length === 1 && ts.isSpreadElement(node.elements[0]) && nativeArrayReference(node.elements[0].expression)) {
+            emit("array-copy");
+            return expression(node.elements[0].expression);
         }
         emit("array", node.elements.length);
         for (const element of node.elements) {
@@ -997,6 +1039,13 @@ function statement(node) {
                 numericIndex(value.left.argumentExpression);
                 return expression(value.right);
             }
+            if (ts.isElementAccessExpression(value.left) && !(value.left.flags & ts.NodeFlags.OptionalChain)
+                && nativeArrayReference(value.left.expression)) {
+                emit("lua-array-write");
+                expression(value.left.expression);
+                numericIndex(value.left.argumentExpression);
+                return expression(value.right);
+            }
             if (ts.isElementAccessExpression(value.left) && !(value.left.flags & ts.NodeFlags.OptionalChain)) {
                 emit("table-write");
                 tableIndex(value.left);
@@ -1005,6 +1054,7 @@ function statement(node) {
             if (ts.isIdentifier(value.left)) emit("assign", identifier(value.left));
             else if (ts.isPropertyAccessExpression(value.left) && !(value.left.flags & ts.NodeFlags.OptionalChain)) {
                 if (collectionReference(value.left.expression)) unsupported(value.left, "Native collections do not accept property writes");
+                if (value.left.name.text === "length" && nativeArrayReference(value.left.expression)) unsupported(value.left, "Only dense arrays can change length");
                 emit("write", text(value.left.name.text));
                 expression(value.left.expression);
             } else unsupported(value.left, "Assignment requires a local variable or a named property");

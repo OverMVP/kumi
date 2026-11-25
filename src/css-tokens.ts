@@ -1,5 +1,6 @@
 import type { CssTokenRecipe } from "./css-v1";
 import { parseGridSpan, parseGridTracks } from "./grid-tracks";
+import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import { fail, ok, type Result } from "./result";
 import type { StyleEnvironment } from "./style-variables";
 
@@ -41,8 +42,8 @@ function pixels(text: string): number | undefined {
 
 function whitespace(code: number) { return code === 32 || (code >= 9 && code <= 13); }
 
-function words(text: string): string[] {
-    const result: string[] = [];
+function words(text: string): OwnedArray<string> {
+    const result = ownedArray<string>();
     let start = 0;
     while (start < text.length) {
         if (whitespace(text.charCodeAt(start))) { start++; continue; }
@@ -144,8 +145,9 @@ function image(text: string): { path: string } | { atlas: string } | undefined {
 function decode(raw: string, recipe: CssTokenRecipe): unknown {
     const text = raw.trim();
     const { kind, add, part, values } = recipe;
+    const choices = values as OwnedReadonlyArray<Field> | undefined;
     if (kind === "color") return color(text);
-    if (kind === "enum") return values?.includes(text) === true ? text : undefined;
+    if (kind === "enum") return choices !== undefined && choices.includes(text) ? text : undefined;
     if (kind === "backgroundImage") return image(text);
     if (kind === "margin" || kind === "padding") return edges(text, kind === "margin", part);
     if (kind === "border") return edge(text, part);
@@ -166,17 +168,18 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
     if (kind === "positiveLength" && value <= 0) return;
     if (kind === "opacity" && value > 1) return;
     if (kind !== "signedLength" && kind !== "integer" && value < 0) return;
-    if (values !== undefined && !values.includes(value)) return;
+    if (choices !== undefined && !choices.includes(value)) return;
     return value;
 }
 
-function replace(target: Bag | unknown[], path: readonly Field[], at: number, value: unknown): void {
+function replace(target: Bag | unknown[], path: OwnedReadonlyArray<Field>, at: number, value: unknown): void {
     const key = path[at];
-    const sequence = Array.isArray(target) && typeof key === "number" ? target as unknown[] : undefined;
+    const sequence = Array.isArray(target) && typeof key === "number" ? target as OwnedLuaArray<unknown> : undefined;
     let next = value;
     if (at < path.length - 1) {
         const previous = sequence === undefined ? (target as Bag)[key] : sequence[key as number];
-        const copy = Array.isArray(previous) ? [...previous] : { ...(previous as Bag) };
+        const copy = Array.isArray(previous) ? [...(previous as OwnedLuaArray<unknown>)]
+            : previous === undefined ? {} : { ...(previous as OwnedRecord<Bag>) };
         replace(copy, path, at + 1, value);
         next = copy;
     }
@@ -185,10 +188,11 @@ function replace(target: Bag | unknown[], path: readonly Field[], at: number, va
 }
 
 export function resolveCssTokens<Style extends WithRecipes>(this: void, base: Style, environment?: StyleEnvironment): Result<Style> {
-    if (base.styleTokens === undefined || environment === undefined) return ok(base);
+    const recipes = base.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
+    if (recipes === undefined || environment === undefined) return ok(base);
     let values: Bag | undefined;
     const sourced = new Map<string, string | undefined>();
-    for (const recipe of base.styleTokens) {
+    for (const recipe of recipes) {
         if (!sourced.has(recipe.token)) {
             const authored = environment(recipe.token);
             if (!authored.ok) return authored;
@@ -197,10 +201,11 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
         const token = sourced.get(recipe.token);
         if (token === undefined) continue;
         const parsed = decode(token, recipe);
-        if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${recipe.path.join(".")}: ${token.slice(0, 80)}`);
+        const path = recipe.path as OwnedReadonlyArray<Field>;
+        if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${path.join(".")}: ${token.slice(0, 80)}`);
         if (parsed === recipe.fallback) continue;
-        values ??= { ...base };
-        replace(values, recipe.path, 0, parsed);
+        values ??= { ...(base as OwnedRecord<Style>) };
+        replace(values, path, 0, parsed);
     }
     if (values === undefined) return ok(base);
     const { minWidth, maxWidth, minHeight, maxHeight } = values;
@@ -213,8 +218,15 @@ export function mergeCssTokens(this: void, previous: readonly CssTokenRecipe[] |
     next: WithRecipes): readonly CssTokenRecipe[] | undefined {
     if (previous === undefined) return next.styleTokens;
     const fields = next as Bag;
-    const retained = previous.filter(recipe => fields[recipe.path[0]] === undefined);
-    const added = next.styleTokens;
-    if (added !== undefined) return [...retained, ...added];
+    const retained = ownedArray<CssTokenRecipe>();
+    for (const recipe of previous as OwnedReadonlyArray<CssTokenRecipe>) {
+        const path = recipe.path as OwnedReadonlyArray<Field>;
+        if (fields[path[0]] === undefined) retained.push(recipe);
+    }
+    const added = next.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
+    if (added !== undefined) {
+        for (const recipe of added) retained.push(recipe);
+        return retained;
+    }
     return retained.length > 0 ? retained : undefined;
 }

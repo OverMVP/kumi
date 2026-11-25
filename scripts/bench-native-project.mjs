@@ -32,6 +32,7 @@ const reactivityEntry = join(root, "src/reactivity.ts");
 const scheduledEntry = join(root, "examples/native-compiler/scheduled-scope.ts");
 const layoutEntry = join(root, "examples/native-compiler/static-layout.tsx");
 const gridEntry = join(root, "src/grid-tracks.ts");
+const tokensEntry = join(root, "src/css-tokens.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -87,6 +88,7 @@ try {
     check(run(pack, ["compile", scheduledEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", layoutEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", gridEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", tokensEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -94,6 +96,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/scheduled-scope.lua"), join(output, "scheduled-native.lua"));
     await copyFile(join(root, ".kumi/compiler/static-layout.lua"), join(output, "layout-native.lua"));
     await copyFile(join(root, ".kumi/compiler/grid-tracks.lua"), join(output, "grid-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/css-tokens.lua"), join(output, "tokens-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -155,7 +158,7 @@ for (const [file, name] of [
     [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
     [reactivityEntry, "reactivity-legacy.lua"],
     [scheduledEntry, "scheduled-legacy.lua"], [layoutEntry, "layout-legacy.lua"],
-    [gridEntry, "grid-legacy.lua"],
+    [gridEntry, "grid-legacy.lua"], [tokensEntry, "tokens-legacy.lua"],
 ]) {
     const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -709,6 +712,42 @@ function(module)
     assert(module.parseGridSpan("  SPAN +2 ") == 2 and module.parseGridSpan("span 0") == nil)
 end
 """
+tokens_abi = """
+function(module)
+    local top = { width = 1 }
+    local border = { top = top, bottom = { width = 2 } }
+    local padding = { 1, 2 }
+    local base = { border = border, padding = padding, opacity = 0.5, styleTokens = {
+        { path = { "border", "top", "width" }, kind = "length", token = "--edge", fallback = 1 },
+        { path = { "padding", 0 }, kind = "length", token = "--edge", fallback = 1 },
+        { path = { "opacity" }, kind = "opacity", token = "--opacity", fallback = 0.5 },
+        { path = { "display" }, kind = "enum", token = "--display", values = { "flex", "grid" } },
+        { path = { "backgroundImage" }, kind = "backgroundImage", token = "--image" },
+    } }
+    local missing = module.resolveCssTokens(base, function() return { ok = true } end)
+    assert(missing.ok and missing.value == base)
+    local changed, reads = {}, {}
+    changed["--edge"], changed["--opacity"], changed["--display"] = "4px", "0.5", "grid"
+    changed["--image"] = 'url("./art/preview.tga")'
+    local function resolve(token)
+        reads[token] = (reads[token] or 0) + 1
+        return { ok = true, value = changed[token] }
+    end
+    local applied = module.resolveCssTokens(base, resolve)
+    local result = applied.value
+    assert(applied.ok and result ~= base and result.border ~= border and result.border.top.width == 4)
+    assert(result.border.bottom == border.bottom and top.width == 1)
+    assert(result.padding ~= padding and result.padding[1] == 4 and result.padding[2] == 2 and padding[1] == 1)
+    assert(result.opacity == 0.5 and result.display == "grid" and result.backgroundImage.path == "./art/preview.tga")
+    assert(reads["--edge"] == 1 and reads["--opacity"] == 1)
+    changed["--edge"] = "invalid"
+    local rejected = module.resolveCssTokens(base, resolve)
+    assert(not rejected.ok and rejected.reason == "Invalid CSS token --edge for border.top.width: invalid")
+    local new = { path = { "color" }, token = "--color", kind = "color" }
+    local merged = module.mergeCssTokens(base.styleTokens, { opacity = 1, styleTokens = { new } })
+    assert(#merged == 5 and merged[1] == base.styleTokens[1] and merged[3] == base.styleTokens[4] and merged[5] == new)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -744,6 +783,7 @@ for variant in ["legacy", "native"]:
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
         assert layout.second.kind == "fragment" and layout.second.props is None and layout.second.first == "ready to mount"
         state.eval(grid_abi)(state.execute((directory / ("grid-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(tokens_abi)(state.execute((directory / ("tokens-" + variant + ".lua")).read_text(encoding="utf-8")))
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides", "schedulerFrames", "storeMountInstructions",
                                  "storeUpdateInstructions", "storeFrames", "storeCells", "storeWrites"], (*row, frames, *store))))

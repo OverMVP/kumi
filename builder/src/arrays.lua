@@ -1,5 +1,27 @@
 local arrays = {}
 
+local function isLuaArray(value)
+    return type(value) == "table" and (value[1] ~= nil or next(value) == nil)
+end
+
+local function arrayIncludes(array, expected, offset)
+    local length = #array
+    local start = offset or 0
+    if start ~= start then start = 0 end
+    if start < 0 then start = length + math.ceil(start) else start = math.floor(start) end
+    for index = math.max(0, start) + 1, length do
+        local item = array[index]
+        if rawequal(item, expected) or item ~= item and expected ~= expected then return true end
+    end
+    return false
+end
+
+local function arrayJoin(array, separator)
+    local parts = {}
+    for index = 1, #array do parts[index] = tostring(array[index]) end
+    return table.concat(parts, separator or ",")
+end
+
 function arrays.push(array, value)
     if value == nil then error("Cannot append nil to a dense Kumi array", 2) end
     local next = #array + 1

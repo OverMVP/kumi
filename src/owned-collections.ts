@@ -18,6 +18,11 @@ export interface OwnedReadonlyArray<Value> extends ReadonlyArray<Value> {
     readonly [collectionOwner]: "array";
 }
 
+/** A Lua array whose numbered slots may be absent. */
+export interface OwnedLuaArray<Value> extends Array<Value> {
+    readonly [collectionOwner]: "lua-array";
+}
+
 /** A plain record created and managed by the SDK. */
 export type OwnedRecord<Value extends object> = Value & { readonly [collectionOwner]: "record" };
 
