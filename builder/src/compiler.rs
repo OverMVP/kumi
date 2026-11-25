@@ -79,6 +79,7 @@ impl<'a> Emitter<'a> {
                 Ok((*value).into())
             }
             ("string", [value]) => Ok(quote(&decode(value)?)),
+            ("template", [count, head]) => self.template(count.parse()?, head, indent),
             (
                 "global",
                 [name @ ("pcall" | "tostring" | "math.huge" | "math.floor" | "math.ceil"
@@ -219,6 +220,25 @@ impl<'a> Emitter<'a> {
             }
             _ => Err(format!("Unknown compiler expression '{tag}'").into()),
         }
+    }
+
+    fn template(&mut self, count: usize, head: &str, indent: usize) -> Compile<String> {
+        let mut parts = vec![quote(&decode(head)?)];
+        for _ in 0..count {
+            let (tag, fields) = self.record()?;
+            let ("template-part", [mode @ ("string" | "scalar"), tail]) = (tag, fields.as_slice())
+            else {
+                return Err("Invalid template part".into());
+            };
+            let value = self.expression(indent)?;
+            parts.push(if *mode == "string" {
+                format!("({value})")
+            } else {
+                format!("tostring({value})")
+            });
+            parts.push(quote(&decode(tail)?));
+        }
+        Ok(format!("({})", parts.join(" .. ")))
     }
 
     fn object(&mut self, count: usize, indent: usize) -> Compile<String> {

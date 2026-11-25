@@ -521,6 +521,11 @@ function(fixture)
     local runtime = fixture.scopedRuntime(clock, { driver = driver })
     local parent = runtime.scope()
     local child = parent.fork()
+    local missing = fixture.scopedComputed(nil, function() error("unscoped read") end)
+    assert(missing.ok and not missing.value.value.ok
+        and missing.value.value.reason == "computed Counter: Reactive subscriptions require an active scope")
+    local owned = fixture.scopedComputed(child, function() return 7 end)
+    assert(owned.ok and owned.value.value.ok and owned.value.value.value == 7)
     local observed, updates = engine.ref(false), 0
     assert(child.watchEffect(function()
         local on = observed.value
@@ -529,6 +534,7 @@ function(fixture)
     observed.value = true
     assert(pending ~= nil and updates == 0)
     assert(parent.dispose().ok and not child.isActive() and pending == nil)
+    assert(not owned.value.value.ok)
     observed.value = false
     drain()
     assert(updates == 0 and runtime.errors.value == nil)

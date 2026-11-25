@@ -2,7 +2,7 @@ import { createScope, ref } from "../../src/reactivity";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
 import { ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
-import { createStateStore, createStore, type StoreStorage } from "../../state/store";
+import { computed, createStateStore, createStore, withReactiveScope, type StoreStorage } from "@kumi/state";
 import { protect } from "../../wow/protect";
 
 export function scheduledScope(clock: Clock, onError?: (this: void, failure: Failure) => void, options?: SchedulerOptions) {
@@ -12,6 +12,11 @@ export function scheduledScope(clock: Clock, onError?: (this: void, failure: Fai
 
 export function scopedRuntime(clock: Clock, options: SchedulerOptions) {
     return createRuntime(clock, undefined, protect, options);
+}
+
+export function scopedComputed(scope: RuntimeScope | undefined, read: (this: void) => number) {
+    if (scope === undefined) return ok(computed(read, "Counter"));
+    return withReactiveScope(scope, () => computed(read, "Counter"));
 }
 
 interface Settings {

@@ -373,8 +373,9 @@ function optionalCall(node, signature) {
     const declaration = signature.getDeclaration();
     const receiver = signature.thisParameter;
     const classMethod = declaration && ts.isMethodDeclaration(declaration) && ts.isClassDeclaration(declaration.parent);
-    if (!receiver && !classMethod) unsupported(node, "Optional calls require an explicit calling convention");
-    const usesSelf = classMethod || !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
+    const freeFunction = declaration && (ts.isFunctionDeclaration(declaration) && declaration.body || ts.isArrowFunction(declaration));
+    if (!receiver && !classMethod && !freeFunction) unsupported(node, "Optional calls require an explicit calling convention");
+    const usesSelf = classMethod || receiver && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
     if (member) {
         const mode = optionalReceiver && optionalMethod ? "both" : optionalReceiver ? "receiver" : "member";
         emit("optional-member-call", node.arguments.length, text(callee.name.text), usesSelf ? "self" : "free", mode);
@@ -508,6 +509,19 @@ function expression(node) {
     if (node.kind === K.NullKeyword) unsupported(node, "A distinct null value has no Lua 5.1 representation");
     if (ts.isNumericLiteral(node)) return emit("number", Number(node.text));
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return emit("string", text(node.text));
+    if (ts.isTemplateExpression(node)) {
+        emit("template", node.templateSpans.length, text(node.head.text));
+        for (const span of node.templateSpans) {
+            const type = nativeBase(checker.getTypeAtLocation(span.expression));
+            const alternatives = type.isUnion() ? type.types : [type];
+            if (!alternatives.every(value => value.flags & (T.StringLike | T.NumberLike | T.BooleanLike))) {
+                unsupported(span.expression, "Template substitutions require a known string, number or boolean");
+            }
+            emit("template-part", knownString(type) ? "string" : "scalar", text(span.literal.text));
+            expression(span.expression);
+        }
+        return;
+    }
     if (node.kind === K.ThisKeyword) {
         let parent = node.parent;
         while (parent && !ts.isSourceFile(parent)) {
