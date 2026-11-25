@@ -44,6 +44,7 @@ const receiver = join(fixtures, "implicit-self.ts");
 const diamond = join(fixtures, "diamond.ts");
 const structural = join(fixtures, "structural-map.ts");
 const foreignArray = join(fixtures, "foreign-array.ts");
+const detachedMethod = join(fixtures, "detached-method.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -54,6 +55,7 @@ await writeFile(diamond, 'import { tick } from "./shared";\nimport { advance } f
     + "export function run() { return { first: tick(), second: advance() }; }\n");
 await writeFile(structural, 'export function read(value: Map<string, boolean>) { return value.get("key"); }\n');
 await writeFile(foreignArray, 'export function append(values: string[]) { return values.push("entry"); }\n');
+await writeFile(detachedMethod, 'class View { read() { return 1; } }\nexport function read(view: View) { return view.read; }\n');
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -87,10 +89,10 @@ try {
     check(compileFixture(unsupported));
     const validOutput = await readFile(original, "utf8");
     assert.notEqual(validOutput, firstOutput, "successful compilation did not publish its new output");
-    await writeFile(unsupported, "export class UserClass {}\n");
+    await writeFile(unsupported, "class Base {}\nexport class UserClass extends Base {}\n");
     const invalid = compileFixture(unsupported);
     assert.equal(invalid.status, 1, invalid.stderr);
-    assert.match(invalid.stderr, /unsupported\.ts:1:1: Module scope accepts/u);
+    assert.match(invalid.stderr, /unsupported\.ts:2:1: Class inheritance/u);
     assert.equal(await readFile(original, "utf8"), validOutput, "failed compilation replaced its last output");
     const implicit = compileFixture(receiver);
     assert.equal(implicit.status, 1, implicit.stderr);
@@ -101,6 +103,9 @@ try {
     const array = compileFixture(foreignArray);
     assert.equal(array.status, 1, array.stderr);
     assert.match(array.stderr, /Array operation requires a proven dense representation/u);
+    const detached = compileFixture(detachedMethod);
+    assert.equal(detached.status, 1, detached.stderr);
+    assert.match(detached.stderr, /A class method requires its receiver at the call site/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
     await copyFile(join(root, ".kumi/compiler/diamond.lua"), join(output, "diamond.lua"));
@@ -249,6 +254,28 @@ function(addon)
     local fields = addon.readFields(record)
     assert(fields.caption == nil and fields.visible == false)
     assert(table.concat(reads, "|") == "label|visible")
+    local revision, receivers = 2, 0
+    local target = setmetatable({}, {
+        __index = function(_, key)
+            assert(key == "revision")
+            return revision
+        end,
+        __newindex = function(_, key, value)
+            assert(key == "revision")
+            revision = value
+        end,
+    })
+    local updates = addon.updateNumber(function() receivers = receivers + 1; return target end)
+    assert(updates.old == 2 and updates.current == 2 and updates["local"] == 3 and receivers == 2 and revision == 2)
+    local instance = addon.accessorClass()
+    assert(instance.initial == true and instance.other == false and instance.toggled == false and instance.changed == true)
+    assert(instance.firstReads == 3 and instance.secondReads == 2)
+    local value = true
+    local external = setmetatable({}, {
+        __index = function(_, key) assert(key == "value"); return value end,
+        __newindex = function(_, key, next) assert(key == "value"); value = next end,
+    })
+    assert(addon.writeValue(external, false) == false and value == false)
 end
 """
 collection_abi = """

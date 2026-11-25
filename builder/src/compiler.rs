@@ -1,7 +1,8 @@
 use std::fmt::Write;
 use std::fs;
+use std::io::Write as IoWrite;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 type Compile<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -46,6 +47,7 @@ struct Emitter<'a> {
     records: std::str::Lines<'a>,
     collections: bool,
     arrays: bool,
+    classes: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -74,6 +76,7 @@ impl<'a> Emitter<'a> {
                 Ok(format!("collections.{kind}()"))
             }
             ("ref", [name]) => identifier(name),
+            ("self", []) => Ok("self".into()),
             ("property", [key]) => Ok(format!(
                 "({})[{}]",
                 self.expression(indent)?,
@@ -98,6 +101,20 @@ impl<'a> Emitter<'a> {
                 Ok(format!("({array})[({index}) + 1]"))
             }
             ("array-length", []) => Ok(format!("(#({}))", self.expression(indent)?)),
+            ("update-local", [operator @ ("+" | "-"), result @ ("old" | "new"), name]) => {
+                let name = identifier(name)?;
+                Ok(update_number("", &name, operator, result))
+            }
+            ("update-property", [operator @ ("+" | "-"), result @ ("old" | "new"), key]) => {
+                let target = self.expression(indent)?;
+                let property = format!("target[{}]", quote(&decode(key)?));
+                Ok(update_number(
+                    &format!("local target = {target}; "),
+                    &property,
+                    operator,
+                    result,
+                ))
+            }
             ("call" | "method" | "array-push" | "array-pop", _) => {
                 Ok(format!("({})", self.call(tag, &args, indent)?))
             }
@@ -316,10 +333,10 @@ impl<'a> Emitter<'a> {
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
-                ("write", [name, key]) => writeln!(
+                ("write", [key]) => writeln!(
                     out,
                     "{pad}do local target = {}; target[{}] = {} end",
-                    identifier(name)?,
+                    self.expression(indent + 1)?,
                     quote(&decode(key)?),
                     self.expression(indent + 1)?
                 )?,
@@ -428,12 +445,17 @@ impl<'a> Emitter<'a> {
                         writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
                     }
                 }
-                ("binding", [export, name]) => {
+                ("binding" | "class", [export, name]) => {
                     let local = identifier(name)?;
                     if locals.len() >= 190 || locals.contains(&local) {
                         return Err("Invalid or excessive Lua module locals".into());
                     }
-                    writeln!(initialization, "{local} = {}", self.expression(0)?)?;
+                    let value = if tag == "class" {
+                        self.class_body()?
+                    } else {
+                        self.expression(0)?
+                    };
+                    writeln!(initialization, "{local} = {value}")?;
                     if *export != "-" {
                         writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
                     }
@@ -451,6 +473,69 @@ impl<'a> Emitter<'a> {
         out.push_str(&initialization);
         out.push_str(&exports);
         out.push_str("return module\n");
+        Ok(out)
+    }
+
+    fn class_body(&mut self) -> Compile<String> {
+        self.classes = true;
+        let ("class-body", members) = self.record()? else {
+            return Err("Expected native class body".into());
+        };
+        let [count] = members.as_slice() else {
+            return Err("Invalid class member count".into());
+        };
+        let mut out =
+            String::from("(function()\n    local methods, getters, setters = {}, {}, {}\n");
+        for _ in 0..count.parse::<usize>()? {
+            let (kind, member) = self.record()?;
+            let table = match kind {
+                "method" => "methods",
+                "getter" => "getters",
+                "setter" => "setters",
+                _ => return Err("Invalid native class member".into()),
+            };
+            let [key, params @ ..] = member.as_slice() else {
+                return Err("Missing class member name".into());
+            };
+            let mut params = params
+                .iter()
+                .map(|name| identifier(name))
+                .collect::<Compile<Vec<_>>>()?;
+            params.insert(0, "self".into());
+            writeln!(
+                out,
+                "    {table}[{}] = function({})",
+                quote(&decode(key)?),
+                params.join(", ")
+            )?;
+            out.push_str(&self.block(2)?);
+            out.push_str("    end\n");
+        }
+        let ("constructor", constructor) = self.record()? else {
+            return Err("Expected native class constructor".into());
+        };
+        let [fields, params @ ..] = constructor.as_slice() else {
+            return Err("Invalid native class constructor".into());
+        };
+        let params = params
+            .iter()
+            .map(|name| identifier(name))
+            .collect::<Compile<Vec<_>>>()?;
+        out.push_str("    local prototype = classPrototype(methods, getters, setters)\n");
+        writeln!(out, "    return function({})", params.join(", "))?;
+        out.push_str("        local self = setmetatable({}, prototype)\n");
+        for _ in 0..fields.parse::<usize>()? {
+            let ("class-field", field) = self.record()? else {
+                return Err("Expected native instance field".into());
+            };
+            let [key] = field.as_slice() else {
+                return Err("Invalid native instance field".into());
+            };
+            let value = self.expression(2)?;
+            writeln!(out, "        self[{}] = {value}", quote(&decode(key)?))?;
+        }
+        out.push_str(&self.block(2)?);
+        out.push_str("        return self\n    end\nend)()");
         Ok(out)
     }
 
@@ -491,10 +576,17 @@ impl<'a> Emitter<'a> {
         if self.arrays {
             bundle.push_str(include_str!("arrays.lua"));
         }
+        if self.classes {
+            bundle.push_str(include_str!("classes.lua"));
+        }
         bundle.push_str("local modules = {}\n");
         bundle.push_str(&out);
         Ok(bundle)
     }
+}
+
+fn update_number(preparation: &str, target: &str, operator: &str, result: &str) -> String {
+    format!("(function() {preparation}local old = {target}; local new = old {operator} 1; {target} = new; return {result} end)()")
 }
 
 pub fn compile(
@@ -509,31 +601,36 @@ pub fn compile(
     let mut command = Command::new("node");
     command
         .current_dir(project)
-        .args([
-            "--v8-pool-size=1",
-            "--input-type=module",
-            "-e",
-            include_str!("project-front.mjs"),
-            "--",
-        ])
+        .args(["--v8-pool-size=1", "--input-type=module", "-"])
         .arg(source)
         .arg(workspace)
-        .arg(sdk);
+        .arg(sdk)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(config) = config {
         command.arg(config);
     }
-    let result = command.output()?;
+    let mut child = command.spawn()?;
+    let sent = child
+        .stdin
+        .take()
+        .ok_or("Missing TypeScript frontend stdin")?
+        .write_all(include_bytes!("project-front.mjs"));
+    let result = child.wait_with_output()?;
     if !result.status.success() {
         return Err(String::from_utf8_lossy(&result.stderr)
             .trim()
             .to_owned()
             .into());
     }
+    sent?;
     let frontend = String::from_utf8(result.stdout)?;
     let lua = Emitter {
         records: frontend.lines(),
         collections: false,
         arrays: false,
+        classes: false,
     }
     .project()?;
     if fs::read_to_string(output).ok().as_deref() != Some(&lua) {

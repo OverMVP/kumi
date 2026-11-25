@@ -49,3 +49,49 @@ export function readFields(source?: { label?: string; visible: boolean }) {
     const { label: caption, visible } = source;
     return { caption, visible };
 }
+
+export function updateNumber(read: (this: void) => { revision: number }) {
+    const old = read().revision++;
+    const current = --read().revision;
+    let local = current;
+    return { old, current, local: ++local };
+}
+
+class Binding {
+    private stored = this.initial;
+    reads = 0;
+    readonly read = () => this.value;
+
+    constructor(private readonly initial: boolean, stopped?: boolean) {
+        if (stopped) return;
+        this.stored = false;
+    }
+
+    get value(): boolean {
+        this.reads = this.reads + 1;
+        return this.stored;
+    }
+
+    set value(visible: boolean) {
+        this.stored = visible;
+    }
+
+    toggle() {
+        this.value = !this.value;
+    }
+}
+
+export function writeValue(ref: { value: boolean }, visible: boolean) {
+    ref.value = visible;
+    return ref.value;
+}
+
+export function accessorClass() {
+    const first = new Binding(true, true);
+    const second = new Binding(true);
+    const initial = first.read();
+    const other = second.read();
+    first.toggle();
+    const changed = writeValue(second, true);
+    return { initial, other, toggled: first.value, changed, firstReads: first.reads, secondReads: second.reads };
+}

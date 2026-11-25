@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 const require = createRequire(resolve("package.json"));
 const ts = require("typescript");
-const [entry, workspace, sdk, tsconfig] = process.argv.slice(1);
+const [entry, workspace, sdk, tsconfig] = process.argv.slice(2);
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, types: [] };
@@ -120,6 +120,54 @@ function parameters(nodes) {
     return names;
 }
 
+function valueSymbol(node) {
+    const symbol = checker.getSymbolAtLocation(node);
+    return symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+}
+
+const classModifiers = [K.PublicKeyword, K.PrivateKeyword, K.ProtectedKeyword, K.ReadonlyKeyword];
+
+function classBody(node) {
+    const fields = [];
+    const methods = [];
+    let constructor;
+    if (node.heritageClauses?.some(clause => clause.token === K.ExtendsKeyword)) unsupported(node, "Class inheritance has no native lowering yet");
+    for (const member of node.members) {
+        if (member.modifiers?.some(modifier => !classModifiers.includes(modifier.kind))) unsupported(member);
+        if (ts.isConstructorDeclaration(member) && member.body && !constructor) constructor = member;
+        else if (ts.isPropertyDeclaration(member)) fields.push(member);
+        else if ((ts.isMethodDeclaration(member) || ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member))
+            && member.body && !member.asteriskToken) methods.push(member);
+        else unsupported(member);
+    }
+    emit("class-body", methods.length);
+    for (const member of methods) {
+        const method = ts.isGetAccessorDeclaration(member) ? "getter" : ts.isSetAccessorDeclaration(member) ? "setter" : "method";
+        if (member.parameters.some(param => ts.isIdentifier(param.name) && param.name.text === "this")) unsupported(member, "Native class members have an implicit receiver");
+        emit(method, text(propertyName(member.name)), ...parameters(member.parameters));
+        body(member.body);
+    }
+    const params = constructor?.parameters ?? [];
+    const parameterFields = params.filter(param => param.modifiers?.some(modifier => classModifiers.includes(modifier.kind)));
+    emit("constructor", fields.length + parameterFields.length, ...parameters(params));
+    const parameterInitializers = () => {
+        for (const param of parameterFields) {
+            emit("class-field", text(propertyName(param.name)));
+            emit("ref", identifier(param.name));
+        }
+    };
+    const defineFields = options.useDefineForClassFields ?? (options.target >= ts.ScriptTarget.ES2022);
+    if (!defineFields) parameterInitializers();
+    for (const field of fields) {
+        emit("class-field", text(propertyName(field.name)));
+        if (field.initializer) expression(field.initializer);
+        else emit("literal", "nil");
+    }
+    if (defineFields) parameterInitializers();
+    if (constructor) body(constructor.body);
+    else emit("block", 0);
+}
+
 function collectionConstructor(node) {
     if (!ts.isNewExpression(node) || !ts.isIdentifier(node.expression)) return;
     const symbol = checker.getSymbolAtLocation(node.expression);
@@ -164,10 +212,32 @@ function denseValue(node) {
 }
 
 function numericIndex(node) {
+    numberOperand(node, "Dense array indices must be numeric");
+    expression(node);
+}
+
+function numberOperand(node, message) {
     const type = checker.getTypeAtLocation(node);
     const alternatives = type.isUnion() ? type.types : [type];
-    if (!alternatives.every(value => value.flags & T.NumberLike)) unsupported(node, "Dense array indices must be numeric");
-    expression(node);
+    if (!alternatives.every(value => value.flags & T.NumberLike)) unsupported(node, message);
+}
+
+function update(node) {
+    const operand = node.operand;
+    numberOperand(operand, "An increment or decrement requires a known number");
+    const operator = node.operator === K.PlusPlusToken ? "+" : "-";
+    const result = ts.isPrefixUnaryExpression(node) ? "new" : "old";
+    if (ts.isIdentifier(operand)) {
+        return emit("update-local", operator, result, identifier(operand));
+    }
+    if (ts.isPropertyAccessExpression(operand) && !(operand.flags & ts.NodeFlags.OptionalChain)) {
+        if (operand.name.text === "length" && denseArrayReference(operand.expression)) {
+            unsupported(operand, "Change dense array lengths explicitly");
+        }
+        emit("update-property", operator, result, text(operand.name.text));
+        return expression(operand.expression);
+    }
+    unsupported(operand, "An update requires a local variable or named property");
 }
 
 function collectionMember(declaration, receiver) {
@@ -216,10 +286,11 @@ function call(node, multi = false) {
         unsupported(node, "Array method is outside the native dense subset");
     }
     const member = ts.isPropertyAccessExpression(node.expression) && collectionMember(declaration, node.expression.expression);
-    if (!receiver && !member && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
+    const classMethod = declaration && ts.isMethodDeclaration(declaration) && ts.isClassDeclaration(declaration.parent);
+    if (!receiver && !member && !classMethod && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
         unsupported(node, "Method signatures require an explicit this type");
     }
-    const usesSelf = member || receiver !== undefined && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
+    const usesSelf = member || classMethod || receiver !== undefined && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
     if (usesSelf) {
         if (!ts.isPropertyAccessExpression(node.expression) || node.expression.questionDotToken) {
             unsupported(node, "A native method call requires its explicit receiver");
@@ -241,12 +312,25 @@ function expression(node) {
     }
     if (ts.isNumericLiteral(node)) return emit("number", Number(node.text));
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return emit("string", text(node.text));
+    if (node.kind === K.ThisKeyword) {
+        let parent = node.parent;
+        while (parent && !ts.isSourceFile(parent)) {
+            if (ts.isClassElement(parent) && ts.isClassDeclaration(parent.parent)) return emit("self");
+            if (ts.isFunctionDeclaration(parent) || ts.isFunctionExpression(parent) || ts.isMethodDeclaration(parent)) break;
+            parent = parent.parent;
+        }
+        unsupported(node, "This expression requires a native class instance");
+    }
     if (ts.isIdentifier(node)) {
         const symbol = checker.getSymbolAtLocation(node);
         if (node.text === "undefined" && !symbol?.declarations?.length) return emit("literal", "nil");
         return reference(symbol, node);
     }
     if (ts.isPropertyAccessExpression(node)) {
+        const member = valueSymbol(node.name)?.valueDeclaration;
+        if (member && ts.isMethodDeclaration(member) && ts.isClassDeclaration(member.parent)) {
+            unsupported(node, "A class method requires its receiver at the call site");
+        }
         if (node.name.text === "length") {
             const type = checker.getTypeAtLocation(node.expression);
             if (denseArrayReference(node.expression)) {
@@ -275,8 +359,15 @@ function expression(node) {
     if (ts.isCallExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) return call(node);
     if (ts.isNewExpression(node)) {
         const collection = collectionConstructor(node);
-        if (!collection || node.arguments?.length) unsupported(node, "Only empty native Map and Set construction is supported");
-        return emit("collection", collection);
+        if (collection && !node.arguments?.length) return emit("collection", collection);
+        const klass = ts.isIdentifier(node.expression) && valueSymbol(node.expression)?.valueDeclaration;
+        if (klass && ts.isClassDeclaration(klass) && ts.isSourceFile(klass.parent) && !klass.getSourceFile().isDeclarationFile) {
+            emit("call", node.arguments?.length ?? 0);
+            expression(node.expression);
+            for (const argument of node.arguments ?? []) expression(argument);
+            return;
+        }
+        unsupported(node, "Construction requires a declared class or empty native Map and Set");
     }
     if (ts.isArrayLiteralExpression(node)) {
         emit("array", node.elements.length);
@@ -344,6 +435,8 @@ function expression(node) {
         emit("not");
         return booleanCondition(node.operand);
     }
+    if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node))
+        && (node.operator === K.PlusPlusToken || node.operator === K.MinusMinusToken)) return update(node);
     unsupported(node);
 }
 
@@ -408,6 +501,13 @@ function forOf(node) {
 
 function statement(node) {
     if (ts.isReturnStatement(node)) {
+        let parent = node.parent;
+        while (parent && !ts.isFunctionLike(parent)) parent = parent.parent;
+        if (parent && ts.isConstructorDeclaration(parent)) {
+            if (node.expression) unsupported(node, "Constructors returning a replacement instance are unsupported");
+            emit("return");
+            return emit("self");
+        }
         emit("return");
         return node.expression ? expression(node.expression) : emit("literal", "nil");
     }
@@ -449,11 +549,11 @@ function statement(node) {
                 return expression(value.right);
             }
             if (ts.isIdentifier(value.left)) emit("assign", identifier(value.left));
-            else if (ts.isPropertyAccessExpression(value.left) && ts.isIdentifier(value.left.expression)
-                && !(value.left.flags & ts.NodeFlags.OptionalChain)) {
+            else if (ts.isPropertyAccessExpression(value.left) && !(value.left.flags & ts.NodeFlags.OptionalChain)) {
                 if (collectionReference(value.left.expression)) unsupported(value.left, "Native collections do not accept property writes");
-                emit("write", identifier(value.left.expression), text(value.left.name.text));
-            } else unsupported(value.left, "Assignment requires a local variable or a property on a local variable");
+                emit("write", text(value.left.name.text));
+                expression(value.left.expression);
+            } else unsupported(value.left, "Assignment requires a local variable or a named property");
             return expression(value.right);
         }
     }
@@ -568,7 +668,13 @@ async function visit(file, origin) {
                 } else emit("literal", "nil");
                 continue;
             }
-            if (!ts.isFunctionDeclaration(node)) unsupported(node, "Module scope accepts imports, types and function declarations");
+            if (ts.isClassDeclaration(node) && node.name && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
+                const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
+                emit("class", exported ? text(node.name.text) : "-", identifier(node.name));
+                classBody(node);
+                continue;
+            }
+            if (!ts.isFunctionDeclaration(node)) unsupported(node, "Module scope accepts imports, types and declarations with native lowering");
             if (!node.body) continue;
             if (!node.name || node.asteriskToken || node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) unsupported(node);
             const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
