@@ -1,5 +1,6 @@
 import { createScope, ref } from "../../src/reactivity";
 import { attachMediaReads, createMediaHooks, createMediaObserver, markMediaReads, type MediaRead } from "../../src/media-query";
+import { TextBinding, type TextRef } from "../../src/text-children";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
 import { ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
@@ -30,6 +31,18 @@ export function scopedMedia(scope: RuntimeScope) {
         const element = attachMediaReads(empty, mark);
         return { element, query, observer: createMediaObserver(breakpoints, ref(false)) };
     });
+}
+
+export function textBinding(source: TextRef) {
+    const nested = new TextBinding([source, "!"]);
+    const binding = TextBinding.join(["Preset: ", nested]);
+    return {
+        binding,
+        single: TextBinding.join([nested]),
+        nested,
+        isBinding: binding instanceof TextBinding,
+        isSourceBinding: source instanceof TextBinding,
+    };
 }
 
 interface Settings {

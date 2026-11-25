@@ -187,7 +187,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 `kumi-pack compile` links the closed TypeScript module graph into Lua 5.1 using the TypeScript checker and the Rust backend. Unsupported runtime imports and unsupported syntax stop the standalone build with diagnostics. The current status-panel example links Result and the internal Signal factory. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
-Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI.
+Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI. Use declared class identity for instance checks, and keep text children lazy when joining nested text bindings.
 
 Bind host globals only through their SDK declarations in `wow/native.ts`, `wow/protect.ts`, and `wow/lua-table.ts`. Keep secret values behind the existing guards. Use raw table helpers on SDK registries that use frame handles as keys.
 

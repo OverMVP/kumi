@@ -806,6 +806,25 @@ function(fixture)
     assert(pending == nil and media.query.value == true and runtime.errors.value == nil)
 end
 """
+text_abi = """
+function(fixture)
+    local reads = 0
+    local current = { ok = true, value = 42 }
+    local source = setmetatable({}, { __index = function(_, name)
+        if name == "constructor" then return nil end
+        assert(name == "value")
+        reads = reads + 1
+        return current
+    end })
+    local text = fixture.textBinding(source)
+    assert(text.isBinding and not text.isSourceBinding and text.nested == text.single and reads == 0)
+    assert(text.binding.constructor == text.nested.constructor)
+    local value = text.binding.value
+    assert(value.ok and value.value == "Preset: 42!" and reads == 1)
+    current = { ok = false, message = "missing text" }
+    assert(text.binding.value == current and reads == 2)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -837,6 +856,7 @@ for variant in ["legacy", "native"]:
         store = state.eval(store_abi)(scheduled, quantum)
         state.eval(persisted_abi)(scheduled)
         state.eval(media_abi)(scheduled)
+        state.eval(text_abi)(scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

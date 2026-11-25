@@ -149,6 +149,12 @@ function valueSymbol(node) {
     return symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 }
 
+function nativeClass(node) {
+    const declaration = valueSymbol(ts.isPropertyAccessExpression(node) ? node.name : node)?.valueDeclaration;
+    return declaration && ts.isClassDeclaration(declaration) && ts.isSourceFile(declaration.parent)
+        && !declaration.getSourceFile().isDeclarationFile;
+}
+
 const classModifiers = [K.PublicKeyword, K.PrivateKeyword, K.ProtectedKeyword, K.ReadonlyKeyword];
 
 function classBody(node) {
@@ -157,16 +163,19 @@ function classBody(node) {
     let constructor;
     if (node.heritageClauses?.some(clause => clause.token === K.ExtendsKeyword)) unsupported(node, "Class inheritance has no native lowering yet");
     for (const member of node.members) {
-        if (member.modifiers?.some(modifier => !classModifiers.includes(modifier.kind))) unsupported(member);
+        if (member.modifiers?.some(modifier => !classModifiers.includes(modifier.kind)
+            && !(modifier.kind === K.StaticKeyword && ts.isMethodDeclaration(member)))) unsupported(member);
         if (ts.isConstructorDeclaration(member) && member.body && !constructor) constructor = member;
         else if (ts.isPropertyDeclaration(member)) fields.push(member);
         else if ((ts.isMethodDeclaration(member) || ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member))
             && member.body && !member.asteriskToken) methods.push(member);
         else unsupported(member);
     }
-    emit("class-body", methods.length);
+    emit("class-body", text(node.name.text), methods.length);
     for (const member of methods) {
-        const method = ts.isGetAccessorDeclaration(member) ? "getter" : ts.isSetAccessorDeclaration(member) ? "setter" : "method";
+        const method = ts.isGetAccessorDeclaration(member) ? "getter"
+            : ts.isSetAccessorDeclaration(member) ? "setter"
+            : member.modifiers?.some(modifier => modifier.kind === K.StaticKeyword) ? "static-method" : "method";
         if (member.parameters.some(param => ts.isIdentifier(param.name) && param.name.text === "this")) unsupported(member, "Native class members have an implicit receiver");
         emit(method, text(propertyName(member.name)), ...parameters(member.parameters));
         body(member.body, member.parameters);
@@ -760,8 +769,7 @@ function expression(node) {
     if (ts.isNewExpression(node)) {
         const collection = collectionConstructor(node);
         if (collection && !node.arguments?.length) return emit("collection", collection);
-        const klass = ts.isIdentifier(node.expression) && valueSymbol(node.expression)?.valueDeclaration;
-        if (klass && ts.isClassDeclaration(klass) && ts.isSourceFile(klass.parent) && !klass.getSourceFile().isDeclarationFile) {
+        if (nativeClass(node.expression)) {
             emit("call", node.arguments?.length ?? 0);
             expression(node.expression);
             for (const argument of node.arguments ?? []) expression(argument);
@@ -836,6 +844,12 @@ function expression(node) {
     }
     if (ts.isBinaryExpression(node)) {
         const op = node.operatorToken.kind;
+        if (op === K.InstanceOfKeyword) {
+            if (!nativeClass(node.right)) unsupported(node.right, "Instance tests require a declared native class");
+            emit("instance-of");
+            expression(node.left);
+            return expression(node.right);
+        }
         if (op === K.EqualsToken) {
             emit("assignment");
             assignable(node.left);

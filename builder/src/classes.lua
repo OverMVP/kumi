@@ -17,3 +17,17 @@ local classPrototype = function(methods, getters, setters)
         end,
     }
 end
+
+local classPrototypes = setmetatable({}, { __mode = "k" })
+
+local function classValue(construct, prototype, methods, statics, name)
+    local class = setmetatable(statics, { __call = function(_, ...) return construct(...) end })
+    class.name = name
+    methods.constructor = class
+    classPrototypes[class] = prototype
+    return class
+end
+
+local function classInstance(value, class)
+    return type(value) == "table" and getmetatable(value) == classPrototypes[class]
+end

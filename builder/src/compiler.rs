@@ -130,6 +130,14 @@ impl<'a> Emitter<'a> {
                 self.types = true;
                 Ok(format!("valueType({})", self.expression(indent)?))
             }
+            ("instance-of", []) => {
+                self.classes = true;
+                Ok(format!(
+                    "classInstance({}, {})",
+                    self.expression(indent)?,
+                    self.expression(indent)?
+                ))
+            }
             ("ref", [name]) => identifier(name),
             ("self", []) => Ok("self".into()),
             ("property", [key]) => Ok(format!(
@@ -805,15 +813,17 @@ impl<'a> Emitter<'a> {
         let ("class-body", members) = self.record()? else {
             return Err("Expected native class body".into());
         };
-        let [count] = members.as_slice() else {
+        let [name, count] = members.as_slice() else {
             return Err("Invalid class member count".into());
         };
-        let mut out =
-            String::from("(function()\n    local methods, getters, setters = {}, {}, {}\n");
+        let mut out = String::from(
+            "(function()\n    local methods, getters, setters, statics = {}, {}, {}, {}\n",
+        );
         for _ in 0..count.parse::<usize>()? {
             let (kind, member) = self.record()?;
             let table = match kind {
                 "method" => "methods",
+                "static-method" => "statics",
                 "getter" => "getters",
                 "setter" => "setters",
                 _ => return Err("Invalid native class member".into()),
@@ -846,7 +856,7 @@ impl<'a> Emitter<'a> {
             .map(|name| identifier(name))
             .collect::<Compile<Vec<_>>>()?;
         out.push_str("    local prototype = classPrototype(methods, getters, setters)\n");
-        writeln!(out, "    return function({})", params.join(", "))?;
+        writeln!(out, "    local function construct({})", params.join(", "))?;
         out.push_str(&self.block(2)?);
         out.push_str("        local self = setmetatable({}, prototype)\n");
         for _ in 0..fields.parse::<usize>()? {
@@ -860,7 +870,13 @@ impl<'a> Emitter<'a> {
             writeln!(out, "        self[{}] = {value}", quote(&decode(key)?))?;
         }
         out.push_str(&self.block(2)?);
-        out.push_str("        return self\n    end\nend)()");
+        out.push_str("        return self\n    end\n");
+        writeln!(
+            out,
+            "    return classValue(construct, prototype, methods, statics, {})",
+            quote(&decode(name)?)
+        )?;
+        out.push_str("end)()");
         Ok(out)
     }
 
@@ -905,7 +921,11 @@ impl<'a> Emitter<'a> {
             bundle.push_str(include_str!("classes.lua"));
         }
         if self.types {
-            bundle.push_str("local function valueType(value)\n    local kind = type(value)\n    if kind == 'nil' then return 'undefined' end\n    if kind == 'table' then return 'object' end\n    return kind\nend\n");
+            bundle.push_str("local function valueType(value)\n    local kind = type(value)\n    if kind == 'nil' then return 'undefined' end\n    if kind == 'table' then\n");
+            if self.classes {
+                bundle.push_str("        if classPrototypes[value] then return 'function' end\n");
+            }
+            bundle.push_str("        return 'object'\n    end\n    return kind\nend\n");
         }
         if self.numbers {
             bundle.push_str(include_str!("numbers.lua"));
