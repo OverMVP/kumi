@@ -9,10 +9,19 @@ export interface OwnedSet<Value> extends Set<Value> {
     readonly [collectionOwner]: "set";
 }
 
+export interface OwnedArray<Value> extends Array<Value> {
+    readonly [collectionOwner]: "array";
+}
+
 export function ownedMap<Key, Value>(): OwnedMap<Key, Value> {
     return new Map<Key, Value>() as OwnedMap<Key, Value>;
 }
 
 export function ownedSet<Value>(): OwnedSet<Value> {
     return new Set<Value>() as OwnedSet<Value>;
+}
+
+export function ownedArray<Value>(): OwnedArray<Value> {
+    const values: Value[] = [];
+    return values as OwnedArray<Value>;
 }

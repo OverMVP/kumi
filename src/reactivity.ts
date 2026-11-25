@@ -1,7 +1,7 @@
 import type { Cancel, Job, Scheduler } from "./scheduler";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
-import { ownedMap, ownedSet, type OwnedMap, type OwnedSet } from "./owned-collections";
+import { ownedArray, ownedMap, ownedSet, type OwnedArray, type OwnedMap, type OwnedSet } from "./owned-collections";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -26,18 +26,18 @@ export interface WatchOptions<T> {
 type Dependency = OwnedSet<Observer>;
 type Cleanup = (this: void) => unknown;
 interface Observer {
-    dependencies: Dependency[];
+    dependencies: OwnedArray<Dependency>;
     seen: OwnedMap<Dependency, number>;
     revision: number;
     invalidate: Job;
 }
 
 let active: Observer | undefined;
-const computations: { readonly name?: string }[] = [];
+const computations = ownedArray<{ readonly name?: string }>();
 const closed = fail("The reactive scope has been disposed");
 
 function createObserver(invalidate: Job): Observer {
-    return { dependencies: [], seen: ownedMap(), revision: 0, invalidate };
+    return { dependencies: ownedArray(), seen: ownedMap(), revision: 0, invalidate };
 }
 
 function track(dependency: Dependency) {
@@ -72,8 +72,10 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
     const { dependencies, seen } = observer;
     let retained = 0;
     for (const dependency of dependencies) {
-        if (seen.get(dependency) === revision) dependencies[retained++] = dependency;
-        else {
+        if (seen.get(dependency) === revision) {
+            dependencies[retained] = dependency;
+            retained = retained + 1;
+        } else {
             dependency.delete(observer);
             seen.delete(dependency);
         }

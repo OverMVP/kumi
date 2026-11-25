@@ -142,6 +142,34 @@ function collectionReference(node) {
     }
 }
 
+function denseArrayReference(node) {
+    const type = checker.getTypeAtLocation(node);
+    const symbol = type.getSymbol();
+    if (symbol?.name === "OwnedArray" && symbol.declarations?.some(declaration =>
+        relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
+        return true;
+    }
+    if (!ts.isIdentifier(node)) return false;
+    const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
+    return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
+        && ts.isArrayLiteralExpression(declaration.initializer) && declaration.parent.flags & ts.NodeFlags.Const;
+}
+
+function denseValue(node) {
+    const type = checker.getTypeAtLocation(node);
+    const alternatives = type.isUnion() ? type.types : [type];
+    if (alternatives.some(value => value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter | T.Void))) {
+        unsupported(node, "A dense array value must be known to be present");
+    }
+}
+
+function numericIndex(node) {
+    const type = checker.getTypeAtLocation(node);
+    const alternatives = type.isUnion() ? type.types : [type];
+    if (!alternatives.every(value => value.flags & T.NumberLike)) unsupported(node, "Dense array indices must be numeric");
+    expression(node);
+}
+
 function collectionMember(declaration, receiver) {
     if (!declaration || !ts.isMethodSignature(declaration) || !ts.isInterfaceDeclaration(declaration.parent)
         || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
@@ -169,6 +197,24 @@ function call(node, multi = false) {
     }
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
+    if (ts.isPropertyAccessExpression(node.expression) && declaration && ts.isMethodSignature(declaration)
+        && ts.isInterfaceDeclaration(declaration.parent) && declaration.parent.name.text === "Array"
+        && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
+        const target = node.expression.expression;
+        const method = propertyName(declaration.name);
+        if (!denseArrayReference(target)) unsupported(target, "Array operation requires a proven dense representation");
+        if (method === "push" && node.arguments.length === 1) {
+            denseValue(node.arguments[0]);
+            emit("array-push");
+            expression(target);
+            return expression(node.arguments[0]);
+        }
+        if (method === "pop" && node.arguments.length === 0) {
+            emit("array-pop");
+            return expression(target);
+        }
+        unsupported(node, "Array method is outside the native dense subset");
+    }
     const member = ts.isPropertyAccessExpression(node.expression) && collectionMember(declaration, node.expression.expression);
     if (!receiver && !member && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
         unsupported(node, "Method signatures require an explicit this type");
@@ -201,6 +247,15 @@ function expression(node) {
         return reference(symbol, node);
     }
     if (ts.isPropertyAccessExpression(node)) {
+        if (node.name.text === "length") {
+            const type = checker.getTypeAtLocation(node.expression);
+            if (denseArrayReference(node.expression)) {
+                if (node.flags & ts.NodeFlags.OptionalChain) unsupported(node);
+                emit("array-length");
+                return expression(node.expression);
+            }
+            if (checker.isArrayType(type) || checker.isTupleType(type)) unsupported(node, "Array length requires a proven dense representation");
+        }
         if (node.flags & ts.NodeFlags.OptionalChain) {
             const type = checker.getTypeAtLocation(node.expression);
             const alternatives = type.isUnion() ? type.types : [type];
@@ -212,6 +267,11 @@ function expression(node) {
         } else emit("property", text(node.name.text));
         return expression(node.expression);
     }
+    if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain) && denseArrayReference(node.expression)) {
+        emit("array-index");
+        expression(node.expression);
+        return numericIndex(node.argumentExpression);
+    }
     if (ts.isCallExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) return call(node);
     if (ts.isNewExpression(node)) {
         const collection = collectionConstructor(node);
@@ -221,11 +281,7 @@ function expression(node) {
     if (ts.isArrayLiteralExpression(node)) {
         emit("array", node.elements.length);
         for (const element of node.elements) {
-            const type = checker.getTypeAtLocation(element);
-            const alternatives = type.isUnion() ? type.types : [type];
-            if (alternatives.some(value => value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter))) {
-                unsupported(element, "A Lua array literal requires dense, readable elements");
-            }
+            denseValue(element);
             expression(element);
         }
         return;
@@ -328,12 +384,14 @@ function localDeclaration(node) {
 
 function forOf(node) {
     const kind = collectionReference(node.expression);
-    if (!kind || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
+    const array = denseArrayReference(node.expression);
+    if ((!kind && !array) || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
         unsupported(node, "Iteration currently requires a native collection and a const binding");
     }
     const [{ name }] = node.initializer.declarations;
-    if (kind === "set") emit("for-collection", identifier(name));
+    if (array) emit("for-array", identifier(name));
+    else if (kind === "set") emit("for-collection", identifier(name));
     else {
         if (!ts.isArrayBindingPattern(name) || name.elements.length !== 2) {
             unsupported(name, "A Map loop requires key and value bindings");
@@ -376,6 +434,20 @@ function statement(node) {
             return expression(value);
         }
         if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.EqualsToken) {
+            if (ts.isPropertyAccessExpression(value.left) && value.left.name.text === "length"
+                && !(value.left.flags & ts.NodeFlags.OptionalChain) && denseArrayReference(value.left.expression)) {
+                emit("array-trim");
+                expression(value.left.expression);
+                return numericIndex(value.right);
+            }
+            if (ts.isElementAccessExpression(value.left) && !(value.left.flags & ts.NodeFlags.OptionalChain)
+                && denseArrayReference(value.left.expression)) {
+                denseValue(value.right);
+                emit("array-write");
+                expression(value.left.expression);
+                numericIndex(value.left.argumentExpression);
+                return expression(value.right);
+            }
             if (ts.isIdentifier(value.left)) emit("assign", identifier(value.left));
             else if (ts.isPropertyAccessExpression(value.left) && ts.isIdentifier(value.left.expression)
                 && !(value.left.flags & ts.NodeFlags.OptionalChain)) {

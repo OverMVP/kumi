@@ -43,6 +43,7 @@ const typeOnly = join(fixtures, "type-only.ts");
 const receiver = join(fixtures, "implicit-self.ts");
 const diamond = join(fixtures, "diamond.ts");
 const structural = join(fixtures, "structural-map.ts");
+const foreignArray = join(fixtures, "foreign-array.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -52,6 +53,7 @@ await writeFile(join(fixtures, "branch.ts"), 'import { tick } from "./shared";\n
 await writeFile(diamond, 'import { tick } from "./shared";\nimport { advance } from "./branch";\n'
     + "export function run() { return { first: tick(), second: advance() }; }\n");
 await writeFile(structural, 'export function read(value: Map<string, boolean>) { return value.get("key"); }\n');
+await writeFile(foreignArray, 'export function append(values: string[]) { return values.push("entry"); }\n');
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -96,6 +98,9 @@ try {
     const foreign = compileFixture(structural);
     assert.equal(foreign.status, 1, foreign.stderr);
     assert.match(foreign.stderr, /Collection receiver has no proven native representation/u);
+    const array = compileFixture(foreignArray);
+    assert.equal(array.status, 1, array.stderr);
+    assert.match(array.stderr, /Array operation requires a proven dense representation/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
     await copyFile(join(root, ".kumi/compiler/diamond.lua"), join(output, "diamond.lua"));
@@ -256,6 +261,10 @@ function(addon, native)
     assert(table.concat(entries, "|") == "first:false|second:nil")
     local owned = addon.readOwned()
     assert(owned.value == 13 and owned.contains == true)
+    local slots = {}
+    local layout = addon.denseLayout(function(value) slots[#slots + 1] = value end)
+    assert(table.concat(slots, "|") == "changed|second")
+    assert(layout.length == 1 and layout.removed == "second" and layout.first == "changed" and layout.final == 0)
     if native then
         local visited = {}
         assert(addon.observeMutations(function(key) visited[#visited + 1] = key end) == 1)

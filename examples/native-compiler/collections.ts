@@ -1,3 +1,5 @@
+import { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedSet } from "../../src/owned-collections";
+
 export function readMap(visit: (this: void, key: string, value: boolean | undefined) => void) {
     const values = new Map<string, boolean | undefined>();
     values.set("first", false);
@@ -31,9 +33,6 @@ export function mapSpecialKeys(nan: number) {
     values.set(nan, true);
     return { nilPresent: values.has(undefined), nilValue: values.get(undefined), nanValue: values.get(nan) };
 }
-import { ownedMap, ownedSet, type OwnedMap, type OwnedSet } from "../../src/owned-collections";
-
-
 function updateOwned(map: OwnedMap<string, number>, set: OwnedSet<string>) {
     map.set("seen", 13);
     set.add("seen");
@@ -44,4 +43,16 @@ export function readOwned() {
     const set = ownedSet<string>();
     updateOwned(map, set);
     return { value: map.get("seen"), contains: set.has("seen") };
+}
+
+export function denseLayout(visit: (this: void, value: string) => void) {
+    const slots = ownedArray<string>();
+    const length = slots.push("first");
+    slots.push("second");
+    slots[0] = "changed";
+    for (const slot of slots) visit(slot);
+    const removed = slots.pop();
+    const first = slots[0];
+    slots.length = 0;
+    return { length, removed, first, final: slots.length };
 }

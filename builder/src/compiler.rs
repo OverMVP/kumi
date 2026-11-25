@@ -45,6 +45,7 @@ fn identifier(name: &str) -> Compile<String> {
 struct Emitter<'a> {
     records: std::str::Lines<'a>,
     collections: bool,
+    arrays: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -91,7 +92,15 @@ impl<'a> Emitter<'a> {
                     quote(&decode(key)?)
                 ))
             }
-            ("call" | "method", _) => Ok(format!("({})", self.call(tag, &args, indent)?)),
+            ("array-index", []) => {
+                let array = self.expression(indent)?;
+                let index = self.expression(indent)?;
+                Ok(format!("({array})[({index}) + 1]"))
+            }
+            ("array-length", []) => Ok(format!("(#({}))", self.expression(indent)?)),
+            ("call" | "method" | "array-push" | "array-pop", _) => {
+                Ok(format!("({})", self.call(tag, &args, indent)?))
+            }
             ("object", [count]) => {
                 let mut fields = Vec::new();
                 for _ in 0..count.parse::<usize>()? {
@@ -147,6 +156,18 @@ impl<'a> Emitter<'a> {
     }
 
     fn call(&mut self, tag: &str, args: &[&str], indent: usize) -> Compile<String> {
+        if matches!((tag, args), ("array-push" | "array-pop", [])) {
+            self.arrays = true;
+            let array = self.expression(indent)?;
+            return if tag == "array-push" {
+                Ok(format!(
+                    "arrays.push({array}, {})",
+                    self.expression(indent)?
+                ))
+            } else {
+                Ok(format!("arrays.pop({array})"))
+            };
+        }
         let (count, method) = match (tag, args) {
             ("call", [count]) => (*count, None),
             ("method", [count, key]) => (*count, Some(decode(key)?)),
@@ -310,6 +331,29 @@ impl<'a> Emitter<'a> {
                         self.call(operation, &operands, indent + 1)?
                     )?;
                 }
+                ("array-write" | "array-trim", []) => {
+                    self.arrays = true;
+                    let array = self.expression(indent + 1)?;
+                    writeln!(out, "{pad}do")?;
+                    writeln!(out, "{pad}    local target = {array}")?;
+                    if tag == "array-write" {
+                        let index = self.expression(indent + 1)?;
+                        writeln!(out, "{pad}    local offset = {index}")?;
+                        let value = self.expression(indent + 1)?;
+                        writeln!(out, "{pad}    arrays.write(target, offset, {value})")?;
+                    } else {
+                        let length = self.expression(indent + 1)?;
+                        writeln!(out, "{pad}    arrays.trim(target, {length})")?;
+                    }
+                    writeln!(out, "{pad}end")?;
+                }
+                ("for-array", [name]) => {
+                    let name = identifier(name)?;
+                    let source = self.expression(indent)?;
+                    writeln!(out, "{pad}for _, {name} in ipairs({source}) do")?;
+                    out.push_str(&self.block(indent + 1)?);
+                    writeln!(out, "{pad}end")?;
+                }
                 ("for-collection", names) if (1..=2).contains(&names.len()) => {
                     self.collections = true;
                     let names = names
@@ -444,6 +488,9 @@ impl<'a> Emitter<'a> {
         if self.collections {
             bundle.push_str(include_str!("collections.lua"));
         }
+        if self.arrays {
+            bundle.push_str(include_str!("arrays.lua"));
+        }
         bundle.push_str("local modules = {}\n");
         bundle.push_str(&out);
         Ok(bundle)
@@ -486,6 +533,7 @@ pub fn compile(
     let lua = Emitter {
         records: frontend.lines(),
         collections: false,
+        arrays: false,
     }
     .project()?;
     if fs::read_to_string(output).ok().as_deref() != Some(&lua) {

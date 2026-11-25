@@ -186,7 +186,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 `kumi-pack compile` links the closed TypeScript module graph into Lua 5.1 using the TypeScript checker and the Rust backend. Unsupported runtime imports and unsupported syntax stop the standalone build with diagnostics. The current status-panel example links Result and the internal Signal factory. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
-Create internal reactive dependencies and observer maps through `src/owned-collections.ts`. Preserve the existing Map and Set semantics when the backend lowers these SDK-owned values.
+Create internal reactive dependency arrays, sets and observer maps through `src/owned-collections.ts`. Keep owned arrays dense and append present values only. Preserve the existing Map and Set semantics when the backend lowers these SDK-owned values.
 
 The opt-in native Signal kernel replaces the internal factory module in the WoW bundle. Keep its TypeScript fallback and Rust emission in sync. The owner supplies tracking, notification, and dependency creation. The Lua backend keeps the public `ref().value` interface.
 
