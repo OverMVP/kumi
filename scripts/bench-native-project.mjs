@@ -254,6 +254,12 @@ function(addon, native)
     local missing, kept = addon.nilAndFalse(false), addon.nilAndFalse(true)
     assert(missing.empty == nil and missing.flag == nil and missing.chosen == true)
     assert(kept.empty == nil and kept.flag == false and kept.chosen == false)
+    assert(addon.mutuallyRecursive(6) == true and addon.mutuallyRecursive(7) == false)
+    local defaults = addon.destructuredDefaults({ ready = true })
+    -- The previous compiler reads the later default before initializing the destructured binding.
+    assert(defaults.ready and defaults.secondary and defaults.same == (native and true or nil))
+    local explicit = addon.destructuredDefaults({ ready = true, secondary = false }, false)
+    assert(explicit.ready and explicit.secondary == false and explicit.same == false)
     local rgb = addon.hexToRGB("#4080FF")
     assert(addon.isRGB(rgb) and not addon.isRGB(nil) and not addon.isRGB({ 1, 0 }))
     assert(addon.rgbaToHex(0.25, 0.5, 1, 0.5) == "#4080ff80")
@@ -991,6 +997,43 @@ function(fixture)
     geterrorhandler = nil
 end
 """
+protected_layout_abi = """
+function(fixture)
+    local lockdown, pending, event, registered = true, nil, nil, false
+    local frames = 0
+    InCombatLockdown = function() return lockdown end
+    CreateFrame = function(kind)
+        assert(kind == "Frame")
+        frames = frames + 1
+        return {
+            SetScript = function(_, script, callback) assert(script == "OnEvent"); event = callback end,
+            RegisterEvent = function(_, name) assert(name == "PLAYER_REGEN_ENABLED" and not registered); registered = true end,
+            UnregisterEvent = function(_, name) assert(name == "PLAYER_REGEN_ENABLED" and registered); registered = false end,
+        }
+    end
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, { driver = { start = function(step)
+        pending = step
+        return function() if pending == step then pending = nil end end
+    end } })
+    local scope = runtime.scope()
+    local target, writes, position = 12, 0, nil
+    assert(not fixture.createProtectedLayoutUpdate(function() error("unscoped write") end).ok and frames == 0)
+    local update = fixture.createProtectedLayoutUpdate(function()
+        assert(not lockdown)
+        writes, position = writes + 1, target
+    end, { scope = scope, prewarm = true })
+    assert(update.ok and frames == 1 and not registered)
+    local request = update.value.request
+    assert(request().ok and request().ok and registered and pending == nil and writes == 0)
+    target, lockdown = 36, false
+    event()
+    assert(not registered and pending ~= nil and writes == 0)
+    local step = pending
+    assert(step() == nil and position == 36 and writes == 1)
+    assert(scope.dispose().ok and not request().ok)
+    InCombatLockdown, CreateFrame = nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1079,6 +1122,7 @@ for variant in ["legacy", "native"]:
         state.eval(host_settings_abi)(scheduled)
         state.eval(color_abi)(scheduled)
         state.eval(hooks_abi)(scheduled)
+        state.eval(protected_layout_abi)(scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

@@ -10,6 +10,7 @@ import { protect } from "../../wow/protect";
 
 export { createColorTransitions } from "../../animation/color-transition";
 export { hookScript, hookSecureMethod } from "../../wow/native-hooks";
+export { createProtectedLayoutUpdate } from "../../wow/protected-layout";
 
 export function scheduledScope(clock: Clock, onError?: (this: void, failure: Failure) => void, options?: SchedulerOptions) {
     const scheduler = createScheduler(clock, onError, protect, options);

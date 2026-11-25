@@ -38,6 +38,7 @@ const ids = new Map();
 const stack = [];
 const bindings = new Map();
 const forwardedRest = new WeakSet();
+const patternParameters = new WeakMap();
 let unique = 0;
 
 function unsupported(node, message = `${K[node.kind]} is outside the Kumi compiler subset`) {
@@ -107,8 +108,7 @@ function reference(symbol, node) {
         ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient) {
         unsupported(node, "Ambient variable has no native runtime binding");
     }
-    if (declaration && declaration.getStart(file) > node.getStart(file)
-        && (ts.isVariableDeclaration(declaration) || ts.isFunctionDeclaration(declaration) && !ts.isSourceFile(declaration.parent))) {
+    if (declaration && declaration.getStart(file) > node.getStart(file) && ts.isVariableDeclaration(declaration)) {
         unsupported(node, "Local binding must be declared before it is referenced");
     }
     emit("ref", binding(symbol, node));
@@ -125,8 +125,7 @@ function booleanCondition(node) {
 }
 
 function body(node, params = []) {
-    const defaults = params.filter(param => param.initializer);
-    statements(ts.isBlock(node) ? node.statements : [node], defaults);
+    statements(ts.isBlock(node) ? node.statements : [node], parameterPrelude(params));
 }
 
 function parameters(nodes) {
@@ -136,15 +135,37 @@ function parameters(nodes) {
             if (param.type?.kind !== K.VoidKeyword) unsupported(param, "A declared function must use this: void");
             continue;
         }
-        const name = identifier(param.name);
+        const name = parameterName(param);
         names.push(param.dotDotDotToken ? `${forwardedRest.has(param) ? "forwarded-rest" : "rest"}:${name}` : name);
     }
     return names;
 }
 
-function parameterDefault(param) {
-    emit("nil-assign", identifier(param.name));
-    expression(param.initializer);
+function parameterName(param) {
+    if (ts.isIdentifier(param.name)) return identifier(param.name);
+    if (!patternParameters.has(param)) patternParameters.set(param, `b${++unique}`);
+    return patternParameters.get(param);
+}
+
+function parameterPrelude(params) {
+    const steps = [];
+    for (const param of params) {
+        if (param.initializer) steps.push(() => {
+            emit("nil-assign", parameterName(param));
+            expression(param.initializer);
+        });
+        if (ts.isIdentifier(param.name)) continue;
+        const read = () => emit("ref", parameterName(param));
+        if (ts.isObjectBindingPattern(param.name)) {
+            steps.push(() => bindObject(param.name, read, () => isOwnedRecord(checker.getTypeAtLocation(param))));
+        } else {
+            if (!knownTuple(checker.getTypeAtLocation(param)) && !param.dotDotDotToken) {
+                unsupported(param, "A destructured parameter requires a native tuple or record");
+            }
+            steps.push(() => bindTuple(param.name, tupleLocals(param.name), read));
+        }
+    }
+    return steps;
 }
 
 function valueSymbol(node) {
@@ -194,9 +215,7 @@ function classBody(node) {
     const params = constructor?.parameters ?? [];
     const parameterFields = params.filter(param => param.modifiers?.some(modifier => classModifiers.includes(modifier.kind)));
     emit("constructor", fields.length + parameterFields.length, ...parameters(params));
-    const defaults = params.filter(param => param.initializer);
-    emit("block", defaults.length);
-    for (const param of defaults) parameterDefault(param);
+    statements([], parameterPrelude(params));
     const parameterInitializers = () => {
         for (const param of parameterFields) {
             emit("class-field", text(propertyName(param.name)));
@@ -706,10 +725,14 @@ function objectMethod(node) {
     body(node.body, node.parameters);
 }
 
+function isOwnedRecord(type) {
+    const alias = type.aliasSymbol;
+    return alias?.name === "OwnedRecord" && alias.declarations?.some(declaration =>
+        relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts");
+}
+
 function nativeRecord(node) {
-    const alias = checker.getTypeAtLocation(node).aliasSymbol;
-    if (alias?.name === "OwnedRecord" && alias.declarations?.some(declaration =>
-        relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) return true;
+    if (isOwnedRecord(checker.getTypeAtLocation(node))) return true;
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
         return nativeRecord(node.expression);
     }
@@ -1082,56 +1105,99 @@ function expression(node) {
     unsupported(node);
 }
 
-function statements(nodes, defaults = []) {
-    const executable = nodes.filter(node => !ts.isTypeAliasDeclaration(node) && !ts.isInterfaceDeclaration(node));
-    const count = executable.reduce((total, node) => total + (ts.isVariableStatement(node) ? node.declarationList.declarations.length : 1), defaults.length);
+function statements(nodes, prelude = []) {
+    const executable = nodes.filter(node => !ts.isTypeAliasDeclaration(node) && !ts.isInterfaceDeclaration(node)
+        && !(ts.isFunctionDeclaration(node) && !node.body));
+    const functions = executable.filter(node => ts.isFunctionDeclaration(node) && node.name && node.body && !node.asteriskToken && !node.modifiers?.length);
+    const hoisted = functions.length > 0;
+    const count = executable.reduce((total, node) => total + (ts.isVariableStatement(node) ? node.declarationList.declarations.length : 1),
+        prelude.length + (hoisted ? 1 : 0));
     emit("block", count);
-    for (const param of defaults) parameterDefault(param);
-    for (const node of executable) statement(node);
+    for (const step of prelude) step();
+    if (hoisted) {
+        const variables = executable.filter(ts.isVariableStatement).flatMap(node =>
+            node.declarationList.declarations.flatMap(declaration => bindingNames(declaration.name)));
+        emit("predeclare-locals", ...functions.map(node => identifier(node.name)), ...variables);
+        for (const node of functions) {
+            emit("local-function", identifier(node.name), ...parameters(node.parameters));
+            body(node.body, node.parameters);
+        }
+    }
+    for (const node of executable) if (!functions.includes(node)) statement(node, hoisted);
 }
 
-function localDeclaration(declaration) {
+function bindingNames(name) {
+    if (ts.isIdentifier(name)) return [identifier(name)];
+    return name.elements.flatMap(element => ts.isBindingElement(element) ? bindingNames(element.name) : []);
+}
+
+function bindObject(pattern, read, own, predeclared = false) {
+    if (!pattern.elements.length) unsupported(pattern, "Expected at least one object binding");
+    let rest = "-";
+    const bindings = pattern.elements.flatMap(element => {
+        if (element.dotDotDotToken) {
+            if (!own()) unsupported(element, "Object rest requires a proven native record");
+            rest = identifier(element.name);
+            return [];
+        }
+        const name = identifier(element.name);
+        return [element.initializer ? `${name}:default` : name, text(propertyName(element.propertyName ?? element.name))];
+    });
+    emit(predeclared ? "object-binding" : "object-local", rest, ...bindings);
+    read();
+    for (const element of pattern.elements) if (element.initializer) expression(element.initializer);
+}
+
+function tupleLocals(pattern) {
+    const locals = pattern.elements.map(element => {
+        if (ts.isOmittedExpression(element)) return "-";
+        if (!ts.isBindingElement(element) || element.dotDotDotToken) unsupported(element);
+        return identifier(element.name);
+    });
+    if (!locals.some(name => name !== "-")) unsupported(pattern, "Expected at least one result binding");
+    return locals;
+}
+
+function bindTuple(pattern, locals, read, predeclared = false) {
+    const bindings = pattern.elements;
+    emit(predeclared ? "tuple-binding" : "tuple-local", ...locals.map((name, index) => bindings[index].initializer ? `${name}:default` : name));
+    read();
+    for (const element of bindings) if (element.initializer) expression(element.initializer);
+}
+
+function referencesBinding(node, symbol) {
+    if (ts.isTypeNode(node)) return;
+    if (ts.isIdentifier(node)) {
+        const found = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+            ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+        if (found === symbol) return node;
+    }
+    return ts.forEachChild(node, child => referencesBinding(child, symbol));
+}
+
+function localDeclaration(declaration, predeclared) {
     const initializer = declaration.initializer;
     if (ts.isObjectBindingPattern(declaration.name)) {
-        if (!initializer || !declaration.name.elements.length) unsupported(declaration, "Expected an initialized object binding");
-        let rest = "-";
-        const bindings = declaration.name.elements.flatMap(element => {
-            if (element.dotDotDotToken) {
-                if (!nativeRecord(initializer)) unsupported(element, "Object rest requires a proven native record");
-                rest = identifier(element.name);
-                return [];
-            }
-            const name = identifier(element.name);
-            return [element.initializer ? `${name}:default` : name, text(propertyName(element.propertyName ?? element.name))];
-        });
-        emit("object-local", rest, ...bindings);
-        expression(initializer);
-        for (const element of declaration.name.elements) if (element.initializer) expression(element.initializer);
-        return;
+        if (!initializer) unsupported(declaration, "Expected an initialized object binding");
+        return bindObject(declaration.name, () => expression(initializer), () => nativeRecord(initializer), predeclared);
     }
     if (ts.isArrayBindingPattern(declaration.name)) {
         if (!initializer) unsupported(declaration, "Array destructuring requires an initializer");
         const bindings = declaration.name.elements;
-        const locals = bindings.map(element => {
-            if (ts.isOmittedExpression(element)) return "-";
-            if (!ts.isBindingElement(element) || element.dotDotDotToken) unsupported(element);
-            return identifier(element.name);
-        });
-        if (!locals.some(name => name !== "-")) unsupported(declaration, "Expected at least one result binding");
+        const locals = tupleLocals(declaration.name);
         const type = checker.getTypeAtLocation(initializer);
         if (type.getProperty("__tstlMultiReturn")) {
             if (!ts.isCallExpression(initializer) || initializer.flags & ts.NodeFlags.OptionalChain
                 || bindings.some(element => element.initializer)) unsupported(declaration, "Destructure native multiple results directly, without defaults");
-            emit("multi-local", ...locals);
+            emit(predeclared ? "multi-binding" : "multi-local", ...locals);
             return call(initializer, "multi");
         }
         if (!knownTuple(type) && !nativeArrayReference(initializer)) unsupported(declaration, "Array destructuring requires a native tuple or sequence");
-        emit("tuple-local", ...locals.map((name, index) => bindings[index].initializer ? `${name}:default` : name));
-        expression(initializer);
-        for (const element of bindings) if (element.initializer) expression(element.initializer);
-        return;
+        return bindTuple(declaration.name, locals, () => expression(initializer), predeclared);
     }
-    emit("local", identifier(declaration.name));
+    const name = identifier(declaration.name);
+    const capturesSelf = !predeclared && initializer && referencesBinding(initializer, checker.getSymbolAtLocation(declaration.name));
+    emit(predeclared ? "assign" : capturesSelf ? "local-initializer" : "local", name);
     if (initializer) return expression(initializer);
     emit("literal", "nil");
 }
@@ -1211,7 +1277,7 @@ function forClassic(node) {
     }
 }
 
-function statement(node) {
+function statement(node, predeclared = false) {
     if (ts.isBlock(node)) {
         emit("scoped-block");
         return body(node);
@@ -1235,12 +1301,8 @@ function statement(node) {
         return;
     }
     if (ts.isVariableStatement(node) && !node.modifiers?.length && node.declarationList.flags & ts.NodeFlags.BlockScoped) {
-        for (const declaration of node.declarationList.declarations) localDeclaration(declaration);
+        for (const declaration of node.declarationList.declarations) localDeclaration(declaration, predeclared);
         return;
-    }
-    if (ts.isFunctionDeclaration(node) && node.name && node.body && !node.asteriskToken && !node.modifiers?.length) {
-        emit("local-function", identifier(node.name), ...parameters(node.parameters));
-        return body(node.body, node.parameters);
     }
     if (ts.isForOfStatement(node)) return forOf(node);
     if (ts.isForStatement(node)) return forClassic(node);

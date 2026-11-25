@@ -553,13 +553,25 @@ impl<'a> Emitter<'a> {
                 ("return", []) => {
                     self.return_value(indent, &mut out)?;
                 }
+                ("predeclare-locals", names) if (1..=190).contains(&names.len()) => {
+                    let names = names
+                        .iter()
+                        .map(|name| identifier(name))
+                        .collect::<Compile<Vec<_>>>()?;
+                    writeln!(out, "{pad}local {}", names.join(", "))?;
+                }
                 ("local", [name]) => writeln!(
                     out,
                     "{pad}local {} = {}",
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
-                ("object-local", [rest, fields @ ..])
+                ("local-initializer", [name]) => {
+                    let name = identifier(name)?;
+                    let value = self.expression(indent)?;
+                    writeln!(out, "{pad}local {name}\n{pad}{name} = {value}")?;
+                }
+                ("object-local" | "object-binding", [rest, fields @ ..])
                     if fields.len().is_multiple_of(2) && (!fields.is_empty() || *rest != "-") =>
                 {
                     let (pairs, _) = fields.as_chunks::<2>();
@@ -580,7 +592,9 @@ impl<'a> Emitter<'a> {
                         .map(|(name, _, _)| name.as_str())
                         .chain(rest.as_deref())
                         .collect::<Vec<_>>();
-                    writeln!(out, "{pad}local {}", names.join(", "))?;
+                    if tag == "object-local" {
+                        writeln!(out, "{pad}local {}", names.join(", "))?;
+                    }
                     writeln!(out, "{pad}do")?;
                     writeln!(
                         out,
@@ -611,12 +625,13 @@ impl<'a> Emitter<'a> {
                 ("local-function", [name, params @ ..]) => {
                     let name = identifier(name)?;
                     let (params, prologue) = parameters(params, false, indent + 1)?;
-                    writeln!(out, "{pad}local function {name}({params})")?;
+                    writeln!(out, "{pad}{name} = function({params})")?;
                     out.push_str(&prologue);
                     out.push_str(&self.block(indent + 1)?);
                     writeln!(out, "{pad}end")?;
                 }
-                ("multi-local", names) if !names.is_empty() => {
+                ("multi-local" | "multi-binding", names) if !names.is_empty() => {
+                    let omitted = names.contains(&"-");
                     let names = names
                         .iter()
                         .map(|name| {
@@ -629,13 +644,16 @@ impl<'a> Emitter<'a> {
                         .collect::<Compile<Vec<_>>>()?
                         .join(", ");
                     let (operation, operands) = self.record()?;
-                    writeln!(
-                        out,
-                        "{pad}local {names} = {}",
-                        self.call(operation, &operands, indent)?
-                    )?;
+                    let call = self.call(operation, &operands, indent)?;
+                    if tag == "multi-local" {
+                        writeln!(out, "{pad}local {names} = {call}")?;
+                    } else if omitted {
+                        writeln!(out, "{pad}do local _; {names} = {call} end")?;
+                    } else {
+                        writeln!(out, "{pad}{names} = {call}")?;
+                    }
                 }
-                ("tuple-local", bindings) if !bindings.is_empty() => {
+                ("tuple-local" | "tuple-binding", bindings) if !bindings.is_empty() => {
                     let mut names = Vec::new();
                     let mut positions = Vec::new();
                     for (index, binding) in bindings.iter().enumerate() {
@@ -649,7 +667,9 @@ impl<'a> Emitter<'a> {
                         names.push(name.clone());
                         positions.push((name, index + 1, default));
                     }
-                    writeln!(out, "{pad}local {}", names.join(", "))?;
+                    if tag == "tuple-local" {
+                        writeln!(out, "{pad}local {}", names.join(", "))?;
+                    }
                     writeln!(out, "{pad}do")?;
                     writeln!(
                         out,

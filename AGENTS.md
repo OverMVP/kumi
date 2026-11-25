@@ -195,6 +195,10 @@ Bind host globals through the SDK locations that declare the host ABI. Keep secr
 
 Preserve native hook installation guards and listener lifetime. A listener added during dispatch joins the next event, and a disposed owner stops receiving calls.
 
+Evaluate destructured parameter defaults from left to right. Preserve the active scope default and the deferred latest-position write of the protected layout queue.
+
+Initialize local function declarations at block entry so mutually recursive callbacks can call one another. Evaluate ordinary local initializers in their original order and make a captured self-reference resolve to its lexical local.
+
 Bind native pattern operations through `wow/lua-string.ts`. Preserve Lua iterator calls and multiple results. In ordinary TypeScript tuple destructuring, evaluate the source once and apply defaults only to absent positions.
 
 Preserve the order of receiver lookup and arguments in an optional call. A missing receiver or callback skips arguments, and an explicit native `this` still receives its original object. Named re-exports and namespace imports resolve to the same module instance as direct imports. Default style exports keep their own tables, and star exports follow the checker's binding selection.

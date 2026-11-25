@@ -31,6 +31,21 @@ export function nilAndFalse(selected: boolean) {
     return { empty, flag, chosen: flag ?? true };
 }
 
+export function mutuallyRecursive(value: number) {
+    const result = even(value);
+    function even(next: number): boolean {
+        return next === 0 || odd(next - 1);
+    }
+    function odd(next: number): boolean {
+        return next !== 0 && even(next - 1);
+    }
+    return result;
+}
+
+export function destructuredDefaults({ ready = false, secondary = ready }: { ready?: boolean; secondary?: boolean } = {}, same = secondary) {
+    return { ready, secondary, same };
+}
+
 type HostArgs = (boolean | undefined)[];
 type HostArity = (this: void, prefix: string, ...args: HostArgs) => number;
 
