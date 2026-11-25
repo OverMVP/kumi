@@ -25,18 +25,8 @@ pub fn read_signal(path: &Path) -> Compile<SignalFactory> {
         return Err("Native IR exceeds the size limit".into());
     }
     let records: Vec<_> = input.lines().collect();
-    let [
-        "kumi-native-1",
-        "target\t5.1",
-        "module\tsrc/signal-kernel",
-        "intrinsic\tSignalFactoryV1",
-        source,
-        fingerprint,
-        span,
-        "export\tcreateSignalFactory\tno-self\t3\tscalar",
-        "imports\t0",
-        "end",
-    ] = records.as_slice()
+    let ["kumi-native-1", "target\t5.1", "module\tsrc/signal-kernel", "intrinsic\tSignalFactoryV1", source, fingerprint, span, "export\tcreateSignalFactory\tno-self\t3\tscalar", "imports\t0", "end"] =
+        records.as_slice()
     else {
         return Err("Unsupported native IR schema, target, module, or ABI".into());
     };
@@ -53,9 +43,13 @@ pub fn read_signal(path: &Path) -> Compile<SignalFactory> {
         .split('\t')
         .collect();
     if coordinates.len() != 4
-        || coordinates
-            .iter()
-            .any(|value| value.parse::<u32>().ok().filter(|value| *value > 0).is_none())
+        || coordinates.iter().any(|value| {
+            value
+                .parse::<u32>()
+                .ok()
+                .filter(|value| *value > 0)
+                .is_none()
+        })
     {
         return Err("Invalid native IR source span".into());
     }
