@@ -66,6 +66,7 @@ impl<'a> Emitter<'a> {
                 Ok((*value).into())
             }
             ("string", [value]) => Ok(quote(&decode(value)?)),
+            ("global", [name @ ("pcall" | "tostring")]) => Ok((*name).into()),
             ("ref", [name]) => identifier(name),
             ("property", [key]) => Ok(format!(
                 "({})[{}]",
@@ -198,6 +199,30 @@ impl<'a> Emitter<'a> {
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
+                ("local-function", [name, parameters @ ..]) => {
+                    let name = identifier(name)?;
+                    let parameters = parameters
+                        .iter()
+                        .map(|name| identifier(name))
+                        .collect::<Compile<Vec<_>>>()?
+                        .join(", ");
+                    writeln!(out, "{pad}local function {name}({parameters})")?;
+                    out.push_str(&self.block(indent + 1)?);
+                    writeln!(out, "{pad}end")?;
+                }
+                ("multi-local", names) if !names.is_empty() => {
+                    let names = names
+                        .iter()
+                        .map(|name| identifier(name))
+                        .collect::<Compile<Vec<_>>>()?
+                        .join(", ");
+                    let (operation, operands) = self.record()?;
+                    writeln!(
+                        out,
+                        "{pad}local {names} = {}",
+                        self.call(operation, &operands, indent)?
+                    )?;
+                }
                 ("assign", [name]) => writeln!(
                     out,
                     "{pad}{} = {}",
@@ -240,6 +265,7 @@ impl<'a> Emitter<'a> {
         let mut exports = String::new();
         let mut declarations = String::new();
         let mut functions = String::new();
+        let mut constants = String::new();
         loop {
             let (tag, args) = self.record()?;
             match (tag, args.as_slice()) {
@@ -276,6 +302,17 @@ impl<'a> Emitter<'a> {
                         writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
                     }
                 }
+                ("constant", [export, name]) => {
+                    let local = identifier(name)?;
+                    if locals.len() >= 190 || locals.contains(&local) {
+                        return Err("Invalid or excessive Lua module locals".into());
+                    }
+                    writeln!(constants, "{local} = {}", self.expression(0)?)?;
+                    if *export != "-" {
+                        writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
+                    }
+                    locals.push(local);
+                }
                 _ => return Err(format!("Unknown module instruction '{tag}'").into()),
             }
         }
@@ -285,6 +322,7 @@ impl<'a> Emitter<'a> {
             writeln!(out, "local {local}")?;
         }
         out.push_str(&functions);
+        out.push_str(&constants);
         out.push_str(&exports);
         out.push_str("return module\n");
         Ok(out)

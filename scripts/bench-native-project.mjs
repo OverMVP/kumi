@@ -26,6 +26,7 @@ function check(result) {
 }
 
 const entry = join(root, "examples/native-compiler/status-panel.ts");
+const scopeEntry = join(root, "examples/native-compiler/scope.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -54,7 +55,9 @@ try {
     assert.throws(() => cleanRequire.resolve("typescript-to-lua"), { code: "MODULE_NOT_FOUND" });
     check(run(pack, args, clean));
     check(run(pack, [...args, "--check"], clean));
+    check(run(pack, ["compile", scopeEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
+    await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -89,18 +92,19 @@ try {
 // Compile the same entry separately for the historical baseline.
 const ts = load("typescript");
 const { Transpiler } = load("typescript-to-lua");
-const legacyPath = join(output, "legacy.lua");
 const display = { getCurrentDirectory: () => root, getCanonicalFileName: value => value, getNewLine: () => "\n" };
 const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
     onUnRecoverableConfigFileDiagnostic: error => { throw new Error(ts.formatDiagnostics([error], display)); },
 });
-const program = ts.createProgram([entry], { ...parsed.options, noEmit: false, noImplicitSelf: true,
-    rootDir: root, luaTarget: "5.1", luaBundle: legacyPath, luaBundleEntry: entry,
-});
-const errors = ts.getPreEmitDiagnostics(program);
-if (errors.length) throw new Error(ts.formatDiagnostics(errors, display));
-const legacy = new Transpiler().emit({ program });
-if (legacy.diagnostics.length) throw new Error(ts.formatDiagnostics(legacy.diagnostics, display));
+for (const [file, name] of [[entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"]]) {
+    const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
+        rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
+    });
+    const errors = ts.getPreEmitDiagnostics(program);
+    if (errors.length) throw new Error(ts.formatDiagnostics(errors, display));
+    const legacy = new Transpiler().emit({ program });
+    if (legacy.diagnostics.length) throw new Error(ts.formatDiagnostics(legacy.diagnostics, display));
+}
 
 const python = String.raw`
 import json, pathlib, sys
@@ -174,15 +178,47 @@ function(addon)
 end
 """
 report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}}
+abi = """
+function(addon)
+    local scope = addon.createScope()
+    assert(scope.current() == nil)
+    local outer = scope.run("outer", function()
+        assert(scope.current() == "outer")
+        local inner = scope.run("inner", function()
+            assert(scope.current() == "inner")
+            return false, "discarded by scalar ABI"
+        end)
+        assert(inner.ok and inner.value == false and scope.current() == "outer")
+        local failure = scope.run("rejected", function() error("boundary", 0) end)
+        assert(not failure.ok and failure.reason == "boundary" and scope.current() == "outer")
+        return nil
+    end)
+    assert(outer.ok and outer.value == nil and scope.current() == nil)
+
+    local frame = {}
+    frame.GetSize = function(self)
+        assert(self == frame)
+        return 420, 120
+    end
+    local size = addon.size(frame)
+    assert(size.width == 420 and size.height == 120)
+    local result = addon.readProtected(function() return false, nil, 84, nil end)
+    assert(result.success == true and result.visible == false and result.title == nil
+        and result.size == 84 and result.trailing == nil)
+end
+"""
 for variant in ["legacy", "native"]:
     samples = []
     for _ in range(3):
         state = LuaRuntime(unpack_returned_tuples=True)
         assert state.eval("_VERSION") == "Lua 5.1"
         fixture = state.eval(vm)
+        check_abi = state.eval(abi)
         if variant == "native": state.execute("require = nil")
         bundle = state.execute((directory / (variant + ".lua")).read_text(encoding="utf-8"))
         row = fixture(bundle)
+        scope = state.execute((directory / ("scope-" + variant + ".lua")).read_text(encoding="utf-8"))
+        check_abi(scope)
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides"], row)))
     assert samples[0] == samples[1] == samples[2]

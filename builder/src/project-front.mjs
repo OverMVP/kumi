@@ -64,12 +64,26 @@ function identifier(node) {
 }
 
 function reference(symbol, node) {
+    if (symbol?.name === "String" && symbol.declarations?.some(declaration =>
+        program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
+        return emit("global", "tostring");
+    }
+    if (symbol?.name === "pcall" && symbol.declarations?.every(declaration =>
+        ts.isFunctionDeclaration(declaration) && !declaration.body
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "wow/protect.ts")) {
+        return emit("global", "pcall");
+    }
     const file = node.getSourceFile();
     if (!symbol?.declarations?.some(declaration => declaration.getSourceFile() === file)) {
         unsupported(node, "Value requires a local declaration or named import");
     }
     if (symbol.flags & ts.SymbolFlags.Alias && !bindings.has(symbol)) {
         unsupported(node, "Value requires a runtime import");
+    }
+    const declaration = symbol.valueDeclaration;
+    if (declaration && declaration.getStart(file) > node.getStart(file)
+        && (ts.isVariableDeclaration(declaration) || ts.isFunctionDeclaration(declaration) && !ts.isSourceFile(declaration.parent))) {
+        unsupported(node, "Local binding must be declared before it is referenced");
     }
     emit("ref", binding(symbol, node));
 }
@@ -101,11 +115,19 @@ function parameters(nodes) {
     return names;
 }
 
-function call(node) {
+function call(node, multi = false) {
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
-    if (checker.getReturnTypeOfSignature(signature).getProperty("__tstlMultiReturn")) {
-        unsupported(node, "Lua multiple returns are unsupported in this call");
+    const brand = checker.getReturnTypeOfSignature(signature).getProperty("__tstlMultiReturn");
+    if (multi && !brand) unsupported(node, "Array assignment requires a declared Lua multiple return");
+    if (!multi && brand) unsupported(node, "Destructure a Lua multiple return in a single declaration");
+    if (brand) {
+        const generated = ts.resolveModuleName("@kumi/wow-generated", node.getSourceFile().fileName, options, ts.sys)
+            .resolvedModule?.resolvedFileName;
+        if (!generated || !brand.declarations?.every(declaration =>
+            realpathSync(declaration.getSourceFile().fileName) === realpathSync(generated))) {
+            unsupported(node, "Lua multiple returns require the SDK generated ABI declaration");
+        }
     }
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
@@ -196,6 +218,27 @@ function statements(nodes) {
     for (const node of nodes) statement(node);
 }
 
+function localDeclaration(node) {
+    const [declaration, ...rest] = node.declarationList.declarations;
+    if (rest.length) unsupported(node, "Expected one local per statement");
+    const initializer = declaration.initializer;
+    if (ts.isArrayBindingPattern(declaration.name)) {
+        if (!initializer || !ts.isCallExpression(initializer) || initializer.flags & ts.NodeFlags.OptionalChain) {
+            unsupported(node, "Array assignment currently requires a direct Lua multiple return call");
+        }
+        const locals = declaration.name.elements.map(element => {
+            if (!ts.isBindingElement(element) || element.dotDotDotToken || element.initializer) unsupported(element);
+            return identifier(element.name);
+        });
+        if (!locals.length) unsupported(node, "Expected at least one result binding");
+        emit("multi-local", ...locals);
+        return call(initializer, true);
+    }
+    emit("local", identifier(declaration.name));
+    if (initializer) return expression(initializer);
+    emit("literal", "nil");
+}
+
 function statement(node) {
     if (ts.isReturnStatement(node)) {
         emit("return");
@@ -208,11 +251,12 @@ function statement(node) {
         if (node.elseStatement) body(node.elseStatement);
         return;
     }
-    if (ts.isVariableStatement(node) && !node.modifiers?.length && node.declarationList.flags & ts.NodeFlags.Const) {
-        const [declaration, ...rest] = node.declarationList.declarations;
-        if (rest.length || !declaration.initializer) unsupported(node, "Expected one initialized const per statement");
-        emit("local", identifier(declaration.name));
-        return expression(declaration.initializer);
+    if (ts.isVariableStatement(node) && !node.modifiers?.length && node.declarationList.flags & ts.NodeFlags.BlockScoped) {
+        return localDeclaration(node);
+    }
+    if (ts.isFunctionDeclaration(node) && node.name && node.body && !node.asteriskToken && !node.modifiers?.length) {
+        emit("local-function", identifier(node.name), ...parameters(node.parameters));
+        return body(node.body);
     }
     if (ts.isExpressionStatement(node)) {
         const value = node.expression;
@@ -288,6 +332,17 @@ async function visit(file, origin) {
         for (const dependency of imports) emit("import", ...dependency);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
+            if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.Const
+                && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
+                const [declaration, ...rest] = node.declarationList.declarations;
+                if (rest.length || !declaration.initializer || !ts.isIdentifier(declaration.initializer)) {
+                    unsupported(node, "Module constants currently alias one known value");
+                }
+                const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
+                emit("constant", exported ? text(propertyName(declaration.name)) : "-", identifier(declaration.name));
+                expression(declaration.initializer);
+                continue;
+            }
             if (!ts.isFunctionDeclaration(node)) unsupported(node, "Module scope accepts imports, types and function declarations");
             if (!node.body) continue;
             if (!node.name || node.asteriskToken || node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) unsupported(node);
