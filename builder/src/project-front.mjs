@@ -312,6 +312,7 @@ function denseArrayReference(node) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.QuestionQuestionToken) {
         return denseArrayReference(node.left) && denseArrayReference(node.right);
     }
+    if (ts.isConditionalExpression(node)) return denseArrayReference(node.whenTrue) && denseArrayReference(node.whenFalse);
     if (ts.isArrayLiteralExpression(node)) return true;
     if (collectionSnapshot(node)) return true;
     if (ts.isCallExpression(node) && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return true;
@@ -396,11 +397,15 @@ function collectionSnapshot(node) {
     if (!ts.isArrayLiteralExpression(node) || node.elements.length !== 1 || !ts.isSpreadElement(node.elements[0])) return;
     const source = node.elements[0].expression;
     if (collectionReference(source) === "set") return { source, field: "key" };
-    if (!ts.isCallExpression(source) || source.arguments.length || source.flags & ts.NodeFlags.OptionalChain
-        || !ts.isPropertyAccessExpression(source.expression)) return;
-    const { expression: owner, name } = source.expression;
+    return collectionProjection(source);
+}
+
+function collectionProjection(node) {
+    if (!ts.isCallExpression(node) || node.arguments.length || node.flags & ts.NodeFlags.OptionalChain
+        || !ts.isPropertyAccessExpression(node.expression)) return;
+    const { expression: owner, name } = node.expression;
     if (name.text !== "keys" && name.text !== "values" || collectionReference(owner) !== "map") return;
-    const declaration = checker.getResolvedSignature(source)?.getDeclaration();
+    const declaration = checker.getResolvedSignature(node)?.getDeclaration();
     if (declaration && ts.isMethodSignature(declaration) && ts.isInterfaceDeclaration(declaration.parent)
         && declaration.parent.name.text === "Map" && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
         return { source: owner, field: name.text === "keys" ? "key" : "value" };
@@ -550,7 +555,7 @@ const numericMembers = {
 };
 
 const arrayCallbacks = { every: "arrayEvery", some: "arraySome", forEach: "arrayForEach", map: "arrayMap",
-    filter: "arrayFilter", flatMap: "arrayFlatMap" };
+    filter: "arrayFilter", findIndex: "arrayFindIndex", flatMap: "arrayFlatMap" };
 
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
@@ -743,10 +748,10 @@ function call(node, mode = "scalar") {
             return;
         }
         if (Object.hasOwn(arrayCallbacks, method) && node.arguments.length === 1) {
-            if (method === "filter") {
+            if (method === "filter" || method === "findIndex") {
                 const signatures = checker.getTypeAtLocation(node.arguments[0]).getCallSignatures();
                 if (!signatures.length || signatures.some(signature => !luaTruthValue(checker.getReturnTypeOfSignature(signature)))) {
-                    unsupported(node.arguments[0], "Array filter requires a predicate with a Lua-compatible truth value");
+                    unsupported(node.arguments[0], "Array predicate must have a Lua-compatible truth value");
                 }
             }
             emit("call", 2);
@@ -1187,8 +1192,9 @@ function expression(node) {
             const left = checker.getTypeAtLocation(node.left);
             const right = checker.getTypeAtLocation(node.right);
             if (knownNumber(left) && knownNumber(right)) emit("binary", "+");
-            else if (knownString(left) && knownString(right)) emit("binary", "..");
-            else unsupported(node, "Plus requires two known numbers or two known strings");
+            else if (knownString(left) && (knownString(right) || knownNumber(right))
+                || knownNumber(left) && knownString(right)) emit("binary", "..");
+            else unsupported(node, "Plus requires numeric addition or known string concatenation");
         } else unsupported(node.operatorToken);
         expression(node.left);
         expression(node.right);
@@ -1310,7 +1316,9 @@ function forOf(node) {
     const array = nativeArrayReference(node.expression) || knownTuple(checker.getTypeAtLocation(node.expression));
     const arrayOrSet = arrayOrSetReference(node.expression);
     const iterator = nativeLuaStringCall(node.expression, "gmatch");
-    if ((!kind && !array && !arrayOrSet && !iterator) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
+    const projection = collectionProjection(node.expression);
+    if ((!kind && !array && !arrayOrSet && !iterator && !projection) || kind === "weakmap"
+        || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
         unsupported(node, "Iteration currently requires a native collection and a const binding");
     }
@@ -1319,6 +1327,10 @@ function forOf(node) {
     if (iterator) {
         if (!ts.isIdentifier(name)) unsupported(name, "This native iterator uses a single capture");
         emit("for-native-iterator", continued, identifier(name));
+    } else if (projection) {
+        if (!ts.isIdentifier(name)) unsupported(name, "Expected a local binding for a Map key or value");
+        if (projection.field === "key") emit("for-collection", continued, identifier(name));
+        else emit("for-collection", continued, "-", identifier(name));
     } else if (arrayOrSet) {
         emit("for-array-or-set", continued, identifier(name));
     } else if (array) {
@@ -1345,7 +1357,7 @@ function forOf(node) {
         });
         emit("for-collection", continued, ...names);
     }
-    expression(node.expression);
+    expression(projection?.source ?? node.expression);
     body(node.statement);
 }
 

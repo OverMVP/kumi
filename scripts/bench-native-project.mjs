@@ -40,6 +40,8 @@ const decoratedEntry = join(root, "examples/native-compiler/decorated-module.ts"
 const cvarsEntry = join(root, "wow/cvars.ts");
 const eventsEntry = join(root, "wow/event-dispatcher.ts");
 const startupEntry = join(root, "examples/native-compiler/addon-start.ts");
+const fontEntry = join(root, "wow/font-cache.ts");
+const roundingEntry = join(root, "wow/rounded-texture.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -108,6 +110,8 @@ try {
     check(run(pack, ["compile", cvarsEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", eventsEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", startupEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", fontEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", roundingEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -122,6 +126,8 @@ try {
     await copyFile(join(root, ".kumi/compiler/cvars.lua"), join(output, "cvars-native.lua"));
     await copyFile(join(root, ".kumi/compiler/event-dispatcher.lua"), join(output, "events-native.lua"));
     await copyFile(join(root, ".kumi/compiler/addon-start.lua"), join(output, "startup-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/font-cache.lua"), join(output, "font-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/rounded-texture.lua"), join(output, "rounding-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -193,6 +199,7 @@ for (const [file, name] of [
     [cvarsEntry, "cvars-legacy.lua"],
     [eventsEntry, "events-legacy.lua"],
     [startupEntry, "startup-legacy.lua"],
+    [fontEntry, "font-legacy.lua"], [roundingEntry, "rounding-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1322,6 +1329,62 @@ function(fixture)
     _G.IsLoggedIn, _G.GetTime, _G.CreateFrame = nil, nil, nil
 end
 """
+fonts_abi = """
+function(fixture)
+    local created, calls = {}, {}
+    _G.CreateFont = function(name)
+        local font = { name = name }
+        function font:SetFont(path, height, flags)
+            calls[#calls + 1] = { self, path, height, flags }
+        end
+        function font:SetShadowColor(r, g, b, a) assert(r == 1 and g == 0 and b == 0 and a == 0.5) end
+        function font:SetShadowOffset(dx, dy) assert(dx == 1 and dy == -1) end
+        created[#created + 1] = font
+        return font
+    end
+    local faces, scale = { main = "one", title = "two" }, 1
+    local cache = fixture.createFontCache({ namePrefix = "Kumi", defaultFace = "main", shadow = { color = {1, 0, 0, 0.5}, offset = {1, -1} },
+        readFaces = function() return faces end, readScale = function() return scale end })
+    local first, second = cache.get(10), cache.get(12, "title", "thin")
+    assert(first == cache.get(10) and #created == 2 and created[2].name == "Kumi_2")
+    cache.refresh()
+    assert(#calls == 2 and cache.revision() == 0)
+    faces.title, scale = "three", 1.5
+    cache.refresh()
+    assert(#created == 2 and #calls == 4 and cache.revision() == 1)
+    assert(calls[3][1] == first and calls[3][2] == "one" and calls[3][3] == 15)
+    assert(calls[4][1] == second and calls[4][2] == "three" and calls[4][3] == 18 and calls[4][4] == "OUTLINE")
+    _G.CreateFont = nil
+end
+"""
+rounding_abi = """
+function(fixture)
+    local rejected = "Art/Round1Border"
+    local texture = { writes = {} }
+    function texture:SetTexture(asset, x, y)
+        self.writes[#self.writes + 1] = asset
+        if asset == rejected then return false end
+        self.art, self.wrapX, self.wrapY = asset, x, y
+    end
+    function texture:SetTextureSliceMargins(l, r, t, b) assert(l == r and r == t and t == b); self.margin = l end
+    function texture:SetTextureSliceMode(mode) assert(mode == 1) end
+    function texture:SetAlpha(alpha) self.alpha = alpha end
+    local rounds = fixture.createRoundedTextures({ directory = function() return "Art/" end, fallback = function() return "white" end,
+        radii = { 1, 0, 4, 2 }, stretched = 1 })
+    rounds.apply(texture, 1, true)
+    assert(table.concat(texture.writes, "|") == "Art/Round1Border|Art/Round2Border" and texture.margin == 2 and texture.alpha == 1)
+    assert(rounds.applyMask(texture, 4) and texture.art == "Art/Round4" and texture.margin == 4)
+    assert(texture.wrapX == "CLAMPTOBLACKADDITIVE" and texture.wrapY == texture.wrapX)
+    local writes = #texture.writes
+    assert(not rounds.applyMask(texture, 3) and #texture.writes == writes)
+    local resolved = fixture.createRoundedTextures({ resolveArt = function(radius, outline, side) if side == "left" and radius == 4 then return 42 end end,
+        fallback = function() return "white" end, radii = { 1, 4 } })
+    resolved.apply(texture, 4, false, "left")
+    assert(texture.art == 42)
+    resolved.apply(texture, 1, true)
+    assert(texture.art == "white" and texture.alpha == 0)
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1417,6 +1480,8 @@ for variant in ["legacy", "native"]:
         state.eval(cvars_abi)(state.execute((directory / ("cvars-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(events_abi)(state.execute((directory / ("events-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled, variant == "native")
         state.eval(startup_abi)(state.execute((directory / ("startup-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(fonts_abi)(state.execute((directory / ("font-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(rounding_abi)(state.execute((directory / ("rounding-" + variant + ".lua")).read_text(encoding="utf-8")))
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

@@ -92,6 +92,13 @@ local function arrayFilter(array, test)
     return result
 end
 
+local function arrayFindIndex(array, test)
+    for index = 1, #array do
+        if test(array[index], index - 1, array) then return index - 1 end
+    end
+    return -1
+end
+
 local function arrayAppend(target, source)
     local offset = #target
     for index = 1, #source do target[offset + index] = source[index] end
