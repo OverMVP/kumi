@@ -46,6 +46,7 @@ const reparentEntry = join(root, "wow/reparent-frame.ts");
 const nativeFlowEntry = join(root, "wow/layout-view.ts");
 const placementEntry = join(root, "examples/native-compiler/placement.ts");
 const secureStateEntry = join(root, "wow/secure-state.ts");
+const surfacesEntry = join(root, "wow/css-surfaces.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -120,6 +121,7 @@ try {
     check(run(pack, ["compile", nativeFlowEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", placementEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", secureStateEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", surfacesEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -140,6 +142,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/layout-view.lua"), join(output, "native-flow.lua"));
     await copyFile(join(root, ".kumi/compiler/placement.lua"), join(output, "placement-native.lua"));
     await copyFile(join(root, ".kumi/compiler/secure-state.lua"), join(output, "secure-state-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/css-surfaces.lua"), join(output, "surfaces-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -216,6 +219,7 @@ for (const [file, name] of [
     [nativeFlowEntry, "legacy-flow.lua"],
     [placementEntry, "placement-legacy.lua"],
     [secureStateEntry, "secure-state-legacy.lua"],
+    [surfacesEntry, "surfaces-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1623,6 +1627,62 @@ function(fixture, runtimeFixture)
     _G.InCombatLockdown, _G.CreateFrame, _G.RegisterStateDriver, _G.UnregisterStateDriver = nil, nil, nil, nil
 end
 """
+surfaces_abi = """
+function(fixture, runtimeFixture)
+    local geometry, paint, textures, mask = 0, 0, {}, nil
+    local function texture()
+        local region = { shown = true }
+        function region:SetAllPoints(owner) self.anchor = owner; geometry = geometry + 1 end
+        function region:ClearAllPoints() self.points = {}; geometry = geometry + 1 end
+        function region:SetPoint(point, owner, relative, x, y)
+            self.points[#self.points + 1] = {point, owner, relative, x, y}; geometry = geometry + 1
+        end
+        function region:SetHeight(value) self.height = value; geometry = geometry + 1 end
+        function region:SetWidth(value) self.width = value; geometry = geometry + 1 end
+        function region:SetShown(value) self.shown = value; paint = paint + 1 end
+        function region:SetVertexColor(...) self.color = {...}; paint = paint + 1 end
+        region.SetColorTexture = region.SetVertexColor
+        function region:SetTexture(_, wrap) self.wrap = wrap; paint = paint + 1; return true end
+        function region:SetTextureSliceMargins(left, right, top, bottom)
+            assert(left == 0 and right == 0 and top == 0 and bottom == 0)
+        end
+        function region:AddMaskTexture(value) assert(not self.mask); self.mask = value; paint = paint + 1 end
+        function region:RemoveMaskTexture(value) assert(self.mask == value); self.mask = nil; paint = paint + 1 end
+        function region:Hide() self:SetShown(false) end
+        return region
+    end
+    local frame = {
+        CreateTexture = function(_, _, layer)
+            local region = texture()
+            region.layer = layer
+            textures[#textures + 1] = region
+            return region
+        end,
+        CreateMaskTexture = function() assert(mask == nil); mask = texture(); return mask end,
+    }
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local scope = runtime.scope()
+    local token = "#00ff00"
+    local mounted = fixture.createCssSurface(scope, frame, { color = true, borderState = true,
+        environment = function(key) assert(key == "--border"); return { ok = true, value = token } end })
+    assert(mounted.ok, mounted.reason)
+    local surface = mounted.value
+    local border = { top = { width = 1, color = "var(--border)" }, left = { width = 2, color = "#ff0000" } }
+    local result = surface.setBorder(border)
+    assert(result.ok, result.reason)
+    assert(#textures == 3 and mask.anchor == frame and textures[2].mask == mask and textures[3].mask == mask)
+    assert(textures[2].height == 1 and textures[2].color[2] == 1 and textures[3].width == 2 and textures[3].color[1] == 1)
+    local beforeGeometry, beforePaint = geometry, paint
+    assert(surface.setBorder(border).ok and geometry == beforeGeometry and paint == beforePaint)
+    token = "#0000ff"
+    assert(surface.setBorder(border).ok and geometry == beforeGeometry and paint == beforePaint + 1)
+    assert(surface.borderPaint.read("top") == token and textures[2].color[3] == 1)
+    surface.borderPaint.write("top", 0, 0.5, 1, 0.25)
+    assert(geometry == beforeGeometry and textures[2].color[2] == 0.5 and textures[2].color[4] == 0.25)
+    assert(surface.setBorder(nil).ok and textures[2].mask == nil and not textures[2].shown and not textures[3].shown)
+    assert(scope.dispose().ok and not textures[1].shown and not mask.shown)
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1724,6 +1784,7 @@ for variant in ["legacy", "native"]:
         state.eval(flow_abi)(state.execute((directory / (variant + "-flow.lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(placement_abi)(state.execute((directory / ("placement-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(secure_state_abi)(state.execute((directory / ("secure-state-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
+        state.eval(surfaces_abi)(state.execute((directory / ("surfaces-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

@@ -116,7 +116,8 @@ impl<'a> Emitter<'a> {
                 "global",
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
                 | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
-                | "math.floor" | "math.ceil" | "math.abs" | "string.lower" | "string.upper")],
+                | "math.floor" | "math.ceil" | "math.abs" | "math.sqrt" | "string.lower"
+                | "string.upper")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -260,6 +261,16 @@ impl<'a> Emitter<'a> {
                 Ok(update_number(
                     &format!("local target = {target}; "),
                     &property,
+                    operator,
+                    result,
+                ))
+            }
+            ("update-index", [operator @ ("+" | "-"), result @ ("old" | "new")]) => {
+                let target = self.expression(indent)?;
+                let key = self.expression(indent)?;
+                Ok(update_number(
+                    &format!("local target = {target}; local key = {key}; "),
+                    "target[key]",
                     operator,
                     result,
                 ))

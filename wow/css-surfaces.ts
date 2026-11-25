@@ -1,4 +1,5 @@
 import type { CssBorder, CssSide } from "../src/css-v1";
+import type { OwnedArray } from "../src/owned-collections";
 import { ref } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -185,7 +186,12 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
 
     function nextPart(side: CssSide): SurfaceTexture {
         const index = used[side]++;
-        const part = edges[side][index] ??= makeLayer("BORDER", -8, true);
+        const parts = edges[side] as OwnedArray<SurfaceTexture>;
+        let part = parts[index];
+        if (part === undefined) {
+            part = makeLayer("BORDER", -8, true);
+            parts.push(part);
+        }
         part.texture.ClearAllPoints();
         return part;
     }
@@ -274,7 +280,8 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
                         outline.texture.SetAllPoints(frame);
                     }
                     if (changed || !outline.shown) artwork(outline.texture, radius, true);
-                    const [r, g, b, a] = borderState?.drawn.top ?? edge.rgba;
+                    const drawn = borderState === undefined ? undefined : borderState.drawn.top;
+                    const [r, g, b, a] = drawn ?? edge.rgba;
                     tint(outline, r, g, b, a);
                     shown(outline, true);
                 }
@@ -294,8 +301,9 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             for (const side of borderSides) {
                 const base = colors[side];
                 if (base === undefined && borderState !== undefined) borderState.drawn[side] = undefined;
-                const paint = base === undefined ? undefined : borderState?.drawn[side] ?? base.rgba;
-                const parts = edges[side];
+                const drawn = base === undefined || borderState === undefined ? undefined : borderState.drawn[side];
+                const paint = drawn ?? base?.rgba;
+                const parts = edges[side] as OwnedArray<SurfaceTexture>;
                 for (let index = 0; index < parts.length; index++) {
                     const part = parts[index];
                     if (paint === undefined || index >= used[side]) shown(part, false);
@@ -314,7 +322,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     const borderPaint: CssSurface["borderPaint"] = borderState === undefined ? undefined : {
         sides: artwork === undefined ? undefined : ["top"],
         read: side => borderState.base.value[side]?.literal,
-        write(side, red, green, blue, alpha) {
+        write(this: void, side, red, green, blue, alpha) {
             if (!scope.isActive() || borderState.base.value[side] === undefined) return;
             const drawn = borderState.drawn[side] ??= [red, green, blue, alpha];
             drawn[0] = red;
@@ -325,7 +333,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
                 tint(outline, red, green, blue, alpha);
                 return;
             }
-            const parts = edges[side];
+            const parts = edges[side] as OwnedArray<SurfaceTexture>;
             for (let index = 0; index < used[side]; index++) tint(parts[index], red, green, blue, alpha);
         },
     };

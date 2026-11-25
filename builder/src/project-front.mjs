@@ -518,7 +518,11 @@ function update(node) {
         emit("update-property", operator, result, text(operand.name.text));
         return expression(operand.expression);
     }
-    unsupported(operand, "An update requires a local variable or named property");
+    if (ts.isElementAccessExpression(operand) && !(operand.flags & ts.NodeFlags.OptionalChain)) {
+        emit("update-index", operator, result);
+        return tableIndex(operand);
+    }
+    unsupported(operand, "An update requires a local variable or table field");
 }
 
 function assignable(node) {
@@ -563,7 +567,7 @@ function collectionMember(declaration, receiver) {
 }
 
 const numericMembers = {
-    Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", min: "numberMin", max: "numberMax", round: "numberRound" },
+    Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", sqrt: "math.sqrt", min: "numberMin", max: "numberMax", round: "numberRound" },
     Number: { isFinite: "numberFinite", isInteger: "numberInteger" },
 };
 
@@ -722,7 +726,11 @@ function call(node, mode = "scalar") {
     const method = arrayMethod(declaration);
     if (ts.isPropertyAccessExpression(node.expression) && method !== undefined) {
         const target = node.expression.expression;
-        if (!denseArrayReference(target)) unsupported(target, "Array operation requires a proven dense representation");
+        if (!denseArrayReference(target)) {
+            const type = checker.getTypeAtLocation(target);
+            const item = knownTuple(type) && checker.getIndexTypeOfType(type, ts.IndexKind.Number);
+            if (!item || !knownPresent(item)) unsupported(target, "Array operation requires a proven dense representation");
+        }
         if (method === "push" && node.arguments.length === 1) {
             denseValue(node.arguments[0]);
             emit("array-push");
