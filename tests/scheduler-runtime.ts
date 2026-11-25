@@ -1,8 +1,29 @@
 import { createFrameScheduler, type FrameStep } from "../src/frame-scheduler";
+import { createRuntime } from "../src/runtime";
+import { fail, ok, type Protect } from "../src/result";
 import { createScheduler, type Job } from "../src/scheduler";
 
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
+}
+
+function checkScopeDisposal() {
+    const parent = createRuntime(() => () => {}).scope();
+    const child = parent.fork();
+    const source = child.computed(() => 42);
+    const consumer = parent.computedResult(() => source.value);
+    const initial = consumer.value;
+    check(initial.ok && initial.value === 42, "A live consumer reads an active child computation");
+    check(child.dispose().ok && !consumer.value.ok, "Disposing a child invalidates the parent's cached value");
+
+    const failing = parent.fork();
+    const sibling = parent.fork();
+    let siblingClosed = false;
+    failing.onDispose(() => fail("child cleanup failed"));
+    sibling.onDispose(() => { siblingClosed = true; });
+    const closed = parent.dispose();
+    check(!closed.ok && closed.reason === "child cleanup failed", "A parent reports a returned child cleanup failure");
+    check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
 }
 
 function createHarness() {
@@ -244,6 +265,34 @@ function checkSharedFrameBudget() {
     check(clockStep === undefined, "An empty shared queue leaves no scheduled wake");
 }
 
+function checkFaultyFrameObservers() {
+    const observed: string[] = [];
+    let runs = 0;
+    const protect: Protect = run => {
+        try {
+            return ok(run());
+        } catch (reason) {
+            return fail(String(reason));
+        }
+    };
+    const frames = createFrameScheduler({
+        start: () => () => {},
+        onJob: () => { throw new Error("broken measurements"); },
+    }, {}, failure => {
+        observed.push(failure.reason);
+        throw new Error("broken reporting");
+    }, protect);
+    frames.queue("failure", () => fail("failed task"));
+    frames.queue("success", () => { runs++; });
+    check(frames.step() === 0 && runs === 1, "Faulty diagnostics do not interrupt other jobs in a frame");
+    frames.queue("later", () => { runs++; });
+    check(frames.step() === 0 && runs === 2, "The scheduler still dispatches the next frame after a diagnostic failure");
+    check(observed[0] === "failed task" && observed[1]?.includes("broken measurements"),
+        "The original error and the diagnostic error reach the reporter");
+}
+
+checkScopeDisposal();
+checkFaultyFrameObservers();
 checkSteadyExternalLoad();
 checkSteadyDerivedLoad();
 checkFiniteFanout();

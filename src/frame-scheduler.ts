@@ -1,4 +1,4 @@
-import { direct, type Failure, type Protect } from "./result";
+import { direct, fail, type Failure, type Protect } from "./result";
 import type { Cancel, Clock } from "./scheduler";
 
 export type FrameLane = "user" | "normal" | "idle";
@@ -119,6 +119,11 @@ export function createFrameScheduler(
     let current = statistics();
     let last = statistics();
 
+    function report(failure: Failure, label: string) {
+        // A broken error observer cannot leave the queue in its running state.
+        if (onError !== undefined) protect(() => onError(failure, label));
+    }
+
     function fighting() { return driver.inCombat?.() === true; }
 
     function budget() { return fighting() ? combatBudget : normalBudget; }
@@ -182,7 +187,7 @@ export function createFrameScheduler(
         }, delay / 1000));
         if (!result.ok) {
             cancelDriver = due = undefined;
-            onError?.(result, "Frame scheduler");
+            report(result, "Frame scheduler");
             return;
         }
         due = startAt;
@@ -237,7 +242,6 @@ export function createFrameScheduler(
             const started = observe === undefined ? 0 : now();
             const result = protect(entry.run);
             entry.running = false;
-            if (observe !== undefined) observe(entry.label, now() - started);
             if (byKey.get(entry.key) === entry) {
                 if (result.ok && result.value === true) {
                     current.sliced++;
@@ -245,7 +249,11 @@ export function createFrameScheduler(
                 } else byKey.delete(entry.key);
             }
             const failure = result.ok ? result.value : result;
-            if (typeof failure === "object") onError?.(failure, entry.label);
+            if (typeof failure === "object") report(failure, entry.label);
+            if (observe !== undefined) {
+                const measured = protect(() => observe(entry.label, now() - started));
+                if (!measured.ok) report(fail("Frame job diagnostics: " + measured.reason), entry.label);
+            }
         }
         deadline = undefined;
         running = false;

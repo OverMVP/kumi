@@ -22,6 +22,7 @@ export interface WatchOptions<T> {
 }
 
 type Dependency = Set<Observer>;
+type Cleanup = (this: void) => unknown;
 interface Observer {
     dependencies: Dependency[];
     seen: Map<Dependency, number>;
@@ -106,7 +107,7 @@ export function ref<T>(value: T, options?: RefOptions<T>): Ref<T> {
 class Computed<T> implements ReadonlyRef<Result<T>> {
     private readonly observers: Dependency = new Set();
     private readonly observer = createObserver(() => {
-        if (this.dirty) return;
+        if (this.dirty || this.stopped) return;
         this.dirty = true;
         notify(this.observers);
     });
@@ -135,25 +136,34 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
         this.evaluating = true;
         computations.push(this);
         const result = collect(this.observer, this.read, this.protect);
-        this.cached = result.ok ? result.value : result;
+        this.cached = this.stopped ? closed : result.ok ? result.value : result;
         computations.pop();
         this.evaluating = false;
         if (this.stopped) unlink(this.observer);
     }
 
     stop() {
+        if (this.stopped) return;
         this.stopped = true;
+        this.cached = closed;
         unlink(this.observer);
+        notify(this.observers);
         this.observers.clear();
     }
 }
 
+function cleanupFailure(value: unknown): Failure | undefined {
+    if (typeof value !== "object" || value === null || !("ok" in value) || value.ok !== false
+        || !("reason" in value) || typeof value.reason !== "string") return;
+    return value as Failure;
+}
+
 export function createScope(scheduler: Scheduler) {
     const { protect } = scheduler;
-    const cleanup = new Set<Cancel>();
+    const cleanup = new Set<Cleanup>();
     let disposed = false;
 
-    function onDispose(stop: Cancel) {
+    function onDispose(stop: Cleanup) {
         if (disposed) return closed;
         cleanup.add(stop);
         return ok(() => cleanup.delete(stop));
@@ -204,7 +214,7 @@ export function createScope(scheduler: Scheduler) {
         let failure: Failure | undefined;
         for (const stop of [...cleanup]) {
             const result = protect(stop);
-            if (!result.ok) failure ??= result;
+            failure ??= result.ok ? cleanupFailure(result.value) : result;
         }
         cleanup.clear();
         return failure ?? ok(undefined);
