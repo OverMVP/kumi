@@ -1,0 +1,308 @@
+import { createRequire } from "node:module";
+import { realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const require = createRequire(resolve("package.json"));
+const ts = require("typescript");
+const [entry, workspace, sdk, tsconfig] = process.argv.slice(1);
+const workspaceRoot = realpathSync(workspace);
+const sdkRoot = realpathSync(sdk);
+const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, types: [] };
+const display = {
+    getCurrentDirectory: ts.sys.getCurrentDirectory, getCanonicalFileName: name => name, getNewLine: () => "\n",
+};
+
+function diagnostics(errors) {
+    if (errors.length) throw new Error(ts.formatDiagnosticsWithColorAndContext(errors, display).trimEnd());
+}
+
+if (tsconfig) {
+    const config = ts.getParsedCommandLineOfConfigFile(tsconfig, {}, {
+        ...ts.sys, onUnRecoverableConfigFileDiagnostic: diagnostic => diagnostics([diagnostic]),
+    });
+    diagnostics(config.errors);
+    Object.assign(options, config.options, { noEmit: true });
+}
+
+const program = ts.createProgram([entry], options);
+diagnostics(ts.getPreEmitDiagnostics(program));
+const checker = program.getTypeChecker();
+const { SyntaxKind: K, TypeFlags: T } = ts;
+const records = ["kumi-project-1"];
+const emit = (...parts) => records.push(parts.join("\t"));
+const text = value => Buffer.from(value, "utf8").toString("hex");
+const ids = new Map();
+const stack = [];
+const bindings = new Map();
+let unique = 0;
+
+function unsupported(node, message = `${K[node.kind]} is outside the Kumi compiler subset`) {
+    const file = node.getSourceFile();
+    const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
+    throw new Error(`${file.fileName}:${line + 1}:${character + 1}: ${message}`);
+}
+
+function propertyName(node) {
+    if (!ts.isIdentifier(node) && !ts.isStringLiteral(node)) unsupported(node, "Expected a literal property name");
+    return node.text;
+}
+
+function binding(symbol, node) {
+    if (symbol === undefined) unsupported(node, "Unresolved value symbol");
+    if (!bindings.has(symbol)) bindings.set(symbol, `b${++unique}`);
+    return bindings.get(symbol);
+}
+
+function identifier(node) {
+    if (!ts.isIdentifier(node)) unsupported(node, "Expected an identifier");
+    const symbol = checker.getSymbolAtLocation(node);
+    if (!symbol?.declarations?.some(declaration => declaration.getSourceFile() === node.getSourceFile())) {
+        unsupported(node, "Expected a local value symbol");
+    }
+    return binding(symbol, node);
+}
+
+function reference(symbol, node) {
+    const file = node.getSourceFile();
+    if (!symbol?.declarations?.some(declaration => declaration.getSourceFile() === file)) {
+        unsupported(node, "Value requires a local declaration or named import");
+    }
+    if (symbol.flags & ts.SymbolFlags.Alias && !bindings.has(symbol)) {
+        unsupported(node, "Value requires a runtime import");
+    }
+    emit("ref", binding(symbol, node));
+}
+
+function booleanCondition(node) {
+    const type = checker.getTypeAtLocation(node);
+    const alternatives = type.isUnion() ? type.types : [type];
+    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Never) || value.getCallSignatures().length > 0)) {
+        unsupported(node, "Use an explicit comparison in a condition");
+    }
+    expression(node);
+}
+
+function body(node) {
+    if (ts.isBlock(node)) return statements(node.statements);
+    statements([node]);
+}
+
+function parameters(nodes) {
+    const names = [];
+    for (const param of nodes) {
+        if (ts.isIdentifier(param.name) && param.name.text === "this") {
+            if (param.type?.kind !== K.VoidKeyword) unsupported(param, "A declared function must use this: void");
+            continue;
+        }
+        if (param.initializer || param.dotDotDotToken) unsupported(param, "Default and rest parameters are unsupported");
+        names.push(identifier(param.name));
+    }
+    return names;
+}
+
+function call(node) {
+    const signature = checker.getResolvedSignature(node);
+    if (!signature) unsupported(node, "Call has no resolved signature");
+    if (checker.getReturnTypeOfSignature(signature).getProperty("__tstlMultiReturn")) {
+        unsupported(node, "Lua multiple returns are unsupported in this call");
+    }
+    const receiver = signature.thisParameter;
+    const declaration = signature.getDeclaration();
+    if (!receiver && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
+        unsupported(node, "Method signatures require an explicit this type");
+    }
+    const usesSelf = receiver !== undefined && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
+    if (usesSelf) {
+        if (!ts.isPropertyAccessExpression(node.expression) || node.expression.questionDotToken) {
+            unsupported(node, "A native method call requires its explicit receiver");
+        }
+        emit("method", node.arguments.length, text(node.expression.name.text));
+        expression(node.expression.expression);
+    } else {
+        emit("call", node.arguments.length);
+        expression(node.expression);
+    }
+    for (const argument of node.arguments) expression(argument);
+}
+
+function expression(node) {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
+        || ts.isSatisfiesExpression(node)) return expression(node.expression);
+    if (node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) {
+        return emit("literal", node.kind === K.TrueKeyword ? "true" : "false");
+    }
+    if (ts.isNumericLiteral(node)) return emit("number", Number(node.text));
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return emit("string", text(node.text));
+    if (ts.isIdentifier(node)) {
+        const symbol = checker.getSymbolAtLocation(node);
+        if (node.text === "undefined" && !symbol?.declarations?.length) return emit("literal", "nil");
+        return reference(symbol, node);
+    }
+    if (ts.isPropertyAccessExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) {
+        emit("property", text(node.name.text));
+        return expression(node.expression);
+    }
+    if (ts.isCallExpression(node) && !node.questionDotToken && !(node.flags & ts.NodeFlags.OptionalChain)) return call(node);
+    if (ts.isObjectLiteralExpression(node)) {
+        emit("object", node.properties.length);
+        for (const property of node.properties) {
+            if (ts.isShorthandPropertyAssignment(property) && !property.objectAssignmentInitializer) {
+                emit("field", text(property.name.text));
+                reference(checker.getShorthandAssignmentValueSymbol(property), property.name);
+            } else if (ts.isPropertyAssignment(property)) {
+                emit("field", text(propertyName(property.name)));
+                expression(property.initializer);
+            } else unsupported(property);
+        }
+        return;
+    }
+    if (ts.isArrowFunction(node) && !node.modifiers?.length) {
+        emit("arrow", ...parameters(node.parameters));
+        if (ts.isBlock(node.body)) body(node.body);
+        else {
+            emit("block", 1);
+            emit("return");
+            expression(node.body);
+        }
+        return;
+    }
+    if (ts.isConditionalExpression(node)) {
+        emit("select");
+        booleanCondition(node.condition);
+        expression(node.whenTrue);
+        expression(node.whenFalse);
+        return;
+    }
+    if (ts.isBinaryExpression(node)) {
+        const op = node.operatorToken.kind;
+        if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken) {
+            emit("binary", op === K.EqualsEqualsEqualsToken ? "==" : "~=");
+        } else if (op === K.PlusToken) {
+            const flags = value => checker.getTypeAtLocation(value).flags;
+            if ((flags(node.left) & T.NumberLike) && (flags(node.right) & T.NumberLike)) emit("binary", "+");
+            else if ((flags(node.left) & T.StringLike) && (flags(node.right) & T.StringLike)) emit("binary", "..");
+            else unsupported(node, "Plus requires two known numbers or two known strings");
+        } else unsupported(node.operatorToken);
+        expression(node.left);
+        expression(node.right);
+        return;
+    }
+    unsupported(node);
+}
+
+function statements(nodes) {
+    emit("block", nodes.length);
+    for (const node of nodes) statement(node);
+}
+
+function statement(node) {
+    if (ts.isReturnStatement(node)) {
+        emit("return");
+        return node.expression ? expression(node.expression) : emit("literal", "nil");
+    }
+    if (ts.isIfStatement(node)) {
+        emit("if", node.elseStatement ? 1 : 0);
+        booleanCondition(node.expression);
+        body(node.thenStatement);
+        if (node.elseStatement) body(node.elseStatement);
+        return;
+    }
+    if (ts.isVariableStatement(node) && !node.modifiers?.length && node.declarationList.flags & ts.NodeFlags.Const) {
+        const [declaration, ...rest] = node.declarationList.declarations;
+        if (rest.length || !declaration.initializer) unsupported(node, "Expected one initialized const per statement");
+        emit("local", identifier(declaration.name));
+        return expression(declaration.initializer);
+    }
+    if (ts.isExpressionStatement(node)) {
+        const value = node.expression;
+        if (ts.isCallExpression(value)) {
+            emit("effect");
+            return expression(value);
+        }
+        if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.EqualsToken) {
+            if (ts.isIdentifier(value.left)) emit("assign", identifier(value.left));
+            else if (ts.isPropertyAccessExpression(value.left) && ts.isIdentifier(value.left.expression)
+                && !(value.left.flags & ts.NodeFlags.OptionalChain)) {
+                emit("write", identifier(value.left.expression), text(value.left.name.text));
+            } else unsupported(value.left, "Assignment requires a local variable or a property on a local variable");
+            return expression(value.right);
+        }
+    }
+    unsupported(node);
+}
+
+function moduleOf(node) {
+    const symbol = checker.getSymbolAtLocation(node.moduleSpecifier);
+    const file = symbol?.declarations?.find(ts.isSourceFile);
+    if (!file || file.isDeclarationFile || !file.fileName.endsWith(".ts")) {
+        unsupported(node, "Runtime imports must resolve to a TypeScript implementation");
+    }
+    return file;
+}
+
+function inRoot(root, file) {
+    const path = relative(root, file);
+    return !isAbsolute(path) && !path.split(/[\\/]/)[0].startsWith("..");
+}
+
+async function visit(file, origin) {
+    const path = realpathSync(file.fileName);
+    if (ids.has(path)) return ids.get(path);
+    if ((!inRoot(workspaceRoot, path) && !inRoot(sdkRoot, path)) || /[\\/]node_modules[\\/]/i.test(path)) {
+        unsupported(origin, "Runtime module outside project or SDK");
+    }
+    const active = stack.indexOf(path);
+    if (active >= 0) {
+        const cycle = [...stack.slice(active), path].map(name => relative(workspaceRoot, name));
+        unsupported(origin, `Circular runtime import: ${cycle.join(" -> ")}`);
+    }
+    stack.push(path);
+
+    if (relative(sdkRoot, path).replaceAll("\\", "/") === "src/signal-kernel.ts") {
+        const frontend = await import(pathToFileURL(resolve(sdkRoot, "builder/src/ts-lower.mjs")).href);
+        const lowered = frontend.lowerSignalFactory(ts, program, sdkRoot, file.fileName);
+        emit("native-signal", ids.size + 1, lowered.source, lowered.fingerprint);
+    } else {
+        const imports = [];
+        for (const node of file.statements) {
+            if (!ts.isImportDeclaration(node) || node.importClause?.isTypeOnly) continue;
+            const clause = node.importClause;
+            if (clause && (clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings))) {
+                unsupported(node, "Only named runtime imports are supported");
+            }
+            const elements = clause?.namedBindings?.elements.filter(element => !element.isTypeOnly);
+            if (elements?.length === 0 && clause.namedBindings.elements.length > 0) continue;
+            const dependency = moduleOf(node);
+            const id = await visit(dependency, node);
+            for (const element of elements ?? []) {
+                const symbol = checker.getSymbolAtLocation(element.name);
+                const target = checker.getAliasedSymbol(symbol);
+                if (!target.valueDeclaration || target.valueDeclaration.getSourceFile() !== dependency) {
+                    unsupported(element, "Runtime import must name a direct value export");
+                }
+                imports.push([identifier(element.name), id, text((element.propertyName ?? element.name).text)]);
+            }
+        }
+        emit("module", ids.size + 1);
+        for (const dependency of imports) emit("import", ...dependency);
+        for (const node of file.statements) {
+            if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
+            if (!ts.isFunctionDeclaration(node)) unsupported(node, "Module scope accepts imports, types and function declarations");
+            if (!node.body) continue;
+            if (!node.name || node.asteriskToken || node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) unsupported(node);
+            const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
+            emit("function", exported ? text(node.name.text) : "-", identifier(node.name), ...parameters(node.parameters));
+            body(node.body);
+        }
+        emit("end-module");
+    }
+    stack.pop();
+    const id = ids.size + 1;
+    ids.set(path, id);
+    return id;
+}
+
+const file = program.getSourceFile(entry);
+emit("entry", await visit(file, file));
+process.stdout.write(records.join("\n") + "\n");

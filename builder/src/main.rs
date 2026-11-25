@@ -51,6 +51,8 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut routes_only = false;
     let mut routes_dir = None;
     let mut compile_source = None;
+    let mut compile_config = None;
+    let mut compile_sdk = None;
     let mut native_emission = false;
     let mut native_ir = None;
     let mut native_out = None;
@@ -75,6 +77,8 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "wow-api" => api_only = true,
             "routes" => routes_only = true,
             "compile" => compile_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--tsconfig" => compile_config = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "emit-native" => native_emission = true,
             "--ir" => native_ir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--out" => native_out = Some(PathBuf::from(args.next().ok_or_else(value)?)),
@@ -156,13 +160,21 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             .file_stem()
             .and_then(|stem| stem.to_str())
             .ok_or("Invalid TypeScript filename")?;
+        let sdk = compile_sdk.map_or_else(|| workspace.clone(), |path| workspace.join(path));
+        let config = compile_config.map(|path| workspace.join(path));
         compiler::compile(
             &root,
+            &workspace,
+            &sdk,
+            config.as_deref(),
             &input,
             &output.join("compiler").join(format!("{stem}.lua")),
             check,
         )?;
         return Ok(true);
+    }
+    if compile_config.is_some() || compile_sdk.is_some() {
+        return Err("--tsconfig and --sdk-root require compile".into());
     }
     if routes_only || routes_dir.is_some() {
         let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));

@@ -16,6 +16,15 @@ fn hash(value: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+pub fn signal_from_hashes(source: &str, fingerprint: &str) -> Compile<SignalFactory> {
+    if !hash(source) || fingerprint != FINGERPRINT.trim() {
+        return Err("Unsupported native Signal source hash or fingerprint".into());
+    }
+    Ok(SignalFactory {
+        source_hash: source.to_owned(),
+    })
+}
+
 pub fn read_signal(path: &Path) -> Compile<SignalFactory> {
     let mut input = String::new();
     std::fs::File::open(path)?
@@ -32,11 +41,10 @@ pub fn read_signal(path: &Path) -> Compile<SignalFactory> {
     };
     let source_hash = source
         .strip_prefix("source\t")
-        .filter(|value| hash(value))
-        .ok_or("Invalid native IR source hash")?;
-    if fingerprint.strip_prefix("fingerprint\t") != Some(FINGERPRINT.trim()) {
-        return Err("Unsupported native IR fingerprint".into());
-    }
+        .ok_or("Missing source hash")?;
+    let fingerprint = fingerprint
+        .strip_prefix("fingerprint\t")
+        .ok_or("Missing fingerprint")?;
     let coordinates: Vec<_> = span
         .strip_prefix("span\t")
         .ok_or("Missing source span")?
@@ -53,7 +61,5 @@ pub fn read_signal(path: &Path) -> Compile<SignalFactory> {
     {
         return Err("Invalid native IR source span".into());
     }
-    Ok(SignalFactory {
-        source_hash: source_hash.to_owned(),
-    })
+    signal_from_hashes(source_hash, fingerprint)
 }

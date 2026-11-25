@@ -184,7 +184,7 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 - Outside combat, absolute CSS can position an otherwise eligible child against its protected parent. The parent stays an anchor target and the child still passes the normal geometry checks. Images with opposing insets and auto sizing stretch to those insets.
 - Use `anchorNativeRegion` for layouts that follow external WoW regions, measured offsets, or native animation. Use CSS or JSX for geometry owned by a view. Snapshot anchors with `captureNativeAnchors` before temporarily taking over a host frame and restore them with `restoreNativeAnchors`.
 
-`kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
+`kumi-pack compile` links the closed TypeScript module graph into Lua 5.1 using the TypeScript checker and the Rust backend. Unsupported runtime imports and unsupported syntax stop the standalone build with diagnostics. The current status-panel example links Result and the internal Signal factory. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
 The opt-in native Signal kernel replaces the internal factory module in the WoW bundle. Keep its TypeScript fallback and Rust emission in sync. The owner supplies tracking, notification, and dependency creation. The Lua backend keeps the public `ref().value` interface.
 

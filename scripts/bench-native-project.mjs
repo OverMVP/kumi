@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const pack = process.argv[2] && resolve(process.argv[2]);
+if (!pack) throw new Error("Usage: node scripts/bench-native-project.mjs <kumi-pack executable>");
+const output = join(root, ".kumi/native-project-bench");
+await mkdir(output, { recursive: true });
+
+const load = createRequire(import.meta.url);
+
+function run(executable, args, cwd) {
+    const result = spawnSync(executable, args, { cwd, encoding: "utf8", windowsHide: true });
+    if (result.error) throw result.error;
+    return result;
+}
+
+function check(result) {
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+}
+
+const entry = join(root, "examples/native-compiler/status-panel.ts");
+const config = join(root, "tsconfig.json");
+const args = [
+    "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
+];
+const nativePath = join(output, "native.lua");
+
+const fixtures = join(output, "invalid");
+await mkdir(fixtures, { recursive: true });
+const cycle = join(fixtures, "cycle.ts");
+const dependent = join(fixtures, "dependent.ts");
+const unsupported = join(fixtures, "unsupported.ts");
+const typeOnly = join(fixtures, "type-only.ts");
+const receiver = join(fixtures, "implicit-self.ts");
+await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
+await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
+await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
+await writeFile(receiver, "export function run(host: { write(): void }) { host.write(); }\n");
+const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
+try {
+    const nodeModules = join(clean, "node_modules");
+    const compilerPackage = load.resolve("typescript/package.json");
+    await mkdir(nodeModules);
+    await cp(dirname(compilerPackage), join(nodeModules, "typescript"), { recursive: true });
+    await writeFile(join(clean, "package.json"), '{"private":true,"dependencies":{"typescript":"6.0.2"}}\n');
+    const cleanRequire = createRequire(join(clean, "package.json"));
+    assert.throws(() => cleanRequire.resolve("typescript-to-lua"), { code: "MODULE_NOT_FOUND" });
+    check(run(pack, args, clean));
+    check(run(pack, [...args, "--check"], clean));
+    await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
+    const native = await readFile(nativePath, "utf8");
+    assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
+
+    function compileFixture(file) {
+        return run(pack, ["compile", relative(root, file), "--workspace", root, "--dev"], clean);
+    }
+    const circular = compileFixture(cycle);
+    assert.equal(circular.status, 1, circular.stderr);
+    assert.match(circular.stderr, /Circular runtime import:.*cycle\.ts.*dependent\.ts.*cycle\.ts/u);
+    await writeFile(unsupported, "export function old(): boolean { return false; }\n");
+    check(compileFixture(unsupported));
+    const original = join(root, ".kumi/compiler/unsupported.lua");
+    const firstOutput = await readFile(original, "utf8");
+    await writeFile(unsupported, "export function old(): boolean { return true; }\n");
+    check(compileFixture(unsupported));
+    const validOutput = await readFile(original, "utf8");
+    assert.notEqual(validOutput, firstOutput, "successful compilation did not publish its new output");
+    await writeFile(unsupported, "export class UserClass {}\n");
+    const invalid = compileFixture(unsupported);
+    assert.equal(invalid.status, 1, invalid.stderr);
+    assert.match(invalid.stderr, /unsupported\.ts:1:1: Module scope accepts/u);
+    assert.equal(await readFile(original, "utf8"), validOutput, "failed compilation replaced its last output");
+    const implicit = compileFixture(receiver);
+    assert.equal(implicit.status, 1, implicit.stderr);
+    assert.match(implicit.stderr, /implicit-self\.ts:1:\d+: Method signatures require an explicit this type/u);
+    check(compileFixture(typeOnly));
+    await writeFile(join(output, "diagnostics.txt"), circular.stderr + invalid.stderr + implicit.stderr);
+} finally {
+    await rm(clean, { recursive: true, force: true });
+}
+
+// Compile the same entry separately for the historical baseline.
+const ts = load("typescript");
+const { Transpiler } = load("typescript-to-lua");
+const legacyPath = join(output, "legacy.lua");
+const display = { getCurrentDirectory: () => root, getCanonicalFileName: value => value, getNewLine: () => "\n" };
+const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: error => { throw new Error(ts.formatDiagnostics([error], display)); },
+});
+const program = ts.createProgram([entry], { ...parsed.options, noEmit: false, noImplicitSelf: true,
+    rootDir: root, luaTarget: "5.1", luaBundle: legacyPath, luaBundleEntry: entry,
+});
+const errors = ts.getPreEmitDiagnostics(program);
+if (errors.length) throw new Error(ts.formatDiagnostics(errors, display));
+const legacy = new Transpiler().emit({ program });
+if (legacy.diagnostics.length) throw new Error(ts.formatDiagnostics(legacy.diagnostics, display));
+
+const python = String.raw`
+import json, pathlib, sys
+if sys.argv[1]: sys.path.insert(0, sys.argv[1])
+import lupa
+from lupa.lua51 import LuaRuntime
+directory = pathlib.Path(sys.argv[2])
+quantum = 100
+vm = """
+function(addon)
+    local frames, regions, writes, reads, notifications, hides = 0, 0, 0, 0, 0, 0
+    local dep, caption, frame = {}, {}, {}
+    local shown, text = true, nil
+    local host = { CreateFrame = function(kind)
+        assert(kind == "Frame")
+        frames = frames + 1
+        return frame
+    end }
+    frame.CreateFontString = function(self, name, layer)
+        assert(self == frame and name == nil and layer == "OVERLAY")
+        regions = regions + 1
+        return caption
+    end
+    caption.SetText = function(self, value)
+        assert(self == caption and shown)
+        writes = writes + 1
+        text = value
+    end
+    frame.Hide = function(self)
+        assert(self == frame)
+        shown = false
+        hides = hides + 1
+    end
+    local function track(value)
+        assert(value == dep)
+        reads = reads + 1
+    end
+    local function notify(value)
+        assert(value == dep)
+        notifications = notifications + 1
+    end
+    local function dependency() return dep end
+    local function measure(action)
+        local instructions = 0
+        debug.sethook(function() instructions = instructions + 100 end, "", 100)
+        action()
+        debug.sethook()
+        return instructions
+    end
+    local panel
+    local mounted = measure(function()
+        for i = 1, 1000 do
+            panel = addon.mountStatus(host, "Ready", track, notify, dependency)
+        end
+    end)
+    assert(frames == 1000 and regions == 1000 and writes == 1000 and text == "Kumi: Ready")
+    local updated = measure(function()
+        for i = 1, 5000 do
+            assert(panel.set("On").ok)
+            assert(panel.set("Off").ok)
+        end
+    end)
+    assert(writes == 11000 and notifications == 10000 and text == "Kumi: Off")
+    assert(panel.set("Off").ok and writes == 11000)
+    panel.dispose()
+    panel.dispose()
+    local rejected = panel.set("After dispose")
+    assert(hides == 1 and not rejected.ok and rejected.reason == "Status panel disposed")
+    assert(writes == 11000 and notifications == 10000)
+    return mounted, updated, frames, regions, writes, reads, notifications, hides
+end
+"""
+report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}}
+for variant in ["legacy", "native"]:
+    samples = []
+    for _ in range(3):
+        state = LuaRuntime(unpack_returned_tuples=True)
+        assert state.eval("_VERSION") == "Lua 5.1"
+        fixture = state.eval(vm)
+        if variant == "native": state.execute("require = nil")
+        bundle = state.execute((directory / (variant + ".lua")).read_text(encoding="utf-8"))
+        row = fixture(bundle)
+        samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
+                                 "trackedReads", "notifications", "hides"], row)))
+    assert samples[0] == samples[1] == samples[2]
+    report["runs"][variant] = samples
+for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides"]:
+    assert report["runs"]["legacy"][0][event] == report["runs"]["native"][0][event]
+print(json.dumps(report, indent=2))
+`;
+const report = check(run("python", ["-I", "-X", "utf8", "-c", python, process.env.KUMI_PYLIBS ?? "", output], root));
+await writeFile(join(output, "report.json"), report);
+process.stdout.write(report);

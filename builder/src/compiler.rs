@@ -72,14 +72,7 @@ impl<'a> Emitter<'a> {
                 self.expression(indent)?,
                 quote(&decode(key)?)
             )),
-            ("call", [count]) => {
-                let target = self.expression(indent)?;
-                let mut arguments = Vec::new();
-                for _ in 0..count.parse::<usize>()? {
-                    arguments.push(self.expression(indent)?);
-                }
-                Ok(format!("{target}({})", arguments.join(", ")))
-            }
+            ("call" | "method", _) => Ok(format!("({})", self.call(tag, &args, indent)?)),
             ("object", [count]) => {
                 let mut fields = Vec::new();
                 for _ in 0..count.parse::<usize>()? {
@@ -112,13 +105,76 @@ impl<'a> Emitter<'a> {
                 let else_value = self.expression(indent)?;
                 Ok(format!("(function() if {condition} then return {then_value} else return {else_value} end end)()"))
             }
-            ("binary", [operator @ ("==" | "~=")]) => {
+            ("binary", [operator @ ("==" | "~=" | "+" | "..")]) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
                 Ok(format!("({left} {operator} {right})"))
             }
             _ => Err(format!("Unknown compiler expression '{tag}'").into()),
         }
+    }
+
+    fn call(&mut self, tag: &str, args: &[&str], indent: usize) -> Compile<String> {
+        let (count, method) = match (tag, args) {
+            ("call", [count]) => (*count, None),
+            ("method", [count, key]) => (*count, Some(decode(key)?)),
+            _ => return Err("Expected a call instruction".into()),
+        };
+        let receiver = self.expression(indent)?;
+        let mut arguments = Vec::new();
+        for _ in 0..count.parse::<usize>()? {
+            arguments.push(self.expression(indent)?);
+        }
+        let arguments = arguments.join(", ");
+        if let Some(method) = method {
+            identifier(&method)?;
+            // WoW's typed native methods have identifier names. Reject Lua keywords.
+            if matches!(
+                method.as_str(),
+                "and"
+                    | "break"
+                    | "do"
+                    | "else"
+                    | "elseif"
+                    | "end"
+                    | "false"
+                    | "for"
+                    | "function"
+                    | "if"
+                    | "in"
+                    | "local"
+                    | "nil"
+                    | "not"
+                    | "or"
+                    | "repeat"
+                    | "return"
+                    | "then"
+                    | "true"
+                    | "until"
+                    | "while"
+            ) {
+                return Err("Invalid native method name in compiler input".into());
+            }
+            Ok(format!("({receiver}):{method}({arguments})"))
+        } else {
+            Ok(format!("({receiver})({arguments})"))
+        }
+    }
+
+    fn return_value(&mut self, indent: usize, out: &mut String) -> Compile<()> {
+        let pad = "    ".repeat(indent);
+        if self.records.clone().next() == Some("select") {
+            self.records.next();
+            let condition = self.expression(indent)?;
+            writeln!(out, "{pad}if {condition} then")?;
+            self.return_value(indent + 1, out)?;
+            writeln!(out, "{pad}else")?;
+            self.return_value(indent + 1, out)?;
+            writeln!(out, "{pad}end")?;
+        } else {
+            writeln!(out, "{pad}do return {} end", self.expression(indent)?)?;
+        }
+        Ok(())
     }
 
     fn block(&mut self, indent: usize) -> Compile<String> {
@@ -134,15 +190,35 @@ impl<'a> Emitter<'a> {
             let (tag, args) = self.record()?;
             match (tag, args.as_slice()) {
                 ("return", []) => {
-                    // A Lua 5.1 return must be the final statement in its block.
-                    writeln!(out, "{pad}do return {} end", self.expression(indent)?)?;
+                    self.return_value(indent, &mut out)?;
                 }
+                ("local", [name]) => writeln!(
+                    out,
+                    "{pad}local {} = {}",
+                    identifier(name)?,
+                    self.expression(indent)?
+                )?,
                 ("assign", [name]) => writeln!(
                     out,
                     "{pad}{} = {}",
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
+                ("write", [name, key]) => writeln!(
+                    out,
+                    "{pad}do local target = {}; target[{}] = {} end",
+                    identifier(name)?,
+                    quote(&decode(key)?),
+                    self.expression(indent + 1)?
+                )?,
+                ("effect", []) => {
+                    let (operation, operands) = self.record()?;
+                    writeln!(
+                        out,
+                        "{pad}do {} end",
+                        self.call(operation, &operands, indent + 1)?
+                    )?;
+                }
                 ("if", ["0" | "1"]) => {
                     let condition = self.expression(indent)?;
                     writeln!(out, "{pad}if {condition} then")?;
@@ -159,19 +235,34 @@ impl<'a> Emitter<'a> {
         Ok(out)
     }
 
-    fn module(mut self) -> Compile<String> {
-        if self.records.next() != Some("kumi-ts-1") {
-            return Err("Unexpected TypeScript frontend version".into());
-        }
+    fn module(&mut self, id: usize) -> Compile<String> {
         let mut locals = Vec::new();
         let mut exports = String::new();
+        let mut declarations = String::new();
         let mut functions = String::new();
         loop {
             let (tag, args) = self.record()?;
             match (tag, args.as_slice()) {
-                ("end", []) => break,
-                ("function", [export @ ("0" | "1"), name, parameters @ ..]) => {
+                ("end-module", []) => break,
+                ("import", [name, dependency, key]) => {
+                    let dependency = dependency.parse::<usize>()?;
+                    if dependency == 0 || dependency >= id {
+                        return Err(
+                            "A runtime dependency must be linked before its importer".into()
+                        );
+                    }
+                    writeln!(
+                        declarations,
+                        "local {} = modules[{dependency}][{}]",
+                        identifier(name)?,
+                        quote(&decode(key)?)
+                    )?;
+                }
+                ("function", [export, name, parameters @ ..]) => {
                     let local = identifier(name)?;
+                    if locals.len() >= 190 || locals.contains(&local) {
+                        return Err("Invalid or excessive Lua module locals".into());
+                    }
                     locals.push(local.clone());
                     let parameters = parameters
                         .iter()
@@ -181,17 +272,15 @@ impl<'a> Emitter<'a> {
                     writeln!(functions, "{local} = function({parameters})")?;
                     functions.push_str(&self.block(1)?);
                     functions.push_str("end\n");
-                    if *export == "1" {
-                        writeln!(exports, "module[{}] = {local}", quote(name))?;
+                    if *export != "-" {
+                        writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
                     }
                 }
                 _ => return Err(format!("Unknown module instruction '{tag}'").into()),
             }
         }
-        if self.records.next().is_some() {
-            return Err("Trailing compiler input".into());
-        }
-        let mut out = String::from("-- Generated by kumi-pack compile.\nlocal module = {}\n");
+        let mut out = String::from("local module = {}\n");
+        out.push_str(&declarations);
         for local in locals {
             writeln!(out, "local {local}")?;
         }
@@ -200,19 +289,68 @@ impl<'a> Emitter<'a> {
         out.push_str("return module\n");
         Ok(out)
     }
+
+    fn project(mut self) -> Compile<String> {
+        if self.records.next() != Some("kumi-project-1") {
+            return Err("Unexpected Kumi project IR version".into());
+        }
+        let mut out =
+            String::from("-- Generated by kumi-pack compile. Lua 5.1.\nlocal modules = {}\n");
+        let mut modules = 0;
+        loop {
+            let (opcode, fields) = self.record()?;
+            let contents = match (opcode, fields.as_slice()) {
+                ("entry", [id]) if modules > 0 && id.parse::<usize>()? == modules => break,
+                ("module", [id]) if id.parse::<usize>()? == modules + 1 => {
+                    self.module(modules + 1)?
+                }
+                ("native-signal", [id, source, fingerprint])
+                    if id.parse::<usize>()? == modules + 1 =>
+                {
+                    let signal = crate::native_ir::signal_from_hashes(source, fingerprint)?;
+                    crate::native_signal::emit(signal)
+                }
+                _ => return Err("Unexpected Kumi project module record".into()),
+            };
+            modules += 1;
+            writeln!(out, "modules[{modules}] = (function()")?;
+            out.push_str(&contents);
+            writeln!(out, "end)()")?;
+        }
+        if self.records.next().is_some() {
+            return Err("Trailing compiler input".into());
+        }
+        writeln!(out, "return modules[{modules}]")?;
+        Ok(out)
+    }
 }
 
-pub fn compile(project: &Path, source: &Path, output: &Path, check: bool) -> Compile<()> {
-    let result = Command::new("node")
+pub fn compile(
+    project: &Path,
+    workspace: &Path,
+    sdk: &Path,
+    config: Option<&Path>,
+    source: &Path,
+    output: &Path,
+    check: bool,
+) -> Compile<()> {
+    let mut command = Command::new("node");
+    command
         .current_dir(project)
         .args([
+            "--v8-pool-size=1",
             "--input-type=module",
             "-e",
-            include_str!("ts-front.mjs"),
+            include_str!("project-front.mjs"),
             "--",
         ])
         .arg(source)
-        .output()?;
+        .arg(workspace)
+        .arg(sdk);
+    if let Some(config) = config {
+        command.arg(config);
+    }
+    let result = command.output()?;
     if !result.status.success() {
         return Err(String::from_utf8_lossy(&result.stderr)
             .trim()
@@ -223,7 +361,7 @@ pub fn compile(project: &Path, source: &Path, output: &Path, check: bool) -> Com
     let lua = Emitter {
         records: frontend.lines(),
     }
-    .module()?;
+    .project()?;
     if fs::read_to_string(output).ok().as_deref() != Some(&lua) {
         if check {
             return Err(format!("{} is stale; run kumi-pack compile", output.display()).into());
@@ -231,7 +369,12 @@ pub fn compile(project: &Path, source: &Path, output: &Path, check: bool) -> Com
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(output, lua)?;
+        let temporary = output.with_extension(format!("lua.{}.tmp", std::process::id()));
+        let published = fs::write(&temporary, lua).and_then(|()| fs::rename(&temporary, output));
+        if published.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        published?;
     }
     println!("{} -> {}", source.display(), output.display());
     Ok(())
