@@ -33,18 +33,20 @@ export function extendStyleEnvironment(parent: StyleEnvironment | undefined, var
     restricted: RestrictedValue): StyleEnvironment | undefined {
     if (variables === undefined) return parent;
 
-    function read(name: StyleVariable, resolving: Set<StyleVariable>): Result<string | undefined> {
+    function read(name: StyleVariable, resolving?: Set<StyleVariable>): Result<string | undefined> {
         const binding = variables?.[name];
         if (restricted(binding)) return ok(undefined);
         if (binding === undefined) return parent?.(name) ?? ok(undefined);
-        if (resolving.has(name)) return ok(undefined);
+        if (resolving?.has(name)) return ok(undefined);
         const value = styleValue(binding, restricted);
         if (!value.ok || value.value === undefined) return value;
-        resolving.add(name);
-        const result = resolveStyleValue(value.value, next => read(next, resolving));
-        resolving.delete(name);
+        if (!value.value.startsWith("var(") || !value.value.endsWith(")")) return value;
+        const chain = resolving ?? new Set<StyleVariable>();
+        chain.add(name);
+        const result = resolveStyleValue(value.value, next => read(next, chain));
+        chain.delete(name);
         return result;
     }
 
-    return name => read(name, new Set());
+    return name => read(name);
 }

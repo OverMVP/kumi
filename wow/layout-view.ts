@@ -38,6 +38,8 @@ const enums = {
     justifyItems: ["start", "center", "end", "stretch"],
     alignSelf: ["auto", ...alignment],
 } as const;
+const layoutEnums = Object.entries(enums);
+const missingLayoutValue = ok(undefined);
 const empty: LayoutSize = { width: 0, height: 0 };
 // The client gives a region with a zero side no rect, and its anchored children none either (a browser still paints
 // an empty box's overflow). Laid-out boxes keep a sliver instead (2026-11-21, owner's /ku probe dumps).
@@ -48,7 +50,7 @@ const repairFrames = 20;
 
 export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined): Result<T | undefined> {
     if (isSecret(binding)) return fail("Layout properties require readable values");
-    if (binding === undefined) return ok(undefined);
+    if (binding === undefined) return missingLayoutValue;
     if (binding === null) return fail("Invalid layout binding");
     if (typeof binding !== "object" || !("value" in binding)) return ok(binding as T);
     const value = binding.value;
@@ -109,7 +111,7 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         if (!insets(next.value, key === "margin")) return fail("Invalid layout " + key);
         result[key] = next.value;
     }
-    for (const [key, choices] of Object.entries(enums)) {
+    for (const [key, choices] of layoutEnums) {
         const next = readLayoutValue(style?.[key as keyof typeof enums]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;

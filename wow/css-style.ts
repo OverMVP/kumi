@@ -45,9 +45,18 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
         }
         return resolveCssTokens(current, environment);
     }
-    const initial = readStyle();
-    if (!initial.ok) return initial;
-    const first = initial.value;
+    let initial: NativeStyle | undefined;
+    const live = ref<NativeStyle>(base);
+    const watched = scope.watchEffect(() => {
+        const next = readStyle();
+        if (!next.ok) return next;
+        if (initial !== undefined && next.value.overflow !== initial.overflow) return fail("CSS overflow is fixed at mount");
+        initial ??= next.value;
+        live.value = next.value;
+    });
+    if (!watched.ok) return watched;
+    const first = initial;
+    if (first === undefined) return fail("CSS style did not initialize");
     const dynamicDisplay = canContainLayout && roots.has("display");
     let display = first.display;
     if (display === "none") {
@@ -55,15 +64,6 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
         if (display === "none") display = undefined;
     }
     if (dynamicDisplay && display === undefined) display = "flex";
-    const live = ref(first);
-    const watched = scope.watchEffect(() => {
-        const next = readStyle();
-        if (!next.ok) return next;
-        if (next.value.overflow !== first.overflow) return fail("CSS overflow is fixed at mount");
-        live.value = next.value;
-    });
-    if (!watched.ok) return watched;
-
     const style: NativeStyle = { ...first, display };
     const rebound = style as Record<string, unknown>;
     for (const field of roots) {
