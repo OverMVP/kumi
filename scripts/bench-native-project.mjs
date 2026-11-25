@@ -164,6 +164,61 @@ export const started = active;
     assert.match(badAsset.stderr, /expected a direct power-of-two WoW TGA/u);
     assert.equal(await readFile(addonLua, "utf8"), addonSource, "a failed asset compile replaced the last output");
     await copyFile(addonLua, join(output, "fixture-addon.lua"));
+    const rawEntry = join(addonWorkspace, "raw-lua.ts");
+    const rawConfig = join(addonWorkspace, "raw-lua.json");
+    await writeFile(rawConfig, JSON.stringify({ extends: config, include: [], files: [join(root, "builder/native-lua.d.ts")] }));
+    await writeFile(rawEntry, `
+export function exercise() {
+    const key = { slot: 1 };
+    const table = new LuaMap<typeof key, boolean>();
+    const empty = table.isEmpty();
+    table.set(key, false);
+    const seen = table.has(key);
+    const value = table.get(key);
+    let pairs = 0;
+    for (const [entry, current] of table) {
+        if (entry === key && current === false) pairs++;
+    }
+    const deleted = table.delete(key);
+    const deletedMissing = table.delete(key);
+    const keys = new LuaSet<string>();
+    keys.add("x");
+    let keyText = "";
+    for (const item of keys) keyText = keyText + item;
+    const numeric = new LuaTable<number, boolean>();
+    numeric.set(1, false);
+    let ratio = 12;
+    ratio /= 3;
+    ratio *= 2;
+    ratio **= 2;
+    return { empty, seen, value, pairs, deleted, deletedMissing, cleared: table.isEmpty(), keyText,
+        keyList: Object.keys(keys), length: numeric.length(), first: numeric.get(1), magnitude: ratio + Math.cos(0) + Math.sin(0) };
+}
+export function slots(value: number): LuaMultiReturn<[undefined, false, number, undefined]> {
+    return $multi(undefined, false, value, undefined);
+}
+export function tint(alpha?: number): readonly [number, false, number?] {
+    return [1, false, alpha];
+}
+export function classify(input: string, label: (this: void) => string) {
+    switch (input) {
+        case "a":
+        case label(): return 1;
+        default: return 0;
+    }
+}
+export function path(root: string, id: string | number) {
+    if (typeof id === "string" && id.includes("/", 1)) return id;
+    return root + id;
+}
+export function iterate(source: (this: void) => LuaIterable<LuaMultiReturn<[string, boolean]>>) {
+    let count = 0;
+    for (const [, value] of source()) if (value === false) count++;
+    return count;
+}
+`);
+    check(run(pack, ["compile", rawEntry, "--workspace", addonWorkspace, "--sdk-root", root, "--tsconfig", rawConfig, "--dev"], clean));
+    await copyFile(join(addonWorkspace, ".kumi/compiler/raw-lua.lua"), join(output, "raw-lua.lua"));
     check(run(pack, args, clean));
     check(run(pack, [...args, "--check"], clean));
     check(run(pack, ["compile", scopeEntry, ...args.slice(2)], clean));
@@ -2234,6 +2289,27 @@ linked.eval(r'''function(source)
     app.ID = nil
     assert(chunk("Plugin", app).metadata.path == [[Interface\AddOns\Plugin\Assets\quad.tga]])
 end''')((directory / "fixture-addon.lua").read_text(encoding="utf-8"))
+raw = linked.execute((directory / "raw-lua.lua").read_text(encoding="utf-8"))
+linked.eval('''function(raw)
+    local result = raw.exercise()
+    assert(result.empty and result.seen and result.value == false and result.pairs == 1)
+    assert(result.deleted and result.deletedMissing and result.cleared and result.keyText == 'x')
+    assert(result.keyList[1] == 'x' and result.length == 1 and result.first == false and result.magnitude == 65)
+    local function expect(...)
+        local a, b, c, d = ...
+        assert(select('#', ...) == 4 and a == nil and b == false and c == 42 and d == nil)
+    end
+    expect(raw.slots(42))
+    local absent, visible = raw.tint(), raw.tint(0.25)
+    assert(absent[1] == 1 and absent[2] == false and absent[3] == nil and visible[3] == 0.25)
+    local labels = 0
+    local function label() labels = labels + 1; return 'b' end
+    assert(raw.classify('a', label) == 1 and labels == 0)
+    assert(raw.classify('b', label) == 1 and raw.classify('c', label) == 0 and labels == 2)
+    assert(raw.path('Assets/', 42) == 'Assets/42' and raw.path('Assets/', 'file') == 'Assets/file')
+    assert(raw.path('Assets/', 'Other/file') == 'Other/file' and raw.path('Assets/', '/file') == 'Assets//file')
+    assert(raw.iterate(function() return pairs({ a = false, b = true, c = false }) end) == 2)
+end''')(raw)
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
 values = diamond.run()
 assert values.first == 1 and values.second == 2, "diamond imports created separate module instances"

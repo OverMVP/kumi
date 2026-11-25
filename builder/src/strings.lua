@@ -43,6 +43,12 @@ local function byteIndexOf(value, needle, offset)
     local found = value:find(needle, start + 1, true)
     return found and found - 1 or -1
 end
+
+local function byteIncludes(value, needle, offset)
+    local start = relativeOffset(offset, #value, 0)
+    if offset ~= nil and offset < 0 then start = 0 end
+    return value:find(needle, start + 1, true) ~= nil
+end
 local function byteTrim(value)
     return (value:match("^%s*(.-)%s*$"))
 end

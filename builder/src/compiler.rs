@@ -120,8 +120,10 @@ impl<'a> Emitter<'a> {
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
                 | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
                 | "GameFontNormal" | "DoReadyCheck" | "math.floor" | "math.ceil"
-                | "math.abs" | "math.sqrt" | "math.atan2" | "math.pi" | "string.lower"
-                | "string.upper" | "pairs" | "table" | "type" | "tonumber")],
+                | "math.abs" | "math.sqrt" | "math.atan2" | "math.pi" | "math.sin"
+                | "math.cos" | "math.atan" | "math.random" | "math" | "string.lower"
+                | "string.upper" | "pairs" | "next" | "table" | "type" | "tonumber"
+                | "error" | "wipe")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -152,7 +154,7 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("byteCharAt" | "byteCharCodeAt" | "byteEndsWith" | "byteStartsWith"
-                | "byteIndexOf" | "byteSlice" | "byteSplit" | "byteTrim")],
+                | "byteIndexOf" | "byteIncludes" | "byteSlice" | "byteSplit" | "byteTrim")],
             ) => {
                 self.strings = true;
                 Ok((*name).into())
@@ -220,6 +222,31 @@ impl<'a> Emitter<'a> {
                 let key = self.expression(indent)?;
                 Ok(format!("({target})[{key}]"))
             }
+            ("raw-table", [operation]) => {
+                let target = self.expression(indent)?;
+                match *operation {
+                    "length" => Ok(format!("(#{target})")),
+                    "isEmpty" => Ok(format!("(next({target}) == nil)")),
+                    "get" | "has" => {
+                        let key = self.expression(indent)?;
+                        let value = format!("({target})[{key}]");
+                        if *operation == "has" {
+                            return Ok(format!("({value} ~= nil)"));
+                        }
+                        Ok(value)
+                    }
+                    "set" | "add" | "delete" => {
+                        let key = self.expression(indent)?;
+                        let (value, result) = match *operation {
+                            "set" => (self.expression(indent)?, "nil"),
+                            "add" => ("true".into(), "nil"),
+                            _ => ("nil".into(), "true"),
+                        };
+                        Ok(format!("(function() local target = {target}; local key = {key}; target[key] = {value}; return {result} end)()"))
+                    }
+                    _ => Err("Unknown Lua table operation".into()),
+                }
+            }
             ("optional-index" | "optional-array-index", []) => {
                 let target = self.expression(indent)?;
                 let mut key = self.expression(indent)?;
@@ -281,7 +308,7 @@ impl<'a> Emitter<'a> {
             }
             ("assignment", []) => self.assignment(indent, None),
             ("nullish-assignment", []) => self.assignment(indent, Some("??")),
-            ("compound", [operator @ ("+" | "-" | "..")]) => {
+            ("compound", [operator @ ("+" | "-" | "*" | "/" | "^" | "..")]) => {
                 self.assignment(indent, Some(operator))
             }
             (
@@ -915,29 +942,34 @@ impl<'a> Emitter<'a> {
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
-                ("for-native-iterator", [mode @ ("0" | "1"), name]) => {
-                    let name = identifier(name)?;
-                    writeln!(out, "{pad}for {name} in {} do", self.expression(indent)?)?;
-                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
-                    writeln!(out, "{pad}end")?;
-                }
-                ("for-native-pairs", [mode @ ("0" | "1"), key, value]) => {
-                    let key = if *key == "-" {
-                        "ignored_key".into()
+                ("for-native-values" | "for-raw-table", [mode @ ("0" | "1"), names @ ..])
+                    if !names.is_empty() =>
+                {
+                    let names = names
+                        .iter()
+                        .enumerate()
+                        .map(|(index, name)| {
+                            if *name == "-" {
+                                Ok(format!("ignored{index}"))
+                            } else {
+                                identifier(name)
+                            }
+                        })
+                        .collect::<Compile<Vec<_>>>()?
+                        .join(", ");
+                    let iterator = if tag == "for-raw-table" {
+                        format!("pairs({})", self.expression(indent)?)
+                    } else if self.records.clone().next() == Some("iterator-call") {
+                        self.records.next();
+                        let (tag, arguments) = self.record()?;
+                        if !matches!(tag, "call" | "method") {
+                            return Err("Expected a native iterator call".into());
+                        }
+                        self.call(tag, &arguments, indent)?
                     } else {
-                        identifier(key)?
+                        self.expression(indent)?
                     };
-                    let value = if *value == "-" {
-                        "ignored_value".into()
-                    } else {
-                        identifier(value)?
-                    };
-                    let (tag, arguments) = self.record()?;
-                    if tag != "call" {
-                        return Err("Expected a native pairs call".into());
-                    }
-                    let iterator = self.call(tag, &arguments, indent)?;
-                    writeln!(out, "{pad}for {key}, {value} in {iterator} do")?;
+                    writeln!(out, "{pad}for {names} in {iterator} do")?;
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
@@ -1027,12 +1059,20 @@ impl<'a> Emitter<'a> {
                             let ("case", modes) = self.record()? else {
                                 return Err("Expected native switch case".into());
                             };
-                            let case = self.expression(indent + 1)?;
-                            let condition = match modes.as_slice() {
-                                ["value"] => format!("switch_value == {case}"),
-                                ["identity"] => format!("rawequal(switch_value, {case})"),
-                                _ => return Err("Invalid native switch comparison".into()),
-                            };
+                            if modes.is_empty() {
+                                return Err("A native switch case requires a label".into());
+                            }
+                            let mut conditions = Vec::new();
+                            for mode in modes {
+                                let case = self.expression(indent + 1)?;
+                                let condition = match mode {
+                                    "value" => format!("switch_value == {case}"),
+                                    "identity" => format!("rawequal(switch_value, {case})"),
+                                    _ => return Err("Invalid native switch comparison".into()),
+                                };
+                                conditions.push(condition);
+                            }
+                            let condition = conditions.join(" or ");
                             writeln!(out, "{pad}    {keyword} {condition} then")?;
                             out.push_str(&self.block(indent + 2)?);
                         }

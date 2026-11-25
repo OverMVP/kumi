@@ -11,6 +11,8 @@ cargo run --locked --manifest-path builder/Cargo.toml -- compile examples/native
 
 Paths are relative to the workspace. Pass `--tsconfig` to use the project's type settings and aliases and `--sdk-root` to identify a vendored SDK. With no SDK option, the workspace is the SDK root. `--dev` writes to `.kumi/compiler`, and `--check` compares the output with the file already on disk. The compiler publishes the output after successfully lowering the full graph.
 
+`--addon-entry` gives one closed bundle the WoW entry arguments `(addonName, addonTable)`. It binds the KumiUI platform declarations to the addon table, its locale callback and the linked SDK core. The entry can run synchronous initialization after its dependencies load. The compiler recognizes uncompressed power-of-two TGA imports declared by the SDK and embeds the texture descriptor for files under `Assets`. This command produces a Lua chunk. Building addon TOCs and routing media across plugins require the package linker.
+
 The first supported graph includes [Result](../src/result.ts) and the [Signal factory](../src/signal-kernel.ts). It supports named imports, functions and overloads, local bindings, object literals, property access, typed callbacks, explicit receiver methods, assignments, returns and branches. The frontend rejects cycles in runtime imports and reports unsupported syntax with its TypeScript file and line. Use explicit comparisons in conditions where JavaScript and Lua disagree on truthiness. The Signal intrinsic admits a canonical SDK declaration and checks the implementation fingerprint. A structurally similar user class remains outside this subset.
 
 The [scope fixture](../examples/native-compiler/scope.ts) builds with the real [context](../src/context.ts) and [WoW protection adapter](../wow/protect.ts). A direct call can bind several locals when its return signature uses the SDK's generated Lua ABI. Lua supplies the values in one assignment, preserving false and nil slots. Scalar calls always produce one value. Explicit receiver methods require a member call. Global `pcall` is available through the canonical protection adapter.
@@ -23,7 +25,9 @@ The compiler includes its own Lua Map and Set implementation when needed. Empty 
 
 The reactive kernel uses private collection types from `src/owned-collections.ts` for dependencies and observer metadata. These types carry a TypeScript-only brand. The compiler recognizes the brand by its canonical SDK declaration. Those collections retain the standard Map and Set API in the comparison build.
 
-Forwarding multiple returns, general classes, reactive scope and scheduling, TSX and CSS integration require further work. Keep standalone artifacts out of the production TOC until the relevant target passes the full Lua regression.
+Include `builder/native-lua.d.ts` in the project configuration to use the compiler's Lua declarations for multiple results, raw tables and iterators. Lua table operations lower to indexed reads or writes on a Lua table. `has` tests for nil, so false remains present. `LuaMap` and `LuaSet` iterate with Lua `pairs`. Canonical declaration paths distinguish these operations from user methods with the same names.
+
+The compiler can build the public WoW adapter and mount a TSX view with reactive or manual bindings. The Lua regression covers scope disposal, protected parents and rendered geometry. Keep standalone artifacts out of the production TOC until the full addon regression passes.
 
 Expected failures flow through `Result`. `@kumi/wow` exports a `protect` boundary backed by Lua `pcall` for native calls that can raise an error. Keep `try`, `catch`, `finally`, and `throw` out of framework source. The target host supplies protection when it invokes third-party code.
 
