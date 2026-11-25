@@ -25,6 +25,7 @@ export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecure
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
+export { scheduleVisibleFrameUpdate } from "./visible-frame-job";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
 export { createCastClock, type CastClockOptions } from "./cast-clock";
