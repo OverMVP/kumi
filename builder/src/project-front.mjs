@@ -1528,16 +1528,22 @@ function staticData(node) {
         && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && staticData(property.initializer));
 }
 
-function initializedCVarFactory(node) {
+const startupFactories = new Map([
+    ["defineCVars", ["src/cvars.ts", 1]],
+    ["integer", ["src/cvars.ts", "literals"]],
+    ["oneOf", ["src/cvars.ts", "literals"]],
+    ["createWoWCVars", ["wow/cvars.ts", 1]],
+    ["rawField", ["wow/lua-table.ts", 2]],
+    ["createFrameDriver", ["src/frame-scheduler.ts", 2]],
+]);
+
+function initializedFactory(node) {
     const declaration = checker.getResolvedSignature(node)?.getDeclaration();
-    if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.name) return false;
+    const factory = declaration && ts.isFunctionDeclaration(declaration) && startupFactories.get(declaration.name?.text);
+    if (!factory) return false;
+    const [expected, argumentsRule] = factory;
     const source = relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/");
-    const name = declaration.name.text;
-    if (source === "src/cvars.ts") {
-        return name === "defineCVars" && node.arguments.length === 1
-            || (name === "integer" || name === "oneOf") && node.arguments.every(staticData);
-    }
-    return source === "wow/cvars.ts" && name === "createWoWCVars" && node.arguments.length === 1;
+    return source === expected && (argumentsRule === "literals" ? node.arguments.every(staticData) : node.arguments.length === argumentsRule);
 }
 
 function moduleInitializer(node) {
@@ -1570,7 +1576,7 @@ function moduleInitializer(node) {
     }
     if (ts.isCallExpression(node) && node.arguments.length === 1
         && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return moduleInitializer(node.arguments[0]);
-    if (ts.isCallExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain) && initializedCVarFactory(node)) {
+    if (ts.isCallExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain) && initializedFactory(node)) {
         for (const argument of node.arguments) moduleInitializer(argument);
         return;
     }

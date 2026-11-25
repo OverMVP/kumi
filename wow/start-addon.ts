@@ -47,7 +47,8 @@ export interface AddonStart<Exports extends object> extends AddonContext {
 export function startAddon<Exports extends object>(this: void,
     root: Exclude<ModuleReference<Exports>, ModuleInput<Exports>>, options: AddonStartOptions = {},
 ): Result<AddonStart<Exports>> {
-    if (options.modules?.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
+    const existing = options.modules;
+    if (existing !== undefined && existing.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
     const report = options.onError ?? (failure => api.geterrorhandler()(failure.reason));
     const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver });
     const scope = runtime.scope();

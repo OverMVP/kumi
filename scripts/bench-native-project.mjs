@@ -39,6 +39,7 @@ const classesEntry = join(root, "src/style-classes.ts");
 const decoratedEntry = join(root, "examples/native-compiler/decorated-module.ts");
 const cvarsEntry = join(root, "wow/cvars.ts");
 const eventsEntry = join(root, "wow/event-dispatcher.ts");
+const startupEntry = join(root, "examples/native-compiler/addon-start.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -106,6 +107,7 @@ try {
     check(run(pack, ["compile", decoratedEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", cvarsEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", eventsEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", startupEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -119,6 +121,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/decorated-module.lua"), join(output, "decorated-native.lua"));
     await copyFile(join(root, ".kumi/compiler/cvars.lua"), join(output, "cvars-native.lua"));
     await copyFile(join(root, ".kumi/compiler/event-dispatcher.lua"), join(output, "events-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/addon-start.lua"), join(output, "startup-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -189,6 +192,7 @@ for (const [file, name] of [
     [decoratedEntry, "decorated-legacy.lua"],
     [cvarsEntry, "cvars-legacy.lua"],
     [eventsEntry, "events-legacy.lua"],
+    [startupEntry, "startup-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1268,6 +1272,56 @@ function(fixture, runtimeFixture, native)
     _G.issecretvalue, _G.geterrorhandler = nil, nil
 end
 """
+startup_abi = """
+function(fixture)
+    local frames, reported = {}, {}
+    local logged, entered, cleaned = false, 0, 0
+    _G.IsLoggedIn = function() return logged end
+    _G.GetTime = function() return 0 end
+    _G.CreateFrame = function(kind)
+        assert(kind == "Frame")
+        local frame = { events = {} }
+        function frame:RegisterEvent(event) self.events[event] = true; return true end
+        function frame:IsEventRegistered(event) return self.events[event] == true end
+        function frame:UnregisterEvent(event) self.events[event] = nil; return true end
+        function frame:SetScript(name, callback) self[name] = callback end
+        frames[#frames + 1] = frame
+        return frame
+    end
+    local function expect(result) assert(result.ok, result.reason); return result.value end
+    local function active(event)
+        local count = 0
+        for _, frame in ipairs(frames) do if frame.events[event] then count = count + 1 end end
+        return count
+    end
+    local function fire(event)
+        for _, frame in ipairs(frames) do if frame.events[event] then frame:OnEvent(event) end end
+    end
+    local function make() entered = entered + 1; return { serial = entered } end
+    local function cleanup() cleaned = cleaned + 1 end
+    local pending = expect(fixture.launch(make, cleanup))
+    local retired = expect(fixture.launch(make, cleanup))
+    assert(pending.activation.value == nil and entered == 0 and active("PLAYER_LOGIN") == 2)
+    assert(retired.dispose().ok and active("PLAYER_LOGIN") == 1)
+    fire("PLAYER_LOGIN")
+    fire("PLAYER_LOGIN")
+    assert(expect(pending.activation.value).startup.serial == 1 and retired.activation.value == nil)
+    assert(entered == 1 and active("PLAYER_LOGIN") == 0 and active("PLAYER_REGEN_ENABLED") == 1)
+    assert(pending.dispose().ok and cleaned == 1 and active("PLAYER_REGEN_ENABLED") == 0)
+    local failed = expect(fixture.launch(function() error("activation rejected", 0) end, cleanup,
+        { onError = function(problem) reported[#reported + 1] = problem end }))
+    fire("PLAYER_LOGIN")
+    local result = failed.activation.value
+    assert(not result.ok and result.reason:find("activation rejected", 1, true) and reported[1] == result)
+    assert(#reported == 1 and cleaned == 2 and not failed.scope.isActive() and active("PLAYER_REGEN_ENABLED") == 0)
+    logged = true
+    local late = expect(fixture.launch(make, cleanup))
+    assert(expect(late.activation.value).startup.serial == 2 and active("PLAYER_LOGIN") == 0)
+    assert(not fixture.launch(make, cleanup, { modules = late.modules }).ok)
+    assert(late.dispose().ok and cleaned == 3 and active("PLAYER_REGEN_ENABLED") == 0)
+    _G.IsLoggedIn, _G.GetTime, _G.CreateFrame = nil, nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1362,6 +1416,7 @@ for variant in ["legacy", "native"]:
         state.eval(decorated_abi)(state.execute((directory / ("decorated-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(cvars_abi)(state.execute((directory / ("cvars-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(events_abi)(state.execute((directory / ("events-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled, variant == "native")
+        state.eval(startup_abi)(state.execute((directory / ("startup-" + variant + ".lua")).read_text(encoding="utf-8")))
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"
