@@ -280,3 +280,19 @@ export function registryValue(key: object, value: boolean) {
 export function cachedFlag(read: (this: void) => { flag?: boolean }, fallback: (this: void) => boolean) {
     return read().flag ??= fallback();
 }
+
+export function selectCase(read: (this: void) => object | false | undefined, candidate: (this: void) => object) {
+    switch (read()) {
+        case false: return "false";
+        default: return "other";
+        case candidate(): return "identity";
+        case undefined: return "nil";
+    }
+}
+
+type OptionalNode = { read?(this: object, active: boolean): { done: boolean } | undefined };
+
+export function readNested(source: (this: void) => { nodes?: Partial<Record<string, OptionalNode>> } | undefined,
+    slot: (this: void) => string, active: (this: void) => boolean): boolean | undefined {
+    return source()?.nodes?.[slot()]?.read?.(active())?.done;
+}

@@ -1,3 +1,4 @@
+import { ownedArray, type OwnedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { createFrame, type Frame, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { api, isSecret, reveal, type SecretValue } from "./native";
@@ -112,7 +113,7 @@ function replaceMask(texture: Texture, previous: Mask | undefined, next: Mask | 
 }
 
 function initialize(
-    this: void, clip: Clip, health: StatusBar, options: HealPredictionOptions, allocatedBars: StatusBar[],
+    this: void, clip: Clip, health: StatusBar, options: HealPredictionOptions, allocatedBars: OwnedArray<StatusBar>,
 ): Result<HealPrediction> {
     const healthFill = health.GetStatusBarTexture();
     if (healthFill === undefined) return fail("Heal prediction requires a health bar texture");
@@ -120,7 +121,8 @@ function initialize(
     if (level === undefined) return fail("Health bar frame level is unreadable");
     const healthLevel = level;
 
-    const interpolation = options.instant ? undefined : api.Enum?.StatusBarInterpolation?.ExponentialEaseOut;
+    const interpolations = options.instant ? undefined : api.Enum?.StatusBarInterpolation;
+    const interpolation = interpolations?.ExponentialEaseOut;
     const look = options.look;
 
     function createOverlay(anchor: FrameParent, reverse: boolean, color: Color, style?: HealPredictionStyle): Overlay {
@@ -295,7 +297,7 @@ function initialize(
 
 /** Attach prediction overlays to a clipping frame that covers an initialized health bar. */
 export function createHealPrediction(clip: Clip, health: StatusBar, options: HealPredictionOptions = {}): Result<HealPrediction> {
-    const allocatedBars: StatusBar[] = [];
+    const allocatedBars = ownedArray<StatusBar>();
     const [success, prediction] = protectNative(initialize, clip, health, options, allocatedBars);
     if (success) return prediction;
     for (const bar of allocatedBars) protectNative(bar.Hide, bar);

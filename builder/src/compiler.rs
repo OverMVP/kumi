@@ -117,11 +117,11 @@ impl<'a> Emitter<'a> {
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
                 | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
                 | "math.floor" | "math.ceil" | "math.abs" | "math.sqrt" | "string.lower"
-                | "string.upper" | "pairs" | "table" | "type")],
+                | "string.upper" | "pairs" | "table" | "type" | "tonumber")],
             ) => Ok((*name).into()),
             (
                 "global",
-                [name @ ("numberFinite" | "numberInteger" | "numberMin" | "numberMax"
+                [name @ ("numberFinite" | "numberNaN" | "numberInteger" | "numberMin" | "numberMax"
                 | "numberValue" | "numberRound")],
             ) => {
                 self.numbers = true;
@@ -130,9 +130,9 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("isLuaArray" | "arrayIncludes" | "arrayIndexOf" | "arrayJoin"
-                | "arraySlice" | "arrayTakeTail" | "arraySplice" | "arraySort"
-                | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap" | "arrayFilter"
-                | "arrayFindIndex" | "arrayFlatMap")],
+                | "arraySlice" | "arrayTakeTail" | "arraySplice" | "arraySpliceInsert"
+                | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
+                | "arrayFilter" | "arrayFindIndex" | "arrayFlatMap")],
             ) => {
                 self.arrays = true;
                 Ok((*name).into())
@@ -285,6 +285,7 @@ impl<'a> Emitter<'a> {
                 | "method"
                 | "optional-call"
                 | "optional-member-call"
+                | "optional-chain"
                 | "array-push"
                 | "array-pop",
                 _,
@@ -472,6 +473,9 @@ impl<'a> Emitter<'a> {
     }
 
     fn call(&mut self, tag: &str, args: &[&str], indent: usize) -> Compile<String> {
+        if let ("optional-chain", [steps]) = (tag, args) {
+            return self.optional_chain(steps.parse()?, indent);
+        }
         if matches!((tag, args), ("array-push" | "array-pop", [])) {
             self.arrays = true;
             let array = self.expression(indent)?;
@@ -547,6 +551,62 @@ impl<'a> Emitter<'a> {
             Ok(format!("({receiver}):{method}({arguments})"))
         } else {
             Ok(format!("({receiver})({arguments})"))
+        }
+    }
+
+    fn optional_chain(&mut self, steps: usize, indent: usize) -> Compile<String> {
+        let target = self.expression(indent)?;
+        let mut out = format!("(function() local target = {target}; ");
+        for _ in 0..steps {
+            let (tag, args) = self.record()?;
+            if args.first() == Some(&"1") {
+                out.push_str("if target == nil then return end; ");
+            }
+            match (tag, args.as_slice()) {
+                ("chain-field", ["0" | "1", key]) => {
+                    write!(out, "target = target[{}]; ", quote(&decode(key)?))?;
+                }
+                ("chain-length", ["0" | "1"]) => out.push_str("target = #target; "),
+                ("chain-index", ["0" | "1", kind]) => {
+                    let key = self.chain_index(kind, indent)?;
+                    write!(out, "target = target[{key}]; ")?;
+                }
+                ("chain-call", ["0" | "1", count]) => {
+                    let args = self.arguments(count.parse()?, indent)?.join(", ");
+                    write!(out, "target = (target({args})); ")?;
+                }
+                (
+                    "chain-member" | "chain-index-call",
+                    ["0" | "1", guard @ ("0" | "1"), convention @ ("self" | "free"), count, key],
+                ) => {
+                    let key = if tag == "chain-member" {
+                        quote(&decode(key)?)
+                    } else {
+                        self.chain_index(key, indent)?
+                    };
+                    write!(out, "local callback = target[{key}]; ")?;
+                    if *guard == "1" {
+                        out.push_str("if callback == nil then return end; ");
+                    }
+                    let mut args = self.arguments(count.parse()?, indent)?;
+                    if *convention == "self" {
+                        args.insert(0, "target".into());
+                    }
+                    write!(out, "target = (callback({})); ", args.join(", "))?;
+                }
+                _ => return Err("Invalid native optional chain step".into()),
+            }
+        }
+        out.push_str("return target end)()");
+        Ok(out)
+    }
+
+    fn chain_index(&mut self, kind: &str, indent: usize) -> Compile<String> {
+        let key = self.expression(indent)?;
+        match kind {
+            "array" => Ok(format!("({key}) + 1")),
+            "table" => Ok(key),
+            _ => Err("Invalid native chain index kind".into()),
         }
     }
 
@@ -937,6 +997,37 @@ impl<'a> Emitter<'a> {
                     if args[0] == "1" {
                         writeln!(out, "{pad}else")?;
                         out.push_str(&self.block(indent + 1)?);
+                    }
+                    writeln!(out, "{pad}end")?;
+                }
+                ("return-switch", [count, fallback @ ("0" | "1")]) => {
+                    let value = self.expression(indent + 1)?;
+                    let count = count.parse::<usize>()?;
+                    writeln!(out, "{pad}do\n{pad}    local switch_value = {value}")?;
+                    if count == 0 {
+                        if *fallback == "1" {
+                            out.push_str(&self.block(indent + 1)?);
+                        }
+                    } else {
+                        for index in 0..count {
+                            let keyword = if index == 0 { "if" } else { "elseif" };
+                            let ("case", modes) = self.record()? else {
+                                return Err("Expected native switch case".into());
+                            };
+                            let case = self.expression(indent + 1)?;
+                            let condition = match modes.as_slice() {
+                                ["value"] => format!("switch_value == {case}"),
+                                ["identity"] => format!("rawequal(switch_value, {case})"),
+                                _ => return Err("Invalid native switch comparison".into()),
+                            };
+                            writeln!(out, "{pad}    {keyword} {condition} then")?;
+                            out.push_str(&self.block(indent + 2)?);
+                        }
+                        if *fallback == "1" {
+                            writeln!(out, "{pad}    else")?;
+                            out.push_str(&self.block(indent + 2)?);
+                        }
+                        writeln!(out, "{pad}    end")?;
                     }
                     writeln!(out, "{pad}end")?;
                 }

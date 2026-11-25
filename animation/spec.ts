@@ -1,4 +1,5 @@
 import { fail, ok, type Result } from "@kumi/core";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 
 /** Easing names shared by native animations and frame tweens. */
 export type Ease = "linear" | "in" | "out" | "inOut";
@@ -157,14 +158,15 @@ function validateStep(step: AnimationStep, kind: StepKind, label: string): Resul
 
 /** Resolve step positions to absolute start times and validate the values before any native call. */
 export function planAnimation(spec: AnimationSpec): Result<AnimationPlan> {
-    if (spec.steps.length === 0) return fail("An animation needs at least one step");
+    const steps = spec.steps as OwnedReadonlyArray<AnimationStep>;
+    if (steps.length === 0) return fail("An animation needs at least one step");
     const planned: PlannedStep[] = [];
     const ids = new Set<string>();
     let previousStart = 0;
     let previousEnd = 0;
     let length = 0;
-    for (let index = 0; index < spec.steps.length; index++) {
-        const step = spec.steps[index];
+    for (let index = 0; index < steps.length; index++) {
+        const step = steps[index];
         const kind = stepKind(step);
         const label = "Animation step " + (step.id ?? String(index + 1));
         const valid = validateStep(step, kind, label);
@@ -187,7 +189,7 @@ export function planAnimation(spec: AnimationSpec): Result<AnimationPlan> {
 /** The alpha a one-shot animation leaves when it keeps its final alpha. */
 export function finalAlpha(plan: AnimationPlan): number | undefined {
     let latest: PlannedStep | undefined;
-    for (const step of plan.steps) {
+    for (const step of plan.steps as OwnedReadonlyArray<PlannedStep>) {
         if (step.kind !== "alpha") continue;
         if (!latest || step.start + step.duration >= latest.start + latest.duration) latest = step;
     }

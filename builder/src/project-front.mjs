@@ -105,8 +105,8 @@ const hostGlobals = new Map([
     ["pcall", ["wow/protect.ts"]],
     ["_G", ["wow/native.ts"]],
     ["issecretvalue", ["wow/native.ts"]],
-    ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts"]],
-    ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts"]],
+    ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
+    ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
     ["getmetatable", ["wow/native-placement.ts"]],
     ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
     ["string", ["wow/lua-string.ts"]],
@@ -114,6 +114,7 @@ const hostGlobals = new Map([
     ["pairs", ["wow/special-window.ts"]],
     ["table", ["wow/special-window.ts"]],
     ["type", ["wow/special-window.ts"]],
+    ["tonumber", ["wow/aura-countdown.ts"]],
 ]);
 
 function hostGlobal(symbol) {
@@ -144,6 +145,9 @@ function reference(symbol, node) {
     if (symbol?.name === "Number" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "numberValue");
     if (hostGlobal(symbol)) return emit("global", symbol.name);
+    if (symbol?.declarations?.some(declaration => ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)) {
+        unsupported(node, "Ambient value has no native host binding");
+    }
     const file = node.getSourceFile();
     if (!symbol?.declarations?.some(declaration => declaration.getSourceFile() === file)) {
         unsupported(node, "Value requires a local declaration or named import");
@@ -153,10 +157,6 @@ function reference(symbol, node) {
     }
     if (moduleMarker(symbol)) unsupported(node, "Kumi module declaration must be lowered before linking");
     const declaration = symbol.valueDeclaration;
-    if (declaration && ts.isVariableDeclaration(declaration) &&
-        ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient) {
-        unsupported(node, "Ambient variable has no native runtime binding");
-    }
     if (declaration && declaration.getStart(file) > node.getStart(file) && ts.isVariableDeclaration(declaration)) {
         unsupported(node, "Local binding must be declared before it is referenced");
     }
@@ -167,6 +167,7 @@ function luaTruthValue(input) {
     const type = nativeBase(input);
     const alternatives = type.isUnion() ? type.types : [type];
     return alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object | T.NonPrimitive)
+        || value.isStringLiteral() && value.value !== "" || value.isNumberLiteral() && value.value !== 0
         || value.getCallSignatures().length > 0);
 }
 
@@ -581,7 +582,7 @@ function collectionMember(declaration, receiver) {
 
 const numericMembers = {
     Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", sqrt: "math.sqrt", min: "numberMin", max: "numberMax", round: "numberRound" },
-    Number: { isFinite: "numberFinite", isInteger: "numberInteger" },
+    Number: { isFinite: "numberFinite", isNaN: "numberNaN", isInteger: "numberInteger" },
 };
 
 const arrayCallbacks = { every: "arrayEvery", some: "arraySome", forEach: "arrayForEach", map: "arrayMap",
@@ -655,31 +656,111 @@ function callArguments(args) {
     }
 }
 
-function optionalCall(node, signature) {
-    const callee = node.expression;
-    const member = ts.isPropertyAccessExpression(callee);
-    const optionalReceiver = member && callee.questionDotToken;
-    const optionalMethod = node.questionDotToken;
-    if (!optionalReceiver && !optionalMethod || !optionalReceiver && callee.flags & ts.NodeFlags.OptionalChain
-        || optionalReceiver && callee.expression.flags & ts.NodeFlags.OptionalChain) {
-        unsupported(node, "Nested optional calls require explicit receiver checks");
-    }
+function optionalReceiverConvention(node, signature) {
     const declaration = signature.getDeclaration();
     const receiver = signature.thisParameter;
     const classMethod = declaration && ts.isMethodDeclaration(declaration) && ts.isClassDeclaration(declaration.parent);
     const freeFunction = declaration && (ts.isFunctionDeclaration(declaration) && declaration.body || ts.isArrowFunction(declaration));
     if (!receiver && !classMethod && !freeFunction) unsupported(node, "Optional calls require an explicit calling convention");
-    const usesSelf = classMethod || receiver && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
+    return classMethod || receiver && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void) ? "self" : "free";
+}
+
+function optionalArguments(node) {
+    for (const arg of node.arguments) {
+        if (ts.isSpreadElement(arg) && nativeRest(arg.expression)) {
+            unsupported(arg, "Optional calls cannot forward unboxed rest arguments");
+        }
+    }
+    callArguments(node.arguments);
+}
+
+function optionalCall(node, signature) {
+    const callee = node.expression;
+    const member = ts.isPropertyAccessExpression(callee);
+    const optionalReceiver = member && callee.questionDotToken;
+    const optionalMethod = node.questionDotToken;
+    if (ts.isElementAccessExpression(callee)
+        || !optionalReceiver && !optionalMethod || !optionalReceiver && callee.flags & ts.NodeFlags.OptionalChain
+        || optionalReceiver && callee.expression.flags & ts.NodeFlags.OptionalChain) return optionalChain(node);
+    const convention = optionalReceiverConvention(node, signature);
     if (member) {
         const mode = optionalReceiver && optionalMethod ? "both" : optionalReceiver ? "receiver" : "member";
-        emit("optional-member-call", node.arguments.length, text(callee.name.text), usesSelf ? "self" : "free", mode);
+        emit("optional-member-call", node.arguments.length, text(callee.name.text), convention, mode);
         expression(callee.expression);
     } else {
-        if (usesSelf) unsupported(node, "An optional method call requires its receiver");
+        if (convention === "self") unsupported(node, "An optional method call requires its receiver");
         emit("optional-call", node.arguments.length);
         expression(callee);
     }
-    callArguments(node.arguments);
+    optionalArguments(node);
+}
+
+function optionalChain(node) {
+    const steps = [];
+    let target = node;
+    while (target.flags & ts.NodeFlags.OptionalChain) {
+        const step = target;
+        const guard = step.questionDotToken ? 1 : 0;
+        if (ts.isCallExpression(step)) {
+            const signature = checker.getResolvedSignature(step);
+            if (!signature || hasNativeMultiReturn(step, checker.getReturnTypeOfSignature(signature))) {
+                unsupported(step, "Optional chains require single-result calls");
+            }
+            const convention = optionalReceiverConvention(step, signature);
+            const callee = step.expression;
+            if (ts.isPropertyAccessExpression(callee)) {
+                steps.push(() => {
+                    emit("chain-member", callee.questionDotToken ? 1 : 0, guard, convention, step.arguments.length, text(callee.name.text));
+                    optionalArguments(step);
+                });
+                target = callee.expression;
+                continue;
+            }
+            if (ts.isElementAccessExpression(callee)) {
+                steps.push(() => {
+                    emit("chain-index-call", callee.questionDotToken ? 1 : 0, guard, convention, step.arguments.length,
+                        optionalIndexKind(callee));
+                    optionalIndexKey(callee);
+                    optionalArguments(step);
+                });
+                target = callee.expression;
+                continue;
+            }
+            if (convention === "self") unsupported(step, "An optional method call requires its receiver");
+            steps.push(() => { emit("chain-call", guard, step.arguments.length); optionalArguments(step); });
+        } else if (ts.isPropertyAccessExpression(step)) {
+            const member = valueSymbol(step.name)?.valueDeclaration;
+            if (member && ts.isMethodDeclaration(member) && ts.isClassDeclaration(member.parent)) {
+                unsupported(step, "A class method requires its receiver at the call site");
+            }
+            const type = checker.getNonNullableType(checker.getTypeAtLocation(step.expression));
+            const length = step.name.text === "length" && (knownString(type) || denseArrayReference(step.expression) || knownTuple(type));
+            if (!length && (!tableType(type) || step.name.text === "length" && (checker.isArrayType(type) || checker.isTupleType(type)))) {
+                unsupported(step, "Optional access requires a native property or length");
+            }
+            steps.push(() => emit(length ? "chain-length" : "chain-field", guard, ...(length ? [] : [text(step.name.text)])));
+        } else if (ts.isElementAccessExpression(step)) {
+            steps.push(() => { emit("chain-index", guard, optionalIndexKind(step)); optionalIndexKey(step); });
+        } else unsupported(step, "Unsupported part of optional chain");
+        target = step.expression;
+    }
+    emit("optional-chain", steps.length);
+    expression(target);
+    for (const step of steps.reverse()) step();
+}
+
+function optionalIndexKind(node) {
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
+    if (nativeArrayReference(node.expression) || knownTuple(type)) return "array";
+    if (!recordType(type) || collectionReference(node.expression) || !recordKey(checker.getTypeAtLocation(node.argumentExpression))) {
+        unsupported(node, "Table indexing requires an object with known string or number keys");
+    }
+    return "table";
+}
+
+function optionalIndexKey(node) {
+    if (optionalIndexKind(node) === "array") numericIndex(node.argumentExpression);
+    else expression(node.argumentExpression);
 }
 
 function nativeReceiverCall(node, declaration) {
@@ -813,14 +894,16 @@ function call(node, mode = "scalar") {
             for (const argument of node.arguments) expression(argument);
             return;
         }
-        if (method === "splice" && (node.arguments.length === 1 || node.arguments.length === 2)
+        if (method === "splice" && node.arguments.length > 0
             || method === "sort" && node.arguments.length <= 1) {
             if (method === "sort" && (!node.arguments.length || !checker.getTypeAtLocation(node.arguments[0]).getCallSignatures().length)) {
                 const item = checker.getIndexTypeOfType(checker.getTypeAtLocation(target), ts.IndexKind.Number);
                 if (!item || !knownString(item)) unsupported(target, "Default sorting requires a dense string sequence");
             }
+            if (method === "splice") for (const value of node.arguments.slice(2)) denseValue(value);
             emit("call", node.arguments.length + 1);
-            emit("global", method === "sort" ? "arraySort" : node.arguments.length === 1 ? "arrayTakeTail" : "arraySplice");
+            emit("global", method === "sort" ? "arraySort" : node.arguments.length === 1 ? "arrayTakeTail"
+                : node.arguments.length === 2 ? "arraySplice" : "arraySpliceInsert");
             expression(target);
             for (const argument of node.arguments) expression(argument);
             return;
@@ -839,18 +922,20 @@ function call(node, mode = "scalar") {
         }
         unsupported(node, "Array method is outside the native dense subset");
     }
-    const member = ts.isPropertyAccessExpression(node.expression) && collectionMember(declaration, node.expression.expression);
+    let callee = node.expression;
+    while (ts.isNonNullExpression(callee)) callee = callee.expression;
+    const member = ts.isPropertyAccessExpression(callee) && collectionMember(declaration, callee.expression);
     const classMethod = declaration && ts.isMethodDeclaration(declaration) && ts.isClassDeclaration(declaration.parent);
     if (!receiver && !member && !classMethod && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
         unsupported(node, "Method signatures require an explicit this type");
     }
     const usesSelf = member || classMethod || receiver !== undefined && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
     if (usesSelf) {
-        if (!ts.isPropertyAccessExpression(node.expression) || node.expression.questionDotToken) {
+        if (!ts.isPropertyAccessExpression(callee) || callee.flags & ts.NodeFlags.OptionalChain) {
             unsupported(node, "A native method call requires its explicit receiver");
         }
-        emit("method", node.arguments.length, text(node.expression.name.text));
-        expression(node.expression.expression);
+        emit("method", node.arguments.length, text(callee.name.text));
+        expression(callee.expression);
     } else {
         emit("call", node.arguments.length);
         expression(node.expression);
@@ -896,16 +981,22 @@ function nativeRecord(node) {
             && nativeRecord(declaration.initializer);
     }
     if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || node.flags & ts.NodeFlags.OptionalChain) return false;
-    const declaration = valueSymbol(node.expression)?.valueDeclaration;
-    if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.body) return false;
-    const tail = declaration.body.statements.at(-1);
+    let declaration = valueSymbol(node.expression)?.valueDeclaration;
+    if (declaration && ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const) {
+        declaration = declaration.initializer;
+    }
+    if (!declaration || (!ts.isFunctionDeclaration(declaration) && !ts.isArrowFunction(declaration)) || !declaration.body) return false;
+    let body = declaration.body;
+    while (ts.isParenthesizedExpression(body)) body = body.expression;
+    if (!ts.isBlock(body)) return ts.isObjectLiteralExpression(body);
+    const tail = body.statements.at(-1);
     if (!tail || !ts.isReturnStatement(tail)) return false;
     const returns = [];
     function inspect(part) {
         if (ts.isReturnStatement(part)) returns.push(part.expression);
         else if (!ts.isFunctionLike(part)) ts.forEachChild(part, inspect);
     }
-    inspect(declaration.body);
+    inspect(body);
     return returns.length > 0 && returns.every(value => value && ts.isObjectLiteralExpression(value));
 }
 
@@ -1049,6 +1140,9 @@ function expression(node) {
         return reference(symbol, node);
     }
     if (ts.isPropertyAccessExpression(node)) {
+        if (node.flags & ts.NodeFlags.OptionalChain && (!node.questionDotToken || node.expression.flags & ts.NodeFlags.OptionalChain)) {
+            return optionalChain(node);
+        }
         const symbol = valueSymbol(node.name);
         if (moduleMarker(symbol)) unsupported(node, "Kumi module declaration must be lowered before linking");
         const member = symbol?.valueDeclaration;
@@ -1077,6 +1171,8 @@ function expression(node) {
         } else emit("property", text(node.name.text));
         return expression(node.expression);
     }
+    if (ts.isElementAccessExpression(node) && node.flags & ts.NodeFlags.OptionalChain
+        && (!node.questionDotToken || node.expression.flags & ts.NodeFlags.OptionalChain)) return optionalChain(node);
     if (ts.isElementAccessExpression(node) && node.questionDotToken) {
         if (nativeArrayReference(node.expression) || knownTuple(checker.getNonNullableType(checker.getTypeAtLocation(node.expression)))) {
             emit("optional-array-index");
@@ -1407,6 +1503,7 @@ function forOf(node) {
     }
     const [{ name }] = node.initializer.declarations;
     const continued = hasContinue(node.statement) ? 1 : 0;
+    let prelude = [];
     if (iterator) {
         if (!ts.isIdentifier(name)) unsupported(name, "This native iterator uses a single capture");
         emit("for-native-iterator", continued, identifier(name));
@@ -1423,6 +1520,13 @@ function forOf(node) {
         emit("for-array-or-set", continued, identifier(name));
     } else if (array) {
         if (ts.isIdentifier(name)) emit("for-array", continued, identifier(name));
+        else if (ts.isObjectBindingPattern(name)) {
+            const element = checker.getIndexTypeOfType(checker.getTypeAtLocation(node.expression), ts.IndexKind.Number);
+            if (!element || !tableType(element)) unsupported(name, "Array object bindings require table items");
+            const item = `b${++unique}`;
+            emit("for-array", continued, item);
+            prelude = [() => bindObject(name, () => emit("ref", item), () => isOwnedRecord(element))];
+        }
         else if (denseArrayReference(node.expression) && ts.isArrayBindingPattern(name)) {
             const element = checker.getIndexTypeOfType(checker.getTypeAtLocation(node.expression), ts.IndexKind.Number);
             if (!element || !knownTuple(element)) unsupported(name, "Array loop destructuring requires tuple items");
@@ -1435,8 +1539,8 @@ function forOf(node) {
         } else unsupported(name);
     } else if (kind === "set") emit("for-collection", continued, identifier(name));
     else {
-        if (!ts.isArrayBindingPattern(name) || name.elements.length !== 2) {
-            unsupported(name, "A Map loop requires key and value bindings");
+        if (!ts.isArrayBindingPattern(name) || !name.elements.length || name.elements.length > 2) {
+            unsupported(name, "A Map loop requires a key binding or key and value bindings");
         }
         const names = name.elements.map(element => {
             if (ts.isOmittedExpression(element)) return "-";
@@ -1447,13 +1551,44 @@ function forOf(node) {
     }
     if (rawPairs) call(node.expression, "multi");
     else expression(projection?.source ?? node.expression);
-    body(node.statement);
+    const block = node.statement;
+    statements(ts.isBlock(block) ? block.statements : [block], prelude);
 }
 
 function hasContinue(node) {
     if (ts.isContinueStatement(node)) return !node.label;
     if (ts.isFunctionLike(node) || ts.isIterationStatement(node, false)) return false;
     return ts.forEachChild(node, child => hasContinue(child) || undefined) === true;
+}
+
+function nativeSwitch(node) {
+    function breaksSwitch(child) {
+        if (ts.isBreakStatement(child)) return child.label === undefined;
+        if (ts.isFunctionLike(child) || ts.isIterationStatement(child, false) || ts.isSwitchStatement(child)) return false;
+        return ts.forEachChild(child, nested => breaksSwitch(nested) || undefined) === true;
+    }
+    const arms = node.caseBlock.clauses;
+    const fallback = arms.find(ts.isDefaultClause);
+    const cases = arms.filter(ts.isCaseClause);
+    for (const arm of arms) {
+        const last = arm.statements.at(-1);
+        const terminal = last && (ts.isBlock(last) ? last.statements.at(-1) : last);
+        if (!terminal || !ts.isReturnStatement(terminal) || arm.statements.some(breaksSwitch)
+            || arm.statements.some(child => ts.isVariableStatement(child) || ts.isFunctionDeclaration(child) || ts.isClassDeclaration(child))) {
+            unsupported(arm, "Native switch requires non-fallthrough return arms with block-scoped declarations");
+        }
+    }
+    emit("return-switch", cases.length, fallback === undefined ? 0 : 1);
+    expression(node.expression);
+    for (const arm of cases) {
+        const type = checker.getTypeAtLocation(arm.expression);
+        const alternatives = type.isUnion() ? type.types : [type];
+        const scalars = T.StringLike | T.NumberLike | T.BooleanLike | T.Undefined | T.Null;
+        emit("case", alternatives.every(value => value.flags & scalars) ? "value" : "identity");
+        expression(arm.expression);
+        statements(arm.statements);
+    }
+    if (fallback) statements(fallback.statements);
 }
 
 function forClassic(node) {
@@ -1516,6 +1651,7 @@ function statement(node, predeclared = false) {
     }
     if (ts.isBreakStatement(node) && !node.label) return emit("break");
     if (ts.isContinueStatement(node) && !node.label) return emit("continue");
+    if (ts.isSwitchStatement(node)) return nativeSwitch(node);
     if (ts.isExpressionStatement(node)) {
         const value = node.expression;
         if ((ts.isPrefixUnaryExpression(value) || ts.isPostfixUnaryExpression(value))
@@ -1633,6 +1769,7 @@ const startupFactories = new Map([
     ["integer", ["src/cvars.ts", "literals"]],
     ["oneOf", ["src/cvars.ts", "literals"]],
     ["createWoWCVars", ["wow/cvars.ts", 1]],
+    ["createMacroBook", ["wow/macro-book.ts", 0]],
     ["rawField", ["wow/lua-table.ts", 2]],
     ["createFrameDriver", ["src/frame-scheduler.ts", 2]],
 ]);

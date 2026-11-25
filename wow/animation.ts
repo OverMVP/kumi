@@ -1,3 +1,4 @@
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import type { RuntimeScope } from "../src/runtime";
 import { fail, ok, type Result } from "../src/result";
 import { currentScope } from "../src/reactive-scope";
@@ -92,7 +93,7 @@ let defaults: AnimationDefaults = {};
 
 /** Set application-wide defaults, such as the reduced motion setting of the player's profile. */
 export function configureAnimations(this: void, options: AnimationDefaults): void {
-    defaults = { ...options };
+    defaults = { ...options as OwnedRecord<AnimationDefaults> };
 }
 
 function applyTiming(animation: NativeAnimation, step: PlannedStep) {
@@ -144,7 +145,8 @@ function createStep(group: AnimationGroup, step: PlannedStep): NativeAnimation {
     }
 }
 
-function patchSteps(steps: readonly AnimationStep[], id: string, patch: StepPatch): Result<{ steps: AnimationStep[]; index: number }> {
+function patchSteps(supplied: readonly AnimationStep[], id: string, patch: StepPatch): Result<{ steps: OwnedArray<AnimationStep>; index: number }> {
+    const steps = supplied as OwnedReadonlyArray<AnimationStep>;
     const index = steps.findIndex(step => step.id === id);
     if (index < 0) return fail("Unknown animation step " + id);
     const step = steps[index];
@@ -153,8 +155,8 @@ function patchSteps(steps: readonly AnimationStep[], id: string, patch: StepPatc
         || (patch.rotate !== undefined && step.rotate === undefined) || (patch.move !== undefined && step.move === undefined)) {
         return fail("A step patch cannot change the kind of step");
     }
-    const next = [...steps];
-    next[index] = { ...step, ...patch } as AnimationStep;
+    const next = steps.slice() as OwnedArray<AnimationStep>;
+    next[index] = { ...step as OwnedRecord<AnimationStep>, ...patch as OwnedRecord<StepPatch> } as AnimationStep;
     return ok({ steps: next, index });
 }
 
@@ -182,8 +184,8 @@ function build(target: AnimationTarget, spec: AnimationSpec, options: Omit<Nativ
         const group = target.CreateAnimationGroup();
         if (planned.value.loop) group.SetLooping(looping[planned.value.loop]);
         if (planned.value.keepFinalAlpha) group.SetToFinalAlpha(true);
-        const animations: NativeAnimation[] = [];
-        for (const step of planned.value.steps) {
+        const animations = ownedArray<NativeAnimation>();
+        for (const step of planned.value.steps as OwnedReadonlyArray<PlannedStep>) {
             const animation = createStep(group, step);
             applyTiming(animation, step);
             applyValues(animation, step.step, distance);
@@ -255,10 +257,10 @@ function build(target: AnimationTarget, spec: AnimationSpec, options: Omit<Nativ
         set: (id, patch) => {
             const patched = patchSteps(steps, id, patch);
             if (!patched.ok) return patched;
-            const replanned = planAnimation({ ...spec, steps: patched.value.steps });
+            const replanned = planAnimation({ ...spec as OwnedRecord<AnimationSpec>, steps: patched.value.steps });
             if (!replanned.ok) return replanned;
             const applied = protect(() => {
-                for (const step of replanned.value.steps) applyTiming(animations[step.index], step);
+                for (const step of replanned.value.steps as OwnedReadonlyArray<PlannedStep>) applyTiming(animations[step.index], step);
                 applyValues(animations[patched.value.index], patched.value.steps[patched.value.index], distance);
             });
             if (!applied.ok) return applied;
@@ -312,7 +314,7 @@ export function useAnimation<const Step extends AnimationStep>(this: void, spec:
     function attach(target: AnimationTarget) {
         if (control.ok) control.value.dispose();
         // The element's mount owns the animation: the renderer calls the ref again with nothing on release.
-        control = build(target, current, { ...options, speed }, undefined);
+        control = build(target, current, { ...options as OwnedRecord<NativeAnimationOptions>, speed }, undefined);
         if (!control.ok) return;
         if (pending !== undefined) control.value.play(pending === true ? undefined : pending);
         pending = options.autoplay ? true : undefined;
@@ -350,7 +352,7 @@ export function useAnimation<const Step extends AnimationStep>(this: void, spec:
             }
             const patched = patchSteps(current.steps, id, patch);
             if (!patched.ok) return patched;
-            const next = { ...current, steps: patched.value.steps };
+            const next = { ...current as OwnedRecord<AnimationSpec>, steps: patched.value.steps };
             const valid = planAnimation(next);
             if (!valid.ok) return valid;
             current = next;

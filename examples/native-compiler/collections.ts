@@ -62,6 +62,26 @@ export function denseSlice(offset: number) {
     return { selected: values.slice(offset, -1), full: values.slice(), last: values.indexOf(false, -1) };
 }
 
+export function bindingLoops(visit: (this: void, name: string, shown: boolean) => void) {
+    const rows: { id: string; visible?: boolean }[] = [{ id: "first", visible: false }, { id: "second" }];
+    const readers: (() => void)[] = [];
+    for (const { id: name, visible = true } of rows) {
+        readers.push(() => visit(name, visible));
+    }
+    for (const read of readers) read();
+    const byId = new Map<string, number>();
+    byId.set("first", 0);
+    byId.set("second", 1);
+    for (const [id] of byId) visit(id, false);
+}
+
+export function spliceSlots(offset: number, count: number) {
+    const values = [true, false, true, true];
+    const removed = values.splice(offset, count, false);
+    values.splice(1, 0, true, false);
+    return { values, removed };
+}
+
 export function weakLookup() {
     const values = new WeakMap<object, boolean | undefined>();
     return {

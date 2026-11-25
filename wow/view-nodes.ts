@@ -1,6 +1,7 @@
 import type { KumiNode, MountedElementKind, NodeRect } from "../src/element-node";
 import type { NativeHandle } from "../src/elements";
 import { compileNodeSelector, type NodeQuery } from "../src/node-selectors";
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Frame, FrameParent } from "./frames";
@@ -26,7 +27,7 @@ interface Metadata {
 export interface LogicalGroup {
     readonly scope: RuntimeScope;
     readonly parent?: LogicalNode;
-    entries?: LogicalGroup[];
+    entries?: OwnedArray<LogicalGroup>;
 }
 
 export interface LogicalNode<Kind extends MountedElementKind = MountedElementKind> extends LogicalGroup {
@@ -35,7 +36,7 @@ export interface LogicalNode<Kind extends MountedElementKind = MountedElementKin
     readonly metadata: Metadata;
     hitTarget?: Frame;
     view?: NativeViewNode<Kind>;
-    snapshot?: readonly NativeViewNode[];
+    snapshot?: OwnedReadonlyArray<NativeViewNode>;
     siblingIndex?: number;
 }
 
@@ -48,7 +49,7 @@ function logicalParent(group: LogicalGroup) {
 }
 
 function append(group: LogicalGroup, child: LogicalGroup) {
-    if (group.entries === undefined) group.entries = [];
+    if (group.entries === undefined) group.entries = ownedArray<LogicalGroup>();
     group.entries.push(child);
     const parent = logicalParent(group);
     if (parent !== undefined) parent.snapshot = undefined;
@@ -71,7 +72,9 @@ export function clearLogicalGroup(this: void, group: LogicalGroup) {
 }
 
 export function orderLogicalRows(this: void, group: LogicalGroup, rows: readonly { logical: LogicalGroup }[]) {
-    group.entries = rows.map(row => row.logical);
+    const entries = ownedArray<LogicalGroup>();
+    for (const row of rows as OwnedReadonlyArray<{ logical: LogicalGroup }>) entries.push(row.logical);
+    group.entries = entries;
     if (group.parent !== undefined) group.parent.snapshot = undefined;
 }
 
@@ -126,11 +129,11 @@ class NativeViewNode<Kind extends MountedElementKind = MountedElementKind> imple
         return this.dataSnapshot;
     }
 
-    get children(): readonly NativeViewNode[] | undefined {
+    get children(): OwnedReadonlyArray<NativeViewNode> | undefined {
         const state = this.current();
         if (state === undefined) return;
         if (state.snapshot === undefined) {
-            const result: NativeViewNode[] = [];
+            const result = ownedArray<NativeViewNode>();
             walk(state, node => {
                 node.siblingIndex = result.length;
                 result.push(expose(node));
@@ -141,8 +144,14 @@ class NativeViewNode<Kind extends MountedElementKind = MountedElementKind> imple
         return state.snapshot;
     }
 
-    get firstChild() { return this.children?.[0]; }
-    get lastChild() { const children = this.children; return children?.[children.length - 1]; }
+    get firstChild(): NativeViewNode | undefined {
+        const children = this.children;
+        return children === undefined ? undefined : children[0];
+    }
+    get lastChild(): NativeViewNode | undefined {
+        const children = this.children;
+        return children === undefined ? undefined : children[children.length - 1];
+    }
     get previousSibling(): NativeViewNode | undefined { return this.sibling(-1); }
     get nextSibling(): NativeViewNode | undefined { return this.sibling(1); }
 

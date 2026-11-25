@@ -51,6 +51,11 @@ const secureControlsEntry = join(root, "examples/native-compiler/secure-controls
 const specialWindowEntry = join(root, "wow/special-window.ts");
 const classColorsEntry = join(root, "wow/class-colors.ts");
 const playerMapEntry = join(root, "wow/map-position.ts");
+const auraContainerEntry = join(root, "wow/aura-container.ts");
+const auraCountdownEntry = join(root, "wow/aura-countdown.ts");
+const animationSpecEntry = join(root, "animation/spec.ts");
+const animationCycleEntry = join(root, "animation/cycle.ts");
+const viewNodesEntry = join(root, "wow/view-nodes.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -73,6 +78,7 @@ const escapingRest = join(fixtures, "escaping-rest.ts");
 const stylesheet = join(fixtures, "stylesheet.ts");
 const foreignModule = join(fixtures, "foreign-module.ts");
 const foreignModuleConfig = join(fixtures, "foreign-module.json");
+const ambient = join(fixtures, "unknown-host.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -93,6 +99,7 @@ await writeFile(stylesheet, 'import style from "./style.module.scss";\nimport * 
     + 'export function read() { return { mode: library.mode, included: library.visible, style, matches: style === library.style }; }\n');
 await writeFile(join(fixtures, "package-lookalike.ts"), 'export function Module(): ClassDecorator { return () => {}; }\n');
 await writeFile(foreignModule, 'import { Module } from "@kumi/core";\n@Module()\nexport class Panel {}\n');
+await writeFile(ambient, 'declare function unbound(this: void): number;\nexport function read() { return unbound(); }\n');
 await writeFile(foreignModuleConfig, JSON.stringify({ compilerOptions: { experimentalDecorators: true,
     paths: { "@kumi/core": ["./package-lookalike.ts"] } }, files: ["./foreign-module.ts"] }));
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
@@ -130,6 +137,11 @@ try {
     check(run(pack, ["compile", specialWindowEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", classColorsEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", playerMapEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", auraContainerEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", auraCountdownEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", animationSpecEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", animationCycleEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", viewNodesEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -155,6 +167,11 @@ try {
     await copyFile(join(root, ".kumi/compiler/special-window.lua"), join(output, "special-window-native.lua"));
     await copyFile(join(root, ".kumi/compiler/class-colors.lua"), join(output, "class-colors-native.lua"));
     await copyFile(join(root, ".kumi/compiler/map-position.lua"), join(output, "player-map-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/aura-container.lua"), join(output, "aura-container-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/aura-countdown.lua"), join(output, "aura-countdown-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/spec.lua"), join(output, "animation-spec-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/cycle.lua"), join(output, "animation-cycle-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/view-nodes.lua"), join(output, "view-nodes-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -194,6 +211,9 @@ try {
     assert.match(record.stderr, /Object spread requires a proven native record/u);
     const restEscape = compileFixture(escapingRest);
     assert.equal(restEscape.status, 1, restEscape.stderr);
+    const unknownHost = compileFixture(ambient);
+    assert.equal(unknownHost.status, 1, unknownHost.stderr);
+    assert.match(unknownHost.stderr, /Ambient value has no native host binding/u);
     assert.match(restEscape.stderr, /A forwarded rest sequence may only be read or spread/u);
     const impostor = run(pack, ["compile", foreignModule, "--workspace", root, "--tsconfig", foreignModuleConfig], clean);
     assert.equal(impostor.status, 1, impostor.stderr);
@@ -235,6 +255,8 @@ for (const [file, name] of [
     [secureControlsEntry, "secure-controls-legacy.lua"],
     [specialWindowEntry, "special-window-legacy.lua"],
     [classColorsEntry, "class-colors-legacy.lua"], [playerMapEntry, "player-map-legacy.lua"],
+    [auraContainerEntry, "aura-container-legacy.lua"], [auraCountdownEntry, "aura-countdown-legacy.lua"],
+    [animationSpecEntry, "animation-spec-legacy.lua"], [animationCycleEntry, "animation-cycle-legacy.lua"], [viewNodesEntry, "view-nodes-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -504,6 +526,36 @@ function(addon, native)
     assert(addon.updateLane(function() return control end, function() return -5 end) == 5)
     assert(control.a == 5 and control.b == 5)
     assert(addon.scanLanes() == 5)
+    local subject, expected, reads, tests = false, {}, 0, 0
+    local function read() reads = reads + 1; return subject end
+    local function candidate() tests = tests + 1; return expected end
+    assert(addon.selectCase(read, candidate) == "false" and tests == 0)
+    subject = expected
+    assert(addon.selectCase(read, candidate) == "identity" and tests == 1)
+    subject = nil
+    assert(addon.selectCase(read, candidate) == "nil" and tests == 2)
+    subject = {}
+    assert(addon.selectCase(read, candidate) == "other" and tests == 3 and reads == 4)
+    if native then
+        local same = { __eq = function() return true end }
+        setmetatable(subject, same)
+        setmetatable(expected, same)
+        assert(addon.selectCase(read, candidate) == "other")
+    end
+    local node, parent, trace = {}, nil, {}
+    local function get() trace[#trace + 1] = "base"; return parent end
+    local function slot() trace[#trace + 1] = "key"; return "a" end
+    local function active() trace[#trace + 1] = "argument"; return false end
+    assert(addon.readNested(get, slot, active) == nil and table.concat(trace, "|") == "base")
+    parent, trace = { nodes = { a = node } }, {}
+    assert(addon.readNested(get, slot, active) == nil and table.concat(trace, "|") == "base|key")
+    function node:read(value)
+        assert(self == node and value == false)
+        trace[#trace + 1] = "call"
+        return { done = value }
+    end
+    trace = {}
+    assert(addon.readNested(get, slot, active) == false and table.concat(trace, "|") == "base|key|argument|call")
     local records = addon.copyFlags()
     assert(records.defaults.count == 1 and records.first.count == 1 and records.second.count == 2)
     assert(records.second.value == false and records.second.visible == false and records.defaults.visible == nil)
@@ -546,6 +598,15 @@ function(addon, native)
     local range = addon.denseSlice(-2)
     assert(#range.selected == 1 and range.selected[1] == true and range.last == 2)
     assert(#range.full == 3 and range.full[1] == false and range.full[3] == false)
+    local bindings = {}
+    addon.bindingLoops(function(name, shown) bindings[#bindings + 1] = name .. ":" .. tostring(shown) end)
+    assert(table.concat(bindings, "|") == "first:false|second:true|first:false|second:false")
+    local shortened = addon.spliceSlots(-3, 2)
+    assert(shortened.values[1] == true and shortened.values[2] == true and shortened.values[3] == false
+        and shortened.values[5] == true)
+    -- The historical splice drops a shifted false. The native dense sequence keeps it.
+    if native then assert(#shortened.values == 5 and shortened.values[4] == false) else assert(shortened.values[4] == nil) end
+    assert(#shortened.removed == 2 and shortened.removed[1] == false and shortened.removed[2] == true)
     if native then
         assert(#addon.denseSlice(math.huge).selected == 0)
         assert(#addon.denseSlice(-math.huge).selected == 2)
@@ -1930,6 +1991,149 @@ function(fixture)
     assert(paint.set("checked", false) == base)
 end
 """
+aura_abi = """
+function(containerModule, countdown)
+    local parent, container, timers = {}, {}, {}
+    local nativeCalls, initialized, reused, refreshed = 0, 0, 0, 0
+    local groupEnabled, slotEnabled, groupLimit, filter, bound, shown = false, false, 0, nil, nil, false
+    local button = {}
+    AnchorUtil = { FlowDirection = { Right = 1, Down = 2 }, FlowLayoutAxis = { Horizontal = 3 } }
+    C_Timer = { After = function(delay, step) assert(delay == 0); timers[#timers + 1] = step end }
+    CreateFrame = function(kind, name, holder, template)
+        assert(kind == "AuraContainer" and name == nil and holder == parent and template == "CustomAuraContainerTemplate")
+        nativeCalls = nativeCalls + 1
+        return container
+    end
+    function container:SetPoint(point, holder, second) assert(self == container and point == "TOPLEFT" and holder == parent and second == point) end
+    function container:SetFlowLayoutAnchorPoint(point) assert(self == container and point == "TOPLEFT") end
+    function container:SetFlowLayoutGrowthDirection(x, y) assert(self == container and x == 1 and y == 2) end
+    function container:SetFlowLayoutAxis(axis) assert(self == container and axis == 3) end
+    function container:SetUnit(unit) assert(self == container); bound = unit end
+    function container:SetEnabled(value) assert(self == container and type(value) == "boolean") end
+    function container:Show() shown = true end
+    function container:Hide() shown = false end
+    function container:IsShown() return shown end
+    function container:UpdateAllAuras() refreshed = refreshed + 1 end
+    function container:AddAuraGroup(key, value, options)
+        assert(self == container and key == "buffs" and value == "HELPFUL" and options.maxFrameCount == 3)
+        assert(options.layout.elementWidth == 20 and options.layout.elementSpacingY == 2 and options.layout.layoutIndex == 1)
+        groupEnabled, groupLimit = true, options.maxFrameCount
+        options.initializeFrame(button)
+        options.initializeFrame(button)
+    end
+    function container:AddAuraSlot(key, value, options)
+        assert(self == container and key == "private" and value == "HARMFUL")
+        slotEnabled = true
+        options.initializeFrame({})
+    end
+    function container:SetAuraGroupFilterString(key, value) assert(key == "buffs"); filter = value end
+    function container:SetAuraGroupEnabled(key, value) assert(key == "buffs"); groupEnabled = value end
+    function container:SetAuraGroupMaxFrameCount(key, value) assert(key == "buffs"); groupLimit = value end
+    function container:SetAuraSlotEnabled(key, value) assert(key == "private"); slotEnabled = value end
+    local function init() initialized = initialized + 1 end
+    local group = { key = "buffs", filter = "HELPFUL", maxFrameCount = 3, initializeFrame = init }
+    local slot = { key = "private", filter = "HARMFUL", initializeFrame = init }
+    assert(not containerModule.createAuraContainer(parent, { anchor = "TOPLEFT", size = 20, gap = 2,
+        groups = { group, group } }).ok and nativeCalls == 0)
+    local built = containerModule.createAuraContainer(parent, { anchor = "TOPLEFT", size = 20, gap = 2,
+        groups = { group }, slots = { slot }, onReusedFrame = function() reused = reused + 1 end })
+    assert(built.ok, built.reason)
+    local handle = built.value
+    assert(nativeCalls == 1 and handle.frame == container and initialized == 2 and reused == 1 and not shown)
+    assert(handle.activate("player").ok and bound == "player" and shown and refreshed == 1)
+    assert(handle.activate("player").ok and refreshed == 1)
+    assert(handle.rebind("target", { { key = "buffs", filter = "HELPFUL|PLAYER" } }).ok)
+    assert(bound == "target" and filter == "HELPFUL|PLAYER" and #timers == 1)
+    assert(handle.retire().ok and bound == "none" and not groupEnabled and not slotEnabled and groupLimit == 0 and not shown)
+    timers[1]()
+    assert(not handle.activate("player").ok and not shown)
+
+    local allocated, formatter = 0, nil
+    local cool, text = {}, {}
+    Enum = { NumericRuleFormatRounding = { Down = 0, Up = 1, Nearest = 2 } }
+    function cool:SetCountdownFormatter(value) assert(self == cool); formatter = value end
+    C_StringUtil = { CreateNumericRuleFormatter = function()
+        allocated = allocated + 1
+        return { SetBreakpoints = function(self, rules) self.rules = rules end }
+    end }
+    assert(countdown.setAuraCountdownFormat(cool, 0 / 0, "compact").ok)
+    local compact = assert(formatter)
+    assert(#compact.rules == 4 and compact.rules[1].format == "%.0f" and compact.rules[2].threshold == 60)
+    assert(compact.rules[4].threshold == 86400 and compact.rules[4].components[1].div == 86400)
+    assert(countdown.setAuraCountdownFormat(cool, 0, "compact").ok and allocated == 1 and formatter == compact)
+    assert(countdown.setAuraCountdownFormat(cool).ok and formatter == nil)
+    function button:SetApplicationCount(region, options)
+        assert(self == button and region == text)
+        formatter = options and options.formatter
+    end
+    assert(countdown.bindAuraStackText(button, text, { showSingle = false }).ok and formatter == nil)
+    assert(countdown.bindAuraStackText(button, text, { showSingle = false, warningThreshold = 4 }).ok)
+    assert(formatter.rules[2].threshold == 2 and formatter.rules[3].format == "|cffff4040%d|r")
+end
+"""
+animation_abi = """
+function(module, cycle)
+    local function near(actual, expected) return math.abs(actual - expected) < 0.00001 end
+    local planned = module.planAnimation({ steps = {
+        { id = "enter", alpha = {0, 1}, duration = 0.2 },
+        { at = "<", scale = {1, 2}, duration = 0.4 },
+        { move = {2, -3}, duration = 0.5 },
+        { rotate = 45, duration = 0.1 },
+        { flipbook = { rows = 2, columns = 2, frames = 3 }, duration = 0.4 },
+        { alpha = {1, 0}, duration = 0.3 },
+    } })
+    assert(planned.ok, planned.reason)
+    assert(near(planned.value.steps[2].start, 0) and near(planned.value.steps[3].start, 0.4))
+    assert(near(planned.value.length, 1.7) and module.finalAlpha(planned.value) == 0)
+    assert(not module.planAnimation({ steps = {{ alpha = { 0, 1.1 }, duration = 1 }} }).ok)
+    assert(not module.planAnimation({ steps = {{ flipbook = { rows = 2, columns = 2, frames = 5 }, duration = 1 }} }).ok)
+    local input = { { t = 0, v = 0, ease = "inOut" }, { t = 1, v = 10 } }
+    local baked = cycle.cycleAnimation({ period = 2, phase = 0.5, x = input })
+    assert(baked.ok, baked.reason)
+    local steps = baked.value.steps
+    assert(#input == 2 and input[1].ease == "inOut" and #steps == 3 and baked.value.loop == "repeat")
+    assert(near(steps[1].duration, 0.5) and steps[1].move[1] == 5 and steps[1].ease == "out")
+    assert(near(steps[2].duration, 1) and steps[2].move[1] == -10)
+    assert(near(steps[3].duration, 0.5) and steps[3].move[1] == 5 and steps[3].ease == "in")
+end
+"""
+view_nodes_abi = """
+function(module, runtimeFixture)
+    local runtime = runtimeFixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local owner = runtime.scope()
+    local shell = { scope = owner }
+    local rootNative = {}
+    local chipNative = { rects = 0 }
+    function chipNative:GetRect()
+        assert(self == chipNative)
+        self.rects = self.rects + 1
+        return 12, 34, 80, 40
+    end
+    function chipNative:IsForbidden() return false end
+    function chipNative:IsAnchoringSecret() return false end
+    function chipNative:IsVisible() return true end
+    local root = module.mountViewNode(owner, shell, "frame", rootNative, { id = "root" })
+    local child = owner.fork()
+    local group = module.mountLogicalGroup(child, root)
+    local chip = module.mountViewNode(child, group, "button", chipNative, { id = "chip", className = "action", ["data-mode"] = "fast" })
+    local outer, inner
+    assert(module.finishViewNode(owner, root, function(view) outer = view end) == nil)
+    assert(module.finishViewNode(child, chip, function(view) inner = view end) == nil)
+    assert(outer.firstChild == inner and outer.lastChild == inner and inner.parent == outer)
+    assert(outer:querySelector("#chip").value == inner and inner:closest("#root").value == outer)
+    assert(inner.native == chipNative and inner.data.mode == "fast" and inner:isShown())
+    local rect = inner:rect()
+    assert(rect.left == 12 and rect.bottom == 34 and rect.width == 80 and rect.height == 40 and chipNative.rects == 1)
+    function chipNative:IsAnchoringSecret() return true end
+    assert(inner:rect() == nil and chipNative.rects == 1)
+    local retired = inner
+    child.dispose()
+    assert(inner == nil and retired.native == nil and outer.firstChild == nil)
+    assert(outer:querySelector("#chip").value == nil)
+    owner.dispose()
+    assert(outer == nil)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -1984,6 +2188,11 @@ for variant in ["legacy", "native"]:
         state.eval(special_window_abi)(state.execute((directory / ("special-window-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         state.eval(multi_abi)(state.execute((directory / ("class-colors-" + variant + ".lua")).read_text(encoding="utf-8")),
             state.execute((directory / ("player-map-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(aura_abi)(state.execute((directory / ("aura-container-" + variant + ".lua")).read_text(encoding="utf-8")),
+            state.execute((directory / ("aura-countdown-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(animation_abi)(state.execute((directory / ("animation-spec-" + variant + ".lua")).read_text(encoding="utf-8")),
+            state.execute((directory / ("animation-cycle-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(view_nodes_abi)(state.execute((directory / ("view-nodes-" + variant + ".lua")).read_text(encoding="utf-8")), scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

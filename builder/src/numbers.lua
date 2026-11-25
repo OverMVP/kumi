@@ -2,6 +2,10 @@ local function numberFinite(value)
     return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
 
+local function numberNaN(value)
+    return type(value) == "number" and value ~= value
+end
+
 local function numberInteger(value)
     return numberFinite(value) and value % 1 == 0
 end

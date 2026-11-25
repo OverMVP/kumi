@@ -1,6 +1,7 @@
 # Working on kumi
 
 - Follow [the shared Lua runtime contract](docs/shared-lua-runtime.md) when generating or loading addon bundles.
+- Native compilation rejects ambient values without a verified host binding. Check actual native calls and scoped cleanup in the Lua 5.1 regressions before adding an adapter to the compiled surface.
 
 - Keep TSX, reactive scheduling, context, and themes in `src/`. It has no game, DOM, or addon dependencies.
 - Expose stores in `@kumi/state`, form controllers in `@kumi/form`, and route matching in `@kumi/router`.

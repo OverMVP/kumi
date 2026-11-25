@@ -64,10 +64,8 @@ function countdownFormatter(decimals?: number, style?: string): NumericFormatter
             components: [{ div: 60 }, { mod: 60 }] });
     }
     if (format !== "seconds") {
-        rules.push(
-            { threshold: 3600, format: "%dh", rounding: rounding.Up, step: 1, components: [{ div: 3600 }] },
-            { threshold: 86400, format: "%dd", rounding: rounding.Up, step: 1, components: [{ div: 86400 }] },
-        );
+        rules.push({ threshold: 3600, format: "%dh", rounding: rounding.Up, step: 1, components: [{ div: 3600 }] });
+        rules.push({ threshold: 86400, format: "%dd", rounding: rounding.Up, step: 1, components: [{ div: 86400 }] });
     }
 
     const formatter = createRuleFormatter(rules);
@@ -124,7 +122,8 @@ function getWarningColor(color: WarningColor | undefined): WarningColor {
 function warningCurve(seconds: number, color: WarningColor): ColorCurve | undefined {
     const create = api.C_CurveUtil?.CreateColorCurve;
     const createColor = rawField<(this: void, red: number, green: number, blue: number, alpha: number) => unknown>(api, "CreateColor");
-    const step = api.Enum?.LuaCurveType?.Step;
+    const curveTypes = api.Enum?.LuaCurveType;
+    const step = curveTypes?.Step;
     if (create === undefined || createColor === undefined || step === undefined) return undefined;
     const [r, g, b] = color;
     const key = seconds + ":" + r + "," + g + "," + b;
@@ -149,7 +148,8 @@ export function bindAuraDurationText(button: DurationButton, text: FontString, {
     const bind = button.SetDurationText;
     if (bind === undefined) return fail("Aura button does not accept duration text");
     const seconds = tonumber(reveal(warningSeconds)) ?? 0;
-    const property = api.Enum?.DurationTextBindingProperty?.RemainingDuration;
+    const properties = api.Enum?.DurationTextBindingProperty;
+    const property = properties?.RemainingDuration;
     const curve = property !== undefined && Number.isFinite(seconds) && seconds > 0
         ? warningCurve(seconds, getWarningColor(warningColor))
         : undefined;
@@ -165,7 +165,8 @@ function stackFormatter(showSingle: boolean, threshold: number, color: WarningCo
     const key = String(showSingle) + ":" + threshold + ":" + r + "," + g + "," + b;
     const cached = stackFormatters[key];
     if (cached !== undefined) return cached;
-    const rounding = api.Enum?.NumericRuleFormatRounding?.Down;
+    const roundings = api.Enum?.NumericRuleFormatRounding;
+    const rounding = roundings?.Down;
     if (rounding === undefined) return undefined;
 
     const first = { threshold: showSingle ? 1 : 2, format: "%d", rounding, step: 1 };

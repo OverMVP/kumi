@@ -66,6 +66,24 @@ local function arraySplice(array, offset, count)
     return removed
 end
 
+local function arraySpliceInsert(array, offset, count, ...)
+    local length = #array
+    local first = arrayOffset(offset, length, 0)
+    local removedCount = count ~= nil and count > 0 and math.min(length - first, math.floor(count)) or 0
+    local removed = {}
+    for index = 1, removedCount do removed[index] = array[first + index] end
+    local insertedCount = select("#", ...)
+    local shift = insertedCount - removedCount
+    if shift > 0 then
+        for index = length, first + removedCount + 1, -1 do array[index + shift] = array[index] end
+    elseif shift < 0 then
+        for index = first + removedCount + 1, length do array[index + shift] = array[index] end
+        for index = length, length + shift + 1, -1 do array[index] = nil end
+    end
+    for index = 1, insertedCount do array[first + index] = select(index, ...) end
+    return removed
+end
+
 local function arraySort(array, compare)
     if compare == nil then table.sort(array)
     else table.sort(array, function(left, right) return compare(left, right) < 0 end) end
