@@ -28,7 +28,7 @@ import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
-import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
+import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup } from "./layout-view";
 import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
     type NativeStateColor, type TextColorStateChange } from "./state-paint";
@@ -109,6 +109,8 @@ export interface NativeListboxSkin extends NativeControlSkinStyle {
 
 export interface NativeViewOptions extends NativeTextHost {
     bindings?: "manual";
+    /** Observe successful layout passes and the native geometry and visibility writes they commit. */
+    layoutDiagnostics?: NativeLayoutDiagnostics;
     /** Mount textures and text directly on a borrowed frame. Disposal hides only the new regions. */
     regionsOnly?: boolean;
     /**
@@ -699,7 +701,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         && geometry.width === undefined && geometry.style?.width === undefined) geometry = { ...geometry, fullWidth: true };
     const flex = flow !== undefined && node.props.anchor === undefined && node.props.style?.position !== "absolute"
         ? attachLayoutItem(flow, frame, parent, geometry, scope, container)
-        : container ? mountLayoutRoot(frame, parent, geometry, scope) : undefined;
+        : container ? mountLayoutRoot(frame, parent, geometry, scope, options.layoutDiagnostics) : undefined;
     if (flex?.ok === false) return flex;
     const paint = createNativePaintState(style, environment);
     const endBefore = options.frameEndBefore?.(parent, node.props);

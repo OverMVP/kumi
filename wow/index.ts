@@ -61,6 +61,7 @@ export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationR
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { applyFrameScale, mountNative, mountNativeRangeArt, statusBarValue } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
+export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";
 export type { CreateScrollArea, ScrollArea } from "./scroll-view";
 export { protect } from "./protect";

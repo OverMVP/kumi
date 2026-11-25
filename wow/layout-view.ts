@@ -17,6 +17,12 @@ type RectParent = { IsRectValid?(this: RectParent): unknown };
 type Measure = NonNullable<FlexNode["measure"]>;
 type Role = "region" | "anchor" | "ancestor";
 type LayoutFailure = Failure & { readonly combat?: true };
+type LayoutWrites = { count: number };
+
+export interface NativeLayoutDiagnostics {
+    enabled(this: void): boolean;
+    committed(this: void, writes: number): void;
+}
 
 const layoutJob = { label: "Native layout" };
 const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
@@ -266,8 +272,9 @@ export class NativeLayoutItem {
         }
     }
 
-    commitVisibility(): void {
+    commitVisibility(writes?: LayoutWrites): void {
         this.region.SetShown(this.shown && this.visual);
+        if (writes !== undefined) writes.count++;
         this.group.visibility.delete(this);
     }
 
@@ -298,23 +305,25 @@ export class NativeLayoutItem {
     }
 
     /** Places the region; true when its anchor or size changed (a candidate for `repairAnchor`). */
-    commit(rect: LayoutRect): boolean {
+    commit(rect: LayoutRect, writes?: LayoutWrites): boolean {
         const previous = this.lastRect;
         const { region, parent } = this;
         let moved = false;
         if (this.inFlow && (previous === undefined || previous.x !== rect.x || previous.y !== rect.y)) {
             if (previous === undefined) region.ClearAllPoints();
             region.SetPoint("TOPLEFT", parent, "TOPLEFT", rect.x, -rect.y);
+            if (writes !== undefined) writes.count += previous === undefined ? 2 : 1;
             moved = true;
         }
         if (previous === undefined || previous.width !== rect.width || previous.height !== rect.height) {
             region.SetSize(Math.max(sliver, rect.width), Math.max(sliver, rect.height));
+            if (writes !== undefined) writes.count++;
             moved = true;
         }
         if (previous === undefined || previous.width !== rect.width) this.afterWidth?.(rect.width);
         this.lastRect = rect;
         if (previous === undefined || reveal(region.IsShown()) !== (this.shown && this.visual)) {
-            this.commitVisibility();
+            this.commitVisibility(writes);
         }
         return moved && this.inFlow;
     }
@@ -381,13 +390,13 @@ function finiteLayout(result: FlexLayout): boolean {
         && result.children.every(child => finiteLayout(child));
 }
 
-function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixel: number, moved: NativeLayoutItem[]): void {
+function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixel: number, moved: NativeLayoutItem[], writes?: LayoutWrites): void {
     const rect = result.rect;
-    if (tree.item.commit(snappedRect(rect, origin, pixel))) moved.push(tree.item);
+    if (tree.item.commit(snappedRect(rect, origin, pixel), writes)) moved.push(tree.item);
     const entries = tree.entries;
     if (entries === undefined) return;
     const point = { ...rect, x: origin.x + rect.x, y: origin.y + rect.y };
-    for (let index = 0; index < entries.length; index++) commitTree(entries[index], result.children[index], point, pixel, moved);
+    for (let index = 0; index < entries.length; index++) commitTree(entries[index], result.children[index], point, pixel, moved, writes);
 }
 
 function readableString(value: unknown): string | undefined {
@@ -485,7 +494,8 @@ function localPixel(frame: Frame): number {
     return validNumber(scale) && scale > 0 && validNumber(screenHeight) && screenHeight > 0 ? 768 / screenHeight / scale : 1;
 }
 
-export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope): Result<NativeLayoutItem> {
+export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
+    diagnostics?: NativeLayoutDiagnostics): Result<NativeLayoutItem> {
     // The root keeps its own anchors: layout only reads the parent's width, so the parent is not an anchor target.
     const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;
@@ -536,14 +546,16 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             committing = true;
             const moved: NativeLayoutItem[] = [];
-            commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved);
-            for (const item of [...visibility]) item.commitVisibility();
+            const writes = diagnostics?.enabled() === true ? { count: 0 } : undefined;
+            commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved, writes);
+            for (const item of [...visibility]) item.commitVisibility(writes);
             if (moved.length > 0) {
                 const queued = new Set(pending);
                 for (const item of moved) if (!queued.has(item)) pending.push(item);
                 repairs = 0;
                 scope.frameJobs.queue(repairKey, repair, repairJob);
             }
+            if (writes !== undefined) diagnostics?.committed(writes.count);
             return ok(undefined);
         });
         committing = false;
