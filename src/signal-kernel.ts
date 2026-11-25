@@ -1,0 +1,30 @@
+import type { Equality, Ref } from "./reactivity";
+
+/** Internal Lua codegen boundary. The owner supplies the reactive graph operations. */
+export function createSignalFactory<Dependency>(
+    track: (this: void, dependency: Dependency) => void,
+    notify: (this: void, dependency: Dependency) => void,
+    makeDependency: (this: void) => Dependency,
+): <Value>(this: void, initial: Value, equals?: Equality<Value>) => Ref<Value> {
+    class Signal<Value> implements Ref<Value> {
+        private readonly observers = makeDependency();
+
+        constructor(private current: Value, private readonly equals: Equality<Value> | true = true) {}
+
+        get value(): Value {
+            track(this.observers);
+            return this.current;
+        }
+
+        set value(next: Value) {
+            const { current, equals } = this;
+            if (equals === true) {
+                if (next === current) return;
+            } else if (equals !== false && equals(current, next)) return;
+            this.current = next;
+            notify(this.observers);
+        }
+    }
+
+    return (initial, equals) => new Signal(initial, equals);
+}

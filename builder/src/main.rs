@@ -10,6 +10,8 @@ mod compiler;
 mod config;
 mod entries;
 mod lua_data;
+mod native_ir;
+mod native_signal;
 mod routes;
 mod wow_client;
 mod wow_types;
@@ -49,6 +51,10 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut routes_only = false;
     let mut routes_dir = None;
     let mut compile_source = None;
+    let mut native_emission = false;
+    let mut native_ir = None;
+    let mut native_out = None;
+    let mut native_kernels = "none";
     let mut image_source = None;
     let mut image_output = None;
     let mut image_input_tga = false;
@@ -69,6 +75,16 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "wow-api" => api_only = true,
             "routes" => routes_only = true,
             "compile" => compile_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "emit-native" => native_emission = true,
+            "--ir" => native_ir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--out" => native_out = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--native-kernels" => {
+                native_kernels = match args.next().as_deref() {
+                    Some("none") => "none",
+                    Some("signal") => "signal",
+                    _ => return Err("Expected --native-kernels none or signal".into()),
+                };
+            }
             "image" => image_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-output" => image_output = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-input-tga" => image_input_tga = true,
@@ -106,6 +122,18 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         }
     }
     let output = workspace.join(if dev { ".kumi" } else { "build" });
+    if native_emission {
+        let input = native_ir.ok_or("emit-native requires --ir")?;
+        let target = native_out.ok_or("emit-native requires --out")?;
+        compiler::emit_native(&workspace.join(input), &workspace.join(target))?;
+        return Ok(true);
+    }
+    if native_ir.is_some() || native_out.is_some() {
+        return Err("--ir and --out require emit-native".into());
+    }
+    if native_kernels == "signal" && !lua_only {
+        return Err("--native-kernels signal requires --lua-only".into());
+    }
     if let Some(input) = image_source {
         let output = image_output.ok_or("Expected --image-output for image")?;
         let source = if input == Path::new("-") {
@@ -187,6 +215,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                         .args(["scripts/build.mjs", module])
                         .env("KUMI_OUTPUT", &output)
                         .env("KUMI_PACK_BIN", &executable)
+                        .env("KUMI_NATIVE_KERNELS", native_kernels)
                         .stdin(Stdio::inherit());
                     if let Some(entry) = entries.get(module) {
                         command.env("KUMI_BUNDLE_ENTRY", entry);

@@ -1,5 +1,6 @@
 import type { Cancel, Job, Scheduler } from "./scheduler";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
+import { createSignalFactory } from "./signal-kernel";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -80,29 +81,10 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
     return result;
 }
 
-class Signal<T> implements Ref<T> {
-    private readonly observers: Dependency = new Set();
-
-    // A present default avoids a Lua descriptor-chain lookup for an absent field on every write.
-    constructor(private current: T, private readonly equals: Equality<T> | true = true) {}
-
-    get value(): T {
-        track(this.observers);
-        return this.current;
-    }
-
-    set value(next: T) {
-        const { current, equals } = this;
-        if (equals === true) {
-            if (next === current) return;
-        } else if (equals !== false && equals(current, next)) return;
-        this.current = next;
-        notify(this.observers);
-    }
-}
+const newSignal = createSignalFactory(track, notify, () => new Set<Observer>());
 
 export function ref<T>(value: T, options?: RefOptions<T>): Ref<T> {
-    return new Signal(value, options?.equals);
+    return newSignal(value, options?.equals);
 }
 
 class Computed<T> implements ReadonlyRef<Result<T>> {

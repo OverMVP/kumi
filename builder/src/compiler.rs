@@ -236,3 +236,10 @@ pub fn compile(project: &Path, source: &Path, output: &Path, check: bool) -> Com
     println!("{} -> {}", source.display(), output.display());
     Ok(())
 }
+
+pub fn emit_native(input: &Path, output: &Path) -> Compile<()> {
+    let ir = crate::native_ir::read_signal(input)?;
+    let lua = crate::native_signal::emit(ir);
+    fs::write(output, lua)?;
+    Ok(())
+}

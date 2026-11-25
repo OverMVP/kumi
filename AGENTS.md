@@ -186,6 +186,8 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 `kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
 
+The opt-in native Signal kernel replaces the internal factory module in the WoW bundle. Keep its TypeScript fallback and Rust emission in sync. The owner supplies tracking, notification, and dependency creation. The Lua backend keeps the public `ref().value` interface.
+
 `createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Service modules declare local providers with typed tokens and factories and export only registered tokens. Provider dependencies resolve inside the owning module. Keep raw host data outside the inter-module import graph. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`. Providers can inject `moduleScope` with a host fork function. Register cleanup as resources are acquired. Failed attempts dispose their own scope and preserve resolved import scopes.
 
 Frame wrappers expose typed `GetScript` for saving native handlers. Use `MinimapFrame` to type the native map with the client-generated zoom and mask methods. Adapters that restore subscriptions on Blizzard-owned frames can use `FrameEventRegistration` with `FrameMap`.
