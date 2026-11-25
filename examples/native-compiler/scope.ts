@@ -43,3 +43,9 @@ export function readOnce(left: (this: void) => boolean | undefined, right: (this
 export function shouldShow(visible: boolean | undefined, check: (this: void) => boolean) {
     return !visible || check();
 }
+
+export function readFields(source?: { label?: string; visible: boolean }) {
+    if (!source) return undefined;
+    const { label: caption, visible } = source;
+    return { caption, visible };
+}

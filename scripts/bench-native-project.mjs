@@ -235,6 +235,15 @@ function(addon)
     assert(left == 2 and right == 1)
     assert(addon.shouldShow(nil, default) == true and right == 1)
     assert(addon.shouldShow(true, default) == true and right == 2)
+    assert(addon.readFields(nil) == nil)
+    local reads = {}
+    local record = setmetatable({}, { __index = function(_, key)
+        reads[#reads + 1] = key
+        if key == "visible" then return false end
+    end })
+    local fields = addon.readFields(record)
+    assert(fields.caption == nil and fields.visible == false)
+    assert(table.concat(reads, "|") == "label|visible")
 end
 """
 collection_abi = """

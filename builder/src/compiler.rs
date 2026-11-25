@@ -241,6 +241,30 @@ impl<'a> Emitter<'a> {
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
+                ("object-local", fields)
+                    if !fields.is_empty() && fields.len().is_multiple_of(2) =>
+                {
+                    let (pairs, _) = fields.as_chunks::<2>();
+                    let names = pairs
+                        .iter()
+                        .map(|field| identifier(field[0]))
+                        .collect::<Compile<Vec<_>>>()?;
+                    writeln!(out, "{pad}local {}", names.join(", "))?;
+                    writeln!(out, "{pad}do")?;
+                    writeln!(
+                        out,
+                        "{pad}    local source = {}",
+                        self.expression(indent + 1)?
+                    )?;
+                    for (field, name) in pairs.iter().zip(names) {
+                        writeln!(
+                            out,
+                            "{pad}    {name} = source[{}]",
+                            quote(&decode(field[1])?)
+                        )?;
+                    }
+                    writeln!(out, "{pad}end")?;
+                }
                 ("local-function", [name, parameters @ ..]) => {
                     let name = identifier(name)?;
                     let parameters = parameters

@@ -91,7 +91,8 @@ function reference(symbol, node) {
 function booleanCondition(node) {
     const type = checker.getTypeAtLocation(node);
     const alternatives = type.isUnion() ? type.types : [type];
-    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Never) || value.getCallSignatures().length > 0)) {
+    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Never | T.Object)
+        || value.getCallSignatures().length > 0)) {
         unsupported(node, "Use an explicit comparison in a condition");
     }
     expression(node);
@@ -289,6 +290,15 @@ function localDeclaration(node) {
     const [declaration, ...rest] = node.declarationList.declarations;
     if (rest.length) unsupported(node, "Expected one local per statement");
     const initializer = declaration.initializer;
+    if (ts.isObjectBindingPattern(declaration.name)) {
+        if (!initializer || !declaration.name.elements.length) unsupported(declaration, "Expected an initialized object binding");
+        const bindings = declaration.name.elements.flatMap(element => {
+            if (element.dotDotDotToken || element.initializer) unsupported(element);
+            return [identifier(element.name), text(propertyName(element.propertyName ?? element.name))];
+        });
+        emit("object-local", ...bindings);
+        return expression(initializer);
+    }
     if (ts.isArrayBindingPattern(declaration.name)) {
         if (!initializer || !ts.isCallExpression(initializer) || initializer.flags & ts.NodeFlags.OptionalChain) {
             unsupported(node, "Array assignment currently requires a direct Lua multiple return call");
