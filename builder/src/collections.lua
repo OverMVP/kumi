@@ -127,5 +127,9 @@ do
             owner.cursors[cursor] = true
             return step, cursor
         end,
+        values = function(owner)
+            if getmetatable(owner) == set then return collections.iterate(owner) end
+            return ipairs(owner)
+        end,
     }
 end

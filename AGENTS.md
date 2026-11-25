@@ -193,6 +193,8 @@ Preserve native class receivers and the ordinary Lua access path for user getter
 
 Bind host globals through the SDK locations that declare the host ABI. Keep secret values behind the existing guards. Use raw tables for frame registries and preserve optional arguments through the `wow/frames.ts` host calls.
 
+Preserve native hook installation guards and listener lifetime. A listener added during dispatch joins the next event, and a disposed owner stops receiving calls.
+
 Bind native pattern operations through `wow/lua-string.ts`. Preserve Lua iterator calls and multiple results. In ordinary TypeScript tuple destructuring, evaluate the source once and apply defaults only to absent positions.
 
 Preserve the order of receiver lookup and arguments in an optional call. A missing receiver or callback skips arguments, and an explicit native `this` still receives its original object. Named re-exports and namespace imports resolve to the same module instance as direct imports. Default style exports keep their own tables, and star exports follow the checker's binding selection.

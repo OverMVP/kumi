@@ -1,4 +1,5 @@
 import { currentScope } from "../src/reactive-scope";
+import { ownedSet, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
@@ -26,7 +27,7 @@ interface Listener {
 
 interface Entry {
     installed: boolean;
-    listeners: Set<Listener>;
+    listeners: OwnedSet<Listener>;
 }
 
 type Slots = Partial<Record<string, Entry | false>>;
@@ -45,7 +46,7 @@ function nativeFailure(problem: unknown) {
 
 function subscribe(entry: Entry, scope: RuntimeScope, callback: Callback): Result<Cancel> {
     const listener: Listener = { scope, callback };
-    let listeners: Set<Listener> | undefined = entry.listeners;
+    let listeners: OwnedSet<Listener> | undefined = entry.listeners;
     function cancel() {
         if (listeners === undefined) return;
         listeners.delete(listener);
@@ -104,7 +105,7 @@ function register(registry: object, frame: Frame, key: string, callback: Callbac
 
         const prepared = prepare();
         if (!prepared.ok) return prepared;
-        const entry: Entry = { installed: false, listeners: new Set() };
+        const entry: Entry = { installed: false, listeners: ownedSet<Listener>() };
         const registered = subscribe(entry, scope, callback);
         if (!registered.ok) return registered;
         if (slots === undefined) {

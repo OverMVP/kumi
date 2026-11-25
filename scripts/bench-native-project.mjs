@@ -944,6 +944,53 @@ function(fixture)
     assert(scope.dispose().ok and colors.count() == 0 and pending == nil)
 end
 """
+hooks_abi = """
+function(fixture)
+    local protected, lockdown = true, true
+    InCombatLockdown = function() return lockdown end
+    local didReport = 0
+    geterrorhandler = function() return function(reason)
+        assert(reason == "hook error")
+        didReport = didReport + 1
+    end end
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, {})
+    local scope = runtime.scope()
+    local installs, delivery = 0, nil
+    local frame = {
+        IsForbidden = function() return false end,
+        IsProtected = function() return protected, false end,
+        HasScript = function(_, script) return script == "OnEnter" end,
+        HookScript = function(_, script, callback)
+            assert(script == "OnEnter")
+            installs = installs + 1
+            delivery = callback
+        end,
+    }
+    assert(not fixture.hookScript(frame, "OnEnter", function() end, scope).ok and installs == 0)
+    lockdown = false
+    local actions, follower = 0, nil
+    local first = fixture.hookScript(frame, "OnEnter", function(self, ...)
+        local flag, gap, later, trailing = ...
+        assert(self == frame and flag == false and gap == nil and later == 43 and trailing == nil)
+        assert(select("#", ...) == 4)
+        actions = actions + 1
+        if not follower then
+            follower = fixture.hookScript(frame, "OnEnter", function() actions = actions + 10 end, scope)
+            assert(follower.ok)
+        else error("hook error", 0) end
+    end, scope)
+    assert(first.ok and installs == 1)
+    delivery(frame, false, nil, 43, nil)
+    assert(actions == 1 and didReport == 0)
+    delivery(frame, false, nil, 43, nil)
+    assert(actions == 12 and didReport == 1 and installs == 1)
+    assert(scope.dispose().ok)
+    delivery(frame, false, nil, 43, nil)
+    assert(actions == 12 and didReport == 1)
+    InCombatLockdown = nil
+    geterrorhandler = nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1031,6 +1078,7 @@ for variant in ["legacy", "native"]:
         state.eval(text_abi)(scheduled)
         state.eval(host_settings_abi)(scheduled)
         state.eval(color_abi)(scheduled)
+        state.eval(hooks_abi)(scheduled)
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

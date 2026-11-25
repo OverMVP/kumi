@@ -70,9 +70,9 @@ const hostGlobals = new Map([
     ["pcall", ["wow/protect.ts"]],
     ["_G", ["wow/native.ts"]],
     ["issecretvalue", ["wow/native.ts"]],
-    ["rawget", ["wow/lua-table.ts", "wow/frames.ts"]],
-    ["rawset", ["wow/lua-table.ts", "wow/frames.ts"]],
-    ["setmetatable", ["wow/lua-table.ts"]],
+    ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts"]],
+    ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts"]],
+    ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
     ["string", ["wow/lua-string.ts"]],
     ["CreateFrame", ["wow/frames.ts"]],
 ]);
@@ -269,6 +269,16 @@ function nativeArrayReference(node) {
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts");
 }
 
+function arrayOrSetReference(node) {
+    const declaration = ts.isIdentifier(node) && valueSymbol(node)?.valueDeclaration;
+    if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.getSourceFile() !== node.getSourceFile()
+        || !(declaration.parent.flags & ts.NodeFlags.Const) || !declaration.initializer
+        || !ts.isConditionalExpression(declaration.initializer)) return false;
+    const { whenTrue, whenFalse } = declaration.initializer;
+    return collectionReference(whenTrue) === "set" && denseArrayReference(whenFalse)
+        || denseArrayReference(whenTrue) && collectionReference(whenFalse) === "set";
+}
+
 function nativeRest(node) {
     if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
         return nativeRest(node.expression);
@@ -377,7 +387,8 @@ function recordKey(value) {
     const type = nativeBase(value);
     if (type.isUnion()) return type.types.every(recordKey);
     if (type.isIntersection()) return type.types.some(recordKey);
-    return Boolean(type.flags & (T.StringLike | T.NumberLike));
+    return Boolean(type.flags & (T.StringLike | T.NumberLike) || value.flags & T.TypeParameter
+        && (checker.isTypeAssignableTo(value, checker.getStringType()) || checker.isTypeAssignableTo(value, checker.getNumberType())));
 }
 
 function recordType(value) {
@@ -568,12 +579,12 @@ function optionalCall(node, signature) {
     callArguments(node.arguments);
 }
 
-function call(node, multi = false) {
+function call(node, mode = "scalar") {
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
     const brand = checker.getReturnTypeOfSignature(signature).getProperty("__tstlMultiReturn");
-    if (multi && !brand) unsupported(node, "Array assignment requires a declared Lua multiple return");
-    if (!multi && brand) unsupported(node, "Destructure a Lua multiple return in a single declaration");
+    if (mode === "multi" && !brand) unsupported(node, "Array assignment requires a declared Lua multiple return");
+    if (mode === "scalar" && brand) unsupported(node, "Destructure a Lua multiple return in a single declaration");
     if (brand) {
         const generated = ts.resolveModuleName("@kumi/wow-generated", node.getSourceFile().fileName, options, ts.sys)
             .resolvedModule?.resolvedFileName;
@@ -884,10 +895,8 @@ function expression(node) {
             if (checker.isArrayType(type) || checker.isTupleType(type)) unsupported(node, "Array length requires a proven dense representation");
         }
         if (node.flags & ts.NodeFlags.OptionalChain) {
-            const type = checker.getTypeAtLocation(node.expression);
-            const alternatives = type.isUnion() ? type.types : [type];
-            if (!node.questionDotToken ||
-                !alternatives.every(value => value.flags & (T.Object | T.Null | T.Undefined | T.Never))) {
+            const type = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
+            if (!node.questionDotToken || !tableType(type)) {
                 unsupported(node, "Optional access requires a table or undefined");
             }
             emit("optional-property", text(node.name.text));
@@ -1114,7 +1123,7 @@ function localDeclaration(declaration) {
             if (!ts.isCallExpression(initializer) || initializer.flags & ts.NodeFlags.OptionalChain
                 || bindings.some(element => element.initializer)) unsupported(declaration, "Destructure native multiple results directly, without defaults");
             emit("multi-local", ...locals);
-            return call(initializer, true);
+            return call(initializer, "multi");
         }
         if (!knownTuple(type) && !nativeArrayReference(initializer)) unsupported(declaration, "Array destructuring requires a native tuple or sequence");
         emit("tuple-local", ...locals.map((name, index) => bindings[index].initializer ? `${name}:default` : name));
@@ -1129,9 +1138,10 @@ function localDeclaration(declaration) {
 
 function forOf(node) {
     const kind = collectionReference(node.expression);
-    const array = nativeArrayReference(node.expression);
+    const array = nativeArrayReference(node.expression) || knownTuple(checker.getTypeAtLocation(node.expression));
+    const arrayOrSet = arrayOrSetReference(node.expression);
     const iterator = nativeLuaStringCall(node.expression, "gmatch");
-    if ((!kind && !array && !iterator) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
+    if ((!kind && !array && !arrayOrSet && !iterator) || kind === "weakmap" || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
         unsupported(node, "Iteration currently requires a native collection and a const binding");
     }
@@ -1140,6 +1150,8 @@ function forOf(node) {
     if (iterator) {
         if (!ts.isIdentifier(name)) unsupported(name, "This native iterator uses a single capture");
         emit("for-native-iterator", continued, identifier(name));
+    } else if (arrayOrSet) {
+        emit("for-array-or-set", continued, identifier(name));
     } else if (array) {
         if (ts.isIdentifier(name)) emit("for-array", continued, identifier(name));
         else if (denseArrayReference(node.expression) && ts.isArrayBindingPattern(name)) {
@@ -1248,7 +1260,7 @@ function statement(node) {
         }
         if (ts.isCallExpression(value)) {
             emit("effect");
-            return expression(value);
+            return call(value, "discard");
         }
         if (ts.isBinaryExpression(value) && [K.PlusEqualsToken, K.MinusEqualsToken].includes(value.operatorToken.kind)) {
             emit("effect-value");

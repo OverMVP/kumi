@@ -729,10 +729,16 @@ impl<'a> Emitter<'a> {
                     }
                     writeln!(out, "{pad}end")?;
                 }
-                ("for-array", [mode @ ("0" | "1"), name]) => {
+                ("for-array" | "for-array-or-set", [mode @ ("0" | "1"), name]) => {
                     let name = identifier(name)?;
                     let source = self.expression(indent)?;
-                    writeln!(out, "{pad}for _, {name} in ipairs({source}) do")?;
+                    let iterator = if tag == "for-array-or-set" {
+                        self.collections = true;
+                        "collections.values"
+                    } else {
+                        "ipairs"
+                    };
+                    writeln!(out, "{pad}for _, {name} in {iterator}({source}) do")?;
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
