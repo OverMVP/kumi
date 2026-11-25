@@ -1,4 +1,3 @@
-local collections
 do
     local nilKey, nanKey = {}, {}
     local weakKeys = { __mode = "k" }

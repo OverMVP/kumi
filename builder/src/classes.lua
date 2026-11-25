@@ -18,8 +18,6 @@ local classPrototype = function(methods, getters, setters)
     }
 end
 
-local classPrototypes = setmetatable({}, { __mode = "k" })
-
 local function classValue(construct, prototype, methods, statics, name)
     local class = setmetatable(statics, { __call = function(_, ...) return construct(...) end })
     class.name = name

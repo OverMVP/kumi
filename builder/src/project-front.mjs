@@ -1,11 +1,12 @@
 import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(resolve("package.json"));
 const ts = require("typescript");
-const [entry, workspace, sdk, tsconfig, mode] = process.argv.slice(2);
+const [entry, workspace, sdk, tsconfig, mode, link] = process.argv.slice(2);
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const entryPath = realpathSync(entry);
@@ -149,9 +150,10 @@ const presetServices = "dev/uikit/src/modules/presets/services/";
 const portraitEffects = "dev/uikit/src/shared/services/portrait-effects/";
 const typography = "dev/uikit/src/shared/services/typography.service.ts";
 const auraDiagnostics = "dev/uikit/src/shared/services/aura-diagnostics.service.ts";
+const coreBootstrap = "dev/uikit/src/app/bundles/core-bootstrap.bundle.ts";
 const addonHostGlobals = new Map([
     ["tonumber", [`${portraitEffects}portrait-auras.ts`, `${portraitEffects}portrait-effect-engine.ts`, `${presetServices}variant-snapshot.ts`, typography]],
-    ["tostring", [`${presetServices}variant-snapshot.ts`, typography, "dev/uikit/src/shared/services/scoped-colors.service.ts"]],
+    ["tostring", [`${presetServices}variant-snapshot.ts`, typography, "dev/uikit/src/shared/services/scoped-colors.service.ts", coreBootstrap]],
     ["next", [`${presetServices}variant-snapshot.ts`]],
     ["table", [`${presetServices}variant-snapshot.ts`]],
     ["pairs", [auraDiagnostics, ...["variant-snapshot.ts", "color-presets.service.ts", "variants.service.ts"].map(file => presetServices + file)]],
@@ -159,8 +161,10 @@ const addonHostGlobals = new Map([
     ["error", [`${portraitEffects}portrait-effect-layers.ts`]],
     ["math", [`${portraitEffects}portrait-effect-particle-orbits.ts`]],
     ["wipe", [`${portraitEffects}portrait-effect-particles.ts`]],
-    ["GetLocale", [typography]], ["STANDARD_TEXT_FONT", [typography]], ["CreateFont", [typography]], ["string", [typography]],
+    ["GetLocale", [typography]], ["STANDARD_TEXT_FONT", [typography]], ["CreateFont", [typography]], ["string", [typography, coreBootstrap]],
     ["UIParent", [`${presetServices}wizard-layout-overview.ts`]],
+    ...["_G", "LibStub", "C_AddOns", "GetAddOnMetadata", "ChatTypeInfo", "DEFAULT_CHAT_FRAME", "date", "pcall"]
+        .map(name => [name, [coreBootstrap]]),
 ]);
 
 function hostGlobal(symbol) {
@@ -247,6 +251,9 @@ function reference(symbol, node) {
     if (hostGlobal(symbol)) return emit("global", symbol.name);
     const addonGlobal = addonBinding(symbol);
     if (addonGlobal) return emit("addon-global", addonGlobal);
+    if (addon && symbol?.name === "$vararg" && nativeLuaDeclaration(symbol.valueDeclaration) && realpathSync(node.getSourceFile().fileName) === entryPath) {
+        return emit("addon-global", "addonArgs");
+    }
     if (symbol?.declarations?.some(declaration => ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)) {
         unsupported(node, "Ambient value has no native host binding");
     }
@@ -518,9 +525,13 @@ function nativeArrayReference(node) {
 
 function luaArrayAbiReference(node) {
     if (!usesLuaTableAbi(node)) return false;
-    const type = nativeBase(checker.getNonNullableType(checker.getTypeAtLocation(node)));
-    const alternatives = type.isUnion() ? type.types : [type];
-    return alternatives.every(value => checker.isArrayType(value) || checker.isTupleType(value));
+    function arrayStorage(value) {
+        const type = nativeBase(value);
+        if (type.isUnion()) return type.types.every(arrayStorage);
+        if (type.isIntersection()) return type.types.some(arrayStorage);
+        return checker.isArrayType(type) || checker.isTupleType(type);
+    }
+    return arrayStorage(checker.getNonNullableType(checker.getTypeAtLocation(node)));
 }
 
 function arrayOrSetReference(node) {
@@ -681,11 +692,13 @@ function tableType(value) {
 function addonSource(node) {
     if (!addon) return false;
     const source = node.getSourceFile();
-    if (!addonSourceFiles.has(source)) {
-        const nestedWorkspace = workspaceRoot !== sdkRoot && inRoot(sdkRoot, workspaceRoot);
-        addonSourceFiles.set(source, inRoot(workspaceRoot, source.fileName) && (nestedWorkspace || !inRoot(sdkRoot, source.fileName)));
-    }
+    if (!addonSourceFiles.has(source)) addonSourceFiles.set(source, addonOwnsPath(source.fileName));
     return addonSourceFiles.get(source);
+}
+
+function addonOwnsPath(path) {
+    const nestedWorkspace = workspaceRoot !== sdkRoot && inRoot(sdkRoot, workspaceRoot);
+    return inRoot(workspaceRoot, path) && (nestedWorkspace || !inRoot(sdkRoot, path));
 }
 
 function usesLuaTableAbi(node) {
@@ -2129,6 +2142,16 @@ function statement(node, predeclared = []) {
     if (ts.isSwitchStatement(node)) return nativeSwitch(node);
     if (ts.isExpressionStatement(node)) {
         const value = node.expression;
+        if (ts.isDeleteExpression(value)) {
+            const target = value.expression;
+            if (!ts.isElementAccessExpression(target) || target.flags & ts.NodeFlags.OptionalChain || !nativeArrayReference(target.expression)) {
+                unsupported(value, "Delete requires a direct Lua array slot");
+            }
+            emit("lua-array-write");
+            expression(target.expression);
+            numericIndex(target.argumentExpression);
+            return emit("literal", "nil");
+        }
         if ((ts.isPrefixUnaryExpression(value) || ts.isPostfixUnaryExpression(value))
             && (value.operator === K.PlusPlusToken || value.operator === K.MinusMinusToken)) {
             emit("effect-value");
@@ -2206,6 +2229,14 @@ function inRoot(root, file) {
     return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
 }
 
+function moduleIdentity(path, source) {
+    if (!link) return;
+    const sdkFile = inRoot(sdkRoot, path) && !addonOwnsPath(path);
+    const name = relative(sdkFile ? sdkRoot : workspaceRoot, path).replaceAll("\\", "/");
+    const key = `${sdkFile ? "sdk" : "addon"}/${name}`;
+    emit("linked-module", text(key), createHash("sha256").update(source).digest("hex"));
+}
+
 function directTexture(node) {
     const specifier = node.moduleSpecifier;
     if (!addon || !ts.isStringLiteral(specifier) || !/^\.{1,2}[/\\].+\.tga$/i.test(specifier.text)) return;
@@ -2222,6 +2253,7 @@ function directTexture(node) {
     if (!textureIds.has(path)) {
         const id = ids.size + textureIds.size + 1;
         textureIds.set(path, id);
+        if (link) emit("linked-module", text(`asset/${path}`), createHash("sha256").update(readFileSync(requested)).digest("hex"));
         emit("direct-tga", id, text(path));
     }
     return textureIds.get(path);
@@ -2385,12 +2417,12 @@ async function visit(file, origin) {
         unsupported(origin, `Circular runtime import: ${cycle.join(" -> ")}`);
     }
     stack.push(path);
-    const addonStartup = addon && path === entryPath && !file.statements.some(node =>
-        ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node) && node.body);
+    const addonStartup = addon && path === entryPath;
 
     if (relative(sdkRoot, path).replaceAll("\\", "/") === "src/signal-kernel.ts") {
         const frontend = await import(pathToFileURL(resolve(sdkRoot, "builder/src/ts-lower.mjs")).href);
         const lowered = frontend.lowerSignalFactory(ts, program, sdkRoot, file.fileName);
+        moduleIdentity(path, file.text);
         emit("native-signal", ids.size + textureIds.size + 1, lowered.source, lowered.fingerprint);
     } else {
         rememberForwardedRest(file);
@@ -2442,6 +2474,7 @@ async function visit(file, origin) {
                 imports.push(["import", identifier(element.name), id, text((element.propertyName ?? element.name).text)]);
             }
         }
+        moduleIdentity(path, file.text);
         emit("module", ids.size + textureIds.size + 1);
         for (const dependency of imports) emit(...dependency);
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);

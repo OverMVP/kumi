@@ -54,6 +54,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut compile_config = None;
     let mut compile_sdk = None;
     let mut compile_addon = false;
+    let mut compile_link = None;
     let mut native_emission = false;
     let mut native_ir = None;
     let mut native_out = None;
@@ -81,6 +82,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--tsconfig" => compile_config = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--addon-entry" => compile_addon = true,
+            "--addon-link" => compile_link = Some(args.next().ok_or_else(value)?),
             "emit-native" => native_emission = true,
             "--ir" => native_ir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--out" => native_out = Some(PathBuf::from(args.next().ok_or_else(value)?)),
@@ -157,6 +159,12 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         return Err("--image-input-tga requires the image command".into());
     }
     if let Some(input) = compile_source {
+        if compile_link
+            .as_ref()
+            .is_some_and(|stamp| !compile_addon || stamp.trim().is_empty())
+        {
+            return Err("--addon-link requires --addon-entry and a build stamp".into());
+        }
         let input = absolute(workspace.join(input))?;
         let stem = input
             .file_stem()
@@ -174,12 +182,16 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                 output: &output.join("compiler").join(format!("{stem}.lua")),
                 check,
                 addon: compile_addon,
+                link: compile_link.as_deref(),
             },
         )?;
         return Ok(true);
     }
-    if compile_config.is_some() || compile_sdk.is_some() || compile_addon {
-        return Err("--tsconfig, --sdk-root and --addon-entry require compile".into());
+    if compile_config.is_some() || compile_sdk.is_some() || compile_addon || compile_link.is_some()
+    {
+        return Err(
+            "--tsconfig, --sdk-root, --addon-entry and --addon-link require compile".into(),
+        );
     }
     if routes_only || routes_dir.is_some() {
         let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));

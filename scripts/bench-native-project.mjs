@@ -129,7 +129,8 @@ try {
 declare const UI: typeof import("@kumi/core");
 declare const t: (this: void, value: string) => string;
 `);
-    await writeFile(addonConfig, JSON.stringify({ extends: config, include: ["dev/uikit/src/platform/*.d.ts"] }));
+    await writeFile(addonConfig, JSON.stringify({ extends: config, include: ["dev/uikit/src/platform/*.d.ts"],
+        files: [join(root, "builder/native-lua.d.ts")] }));
     const texture = Buffer.alloc(18 + 2 * 4 * 3);
     texture[2] = 2;
     texture.writeUInt16LE(2, 12);
@@ -142,20 +143,23 @@ import again from "./Assets/quad.tga";
 import { ok } from "@kumi/core";
 declare const KumiUI: { active: boolean; events: (this: void, value: string) => void };
 declare const addonName: string;
-KumiUI.events(addonName);
+function announce(value: string) { KumiUI.events(value); }
+const [loadedName, loadedTable]: unknown[] = [...$vararg];
+if (loadedName === addonName) announce(addonName);
 const { active } = KumiUI;
 if (active === false) KumiUI.events(t("start"));
 export const metadata = quad;
 export const sameAsset = quad === again;
 export const sameCore = UI.ok === ok;
 export const started = active;
+export const sameArguments = loadedName === addonName && loadedTable === KumiUI;
 export const structural = (source: { hidden: boolean; kept?: boolean }) => {
     const { hidden, ...rest } = source;
     return { selected: hidden, copy: { ...source }, rest };
 };
 export const array = (values: (number | undefined)[]) => {
     const second = values[1];
-    values[1] = undefined;
+    delete values[1];
     return { second, length: values.length, items: values.map(value => value ?? 3) };
 };
 `);
@@ -303,6 +307,44 @@ export function iterate(source: (this: void) => LuaIterable<LuaMultiReturn<[stri
 `);
     check(run(pack, ["compile", rawEntry, "--workspace", addonWorkspace, "--sdk-root", root, "--tsconfig", rawConfig, "--dev"], clean));
     await copyFile(join(addonWorkspace, ".kumi/compiler/raw-lua.lua"), join(output, "raw-lua.lua"));
+    const registry = join(addonWorkspace, "linked-state.ts");
+    const owner = join(addonWorkspace, "linked-owner.ts");
+    const reader = join(addonWorkspace, "linked-reader.ts");
+    const retry = join(addonWorkspace, "linked-retry.ts");
+    const collections = relative(addonWorkspace, join(root, "src/owned-collections")).replaceAll("\\", "/");
+    const stateSource = `
+import { ref } from "@kumi/core";
+import { ownedMap } from "${collections}";
+export const signal = ref(false);
+export const map = ownedMap<string, boolean>();
+export class Widget { value = 12; }
+`;
+    await writeFile(registry, stateSource);
+    await writeFile(owner, 'export { signal, map, Widget } from "./linked-state";\n');
+    await writeFile(reader, `
+import { signal, map, Widget } from "./linked-state";
+export function inspect(value: unknown) {
+    const copy = new Map(map);
+    return { checked: signal.value, widget: value instanceof Widget, entry: copy.get("enabled"), kind: typeof Widget };
+}
+`);
+    await writeFile(retry, `
+declare const addonTable: { initialize: (this: void) => void };
+addonTable.initialize();
+export const ready = true;
+`);
+    async function linkFixture(file, artifact, stamp) {
+        check(run(pack, ["compile", file, "--workspace", addonWorkspace, "--sdk-root", root, "--tsconfig", rawConfig,
+            "--addon-entry", "--addon-link", stamp, "--dev"], clean));
+        const bundle = file.slice(addonWorkspace.length + 1).replace(/\.ts$/u, ".lua");
+        await copyFile(join(addonWorkspace, ".kumi/compiler", bundle), join(output, artifact));
+    }
+    await linkFixture(owner, "link-owner.lua", "fixture-build");
+    await linkFixture(reader, "link-reader.lua", "fixture-build");
+    await linkFixture(retry, "link-retry.lua", "fixture-build");
+    await linkFixture(reader, "link-stale.lua", "older-build");
+    await writeFile(registry, stateSource.replace("value = 12", "value = 13"));
+    await linkFixture(reader, "link-changed.lua", "fixture-build");
     check(run(pack, args, clean));
     check(run(pack, [...args, "--check"], clean));
     check(run(pack, ["compile", scopeEntry, ...args.slice(2)], clean));
@@ -2363,6 +2405,36 @@ end
 """
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
+linked.eval('''function(owner, reader, retrySource, stale, changed)
+    local app = {}
+    local expose = assert(loadstring(owner))
+    local inspect = assert(loadstring(reader))
+    local controls = expose("Addon", app)
+    controls.signal.value = true
+    controls.map:set("enabled", false)
+    local second = inspect("Addon", app)
+    local result = second.inspect(controls.Widget())
+    assert(result.checked and result.widget and result.entry == false and result.kind == "function")
+    assert(rawequal(expose("Addon", app), controls) and rawequal(inspect("Addon", app), second))
+    assert(assert(loadstring(owner))("Other", {}).signal.value == false)
+    local matchBuild, buildFailure = pcall(assert(loadstring(stale)), "Addon", app)
+    assert(not matchBuild and buildFailure:find("Native Kumi runtime mismatch", 1, true))
+    local matchModule, moduleFailure = pcall(assert(loadstring(changed)), "Addon", app)
+    assert(not matchModule and moduleFailure:find("Native Kumi module mismatch for addon/linked-state.ts", 1, true))
+    assert(second.inspect(controls.Widget()).checked)
+    local retry = assert(loadstring(retrySource))
+    local fault = {}
+    app.initialize = function() error(fault, 0) end
+    local succeeded, failure = pcall(retry, "Addon", app)
+    assert(not succeeded and failure == fault)
+    app.initialize = function() retry("Addon", app) end
+    local acyclic, cycle = pcall(retry, "Addon", app)
+    assert(not acyclic and cycle:find("Circular native Kumi initialization", 1, true))
+    local calls = 0
+    app.initialize = function() calls = calls + 1 end
+    assert(retry("Addon", app).ready and retry("Addon", app).ready and calls == 1)
+end''')(*[(directory / name).read_text(encoding="utf-8") for name in
+    ["link-owner.lua", "link-reader.lua", "link-retry.lua", "link-stale.lua", "link-changed.lua"]])
 linked.eval(r'''function(source)
     local seen = {}
     local app = { ID = "Core", active = false, L = function(key) return "locale:" .. key end,
@@ -2370,7 +2442,7 @@ linked.eval(r'''function(source)
     local chunk = assert(loadstring(source))
     local addon = chunk("Plugin", app)
     assert(#seen == 2 and seen[1] == "Plugin" and seen[2] == "locale:start")
-    assert(addon.started == false and addon.sameAsset and addon.sameCore)
+    assert(addon.started == false and addon.sameAsset and addon.sameCore and addon.sameArguments)
     local reads = 0
     local structural = addon.structural(setmetatable({ kept = false }, { __index = function(_, key)
         assert(key == "hidden"); reads = reads + 1; return false
