@@ -1,4 +1,5 @@
 import type { Element, ElementKey, UIElement } from "./elements";
+import type { OwnedArray, OwnedMap, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "./owned-collections";
 import { withReactiveScope } from "./reactive-scope";
 import { ref, type ReadonlyRef, type Ref } from "./reactivity";
 import { fail, ok, type Failure, type Result } from "./result";
@@ -38,7 +39,7 @@ const callbackProps = new Set(["onClick", "onChange", "onFocus", "onBlur", "onEn
 const descriptorProps = new Set(["style", "src", "items", "data"]);
 
 function propertyNames(props: Props) {
-    return Object.keys(props).filter(name => name !== "children" && name !== "key" && props[name] !== undefined);
+    return Object.keys(props).filter(name => name !== "children" && name !== "key" && props[name] !== undefined) as OwnedArray<string>;
 }
 
 function properties(node: UIElement): Props {
@@ -46,7 +47,9 @@ function properties(node: UIElement): Props {
 }
 
 function canBind(kind: UIElement["kind"], name: string) {
-    return layoutProps.has(name) || bindingProps[kind]?.has(name) === true;
+    if (layoutProps.has(name)) return true;
+    const local = bindingProps[kind] as OwnedSet<string> | undefined;
+    return local !== undefined && local.has(name);
 }
 
 function equivalent(left: unknown, right: unknown, depth: number): boolean {
@@ -61,7 +64,9 @@ function equivalent(left: unknown, right: unknown, depth: number): boolean {
 
 function compatible(current: UIElement, next: UIElement): boolean {
     if (current === next) return true;
-    if (current.kind !== next.kind || current.key !== next.key || current.children.length !== next.children.length) return false;
+    const currentChildren = current.children as OwnedArray<UIElement>;
+    const nextChildren = next.children as OwnedArray<UIElement>;
+    if (current.kind !== next.kind || current.key !== next.key || currentChildren.length !== nextChildren.length) return false;
     const previous = properties(current);
     const changed = properties(next);
     const names = propertyNames(previous);
@@ -75,14 +80,16 @@ function compatible(current: UIElement, next: UIElement): boolean {
             if (before.length !== propertyNames(after).length || before.some(variable => after[variable] === undefined)) return false;
         } else if (!equivalent(previous[name], changed[name], descriptorProps.has(name) ? 2 : 0)) return false;
     }
-    return current.children.every((child, index) => compatible(child, next.children[index]));
+    return currentChildren.every((child, index) => compatible(child, nextChildren[index]));
 }
 
 function validateOverflow(current: UIElement, next: UIElement): Failure | undefined {
     if (current === next || current.kind !== next.kind || current.key !== next.key) return;
     if (overflowOf(current) !== overflowOf(next)) return fail("CSS overflow is fixed at mount");
-    for (let index = 0; index < Math.min(current.children.length, next.children.length); index++) {
-        const invalid = validateOverflow(current.children[index], next.children[index]);
+    const currentChildren = current.children as OwnedArray<UIElement>;
+    const nextChildren = next.children as OwnedArray<UIElement>;
+    for (let index = 0; index < Math.min(currentChildren.length, nextChildren.length); index++) {
+        const invalid = validateOverflow(currentChildren[index], nextChildren[index]);
         if (invalid !== undefined) return invalid;
     }
 }
@@ -103,7 +110,7 @@ function boundProperty(value: unknown): Result<unknown> {
 }
 
 function bindRow(read: ReadNode, initial: UIElement, scope: RuntimeScope): UIElement {
-    const props = { ...properties(initial) };
+    const props = { ...properties(initial) as OwnedRecord<Props> };
     for (const name of propertyNames(props)) {
         if (canBind(initial.kind, name)) {
             props[name] = scope.computedResult(() => boundProperty(properties(read())[name]));
@@ -120,8 +127,9 @@ function bindRow(read: ReadNode, initial: UIElement, scope: RuntimeScope): UIEle
             };
         }
     }
-    const children = initial.children.map((child, index) => bindRow(() => read().children[index], child, scope));
-    return { ...initial, props, children } as UIElement;
+    const children = (initial.children as OwnedArray<UIElement>).map((child, index) => bindRow(
+        () => (read().children as OwnedArray<UIElement>)[index], child, scope));
+    return { ...initial as OwnedRecord<UIElement>, props, children } as UIElement;
 }
 
 function validateKey(key: ElementKey | undefined, seen: { has(this: object, key: ElementKey): boolean }): Failure | undefined {
@@ -142,11 +150,13 @@ function mountRow<View>(node: UIElement, scope: RuntimeScope, host: ListHost<Vie
 }
 
 function mountList<View>(read: (this: void) => readonly UIElement[], scope: RuntimeScope, host: ListHost<View>) {
-    let rows = new Map<ElementKey, Row<View>>();
+    let rows = new Map<ElementKey, Row<View>>() as OwnedMap<ElementKey, Row<View>>;
 
-    function reconcile(nodes: readonly UIElement[]): Failure | undefined {
+    function reconcile(input: readonly UIElement[]): Failure | undefined {
+        const nodes = input as OwnedReadonlyArray<UIElement>;
         const seen = new Set<ElementKey>();
-        for (const { key } of nodes) {
+        for (const node of nodes) {
+            const { key } = node;
             const invalid = validateKey(key, seen);
             if (invalid) return invalid;
             seen.add(key!);
@@ -174,7 +184,7 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
                 created.push(row.scope);
             }
             next.set(key, row);
-            order.push(row.view);
+            order.push(row.view!);
         }
 
         let failure: Failure | undefined;
@@ -184,7 +194,7 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
             if (!disposed.ok) failure ??= disposed;
         }
         for (const node of nodes) next.get(node.key!)!.tree.value = node;
-        rows = next;
+        rows = next as OwnedMap<ElementKey, Row<View>>;
         host.order(order);
         return failure;
     }
@@ -224,7 +234,7 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
         const candidate = scope.fork();
         const result = withReactiveScope(candidate, () => {
             const node = render(item, index, key);
-            return node.key === key ? node : { ...node, key };
+            return node.key === key ? node : { ...node as OwnedRecord<UIElement>, key };
         });
         return { candidate, result };
     }, ({ candidate, result }) => {
@@ -250,9 +260,11 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
                 return replacement;
             }
             mounted = replacement.value;
-            const retired = previous?.scope.dispose();
-            if (retired && !retired.ok) failure = retired;
-            if (previous) reorder();
+            if (previous) {
+                const retired = previous.scope.dispose();
+                if (!retired.ok) failure = retired;
+                reorder();
+            }
         }
 
         const retired = renderScope?.dispose();
@@ -272,7 +284,7 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
     keyBy: (this: void, item: Item, index: number) => Key,
     render: (this: void, item: Item, index: number, key: Key) => UIElement,
     usesIndex: boolean, scope: RuntimeScope, host: ListHost<View>): Failure | undefined {
-    let rows = new Map<Key, MapRow<Item, View>>();
+    let rows = new Map<Key, MapRow<Item, View>>() as OwnedMap<Key, MapRow<Item, View>>;
     let orderPending = false;
 
     function orderRows() {
@@ -288,9 +300,9 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
         });
     }
 
-    function readInputs(): Result<Map<Key, MapInput<Item>>> {
-        const inputs = new Map<Key, MapInput<Item>>();
-        const items = read();
+    function readInputs(): Result<OwnedMap<Key, MapInput<Item>>> {
+        const inputs = new Map<Key, MapInput<Item>>() as OwnedMap<Key, MapInput<Item>>;
+        const items = read() as OwnedReadonlyArray<Item>;
         let invalid: Failure | undefined;
         items.forEach((item, index) => {
             if (invalid) return;
@@ -305,7 +317,7 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
         return invalid ?? ok(inputs);
     }
 
-    function reconcile(inputs: Map<Key, MapInput<Item>>): Failure | undefined {
+    function reconcile(inputs: OwnedMap<Key, MapInput<Item>>): Failure | undefined {
         const next = new Map<Key, MapRow<Item, View>>();
         const created: RuntimeScope[] = [];
         for (const [key, input] of inputs) {
@@ -333,7 +345,7 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
             row.committedInput = input;
             row.input.value = input;
         }
-        rows = next;
+        rows = next as OwnedMap<Key, MapRow<Item, View>>;
         orderRows();
         return failure;
     }

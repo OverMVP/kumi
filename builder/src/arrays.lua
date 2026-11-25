@@ -78,6 +78,19 @@ local function arrayMap(array, map)
     return result
 end
 
+local function arrayFilter(array, test)
+    local result = {}
+    local write = 1
+    for index = 1, #array do
+        local item = array[index]
+        if test(item, index - 1, array) then
+            result[write] = item
+            write = write + 1
+        end
+    end
+    return result
+end
+
 local function arrayAppend(target, source)
     local offset = #target
     for index = 1, #source do target[offset + index] = source[index] end

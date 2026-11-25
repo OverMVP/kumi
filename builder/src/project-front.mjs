@@ -27,8 +27,42 @@ if (tsconfig) {
     declarations = config.fileNames.filter(file => file.endsWith(".d.ts"));
 }
 
-const program = ts.createProgram([entry, ...declarations], options);
-diagnostics(ts.getPreEmitDiagnostics(program));
+const moduleMarkers = new Set(["Module", "ModuleType", "Injectable", "Inject"]);
+
+function moduleMarker(symbol, name = symbol?.name) {
+    const declaration = symbol?.valueDeclaration;
+    const expected = moduleMarkers.has(name) ? "src/module.ts" : name === "OnEvent" ? "wow/module-events.ts" : undefined;
+    return expected !== undefined && symbol?.name === name && declaration
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === expected;
+}
+
+async function checkedProgram() {
+    const paths = [entry, ...declarations];
+    const host = ts.createCompilerHost(options);
+    const original = ts.createProgram(paths, options, host);
+    diagnostics(ts.getPreEmitDiagnostics(original));
+    const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile && file.text.includes("@")
+        && !/[\\/]node_modules[\\/]/i.test(file.fileName)
+        && (inRoot(workspaceRoot, file.fileName) || inRoot(sdkRoot, file.fileName)));
+    if (!candidates.length) return original;
+    const { transformModuleDeclarations } = await import(pathToFileURL(resolve(sdkRoot, "builder/module-declarations.mjs")).href);
+    const canonical = path => host.getCanonicalFileName(resolve(path));
+    const changes = new Map();
+    for (const file of candidates) {
+        const source = transformModuleDeclarations(ts, file.fileName, file.text, {
+            program: original, rejectUnknown: true, isMarkerSymbol: moduleMarker,
+        });
+        if (source !== undefined) changes.set(canonical(file.fileName), source);
+    }
+    if (!changes.size) return original;
+    const read = host.readFile;
+    host.readFile = file => changes.get(canonical(file)) ?? read(file);
+    const lowered = ts.createProgram(paths, options, host);
+    diagnostics(ts.getPreEmitDiagnostics(lowered));
+    return lowered;
+}
+
+const program = await checkedProgram();
 const checker = program.getTypeChecker();
 const { SyntaxKind: K, TypeFlags: T } = ts;
 const records = ["kumi-project-1"];
@@ -86,14 +120,6 @@ function hostGlobal(symbol) {
         && sources.includes(relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/")));
 }
 
-const moduleMarkers = new Set(["Module", "ModuleType", "Injectable", "Inject"]);
-
-function moduleMarker(symbol) {
-    const declaration = symbol?.valueDeclaration;
-    return moduleMarkers.has(symbol?.name) && declaration
-        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/module.ts";
-}
-
 function reference(symbol, node) {
     if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
@@ -111,6 +137,7 @@ function reference(symbol, node) {
     if (symbol.flags & ts.SymbolFlags.Alias && !bindings.has(symbol)) {
         unsupported(node, "Value requires a runtime import");
     }
+    if (moduleMarker(symbol)) unsupported(node, "Kumi module declaration must be lowered before linking");
     const declaration = symbol.valueDeclaration;
     if (declaration && ts.isVariableDeclaration(declaration) &&
         ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient) {
@@ -122,13 +149,15 @@ function reference(symbol, node) {
     emit("ref", binding(symbol, node));
 }
 
-function booleanCondition(node) {
-    const type = nativeBase(checker.getTypeAtLocation(node));
+function luaTruthValue(input) {
+    const type = nativeBase(input);
     const alternatives = type.isUnion() ? type.types : [type];
-    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object | T.NonPrimitive)
-        || value.getCallSignatures().length > 0)) {
-        unsupported(node, "Use an explicit comparison in a condition");
-    }
+    return alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object | T.NonPrimitive)
+        || value.getCallSignatures().length > 0);
+}
+
+function booleanCondition(node) {
+    if (!luaTruthValue(checker.getTypeAtLocation(node))) unsupported(node, "Use an explicit comparison in a condition");
     expression(node);
 }
 
@@ -288,8 +317,9 @@ function denseArrayReference(node) {
     if (ts.isCallExpression(node) && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
         && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "slice"
-        && arrayMethod(checker.getResolvedSignature(node)?.getDeclaration()) === "slice") {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && !(node.flags & ts.NodeFlags.OptionalChain)
+        && (node.expression.name.text === "slice" || node.expression.name.text === "filter")
+        && arrayMethod(checker.getResolvedSignature(node)?.getDeclaration()) === node.expression.name.text) {
         return denseArrayReference(node.expression.expression);
     }
     if (!ts.isIdentifier(node)) return false;
@@ -519,7 +549,8 @@ const numericMembers = {
     Number: { isFinite: "numberFinite", isInteger: "numberInteger" },
 };
 
-const arrayCallbacks = { every: "arrayEvery", some: "arraySome", forEach: "arrayForEach", map: "arrayMap", flatMap: "arrayFlatMap" };
+const arrayCallbacks = { every: "arrayEvery", some: "arraySome", forEach: "arrayForEach", map: "arrayMap",
+    filter: "arrayFilter", flatMap: "arrayFlatMap" };
 
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
@@ -707,6 +738,12 @@ function call(node, mode = "scalar") {
             return expression(node.arguments[0]);
         }
         if (Object.hasOwn(arrayCallbacks, method) && node.arguments.length === 1) {
+            if (method === "filter") {
+                const signatures = checker.getTypeAtLocation(node.arguments[0]).getCallSignatures();
+                if (!signatures.length || signatures.some(signature => !luaTruthValue(checker.getReturnTypeOfSignature(signature)))) {
+                    unsupported(node.arguments[0], "Array filter requires a predicate with a Lua-compatible truth value");
+                }
+            }
             emit("call", 2);
             emit("global", arrayCallbacks[method]);
             expression(target);
@@ -924,7 +961,9 @@ function expression(node) {
         return reference(symbol, node);
     }
     if (ts.isPropertyAccessExpression(node)) {
-        const member = valueSymbol(node.name)?.valueDeclaration;
+        const symbol = valueSymbol(node.name);
+        if (moduleMarker(symbol)) unsupported(node, "Kumi module declaration must be lowered before linking");
+        const member = symbol?.valueDeclaration;
         if (member && ts.isMethodDeclaration(member) && ts.isClassDeclaration(member.parent)) {
             unsupported(node, "A class method requires its receiver at the call site");
         }
@@ -1527,6 +1566,20 @@ function moduleInitializer(node) {
             if (staticArguments) return;
             const target = checker.getAliasedSymbol(symbol);
             const declaration = target.valueDeclaration;
+            if (target.name === "defineModule" && declaration && node.arguments.length === 1
+                && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/module.ts") {
+                let argument = node.arguments[0];
+                if (ts.isIdentifier(argument)) {
+                    const metadata = checker.getSymbolAtLocation(argument)?.valueDeclaration;
+                    if (metadata && ts.isVariableDeclaration(metadata) && metadata.getSourceFile() === node.getSourceFile()
+                        && metadata.parent.flags & ts.NodeFlags.Const) argument = metadata.initializer;
+                }
+                while (argument && (ts.isAsExpression(argument) || ts.isParenthesizedExpression(argument)
+                    || ts.isSatisfiesExpression(argument))) argument = argument.expression;
+                if (argument && ts.isObjectLiteralExpression(argument) && argument.properties.some(property =>
+                    ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+                    && property.name.text === "providers")) return moduleInitializer(node.arguments[0]);
+            }
             if (target.name === "createSignalFactory" && declaration &&
                 relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/signal-kernel.ts"
                 && node.arguments.every(arg => ts.isIdentifier(arg) || ts.isArrowFunction(arg))) return;

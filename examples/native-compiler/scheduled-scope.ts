@@ -1,4 +1,6 @@
-import { createScope, ref } from "../../src/reactivity";
+import { createElement, type ElementKey } from "../../src/elements";
+import { jsxMap } from "../../src/keyed-list";
+import { createScope, ref, type ReadonlyRef } from "../../src/reactivity";
 import { attachMediaReads, createMediaHooks, createMediaObserver, markMediaReads, type MediaRead } from "../../src/media-query";
 import { createModuleContainer, defineModule, moduleInput, moduleScope, type ModuleDeclaration } from "../../src/module";
 import { ownedMap } from "../../src/owned-collections";
@@ -134,6 +136,10 @@ export function scopedModules(parent: RuntimeScope, source: SourceSettings, trac
     const rejected = modules.resolve(rollback);
     const retry: ModuleDeclaration<SourceSettings> = { kind: "module", id: "rollback", initialize: () => ok(source) };
     return { missing, ready, cached, cycle, rejected, retry: modules.resolve(retry) };
+}
+
+export function keyedRows(items: ReadonlyRef<readonly { id: ElementKey; title: string }[]>) {
+    return jsxMap(() => items.value, item => item.id, item => createElement("text", { value: item.title }));
 }
 
 interface Settings {

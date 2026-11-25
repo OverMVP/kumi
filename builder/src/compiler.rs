@@ -130,7 +130,7 @@ impl<'a> Emitter<'a> {
                 "global",
                 [name @ ("isLuaArray" | "arrayIncludes" | "arrayIndexOf" | "arrayJoin"
                 | "arraySlice" | "arrayTakeTail" | "arraySort" | "arrayEvery" | "arraySome"
-                | "arrayForEach" | "arrayMap" | "arrayFlatMap")],
+                | "arrayForEach" | "arrayMap" | "arrayFilter" | "arrayFlatMap")],
             ) => {
                 self.arrays = true;
                 Ok((*name).into())

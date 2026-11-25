@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { transformModuleDeclarations } from "../builder/module-declarations.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pack = process.argv[2] && resolve(process.argv[2]);
@@ -35,6 +36,7 @@ const kumiLayoutEntry = join(root, "examples/native-compiler/kumi-layout.tsx");
 const gridEntry = join(root, "src/grid-tracks.ts");
 const tokensEntry = join(root, "src/css-tokens.ts");
 const classesEntry = join(root, "src/style-classes.ts");
+const decoratedEntry = join(root, "examples/native-compiler/decorated-module.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -55,6 +57,8 @@ const detachedMethod = join(fixtures, "detached-method.ts");
 const foreignRecord = join(fixtures, "foreign-record.ts");
 const escapingRest = join(fixtures, "escaping-rest.ts");
 const stylesheet = join(fixtures, "stylesheet.ts");
+const foreignModule = join(fixtures, "foreign-module.ts");
+const foreignModuleConfig = join(fixtures, "foreign-module.json");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -73,6 +77,10 @@ await writeFile(join(fixtures, "style.module.scss.ts"), 'export default { opacit
 await writeFile(join(fixtures, "style-index.ts"), 'export * from "./style.module.scss";\nexport { default as style } from "./style.module.scss";\nexport const mode = "wrapper";\n');
 await writeFile(stylesheet, 'import style from "./style.module.scss";\nimport * as library from "./style-index";\n'
     + 'export function read() { return { mode: library.mode, included: library.visible, style, matches: style === library.style }; }\n');
+await writeFile(join(fixtures, "package-lookalike.ts"), 'export function Module(): ClassDecorator { return () => {}; }\n');
+await writeFile(foreignModule, 'import { Module } from "@kumi/core";\n@Module()\nexport class Panel {}\n');
+await writeFile(foreignModuleConfig, JSON.stringify({ compilerOptions: { experimentalDecorators: true,
+    paths: { "@kumi/core": ["./package-lookalike.ts"] } }, files: ["./foreign-module.ts"] }));
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -93,6 +101,7 @@ try {
     check(run(pack, ["compile", gridEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", tokensEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", classesEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", decoratedEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -103,6 +112,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/grid-tracks.lua"), join(output, "grid-native.lua"));
     await copyFile(join(root, ".kumi/compiler/css-tokens.lua"), join(output, "tokens-native.lua"));
     await copyFile(join(root, ".kumi/compiler/style-classes.lua"), join(output, "classes-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/decorated-module.lua"), join(output, "decorated-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -143,6 +153,9 @@ try {
     const restEscape = compileFixture(escapingRest);
     assert.equal(restEscape.status, 1, restEscape.stderr);
     assert.match(restEscape.stderr, /A forwarded rest sequence may only be read or spread/u);
+    const impostor = run(pack, ["compile", foreignModule, "--workspace", root, "--tsconfig", foreignModuleConfig], clean);
+    assert.equal(impostor.status, 1, impostor.stderr);
+    assert.match(impostor.stderr, /foreign-module\.ts:2:\d+: Unsupported WoW decorator/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
     check(compileFixture(stylesheet));
@@ -167,10 +180,21 @@ for (const [file, name] of [
     [kumiLayoutEntry, "kumi-layout-legacy.lua"],
     [gridEntry, "grid-legacy.lua"], [tokensEntry, "tokens-legacy.lua"],
     [classesEntry, "classes-legacy.lua"],
+    [decoratedEntry, "decorated-legacy.lua"],
 ]) {
-    const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
+    const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
-    });
+    };
+    const host = ts.createCompilerHost(luaOptions);
+    if (file === decoratedEntry) {
+        const original = ts.createProgram([file], luaOptions, host);
+        const readSource = host.readFile;
+        host.readFile = path => {
+            const source = readSource(path);
+            if (source !== undefined) return transformModuleDeclarations(ts, path, source, { program: original, rejectUnknown: true }) ?? source;
+        };
+    }
+    const program = ts.createProgram([file], luaOptions, host);
     const errors = ts.getPreEmitDiagnostics(program);
     if (errors.length) throw new Error(ts.formatDiagnostics(errors, display));
     const legacy = new Transpiler().emit({ program });
@@ -1081,6 +1105,73 @@ function(fixture)
     assert(owner.dispose().ok and phases[5] == "dispose module")
 end
 """
+keyed_abi = """
+function(fixture)
+    local step
+    local driver = { start = function(nextStep)
+        assert(step == nil)
+        step = nextStep
+        return function() if step == nextStep then step = nil end end
+    end }
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
+    local owner = runtime.scope()
+    local first, second = { id = "a", title = "First" }, { id = "b", title = "Second" }
+    local inputs = fixture.scheduledScope(function() error("unexpected timer") end).ref({ first, second })
+    local mounted, ordered = {}, {}
+    local tree = fixture.keyedRows(inputs)
+    local function flush()
+        for _ = 1, 10 do
+            if not step then return end
+            local current = step
+            if current() == nil and step == current then step = nil end
+        end
+        error("keyed rows did not settle")
+    end
+    assert(tree.props.mount(owner, {
+        mount = function(node, scope)
+            assert(node.kind == "text")
+            local view = { key = node.key }
+            mounted[#mounted + 1] = view
+            scope.onDispose(function() view.closed = true end)
+            local subscription = scope.watch(function() return node.props.value.value end, function(result)
+                assert(result.ok)
+                view.text = result.value
+            end, true)
+            if not subscription.ok then return subscription end
+            return { ok = true, value = view }
+        end,
+        order = function(rows) ordered = rows end,
+    }) == nil)
+    assert(#mounted == 2 and ordered[1] == mounted[1] and ordered[2] == mounted[2])
+    assert(mounted[1].text == "First" and mounted[2].text == "Second")
+    inputs.value = { second, { id = "a", title = "Updated" } }
+    flush()
+    assert(#mounted == 2 and ordered[1] == mounted[2] and ordered[2] == mounted[1] and mounted[1].text == "Updated")
+    inputs.value = { second }
+    flush()
+    assert(#ordered == 1 and ordered[1] == mounted[2] and mounted[1].closed and not mounted[2].closed)
+    assert(owner.dispose().ok and mounted[2].closed)
+    inputs.value = { first }
+    flush()
+    assert(#mounted == 2 and step == nil)
+end
+"""
+decorated_abi = """
+function(fixture)
+    local result = fixture.read()
+    assert(result.ok and result.value.panel.active == false)
+    result.value.panel.flags.active = true
+    assert(result.value.panel.active == true)
+    local result = fixture.theme()
+    assert(result.ok)
+    local theme = result.value
+    assert(theme.name.value == "Default" and theme.tokens.value.enabled and theme.tokens.value.gap == 5)
+    assert(theme.select("Compact").ok)
+    assert(theme.name.value == "Compact" and theme.tokens.value.enabled == false and theme.tokens.value.gap == 0)
+    assert(not theme.select("Missing").ok and theme.name.value == "Compact")
+    assert(theme.select("Default").ok and theme.tokens.value.enabled)
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1171,6 +1262,8 @@ for variant in ["legacy", "native"]:
         state.eval(hooks_abi)(scheduled)
         state.eval(protected_layout_abi)(scheduled)
         state.eval(providers_abi)(scheduled)
+        state.eval(keyed_abi)(scheduled)
+        state.eval(decorated_abi)(state.execute((directory / ("decorated-" + variant + ".lua")).read_text(encoding="utf-8")))
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

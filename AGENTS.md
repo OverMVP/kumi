@@ -126,6 +126,7 @@
 - Use `createElement` and `Fragment` as the named classic JSX factories in native examples. Keep examples in the standalone typecheck and put the starter runtime and native mount in its entry point.
 - Preserve JSX attribute evaluation, component and fragment order and text normalization when passing TSX to classic factories. Exercise the fixture on Lua 5.1 with the standalone and previous compilers.
 - Compile module containers through the ordinary service runtime. Exercise import deduplication, cached resolution, cycle paths, failed scope cleanup and retry with both Lua 5.1 outputs.
+- Recognize build decorators through symbols declared by the selected SDK. Type-check transformed source before Rust lowering. Exercise keyed list identity, ordered delivery, and disposal in Lua 5.1.
 - Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
