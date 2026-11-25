@@ -37,6 +37,7 @@ const gridEntry = join(root, "src/grid-tracks.ts");
 const tokensEntry = join(root, "src/css-tokens.ts");
 const classesEntry = join(root, "src/style-classes.ts");
 const decoratedEntry = join(root, "examples/native-compiler/decorated-module.ts");
+const cvarsEntry = join(root, "wow/cvars.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -102,6 +103,7 @@ try {
     check(run(pack, ["compile", tokensEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", classesEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", decoratedEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", cvarsEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -113,6 +115,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/css-tokens.lua"), join(output, "tokens-native.lua"));
     await copyFile(join(root, ".kumi/compiler/style-classes.lua"), join(output, "classes-native.lua"));
     await copyFile(join(root, ".kumi/compiler/decorated-module.lua"), join(output, "decorated-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/cvars.lua"), join(output, "cvars-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -181,6 +184,7 @@ for (const [file, name] of [
     [gridEntry, "grid-legacy.lua"], [tokensEntry, "tokens-legacy.lua"],
     [classesEntry, "classes-legacy.lua"],
     [decoratedEntry, "decorated-legacy.lua"],
+    [cvarsEntry, "cvars-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -1172,6 +1176,34 @@ function(fixture)
     assert(theme.select("Default").ok and theme.tokens.value.enabled)
 end
 """
+cvars_abi = """
+function(fixture)
+    local settings = { graphicsProjectedTextures = "0", SpellQueueWindow = "0" }
+    local writes = 0
+    _G.C_CVar = {
+        GetCVar = function(name) return settings[name] end,
+        GetCVarDefault = function(name) return name == "graphicsProjectedTextures" and "1" or "400" end,
+        SetCVar = function(name, value) settings[name] = value; writes = writes + 1; return true end,
+        GetCVarInfo = function(name) return settings[name], "1", true, false, nil, false, true end,
+    }
+    _G.C_Console = { GetAllCommands = function()
+        return { { command = "graphicsProjectedTextures", help = "Draw effects", commandType = 3 },
+                 { command = "help", commandType = 1 }, { command = "SpellQueueWindow", commandType = 3 } }
+    end }
+    _G.Enum = { ConsoleCommandType = { Cvar = 3 } }
+    local controls = fixture.cvars
+    assert(controls.read("graphicsProjectedTextures") == false and controls.read("SpellQueueWindow") == 0)
+    assert(controls.readDefault("graphicsProjectedTextures") == true and controls.readDefault("SpellQueueWindow") == 400)
+    assert(not controls.write("SpellQueueWindow", 401).ok and writes == 0)
+    assert(controls.write("graphicsProjectedTextures", true).ok and settings.graphicsProjectedTextures == "1" and writes == 1)
+    local info = fixture.rawCVars.readInfo("graphicsProjectedTextures")
+    assert(info.value == "1" and info.account and info.character == false and info.locked == nil and info.secure == false and info.readOnly)
+    local entries = fixture.rawCVars.list()
+    assert(#entries == 2 and entries[1].name == "graphicsProjectedTextures" and entries[1].help == "Draw effects")
+    assert(entries[2].name == "SpellQueueWindow" and entries[2].help == "")
+    _G.C_CVar, _G.C_Console, _G.Enum = nil, nil, nil
+end
+"""
 kumi_layout_abi = """
 function(fixture)
     local reads = 0
@@ -1264,6 +1296,7 @@ for variant in ["legacy", "native"]:
         state.eval(providers_abi)(scheduled)
         state.eval(keyed_abi)(scheduled)
         state.eval(decorated_abi)(state.execute((directory / ("decorated-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(cvars_abi)(state.execute((directory / ("cvars-" + variant + ".lua")).read_text(encoding="utf-8")))
         layout = state.execute((directory / ("layout-" + variant + ".lua")).read_text(encoding="utf-8")).view()
         assert layout.kind == "frame" and layout.props.width == 420 and layout.props.height == 120 and layout.props.visible
         assert layout.first.kind == "label" and layout.first.props.caption == "Kumi & WoW"

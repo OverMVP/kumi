@@ -1523,6 +1523,18 @@ function staticData(node) {
         && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && staticData(property.initializer));
 }
 
+function initializedCVarFactory(node) {
+    const declaration = checker.getResolvedSignature(node)?.getDeclaration();
+    if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.name) return false;
+    const source = relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/");
+    const name = declaration.name.text;
+    if (source === "src/cvars.ts") {
+        return name === "defineCVars" && node.arguments.length === 1
+            || (name === "integer" || name === "oneOf") && node.arguments.every(staticData);
+    }
+    return source === "wow/cvars.ts" && name === "createWoWCVars" && node.arguments.length === 1;
+}
+
 function moduleInitializer(node) {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
         return moduleInitializer(node.expression);
@@ -1542,14 +1554,21 @@ function moduleInitializer(node) {
     }
     if (ts.isObjectLiteralExpression(node)) {
         for (const property of node.properties) {
-            if (ts.isPropertyAssignment(property)) moduleInitializer(property.initializer);
+            if (ts.isPropertyAssignment(property)) {
+                if (ts.isComputedPropertyName(property.name)) moduleInitializer(property.name.expression);
+                moduleInitializer(property.initializer);
+            }
             else if (ts.isSpreadAssignment(property)) moduleInitializer(property.expression);
-            else if (!ts.isShorthandPropertyAssignment(property)) unsupported(property);
+            else if (!ts.isShorthandPropertyAssignment(property) && !ts.isMethodDeclaration(property)) unsupported(property);
         }
         return;
     }
     if (ts.isCallExpression(node) && node.arguments.length === 1
         && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return moduleInitializer(node.arguments[0]);
+    if (ts.isCallExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain) && initializedCVarFactory(node)) {
+        for (const argument of node.arguments) moduleInitializer(argument);
+        return;
+    }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken) {
         const symbol = checker.getSymbolAtLocation(node.expression);
         const staticArguments = node.arguments.every(staticData);
