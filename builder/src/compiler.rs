@@ -133,17 +133,16 @@ impl<'a> Emitter<'a> {
             }
             ("string", [value]) => Ok(quote(&decode(value)?)),
             ("template", [count, head]) => self.template(count.parse()?, head, indent),
+            ("host-global", [name]) => {
+                identifier(name)?;
+                Ok((*name).into())
+            }
             (
                 "global",
-                [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
-                | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
-                | "GameFontNormal" | "DoReadyCheck" | "GetLocale" | "STANDARD_TEXT_FONT"
-                | "UIParent" | "CreateFont" | "math.floor" | "math.ceil" | "math.abs"
+                [name @ ("tostring" | "math.huge" | "math.floor" | "math.ceil" | "math.abs"
                 | "math.sqrt" | "math.atan2" | "math.pi" | "math.sin" | "math.cos"
-                | "math.tan" | "math.atan" | "math.random" | "math" | "string.lower"
-                | "string.upper" | "pairs" | "next" | "table" | "type" | "tonumber"
-                | "error" | "wipe" | "collectgarbage" | "LibStub" | "C_AddOns"
-                | "GetAddOnMetadata" | "ChatTypeInfo" | "DEFAULT_CHAT_FRAME" | "date")],
+                | "math.tan" | "math.atan" | "math.random" | "string.lower"
+                | "string.upper")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -335,6 +334,7 @@ impl<'a> Emitter<'a> {
             }
             ("assignment", []) => self.assignment(indent, None),
             ("nullish-assignment", []) => self.assignment(indent, Some("??")),
+            ("logical-assignment", [mode @ ("or" | "and")]) => self.assignment(indent, Some(mode)),
             ("compound", [operator @ ("+" | "-" | "*" | "/" | "^" | "..")]) => {
                 self.assignment(indent, Some(operator))
             }
@@ -525,10 +525,16 @@ impl<'a> Emitter<'a> {
             _ => return Err("Invalid assignment target".into()),
         };
         let value = self.expression(indent)?;
-        let rhs = if compound == Some("??") {
+        let guard = match compound {
+            Some("??") => Some("current ~= nil"),
+            Some("or") => Some("current"),
+            Some("and") => Some("not current"),
+            _ => None,
+        };
+        let rhs = if let Some(guard) = guard {
             write!(
                 setup,
-                "local current = {target}; if current ~= nil then return current end; "
+                "local current = {target}; if {guard} then return current end; "
             )?;
             value
         } else if let Some(operator) = compound {
@@ -652,6 +658,12 @@ impl<'a> Emitter<'a> {
                     let args = self.arguments(count.parse()?, indent)?.join(", ");
                     write!(out, "target = (target({args})); ")?;
                 }
+                ("chain-intrinsic", ["0" | "1", count]) => {
+                    let callback = self.expression(indent)?;
+                    let mut args = vec!["target".into()];
+                    args.extend(self.arguments(count.parse()?, indent)?);
+                    write!(out, "target = ({callback}({})); ", args.join(", "))?;
+                }
                 (
                     "chain-member" | "chain-index-call",
                     ["0" | "1", guard @ ("0" | "1"), convention @ ("self" | "free"), count, key],
@@ -691,13 +703,21 @@ impl<'a> Emitter<'a> {
         let mut arguments = Vec::new();
         for index in 0..count {
             let next = self.records.clone().next().unwrap_or_default();
-            if next == "spread-array" || next.starts_with("spread-rest\t") {
+            if matches!(next, "spread-array" | "spread-native") || next.starts_with("spread-rest\t")
+            {
                 if index + 1 != count {
                     return Err("Spread must be in the last argument position".into());
                 }
                 let (tag, fields) = self.record()?;
                 let spread = match (tag, fields.as_slice()) {
                     ("spread-array", []) => format!("unpack({})", self.expression(indent)?),
+                    ("spread-native", []) => {
+                        let (call, operands) = self.record()?;
+                        if !matches!(call, "call" | "method") {
+                            return Err("Expected a call for forwarded Lua results".into());
+                        }
+                        self.call(call, &operands, indent)?
+                    }
                     ("spread-rest", [binding]) => {
                         let name = identifier(binding)?;
                         format!("unpack({name}, 1, {name}_count)")
@@ -866,9 +886,10 @@ impl<'a> Emitter<'a> {
                     self.object_pattern(indent + 1, &mut out)?;
                     writeln!(out, "{pad}end")?;
                 }
-                ("local-function", [name, params @ ..]) => {
+                ("local-function" | "local-function-self", [name, params @ ..]) => {
                     let name = identifier(name)?;
-                    let (params, prologue) = parameters(params, false, indent + 1)?;
+                    let (params, prologue) =
+                        parameters(params, tag == "local-function-self", indent + 1)?;
                     writeln!(out, "{pad}{name} = function({params})")?;
                     out.push_str(&prologue);
                     out.push_str(&self.block(indent + 1)?);
@@ -1175,11 +1196,21 @@ impl<'a> Emitter<'a> {
                     out.push_str(&self.block(indent + 1)?);
                     writeln!(out, "{pad}end")?;
                 }
+                ("breakable-block", []) => {
+                    writeln!(out, "{pad}repeat")?;
+                    out.push_str(&self.loop_body(indent + 1, false)?);
+                    writeln!(out, "{pad}until true")?;
+                }
                 ("while", [mode @ ("0" | "1")]) => {
                     let condition = self.expression(indent)?;
                     writeln!(out, "{pad}while {condition} do")?;
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
+                }
+                ("do-while", [mode @ ("0" | "1")]) => {
+                    writeln!(out, "{pad}repeat")?;
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
+                    writeln!(out, "{pad}until not ({})", self.expression(indent)?)?;
                 }
                 _ => return Err(format!("Unknown compiler statement '{tag}'").into()),
             }
@@ -1307,13 +1338,13 @@ impl<'a> Emitter<'a> {
                     }
                 }
                 ("module-init", []) => initialization.push_str(&self.block(0)?),
-                ("function", [export, name, params @ ..]) => {
+                ("function" | "function-self", [export, name, params @ ..]) => {
                     let local = identifier(name)?;
                     if locals.len() >= 190 || locals.contains(&local) {
                         return Err("Invalid or excessive Lua module locals".into());
                     }
                     locals.push(local.clone());
-                    let (params, prologue) = parameters(params, false, 1)?;
+                    let (params, prologue) = parameters(params, tag == "function-self", 1)?;
                     writeln!(functions, "{local} = function({params})")?;
                     functions.push_str(&prologue);
                     functions.push_str(&self.block(1)?);

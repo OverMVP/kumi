@@ -115,8 +115,11 @@ function propertyName(node) {
 
 function binding(symbol, node) {
     if (symbol === undefined) unsupported(node, "Unresolved value symbol");
-    if (!bindings.has(symbol)) bindings.set(symbol, `b${++unique}`);
-    return bindings.get(symbol);
+    const declaration = symbol.valueDeclaration;
+    // The checker exposes distinct symbols for the field and the lexical binding of a parameter property.
+    const key = declaration && ts.isParameter(declaration) && ts.isIdentifier(declaration.name) ? declaration : symbol;
+    if (!bindings.has(key)) bindings.set(key, `b${++unique}`);
+    return bindings.get(key);
 }
 
 function identifier(node) {
@@ -146,35 +149,25 @@ const hostGlobals = new Map([
     ["tonumber", ["wow/aura-countdown.ts", "wow/number-input.ts"]],
 ]);
 
-const presetServices = "dev/uikit/src/modules/presets/services/";
-const portraitEffects = "dev/uikit/src/shared/services/portrait-effects/";
-const typography = "dev/uikit/src/shared/services/typography.service.ts";
-const auraDiagnostics = "dev/uikit/src/shared/services/aura-diagnostics.service.ts";
-const coreBootstrap = "dev/uikit/src/app/bundles/core-bootstrap.bundle.ts";
-const addonHostGlobals = new Map([
-    ["tonumber", [`${portraitEffects}portrait-auras.ts`, `${portraitEffects}portrait-effect-engine.ts`, `${presetServices}variant-snapshot.ts`, typography]],
-    ["tostring", [`${presetServices}variant-snapshot.ts`, typography, "dev/uikit/src/shared/services/scoped-colors.service.ts", coreBootstrap]],
-    ["next", [`${presetServices}variant-snapshot.ts`]],
-    ["table", [`${presetServices}variant-snapshot.ts`]],
-    ["pairs", [auraDiagnostics, ...["variant-snapshot.ts", "color-presets.service.ts", "variants.service.ts"].map(file => presetServices + file)]],
-    ["collectgarbage", [auraDiagnostics]],
-    ["error", [`${portraitEffects}portrait-effect-layers.ts`]],
-    ["math", [`${portraitEffects}portrait-effect-particle-orbits.ts`]],
-    ["wipe", [`${portraitEffects}portrait-effect-particles.ts`]],
-    ["GetLocale", [typography]], ["STANDARD_TEXT_FONT", [typography]], ["CreateFont", [typography]], ["string", [typography, coreBootstrap]],
-    ["UIParent", [`${presetServices}wizard-layout-overview.ts`]],
-    ...["_G", "LibStub", "C_AddOns", "GetAddOnMetadata", "ChatTypeInfo", "DEFAULT_CHAT_FRAME", "date", "pcall"]
-        .map(name => [name, [coreBootstrap]]),
+const addonHostGlobals = new Set([
+    "_G", "assert", "collectgarbage", "date", "error", "getmetatable", "ipairs", "math", "next", "pairs", "pcall",
+    "print", "rawequal", "rawget", "rawset", "select", "setmetatable", "string", "table", "time", "tonumber", "tostring", "type", "unpack", "xpcall",
+    "C_AddOns", "ChatTypeInfo", "CreateFont", "DEFAULT_CHAT_FRAME", "GetAddOnMetadata", "GetLocale", "LibStub",
+    "STANDARD_TEXT_FONT", "UIParent", "hooksecurefunc", "issecretvalue", "wipe",
 ]);
 
 function hostGlobal(symbol) {
     const sources = hostGlobals.get(symbol?.name);
-    const addonSources = addon && addonHostGlobals.get(symbol?.name);
-    return (sources || addonSources) && symbol.declarations?.length && symbol.declarations.every(declaration => {
-        if (!(ts.isFunctionDeclaration(declaration) && !declaration.body || ambientVariable(declaration))) return false;
+    const addonHost = addon && addonHostGlobals.has(symbol?.name);
+    return (sources || addonHost) && symbol.declarations?.length && symbol.declarations.every(declaration => {
+        const externalFunction = ts.isFunctionDeclaration(declaration) && !declaration.body;
+        if (!externalFunction && !ambientVariable(declaration)) return false;
         const path = realpathSync(declaration.getSourceFile().fileName);
-        return sources?.includes(relative(sdkRoot, path).replaceAll("\\", "/"))
-            || addonSources && addonSources.includes(relative(workspaceRoot, path).replaceAll("\\", "/"));
+        if (sources?.includes(relative(sdkRoot, path).replaceAll("\\", "/"))) return true;
+        if (!addonHost || !addonOwnsPath(path)) return false;
+        if (!externalFunction) return true;
+        const [receiver] = declaration.parameters;
+        return receiver && ts.isIdentifier(receiver.name) && receiver.name.text === "this" && receiver.type?.kind === K.VoidKeyword;
     });
 }
 
@@ -189,8 +182,9 @@ function addonBinding(symbol) {
     const path = realpathSync(declaration.getSourceFile().fileName);
     if (path === entryPath) {
         if (symbol.name === "addonName") return "addonName";
-        if (symbol.name === "addonTable" || symbol.name === "KumiUI") return "addonTable";
+        if (symbol.name === "addonTable") return "addonTable";
     }
+    if (symbol.name === "KumiUI" && addonOwnsPath(path)) return "addonTable";
     if (relative(workspaceRoot, path).replaceAll("\\", "/") === "dev/uikit/src/platform/ui-globals.d.ts") {
         if (symbol.name === "t") return "addonLocale";
         if (symbol.name === "UI") return "addonUi";
@@ -248,7 +242,7 @@ function reference(symbol, node) {
     }
     if (symbol?.name === "Number" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "numberValue");
-    if (hostGlobal(symbol)) return emit("global", symbol.name);
+    if (hostGlobal(symbol)) return emit("host-global", symbol.name);
     const addonGlobal = addonBinding(symbol);
     if (addonGlobal) return emit("addon-global", addonGlobal);
     if (addon && symbol?.name === "$vararg" && nativeLuaDeclaration(symbol.valueDeclaration) && realpathSync(node.getSourceFile().fileName) === entryPath) {
@@ -281,7 +275,10 @@ function luaTruthValue(input) {
 }
 
 function booleanCondition(node) {
-    if (!luaTruthValue(checker.getTypeAtLocation(node))) unsupported(node, "Use an explicit comparison in a condition");
+    const type = checker.getTypeAtLocation(node);
+    if (!luaTruthValue(type) && !(addonSource(node) && nativeBase(type).flags & (T.Unknown | T.Any))) {
+        unsupported(node, "Use an explicit comparison in a condition");
+    }
     expression(node);
 }
 
@@ -455,20 +452,22 @@ function collectionReference(node) {
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
         return symbol.name === "OwnedMap" ? "map" : "set";
     }
-    if (ts.isPropertyAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
-        const declaration = valueSymbol(node.name)?.valueDeclaration;
-        if (declaration && ts.isPropertyDeclaration(declaration) && declaration.initializer
-            && declaration.modifiers?.some(modifier => modifier.kind === K.PrivateKeyword)
-            && declaration.modifiers.some(modifier => modifier.kind === K.ReadonlyKeyword)) {
-            return collectionConstructor(declaration.initializer);
-        }
-    }
+    const field = privateReadonlyInitializer(node);
+    if (field) return collectionConstructor(field);
     if (!ts.isIdentifier(node)) return;
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
     if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
         && ts.isVariableDeclarationList(declaration.parent) && declaration.parent.flags & ts.NodeFlags.Const) {
         return collectionConstructor(declaration.initializer);
     }
+}
+
+function privateReadonlyInitializer(node) {
+    if (!ts.isPropertyAccessExpression(node) || node.flags & ts.NodeFlags.OptionalChain) return;
+    const declaration = valueSymbol(node.name)?.valueDeclaration;
+    if (declaration && ts.isPropertyDeclaration(declaration) && declaration.initializer
+        && declaration.modifiers?.some(modifier => modifier.kind === K.PrivateKeyword)
+        && declaration.modifiers.some(modifier => modifier.kind === K.ReadonlyKeyword)) return declaration.initializer;
 }
 
 function arrayMethod(declaration) {
@@ -481,6 +480,11 @@ function denseArrayReference(node) {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     const item = knownTuple(type) && checker.getIndexTypeOfType(type, ts.IndexKind.Number);
     if (item && knownPresent(item)) return true;
+    const field = privateReadonlyInitializer(node);
+    if (field && ts.isArrayLiteralExpression(field)) {
+        const element = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
+        if (element && knownPresent(element) && denseArrayReference(field)) return true;
+    }
     const symbol = type.getSymbol();
     if (["OwnedArray", "OwnedReadonlyArray", "OwnedLuaArray"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
@@ -574,6 +578,8 @@ function validateForwardedRest(node) {
         const parent = use.parent;
         if (ts.isParameter(parent) && parent.name === node || ts.isSpreadElement(parent)
             || ts.isForOfStatement(parent) && parent.expression === use) return;
+        if (ts.isCallExpression(parent) && parent.arguments[0] === use && ts.isIdentifier(parent.expression)
+            && parent.expression.text === "unpack" && hostGlobal(valueSymbol(parent.expression))) return;
         if ((ts.isElementAccessExpression(parent) || ts.isPropertyAccessExpression(parent) && parent.name.text === "length")
             && parent.expression === use) {
             const access = outerExpression(parent);
@@ -801,6 +807,17 @@ const numericMembers = {
 const arrayCallbacks = { every: "arrayEvery", some: "arraySome", forEach: "arrayForEach", map: "arrayMap",
     filter: "arrayFilter", find: "arrayFind", findIndex: "arrayFindIndex", flatMap: "arrayFlatMap" };
 
+function arrayCallbackTarget(node, method) {
+    if (!Object.hasOwn(arrayCallbacks, method) || node.arguments.length !== 1) return;
+    if (["every", "some", "filter", "find", "findIndex"].includes(method)) {
+        const signatures = checker.getTypeAtLocation(node.arguments[0]).getCallSignatures();
+        if (!signatures.length || signatures.some(signature => !luaTruthValue(checker.getReturnTypeOfSignature(signature)))) {
+            unsupported(node.arguments[0], "Array predicate must have a Lua-compatible truth value");
+        }
+    }
+    return arrayCallbacks[method];
+}
+
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
     const owner = checker.getSymbolAtLocation(node.expression);
@@ -876,11 +893,18 @@ function callArguments(args) {
         const parameter = nativeRest(arg.expression);
         if (parameter) emit("spread-rest", identifier(parameter.name));
         else {
-            if (!denseArrayReference(arg.expression) && !knownTuple(checker.getTypeAtLocation(arg.expression))) {
+            const source = arg.expression;
+            const type = checker.getTypeAtLocation(source);
+            if (ts.isCallExpression(source) && !(source.flags & ts.NodeFlags.OptionalChain) && hasNativeMultiReturn(source, type)) {
+                emit("spread-native");
+                call(source, "multi");
+                continue;
+            }
+            if (!nativeArrayReference(source) && !knownTuple(type)) {
                 unsupported(arg, "Argument spread requires a native tuple or dense sequence");
             }
             emit("spread-array");
-            expression(arg.expression);
+            expression(source);
         }
     }
 }
@@ -893,15 +917,6 @@ function optionalReceiverConvention(node, signature) {
         || ts.isFunctionExpression(declaration) || ts.isFunctionTypeNode(declaration));
     if (!receiver && !classMethod && !freeFunction) unsupported(node, "Optional calls require an explicit calling convention");
     return classMethod || receiver && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void) ? "self" : "free";
-}
-
-function optionalArguments(node) {
-    for (const arg of node.arguments) {
-        if (ts.isSpreadElement(arg) && nativeRest(arg.expression)) {
-            unsupported(arg, "Optional calls cannot forward unboxed rest arguments");
-        }
-    }
-    callArguments(node.arguments);
 }
 
 function optionalCall(node, signature) {
@@ -922,7 +937,7 @@ function optionalCall(node, signature) {
         emit("optional-call", node.arguments.length);
         expression(callee);
     }
-    optionalArguments(node);
+    callArguments(node.arguments);
 }
 
 function optionalChain(node) {
@@ -936,12 +951,24 @@ function optionalChain(node) {
             if (!signature || hasNativeMultiReturn(step, checker.getReturnTypeOfSignature(signature))) {
                 unsupported(step, "Optional chains require single-result calls");
             }
-            const convention = optionalReceiverConvention(step, signature);
             const callee = step.expression;
+            if (!guard && ts.isPropertyAccessExpression(callee) && nativeArrayReference(callee.expression)) {
+                const intrinsic = arrayCallbackTarget(step, arrayMethod(signature.getDeclaration()));
+                if (intrinsic) {
+                    steps.push(() => {
+                        emit("chain-intrinsic", callee.questionDotToken ? 1 : 0, step.arguments.length);
+                        emit("global", intrinsic);
+                        callArguments(step.arguments);
+                    });
+                    target = callee.expression;
+                    continue;
+                }
+            }
+            const convention = optionalReceiverConvention(step, signature);
             if (ts.isPropertyAccessExpression(callee)) {
                 steps.push(() => {
                     emit("chain-member", callee.questionDotToken ? 1 : 0, guard, convention, step.arguments.length, text(callee.name.text));
-                    optionalArguments(step);
+                    callArguments(step.arguments);
                 });
                 target = callee.expression;
                 continue;
@@ -951,13 +978,13 @@ function optionalChain(node) {
                     emit("chain-index-call", callee.questionDotToken ? 1 : 0, guard, convention, step.arguments.length,
                         optionalIndexKind(callee));
                     optionalIndexKey(callee);
-                    optionalArguments(step);
+                    callArguments(step.arguments);
                 });
                 target = callee.expression;
                 continue;
             }
             if (convention === "self") unsupported(step, "An optional method call requires its receiver");
-            steps.push(() => { emit("chain-call", guard, step.arguments.length); optionalArguments(step); });
+            steps.push(() => { emit("chain-call", guard, step.arguments.length); callArguments(step.arguments); });
         } else if (ts.isPropertyAccessExpression(step)) {
             const member = valueSymbol(step.name)?.valueDeclaration;
             if (member && ts.isMethodDeclaration(member) && ts.isClassDeclaration(member.parent)) {
@@ -1055,7 +1082,21 @@ function call(node, mode = "scalar") {
     if (rawTableOperation(node, declaration, false)) return;
     if (node.flags & ts.NodeFlags.OptionalChain) {
         if (ts.isPropertyAccessExpression(node.expression) && node.expression.questionDotToken && !node.questionDotToken
-            && !(node.expression.expression.flags & ts.NodeFlags.OptionalChain) && nativeStringCall(node, declaration, true)) return;
+            && !(node.expression.expression.flags & ts.NodeFlags.OptionalChain)) {
+            if (nativeStringCall(node, declaration, true)) return;
+            const target = node.expression.expression;
+            if (nativeArrayReference(target)) {
+                const method = arrayMethod(declaration);
+                const intrinsic = method === "includes" && (node.arguments.length === 1 || node.arguments.length === 2)
+                    ? "arrayIncludes" : arrayCallbackTarget(node, method);
+                if (intrinsic) {
+                    emit("optional-intrinsic", node.arguments.length);
+                    emit("global", intrinsic);
+                    expression(target);
+                    return callArguments(node.arguments);
+                }
+            }
+        }
         return optionalCall(node, signature);
     }
     if (nativeStringCall(node, declaration)) return;
@@ -1169,15 +1210,10 @@ function call(node, mode = "scalar") {
             for (const argument of node.arguments) expression(argument);
             return;
         }
-        if (Object.hasOwn(arrayCallbacks, method) && node.arguments.length === 1) {
-            if (["every", "some", "filter", "find", "findIndex"].includes(method)) {
-                const signatures = checker.getTypeAtLocation(node.arguments[0]).getCallSignatures();
-                if (!signatures.length || signatures.some(signature => !luaTruthValue(checker.getReturnTypeOfSignature(signature)))) {
-                    unsupported(node.arguments[0], "Array predicate must have a Lua-compatible truth value");
-                }
-            }
+        const callback = arrayCallbackTarget(node, method);
+        if (callback) {
             emit("call", 2);
-            emit("global", arrayCallbacks[method]);
+            emit("global", callback);
             expression(target);
             return expression(node.arguments[0]);
         }
@@ -1227,10 +1263,16 @@ function objectMethod(node) {
     body(node.body, node.parameters);
 }
 
-function functionExpressionHasSelf(node) {
+function functionHasSelf(node) {
     const [receiver] = node.parameters;
-    return receiver && ts.isIdentifier(receiver.name) && receiver.name.text === "this"
-        && receiver.type?.kind !== K.VoidKeyword && tableType(checker.getTypeAtLocation(receiver));
+    if (receiver && ts.isIdentifier(receiver.name) && receiver.name.text === "this") {
+        return receiver.type?.kind !== K.VoidKeyword && tableType(checker.getTypeAtLocation(receiver));
+    }
+    if (!ts.isFunctionExpression(node)) return false;
+    const type = checker.getContextualType(node);
+    const signatures = type && checker.getNonNullableType(type).getCallSignatures();
+    return signatures?.length && signatures.every(signature => signature.thisParameter
+        && tableType(checker.getTypeOfSymbolAtLocation(signature.thisParameter, node)));
 }
 
 function isOwnedRecord(type) {
@@ -1464,7 +1506,7 @@ function expression(node) {
             if (ts.isMethodDeclaration(parent) && ts.isObjectLiteralExpression(parent.parent) && objectMethodHasSelf(parent)) {
                 return emit("self");
             }
-            if (ts.isFunctionExpression(parent) && functionExpressionHasSelf(parent)) return emit("self");
+            if ((ts.isFunctionExpression(parent) || ts.isFunctionDeclaration(parent)) && functionHasSelf(parent)) return emit("self");
             if (ts.isFunctionDeclaration(parent) || ts.isFunctionExpression(parent) || ts.isMethodDeclaration(parent)) break;
             parent = parent.parent;
         }
@@ -1654,7 +1696,7 @@ function expression(node) {
         return;
     }
     if (ts.isFunctionExpression(node) && !node.name && !node.asteriskToken && !node.modifiers?.length) {
-        const usesSelf = functionExpressionHasSelf(node);
+        const usesSelf = functionHasSelf(node);
         emit(usesSelf ? "object-method" : "arrow", ...parameters(node.parameters, usesSelf));
         return body(node.body, node.parameters);
     }
@@ -1702,6 +1744,12 @@ function expression(node) {
         }
         if (op === K.QuestionQuestionEqualsToken) {
             emit("nullish-assignment");
+            assignable(node.left);
+            return expression(node.right);
+        }
+        if (op === K.BarBarEqualsToken || op === K.AmpersandAmpersandEqualsToken) {
+            if (!luaTruthValue(checker.getTypeAtLocation(node.left))) unsupported(node.left, "Logical assignment requires a Lua-compatible condition");
+            emit("logical-assignment", op === K.BarBarEqualsToken ? "or" : "and");
             assignable(node.left);
             return expression(node.right);
         }
@@ -1776,7 +1824,8 @@ function statements(nodes, prelude = []) {
     if (hoisted) {
         emit("predeclare-locals", ...functions.map(node => identifier(node.name)), ...variables.flatMap(declaration => bindingNames(declaration.name)));
         for (const node of functions) {
-            emit("local-function", identifier(node.name), ...parameters(node.parameters));
+            const usesSelf = functionHasSelf(node);
+            emit(usesSelf ? "local-function-self" : "local-function", identifier(node.name), ...parameters(node.parameters, usesSelf));
             body(node.body, node.parameters);
         }
     }
@@ -1891,15 +1940,45 @@ function localDeclaration(declaration, predeclared) {
 }
 
 function assignTuple(node) {
-    const names = node.left.elements.map(element => ts.isOmittedExpression(element) ? "-" : identifier(element));
-    const locals = names.filter(name => name !== "-");
-    if (!locals.length || new Set(locals).size !== locals.length) {
-        unsupported(node.left, "Tuple assignment requires distinct local targets");
-    }
     const source = node.right;
     const type = checker.getTypeAtLocation(source);
     const nativeCall = ts.isCallExpression(source) && !(source.flags & ts.NodeFlags.OptionalChain)
         && hasNativeMultiReturn(source, type);
+    const targets = node.left.elements;
+    if (targets.some(element => !ts.isOmittedExpression(element) && !ts.isIdentifier(element))) {
+        if (!nativeCall || ts.isIdentifier(source.expression) && nativeMultiFunction(valueSymbol(source.expression))) {
+            unsupported(source, "Tuple assignment to fields requires a Lua multiple-result call");
+        }
+        const values = targets.map(target => ts.isOmittedExpression(target) ? "-" : `b${++unique}`);
+        emit("scoped-block");
+        emit("block", 1 + values.filter(name => name !== "-").length);
+        emit("multi-local", ...values);
+        call(source, "multi");
+        for (const [index, target] of targets.entries()) {
+            if (ts.isOmittedExpression(target)) continue;
+            if (ts.isIdentifier(target)) emit("assign", identifier(target));
+            else if (ts.isPropertyAccessExpression(target) && !(target.flags & ts.NodeFlags.OptionalChain)) {
+                emit("write", text(target.name.text));
+                expression(target.expression);
+            } else if (ts.isElementAccessExpression(target) && !(target.flags & ts.NodeFlags.OptionalChain)) {
+                if (nativeArrayReference(target.expression)) {
+                    emit("lua-array-write");
+                    expression(target.expression);
+                    numericIndex(target.argumentExpression);
+                } else {
+                    emit("table-write");
+                    tableIndex(target);
+                }
+            } else unsupported(target, "Expected a local or table field in a tuple assignment");
+            emit("ref", values[index]);
+        }
+        return;
+    }
+    const names = targets.map(element => ts.isOmittedExpression(element) ? "-" : identifier(element));
+    const locals = names.filter(name => name !== "-");
+    if (!locals.length || new Set(locals).size !== locals.length) {
+        unsupported(node.left, "Tuple assignment requires distinct local targets");
+    }
     if (nativeCall && !(ts.isIdentifier(source.expression) && nativeMultiFunction(valueSymbol(source.expression)))) {
         emit("multi-binding", ...names);
         return call(source, "multi");
@@ -1917,6 +1996,22 @@ function assignTuple(node) {
     if (!knownTuple(type) && !nativeArrayReference(source)) unsupported(source, "Tuple assignment requires a native tuple or sequence");
     emit("tuple-binding", ...names);
     return expression(source);
+}
+
+function nativeIteratorBindings(pattern, prelude) {
+    return pattern.elements.map(element => {
+        if (ts.isOmittedExpression(element)) return "-";
+        if (element.dotDotDotToken || element.initializer) unsupported(element, "Native iterator bindings require fixed slots");
+        const { name } = element;
+        if (ts.isIdentifier(name)) return identifier(name);
+        const type = checker.getTypeAtLocation(name);
+        const temporary = `b${++unique}`;
+        const read = () => emit("ref", temporary);
+        if (ts.isArrayBindingPattern(name) && knownTuple(type)) prelude.push(() => bindTuple(name, tupleLocals(name), read));
+        else if (ts.isObjectBindingPattern(name) && tableType(type)) prelude.push(() => bindObject(name, read, () => isOwnedRecord(type)));
+        else unsupported(name, "A nested iterator binding requires a native tuple or table");
+        return temporary;
+    });
 }
 
 function forOf(node) {
@@ -1949,14 +2044,14 @@ function forOf(node) {
         if (!ts.isArrayBindingPattern(name) || !name.elements.length || name.elements.length > 2 || name.elements.some(element => element.initializer)) {
             unsupported(name, "Native pairs require direct key and value bindings");
         }
-        emit("for-native-values", continued, ...tupleLocals(name));
+        emit("for-native-values", continued, ...nativeIteratorBindings(name, prelude));
     } else if (rawIteration === "iterator") {
         if (ts.isArrayBindingPattern(name)) {
             if (!name.elements.length || name.elements.some(element => element.initializer)
                 || !hasNativeMultiReturn(name, checker.getTypeAtLocation(name))) {
                 unsupported(name, "A Lua iterator requires direct multiple-result bindings");
             }
-            emit("for-native-values", continued, ...tupleLocals(name));
+            emit("for-native-values", continued, ...nativeIteratorBindings(name, prelude));
         } else if (ts.isIdentifier(name) && !hasNativeMultiReturn(name, checker.getTypeAtLocation(name))) {
             emit("for-native-values", continued, identifier(name));
         } else unsupported(name, "Bind the native iterator result directly");
@@ -2035,6 +2130,13 @@ function nativeSwitch(node) {
         if (ts.isFunctionLike(child) || ts.isIterationStatement(child, false) || ts.isSwitchStatement(child)) return false;
         return ts.forEachChild(child, nested => breaksSwitch(nested) || undefined) === true;
     }
+    function switchArm(arm) {
+        if (arm.breakable) {
+            emit("block", 1);
+            emit("breakable-block");
+        }
+        statements(arm.body);
+    }
     const arms = node.caseBlock.clauses;
     let fallback;
     const cases = [];
@@ -2050,14 +2152,16 @@ function nativeSwitch(node) {
         const terminal = last && (ts.isBlock(last) ? last.statements.at(-1) : last);
         const endsInBreak = last && ts.isBreakStatement(last) && !last.label;
         const body = endsInBreak ? arm.statements.slice(0, -1) : arm.statements;
-        if ((!endsInBreak && (!terminal || !ts.isReturnStatement(terminal)) && arm !== arms.at(-1)) || body.some(breaksSwitch)
+        const terminates = terminal && (ts.isReturnStatement(terminal) || ts.isBreakStatement(terminal) && !terminal.label);
+        const breakable = body.some(breaksSwitch);
+        if ((!terminates && arm !== arms.at(-1)) || breakable && body.some(hasContinue)
             || body.some(child => ts.isVariableStatement(child) || ts.isFunctionDeclaration(child) || ts.isClassDeclaration(child))) {
             unsupported(arm, "Native switch requires terminal arms with block-scoped declarations");
         }
         if (ts.isCaseClause(arm)) {
-            cases.push({ labels, body });
+            cases.push({ labels, body, breakable });
             labels = [];
-        } else fallback = body;
+        } else fallback = { body, breakable };
     }
     if (labels.length) cases.push({ labels, body: [] });
     emit("switch", cases.length, fallback === undefined ? 0 : 1);
@@ -2070,9 +2174,9 @@ function nativeSwitch(node) {
             return alternatives.every(value => value.flags & scalars) ? "value" : "identity";
         }));
         for (const label of arm.labels) expression(label);
-        statements(arm.body);
+        switchArm(arm);
     }
-    if (fallback) statements(fallback);
+    if (fallback) switchArm(fallback);
 }
 
 function forClassic(node) {
@@ -2137,6 +2241,11 @@ function statement(node, predeclared = []) {
         booleanCondition(node.expression);
         return body(node.statement);
     }
+    if (ts.isDoStatement(node)) {
+        emit("do-while", hasContinue(node.statement) ? 1 : 0);
+        body(node.statement);
+        return booleanCondition(node.expression);
+    }
     if (ts.isBreakStatement(node) && !node.label) return emit("break");
     if (ts.isContinueStatement(node) && !node.label) return emit("continue");
     if (ts.isSwitchStatement(node)) return nativeSwitch(node);
@@ -2144,12 +2253,17 @@ function statement(node, predeclared = []) {
         const value = node.expression;
         if (ts.isDeleteExpression(value)) {
             const target = value.expression;
-            if (!ts.isElementAccessExpression(target) || target.flags & ts.NodeFlags.OptionalChain || !nativeArrayReference(target.expression)) {
-                unsupported(value, "Delete requires a direct Lua array slot");
+            if (!ts.isElementAccessExpression(target) || target.flags & ts.NodeFlags.OptionalChain) {
+                unsupported(value, "Delete requires a direct Lua table or array slot");
             }
-            emit("lua-array-write");
-            expression(target.expression);
-            numericIndex(target.argumentExpression);
+            if (nativeArrayReference(target.expression)) {
+                emit("lua-array-write");
+                expression(target.expression);
+                numericIndex(target.argumentExpression);
+            } else {
+                emit("table-write");
+                tableIndex(target);
+            }
             return emit("literal", "nil");
         }
         if ((ts.isPrefixUnaryExpression(value) || ts.isPostfixUnaryExpression(value))
@@ -2170,7 +2284,8 @@ function statement(node, predeclared = []) {
             emit("nil-assign", identifier(value.left));
             return expression(value.right);
         }
-        if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.QuestionQuestionEqualsToken) {
+        if (ts.isBinaryExpression(value) && [K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken]
+            .includes(value.operatorToken.kind)) {
             emit("effect-value");
             return expression(value);
         }
@@ -2227,6 +2342,20 @@ function moduleOf(node) {
 function inRoot(root, file) {
     const path = relative(root, file);
     return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
+}
+
+function usesAddonUi(file, symbol) {
+    const jsx = file.fileName.endsWith(".tsx") && [options.jsxFactory, options.jsxFragmentFactory]
+        .some(factory => factory?.startsWith("UI."));
+    if (!jsx && !file.text.includes("UI")) return false;
+    function inspect(node) {
+        if (ts.isTypeNode(node)) return;
+        if (ts.isIdentifier(node) && node.text === "UI" && checker.getSymbolAtLocation(node) === symbol) return true;
+        if (jsx && (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node))
+            && checker.resolveName("UI", node, ts.SymbolFlags.Value, false) === symbol) return true;
+        return ts.forEachChild(node, inspect);
+    }
+    return inspect(file) === true;
 }
 
 function moduleIdentity(path, source) {
@@ -2324,7 +2453,10 @@ function moduleInitializer(node) {
         return;
     }
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
-    if ((collectionConstructor(node) || rawTableConstruction(node)) && (node.arguments ?? []).every(staticData)) return;
+    if (collectionConstructor(node) || rawTableConstruction(node)) {
+        for (const argument of node.arguments ?? []) moduleInitializer(argument);
+        return;
+    }
     const luaStringChar = ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
         && node.expression.name.text === "char" && ts.isIdentifier(node.expression.expression)
         && hostGlobal(valueSymbol(node.expression.expression)) && node.expression.expression.text === "string";
@@ -2418,6 +2550,11 @@ async function visit(file, origin) {
     }
     stack.push(path);
     const addonStartup = addon && path === entryPath;
+    if (uiCore && file !== uiCore && !uiLinked && usesAddonUi(file, ui)) {
+        const id = await visit(uiCore, file);
+        emit("addon-core", id);
+        uiLinked = true;
+    }
 
     if (relative(sdkRoot, path).replaceAll("\\", "/") === "src/signal-kernel.ts") {
         const frontend = await import(pathToFileURL(resolve(sdkRoot, "builder/src/ts-lower.mjs")).href);
@@ -2545,7 +2682,9 @@ async function visit(file, origin) {
             if (!node.body) continue;
             if (!node.name || node.asteriskToken || node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) unsupported(node);
             const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
-            emit("function", exported ? text(node.name.text) : "-", identifier(node.name), ...parameters(node.parameters));
+            const usesSelf = functionHasSelf(node);
+            emit(usesSelf ? "function-self" : "function", exported ? text(node.name.text) : "-",
+                identifier(node.name), ...parameters(node.parameters, usesSelf));
             body(node.body, node.parameters);
         }
         emit("end-module");
@@ -2559,14 +2698,14 @@ async function visit(file, origin) {
 const file = program.getSourceFile(entry);
 const platform = addon && program.getSourceFile(resolve(workspaceRoot, "dev/uikit/src/platform/ui-globals.d.ts"));
 const ui = platform && checker.resolveName("UI", platform, ts.SymbolFlags.Value, false);
+let uiCore;
+let uiLinked = false;
 if (addonBinding(ui) === "addonUi") {
     const path = realpathSync(resolve(sdkRoot, "src/index.ts"));
-    const core = checker.getTypeOfSymbolAtLocation(ui, ui.valueDeclaration).getSymbol()?.declarations?.find(ts.isSourceFile);
-    if (!core || core.isDeclarationFile || realpathSync(core.fileName) !== path) {
+    uiCore = checker.getTypeOfSymbolAtLocation(ui, ui.valueDeclaration).getSymbol()?.declarations?.find(ts.isSourceFile);
+    if (!uiCore || uiCore.isDeclarationFile || realpathSync(uiCore.fileName) !== path) {
         unsupported(ui.valueDeclaration, "The addon UI global must use @kumi/core from the selected SDK");
     }
-    const id = await visit(core, file);
-    if (core !== file) emit("addon-core", id);
 }
 emit("entry", await visit(file, file));
 process.stdout.write(records.join("\n") + "\n");

@@ -260,6 +260,17 @@ export function receiverCallback() {
         return amount();
     };
 }
+class ParameterProperty {
+    readonly captured: boolean;
+    readonly field = () => this.enabled;
+    constructor(readonly enabled: boolean, enabledByDefault = enabled) {
+        this.captured = enabled === enabledByDefault;
+    }
+}
+export function parameterProperty(enabled: boolean, override?: boolean) {
+    const value = new ParameterProperty(enabled, override);
+    return { field: value.field(), captured: value.captured };
+}
 export function extract(read: (this: void) => { first: number; profile: { shown?: boolean }; last: number },
     fallback: (this: void) => boolean) {
     const { first, profile: { shown = fallback() }, last } = read();
@@ -279,6 +290,55 @@ export function fromEntries() {
 }
 export function palette(value: readonly [number, number, number] & { alpha?: number }) {
     return { green: value[1], alpha: value.alpha };
+}
+export function update(this: { active: boolean }, active: boolean) {
+    function replace(this: { active: boolean }, value: boolean) { this.active = value; }
+    replace.call(this, active);
+    return this.active;
+}
+export function forward(read: (this: void) => LuaMultiReturn<[false, undefined, number, undefined]>,
+    receive: (this: void, ...values: unknown[]) => number) {
+    return receive(...read());
+}
+export function optionalRest(callback: ((this: void, ...values: unknown[]) => void) | undefined, ...values: unknown[]) {
+    callback?.(...values);
+}
+export function logical(read: (this: void) => { active?: boolean }, fallback: (this: void) => boolean) {
+    const enabled = read().active ||= fallback();
+    const current = read().active &&= fallback();
+    return { enabled, current };
+}
+export function loop(keep: boolean) {
+    let runs = 0;
+    let sum = 0;
+    do {
+        runs++;
+        if (runs === 2) continue;
+        if (runs === 4) break;
+        sum += runs;
+    } while (keep);
+    return { runs, sum };
+}
+export function stopArm(choice: string, stop: boolean) {
+    let active = false;
+    switch (choice) {
+        case "scope": {
+            const enabled = !stop;
+            if (!enabled) break;
+            active = enabled;
+            break;
+        }
+        default: active = true;
+    }
+    return active;
+}
+export function optionalRows(source: { rows: readonly [boolean, boolean] } | undefined,
+    check: (this: void, value: boolean) => boolean) {
+    return source?.rows.some(check);
+}
+export function assignFields(target: { active?: boolean; count?: number },
+    get: (this: void) => LuaMultiReturn<[boolean, number]>) {
+    [target.active, target.count] = get();
 }
 export function entriesAndDefaults() {
     let total = 0;
@@ -2512,6 +2572,36 @@ linked.eval('''function(raw)
     assert(entries.record.first == false and entries.record[12] == 'number' and entries.slots[12] and entries.slots[13] == false)
     local palette = raw.palette({ 0.1, 0.2, 0.3, alpha = 0 })
     assert(palette.green == 0.2 and palette.alpha == 0)
+    local receiver = { active = true }
+    assert(raw.update(receiver, false) == false and receiver.active == false)
+    local original = raw.parameterProperty(false)
+    assert(original.field == false and original.captured == true)
+    local overridden = raw.parameterProperty(true, false)
+    assert(overridden.field == true and overridden.captured == false)
+    local function expectForward(...)
+        local a, b, c, d = ...
+        assert(select('#', ...) == 4 and a == false and b == nil and c == 7 and d == nil)
+        return c
+    end
+    assert(raw.forward(function() return false, nil, 7, nil end, expectForward) == 7)
+    raw.optionalRest(expectForward, false, nil, 7, nil)
+    raw.optionalRest(nil, false, nil, 7, nil)
+    local reads, writes = 0, 0
+    local function read() reads = reads + 1; return receiver end
+    local first = raw.logical(read, function() writes = writes + 1; return false end)
+    assert(first.enabled == false and first.current == false and reads == 2 and writes == 1)
+    assert(raw.loop(false).runs == 1 and raw.loop(true).runs == 4 and raw.loop(true).sum == 4)
+    assert(raw.stopArm('scope', true) == false and raw.stopArm('scope', false) == true and raw.stopArm('other', true) == true)
+    local iterations = 0
+    local function predicate(value) iterations = iterations + 1; return value end
+    assert(raw.optionalRows(nil, predicate) == nil and iterations == 0)
+    assert(raw.optionalRows({ rows = { false, true } }, predicate) == true and iterations == 2)
+    local fields = {}
+    local assigned = setmetatable({}, { __newindex = function(_, key, value)
+        fields[#fields + 1] = { key, value }
+    end })
+    raw.assignFields(assigned, function() return false, 4 end)
+    assert(fields[1][1] == 'active' and fields[1][2] == false and fields[2][1] == 'count' and fields[2][2] == 4)
     assert(raw.entriesAndDefaults() == 16)
     assert(raw.fixed(math.huge, 100) == tostring(math.huge) and raw.fixed(1e21, 4) == tostring(1e21))
     local valid, failure = pcall(raw.fixed, 1, 100)
