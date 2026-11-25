@@ -1,4 +1,6 @@
 import { createContext } from "../../src/context";
+import { rawField, setRawField, weakKeys } from "../../wow/lua-table";
+import { api, isSecret, reveal } from "../../wow/native";
 import { protect, protectNative } from "../../wow/protect";
 import type { Frame } from "../../wow/frames";
 import type { LuaMultiReturn } from "@kumi/wow-generated";
@@ -170,4 +172,14 @@ export function copyFlags() {
     const first = { ...defaults, visible: false };
     const second = { ...first, count: 2 };
     return { defaults, first, second };
+}
+
+export function readHostValue(value: unknown) {
+    return { secret: isSecret(value), readable: reveal(value), time: api.GetTime() };
+}
+
+export function registryValue(key: object, value: boolean) {
+    const registry = weakKeys({});
+    setRawField(registry, key, value);
+    return rawField<boolean>(registry, key);
 }

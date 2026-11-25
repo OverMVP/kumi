@@ -50,6 +50,7 @@ const foreignArray = join(fixtures, "foreign-array.ts");
 const detachedMethod = join(fixtures, "detached-method.ts");
 const distinctNull = join(fixtures, "distinct-null.ts");
 const foreignRecord = join(fixtures, "foreign-record.ts");
+const stylesheet = join(fixtures, "stylesheet.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -64,6 +65,10 @@ await writeFile(foreignArray, 'export function append(values: string[]) { return
 await writeFile(detachedMethod, 'class View { read() { return 1; } }\nexport function read(view: View) { return view.read; }\n');
 await writeFile(distinctNull, 'export function read() { return null; }\n');
 await writeFile(foreignRecord, 'export function copy(source: { value: boolean }) { return { ...source }; }\n');
+await writeFile(join(fixtures, "style.module.scss.ts"), 'export default { opacity: false, inset: -2 };\nexport const mode = "source";\nexport const visible = false;\n');
+await writeFile(join(fixtures, "style-index.ts"), 'export * from "./style.module.scss";\nexport { default as style } from "./style.module.scss";\nexport const mode = "wrapper";\n');
+await writeFile(stylesheet, 'import style from "./style.module.scss";\nimport * as library from "./style-index";\n'
+    + 'export function read() { return { mode: library.mode, included: library.visible, style, matches: style === library.style }; }\n');
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -128,7 +133,9 @@ try {
     assert.match(record.stderr, /Object spread requires a proven native record/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
+    check(compileFixture(stylesheet));
     await copyFile(join(root, ".kumi/compiler/diamond.lua"), join(output, "diamond.lua"));
+    await copyFile(join(root, ".kumi/compiler/stylesheet.lua"), join(output, "stylesheet.lua"));
     await writeFile(join(output, "diagnostics.txt"), circular.stderr + invalid.stderr + implicit.stderr);
 } finally {
     await rm(clean, { recursive: true, force: true });
@@ -329,6 +336,14 @@ function(addon, native)
     local records = addon.copyFlags()
     assert(records.defaults.count == 1 and records.first.count == 1 and records.second.count == 2)
     assert(records.second.value == false and records.second.visible == false and records.defaults.visible == nil)
+    GetTime = function(...) assert(select("#", ...) == 0); return 42 end
+    local opaque = setmetatable({}, { __index = function() error("opaque value was indexed") end })
+    issecretvalue = function(value) return rawequal(value, opaque) end
+    local secret = addon.readHostValue(opaque)
+    assert(secret.secret and secret.readable == nil and secret.time == 42)
+    issecretvalue = nil
+    local readable = addon.readHostValue(false)
+    assert(not readable.secret and readable.readable == false and addon.registryValue(opaque, false) == false)
     local edges = addon.numericExtremes(-math.huge)
     assert(edges.min == -math.huge and edges.max == 1 and not edges.finite)
     if native then
@@ -684,6 +699,9 @@ diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8")
 values = diamond.run()
 assert values.first == 1 and values.second == 2, "diamond imports created separate module instances"
 assert diamond.third() == 3, "named exports did not preserve the dependency instance"
+stylesheet = linked.execute((directory / "stylesheet.lua").read_text(encoding="utf-8")).read()
+assert stylesheet.mode == "wrapper" and stylesheet.included == False and stylesheet.matches
+assert stylesheet.style.opacity == False and stylesheet.style.inset == -2
 for variant in ["legacy", "native"]:
     samples = []
     for _ in range(3):

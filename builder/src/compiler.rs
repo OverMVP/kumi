@@ -82,8 +82,8 @@ impl<'a> Emitter<'a> {
             ("template", [count, head]) => self.template(count.parse()?, head, indent),
             (
                 "global",
-                [name @ ("pcall" | "tostring" | "math.huge" | "math.floor" | "math.ceil"
-                | "math.abs")],
+                [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "setmetatable"
+                | "tostring" | "math.huge" | "math.floor" | "math.ceil" | "math.abs")],
             ) => Ok((*name).into()),
             ("global", [name @ ("numberFinite" | "numberMin" | "numberMax")]) => {
                 self.numbers = true;
@@ -663,6 +663,17 @@ impl<'a> Emitter<'a> {
                         "local {} = modules[{dependency}][{}]",
                         identifier(name)?,
                         quote(&decode(key)?)
+                    )?;
+                }
+                ("import-module", [name, dependency]) => {
+                    let dependency = dependency.parse::<usize>()?;
+                    if dependency == 0 || dependency >= id {
+                        return Err("A namespace import must follow its dependency".into());
+                    }
+                    writeln!(
+                        declarations,
+                        "local {} = modules[{dependency}]",
+                        identifier(name)?
                     )?;
                 }
                 ("re-export", [key, dependency, original]) => {

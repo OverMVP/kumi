@@ -65,6 +65,23 @@ function identifier(node) {
     return binding(symbol, node);
 }
 
+const hostGlobals = new Map([
+    ["pcall", "wow/protect.ts"],
+    ["_G", "wow/native.ts"],
+    ["issecretvalue", "wow/native.ts"],
+    ["rawget", "wow/lua-table.ts"],
+    ["rawset", "wow/lua-table.ts"],
+    ["setmetatable", "wow/lua-table.ts"],
+]);
+
+function hostGlobal(symbol) {
+    const source = hostGlobals.get(symbol?.name);
+    return source && symbol.declarations?.length && symbol.declarations.every(declaration =>
+        (ts.isFunctionDeclaration(declaration) && !declaration.body
+            || ts.isVariableDeclaration(declaration) && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === source);
+}
+
 function reference(symbol, node) {
     if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
@@ -72,11 +89,7 @@ function reference(symbol, node) {
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
         return emit("global", "tostring");
     }
-    if (symbol?.name === "pcall" && symbol.declarations?.every(declaration =>
-        ts.isFunctionDeclaration(declaration) && !declaration.body
-        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "wow/protect.ts")) {
-        return emit("global", "pcall");
-    }
+    if (hostGlobal(symbol)) return emit("global", symbol.name);
     const file = node.getSourceFile();
     if (!symbol?.declarations?.some(declaration => declaration.getSourceFile() === file)) {
         unsupported(node, "Value requires a local declaration or named import");
@@ -97,9 +110,9 @@ function reference(symbol, node) {
 }
 
 function booleanCondition(node) {
-    const type = checker.getTypeAtLocation(node);
+    const type = nativeBase(checker.getTypeAtLocation(node));
     const alternatives = type.isUnion() ? type.types : [type];
-    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object)
+    if (!alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object | T.NonPrimitive)
         || value.getCallSignatures().length > 0)) {
         unsupported(node, "Use an explicit comparison in a condition");
     }
@@ -987,13 +1000,27 @@ function inRoot(root, file) {
 
 function runtimeExport(element) {
     const symbol = checker.getExportSpecifierLocalTargetSymbol(element) ?? checker.getSymbolAtLocation(element.name);
-    const target = symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-    if (!target || !(target.flags & ts.SymbolFlags.Value)) return;
+    const target = runtimeTarget(symbol);
+    if (!target) return;
     const declaration = target.valueDeclaration;
     if (declaration && ts.isVariableDeclaration(declaration) && !(declaration.parent.flags & ts.NodeFlags.Const)) {
         unsupported(element, "Exported mutable bindings require a live module export");
     }
     return symbol;
+}
+
+function runtimeTarget(symbol) {
+    if (!symbol) return;
+    if (symbol.flags & ts.SymbolFlags.Alias) {
+        if (checker.getTypeOnlyAliasDeclaration(symbol)) return;
+        symbol = checker.getAliasedSymbol(symbol);
+    }
+    if (symbol.flags & ts.SymbolFlags.Value) return symbol;
+}
+
+function exportSymbols(file) {
+    const symbol = checker.getSymbolAtLocation(file);
+    return new Map(symbol ? checker.getExportsOfModule(symbol).map(value => [value.getName(), value]) : []);
 }
 
 function moduleInitializer(node) {
@@ -1002,6 +1029,7 @@ function moduleInitializer(node) {
     }
     if (ts.isIdentifier(node) || ts.isArrowFunction(node) || ts.isStringLiteral(node)
         || ts.isNumericLiteral(node) || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return;
+    if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
     if (ts.isArrayLiteralExpression(node)) {
         for (const element of node.elements) moduleInitializer(element);
         return;
@@ -1049,39 +1077,54 @@ async function visit(file, origin) {
         emit("native-signal", ids.size + 1, lowered.source, lowered.fingerprint);
     } else {
         const imports = [];
-        const forwarded = [];
+        const forwarded = new Map();
+        const exports = exportSymbols(file);
         for (const node of file.statements) {
             if (ts.isExportDeclaration(node) && node.moduleSpecifier && !node.isTypeOnly) {
-                if (!node.exportClause || !ts.isNamedExports(node.exportClause)) unsupported(node, "Only named runtime re-exports are supported");
+                const dependency = moduleOf(node);
+                if (!node.exportClause) {
+                    const id = await visit(dependency, node);
+                    for (const [name, candidate] of exportSymbols(dependency)) {
+                        if (name === "default" || forwarded.has(name)) continue;
+                        const selected = exports.get(name);
+                        const target = runtimeTarget(selected);
+                        if (target && target === runtimeTarget(candidate)
+                            && !selected.declarations?.some(declaration => declaration.getSourceFile() === file)) {
+                            forwarded.set(name, [id, text(name)]);
+                        }
+                    }
+                    continue;
+                }
+                if (!ts.isNamedExports(node.exportClause)) unsupported(node, "Namespace re-exports are unsupported");
                 const elements = node.exportClause.elements.filter(element => !element.isTypeOnly && runtimeExport(element));
                 if (!elements.length && node.exportClause.elements.length > 0) continue;
-                const dependency = await visit(moduleOf(node), node);
+                const id = await visit(dependency, node);
                 for (const element of elements) {
-                    forwarded.push([text(element.name.text), dependency, text((element.propertyName ?? element.name).text)]);
+                    forwarded.set(element.name.text, [id, text((element.propertyName ?? element.name).text)]);
                 }
                 continue;
             }
             if (!ts.isImportDeclaration(node) || node.importClause?.isTypeOnly) continue;
             const clause = node.importClause;
-            if (clause && (clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings))) {
-                unsupported(node, "Only named runtime imports are supported");
-            }
-            const elements = clause?.namedBindings?.elements.filter(element => !element.isTypeOnly);
-            if (elements?.length === 0 && clause.namedBindings.elements.length > 0) continue;
+            const named = clause?.namedBindings;
+            const elements = named && ts.isNamedImports(named) ? named.elements.filter(element => !element.isTypeOnly) : [];
+            if (!clause?.name && named && ts.isNamedImports(named) && elements.length === 0 && named.elements.length > 0) continue;
             const dependency = moduleOf(node);
             const id = await visit(dependency, node);
+            if (clause?.name) imports.push(["import", identifier(clause.name), id, text("default")]);
+            if (named && ts.isNamespaceImport(named)) imports.push(["import-module", identifier(named.name), id]);
             for (const element of elements ?? []) {
                 const symbol = checker.getSymbolAtLocation(element.name);
                 const target = checker.getAliasedSymbol(symbol);
                 if (!target.valueDeclaration || target.valueDeclaration.getSourceFile().isDeclarationFile) {
                     unsupported(element, "Runtime import must name a compiled value export");
                 }
-                imports.push([identifier(element.name), id, text((element.propertyName ?? element.name).text)]);
+                imports.push(["import", identifier(element.name), id, text((element.propertyName ?? element.name).text)]);
             }
         }
         emit("module", ids.size + 1);
-        for (const dependency of imports) emit("import", ...dependency);
-        for (const forward of forwarded) emit("re-export", ...forward);
+        for (const dependency of imports) emit(...dependency);
+        for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
             if (ts.isModuleDeclaration(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) continue;
@@ -1095,9 +1138,16 @@ async function visit(file, origin) {
                 }
                 continue;
             }
+            if (ts.isExportAssignment(node) && !node.isExportEquals) {
+                emit("binding", text("default"), `b${++unique}`);
+                moduleInitializer(node.expression);
+                expression(node.expression);
+                continue;
+            }
             if (ts.isVariableStatement(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient
-                && node.declarationList.declarations.every(({ type }) =>
-                    type && ts.isTypeOperatorNode(type) && type.operator === K.UniqueKeyword)) continue;
+                && node.declarationList.declarations.every(({ name, type }) =>
+                    type && ts.isTypeOperatorNode(type) && type.operator === K.UniqueKeyword
+                    || hostGlobal(checker.getSymbolAtLocation(name)))) continue;
             if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.BlockScoped
                 && !node.modifiers?.some(modifier => modifier.kind !== K.ExportKeyword)) {
                 const [declaration, ...rest] = node.declarationList.declarations;
