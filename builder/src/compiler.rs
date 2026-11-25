@@ -99,6 +99,10 @@ impl<'a> Emitter<'a> {
                 self.arrays = true;
                 Ok((*name).into())
             }
+            ("global", ["copyFields"]) => {
+                self.tables = true;
+                Ok("copyFields".into())
+            }
             (
                 "global",
                 [name @ ("byteCharAt" | "byteCharCodeAt" | "byteEndsWith" | "byteStartsWith"
@@ -468,14 +472,20 @@ impl<'a> Emitter<'a> {
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
-                ("object-local", fields)
-                    if !fields.is_empty() && fields.len().is_multiple_of(2) =>
+                ("object-local", [rest, fields @ ..])
+                    if fields.len().is_multiple_of(2) && (!fields.is_empty() || *rest != "-") =>
                 {
                     let (pairs, _) = fields.as_chunks::<2>();
-                    let names = pairs
+                    let bindings = pairs
                         .iter()
-                        .map(|field| identifier(field[0]))
+                        .map(|field| Ok((identifier(field[0])?, quote(&decode(field[1])?))))
                         .collect::<Compile<Vec<_>>>()?;
+                    let rest = (*rest != "-").then(|| identifier(rest)).transpose()?;
+                    let names = bindings
+                        .iter()
+                        .map(|(name, _)| name.as_str())
+                        .chain(rest.as_deref())
+                        .collect::<Vec<_>>();
                     writeln!(out, "{pad}local {}", names.join(", "))?;
                     writeln!(out, "{pad}do")?;
                     writeln!(
@@ -483,12 +493,17 @@ impl<'a> Emitter<'a> {
                         "{pad}    local source = {}",
                         self.expression(indent + 1)?
                     )?;
-                    for (field, name) in pairs.iter().zip(names) {
-                        writeln!(
-                            out,
-                            "{pad}    {name} = source[{}]",
-                            quote(&decode(field[1])?)
-                        )?;
+                    for (name, key) in &bindings {
+                        writeln!(out, "{pad}    {name} = source[{key}]")?;
+                    }
+                    if let Some(rest) = rest {
+                        self.tables = true;
+                        let skipped = bindings
+                            .iter()
+                            .map(|(_, key)| format!("[{key}] = true"))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        writeln!(out, "{pad}    {rest} = restFields(source, {{ {skipped} }})")?;
                     }
                     writeln!(out, "{pad}end")?;
                 }

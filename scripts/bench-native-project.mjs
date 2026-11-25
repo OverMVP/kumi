@@ -33,6 +33,7 @@ const scheduledEntry = join(root, "examples/native-compiler/scheduled-scope.ts")
 const layoutEntry = join(root, "examples/native-compiler/static-layout.tsx");
 const gridEntry = join(root, "src/grid-tracks.ts");
 const tokensEntry = join(root, "src/css-tokens.ts");
+const classesEntry = join(root, "src/style-classes.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -89,6 +90,7 @@ try {
     check(run(pack, ["compile", layoutEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", gridEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", tokensEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", classesEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -97,6 +99,7 @@ try {
     await copyFile(join(root, ".kumi/compiler/static-layout.lua"), join(output, "layout-native.lua"));
     await copyFile(join(root, ".kumi/compiler/grid-tracks.lua"), join(output, "grid-native.lua"));
     await copyFile(join(root, ".kumi/compiler/css-tokens.lua"), join(output, "tokens-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/style-classes.lua"), join(output, "classes-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
 
@@ -159,6 +162,7 @@ for (const [file, name] of [
     [reactivityEntry, "reactivity-legacy.lua"],
     [scheduledEntry, "scheduled-legacy.lua"], [layoutEntry, "layout-legacy.lua"],
     [gridEntry, "grid-legacy.lua"], [tokensEntry, "tokens-legacy.lua"],
+    [classesEntry, "classes-legacy.lua"],
 ]) {
     const program = ts.createProgram([file], { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -748,6 +752,24 @@ function(module)
     assert(#merged == 5 and merged[1] == base.styleTokens[1] and merged[3] == base.styleTokens[4] and merged[5] == new)
 end
 """
+classes_abi = """
+function(module)
+    local first = { when = { "hover" }, paint = { opacity = 0.8 } }
+    local second = { when = { "focus" }, paint = { opacity = 0.9 } }
+    local wide, narrow = {}, {}
+    local token = { kind = "opacity", path = { "opacity" }, token = "--fade" }
+    local base = { className = "card", opacity = 0.4, styleTokens = { token }, stateStyles = { first }, mediaStyles = { wide } }
+    local variant = { className = "wide", color = "#ffffff" }
+    local inline = { opacity = 1, stateStyles = { second }, mediaStyles = { narrow } }
+    local resolved = module.resolveStyleClasses({ "", "layout", base, variant }, inline)
+    assert(resolved.className == "layout card wide" and resolved.style.className == nil)
+    local style = resolved.style
+    assert(style.opacity == 1 and style.color == "#ffffff" and style.styleTokens == nil)
+    assert(style.stateStyles[1] == first and style.stateStyles[2] == second and #style.stateStyles == 2)
+    assert(style.mediaStyles[1] == wide and style.mediaStyles[2] == narrow and #style.mediaStyles == 2)
+    assert(base.opacity == 0.4 and #base.styleTokens == 1 and #base.stateStyles == 1 and #base.mediaStyles == 1)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -784,6 +806,7 @@ for variant in ["legacy", "native"]:
         assert layout.second.kind == "fragment" and layout.second.props is None and layout.second.first == "ready to mount"
         state.eval(grid_abi)(state.execute((directory / ("grid-" + variant + ".lua")).read_text(encoding="utf-8")))
         state.eval(tokens_abi)(state.execute((directory / ("tokens-" + variant + ".lua")).read_text(encoding="utf-8")))
+        state.eval(classes_abi)(state.execute((directory / ("classes-" + variant + ".lua")).read_text(encoding="utf-8")))
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides", "schedulerFrames", "storeMountInstructions",
                                  "storeUpdateInstructions", "storeFrames", "storeCells", "storeWrites"], (*row, frames, *store))))

@@ -480,6 +480,13 @@ function call(node, multi = false) {
         emit("object-keys");
         return expression(node.arguments[0]);
     }
+    if (standardMember(node.expression, "Object", "assign") && node.arguments.length === 2) {
+        if (!node.arguments.every(nativeRecord)) unsupported(node, "Object.assign requires proven native records");
+        emit("call", 2);
+        emit("global", "copyFields");
+        for (const arg of node.arguments) expression(arg);
+        return;
+    }
     const number = numericIntrinsic(node.expression);
     if (number) {
         emit("call", node.arguments.length);
@@ -558,6 +565,9 @@ function nativeRecord(node) {
     if (ts.isObjectLiteralExpression(node)) return true;
     if (ts.isIdentifier(node)) {
         const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
+        if (declaration && ts.isBindingElement(declaration) && declaration.dotDotDotToken
+            && ts.isObjectBindingPattern(declaration.parent) && ts.isVariableDeclaration(declaration.parent.parent)
+            && declaration.parent.parent.parent.flags & ts.NodeFlags.Const) return true;
         return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
             && declaration.getStart() < node.getStart() && declaration.parent.flags & ts.NodeFlags.Const
             && nativeRecord(declaration.initializer);
@@ -892,11 +902,17 @@ function localDeclaration(node) {
     const initializer = declaration.initializer;
     if (ts.isObjectBindingPattern(declaration.name)) {
         if (!initializer || !declaration.name.elements.length) unsupported(declaration, "Expected an initialized object binding");
+        let rest = "-";
         const bindings = declaration.name.elements.flatMap(element => {
-            if (element.dotDotDotToken || element.initializer) unsupported(element);
+            if (element.initializer) unsupported(element);
+            if (element.dotDotDotToken) {
+                if (!nativeRecord(initializer)) unsupported(element, "Object rest requires a proven native record");
+                rest = identifier(element.name);
+                return [];
+            }
             return [identifier(element.name), text(propertyName(element.propertyName ?? element.name))];
         });
-        emit("object-local", ...bindings);
+        emit("object-local", rest, ...bindings);
         return expression(initializer);
     }
     if (ts.isArrayBindingPattern(declaration.name)) {

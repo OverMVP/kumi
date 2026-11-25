@@ -201,6 +201,8 @@ Use WoW's byte-string convention for compiled string operations. Keep CSS Grid s
 
 Keep CSS token recipes on their existing resolve and merge paths. Copy changed record branches and numbered array slots while preserving unrelated values and the original style when nothing resolves differently.
 
+Keep authored class order and inline overrides when composing CSS. Object rest copies only the remaining own fields. Class names, state variants and media variants retain their separate fields.
+
 Run `scripts/bench-native-project.mjs` with the built Rust package to compare the standalone Lua 5.1 compiler with the existing backend. It compiles `src/reactivity.ts` directly and links the real frame scheduler with a scoped watcher scenario. Check cycle recovery, conditional dependencies, cancellation, disposal, next-tick order, frame count and routine timers.
 
 Keep the lazy field bindings in `state/store-bindings.ts` and the public export in `@kumi/state`. A keyed sync reads only the cached field. Run the settings fixture to compare cold mount, queued field updates and native text writes before changing this path.
