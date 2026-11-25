@@ -78,12 +78,19 @@ struct Emitter<'a> {
     numbers: bool,
     strings: bool,
     tables: bool,
+    errors: bool,
     loop_wrappers: Vec<bool>,
 }
 
 enum ObjectPart {
     Field(String, String),
-    Spread { source: String, nullable: bool },
+    Spread { source: String, mode: SpreadMode },
+}
+
+enum SpreadMode {
+    Present,
+    Nullable,
+    Structural,
 }
 
 enum ArrayPart {
@@ -107,6 +114,10 @@ impl<'a> Emitter<'a> {
         let pad = "    ".repeat(indent);
         match (tag, args.as_slice()) {
             ("literal", [value @ ("true" | "false" | "nil")]) => Ok((*value).into()),
+            ("error-value", []) => {
+                self.errors = true;
+                Ok(format!("createError({})", self.expression(indent)?))
+            }
             ("addon-global", [name @ ("addonName" | "addonTable" | "addonLocale" | "addonUi")]) => {
                 Ok((*name).into())
             }
@@ -119,16 +130,17 @@ impl<'a> Emitter<'a> {
                 "global",
                 [name @ ("pcall" | "_G" | "issecretvalue" | "rawget" | "rawset" | "getmetatable"
                 | "setmetatable" | "string" | "tostring" | "CreateFrame" | "math.huge"
-                | "GameFontNormal" | "DoReadyCheck" | "math.floor" | "math.ceil"
-                | "math.abs" | "math.sqrt" | "math.atan2" | "math.pi" | "math.sin"
-                | "math.cos" | "math.atan" | "math.random" | "math" | "string.lower"
+                | "GameFontNormal" | "DoReadyCheck" | "GetLocale" | "STANDARD_TEXT_FONT"
+                | "UIParent" | "CreateFont" | "math.floor" | "math.ceil" | "math.abs"
+                | "math.sqrt" | "math.atan2" | "math.pi" | "math.sin" | "math.cos"
+                | "math.tan" | "math.atan" | "math.random" | "math" | "string.lower"
                 | "string.upper" | "pairs" | "next" | "table" | "type" | "tonumber"
-                | "error" | "wipe")],
+                | "error" | "wipe" | "collectgarbage")],
             ) => Ok((*name).into()),
             (
                 "global",
                 [name @ ("numberFinite" | "numberNaN" | "numberInteger" | "numberMin" | "numberMax"
-                | "numberValue" | "numberRound")],
+                | "numberValue" | "numberRound" | "numberFixed")],
             ) => {
                 self.numbers = true;
                 Ok((*name).into())
@@ -138,14 +150,21 @@ impl<'a> Emitter<'a> {
                 [name @ ("isLuaArray" | "arrayIncludes" | "arrayIndexOf" | "arrayJoin"
                 | "arraySlice" | "arrayTakeTail" | "arraySplice" | "arraySpliceInsert"
                 | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
-                | "arrayFilter" | "arrayFind" | "arrayFindIndex" | "arrayFlatMap")],
+                | "arrayFilter" | "arrayFind" | "arrayFindIndex" | "arrayFlatMap"
+                | "arrayPushAll")],
             ) => {
                 self.arrays = true;
                 Ok((*name).into())
             }
-            ("global", ["copyFields"]) => {
+            (
+                "global",
+                [name @ ("copyFields"
+                | "copyAllFields"
+                | "copyStructuralSources"
+                | "objectFromEntries")],
+            ) => {
                 self.tables = true;
-                Ok("copyFields".into())
+                Ok((*name).into())
             }
             ("global", ["constructClass"]) => {
                 self.classes = true;
@@ -315,6 +334,7 @@ impl<'a> Emitter<'a> {
                 "call"
                 | "method"
                 | "optional-call"
+                | "optional-intrinsic"
                 | "optional-member-call"
                 | "optional-chain"
                 | "array-push"
@@ -436,11 +456,15 @@ impl<'a> Emitter<'a> {
                     self.expression(indent)?,
                     self.expression(indent)?,
                 )),
-                ("spread-fields", [mode @ ("present" | "nullable")]) => {
+                ("spread-fields", [mode @ ("present" | "nullable" | "structural")]) => {
                     spread = true;
                     parts.push(ObjectPart::Spread {
                         source: self.expression(indent)?,
-                        nullable: *mode == "nullable",
+                        mode: match *mode {
+                            "present" => SpreadMode::Present,
+                            "nullable" => SpreadMode::Nullable,
+                            _ => SpreadMode::Structural,
+                        },
                     });
                 }
                 _ => return Err("Expected object field".into()),
@@ -461,13 +485,11 @@ impl<'a> Emitter<'a> {
         for part in parts {
             match part {
                 ObjectPart::Field(key, value) => write!(out, "object[{key}] = {value}; ")?,
-                ObjectPart::Spread { source, nullable } => {
-                    if nullable {
-                        write!(out, "do local source = {source}; if source ~= nil then copyFields(object, source) end end; ")?;
-                    } else {
-                        write!(out, "copyFields(object, {source}); ")?;
-                    }
-                }
+                ObjectPart::Spread { source, mode } => match mode {
+                    SpreadMode::Present => write!(out, "copyFields(object, {source}); ")?,
+                    SpreadMode::Nullable => write!(out, "do local source = {source}; if source ~= nil then copyFields(object, source) end end; ")?,
+                    SpreadMode::Structural => write!(out, "copyStructuralFields(object, {source}); ")?,
+                },
             }
         }
         out.push_str("return object end)()");
@@ -513,6 +535,13 @@ impl<'a> Emitter<'a> {
     }
 
     fn call(&mut self, tag: &str, args: &[&str], indent: usize) -> Compile<String> {
+        if let ("optional-intrinsic", [count]) = (tag, args) {
+            let callback = self.expression(indent)?;
+            let target = self.expression(indent)?;
+            let mut arguments = vec!["value".into()];
+            arguments.extend(self.arguments(count.parse()?, indent)?);
+            return Ok(format!("(function() local value = {target}; if value ~= nil then return ({callback}({})) end end)()", arguments.join(", ")));
+        }
         if let ("optional-chain", [steps]) = (tag, args) {
             return self.optional_chain(steps.parse()?, indent);
         }
@@ -717,6 +746,9 @@ impl<'a> Emitter<'a> {
                 ("return", []) => {
                     self.return_value(indent, &mut out)?;
                 }
+                ("raise", []) => {
+                    writeln!(out, "{pad}error({}, 0)", self.expression(indent)?)?;
+                }
                 ("return-multi", [count]) => {
                     let values = self.arguments(count.parse()?, indent)?.join(", ");
                     if values.is_empty() {
@@ -766,7 +798,10 @@ impl<'a> Emitter<'a> {
                             ))
                         })
                         .collect::<Compile<Vec<_>>>()?;
-                    let rest = (*rest != "-").then(|| identifier(rest)).transpose()?;
+                    let structural = rest.strip_suffix(":structural");
+                    let rest = (*rest != "-")
+                        .then(|| identifier(structural.unwrap_or(rest)))
+                        .transpose()?;
                     let names = bindings
                         .iter()
                         .map(|(name, _, _)| name.as_str())
@@ -798,8 +833,29 @@ impl<'a> Emitter<'a> {
                             .map(|(_, key, _)| format!("[{key}] = true"))
                             .collect::<Vec<_>>()
                             .join(", ");
-                        writeln!(out, "{pad}    {rest} = restFields(source, {{ {skipped} }})")?;
+                        let helper = if structural.is_some() {
+                            "restStructuralFields"
+                        } else {
+                            "restFields"
+                        };
+                        writeln!(out, "{pad}    {rest} = {helper}(source, {{ {skipped} }})")?;
                     }
+                    writeln!(out, "{pad}end")?;
+                }
+                ("pattern-local" | "pattern-binding", names) if !names.is_empty() => {
+                    if tag == "pattern-local" {
+                        let locals = names
+                            .iter()
+                            .map(|name| identifier(name))
+                            .collect::<Compile<Vec<_>>>()?;
+                        writeln!(out, "{pad}local {}", locals.join(", "))?;
+                    }
+                    writeln!(
+                        out,
+                        "{pad}do\n{pad}    local source = {}",
+                        self.expression(indent + 1)?
+                    )?;
+                    self.object_pattern(indent + 1, &mut out)?;
                     writeln!(out, "{pad}end")?;
                 }
                 ("local-function", [name, params @ ..]) => {
@@ -824,13 +880,21 @@ impl<'a> Emitter<'a> {
                         .collect::<Compile<Vec<_>>>()?
                         .join(", ");
                     let (operation, operands) = self.record()?;
-                    let call = self.call(operation, &operands, indent)?;
-                    if tag == "multi-local" {
-                        writeln!(out, "{pad}local {names} = {call}")?;
-                    } else if omitted {
-                        writeln!(out, "{pad}do local _; {names} = {call} end")?;
+                    let values = if let ("multi-list", [count]) = (operation, operands.as_slice()) {
+                        if *count == "0" {
+                            "nil".into()
+                        } else {
+                            self.arguments(count.parse()?, indent)?.join(", ")
+                        }
                     } else {
-                        writeln!(out, "{pad}{names} = {call}")?;
+                        self.call(operation, &operands, indent)?
+                    };
+                    if tag == "multi-local" {
+                        writeln!(out, "{pad}local {names} = {values}")?;
+                    } else if omitted {
+                        writeln!(out, "{pad}do local _; {names} = {values} end")?;
+                    } else {
+                        writeln!(out, "{pad}{names} = {values}")?;
                     }
                 }
                 ("tuple-local" | "tuple-binding", bindings) if !bindings.is_empty() => {
@@ -985,6 +1049,20 @@ impl<'a> Emitter<'a> {
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
+                ("for-array-entries", [mode @ ("0" | "1"), index, item]) => {
+                    let item = if *item == "-" {
+                        "ignored_item".into()
+                    } else {
+                        identifier(item)?
+                    };
+                    let source = self.expression(indent)?;
+                    writeln!(out, "{pad}for index, {item} in ipairs({source}) do")?;
+                    if *index != "-" {
+                        writeln!(out, "{pad}    local {} = index - 1", identifier(index)?)?;
+                    }
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
+                    writeln!(out, "{pad}end")?;
+                }
                 ("for-collection", [mode @ ("0" | "1"), names @ ..])
                     if (1..=2).contains(&names.len()) =>
                 {
@@ -1045,7 +1123,7 @@ impl<'a> Emitter<'a> {
                     }
                     writeln!(out, "{pad}end")?;
                 }
-                ("return-switch", [count, fallback @ ("0" | "1")]) => {
+                ("switch", [count, fallback @ ("0" | "1")]) => {
                     let value = self.expression(indent + 1)?;
                     let count = count.parse::<usize>()?;
                     writeln!(out, "{pad}do\n{pad}    local switch_value = {value}")?;
@@ -1110,6 +1188,48 @@ impl<'a> Emitter<'a> {
         }
         let pad = "    ".repeat(indent);
         Ok(format!("{pad}local loop_broken = false\n{pad}repeat\n{}{pad}until true\n{pad}if loop_broken then break end\n", body?))
+    }
+
+    fn object_pattern(&mut self, indent: usize, out: &mut String) -> Compile<()> {
+        let ("object-fields", fields) = self.record()? else {
+            return Err("Expected nested object fields".into());
+        };
+        let [count] = fields.as_slice() else {
+            return Err("Invalid object field count".into());
+        };
+        let pad = "    ".repeat(indent);
+        for _ in 0..count.parse::<usize>()? {
+            let ("object-field", fields) = self.record()? else {
+                return Err("Expected an object binding field".into());
+            };
+            let [key, name, default @ ("0" | "1")] = fields.as_slice() else {
+                return Err("Invalid object binding field".into());
+            };
+            let key = quote(&decode(key)?);
+            if *name == "-" {
+                writeln!(out, "{pad}do\n{pad}    local source = source[{key}]")?;
+                if *default == "1" {
+                    writeln!(
+                        out,
+                        "{pad}    if source == nil then source = {} end",
+                        self.expression(indent + 1)?
+                    )?;
+                }
+                self.object_pattern(indent + 1, out)?;
+                writeln!(out, "{pad}end")?;
+            } else {
+                let name = identifier(name)?;
+                writeln!(out, "{pad}{name} = source[{key}]")?;
+                if *default == "1" {
+                    writeln!(
+                        out,
+                        "{pad}if {name} == nil then {name} = {} end",
+                        self.expression(indent)?
+                    )?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn module(&mut self, id: usize) -> Compile<String> {
@@ -1387,6 +1507,9 @@ impl<'a> Emitter<'a> {
         if self.tables {
             bundle.push_str(include_str!("records.lua"));
         }
+        if self.errors {
+            bundle.push_str(include_str!("errors.lua"));
+        }
         bundle.push_str("local modules = {}\n");
         bundle.push_str(&out);
         Ok(bundle)
@@ -1454,6 +1577,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         numbers: false,
         strings: false,
         tables: false,
+        errors: false,
         loop_wrappers: Vec::new(),
     }
     .project(workspace, addon)?;

@@ -149,6 +149,15 @@ export const metadata = quad;
 export const sameAsset = quad === again;
 export const sameCore = UI.ok === ok;
 export const started = active;
+export const structural = (source: { hidden: boolean; kept?: boolean }) => {
+    const { hidden, ...rest } = source;
+    return { selected: hidden, copy: { ...source }, rest };
+};
+export const array = (values: (number | undefined)[]) => {
+    const second = values[1];
+    values[1] = undefined;
+    return { second, length: values.length, items: values.map(value => value ?? 3) };
+};
 `);
     const addonArgs = ["compile", addonEntry, "--workspace", addonWorkspace, "--sdk-root", root, "--tsconfig", addonConfig, "--addon-entry", "--dev"];
     check(run(pack, addonArgs, clean));
@@ -197,6 +206,32 @@ export function exercise() {
 export function slots(value: number): LuaMultiReturn<[undefined, false, number, undefined]> {
     return $multi(undefined, false, value, undefined);
 }
+export function assign(read: (this: void) => LuaMultiReturn<[boolean | undefined, undefined, number]>) {
+    let active: boolean | undefined = true;
+    let count = 0;
+    [active, , count] = read();
+    return { active, count };
+}
+export function rotate(left: number, right: number) {
+    [left, right] = [left - right, left + right];
+    return { left, right };
+}
+export function assignRecords(inspect: (this: void, active: boolean) => boolean) {
+    const target = { active: true, count: 2 };
+    const result = Object.assign(target, { active: false }, { checked: inspect(target.active), count: 0 });
+    return { same: result === target, active: result.active, checked: result.checked, count: result.count };
+}
+class AssignmentTarget {
+    writes = 0;
+    private enabled = true;
+    get active() { return this.enabled; }
+    set active(value: boolean) { this.enabled = value; this.writes++; }
+}
+export function assignAccessor() {
+    const target = new AssignmentTarget();
+    Object.assign(target, { active: false });
+    return { writes: target.writes, active: target.active };
+}
 export function tint(alpha?: number): readonly [number, false, number?] {
     return [1, false, alpha];
 }
@@ -210,6 +245,55 @@ export function classify(input: string, label: (this: void) => string) {
 export function path(root: string, id: string | number) {
     if (typeof id === "string" && id.includes("/", 1)) return id;
     return root + id;
+}
+export function fixed(value: number, precision?: number) {
+    return value.toFixed(precision);
+}
+export function receiverCallback() {
+    return function (this: { amount: number }, newAmount: number) {
+        const amount = () => this.amount;
+        this.amount = newAmount;
+        return amount();
+    };
+}
+export function extract(read: (this: void) => { first: number; profile: { shown?: boolean }; last: number },
+    fallback: (this: void) => boolean) {
+    const { first, profile: { shown = fallback() }, last } = read();
+    return { first, shown, last };
+}
+export function fail(message: string): never {
+    throw new Error(message);
+}
+export function optionalPrefix(value: string | undefined, read: (this: void) => string) {
+    return value?.startsWith(read());
+}
+export function fromEntries() {
+    const rows = [["first", true], ["first", false], [12, "number"]] as const;
+    const record = Object.fromEntries(rows);
+    const slots = { 12: true, [13]: false };
+    return { record, slots };
+}
+export function palette(value: readonly [number, number, number] & { alpha?: number }) {
+    return { green: value[1], alpha: value.alpha };
+}
+export function entriesAndDefaults() {
+    let total = 0;
+    for (const [index, item] of [1, 2].entries()) total += index * 10 + item;
+    const rows: readonly (readonly [boolean, number?])[] = [[false], [true, 2]];
+    for (const [visible, weight = 3] of rows) if (!visible) total += weight;
+    return total;
+}
+export function branch(value: string, seen: (this: void, value: string) => void) {
+    switch (value) {
+        case "a":
+        case "b":
+            seen("case");
+            break;
+        case "return": return false;
+        default: seen("default");
+    }
+    seen("after");
+    return true;
 }
 export function iterate(source: (this: void) => LuaIterable<LuaMultiReturn<[string, boolean]>>) {
     let count = 0;
@@ -660,6 +744,10 @@ function(addon, native)
     assert(addon.selectCase(read, candidate) == "nil" and tests == 2)
     subject = {}
     assert(addon.selectCase(read, candidate) == "other" and tests == 3 and reads == 4)
+    local captures = 0
+    local captured = addon.capturedRecord(function() captures = captures + 1; return { enabled = false } end)
+    assert(captured.enabled == false and captured.copied == false and captures == 1)
+    assert(addon.hasFrame({ shown = false, mounted = false }) and not addon.hasFrame(nil))
     if native then
         local same = { __eq = function() return true end }
         setmetatable(subject, same)
@@ -2283,6 +2371,15 @@ linked.eval(r'''function(source)
     local addon = chunk("Plugin", app)
     assert(#seen == 2 and seen[1] == "Plugin" and seen[2] == "locale:start")
     assert(addon.started == false and addon.sameAsset and addon.sameCore)
+    local reads = 0
+    local structural = addon.structural(setmetatable({ kept = false }, { __index = function(_, key)
+        assert(key == "hidden"); reads = reads + 1; return false
+    end }))
+    assert(reads == 1 and structural.selected == false and structural.copy.kept == false and structural.rest.kept == false)
+    assert(structural.copy.hidden == nil and structural.rest.hidden == nil)
+    local original = { 2, 4 }
+    local array = addon.array(original)
+    assert(array.second == 4 and array.length == 1 and array.items[1] == 2 and original[2] == nil)
     local image = addon.metadata
     assert(image.path == [[Interface\AddOns\Core\Assets\quad.tga]])
     assert(image.width == 2 and image.height == 4 and image.uMax == 1 and image.vMax == 1)
@@ -2300,6 +2397,15 @@ linked.eval('''function(raw)
         assert(select('#', ...) == 4 and a == nil and b == false and c == 42 and d == nil)
     end
     expect(raw.slots(42))
+    local assigned = raw.assign(function() return false, nil, 7 end)
+    assert(assigned.active == false and assigned.count == 7)
+    assert(raw.assign(function() return nil, nil, 4 end).active == nil)
+    local rotated = raw.rotate(7, 4)
+    assert(rotated.left == 3 and rotated.right == 11)
+    local record = raw.assignRecords(function(active) assert(active == true); return false end)
+    assert(record.same and record.active == false and record.checked == false and record.count == 0)
+    local accessor = raw.assignAccessor()
+    assert(accessor.writes == 1 and accessor.active == false)
     local absent, visible = raw.tint(), raw.tint(0.25)
     assert(absent[1] == 1 and absent[2] == false and absent[3] == nil and visible[3] == 0.25)
     local labels = 0
@@ -2308,6 +2414,40 @@ linked.eval('''function(raw)
     assert(raw.classify('b', label) == 1 and raw.classify('c', label) == 0 and labels == 2)
     assert(raw.path('Assets/', 42) == 'Assets/42' and raw.path('Assets/', 'file') == 'Assets/file')
     assert(raw.path('Assets/', 'Other/file') == 'Other/file' and raw.path('Assets/', '/file') == 'Assets//file')
+    assert(raw.fixed(-1.25, 2) == '-1.25' and raw.fixed(2) == '2')
+    local host = { amount = 2 }
+    assert(raw.receiverCallback()(host, 9) == 9 and host.amount == 9)
+    local order = {}
+    local function extracted()
+        return setmetatable({}, { __index = function(_, key)
+            order[#order + 1] = key
+            if key == 'profile' then return setmetatable({}, { __index = function(_, inner)
+                order[#order + 1] = inner; return false
+            end }) end
+            return key == 'first' and 1 or 3
+        end })
+    end
+    local bindings = raw.extract(extracted, function() error('Unexpected field default') end)
+    assert(bindings.first == 1 and bindings.shown == false and bindings.last == 3)
+    assert(table.concat(order, ':') == 'first:profile:shown:last')
+    local passed, raised = pcall(raw.fail, 'detached')
+    assert(not passed and raised.name == 'Error' and raised.message == 'detached' and tostring(raised) == 'Error: detached')
+    local optionalReads = 0
+    local function prefix() optionalReads = optionalReads + 1; return 'b' end
+    assert(raw.optionalPrefix(nil, prefix) == nil and optionalReads == 0)
+    assert(raw.optionalPrefix('hello', prefix) == false and optionalReads == 1)
+    local entries = raw.fromEntries()
+    assert(entries.record.first == false and entries.record[12] == 'number' and entries.slots[12] and entries.slots[13] == false)
+    local palette = raw.palette({ 0.1, 0.2, 0.3, alpha = 0 })
+    assert(palette.green == 0.2 and palette.alpha == 0)
+    assert(raw.entriesAndDefaults() == 16)
+    assert(raw.fixed(math.huge, 100) == tostring(math.huge) and raw.fixed(1e21, 4) == tostring(1e21))
+    local valid, failure = pcall(raw.fixed, 1, 100)
+    assert(valid == false and failure == 'toFixed() digits argument must be between 0 and 99')
+    local branches = {}
+    local function seen(value) branches[#branches + 1] = value end
+    assert(raw.branch('b', seen) and not raw.branch('return', seen) and raw.branch('other', seen))
+    assert(table.concat(branches, ':') == 'case:after:default:after')
     assert(raw.iterate(function() return pairs({ a = false, b = true, c = false }) end) == 2)
 end''')(raw)
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))

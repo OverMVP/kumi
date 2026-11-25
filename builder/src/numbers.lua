@@ -18,6 +18,15 @@ local function numberRound(value)
     return result
 end
 
+local function numberFixed(value, digits)
+    if value ~= value or value <= -1e21 or value >= 1e21 then return tostring(value) end
+    local precision = math.floor(digits or 0)
+    if precision < 0 or precision > 99 then
+        error("toFixed() digits argument must be between 0 and 99", 0)
+    end
+    return string.format("%." .. precision .. "f", value)
+end
+
 local function numberValue(value)
     local kind = type(value)
     if kind == "number" then return value end

@@ -95,7 +95,10 @@ const textureIds = new Map();
 const stack = [];
 const bindings = new Map();
 const forwardedRest = new WeakSet();
+const delayedReferences = new WeakSet();
+const capturedVariables = new WeakSet();
 const patternParameters = new WeakMap();
+const addonSourceFiles = new WeakMap();
 let unique = 0;
 
 function unsupported(node, message = `${K[node.kind]} is outside the Kumi compiler subset`) {
@@ -144,15 +147,20 @@ const hostGlobals = new Map([
 
 const presetServices = "dev/uikit/src/modules/presets/services/";
 const portraitEffects = "dev/uikit/src/shared/services/portrait-effects/";
+const typography = "dev/uikit/src/shared/services/typography.service.ts";
+const auraDiagnostics = "dev/uikit/src/shared/services/aura-diagnostics.service.ts";
 const addonHostGlobals = new Map([
-    ["tonumber", [`${portraitEffects}portrait-auras.ts`, `${portraitEffects}portrait-effect-engine.ts`, `${presetServices}variant-snapshot.ts`]],
-    ["tostring", [`${presetServices}variant-snapshot.ts`]],
+    ["tonumber", [`${portraitEffects}portrait-auras.ts`, `${portraitEffects}portrait-effect-engine.ts`, `${presetServices}variant-snapshot.ts`, typography]],
+    ["tostring", [`${presetServices}variant-snapshot.ts`, typography, "dev/uikit/src/shared/services/scoped-colors.service.ts"]],
     ["next", [`${presetServices}variant-snapshot.ts`]],
     ["table", [`${presetServices}variant-snapshot.ts`]],
-    ["pairs", ["variant-snapshot.ts", "color-presets.service.ts", "variants.service.ts"].map(file => presetServices + file)],
+    ["pairs", [auraDiagnostics, ...["variant-snapshot.ts", "color-presets.service.ts", "variants.service.ts"].map(file => presetServices + file)]],
+    ["collectgarbage", [auraDiagnostics]],
     ["error", [`${portraitEffects}portrait-effect-layers.ts`]],
     ["math", [`${portraitEffects}portrait-effect-particle-orbits.ts`]],
     ["wipe", [`${portraitEffects}portrait-effect-particles.ts`]],
+    ["GetLocale", [typography]], ["STANDARD_TEXT_FONT", [typography]], ["CreateFont", [typography]], ["string", [typography]],
+    ["UIParent", [`${presetServices}wizard-layout-overview.ts`]],
 ]);
 
 function hostGlobal(symbol) {
@@ -203,6 +211,30 @@ function nativeMultiFunction(symbol) {
     return marker && checker.getTypeOfSymbolAtLocation(marker, declaration).value === "MultiFunction";
 }
 
+function variableDeclaration(symbol) {
+    let node = symbol?.valueDeclaration;
+    while (node && ts.isBindingElement(node)) node = node.parent.parent;
+    if (node && ts.isVariableDeclaration(node) && node.parent.flags & ts.NodeFlags.BlockScoped) return node;
+}
+
+function rememberCapturedVariables(file) {
+    function inspect(node, owner) {
+        if (ts.isTypeNode(node)) return;
+        if (ts.isFunctionLike(node)) owner = node;
+        if (owner && ts.isIdentifier(node)) {
+            const symbol = ts.isShorthandPropertyAssignment(node.parent)
+                ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+            const declaration = variableDeclaration(symbol);
+            if (declaration && declaration.getSourceFile() === file && owner.end <= declaration.getStart(file)) {
+                capturedVariables.add(declaration);
+                delayedReferences.add(node);
+            }
+        }
+        ts.forEachChild(node, child => { inspect(child, owner); });
+    }
+    inspect(file);
+}
+
 function reference(symbol, node) {
     if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
@@ -226,8 +258,8 @@ function reference(symbol, node) {
         unsupported(node, "Value requires a runtime import");
     }
     if (moduleMarker(symbol)) unsupported(node, "Kumi module declaration must be lowered before linking");
-    const declaration = symbol.valueDeclaration;
-    if (declaration && declaration.getStart(file) > node.getStart(file) && ts.isVariableDeclaration(declaration)) {
+    const declaration = variableDeclaration(symbol);
+    if (declaration && declaration.getStart(file) > node.getStart(file) && !delayedReferences.has(node)) {
         unsupported(node, "Local binding must be declared before it is referenced");
     }
     emit("ref", binding(symbol, node));
@@ -235,10 +267,10 @@ function reference(symbol, node) {
 
 function luaTruthValue(input) {
     const type = nativeBase(input);
-    const alternatives = type.isUnion() ? type.types : [type];
-    return alternatives.every(value => value.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object | T.NonPrimitive)
-        || value.isStringLiteral() && value.value !== "" || value.isNumberLiteral() && value.value !== 0
-        || value.getCallSignatures().length > 0);
+    if (type.isUnionOrIntersection()) return type.types.every(luaTruthValue);
+    return Boolean(type.flags & (T.BooleanLike | T.Undefined | T.Null | T.Void | T.Never | T.Object | T.NonPrimitive)
+        || type.isStringLiteral() && type.value !== "" || type.isNumberLiteral() && type.value !== 0
+        || type.getCallSignatures().length > 0);
 }
 
 function booleanCondition(node) {
@@ -416,6 +448,14 @@ function collectionReference(node) {
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
         return symbol.name === "OwnedMap" ? "map" : "set";
     }
+    if (ts.isPropertyAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
+        const declaration = valueSymbol(node.name)?.valueDeclaration;
+        if (declaration && ts.isPropertyDeclaration(declaration) && declaration.initializer
+            && declaration.modifiers?.some(modifier => modifier.kind === K.PrivateKeyword)
+            && declaration.modifiers.some(modifier => modifier.kind === K.ReadonlyKeyword)) {
+            return collectionConstructor(declaration.initializer);
+        }
+    }
     if (!ts.isIdentifier(node)) return;
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
     if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
@@ -456,9 +496,10 @@ function denseArrayReference(node) {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "split"
         && stringDeclaration(checker.getResolvedSignature(node)?.getDeclaration())) return true;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && !(node.flags & ts.NodeFlags.OptionalChain)
-        && (node.expression.name.text === "slice" || node.expression.name.text === "filter" || node.expression.name.text === "sort")
+        && ["slice", "filter", "sort", "map"].includes(node.expression.name.text)
         && arrayMethod(checker.getResolvedSignature(node)?.getDeclaration()) === node.expression.name.text) {
-        return denseArrayReference(node.expression.expression);
+        const output = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
+        return (node.expression.name.text !== "map" || output && knownPresent(output)) && denseArrayReference(node.expression.expression);
     }
     if (!ts.isIdentifier(node)) return false;
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
@@ -469,9 +510,17 @@ function denseArrayReference(node) {
 
 function nativeArrayReference(node) {
     if (denseArrayReference(node) || nativeRest(node)) return true;
+    if (luaArrayAbiReference(node)) return true;
     const symbol = checker.getNonNullableType(checker.getTypeAtLocation(node)).getSymbol();
     return symbol?.name === "OwnedLuaArray" && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts");
+}
+
+function luaArrayAbiReference(node) {
+    if (!usesLuaTableAbi(node)) return false;
+    const type = nativeBase(checker.getNonNullableType(checker.getTypeAtLocation(node)));
+    const alternatives = type.isUnion() ? type.types : [type];
+    return alternatives.every(value => checker.isArrayType(value) || checker.isTupleType(value));
 }
 
 function arrayOrSetReference(node) {
@@ -585,7 +634,9 @@ function nativeBase(type) {
 
 function knownTuple(value) {
     const type = nativeBase(value);
-    return type.isUnion() ? type.types.every(knownTuple) : checker.isTupleType(type);
+    if (type.isUnion()) return type.types.every(knownTuple);
+    if (type.isIntersection()) return type.types.some(knownTuple);
+    return checker.isTupleType(type);
 }
 
 function knownString(value) {
@@ -625,6 +676,24 @@ function tableType(value) {
     const type = nativeBase(value);
     if (type.isUnionOrIntersection()) return type.types.every(tableType);
     return Boolean(type.flags & (T.Object | T.NonPrimitive)) && type.getCallSignatures().length === 0;
+}
+
+function addonSource(node) {
+    if (!addon) return false;
+    const source = node.getSourceFile();
+    if (!addonSourceFiles.has(source)) {
+        const nestedWorkspace = workspaceRoot !== sdkRoot && inRoot(sdkRoot, workspaceRoot);
+        addonSourceFiles.set(source, inRoot(workspaceRoot, source.fileName) && (nestedWorkspace || !inRoot(sdkRoot, source.fileName)));
+    }
+    return addonSourceFiles.get(source);
+}
+
+function usesLuaTableAbi(node) {
+    return addonSource(node) || relative(sdkRoot, node.getSourceFile().fileName).replaceAll("\\", "/") === "form/index.ts";
+}
+
+function structuralLuaTable(node) {
+    return usesLuaTableAbi(node) && tableType(checker.getNonNullableType(checker.getTypeAtLocation(node)));
 }
 
 function tableIndex(node, optional = false) {
@@ -711,7 +780,7 @@ function collectionMember(declaration, receiver) {
 
 const numericMembers = {
     Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", sqrt: "math.sqrt", atan2: "math.atan2",
-        sin: "math.sin", cos: "math.cos", atan: "math.atan", random: "math.random",
+        sin: "math.sin", cos: "math.cos", tan: "math.tan", atan: "math.atan", random: "math.random",
         min: "numberMin", max: "numberMax", round: "numberRound" },
     Number: { isFinite: "numberFinite", isNaN: "numberNaN", isInteger: "numberInteger" },
 };
@@ -740,9 +809,10 @@ function stringDeclaration(declaration) {
         && declaration.parent.name.text === "String" && program.isSourceFileDefaultLibrary(declaration.getSourceFile());
 }
 
-function nativeStringCall(node, declaration) {
+function nativeStringCall(node, declaration, optional = false) {
     if (!ts.isPropertyAccessExpression(node.expression) || !stringDeclaration(declaration)) return false;
-    if (!knownString(checker.getTypeAtLocation(node.expression.expression))) unsupported(node, "String operation requires a primitive string");
+    const type = checker.getTypeAtLocation(node.expression.expression);
+    if (!knownString(optional ? checker.getNonNullableType(type) : type)) unsupported(node, "String operation requires a primitive string");
     const name = propertyName(declaration.name);
     if (!Object.hasOwn(stringMethods, name)) unsupported(node, "String method is outside the native string subset");
     const [target, minimum, maximum] = stringMethods[name];
@@ -750,9 +820,24 @@ function nativeStringCall(node, declaration) {
     if (name === "split" && node.arguments.length && !knownString(checker.getTypeAtLocation(node.arguments[0]))) {
         unsupported(node, "String split requires a literal-string separator");
     }
-    emit("call", 1 + node.arguments.length);
+    emit(optional ? "optional-intrinsic" : "call", node.arguments.length + Number(!optional));
     emit("global", target);
     expression(node.expression.expression);
+    for (const arg of node.arguments) expression(arg);
+    return true;
+}
+
+function nativeFixedNumber(node, declaration) {
+    if (!ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== "toFixed"
+        || !declaration || !ts.isMethodSignature(declaration) || !ts.isInterfaceDeclaration(declaration.parent)
+        || declaration.parent.name.text !== "Number" || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+    const target = node.expression.expression;
+    if (!knownNumber(checker.getTypeAtLocation(target)) || node.arguments.length > 1 || node.arguments.some(ts.isSpreadElement)) {
+        unsupported(node, "Number.toFixed requires a number and optional digits");
+    }
+    emit("call", 1 + node.arguments.length);
+    emit("global", "numberFixed");
+    expression(target);
     for (const arg of node.arguments) expression(arg);
     return true;
 }
@@ -791,7 +876,8 @@ function optionalReceiverConvention(node, signature) {
     const declaration = signature.getDeclaration();
     const receiver = signature.thisParameter;
     const classMethod = declaration && ts.isMethodDeclaration(declaration) && ts.isClassDeclaration(declaration.parent);
-    const freeFunction = declaration && (ts.isFunctionDeclaration(declaration) && declaration.body || ts.isArrowFunction(declaration));
+    const freeFunction = declaration && (ts.isFunctionDeclaration(declaration) && declaration.body || ts.isArrowFunction(declaration)
+        || ts.isFunctionExpression(declaration) || ts.isFunctionTypeNode(declaration));
     if (!receiver && !classMethod && !freeFunction) unsupported(node, "Optional calls require an explicit calling convention");
     return classMethod || receiver && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void) ? "self" : "free";
 }
@@ -865,7 +951,7 @@ function optionalChain(node) {
                 unsupported(step, "A class method requires its receiver at the call site");
             }
             const type = checker.getNonNullableType(checker.getTypeAtLocation(step.expression));
-            const length = step.name.text === "length" && (knownString(type) || denseArrayReference(step.expression) || knownTuple(type));
+            const length = step.name.text === "length" && (knownString(type) || nativeArrayReference(step.expression) || knownTuple(type));
             if (!length && (!tableType(type) || step.name.text === "length" && (checker.isArrayType(type) || checker.isTupleType(type)))) {
                 unsupported(step, "Optional access requires a native property or length");
             }
@@ -954,8 +1040,13 @@ function call(node, mode = "scalar") {
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
     if (rawTableOperation(node, declaration, false)) return;
-    if (node.flags & ts.NodeFlags.OptionalChain) return optionalCall(node, signature);
+    if (node.flags & ts.NodeFlags.OptionalChain) {
+        if (ts.isPropertyAccessExpression(node.expression) && node.expression.questionDotToken && !node.questionDotToken
+            && !(node.expression.expression.flags & ts.NodeFlags.OptionalChain) && nativeStringCall(node, declaration, true)) return;
+        return optionalCall(node, signature);
+    }
     if (nativeStringCall(node, declaration)) return;
+    if (nativeFixedNumber(node, declaration)) return;
     if (nativeReceiverCall(node, declaration)) return;
     if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
         emit("call", 1);
@@ -972,6 +1063,16 @@ function call(node, mode = "scalar") {
         emit(`object-${node.expression.name.text}`);
         return expression(target);
     }
+    if (standardMember(node.expression, "Object", "fromEntries") && node.arguments.length === 1) {
+        const [source] = node.arguments;
+        const item = checker.getIndexTypeOfType(checker.getTypeAtLocation(source), ts.IndexKind.Number);
+        if (!nativeArrayReference(source) || !item || !knownTuple(item)) {
+            unsupported(source, "Object.fromEntries requires native pairs");
+        }
+        emit("call", 1);
+        emit("global", "objectFromEntries");
+        return expression(source);
+    }
     if (standardMember(node.expression, "Object", "getOwnPropertyDescriptor") && node.arguments.length === 2) {
         const [target, key] = node.arguments;
         if (!tableType(checker.getTypeAtLocation(target)) || !knownString(checker.getTypeAtLocation(key))) {
@@ -981,10 +1082,14 @@ function call(node, mode = "scalar") {
         expression(target);
         return expression(key);
     }
-    if (standardMember(node.expression, "Object", "assign") && node.arguments.length === 2) {
-        if (!node.arguments.every(nativeRecord)) unsupported(node, "Object.assign requires proven native records");
-        emit("call", 2);
-        emit("global", "copyFields");
+    if (standardMember(node.expression, "Object", "assign") && node.arguments.length >= 2) {
+        const [target, ...sources] = node.arguments;
+        const proven = sources.every(nativeRecord);
+        if (!tableType(checker.getTypeAtLocation(target)) || !proven && !sources.every(value => nativeRecord(value) || structuralLuaTable(value))) {
+            unsupported(node, "Object.assign requires a table target and proven native source records");
+        }
+        emit("call", node.arguments.length);
+        emit("global", !proven ? "copyStructuralSources" : node.arguments.length === 2 ? "copyFields" : "copyAllFields");
         for (const arg of node.arguments) expression(arg);
         return;
     }
@@ -998,12 +1103,20 @@ function call(node, mode = "scalar") {
     const method = arrayMethod(declaration);
     if (ts.isPropertyAccessExpression(node.expression) && method !== undefined) {
         const target = node.expression.expression;
-        if (!denseArrayReference(target)) {
+        if (!denseArrayReference(target) && !luaArrayAbiReference(target)) {
             const type = checker.getTypeAtLocation(target);
             const item = knownTuple(type) && checker.getIndexTypeOfType(type, ts.IndexKind.Number);
             if (!item || !knownPresent(item)) unsupported(target, "Array operation requires a proven dense representation");
         }
         if (method === "push" && node.arguments.length === 1) {
+            if (ts.isSpreadElement(node.arguments[0])) {
+                const source = node.arguments[0].expression;
+                if (!nativeArrayReference(source)) unsupported(source, "Array push spread requires a native sequence");
+                emit("call", 2);
+                emit("global", "arrayPushAll");
+                expression(target);
+                return expression(source);
+            }
             denseValue(node.arguments[0]);
             emit("array-push");
             expression(target);
@@ -1101,6 +1214,12 @@ function objectMethod(node) {
     body(node.body, node.parameters);
 }
 
+function functionExpressionHasSelf(node) {
+    const [receiver] = node.parameters;
+    return receiver && ts.isIdentifier(receiver.name) && receiver.name.text === "this"
+        && receiver.type?.kind !== K.VoidKeyword && tableType(checker.getTypeAtLocation(receiver));
+}
+
 function isOwnedRecord(type) {
     const alias = type.aliasSymbol;
     return alias?.name === "OwnedRecord" && alias.declarations?.some(declaration =>
@@ -1113,6 +1232,10 @@ function nativeRecord(node) {
         return nativeRecord(node.expression);
     }
     if (ts.isObjectLiteralExpression(node)) return true;
+    if (ts.isCallExpression(node) && standardMember(node.expression, "Object", "assign")) {
+        return node.arguments.length >= 2 && node.arguments.every(nativeRecord);
+    }
+    if (ts.isCallExpression(node) && standardMember(node.expression, "Object", "fromEntries")) return node.arguments.length === 1;
     if (ts.isIdentifier(node)) {
         const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
         if (declaration && ts.isBindingElement(declaration) && declaration.dotDotDotToken
@@ -1122,8 +1245,9 @@ function nativeRecord(node) {
             && declaration.getStart() < node.getStart() && declaration.parent.flags & ts.NodeFlags.Const
             && nativeRecord(declaration.initializer);
     }
-    if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || node.flags & ts.NodeFlags.OptionalChain) return false;
-    let declaration = valueSymbol(node.expression)?.valueDeclaration;
+    if (!ts.isCallExpression(node) || node.flags & ts.NodeFlags.OptionalChain) return false;
+    let declaration = checker.getResolvedSignature(node)?.getDeclaration();
+    if (!declaration?.body && ts.isIdentifier(node.expression)) declaration = valueSymbol(node.expression)?.valueDeclaration;
     if (declaration && ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const) {
         declaration = declaration.initializer;
     }
@@ -1192,6 +1316,7 @@ function nativeSpread(node) {
     if (ts.isIdentifier(node) && privateRecordParameter(valueSymbol(node)?.valueDeclaration)) {
         return knownPresent(checker.getTypeAtLocation(node)) ? "present" : "nullable";
     }
+    if (structuralLuaTable(node)) return "structural";
     unsupported(node, "Object spread requires a proven native record");
 }
 
@@ -1326,10 +1451,11 @@ function expression(node) {
             if (ts.isMethodDeclaration(parent) && ts.isObjectLiteralExpression(parent.parent) && objectMethodHasSelf(parent)) {
                 return emit("self");
             }
+            if (ts.isFunctionExpression(parent) && functionExpressionHasSelf(parent)) return emit("self");
             if (ts.isFunctionDeclaration(parent) || ts.isFunctionExpression(parent) || ts.isMethodDeclaration(parent)) break;
             parent = parent.parent;
         }
-        unsupported(node, "This expression requires a native class instance");
+        unsupported(node, "This expression requires a native receiver");
     }
     if (ts.isIdentifier(node)) {
         const symbol = checker.getSymbolAtLocation(node);
@@ -1392,6 +1518,17 @@ function expression(node) {
     }
     if (ts.isCallExpression(node)) return call(node);
     if (ts.isNewExpression(node)) {
+        if (ts.isIdentifier(node.expression)) {
+            const symbol = valueSymbol(node.expression);
+            if (symbol?.name === "Error" && symbol.declarations?.some(declaration => program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
+                const args = node.arguments ?? [];
+                if (args.length > 1 || args.some(ts.isSpreadElement)) unsupported(node, "Error construction accepts one message");
+                emit("error-value");
+                if (args.length) expression(args[0]);
+                else emit("literal", "nil");
+                return;
+            }
+        }
         if (rawTableConstruction(node)) {
             if (node.arguments?.length) unsupported(node, "Lua tables only support empty construction");
             return emit("object", 0);
@@ -1405,10 +1542,10 @@ function expression(node) {
                 emit("collection-init", "copyMap");
                 return expression(source);
             }
-            if (collection === "set" && (denseArrayReference(source) || knownTuple(type))) {
+            if (collection === "set" && (denseArrayReference(source) || luaArrayAbiReference(source) || knownTuple(type))) {
                 const item = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
                 if (!item) unsupported(source, "A native Set initializer requires a known element type");
-                denseType(source, item);
+                if (!ts.isCallExpression(source) || !standardMember(source.expression, "Object", "values")) denseType(source, item);
                 emit("collection-init", "setFromArray");
                 return expression(source);
             }
@@ -1453,6 +1590,7 @@ function expression(node) {
         }
         const contextual = checker.getContextualType(node);
         const tuple = knownTuple(checker.getTypeAtLocation(node)) || contextual && knownTuple(contextual);
+        const luaSlots = tuple || luaArrayAbiReference(node);
         emit("array", node.elements.length);
         for (const element of node.elements) {
             if (ts.isSpreadElement(element)) {
@@ -1465,14 +1603,15 @@ function expression(node) {
                 }
                 const type = checker.getTypeAtLocation(source);
                 const item = checker.getIndexTypeOfType(type, ts.IndexKind.Number);
-                if (!item || !(denseArrayReference(source) || knownTuple(type))) unsupported(element, "Array spread requires a proven dense sequence");
-                denseType(element, item);
+                const luaSequence = luaArrayAbiReference(source);
+                if (!item || !(denseArrayReference(source) || knownTuple(type) || luaSequence)) unsupported(element, "Array spread requires a proven sequence");
+                if (!luaSequence) denseType(element, item);
                 emit("spread-array");
                 expression(source);
                 continue;
             }
-            if (!tuple) denseValue(element);
-            if (tuple && ts.isOmittedExpression(element)) emit("literal", "nil");
+            if (!luaSlots) denseValue(element);
+            if (luaSlots && ts.isOmittedExpression(element)) emit("literal", "nil");
             else expression(element);
         }
         return;
@@ -1484,10 +1623,13 @@ function expression(node) {
                 emit("field", text(property.name.text));
                 reference(checker.getShorthandAssignmentValueSymbol(property), property.name);
             } else if (ts.isPropertyAssignment(property)) {
-                if (ts.isComputedPropertyName(property.name)) {
-                    if (!knownString(checker.getTypeAtLocation(property.name.expression))) unsupported(property.name, "Computed record fields require string keys");
+                if (ts.isNumericLiteral(property.name) || ts.isComputedPropertyName(property.name)) {
+                    const key = ts.isNumericLiteral(property.name) ? property.name : property.name.expression;
+                    if (!ts.isNumericLiteral(key) && !recordKey(checker.getTypeAtLocation(key))) {
+                        unsupported(property.name, "Computed record fields require string or numeric keys");
+                    }
                     emit("computed-field");
-                    expression(property.name.expression);
+                    expression(key);
                 } else emit("field", text(propertyName(property.name)));
                 expression(property.initializer);
             } else if (ts.isSpreadAssignment(property)) {
@@ -1497,6 +1639,11 @@ function expression(node) {
             else unsupported(property);
         }
         return;
+    }
+    if (ts.isFunctionExpression(node) && !node.name && !node.asteriskToken && !node.modifiers?.length) {
+        const usesSelf = functionExpressionHasSelf(node);
+        emit(usesSelf ? "object-method" : "arrow", ...parameters(node.parameters, usesSelf));
+        return body(node.body, node.parameters);
     }
     if (ts.isArrowFunction(node) && !node.modifiers?.length) {
         emit("arrow", ...parameters(node.parameters));
@@ -1606,21 +1753,21 @@ function statements(nodes, prelude = []) {
     const executable = nodes.filter(node => !ts.isTypeAliasDeclaration(node) && !ts.isInterfaceDeclaration(node)
         && !(ts.isFunctionDeclaration(node) && !node.body));
     const functions = executable.filter(node => ts.isFunctionDeclaration(node) && node.name && node.body && !node.asteriskToken && !node.modifiers?.length);
-    const hoisted = functions.length > 0;
+    const variables = executable.filter(ts.isVariableStatement).flatMap(node =>
+        [...node.declarationList.declarations].filter(declaration => functions.length || capturedVariables.has(declaration)));
+    const hoisted = functions.length > 0 || variables.length > 0;
     const count = executable.reduce((total, node) => total + (ts.isVariableStatement(node) ? node.declarationList.declarations.length : 1),
         prelude.length + (hoisted ? 1 : 0));
     emit("block", count);
     for (const step of prelude) step();
     if (hoisted) {
-        const variables = executable.filter(ts.isVariableStatement).flatMap(node =>
-            node.declarationList.declarations.flatMap(declaration => bindingNames(declaration.name)));
-        emit("predeclare-locals", ...functions.map(node => identifier(node.name)), ...variables);
+        emit("predeclare-locals", ...functions.map(node => identifier(node.name)), ...variables.flatMap(declaration => bindingNames(declaration.name)));
         for (const node of functions) {
             emit("local-function", identifier(node.name), ...parameters(node.parameters));
             body(node.body, node.parameters);
         }
     }
-    for (const node of executable) if (!functions.includes(node)) statement(node, hoisted);
+    for (const node of executable) if (!functions.includes(node)) statement(node, variables);
 }
 
 function boundIdentifiers(name) {
@@ -1632,13 +1779,36 @@ function bindingNames(name) {
     return boundIdentifiers(name).map(identifier);
 }
 
+function emitObjectPattern(pattern) {
+    emit("object-fields", pattern.elements.length);
+    for (const element of pattern.elements) {
+        if (element.dotDotDotToken || ts.isArrayBindingPattern(element.name)) {
+            unsupported(element, "Nested object bindings require named fields");
+        }
+        const key = text(propertyName(element.propertyName ?? element.name));
+        const nested = ts.isObjectBindingPattern(element.name);
+        emit("object-field", key, nested ? "-" : identifier(element.name), element.initializer ? 1 : 0);
+        if (element.initializer) expression(element.initializer);
+        if (nested) emitObjectPattern(element.name);
+    }
+}
+
 function bindObject(pattern, read, own, predeclared = false) {
     if (!pattern.elements.length) unsupported(pattern, "Expected at least one object binding");
+    if (pattern.elements.some(element => !ts.isIdentifier(element.name))) {
+        const locals = bindingNames(pattern);
+        if (!locals.length) unsupported(pattern, "Expected an object result binding");
+        emit(predeclared ? "pattern-binding" : "pattern-local", ...locals);
+        read();
+        emitObjectPattern(pattern);
+        return;
+    }
     let rest = "-";
     const bindings = pattern.elements.flatMap(element => {
         if (element.dotDotDotToken) {
-            if (!own()) unsupported(element, "Object rest requires a proven native record");
-            rest = identifier(element.name);
+            const proven = own();
+            if (!proven && !structuralLuaTable(pattern)) unsupported(element, "Object rest requires a proven native record");
+            rest = identifier(element.name) + (proven ? "" : ":structural");
             return [];
         }
         const name = identifier(element.name);
@@ -1707,6 +1877,35 @@ function localDeclaration(declaration, predeclared) {
     emit("literal", "nil");
 }
 
+function assignTuple(node) {
+    const names = node.left.elements.map(element => ts.isOmittedExpression(element) ? "-" : identifier(element));
+    const locals = names.filter(name => name !== "-");
+    if (!locals.length || new Set(locals).size !== locals.length) {
+        unsupported(node.left, "Tuple assignment requires distinct local targets");
+    }
+    const source = node.right;
+    const type = checker.getTypeAtLocation(source);
+    const nativeCall = ts.isCallExpression(source) && !(source.flags & ts.NodeFlags.OptionalChain)
+        && hasNativeMultiReturn(source, type);
+    if (nativeCall && !(ts.isIdentifier(source.expression) && nativeMultiFunction(valueSymbol(source.expression)))) {
+        emit("multi-binding", ...names);
+        return call(source, "multi");
+    }
+    if (nativeCall || ts.isArrayLiteralExpression(source) && source.elements.every(element => !ts.isSpreadElement(element))) {
+        const values = nativeCall ? source.arguments : source.elements;
+        emit("multi-binding", ...names);
+        emit("multi-list", values.length);
+        for (const value of values) {
+            if (ts.isOmittedExpression(value)) emit("literal", "nil");
+            else expression(value);
+        }
+        return;
+    }
+    if (!knownTuple(type) && !nativeArrayReference(source)) unsupported(source, "Tuple assignment requires a native tuple or sequence");
+    emit("tuple-binding", ...names);
+    return expression(source);
+}
+
 function forOf(node) {
     const kind = collectionReference(node.expression);
     const array = nativeArrayReference(node.expression) || knownTuple(checker.getTypeAtLocation(node.expression));
@@ -1716,7 +1915,12 @@ function forOf(node) {
         && node.expression.expression.text === "pairs" && hostGlobal(valueSymbol(node.expression.expression));
     const projection = collectionProjection(node.expression);
     const rawIteration = nativeLuaIteration(node.expression);
-    if ((!kind && !array && !arrayOrSet && !iterator && !rawPairs && !projection && !rawIteration)
+    const arrayEntries = ts.isCallExpression(node.expression) && ts.isPropertyAccessExpression(node.expression.expression)
+        && !node.expression.arguments.length && !(node.expression.flags & ts.NodeFlags.OptionalChain)
+        && arrayMethod(checker.getResolvedSignature(node.expression)?.getDeclaration()) === "entries"
+        && (denseArrayReference(node.expression.expression.expression) || luaArrayAbiReference(node.expression.expression.expression))
+        ? node.expression.expression.expression : undefined;
+    if ((!kind && !array && !arrayOrSet && !iterator && !rawPairs && !projection && !rawIteration && !arrayEntries)
         || kind === "weakmap"
         || node.awaitModifier || !ts.isVariableDeclarationList(node.initializer)
         || !(node.initializer.flags & ts.NodeFlags.Const) || node.initializer.declarations.length !== 1) {
@@ -1749,9 +1953,21 @@ function forOf(node) {
             && !name.elements.some(element => element.initializer)) emit("for-raw-table", continued, ...tupleLocals(name));
         else unsupported(name, "Lua table iteration requires direct key and value bindings");
     } else if (projection) {
-        if (!ts.isIdentifier(name)) unsupported(name, "Expected a local binding for a Map key or value");
-        if (projection.field === "key") emit("for-collection", continued, identifier(name));
-        else emit("for-collection", continued, "-", identifier(name));
+        if (ts.isIdentifier(name)) {
+            if (projection.field === "key") emit("for-collection", continued, identifier(name));
+            else emit("for-collection", continued, "-", identifier(name));
+        } else if (ts.isObjectBindingPattern(name) && tableType(checker.getTypeAtLocation(name))) {
+            const item = `b${++unique}`;
+            if (projection.field === "key") emit("for-collection", continued, item);
+            else emit("for-collection", continued, "-", item);
+            prelude = [() => bindObject(name, () => emit("ref", item), () => isOwnedRecord(checker.getTypeAtLocation(name)))];
+        } else unsupported(name, "Expected an identifier or object binding for a Map key or value");
+    } else if (arrayEntries) {
+        if (!ts.isArrayBindingPattern(name) || !name.elements.length || name.elements.length > 2 || name.elements.some(element => element.initializer)) {
+            unsupported(name, "Array entries require direct index and item bindings");
+        }
+        const [index, item = "-"] = tupleLocals(name);
+        emit("for-array-entries", continued, index, item);
     } else if (arrayOrSet) {
         emit("for-array-or-set", continued, identifier(name));
     } else if (array) {
@@ -1763,15 +1979,15 @@ function forOf(node) {
             emit("for-array", continued, item);
             prelude = [() => bindObject(name, () => emit("ref", item), () => isOwnedRecord(element))];
         }
-        else if (denseArrayReference(node.expression) && ts.isArrayBindingPattern(name)) {
+        else if ((denseArrayReference(node.expression) || luaArrayAbiReference(node.expression)) && ts.isArrayBindingPattern(name)) {
             const element = checker.getIndexTypeOfType(checker.getTypeAtLocation(node.expression), ts.IndexKind.Number);
             if (!element || !knownTuple(element)) unsupported(name, "Array loop destructuring requires tuple items");
-            const names = name.elements.map(binding => {
-                if (ts.isOmittedExpression(binding)) return "-";
-                if (!ts.isBindingElement(binding) || binding.dotDotDotToken || binding.initializer) unsupported(binding);
-                return identifier(binding.name);
-            });
-            emit("for-array-tuple", continued, ...names);
+            const names = tupleLocals(name);
+            if (name.elements.some(binding => binding.initializer)) {
+                const item = `b${++unique}`;
+                emit("for-array", continued, item);
+                prelude = [() => bindTuple(name, names, () => emit("ref", item))];
+            } else emit("for-array-tuple", continued, ...names);
         } else unsupported(name);
     } else if (kind === "set") emit("for-collection", continued, identifier(name));
     else {
@@ -1789,7 +2005,7 @@ function forOf(node) {
         emit("iterator-call");
         call(node.expression, "iterator");
     }
-    else expression(projection?.source ?? node.expression);
+    else expression(projection?.source ?? arrayEntries ?? node.expression);
     const block = node.statement;
     statements(ts.isBlock(block) ? block.statements : [block], prelude);
 }
@@ -1807,7 +2023,7 @@ function nativeSwitch(node) {
         return ts.forEachChild(child, nested => breaksSwitch(nested) || undefined) === true;
     }
     const arms = node.caseBlock.clauses;
-    const fallback = arms.find(ts.isDefaultClause);
+    let fallback;
     const cases = [];
     let labels = [];
     for (const arm of arms) {
@@ -1819,17 +2035,19 @@ function nativeSwitch(node) {
         }
         const last = arm.statements.at(-1);
         const terminal = last && (ts.isBlock(last) ? last.statements.at(-1) : last);
-        if (!terminal || !ts.isReturnStatement(terminal) || arm.statements.some(breaksSwitch)
-            || arm.statements.some(child => ts.isVariableStatement(child) || ts.isFunctionDeclaration(child) || ts.isClassDeclaration(child))) {
-            unsupported(arm, "Native switch requires non-fallthrough return arms with block-scoped declarations");
+        const endsInBreak = last && ts.isBreakStatement(last) && !last.label;
+        const body = endsInBreak ? arm.statements.slice(0, -1) : arm.statements;
+        if ((!endsInBreak && (!terminal || !ts.isReturnStatement(terminal)) && arm !== arms.at(-1)) || body.some(breaksSwitch)
+            || body.some(child => ts.isVariableStatement(child) || ts.isFunctionDeclaration(child) || ts.isClassDeclaration(child))) {
+            unsupported(arm, "Native switch requires terminal arms with block-scoped declarations");
         }
         if (ts.isCaseClause(arm)) {
-            cases.push({ labels, body: arm.statements });
+            cases.push({ labels, body });
             labels = [];
-        }
+        } else fallback = body;
     }
     if (labels.length) cases.push({ labels, body: [] });
-    emit("return-switch", cases.length, fallback === undefined ? 0 : 1);
+    emit("switch", cases.length, fallback === undefined ? 0 : 1);
     expression(node.expression);
     for (const arm of cases) {
         emit("case", ...arm.labels.map(label => {
@@ -1841,7 +2059,7 @@ function nativeSwitch(node) {
         for (const label of arm.labels) expression(label);
         statements(arm.body);
     }
-    if (fallback) statements(fallback.statements);
+    if (fallback) statements(fallback);
 }
 
 function forClassic(node) {
@@ -1869,7 +2087,7 @@ function forClassic(node) {
     }
 }
 
-function statement(node, predeclared = false) {
+function statement(node, predeclared = []) {
     if (ts.isBlock(node)) {
         emit("scoped-block");
         return body(node);
@@ -1884,6 +2102,10 @@ function statement(node, predeclared = false) {
         }
         return returnValue(node.expression, parent);
     }
+    if (ts.isThrowStatement(node)) {
+        emit("raise");
+        return expression(node.expression);
+    }
     if (ts.isIfStatement(node)) {
         emit("if", node.elseStatement ? 1 : 0);
         booleanCondition(node.expression);
@@ -1892,7 +2114,7 @@ function statement(node, predeclared = false) {
         return;
     }
     if (ts.isVariableStatement(node) && !node.modifiers?.length && node.declarationList.flags & ts.NodeFlags.BlockScoped) {
-        for (const declaration of node.declarationList.declarations) localDeclaration(declaration, predeclared);
+        for (const declaration of node.declarationList.declarations) localDeclaration(declaration, predeclared.includes(declaration));
         return;
     }
     if (ts.isForOfStatement(node)) return forOf(node);
@@ -1930,6 +2152,7 @@ function statement(node, predeclared = false) {
             return expression(value);
         }
         if (ts.isBinaryExpression(value) && value.operatorToken.kind === K.EqualsToken) {
+            if (ts.isArrayLiteralExpression(value.left)) return assignTuple(value);
             if (ts.isPropertyAccessExpression(value.left) && value.left.name.text === "length"
                 && !(value.left.flags & ts.NodeFlags.OptionalChain) && denseArrayReference(value.left.expression)) {
                 emit("array-trim");
@@ -2036,7 +2259,8 @@ function staticData(node) {
     if (ts.isIdentifier(node)) return node.text === "undefined" && !checker.getSymbolAtLocation(node)?.declarations?.length;
     if (ts.isArrayLiteralExpression(node)) return node.elements.every(staticData);
     return ts.isObjectLiteralExpression(node) && node.properties.every(property => ts.isPropertyAssignment(property)
-        && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && staticData(property.initializer));
+        && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name) || ts.isNumericLiteral(property.name))
+        && staticData(property.initializer));
 }
 
 const startupFactories = new Map([
@@ -2062,15 +2286,19 @@ function moduleInitializer(node) {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
         return moduleInitializer(node.expression);
     }
-    if (ts.isIdentifier(node) || ts.isArrowFunction(node) || staticData(node)) return;
+    if (ts.isIdentifier(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || staticData(node)) return;
     if (ts.isTemplateExpression(node)) {
         for (const span of node.templateSpans) moduleInitializer(span.expression);
         return;
     }
     if (ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken && ts.isNumericLiteral(node.operand)) return;
     if ((collectionConstructor(node) || rawTableConstruction(node)) && (node.arguments ?? []).every(staticData)) return;
-    if (nativeLuaStringCall(node, "char") && node.arguments.every(ts.isNumericLiteral)) return;
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.PlusToken) {
+    const luaStringChar = ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && node.expression.name.text === "char" && ts.isIdentifier(node.expression.expression)
+        && hostGlobal(valueSymbol(node.expression.expression)) && node.expression.expression.text === "string";
+    if ((nativeLuaStringCall(node, "char") || luaStringChar) && node.arguments.every(ts.isNumericLiteral)) return;
+    if (ts.isBinaryExpression(node) && [K.PlusToken, K.MinusToken, K.AsteriskToken, K.AsteriskAsteriskToken, K.SlashToken, K.PercentToken]
+        .includes(node.operatorToken.kind)) {
         moduleInitializer(node.left);
         return moduleInitializer(node.right);
     }
@@ -2166,6 +2394,7 @@ async function visit(file, origin) {
         emit("native-signal", ids.size + textureIds.size + 1, lowered.source, lowered.fingerprint);
     } else {
         rememberForwardedRest(file);
+        rememberCapturedVariables(file);
         validateForwardedRest(file);
         const imports = [];
         const forwarded = new Map();

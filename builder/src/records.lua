@@ -16,6 +16,12 @@ local function objectValues(record)
     return values
 end
 
+local function objectFromEntries(entries)
+    local record = {}
+    for _, pair in ipairs(entries) do record[pair[1]] = pair[2] end
+    return record
+end
+
 local function objectDescriptor(record, key)
     if type(record) ~= "table" then return end
     local value = rawget(record, key)
@@ -29,10 +35,38 @@ local function copyFields(target, source)
     return target
 end
 
+local function copyAllFields(target, ...)
+    for index = 1, select("#", ...) do
+        copyFields(target, (select(index, ...)))
+    end
+    return target
+end
+
+local function copyStructuralFields(target, source)
+    if type(source) == "table" then
+        for key in pairs(source) do target[key] = source[key] end
+    end
+end
+
+local function copyStructuralSources(target, ...)
+    for index = 1, select("#", ...) do
+        copyStructuralFields(target, (select(index, ...)))
+    end
+    return target
+end
+
 local function restFields(source, skipped)
     local result = {}
     for key, value in pairs(source) do
         if not skipped[key] then result[key] = value end
+    end
+    return result
+end
+
+local function restStructuralFields(source, skipped)
+    local result = {}
+    for key in pairs(source) do
+        if not skipped[key] then result[key] = source[key] end
     end
     return result
 end

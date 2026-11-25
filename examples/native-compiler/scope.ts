@@ -305,6 +305,18 @@ export function selectCase(read: (this: void) => object | false | undefined, can
     }
 }
 
+export function capturedRecord(read: (this: void) => { enabled: boolean }) {
+    const enabled = () => model.enabled;
+    const copy = () => ({ value });
+    const model = read();
+    const { value } = { value: model.enabled };
+    return { enabled: enabled(), copied: copy().value };
+}
+
+export function hasFrame(value?: { shown: boolean } & { mounted: boolean }) {
+    return value ? true : false;
+}
+
 type OptionalNode = { read?(this: object, active: boolean): { done: boolean } | undefined };
 
 export function readNested(source: (this: void) => { nodes?: Partial<Record<string, OptionalNode>> } | undefined,

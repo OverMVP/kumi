@@ -141,6 +141,11 @@ local function arrayAppend(target, source)
     local offset = #target
     for index = 1, #source do target[offset + index] = source[index] end
 end
+
+local function arrayPushAll(target, source)
+    arrayAppend(target, source)
+    return #target
+end
 local function arrayFlatMap(array, map)
     local result = {}
     local next = 1
