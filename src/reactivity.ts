@@ -83,7 +83,8 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
 class Signal<T> implements Ref<T> {
     private readonly observers: Dependency = new Set();
 
-    constructor(private current: T, private readonly equals?: Equality<T>) {}
+    // A present default avoids a Lua descriptor-chain lookup for an absent field on every write.
+    constructor(private current: T, private readonly equals: Equality<T> | true = true) {}
 
     get value(): T {
         track(this.observers);
@@ -92,7 +93,7 @@ class Signal<T> implements Ref<T> {
 
     set value(next: T) {
         const { current, equals } = this;
-        if (equals === undefined) {
+        if (equals === true) {
             if (next === current) return;
         } else if (equals !== false && equals(current, next)) return;
         this.current = next;
