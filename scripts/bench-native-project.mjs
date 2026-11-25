@@ -48,6 +48,7 @@ const structural = join(fixtures, "structural-map.ts");
 const foreignArray = join(fixtures, "foreign-array.ts");
 const detachedMethod = join(fixtures, "detached-method.ts");
 const distinctNull = join(fixtures, "distinct-null.ts");
+const foreignRecord = join(fixtures, "foreign-record.ts");
 await writeFile(cycle, 'import { call } from "./dependent";\nexport function entry() { return call(); }\n');
 await writeFile(dependent, 'import { entry } from "./cycle";\nexport function call(): number { return entry(); }\n');
 await writeFile(typeOnly, 'import type { UserClass } from "./unsupported";\nexport function accepts(value: UserClass) { return value; }\n');
@@ -60,6 +61,7 @@ await writeFile(structural, 'export function read(value: Map<string, boolean>) {
 await writeFile(foreignArray, 'export function append(values: string[]) { return values.push("entry"); }\n');
 await writeFile(detachedMethod, 'class View { read() { return 1; } }\nexport function read(view: View) { return view.read; }\n');
 await writeFile(distinctNull, 'export function read() { return null; }\n');
+await writeFile(foreignRecord, 'export function copy(source: { value: boolean }) { return { ...source }; }\n');
 const clean = await mkdtemp(join(tmpdir(), "kumi-typescript-only-"));
 try {
     const nodeModules = join(clean, "node_modules");
@@ -117,6 +119,9 @@ try {
     const nullValue = compileFixture(distinctNull);
     assert.equal(nullValue.status, 1, nullValue.stderr);
     assert.match(nullValue.stderr, /A distinct null value has no Lua 5\.1 representation/u);
+    const record = compileFixture(foreignRecord);
+    assert.equal(record.status, 1, record.stderr);
+    assert.match(record.stderr, /Object spread requires a proven native record/u);
     check(compileFixture(typeOnly));
     check(compileFixture(diamond));
     await copyFile(join(root, ".kumi/compiler/diamond.lua"), join(output, "diamond.lua"));
@@ -311,6 +316,9 @@ function(addon, native)
     assert(addon.updateLane(function() return control end, function() return -5 end) == 5)
     assert(control.a == 5 and control.b == 5)
     assert(addon.scanLanes() == 5)
+    local records = addon.copyFlags()
+    assert(records.defaults.count == 1 and records.first.count == 1 and records.second.count == 2)
+    assert(records.second.value == false and records.second.visible == false and records.defaults.visible == nil)
     local edges = addon.numericExtremes(-math.huge)
     assert(edges.min == -math.huge and edges.max == 1 and not edges.finite)
     if native then
@@ -503,6 +511,20 @@ function(fixture)
     assert(routine.start().ok and #timers == 2)
     routine.cancel()
     assert(timers[2].callback == nil and scope.dispose().ok and pending == nil)
+    local runtime = fixture.scopedRuntime(clock, { driver = driver })
+    local parent = runtime.scope()
+    local child = parent.fork()
+    local observed, updates = engine.ref(false), 0
+    assert(child.watchEffect(function()
+        local on = observed.value
+        if on then updates = updates + 1 end
+    end).ok)
+    observed.value = true
+    assert(pending ~= nil and updates == 0)
+    assert(parent.dispose().ok and not child.isActive() and pending == nil)
+    observed.value = false
+    drain()
+    assert(updates == 0 and runtime.errors.value == nil)
     return frames
 end
 """

@@ -50,7 +50,13 @@ struct Emitter<'a> {
     classes: bool,
     types: bool,
     numbers: bool,
+    record_spread: bool,
     loop_wrappers: Vec<bool>,
+}
+
+enum ObjectPart {
+    Field(String, String),
+    Spread(String),
 }
 
 impl<'a> Emitter<'a> {
@@ -150,21 +156,7 @@ impl<'a> Emitter<'a> {
             ("call" | "method" | "optional-call" | "array-push" | "array-pop", _) => {
                 Ok(format!("({})", self.call(tag, &args, indent)?))
             }
-            ("object", [count]) => {
-                let mut fields = Vec::new();
-                for _ in 0..count.parse::<usize>()? {
-                    let (tag, args) = self.record()?;
-                    let ("field", [key]) = (tag, args.as_slice()) else {
-                        return Err("Expected object field".into());
-                    };
-                    fields.push(format!(
-                        "[{}] = {}",
-                        quote(&decode(key)?),
-                        self.expression(indent)?
-                    ));
-                }
-                Ok(format!("{{ {} }}", fields.join(", ")))
-            }
+            ("object", [count]) => self.object(count.parse()?, indent),
             ("array", [count]) => {
                 let mut entries = Vec::new();
                 for _ in 0..count.parse::<usize>()? {
@@ -212,6 +204,45 @@ impl<'a> Emitter<'a> {
             }
             _ => Err(format!("Unknown compiler expression '{tag}'").into()),
         }
+    }
+
+    fn object(&mut self, count: usize, indent: usize) -> Compile<String> {
+        let mut parts = Vec::with_capacity(count);
+        let mut spread = false;
+        for _ in 0..count {
+            let (tag, args) = self.record()?;
+            match (tag, args.as_slice()) {
+                ("field", [key]) => parts.push(ObjectPart::Field(
+                    quote(&decode(key)?),
+                    self.expression(indent)?,
+                )),
+                ("spread-fields", []) => {
+                    spread = true;
+                    parts.push(ObjectPart::Spread(self.expression(indent)?));
+                }
+                _ => return Err("Expected object field".into()),
+            }
+        }
+        if !spread {
+            let fields = parts
+                .into_iter()
+                .map(|part| match part {
+                    ObjectPart::Field(key, value) => format!("[{key}] = {value}"),
+                    ObjectPart::Spread(_) => unreachable!(),
+                })
+                .collect::<Vec<_>>();
+            return Ok(format!("{{ {} }}", fields.join(", ")));
+        }
+        self.record_spread = true;
+        let mut out = String::from("(function() local object = {}; ");
+        for part in parts {
+            match part {
+                ObjectPart::Field(key, value) => write!(out, "object[{key}] = {value}; ")?,
+                ObjectPart::Spread(source) => write!(out, "copyFields(object, {source}); ")?,
+            }
+        }
+        out.push_str("return object end)()");
+        Ok(out)
     }
 
     fn assignment(&mut self, indent: usize, compound: Option<&str>) -> Compile<String> {
@@ -732,6 +763,9 @@ impl<'a> Emitter<'a> {
         if self.numbers {
             bundle.push_str(include_str!("numbers.lua"));
         }
+        if self.record_spread {
+            bundle.push_str("local function copyFields(target, source)\n    for key, value in pairs(source) do target[key] = value end\nend\n");
+        }
         bundle.push_str("local modules = {}\n");
         bundle.push_str(&out);
         Ok(bundle)
@@ -787,6 +821,7 @@ pub fn compile(
         classes: false,
         types: false,
         numbers: false,
+        record_spread: false,
         loop_wrappers: Vec::new(),
     }
     .project()?;

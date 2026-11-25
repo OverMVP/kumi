@@ -413,6 +413,31 @@ function objectMethod(node) {
     body(node.body, node.parameters);
 }
 
+function nativeRecord(node) {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
+        return nativeRecord(node.expression);
+    }
+    if (ts.isObjectLiteralExpression(node)) return true;
+    if (ts.isIdentifier(node)) {
+        const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
+        return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
+            && declaration.getStart() < node.getStart() && declaration.parent.flags & ts.NodeFlags.Const
+            && nativeRecord(declaration.initializer);
+    }
+    if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || node.flags & ts.NodeFlags.OptionalChain) return false;
+    const declaration = valueSymbol(node.expression)?.valueDeclaration;
+    if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.body) return false;
+    const tail = declaration.body.statements.at(-1);
+    if (!tail || !ts.isReturnStatement(tail)) return false;
+    const returns = [];
+    function inspect(part) {
+        if (ts.isReturnStatement(part)) returns.push(part.expression);
+        else if (!ts.isFunctionLike(part)) ts.forEachChild(part, inspect);
+    }
+    inspect(declaration.body);
+    return returns.length > 0 && returns.every(value => value && ts.isObjectLiteralExpression(value));
+}
+
 function expression(node) {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
         || ts.isSatisfiesExpression(node)) return expression(node.expression);
@@ -508,6 +533,10 @@ function expression(node) {
             } else if (ts.isPropertyAssignment(property)) {
                 emit("field", text(propertyName(property.name)));
                 expression(property.initializer);
+            } else if (ts.isSpreadAssignment(property)) {
+                if (!nativeRecord(property.expression)) unsupported(property, "Object spread requires a proven native record");
+                emit("spread-fields");
+                expression(property.expression);
             } else if (ts.isMethodDeclaration(property)) objectMethod(property);
             else unsupported(property);
         }

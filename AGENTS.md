@@ -188,6 +188,8 @@ Use the typed anchor and texture-coordinate APIs to capture and restore native r
 
 Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI.
 
+Limit native object spread to materialized records from known object literals and compiled record factories. Copy own fields in spread order. Keep host and structural objects on the normal property access path.
+
 Lower standard numeric operations by their checker symbols. Keep TypeScript remainder, finite checks, NaN and signed zero semantics when crossing to Lua 5.1.
 
 Run `scripts/bench-native-project.mjs` with the built Rust package to compare the standalone Lua 5.1 compiler with the existing backend. It compiles `src/reactivity.ts` directly and links the real frame scheduler with a scoped watcher scenario. Check cycle recovery, conditional dependencies, cancellation, disposal, next-tick order, frame count and routine timers.

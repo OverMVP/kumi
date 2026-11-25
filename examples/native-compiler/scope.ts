@@ -156,3 +156,10 @@ export function scanLanes() {
     }
     return total;
 }
+
+export function copyFlags() {
+    const defaults = { value: false, count: 1 };
+    const first = { ...defaults, visible: false };
+    const second = { ...first, count: 2 };
+    return { defaults, first, second };
+}
