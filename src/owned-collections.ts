@@ -18,6 +18,9 @@ export interface OwnedReadonlyArray<Value> extends ReadonlyArray<Value> {
     readonly [collectionOwner]: "array";
 }
 
+/** A plain record created and managed by the SDK. */
+export type OwnedRecord<Value extends object> = Value & { readonly [collectionOwner]: "record" };
+
 export function ownedMap<Key, Value>(): OwnedMap<Key, Value> {
     return new Map<Key, Value>() as OwnedMap<Key, Value>;
 }

@@ -1,3 +1,4 @@
+import { ownedArray, type OwnedRecord } from "../src/owned-collections";
 import type { ReadonlyRef } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
 import { createStore } from "./store-bindings";
@@ -23,14 +24,24 @@ export interface StateStore<State extends object> {
 export function createStateStore<State extends object>(defaults: State, storage?: StoreStorage<NoInfer<State>>): Result<StateStore<State>> {
     const restored = storage?.read();
     if (restored && !restored.ok) return restored;
-    const initial = Object.fromEntries(Object.entries(defaults).filter(([, value]) => value != null)) as State;
+    const initial = {} as State;
+    for (const key of Object.keys(defaults) as StateKey<State>[]) {
+        const value = defaults[key];
+        if (value != null) initial[key] = value;
+    }
     const keys = Object.keys(initial) as StateKey<State>[];
-    const writable = new Set(keys);
+    const writable = new Set<StateKey<State>>();
+    for (const key of keys) writable.add(key);
     let current = { ...initial };
-    const { field, sync } = createStore<State>(key => current[key]);
+    const { field, sync } = createStore<State>(key => current[key as StateKey<State>] as State[typeof key]);
+
+    function snapshot(): State {
+        return { ...(current as OwnedRecord<State>) };
+    }
 
     function apply(next: State): Result<void> {
-        const changed = keys.filter(key => next[key] !== current[key]);
+        const changed = ownedArray<StateKey<State>>();
+        for (const key of keys) if (next[key] !== current[key]) changed.push(key);
         if (changed.length === 0) return ok(undefined);
         const written = storage?.write(next);
         if (written && !written.ok) return written;
@@ -45,7 +56,7 @@ export function createStateStore<State extends object>(defaults: State, storage?
     }
 
     function patch(values: Partial<State>): Result<void> {
-        const next = { ...current };
+        const next = snapshot();
         for (const key of Object.keys(values) as StateKey<State>[]) {
             const value = values[key];
             if (value == null) continue;
@@ -58,7 +69,7 @@ export function createStateStore<State extends object>(defaults: State, storage?
     function set<K extends StateKey<State>>(key: K, value: NoInfer<State[K]>): Result<void> {
         if (value == null) return fail("Use a concrete value for " + String(key));
         if (!writable.has(key)) return fail("Unknown state field " + String(key));
-        return apply({ ...current, [key]: value });
+        return apply({ ...(current as OwnedRecord<State>), [key]: value });
     }
 
     return ok({
@@ -66,6 +77,6 @@ export function createStateStore<State extends object>(defaults: State, storage?
         set,
         patch,
         reset: () => apply({ ...initial }),
-        snapshot: () => ({ ...current }),
+        snapshot,
     });
 }

@@ -201,7 +201,11 @@ function collectionReference(node) {
 }
 
 function denseArrayReference(node) {
+    if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
+        return denseArrayReference(node.expression);
+    }
     if (isSetSnapshot(node)) return true;
+    if (ts.isCallExpression(node) && standardMember(node.expression, "Object", "keys")) return true;
     const type = checker.getTypeAtLocation(node);
     const symbol = type.getSymbol();
     if (["OwnedArray", "OwnedReadonlyArray"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
@@ -211,7 +215,8 @@ function denseArrayReference(node) {
     if (!ts.isIdentifier(node)) return false;
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
     return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
-        && ts.isArrayLiteralExpression(declaration.initializer) && declaration.parent.flags & ts.NodeFlags.Const;
+        && declaration.getStart() < node.getStart() && declaration.parent.flags & ts.NodeFlags.Const
+        && (ts.isArrayLiteralExpression(declaration.initializer) || denseArrayReference(declaration.initializer));
 }
 
 function isSetSnapshot(node) {
@@ -239,12 +244,27 @@ function numericIndex(node) {
     expression(node);
 }
 
-function tableIndex(node) {
-    const target = checker.getTypeAtLocation(node.expression);
-    const keys = checker.getTypeAtLocation(node.argumentExpression);
-    const alternatives = keys.isUnion() ? keys.types : [keys];
-    if (!(target.flags & T.Object) || checker.isArrayType(target) || checker.isTupleType(target)
-        || collectionReference(node.expression) || !alternatives.every(key => key.flags & T.StringLike)) {
+function nativeBase(type) {
+    return type.flags & T.TypeParameter ? checker.getBaseConstraintOfType(type) ?? type : type;
+}
+
+function knownString(value) {
+    const type = nativeBase(value);
+    if (type.isUnion()) return type.types.every(knownString);
+    if (type.isIntersection()) return type.types.some(knownString);
+    return Boolean(type.flags & T.StringLike);
+}
+
+function recordType(value) {
+    const type = nativeBase(value);
+    if (type.isUnionOrIntersection()) return type.types.every(recordType);
+    return Boolean(type.flags & (T.Object | T.NonPrimitive)) && !checker.isArrayType(type) && !checker.isTupleType(type);
+}
+
+function tableIndex(node, optional = false) {
+    let target = checker.getTypeAtLocation(node.expression);
+    if (optional) target = checker.getNonNullableType(target);
+    if (!recordType(target) || collectionReference(node.expression) || !knownString(checker.getTypeAtLocation(node.argumentExpression))) {
         unsupported(node, "Table indexing requires an object with known string keys");
     }
     expression(node.expression);
@@ -322,6 +342,14 @@ const numericMembers = {
     Number: { isFinite: "numberFinite" },
 };
 
+function standardMember(node, ownerName, key) {
+    if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
+    const owner = checker.getSymbolAtLocation(node.expression);
+    const member = checker.getSymbolAtLocation(node.name);
+    return owner?.name === ownerName && owner.declarations?.some(declaration => program.isSourceFileDefaultLibrary(declaration.getSourceFile()))
+        && member?.declarations?.some(declaration => program.isSourceFileDefaultLibrary(declaration.getSourceFile()));
+}
+
 function numericIntrinsic(node) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression)) return;
     const owner = checker.getSymbolAtLocation(node.expression);
@@ -376,6 +404,13 @@ function call(node, multi = false) {
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
     if (node.flags & ts.NodeFlags.OptionalChain) return optionalCall(node, signature);
+    if (standardMember(node.expression, "Object", "keys") && node.arguments.length === 1) {
+        if (!recordType(checker.getTypeAtLocation(node.arguments[0])) || collectionReference(node.arguments[0])) {
+            unsupported(node, "Object.keys requires a record");
+        }
+        emit("object-keys");
+        return expression(node.arguments[0]);
+    }
     const number = numericIntrinsic(node.expression);
     if (number) {
         emit("call", node.arguments.length);
@@ -437,6 +472,9 @@ function objectMethod(node) {
 }
 
 function nativeRecord(node) {
+    const alias = checker.getTypeAtLocation(node).aliasSymbol;
+    if (alias?.name === "OwnedRecord" && alias.declarations?.some(declaration =>
+        relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) return true;
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) {
         return nativeRecord(node.expression);
     }
@@ -501,13 +539,17 @@ function expression(node) {
         if (node.flags & ts.NodeFlags.OptionalChain) {
             const type = checker.getTypeAtLocation(node.expression);
             const alternatives = type.isUnion() ? type.types : [type];
-            if (!node.questionDotToken || node.expression.flags & ts.NodeFlags.OptionalChain ||
+            if (!node.questionDotToken ||
                 !alternatives.every(value => value.flags & (T.Object | T.Undefined | T.Never))) {
                 unsupported(node, "Optional access requires a table or undefined");
             }
             emit("optional-property", text(node.name.text));
         } else emit("property", text(node.name.text));
         return expression(node.expression);
+    }
+    if (ts.isElementAccessExpression(node) && node.questionDotToken) {
+        emit("optional-index");
+        return tableIndex(node, true);
     }
     if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
         if (denseArrayReference(node.expression)) {
@@ -554,7 +596,11 @@ function expression(node) {
                 emit("field", text(property.name.text));
                 reference(checker.getShorthandAssignmentValueSymbol(property), property.name);
             } else if (ts.isPropertyAssignment(property)) {
-                emit("field", text(propertyName(property.name)));
+                if (ts.isComputedPropertyName(property.name)) {
+                    if (!knownString(checker.getTypeAtLocation(property.name.expression))) unsupported(property.name, "Computed record fields require string keys");
+                    emit("computed-field");
+                    expression(property.name.expression);
+                } else emit("field", text(propertyName(property.name)));
                 expression(property.initializer);
             } else if (ts.isSpreadAssignment(property)) {
                 if (!nativeRecord(property.expression)) unsupported(property, "Object spread requires a proven native record");

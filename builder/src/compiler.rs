@@ -50,7 +50,7 @@ struct Emitter<'a> {
     classes: bool,
     types: bool,
     numbers: bool,
-    record_spread: bool,
+    tables: bool,
     loop_wrappers: Vec<bool>,
 }
 
@@ -133,6 +133,15 @@ impl<'a> Emitter<'a> {
                 let target = self.expression(indent)?;
                 let key = self.expression(indent)?;
                 Ok(format!("({target})[{key}]"))
+            }
+            ("optional-index", []) => {
+                let target = self.expression(indent)?;
+                let key = self.expression(indent)?;
+                Ok(format!("(function() local target = {target}; if target ~= nil then return target[{key}] end end)()"))
+            }
+            ("object-keys", []) => {
+                self.tables = true;
+                Ok(format!("objectKeys({})", self.expression(indent)?))
             }
             ("array-length", []) => Ok(format!("(#({}))", self.expression(indent)?)),
             ("update-local", [operator @ ("+" | "-"), result @ ("old" | "new"), name]) => {
@@ -222,6 +231,10 @@ impl<'a> Emitter<'a> {
                     quote(&decode(key)?),
                     self.expression(indent)?,
                 )),
+                ("computed-field", []) => parts.push(ObjectPart::Field(
+                    self.expression(indent)?,
+                    self.expression(indent)?,
+                )),
                 ("spread-fields", []) => {
                     spread = true;
                     parts.push(ObjectPart::Spread(self.expression(indent)?));
@@ -239,7 +252,7 @@ impl<'a> Emitter<'a> {
                 .collect::<Vec<_>>();
             return Ok(format!("{{ {} }}", fields.join(", ")));
         }
-        self.record_spread = true;
+        self.tables = true;
         let mut out = String::from("(function() local object = {}; ");
         for part in parts {
             match part {
@@ -813,8 +826,8 @@ impl<'a> Emitter<'a> {
         if self.numbers {
             bundle.push_str(include_str!("numbers.lua"));
         }
-        if self.record_spread {
-            bundle.push_str("local function copyFields(target, source)\n    for key, value in pairs(source) do target[key] = value end\nend\n");
+        if self.tables {
+            bundle.push_str(include_str!("records.lua"));
         }
         bundle.push_str("local modules = {}\n");
         bundle.push_str(&out);
@@ -871,7 +884,7 @@ pub fn compile(
         classes: false,
         types: false,
         numbers: false,
-        record_spread: false,
+        tables: false,
         loop_wrappers: Vec::new(),
     }
     .project()?;

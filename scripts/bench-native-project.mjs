@@ -618,6 +618,57 @@ function(fixture, quantum)
     return mounted, updated, frames, cells, measuredWrites
 end
 """
+persisted_abi = """
+function(fixture)
+    local ledger, pending, rejecting = {}, nil, false
+    local store
+    local storage = {
+        read = function() return { ok = true, value = { enabled = false, count = 0, unknown = 8 } } end,
+        write = function(candidate)
+            ledger[#ledger + 1] = { new = candidate.count, previous = store.snapshot().count }
+            if rejecting then return { ok = false, reason = "storage unavailable" } end
+            return { ok = true }
+        end,
+    }
+    local result = fixture.persistedSettings({ enabled = true, count = 3, unobserved = 7 }, storage)
+    assert(result.ok)
+    store = result.value
+    local count = store.field("count")
+    assert(count == store.field("count") and count.value == 0)
+    assert(store.field("enabled").value == false and store.snapshot().unknown == nil)
+    local copied = store.snapshot()
+    copied.count = 8
+    assert(store.snapshot().count == 0 and #ledger == 0)
+
+    local driver = { start = function(step)
+        pending = step
+        return function() if pending == step then pending = nil end end
+    end }
+    local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
+    local scope = runtime.scope()
+    local changes = {}
+    assert(scope.watch(function() return count.value end,
+        function(value) changes[#changes + 1] = value end).ok)
+
+    rejecting = true
+    local rejected = store.set("count", 5)
+    assert(not rejected.ok and rejected.reason == "storage unavailable" and ledger[1].previous == 0 and ledger[1].new == 5)
+    assert(store.snapshot().count == 0 and not pending and #changes == 0)
+    assert(not store.patch({ missing = true }).ok and #ledger == 1)
+    assert(not store.set("count", nil).ok and #ledger == 1)
+    assert(store.patch({ count = nil }).ok and #ledger == 1)
+
+    rejecting = false
+    assert(store.set("count", 5).ok and count.value == 5 and ledger[2].previous == 0 and ledger[2].new == 5)
+    assert(store.set("count", 5).ok and #ledger == 2)
+    local step = assert(pending)
+    assert(step() == nil and changes[1] == 5 and #changes == 1)
+    pending = nil
+    assert(store.reset().ok and store.snapshot().count == 3 and store.snapshot().enabled == true)
+    assert(ledger[3].previous == 5 and ledger[3].new == 3 and #ledger == 3)
+    assert(scope.dispose().ok and pending == nil)
+end
+"""
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
 diamond = linked.execute((directory / "diamond.lua").read_text(encoding="utf-8"))
@@ -644,6 +695,7 @@ for variant in ["legacy", "native"]:
         scheduled = state.execute((directory / ("scheduled-" + variant + ".lua")).read_text(encoding="utf-8"))
         frames = state.eval(scheduled_abi)(scheduled)
         store = state.eval(store_abi)(scheduled, quantum)
+        state.eval(persisted_abi)(scheduled)
         samples.append(dict(zip(["mountInstructions", "updateInstructions", "frames", "regions", "writes",
                                  "trackedReads", "notifications", "hides", "schedulerFrames", "storeMountInstructions",
                                  "storeUpdateInstructions", "storeFrames", "storeCells", "storeWrites"], (*row, frames, *store))))

@@ -2,7 +2,7 @@ import { createScope, ref } from "../../src/reactivity";
 import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions } from "../../src/scheduler";
 import { ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
-import { createStore } from "../../state/store-bindings";
+import { createStateStore, createStore, type StoreStorage } from "../../state/store";
 import { protect } from "../../wow/protect";
 
 export function scheduledScope(clock: Clock, onError?: (this: void, failure: Failure) => void, options?: SchedulerOptions) {
@@ -18,6 +18,10 @@ interface Settings {
     enabled: boolean;
     count: number;
     unobserved: number;
+}
+
+export function persistedSettings(defaults: Settings, storage?: StoreStorage<Settings>) {
+    return createStateStore(defaults, storage);
 }
 
 interface SettingsCell {
