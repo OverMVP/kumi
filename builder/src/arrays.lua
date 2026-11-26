@@ -111,8 +111,9 @@ local function arraySpliceInsert(array, offset, count, ...)
     return removed
 end
 
-local function arraySort(array, compare)
+local function arraySort(array, compare, usesSelf)
     if compare == nil then table.sort(array)
+    elseif usesSelf then table.sort(array, function(left, right) return compare(nil, left, right) < 0 end)
     else table.sort(array, function(left, right) return compare(left, right) < 0 end) end
     return array
 end
@@ -187,6 +188,12 @@ local function arrayPushValues(target, ...)
         if value == nil then error("Cannot append nil to a dense Kumi array", 2) end
         target[offset + index] = value
     end
+    return offset + count
+end
+
+local function arrayPushSlots(array, ...)
+    local offset, count = #array, select("#", ...)
+    for index = 1, count do array[offset + index] = select(index, ...) end
     return offset + count
 end
 

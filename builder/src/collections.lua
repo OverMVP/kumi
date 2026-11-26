@@ -163,6 +163,11 @@ do
             for _, key, value in collections.iterate(source) do put(result, key, value) end
             return result
         end,
+        copySet = function(source)
+            local result = collections.set()
+            for _, value in collections.iterate(source) do put(result, value) end
+            return result
+        end,
         mapFromArray = function(source)
             local result = collections.map()
             for index = 1, #source do
@@ -174,6 +179,11 @@ do
         setFromArray = function(source)
             local result = collections.set()
             for index = 1, #source do put(result, source[index]) end
+            return result
+        end,
+        setFromLuaArray = function(source)
+            local result = collections.set()
+            for _, value in ipairs(source) do put(result, value) end
             return result
         end,
     }

@@ -159,9 +159,9 @@ impl<'a> Emitter<'a> {
                 | "arraySlice" | "arrayTakeTail" | "arraySplice" | "arraySpliceInsert"
                 | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
                 | "arrayFilter" | "arrayFind" | "arrayFindIndex" | "arrayFlatMap"
-                | "arrayPushAll" | "arrayPushValues" | "arrayFromLength" | "arrayConcat"
-                | "arrayUnshift" | "arrayReduce" | "arrayPop" | "arrayShift"
-                | "arrayReverse")],
+                | "arrayPushAll" | "arrayPushValues" | "arrayPushSlots" | "arrayFromLength"
+                | "arrayConcat" | "arrayUnshift" | "arrayReduce" | "arrayPop"
+                | "arrayShift" | "arrayReverse")],
             ) => {
                 self.arrays = true;
                 Ok(if *name == "arrayPop" {
@@ -199,7 +199,11 @@ impl<'a> Emitter<'a> {
                 self.collections = true;
                 Ok(format!("collections.{kind}()"))
             }
-            ("collection-init", [kind @ ("copyMap" | "mapFromArray" | "setFromArray")]) => {
+            (
+                "collection-init",
+                [kind
+                @ ("copyMap" | "copySet" | "mapFromArray" | "setFromArray" | "setFromLuaArray")],
+            ) => {
                 self.collections = true;
                 Ok(format!("collections.{kind}({})", self.expression(indent)?))
             }
@@ -375,6 +379,7 @@ impl<'a> Emitter<'a> {
             (
                 "call"
                 | "method"
+                | "method-index"
                 | "optional-call"
                 | "optional-intrinsic"
                 | "optional-member-call"
@@ -385,7 +390,7 @@ impl<'a> Emitter<'a> {
             ) => Ok(format!("({})", self.call(tag, &args, indent)?)),
             ("multi-array", []) => {
                 let (tag, arguments) = self.record()?;
-                if !matches!(tag, "call" | "method") {
+                if !matches!(tag, "call" | "method" | "method-index") {
                     return Err("Expected a native call to capture multiple values".into());
                 }
                 Ok(format!("{{ {} }}", self.call(tag, &arguments, indent)?))
@@ -393,7 +398,7 @@ impl<'a> Emitter<'a> {
             ("multi-slot", [index]) => {
                 let index: usize = index.parse()?;
                 let (tag, arguments) = self.record()?;
-                if !matches!(tag, "call" | "method") || index == 0 {
+                if !matches!(tag, "call" | "method" | "method-index") || index == 0 {
                     return Err("Expected a native call and a positive result index".into());
                 }
                 let source = self.call(tag, &arguments, indent)?;
@@ -657,6 +662,16 @@ impl<'a> Emitter<'a> {
             };
             return Ok(format!("(function() local target = {receiver}; {guard_receiver}local callback = target[{}]; {guard_callback}return (callback({})) end)()", quote(&decode(key)?), args.join(", ")));
         }
+        if let ("method-index", [count]) = (tag, args) {
+            let receiver = self.expression(indent)?;
+            let key = self.expression(indent)?;
+            let mut arguments = self.arguments(count.parse()?, indent)?;
+            arguments.insert(0, "target".into());
+            return Ok(format!(
+                "(function(target, key) return target[key]({}) end)({receiver}, {key})",
+                arguments.join(", ")
+            ));
+        }
         let (count, method) = match (tag, args) {
             ("call" | "optional-call", [count]) => (*count, None),
             ("method", [count, key]) => (*count, Some(decode(key)?)),
@@ -776,7 +791,7 @@ impl<'a> Emitter<'a> {
                     ("spread-array", []) => format!("unpack({})", self.expression(indent)?),
                     ("spread-native", []) => {
                         let (call, operands) = self.record()?;
-                        if !matches!(call, "call" | "method") {
+                        if !matches!(call, "call" | "method" | "method-index") {
                             return Err("Expected a call for forwarded Lua results".into());
                         }
                         self.call(call, &operands, indent)?
@@ -910,7 +925,7 @@ impl<'a> Emitter<'a> {
                 }
                 ("return-native", []) => {
                     let (tag, arguments) = self.record()?;
-                    if !matches!(tag, "call" | "method") {
+                    if !matches!(tag, "call" | "method" | "method-index") {
                         return Err("Expected a native call to forward multiple values".into());
                     }
                     let values = self.call(tag, &arguments, indent)?;
@@ -1178,7 +1193,7 @@ impl<'a> Emitter<'a> {
                     } else if self.records.clone().next() == Some("iterator-call") {
                         self.records.next();
                         let (tag, arguments) = self.record()?;
-                        if !matches!(tag, "call" | "method") {
+                        if !matches!(tag, "call" | "method" | "method-index") {
                             return Err("Expected a native iterator call".into());
                         }
                         self.call(tag, &arguments, indent)?
@@ -1243,6 +1258,13 @@ impl<'a> Emitter<'a> {
                         "{pad}for _, {names} in collections.{iterator}({source}) do"
                     )?;
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
+                    writeln!(out, "{pad}end")?;
+                }
+                ("for-existing", [mode @ ("0" | "1")]) => {
+                    let condition = self.expression(indent)?;
+                    writeln!(out, "{pad}while {condition} do")?;
+                    out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
+                    out.push_str(&self.block(indent + 1)?);
                     writeln!(out, "{pad}end")?;
                 }
                 ("for-classic", [mode @ ("0" | "1"), name]) => {

@@ -206,8 +206,50 @@ export function mapSet() {
 }
 export function stringCaptures(text: string) {
     const values: string[] = [];
-    for (const [key, value] of luaString.gmatch<[string, string]>(text, "(%a+)=(%d+)")) values.push(key + value);
+    const { gmatch } = luaString;
+    for (const [key, value] of gmatch<[string, string]>(text, "(%a+)=(%d+)")) values.push(key + value);
     return values;
+}
+export function compareWithReceiver(values: number[]) {
+    function compare(this: unknown, left: number, right: number) {
+        return this === undefined ? left - right : 80;
+    }
+    const direct = compare.call(undefined, 2, 4);
+    values.sort(compare);
+    return { direct, values };
+}
+export function existingLoop() {
+    let index = 0;
+    const kept: number[] = [];
+    for (; index < 8; index++) {
+        if (index % 2 === 0) continue;
+        if (index === 5) break;
+        kept.push(index);
+    }
+    return { index, kept };
+}
+type Handle = { Read(this: object, value: number): number };
+export function computedMethod(target: (this: void) => Handle, key: (this: void) => "Read", arg: (this: void) => number) {
+    return target()[key()](arg());
+}
+export function gameValues(raw: (number | undefined)[], id: number | undefined) {
+    const requested = raw.push(id);
+    const set = new Set([1, undefined, 3]);
+    return { requested, concat: "id=" + id, first: set.has(1), following: set.has(3) };
+}
+export function extraCollections() {
+    const source = new Set([1, 2]);
+    const copy = new Set(source);
+    source.delete(1);
+    const map = new Map<number, string>([[1, "a"], [2, "b"]]);
+    const keys = [0, ...map.keys(), 3];
+    const entries = [...map];
+    const records = new LuaMap<string, readonly [boolean, number]>();
+    records.set("first", [false, 7]);
+    let active = true;
+    let size = 0;
+    for (const [, [shown, count]] of records) { active = shown; size = count; }
+    return { keys, entries, active, size, copied: [...copy], remaining: [...source] };
 }
 export function selectResults(choose: boolean,
     first: (this: void) => LuaMultiReturn<[boolean, number | undefined, number]>,
@@ -2743,6 +2785,24 @@ linked.eval(r'''function(source)
     assert(cleared.first == false and cleared.empty == nil and cleared.same == items and #items == 0 and items.kept == false)
     assert(table.concat(addon.mapSet(), ':') == '1:3:5')
     assert(table.concat(addon.stringCaptures('alpha=4 beta=6'), ':') == 'alpha4:beta6')
+    local sorted = addon.compareWithReceiver({ 8, 1, 4 })
+    assert(sorted.direct == -2 and table.concat(sorted.values, ':') == '1:4:8')
+    local loop = addon.existingLoop()
+    assert(loop.index == 5 and table.concat(loop.kept, ':') == '1:3')
+    local trace, handle = {}, nil
+    local function step(value) trace[#trace + 1] = value end
+    handle = setmetatable({}, { __index = function(self, key)
+        assert(self == handle and key == 'Read'); step('lookup')
+        return function(receiver, value) assert(receiver == self); step('method'); return value end
+    end })
+    local returned = addon.computedMethod(function() step('target'); return handle end,
+        function() step('key'); return 'Read' end, function() step('arg'); return 19 end)
+    assert(returned == 19 and table.concat(trace, ':') == 'target:key:lookup:arg:method')
+    local game = addon.gameValues({ 1 }, nil)
+    assert(game.requested == 2 and game.concat == 'id=nil' and game.first and not game.following)
+    local extra = addon.extraCollections()
+    assert(table.concat(extra.keys, ':') == '0:1:2:3' and extra.entries[2][1] == 2 and extra.entries[2][2] == 'b')
+    assert(extra.active == false and extra.size == 7 and table.concat(extra.copied, ':') == '1:2' and #extra.remaining == 1)
     local result = addon.selectResults(false, function() error('wrong multi-return branch ran') end, function() return false, nil, 23 end)
     assert(result.active == false and result.gap == 17 and result.last == 23)
     local reads = 0
