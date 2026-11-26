@@ -1,7 +1,7 @@
 import { createFrameDriver, type FrameDriver } from "../src/frame-scheduler";
 import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleInput, type ModuleReference } from "../src/module";
 import { ref, type ReadonlyRef } from "../src/reactivity";
-import { fail, ok, type Failure, type Result } from "../src/result";
+import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
 import { clock } from "./clock";
 import type { EventApi } from "./contract";
@@ -49,7 +49,7 @@ export function startAddon<Exports extends object>(this: void,
 ): Result<AddonStart<Exports>> {
     const existing = options.modules;
     if (existing !== undefined && existing.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
-    const report = options.onError ?? (failure => api.geterrorhandler()(failure.reason));
+    const report = options.onError ?? (failure => api.geterrorhandler()(formatFailure(failure)));
     const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver });
     const scope = runtime.scope();
     const modules = options.modules ?? createModuleContainer(protect, { forkScope: scope.fork });

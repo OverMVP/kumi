@@ -183,7 +183,8 @@ Declare `imports`, `providers`, and `exports` in the metadata passed to `@Module
 | `readPlayerMapPosition()` | Read the current player’s normalized map coordinates as two Lua return values. An unavailable or restricted axis is `nil`. |
 | `formatMapCoordinates(x, y)` | Format two readable normalized coordinates as percentages with one decimal and no percent signs. |
 | `clampWoWNumber(value, minimum, maximum, fallback?)` | Parse and clamp a WoW numeric input to the given bounds. |
-| `protect(callback)` | Run a native callback through Lua `pcall` and return a `Result`. |
+| `protect(callback)` | Run a native callback and return a `Result`. Captures the Lua trace at the point of failure when a stack provider is available. |
+| `formatFailure(failure)` | Format the failure reason and its optional trace for logging. |
 | `createFrame(kind, name?, parent?, template?, id?)` | Create a frame with types for the selected frame's methods and script callbacks. |
 | `createAuraContainer(parent, options)` | Configure a native aura display with groups and fixed slots. Returns its frame and lifecycle methods in a `Result`. |
 | `bindAuraDispelTexture(button, texture, options?)` | Register a native dispel tint or icon. The client selects the visual from the aura type. |

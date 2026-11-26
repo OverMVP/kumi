@@ -168,6 +168,7 @@ function identifier(node) {
 
 const hostGlobals = new Map([
     ["pcall", ["wow/protect.ts"]],
+    ["xpcall", ["wow/protect.ts"]],
     ["_G", ["wow/native.ts"]],
     ["issecretvalue", ["wow/native.ts"]],
     ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
