@@ -12,6 +12,11 @@ const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const entryPath = realpathSync(entry);
 const addon = mode === "addon";
+const rootSources = resolve(workspaceRoot, "src");
+const rootEntry = relative(resolve(rootSources, "app"), entryPath);
+const usesRootSources = rootEntry !== "" && !isAbsolute(rootEntry) && rootEntry.split(/[\\/]/)[0] !== "..";
+const addonSources = usesRootSources ? rootSources : resolve(workspaceRoot, "dev/uikit/src");
+const addonPlatform = resolve(addonSources, "platform/ui-globals.d.ts");
 const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, types: [] };
 const display = {
     getCurrentDirectory: ts.sys.getCurrentDirectory, getCanonicalFileName: name => name, getNewLine: () => "\n",
@@ -46,7 +51,7 @@ async function checkedProgram() {
     const frontend = name => import(pathToFileURL(resolve(sdkRoot, `builder/${name}.mjs`)).href);
     if (addon) {
         const { useNativeRoutes } = await frontend("native-routes");
-        useNativeRoutes(ts, host, resolve(workspaceRoot, "dev/uikit/src/app/routes"));
+        useNativeRoutes(ts, host, resolve(addonSources, "app/routes"));
     }
     const original = ts.createProgram(paths, options, host);
     diagnostics(ts.getPreEmitDiagnostics(original));
@@ -195,7 +200,7 @@ function addonBinding(symbol) {
         if (symbol.name === "addonTable") return "addonTable";
     }
     if (symbol.name === "KumiUI" && addonOwnsPath(path)) return "addonApp";
-    if (relative(workspaceRoot, path).replaceAll("\\", "/") === "dev/uikit/src/platform/ui-globals.d.ts") {
+    if (relative(addonPlatform, path) === "") {
         if (symbol.name === "t") return "addonLocale";
         if (symbol.name === "UI") return "addonUi";
     }
@@ -3307,7 +3312,7 @@ async function visit(file, origin) {
 }
 
 const file = program.getSourceFile(entry);
-const platform = addon && program.getSourceFile(resolve(workspaceRoot, "dev/uikit/src/platform/ui-globals.d.ts"));
+const platform = addon && program.getSourceFile(addonPlatform);
 const ui = platform && checker.resolveName("UI", platform, ts.SymbolFlags.Value, false);
 let uiCore;
 let uiLinked = false;
