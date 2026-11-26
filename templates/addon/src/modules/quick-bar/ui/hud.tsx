@@ -18,8 +18,6 @@ interface Position {
 }
 
 interface HudGeometry {
-    readonly vertical: boolean;
-    readonly count: number;
     readonly cell: number;
     readonly step: number;
     readonly first: number;
@@ -28,7 +26,6 @@ interface HudGeometry {
     readonly controlCenter: number;
     readonly trayInset: number;
     readonly across: number;
-    readonly length: number;
 }
 interface QuickBarHudProps {
     readonly store: BarStore;
@@ -39,7 +36,7 @@ interface QuickBarHudProps {
     edit(this: void): void;
 }
 
-function readGeometry(count: number, size: number, vertical: boolean, pixel: number): HudGeometry {
+function readGeometry(size: number, pixel: number): HudGeometry {
     const cell = snapPixel(size, pixel);
     const step = cell + snapPixel(5, pixel);
     const control = snapPixel(28, pixel);
@@ -48,9 +45,9 @@ function readGeometry(count: number, size: number, vertical: boolean, pixel: num
     const first = trayInset + padding;
     const across = Math.max(cell, control) + 2 * padding;
     return {
-        vertical, count, cell, step, first, control, trayInset, across,
+        cell, step, first, control, trayInset, across,
         cellCenter: snapPixel((across - cell) / 2, pixel), controlCenter: snapPixel((across - control) / 2, pixel),
-        length: 2 * first + cell + (count - 1) * step,
+
     };
 }
 
@@ -70,7 +67,12 @@ function QuickBarHud(props: QuickBarHudProps) {
     const x = store.field("x");
     const y = store.field("y");
     const opacity = store.field("opacity");
-    const geometry = computed(() => readGeometry(count.value, size.value, vertical.value, pixel.value));
+    const reduced = store.field("reducedMotion");
+    const geometry = computed(() => readGeometry(size.value, pixel.value));
+
+    function length(value: HudGeometry) {
+        return 2 * value.first + value.cell + (count.value - 1) * value.step;
+    }
     const moving = ref<Position | undefined>(undefined);
     let origin: Position | undefined;
 
@@ -90,10 +92,11 @@ function QuickBarHud(props: QuickBarHudProps) {
     });
     const control = select(geometry, value => value.control);
     const cell = select(geometry, value => value.cell);
-    const grip = select(geometry, (value): Anchor => value.vertical
+    const iconSize = select(geometry, value => value.cell - 4 * pixel.value);
+    const grip = select(geometry, (value): Anchor => vertical.value
         ? { point: "TOPLEFT", x: value.controlCenter }
         : { point: "TOPLEFT", y: -value.controlCenter });
-    const edit = select(geometry, (value): Anchor => value.vertical
+    const edit = select(geometry, (value): Anchor => vertical.value
         ? { point: "BOTTOMLEFT", x: value.controlCenter }
         : { point: "TOPRIGHT", y: -value.controlCenter });
 
@@ -101,13 +104,14 @@ function QuickBarHud(props: QuickBarHudProps) {
     for (let index = 0; index < slotKeys.length; ++index) {
         const slot = index;
         const field = store.field(slotKeys[slot]);
-        const shown = select(geometry, value => slot < value.count);
+        const shown = computed(() => slot < count.value);
         const action = computed(() => slot < count.value ? readSlot(field.value) : undefined);
         const placement = select(geometry, (value): Anchor => {
             const offset = value.first + slot * value.step;
-            return { point: "TOPLEFT", x: value.vertical ? value.cellCenter : offset, y: value.vertical ? -offset : -value.cellCenter };
+            return vertical.value
+                ? { point: "TOPLEFT", x: value.cellCenter, y: -offset }
+                : { point: "TOPLEFT", x: offset, y: -value.cellCenter };
         });
-        const iconSize = select(geometry, value => value.cell - 4 * pixel.value);
         const timing = computed(() => {
             const revision = props.cooldownRevision.value;
             const source = action.value;
@@ -122,7 +126,7 @@ function QuickBarHud(props: QuickBarHudProps) {
                     if (result.ok && result.value) repaint();
                     return result;
                 }}>
-                <ActionIcon size={iconSize} reduced={store.field("reducedMotion")}
+                <ActionIcon size={iconSize} reduced={reduced}
                     read={() => { const source = action.value; return source.ok ? actionIcon(source.value) : undefined; }} />
                 <cooldown anchor={corner} width={cell} height={cell} value={timing} />
             </button>,
@@ -131,8 +135,8 @@ function QuickBarHud(props: QuickBarHudProps) {
 
     return (
         <div nodeRef={props.ref} anchor={anchor} opacity={computed(() => opacity.value / 100)}
-            width={select(geometry, value => value.vertical ? value.across : value.length)}
-            height={select(geometry, value => value.vertical ? value.length : value.across)}>
+            width={select(geometry, value => vertical.value ? value.across : length(value))}
+            height={select(geometry, value => vertical.value ? length(value) : value.across)}>
             <button key="move" unstyled nativeRoundedArt className={styles.hudControl} ariaLabel="Move bar"
                 width={control} height={control} anchor={grip}
                 onMove={(x, y) => { moving.value = position(x, y); repaint(); }}
@@ -151,11 +155,11 @@ function QuickBarHud(props: QuickBarHudProps) {
                 <Glyph name="Gear" size={20} />
             </button>
             <div key="tray" nativeRoundedArt className={styles.hudTray}
-                width={select(geometry, value => value.vertical ? value.across : value.length - 2 * value.trayInset)}
-                height={select(geometry, value => value.vertical ? value.length - 2 * value.trayInset : value.across)}
-                anchor={select(geometry, (value): Anchor => ({
-                    point: "TOPLEFT", x: value.vertical ? 0 : value.trayInset, y: value.vertical ? -value.trayInset : 0,
-                }))} />
+                width={select(geometry, value => vertical.value ? value.across : length(value) - 2 * value.trayInset)}
+                height={select(geometry, value => vertical.value ? length(value) - 2 * value.trayInset : value.across)}
+                anchor={select(geometry, (value): Anchor => vertical.value
+                    ? { point: "TOPLEFT", y: -value.trayInset }
+                    : { point: "TOPLEFT", x: value.trayInset })} />
             {slots}
         </div>
     );

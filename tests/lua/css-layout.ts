@@ -45,7 +45,12 @@ class Region {
         metrics.created++;
     }
 
+    private readonly events = new Set<string>();
+
     GetObjectType() { return this.kind; }
+    IsEventRegistered(event: string) { return this.events.has(event); }
+    RegisterEvent(event: string) { this.events.add(event); return true; }
+    UnregisterEvent(event: string) { return this.events.delete(event); }
     GetParent() { return this.parent; }
     GetEffectiveScale() { return 1; }
     IsForbidden() { return false; }
@@ -171,11 +176,14 @@ function fixture() {
     const refs = new Map<string, Region>();
     native.CreateFrame = (kind, _name, owner) => new Region(kind, metrics, owner);
     native.InCombatLockdown = () => false;
-    native.GetPhysicalScreenSize = () => { metrics.layouts++; return $multi(1024, 768); };
+    native.GetPhysicalScreenSize = () => $multi(1024, 768);
     native.geterrorhandler = () => reason => { errors.push(reason); };
     let next: FrameStep | undefined;
     const runtime = createRuntime(() => () => {}, failure => { errors.push(failure.reason); }, protect, {
-        driver: { start(step) { next = step; return () => { if (next === step) next = undefined; }; } },
+        driver: {
+            start(step) { next = step; return () => { if (next === step) next = undefined; }; },
+            onJob(label) { if (label === "Native layout") metrics.layouts++; },
+        },
     });
     function drain(expectedErrors = 0) {
         for (let frame = 0; frame < 30 && next !== undefined; frame++) {

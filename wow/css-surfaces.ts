@@ -68,6 +68,7 @@ export function borderInsets(this: void, border?: CssBorder): Insets {
 
 function readBorder(border: CssBorder | undefined, environment: StyleEnvironment | undefined): Result<NativeBorder> {
     const colors: NativeBorder["colors"] = {};
+    let previous: NativeBorder["colors"][CssSide];
     for (const side of borderSides) {
         const edge = border?.[side];
         if (edge === undefined) continue;
@@ -79,9 +80,14 @@ function readBorder(border: CssBorder | undefined, environment: StyleEnvironment
         const resolved = resolveStyleValue(color, environment);
         if (!resolved.ok) return resolved;
         const literal = reveal(resolved.value);
+        if (previous !== undefined && previous.literal === literal) {
+            colors[side] = previous;
+            continue;
+        }
         const rgba = typeof literal === "string" ? readCssColor(literal) : undefined;
         if (literal === undefined || rgba === undefined) return fail(`Invalid ${side} border color`);
-        colors[side] = { literal, rgba };
+        previous = { literal, rgba };
+        colors[side] = previous;
     }
     return ok({ insets: borderInsets(border), colors });
 }
@@ -197,8 +203,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
                 part.texture.SetTexelSnappingBias?.(0);
             }
             parts.push(part);
-        }
-        part.texture.ClearAllPoints();
+        } else part.texture.ClearAllPoints();
         return part;
     }
 
