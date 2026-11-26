@@ -152,7 +152,7 @@ impl<'a> Emitter<'a> {
                 | "math.tan" | "math.atan" | "math.random" | "math.exp" | "math.log"
                 | "math.pow" | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
-            ("global", [name @ "wowReadable"]) => {
+            ("global", [name @ ("wowReadable" | "wowOptionalReadable")]) => {
                 self.wow_reads = true;
                 Ok((*name).into())
             }

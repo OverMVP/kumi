@@ -485,13 +485,16 @@ function readReadableOverrides(symbol) {
     const host = sdkVariable(hostSymbol, "api", "wow/native.ts")?.initializer;
     if (!host || !ts.isIdentifier(host) || host.text !== "_G" || !hostGlobal(valueSymbol(host))) return;
     const keys = new Set();
-    const guardedReads = new Set();
+    const guardedReads = new Map();
     const namespaces = new Map();
     for (const field of lookup.table.properties) {
         if ((!ts.isMethodDeclaration(field) && !ts.isPropertyAssignment(field)) || !ts.isIdentifier(field.name)) return;
         const name = field.name.text;
         keys.add(name);
-        if (ts.isMethodDeclaration(field) && forwardsReadableHostCall(field, hostSymbol, name)) guardedReads.add(name);
+        if (ts.isMethodDeclaration(field)) {
+            const forwarding = readableHostForwarding(field, hostSymbol, name);
+            if (forwarding) guardedReads.set(name, forwarding);
+        }
         if (ts.isPropertyAssignment(field)) {
             const nested = readReadableNamespace(field.initializer, name, hostSymbol, reject);
             if (nested) namespaces.set(name, nested);
@@ -500,7 +503,7 @@ function readReadableOverrides(symbol) {
     return { keys, guardedReads, namespaces };
 }
 
-function forwardsReadableHostCall(field, host, name) {
+function readableHostForwarding(field, host, name) {
     if (field.parameters.length !== 2 || field.body?.statements.length !== 1) return false;
     const [receiver, rest] = field.parameters;
     if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
@@ -518,8 +521,9 @@ function forwardsReadableHostCall(field, host, name) {
         || raw.expression.name.text !== name || !ts.isIdentifier(raw.expression.expression)
         || valueSymbol(raw.expression.expression) !== host || raw.arguments.length !== 1) return false;
     const [arg] = raw.arguments;
-    return ts.isSpreadElement(arg) && ts.isIdentifier(arg.expression)
-        && valueSymbol(arg.expression)?.valueDeclaration === rest;
+    if (!ts.isSpreadElement(arg) || !ts.isIdentifier(arg.expression)
+        || valueSymbol(arg.expression)?.valueDeclaration !== rest || raw.expression.questionDotToken) return false;
+    return raw.questionDotToken ? "optional" : "required";
 }
 
 function readableHostOverrides(source) {
@@ -562,16 +566,28 @@ function emitReadableHostProperty(source, name) {
     return true;
 }
 
+function stableReadableArgument(node) {
+    return ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)
+        || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword || node.kind === K.NullKeyword;
+}
+
 function emitReadableHostCall(node) {
     const callee = node.expression;
-    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text
-        : ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)
-            ? callee.argumentExpression.text : undefined;
-    if (name === undefined || !readableHostOverrides(callee.expression)?.guardedReads.has(name)) return false;
+    const name = staticMemberName(callee);
+    if (name === undefined) return false;
+    const forwarding = readableHostOverrides(callee.expression)?.guardedReads.get(name);
+    if (!forwarding || !node.arguments.every(stableReadableArgument)) return false;
 
-    emit("call", 1);
-    emit("global", "wowReadable");
-    emit("call", node.arguments.length);
+    // The facade reads the host member after evaluating the caller's arguments.
+    // Use the ordinary dispatch for arguments that can change that member.
+    if (forwarding === "optional") {
+        emit("call", node.arguments.length + 1);
+        emit("global", "wowOptionalReadable");
+    } else {
+        emit("call", 1);
+        emit("global", "wowReadable");
+        emit("call", node.arguments.length);
+    }
     emit("property", text(name));
     emit("host-global", "_G");
     callArguments(node.arguments);

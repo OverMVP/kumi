@@ -173,7 +173,7 @@ Declare `imports`, `providers`, and `exports` in the metadata passed to `@Module
 | API | Purpose |
 | --- | --- |
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
-| `readableApi` | Read-only view for code that needs readable results. Health and power reads return `undefined` for restricted values. `C_Spell.GetSpellCooldown` returns a readable snapshot. Other APIs retain their existing signatures. |
+| `readableApi` | Read-only view for code that needs readable results. Its guarded unit readers return `undefined` for restricted values. `C_Spell.GetSpellCooldown` returns a readable snapshot. Other APIs retain their existing signatures. |
 | `startAddon(AppModule, options?)` | Create the addon runtime, root scope, and module container. Activate at `PLAYER_LOGIN` or immediately when the client is already logged in. The handle retains the activation `Result` and releases its owned resources on disposal. |
 | `addonRuntime` | Module input for injecting the runtime shared by the addon and its providers. |
 | `reveal(value)` | Low-level guard for values from raw WoW APIs. Returns `undefined` for a secret value. Prefer a feature-specific SDK adapter when one is available. |
@@ -265,6 +265,8 @@ export function healthPercent(unit: UnitToken): number | undefined {
     return current / maximum * 100;
 }
 ```
+
+`UnitGUID`, `UnitIsUnit`, `UnitThreatSituation`, `UnitGroupRolesAssigned`, `UnitInRaid`, `UnitIsAFK`, `UnitPhaseReason`, `UnitSex`, and `UnitSpellTargetClass` also return readable values. A readable `false` or `0` remains a value. The optional group, status, and spell-target readers return `undefined` when their host function is unavailable.
 
 ### Readable spell cooldown
 

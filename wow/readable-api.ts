@@ -31,6 +31,33 @@ const readableSpellApi = setmetatable<ReadableSpellApi>({}, {
 
 const readableMethods = setmetatable({
     C_Spell: readableSpellApi,
+    UnitGUID(this: void, ...args: Parameters<typeof api.UnitGUID>) {
+        return reveal(api.UnitGUID(...args));
+    },
+    UnitIsUnit(this: void, ...args: Parameters<typeof api.UnitIsUnit>) {
+        return reveal(api.UnitIsUnit(...args));
+    },
+    UnitThreatSituation(this: void, ...args: Parameters<typeof api.UnitThreatSituation>) {
+        return reveal(api.UnitThreatSituation(...args));
+    },
+    UnitGroupRolesAssigned(this: void, ...args: Parameters<typeof api.UnitGroupRolesAssigned>) {
+        return reveal(api.UnitGroupRolesAssigned?.(...args));
+    },
+    UnitInRaid(this: void, ...args: Parameters<typeof api.UnitInRaid>) {
+        return reveal(api.UnitInRaid?.(...args));
+    },
+    UnitIsAFK(this: void, ...args: Parameters<typeof api.UnitIsAFK>) {
+        return reveal(api.UnitIsAFK?.(...args));
+    },
+    UnitPhaseReason(this: void, ...args: Parameters<typeof api.UnitPhaseReason>) {
+        return reveal(api.UnitPhaseReason?.(...args));
+    },
+    UnitSex(this: void, ...args: Parameters<typeof api.UnitSex>) {
+        return reveal(api.UnitSex?.(...args));
+    },
+    UnitSpellTargetClass(this: void, ...args: Parameters<typeof api.UnitSpellTargetClass>) {
+        return reveal(api.UnitSpellTargetClass?.(...args));
+    },
     UnitHealth(this: void, ...args: Parameters<typeof api.UnitHealth>) {
         return reveal(api.UnitHealth(...args));
     },
