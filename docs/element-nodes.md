@@ -3,14 +3,18 @@
 Use `nodeRef` to receive a `KumiNode` after a native JSX element mounts. The existing `ref` still receives the native handle. A node ref receives `undefined` on release. A previously saved node becomes inert, including its navigation, native handle and geometry.
 
 ```tsx
-import { Portal, type KumiNode } from "@kumi/core";
+import { Portal, type KumiNode, type NodeRef } from "@kumi/core";
 import { ref } from "@kumi/state";
 
 const menu = ref<KumiNode<"frame"> | undefined>(undefined);
 
-function View() {
+interface ViewProps {
+    readonly ref?: NodeRef<"frame">;
+}
+
+function View(props: ViewProps) {
     return (
-        <div id="owner">
+        <div id="owner" nodeRef={props.ref}>
             <Portal>
                 <div part="menu" data-state="open" nodeRef={node => { menu.value = node; }} />
             </Portal>
@@ -33,7 +37,7 @@ A selector term is a kind such as `frame`, `#owner`, `.menu`, `[part=menu]` or `
 
 `node.rect()` returns `{ left, bottom, width, height }` in UI units for a readable native region. A secret anchor, an opaque coordinate or an unavailable rectangle yields `undefined`. `node.isShown()` reports readable native effective visibility. `node.focus()` attempts focus on a supported, visible and enabled element outside combat.
 
-Native services can use `node.native` for client operations that the node API does not expose. JSX views can use node metadata, logical traversal and the typed methods above.
+Use node metadata, logical traversal and the typed methods above in JSX views. Keep access to `node.native` inside the WoW adapter for client operations the node API does not expose. Pass a component's `props.ref` to an intrinsic `nodeRef` to expose its logical surface. See the [component contract](agents/components.md).
 
 ## Mount budget
 
