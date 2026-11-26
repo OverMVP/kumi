@@ -126,7 +126,8 @@ declare const issecretvalue: ((this: void, value: unknown) => boolean) | undefin
 export const api = _G;
 
 export function isSecret(value: unknown): boolean {
-    return issecretvalue?.(value) === true;
+    const check = issecretvalue;
+    return check !== undefined && check(value) === true;
 }
 
 export function reveal<T>(value: T | SecretValue<T> | undefined): T | undefined {

@@ -234,6 +234,24 @@ impl<'a> Emitter<'a> {
                 self.types = true;
                 Ok(format!("valueType({})", self.expression(indent)?))
             }
+            (
+                "primitive-type-test",
+                [op @ ("==" | "~="), kind @ ("boolean" | "number" | "string" | "nil")],
+            ) => {
+                let value = self.expression(indent)?;
+                Ok(format!("(type(({value})) {op} {kind:?})"))
+            }
+            ("byte-substring", [first]) => {
+                let start = first.parse::<i32>()?;
+                let value = self.expression(indent)?;
+                Ok(format!("(({value}):sub({start}))"))
+            }
+            ("byte-substring", [first, last]) => {
+                let start = first.parse::<i32>()?;
+                let end = last.parse::<i32>()?;
+                let value = self.expression(indent)?;
+                Ok(format!("(({value}):sub({start}, {end}))"))
+            }
             ("instance-of", []) => {
                 self.classes = true;
                 Ok(format!(

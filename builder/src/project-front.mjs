@@ -977,10 +977,45 @@ function nativeStringTarget(node, declaration, optional) {
 function nativeStringCall(node, declaration, optional = false) {
     const target = nativeStringTarget(node, declaration, optional);
     if (!target) return false;
+    if (!optional && fixedByteStringCall(node, target)) return true;
     emit(optional ? "optional-intrinsic" : "call", node.arguments.length + Number(!optional));
     emit("global", target);
     expression(node.expression.expression);
     for (const arg of node.arguments) expression(arg);
+    return true;
+}
+
+function literalByteOffset(node) {
+    const negative = ts.isPrefixUnaryExpression(node) && node.operator === K.MinusToken;
+    const number = negative ? node.operand : node;
+    if (!ts.isNumericLiteral(number)) return;
+    const value = Number(number.text) * (negative ? -1 : 1);
+    // Keep converted indices inside the integer range of Lua 5.1's string API.
+    if (Number.isInteger(value) && Math.abs(value) <= 0x7ffe) return value;
+}
+
+function fixedByteStringCall(node, target) {
+    const receiver = node.expression.expression;
+    if (target === "byteSlice") {
+        const offsets = node.arguments.map(literalByteOffset);
+        if (offsets.some(value => value === undefined)) return false;
+        const [first = 0, last] = offsets;
+        const start = first < 0 ? first : first + 1;
+        if (last === undefined) emit("byte-substring", start);
+        else emit("byte-substring", start, last < 0 ? last - 1 : last);
+        expression(receiver);
+        return true;
+    }
+    if (target !== "byteStartsWith" && target !== "byteEndsWith") return false;
+    const [match] = node.arguments;
+    if (node.arguments.length !== 1 || !ts.isStringLiteralLike(match)) return false;
+    const bytes = Buffer.byteLength(match.text);
+    if (bytes > 0x7ffe) return false;
+    emit("binary", "==");
+    if (target === "byteStartsWith" || bytes === 0) emit("byte-substring", 1, bytes);
+    else emit("byte-substring", -bytes);
+    expression(receiver);
+    expression(match);
     return true;
 }
 
@@ -2132,7 +2167,15 @@ function expression(node) {
             return expression(node.right);
         }
         if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken) {
-            emit("binary", op === K.EqualsEqualsEqualsToken ? "==" : "~=");
+            const comparison = op === K.EqualsEqualsEqualsToken ? "==" : "~=";
+            const typeOf = ts.isTypeOfExpression(node.left) ? node.left : node.right;
+            const name = typeOf === node.left ? node.right : node.left;
+            if (ts.isTypeOfExpression(typeOf) && ts.isStringLiteralLike(name)
+                && ["boolean", "number", "string", "undefined"].includes(name.text)) {
+                emit("primitive-type-test", comparison, name.text === "undefined" ? "nil" : name.text);
+                return expression(typeOf.expression);
+            }
+            emit("binary", comparison);
         } else if ([K.MinusToken, K.AsteriskToken, K.AsteriskAsteriskToken, K.SlashToken, K.PercentToken, K.LessThanToken,
             K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken].includes(op)) {
             const comparison = [K.LessThanToken, K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken].includes(op);

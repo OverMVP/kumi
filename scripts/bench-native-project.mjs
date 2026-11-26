@@ -455,6 +455,21 @@ export function fail(message: string): never {
 export function optionalPrefix(value: string | undefined, read: (this: void) => string) {
     return value?.startsWith(read());
 }
+export function fixedStrings(value: string, read: (this: void) => string) {
+    return {
+        first: read().startsWith("é"), last: value.endsWith("é"), empty: value.endsWith(""),
+        interior: value.slice(1, -1), lastByte: value.slice(-1), penultimate: value.slice(-2, -1),
+        beyond: value.slice(30), whole: value.slice(), fractional: value.slice(0, 1.5),
+        offset: value.startsWith("b", 1),
+    };
+}
+export function primitiveType(read: (this: void) => unknown, flag: unknown, amount: unknown) {
+    return {
+        empty: "undefined" === typeof read(), flag: typeof flag === "boolean",
+        string: typeof flag !== "string", number: typeof amount === "number",
+        finite: Number.isFinite(amount),
+    };
+}
 export function fromEntries() {
     const rows = [["first", true], ["first", false], [12, "number"]] as const;
     const record = Object.fromEntries(rows);
@@ -2923,6 +2938,20 @@ linked.eval('''function(raw)
     local function prefix() optionalReads = optionalReads + 1; return 'b' end
     assert(raw.optionalPrefix(nil, prefix) == nil and optionalReads == 0)
     assert(raw.optionalPrefix('hello', prefix) == false and optionalReads == 1)
+    local stringReads = 0
+    local fixed = raw.fixedStrings('abc', function() stringReads = stringReads + 1; return 'é' end)
+    assert(stringReads == 1 and fixed.first and not fixed.last and fixed.empty)
+    assert(fixed.interior == 'b' and fixed.lastByte == 'c' and fixed.penultimate == 'b')
+    assert(fixed.beyond == '' and fixed.whole == 'abc' and fixed.fractional == 'a' and fixed.offset)
+    assert(raw.fixedStrings('aé', function() return '' end).last)
+    local typeReads = 0
+    local kinds = raw.primitiveType(function() typeReads = typeReads + 1 end, false, 0)
+    assert(typeReads == 1 and kinds.empty and kinds.flag and kinds.string and kinds.number and kinds.finite)
+    kinds = raw.primitiveType(function() return false, nil end, '', 0 / 0)
+    assert(not kinds.empty and not kinds.flag and not kinds.string and kinds.number and not kinds.finite)
+    assert(not raw.primitiveType(function() end, nil, math.huge).finite)
+    assert(not raw.primitiveType(function() end, nil, -math.huge).finite)
+    assert(not raw.primitiveType(function() end, nil, '7').finite)
     local entries = raw.fromEntries()
     assert(entries.record.first == false and entries.record[12] == 'number' and entries.slots[12] and entries.slots[13] == false)
     local palette = raw.palette({ 0.1, 0.2, 0.3, alpha = 0 })
