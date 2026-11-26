@@ -3,13 +3,15 @@ import parser from "@typescript-eslint/parser";
 
 const decorators = "Declare modules with @Module and services with @Injectable.";
 const moduleApi = [{ name: "@kumi/core", importNames: ["defineModule"], message: decorators }];
+const nativeApi = { name: "@kumi/wow", importNames: ["api", "createFrame", "rawField", "setRawField"],
+    message: "Put direct WoW calls in an api/ adapter." };
 const appOrModule = "^(?:@/|(?:\\.\\./)+)(?:app|modules)(?:/|$)";
 const higherLayers = "^(?:\\.\\./)+(?:api|services|ui)(?:/|$)";
 const modelDependencies = "^(?:@kumi/wow(?:-generated)?(?:/|$)|@/modules/[^/]+/(?:api|services|ui)(?:/|$))";
 const implementationLayers = "^(?:(?:\\.\\./)+(?:services|ui)(?:/|$)|@/modules/[^/]+/(?:services|ui)(?:/|$))";
 
-function restrict(patterns = []) {
-    return ["error", { paths: moduleApi, patterns }];
+function restrict(patterns = [], native = false) {
+    return ["error", { paths: native ? moduleApi : [...moduleApi, nativeApi], patterns }];
 }
 
 export default [{
@@ -35,5 +37,8 @@ export default [{
 }, {
     files: ["src/modules/*/api/**/*.{ts,tsx}"],
     rules: { "no-restricted-imports": restrict([{ regex: implementationLayers,
-        message: "Native adapters accept data and callbacks at their boundary." }]) },
+        message: "Native adapters accept data and callbacks at their boundary." }], true) },
+}, {
+    files: ["src/shared/api/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": restrict([{ regex: appOrModule, message: "Shared code is reusable across modules." }], true) },
 }];

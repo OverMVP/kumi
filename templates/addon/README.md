@@ -75,6 +75,7 @@ src/
 │   └── ui/                      Actions and Appearance pages, router, and feature SCSS
 └── shared/
     ├── ui/                      Button, Glyph, SearchField, RangeInput, and Toggle
+    ├── api/                     Shared WoW art and error adapters
     └── styles/                  Sass design tokens
 ```
 
@@ -139,23 +140,23 @@ In this provider `@Inject` names the runtime, event API, scope, and settings ser
 
 ### Package textures
 
-[The texture generator](scripts/art.mjs) writes TGA icons and rounded surfaces to the addon's `Art/` directory during the build. [The shared art adapter](src/shared/ui/native-art.ts) resolves them under `Interface\\AddOns\\__ADDON_NAME__\\Art\\`. Add a glyph by registering its name and shape in `writeArt` and passing that name to `Glyph`. [The feature's ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) displays WoW texture IDs and plays a scoped assignment animation that respects reduced motion.
+[The texture generator](scripts/art.mjs) writes TGA icons and rounded surfaces to the addon's `Art/` directory during the build. [The shared art adapter](src/shared/api/native-art.ts) resolves them under `Interface\\AddOns\\__ADDON_NAME__\\Art\\`. Add a glyph by registering its name and shape in `writeArt` and passing that name to `Glyph`. [The feature's ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) displays WoW texture IDs and plays a scoped assignment animation that respects reduced motion.
 
 ## 6. Bind the form to saved state
 
 [The model](src/modules/quick-bar/model/state.ts) defines the default count and appearance, validates IDs, and encodes a slot as a value such as `item:6948`. [The storage adapter](src/modules/quick-bar/api/storage.ts) opens a Kumi store backed by the `bar` key of the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). Use `store.field(slotKey)` to react to one slot and `store.snapshot()` when a command needs all the current values.
 
-[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) initializes `useForm` from that snapshot. The registered count field supplies a reactive value to the shared [RangeInput](src/shared/ui/RangeInput.tsx). Each edit goes through the settings service and refreshes the HUD when accepted.
+[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) initializes `useForm` from that snapshot. The registered count field supplies a reactive value to the shared [RangeInput](src/shared/ui/RangeInput.tsx). Each edit goes through the settings service. The form reads the store's refs and the HUD observes the fields it needs.
 
 ```tsx
 const slots = form.register("count");
 ```
 
 ```tsx
-{setting("Slots", slots.value, 1, 10, "", count => change({ count }))}
+{setting("Slots", slots.value, 1, 10, "", slots.onChange)}
 ```
 
-Each `change` calls the service's `appearance` command, then updates the form on success. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
+`useForm` uses `store.field` as its read source and the guarded `appearance` action as its write source. The HUD reacts to store changes even when they come from a different caller. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
 
 ## 7. Route between Actions and Appearance
 
@@ -173,11 +174,11 @@ When a main tab changes, `navigate` disposes the old native view and renders the
 
 ## 8. Follow a drop into a secure slot
 
-[The HUD adapter](src/modules/quick-bar/api/hud.ts) prepares ten secure action buttons and shows the configured count. A drop uses the same service as **Assign** in the editor. The service validates the payload, saves the new slot, refreshes the HUD, and clears the cursor on success. The HUD uses `createProtectedLayoutUpdate` for operations that must wait until combat ends.
+[The HUD adapter](src/modules/quick-bar/api/hud.ts) prepares ten secure action buttons and shows the configured count. A drop uses the same service as **Assign** in the editor. The service validates the payload, saves the new slot and clears the cursor on success. Its state change wakes the scoped HUD observer. The HUD uses `createProtectedLayoutUpdate` for operations that must wait until combat ends.
 
 To test the whole path, drop a learned spell on a slot, switch to a vertical bar, and run `/reload`. The spell and the layout should both return. Then open the editor and clear the slot through **Actions**.
 
-[Project conventions](AGENTS.md) record the slice boundaries and decorator conventions. `npm run check` enforces import direction and decorator-based modules with ESLint.
+[Project conventions](AGENTS.md) record the slice boundaries and decorator conventions. `npm run check` enforces import direction, decorator-based modules, and direct WoW API imports only inside `api/`.
 
 ## Try the starter from a local SDK archive
 

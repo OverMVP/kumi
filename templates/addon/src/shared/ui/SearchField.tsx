@@ -1,7 +1,7 @@
 import type { Binding } from "@kumi/core";
 import type { NativeViewOptions } from "@kumi/wow";
 import styles from "@kumi/styles/shared/ui/Controls";
-import { drawGlyph, uiFont } from "./native-art";
+import { drawGlyph, uiFont } from "../api/native-art";
 
 interface SearchFieldProps {
     label: string;

@@ -1,8 +1,8 @@
 import type { ReadonlyRef, RuntimeScope } from "@kumi/core";
 import { presets } from "@kumi/animation";
 import { useAnimation } from "@kumi/wow";
-import { artwork } from "../../../shared/ui/native-art";
-import { emptyIcon } from "../api/actions";
+import { artwork } from "../../../shared/api/native-art";
+import { bindActionIcon } from "../api/action-icon";
 
 const empty = artwork("Dot");
 
@@ -19,17 +19,7 @@ export function ActionIcon({ size, scope, read, reduced }: {
         stop = undefined;
         feedback.ref(texture);
         if (texture === undefined) return;
-        let previous: number | undefined;
-        const watched = scope.watchEffect(() => {
-            const icon = read() ?? emptyIcon;
-            if (icon !== emptyIcon) {
-                texture.SetTexture(icon);
-                texture.SetTexCoord(0.08, 0.92, 0.08, 0.92);
-            }
-            texture.SetShown(icon !== emptyIcon);
-            if (previous !== undefined && previous !== icon) feedback.play();
-            previous = icon;
-        });
+        const watched = bindActionIcon(scope, texture, read, feedback.play);
         if (watched.ok) stop = watched.value;
     }} />;
 }

@@ -3,7 +3,7 @@ import { fail, ok, type Result, type Runtime, type RuntimeScope } from "@kumi/co
 import { api, createAnimation, createFrame, createProtectedLayoutUpdate, physicalPixel, reveal, snapPixel, type Button, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
 import { presets } from "@kumi/animation";
 import { actionCooldown, actionIcon, actionOnCursor, canEdit } from "./actions";
-import { drawGlyph, pixelAligned, rounded } from "../../../shared/ui/native-art";
+import { drawGlyph, pixelAligned, rounded } from "../../../shared/api/native-art";
 import { readAppearance, readSlot, slotKeys, type Action, type Appearance, type BarStore } from "../model/state";
 
 interface DragScripts {
@@ -27,10 +27,6 @@ interface ButtonSlot {
 export interface HudCommands {
     drop(this: void, index: number): Result<boolean>;
     appearance(this: void, patch: Partial<Appearance>): Result<void>;
-}
-
-export interface Hud {
-    sync(this: void): Result<void>;
 }
 
 const gap = 5;
@@ -133,8 +129,8 @@ interface DragOrigin {
     readonly fromY: number;
 }
 
-export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi, store: BarStore,
-    commands: HudCommands, edit: (this: void) => void): Result<Hud> {
+function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi, store: BarStore,
+    commands: HudCommands, edit: (this: void) => void): Result<void> {
     if (!canEdit()) return fail("The action bar must mount outside combat.");
 
     const bar = createFrame("Frame", undefined, api.UIParent);
@@ -217,7 +213,15 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
                 showText(button, dropped.reason);
                 return;
             }
-            if (dropped.value && pulse.ok) pulse.value.play();
+            if (dropped.value) {
+                // Commit an accepted secure drag before returning from its native event.
+                const committed = requestLayout();
+                if (!committed.ok) {
+                    showText(button, committed.reason);
+                    return;
+                }
+                if (pulse.ok) pulse.value.play();
+            }
             pointerFeedback();
         });
         slots.push(slot);
@@ -297,6 +301,11 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
         currentLayout = layout;
     }, { scope, label: "Kumi Demo action bar" });
     if (!update.ok) return update;
+    const layout = update.value;
+
+    function requestLayout() {
+        return layout.request();
+    }
 
     function repaint() {
         for (const slot of slots) {
@@ -343,17 +352,17 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
         if (start === undefined) return;
         placeAfterCombat = true;
         const offset = canEdit() ? cursorOffset(start) : undefined;
-        const saved = offset === undefined ? update.value.request() : commands.appearance(offset);
-        if (!saved.ok) {
-            update.value.request();
-            api.geterrorhandler()(saved.reason);
-        }
+        const saved = offset === undefined ? ok(undefined) : commands.appearance(offset);
+        // Restore the persisted anchor even when a short drag leaves its coordinates unchanged.
+        const placed = requestLayout();
+        if (!saved.ok) api.geterrorhandler()(saved.reason);
+        else if (!placed.ok) api.geterrorhandler()(placed.reason);
     });
     scope.onDispose(() => { stopDrag(); });
 
     const subscriptions = [
-        events.on(scope, "UI_SCALE_CHANGED", () => { update.value.request(); }),
-        events.on(scope, "DISPLAY_SIZE_CHANGED", () => { update.value.request(); }),
+        events.on(scope, "UI_SCALE_CHANGED", () => { requestLayout(); }),
+        events.on(scope, "DISPLAY_SIZE_CHANGED", () => { requestLayout(); }),
         events.on(scope, "BAG_UPDATE_DELAYED", repaint),
         events.on(scope, "BAG_UPDATE_COOLDOWN", repaint),
         events.on(scope, "SPELL_UPDATE_COOLDOWN", repaint),
@@ -364,11 +373,25 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
         events.on(scope, "PLAYER_REGEN_DISABLED", () => {
             if (stopDrag() !== undefined) {
                 placeAfterCombat = true;
-                return update.value.request();
+                return requestLayout();
             }
         }),
     ];
     for (const subscription of subscriptions) if (!subscription.ok) return subscription;
-    const first = update.value.request();
-    return first.ok ? ok({ sync: update.value.request }) : first;
+    const renderKeys = [...slotKeys, "count", "size", "opacity", "vertical", "x", "y"] as const;
+    const fields = renderKeys.map(key => store.field(key));
+    const watched = scope.watch(() => fields.map(field => field.value), () => {
+        const rendered = requestLayout();
+        if (!rendered.ok) return rendered;
+    }, true);
+    return watched.ok ? ok(undefined) : watched;
+}
+
+export function startHud(runtime: Runtime, scope: RuntimeScope, events: EventApi, store: BarStore,
+    commands: HudCommands, edit: (this: void) => void): Result<void> {
+    const start = createProtectedLayoutUpdate(() => {
+        const mounted = mountHud(runtime, scope, events, store, commands, edit);
+        if (!mounted.ok) return mounted;
+    }, { scope, label: "Mount Kumi Demo" });
+    return start.ok ? start.value.request() : start;
 }
