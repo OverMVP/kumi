@@ -4,6 +4,12 @@ local function byteCharAt(value, offset)
     return value:sub(offset + 1, offset + 1)
 end
 
+local function byteAt(value, offset)
+    if offset >= 0 and offset < #value and offset == math.floor(offset) then
+        return value:sub(offset + 1, offset + 1)
+    end
+end
+
 local function byteCharCodeAt(value, offset)
     if offset ~= offset then offset = 0 end
     if offset < 0 or offset >= #value then return 0 / 0 end
@@ -20,6 +26,22 @@ end
 local function byteSlice(value, first, last)
     local length = #value
     return value:sub(relativeOffset(first, length, 0) + 1, relativeOffset(last, length, length))
+end
+
+local function byteSubstring(value, first, last)
+    if first < 0 or first ~= first then first = 0 end
+    if last ~= nil and (last < 0 or last ~= last) then last = 0 end
+    local length = #value
+    first = math.min(length, math.floor(first))
+    last = last == nil and length or math.min(length, math.floor(last))
+    if first > last then first, last = last, first end
+    return value:sub(first + 1, last)
+end
+
+local function byteReplace(value, needle, replacement)
+    local first, last = value:find(needle, 1, true)
+    if first == nil then return value end
+    return value:sub(1, first - 1) .. replacement .. value:sub(last + 1)
 end
 
 local function byteEndsWith(value, suffix, last)

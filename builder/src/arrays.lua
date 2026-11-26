@@ -38,6 +38,20 @@ local function arraySlice(array, start, stop)
     return result
 end
 
+local function arrayFromLength(length, map)
+    local result = {}
+    if length ~= length or length <= 0 then return result end
+    if length >= 4294967296 then error("Invalid array length", 2) end
+    for index = 1, math.floor(length) do result[index] = map(nil, index - 1) end
+    return result
+end
+
+local function arrayReduce(array, reduce, initial)
+    local result = initial
+    for index = 1, #array do result = reduce(result, array[index], index - 1, array) end
+    return result
+end
+
 local function arrayJoin(array, separator)
     local parts = {}
     for index = 1, #array do parts[index] = tostring(array[index]) end
@@ -142,10 +156,39 @@ local function arrayAppend(target, source)
     for index = 1, #source do target[offset + index] = source[index] end
 end
 
+local function arrayConcat(first, ...)
+    local result = arraySlice(first)
+    for index = 1, select("#", ...) do arrayAppend(result, (select(index, ...))) end
+    return result
+end
+
 local function arrayPushAll(target, source)
     arrayAppend(target, source)
     return #target
 end
+
+local function arrayPushValues(target, ...)
+    local offset, count = #target, select("#", ...)
+    for index = 1, count do
+        local value = select(index, ...)
+        if value == nil then error("Cannot append nil to a dense Kumi array", 2) end
+        target[offset + index] = value
+    end
+    return offset + count
+end
+
+local function arrayUnshift(target, ...)
+    local length, count = #target, select("#", ...)
+    if count == 0 then return length end
+    for index = length, 1, -1 do target[index + count] = target[index] end
+    for index = 1, count do
+        local value = select(index, ...)
+        if value == nil then error("Cannot prepend nil to a dense Kumi array", 2) end
+        target[index] = value
+    end
+    return length + count
+end
+
 local function arrayFlatMap(array, map)
     local result = {}
     local next = 1

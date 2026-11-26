@@ -70,3 +70,6 @@ local function restStructuralFields(source, skipped)
     end
     return result
 end
+local function tableHas(key, target)
+    return target[key] ~= nil
+end

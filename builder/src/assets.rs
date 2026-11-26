@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Cursor, Read};
 use std::path::Path;
 
-const MAX_TEXTURE_SIZE: u32 = 4096;
+pub(crate) const MAX_TEXTURE_SIZE: u32 = 4096;
 
 /// An uncompressed 32-bit TGA with its origin at the bottom left (descriptor 0x08), the layout of every TGA the
 /// client is known to read (2026-11-22): the `image` crate writes a top-left origin, which not every reader honors.

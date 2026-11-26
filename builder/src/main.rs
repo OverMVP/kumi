@@ -55,6 +55,9 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut compile_sdk = None;
     let mut compile_addon = false;
     let mut compile_link = None;
+    let mut compile_assets = None;
+    let mut compile_output = None;
+    let mut compile_plugin = None;
     let mut native_emission = false;
     let mut native_ir = None;
     let mut native_out = None;
@@ -83,6 +86,19 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--addon-entry" => compile_addon = true,
             "--addon-link" => compile_link = Some(args.next().ok_or_else(value)?),
+            "--compile-output" => {
+                compile_output = Some(PathBuf::from(args.next().ok_or_else(value)?))
+            }
+            "--addon-plugin" => {
+                compile_plugin = Some(match args.next().as_deref() {
+                    Some("external") => compiler::AddonPlugin::External,
+                    Some("embeddable") => compiler::AddonPlugin::Embeddable,
+                    _ => return Err("Expected --addon-plugin external or embeddable".into()),
+                });
+            }
+            "--addon-assets-dir" => {
+                compile_assets = Some(PathBuf::from(args.next().ok_or_else(value)?))
+            }
             "emit-native" => native_emission = true,
             "--ir" => native_ir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--out" => native_out = Some(PathBuf::from(args.next().ok_or_else(value)?)),
@@ -165,6 +181,12 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         {
             return Err("--addon-link requires --addon-entry and a build stamp".into());
         }
+        if compile_assets.is_some() && !compile_addon {
+            return Err("--addon-assets-dir requires --addon-entry".into());
+        }
+        if compile_plugin.is_some() && !compile_addon {
+            return Err("--addon-plugin requires --addon-entry".into());
+        }
         let input = absolute(workspace.join(input))?;
         let stem = input
             .file_stem()
@@ -172,6 +194,11 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             .ok_or("Invalid TypeScript filename")?;
         let sdk = compile_sdk.map_or_else(|| workspace.clone(), |path| workspace.join(path));
         let config = compile_config.map(|path| workspace.join(path));
+        let assets = compile_assets.map(|path| workspace.join(path));
+        let output = compile_output.map_or_else(
+            || output.join("compiler").join(format!("{stem}.lua")),
+            |path| workspace.join(path),
+        );
         compiler::compile(
             &root,
             compiler::ProjectCompile {
@@ -179,19 +206,25 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                 sdk: &sdk,
                 config: config.as_deref(),
                 source: &input,
-                output: &output.join("compiler").join(format!("{stem}.lua")),
+                output: &output,
                 check,
                 addon: compile_addon,
                 link: compile_link.as_deref(),
+                assets: assets.as_deref(),
+                plugin: compile_plugin,
             },
         )?;
         return Ok(true);
     }
-    if compile_config.is_some() || compile_sdk.is_some() || compile_addon || compile_link.is_some()
+    if compile_config.is_some()
+        || compile_sdk.is_some()
+        || compile_addon
+        || compile_link.is_some()
+        || compile_assets.is_some()
+        || compile_output.is_some()
+        || compile_plugin.is_some()
     {
-        return Err(
-            "--tsconfig, --sdk-root, --addon-entry and --addon-link require compile".into(),
-        );
+        return Err("Native compiler options require compile".into());
     }
     if routes_only || routes_dir.is_some() {
         let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));

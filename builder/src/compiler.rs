@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::fs;
 use std::io::Write as IoWrite;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 type Compile<T> = Result<T, Box<dyn std::error::Error>>;
@@ -122,7 +122,8 @@ impl<'a> Emitter<'a> {
             }
             (
                 "addon-global",
-                [name @ ("addonName" | "addonTable" | "addonLocale" | "addonUi" | "addonArgs")],
+                [name @ ("addonName" | "addonTable" | "addonApp" | "addonLocale" | "addonUi"
+                | "addonArgs")],
             ) => {
                 self.addon_args |= *name == "addonArgs";
                 self.addon_locale |= *name == "addonLocale";
@@ -158,17 +159,24 @@ impl<'a> Emitter<'a> {
                 | "arraySlice" | "arrayTakeTail" | "arraySplice" | "arraySpliceInsert"
                 | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
                 | "arrayFilter" | "arrayFind" | "arrayFindIndex" | "arrayFlatMap"
-                | "arrayPushAll")],
+                | "arrayPushAll" | "arrayPushValues" | "arrayFromLength" | "arrayConcat"
+                | "arrayUnshift" | "arrayReduce" | "arrayPop")],
             ) => {
                 self.arrays = true;
-                Ok((*name).into())
+                Ok(if *name == "arrayPop" {
+                    "arrays.pop"
+                } else {
+                    name
+                }
+                .into())
             }
             (
                 "global",
                 [name @ ("copyFields"
                 | "copyAllFields"
                 | "copyStructuralSources"
-                | "objectFromEntries")],
+                | "objectFromEntries"
+                | "tableHas")],
             ) => {
                 self.tables = true;
                 Ok((*name).into())
@@ -180,7 +188,8 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("byteCharAt" | "byteCharCodeAt" | "byteEndsWith" | "byteStartsWith"
-                | "byteIndexOf" | "byteIncludes" | "byteSlice" | "byteSplit" | "byteTrim")],
+                | "byteIndexOf" | "byteIncludes" | "byteSlice" | "byteSplit" | "byteTrim"
+                | "byteSubstring" | "byteReplace" | "byteAt")],
             ) => {
                 self.strings = true;
                 Ok((*name).into())
@@ -189,15 +198,22 @@ impl<'a> Emitter<'a> {
                 self.collections = true;
                 Ok(format!("collections.{kind}()"))
             }
-            ("collection-init", [kind @ ("copyMap" | "setFromArray")]) => {
+            ("collection-init", [kind @ ("copyMap" | "mapFromArray" | "setFromArray")]) => {
                 self.collections = true;
                 Ok(format!("collections.{kind}({})", self.expression(indent)?))
             }
-            ("collection-snapshot", [field @ ("key" | "value")]) => {
+            ("collection-snapshot", [field @ ("key" | "value" | "entry")]) => {
                 self.collections = true;
                 Ok(format!(
                     "collections.snapshot({}, {field:?})",
                     self.expression(indent)?,
+                ))
+            }
+            ("map-entry-iterator", []) => {
+                self.collections = true;
+                Ok(format!(
+                    "collections.entryIterator({})",
+                    self.expression(indent)?
                 ))
             }
             ("type-of", []) => {
@@ -248,18 +264,21 @@ impl<'a> Emitter<'a> {
                 let key = self.expression(indent)?;
                 Ok(format!("({target})[{key}]"))
             }
-            ("raw-table", [operation]) => {
-                let target = self.expression(indent)?;
-                match *operation {
-                    "length" => Ok(format!("(#{target})")),
-                    "isEmpty" => Ok(format!("(next({target}) == nil)")),
+            ("raw-table" | "optional-raw-table", [operation]) => {
+                let source = self.expression(indent)?;
+                let optional = tag == "optional-raw-table";
+                let target = if optional { "guardedTarget" } else { &source };
+                let value = match *operation {
+                    "length" => format!("(#{target})"),
+                    "isEmpty" => format!("(next({target}) == nil)"),
                     "get" | "has" => {
                         let key = self.expression(indent)?;
                         let value = format!("({target})[{key}]");
                         if *operation == "has" {
-                            return Ok(format!("({value} ~= nil)"));
+                            format!("({value} ~= nil)")
+                        } else {
+                            value
                         }
-                        Ok(value)
                     }
                     "set" | "add" | "delete" => {
                         let key = self.expression(indent)?;
@@ -268,9 +287,14 @@ impl<'a> Emitter<'a> {
                             "add" => ("true".into(), "nil"),
                             _ => ("nil".into(), "true"),
                         };
-                        Ok(format!("(function() local target = {target}; local key = {key}; target[key] = {value}; return {result} end)()"))
+                        format!("(function() local target = {target}; local key = {key}; target[key] = {value}; return {result} end)()")
                     }
-                    _ => Err("Unknown Lua table operation".into()),
+                    _ => return Err("Unknown Lua table operation".into()),
+                };
+                if optional {
+                    Ok(format!("(function(guardedTarget) if guardedTarget ~= nil then return {value} end end)({source})"))
+                } else {
+                    Ok(value)
                 }
             }
             ("optional-index" | "optional-array-index", []) => {
@@ -356,15 +380,43 @@ impl<'a> Emitter<'a> {
                 }
                 Ok(format!("{{ {} }}", self.call(tag, &arguments, indent)?))
             }
+            ("multi-slot", [index]) => {
+                let index: usize = index.parse()?;
+                let (tag, arguments) = self.record()?;
+                if !matches!(tag, "call" | "method") || index == 0 {
+                    return Err("Expected a native call and a positive result index".into());
+                }
+                let source = self.call(tag, &arguments, indent)?;
+                if index == 1 {
+                    Ok(format!("({source})"))
+                } else {
+                    Ok(format!("(select({index}, {source}))"))
+                }
+            }
             ("object", [count]) => self.object(count.parse()?, indent),
             ("array", [count]) => self.array(count.parse()?, indent),
             ("array-copy", []) => Ok(format!("{{ unpack({}) }}", self.expression(indent)?)),
-            ("arrow" | "object-method", names) => {
-                let (names, prologue) = parameters(names, tag == "object-method", indent + 1)?;
-                Ok(format!(
+            ("arrow" | "object-method" | "named-arrow" | "named-object-method", names) => {
+                let (name, names) = if tag.starts_with("named-") {
+                    let [name, names @ ..] = names else {
+                        return Err("Expected a named function binding".into());
+                    };
+                    (Some(identifier(name)?), names)
+                } else {
+                    (None, names)
+                };
+                let (names, prologue) =
+                    parameters(names, tag.ends_with("object-method"), indent + 1)?;
+                let function = format!(
                     "function({names})\n{prologue}{}{pad}end",
                     self.block(indent + 1)?
-                ))
+                );
+                Ok(match name {
+                    Some(name) => format!(
+                        "(function() local {name}; {name} = {function}; return {name} end)()"
+                    ),
+                    None => function,
+                })
             }
             ("select", []) => {
                 let condition = self.expression(indent)?;
@@ -513,13 +565,15 @@ impl<'a> Emitter<'a> {
                 write!(setup, "local target = {}; ", self.expression(indent)?)?;
                 format!("target[{}]", quote(&decode(key)?))
             }
-            ("target-index", []) => {
-                write!(
-                    setup,
-                    "local target = {}; local key = {}; ",
-                    self.expression(indent)?,
-                    self.expression(indent)?
-                )?;
+            ("target-index" | "target-array-index", []) => {
+                let target = self.expression(indent)?;
+                let key = self.expression(indent)?;
+                let key = if kind == "target-array-index" {
+                    format!("({key}) + 1")
+                } else {
+                    key
+                };
+                write!(setup, "local target = {target}; local key = {key}; ")?;
                 "target[key]".into()
             }
             _ => return Err("Invalid assignment target".into()),
@@ -701,13 +755,12 @@ impl<'a> Emitter<'a> {
 
     fn arguments(&mut self, count: usize, indent: usize) -> Compile<Vec<String>> {
         let mut arguments = Vec::new();
+        let mut packed = false;
         for index in 0..count {
             let next = self.records.clone().next().unwrap_or_default();
             if matches!(next, "spread-array" | "spread-native") || next.starts_with("spread-rest\t")
             {
-                if index + 1 != count {
-                    return Err("Spread must be in the last argument position".into());
-                }
+                packed |= index + 1 != count;
                 let (tag, fields) = self.record()?;
                 let spread = match (tag, fields.as_slice()) {
                     ("spread-array", []) => format!("unpack({})", self.expression(indent)?),
@@ -724,12 +777,28 @@ impl<'a> Emitter<'a> {
                     }
                     _ => return Err("Invalid spread instruction".into()),
                 };
-                arguments.push(spread);
+                arguments.push((spread, true));
             } else {
-                arguments.push(self.expression(indent)?);
+                arguments.push((self.expression(indent)?, false));
             }
         }
-        Ok(arguments)
+        if !packed {
+            return Ok(arguments.into_iter().map(|(value, _)| value).collect());
+        }
+        let mut spread = String::from(
+            "(function() local slots, size = {}, 0; local function append(...) \
+             local count = select('#', ...); for index = 1, count do slots[size + index] = select(index, ...) end; \
+             size = size + count end; ",
+        );
+        for (value, expands) in arguments {
+            if expands {
+                write!(spread, "append({value}); ")?;
+            } else {
+                write!(spread, "append(({value})); ")?;
+            }
+        }
+        spread.push_str("return unpack(slots, 1, size) end)()");
+        Ok(vec![spread])
     }
 
     fn return_value(&mut self, indent: usize, out: &mut String) -> Compile<()> {
@@ -776,6 +845,41 @@ impl<'a> Emitter<'a> {
                 }
                 ("raise", []) => {
                     writeln!(out, "{pad}error({}, 0)", self.expression(indent)?)?;
+                }
+                ("try-exit", []) => writeln!(out, "{pad}do return true end")?,
+                (
+                    "try",
+                    [catch @ ("0" | "1"), binding, finally @ ("0" | "1"), returns @ ("0" | "1"), parent @ ("0" | "1")],
+                ) => {
+                    writeln!(
+                        out,
+                        "{pad}do\n{pad}    local passed, failure = pcall(function()"
+                    )?;
+                    out.push_str(&self.block(indent + 2)?);
+                    writeln!(out, "{pad}    end)")?;
+                    if *catch == "1" {
+                        writeln!(out, "{pad}    if not passed then\n{pad}        passed, failure = pcall(function()")?;
+                        if *binding != "-" {
+                            writeln!(
+                                out,
+                                "{pad}            local {} = failure",
+                                identifier(binding)?
+                            )?;
+                        }
+                        out.push_str(&self.block(indent + 3)?);
+                        writeln!(out, "{pad}        end)\n{pad}    end")?;
+                    }
+                    if *finally == "1" {
+                        writeln!(out, "{pad}    do")?;
+                        out.push_str(&self.block(indent + 2)?);
+                        writeln!(out, "{pad}    end")?;
+                    }
+                    writeln!(out, "{pad}    if not passed then error(failure, 0) end")?;
+                    if *returns == "1" {
+                        let result = if *parent == "1" { "true" } else { "nil" };
+                        writeln!(out, "{pad}    if failure == true then return {result} end")?;
+                    }
+                    writeln!(out, "{pad}end")?;
                 }
                 ("return-multi", [count]) => {
                     let values = self.arguments(count.parse()?, indent)?.join(", ");
@@ -883,7 +987,7 @@ impl<'a> Emitter<'a> {
                         "{pad}do\n{pad}    local source = {}",
                         self.expression(indent + 1)?
                     )?;
-                    self.object_pattern(indent + 1, &mut out)?;
+                    self.binding_pattern(indent + 1, &mut out)?;
                     writeln!(out, "{pad}end")?;
                 }
                 ("local-function" | "local-function-self", [name, params @ ..]) => {
@@ -1092,9 +1196,10 @@ impl<'a> Emitter<'a> {
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
                 }
-                ("for-collection", [mode @ ("0" | "1"), names @ ..])
-                    if (1..=2).contains(&names.len()) =>
-                {
+                (
+                    "for-collection" | "for-map-entries" | "for-map-entry-record",
+                    [mode @ ("0" | "1"), names @ ..],
+                ) if (1..=2).contains(&names.len()) => {
                     self.collections = true;
                     let names = names
                         .iter()
@@ -1109,9 +1214,14 @@ impl<'a> Emitter<'a> {
                         .collect::<Compile<Vec<_>>>()?
                         .join(", ");
                     let source = self.expression(indent)?;
+                    let iterator = match tag {
+                        "for-map-entries" => "iterateEntries",
+                        "for-map-entry-record" => "iterateEntryRecords",
+                        _ => "iterate",
+                    };
                     writeln!(
                         out,
-                        "{pad}for _, {names} in collections.iterate({source}) do"
+                        "{pad}for _, {names} in collections.{iterator}({source}) do"
                     )?;
                     out.push_str(&self.loop_body(indent + 1, *mode == "1")?);
                     writeln!(out, "{pad}end")?;
@@ -1229,37 +1339,52 @@ impl<'a> Emitter<'a> {
         Ok(format!("{pad}local loop_broken = false\n{pad}repeat\n{}{pad}until true\n{pad}if loop_broken then break end\n", body?))
     }
 
-    fn object_pattern(&mut self, indent: usize, out: &mut String) -> Compile<()> {
-        let ("object-fields", fields) = self.record()? else {
-            return Err("Expected nested object fields".into());
+    fn binding_pattern(&mut self, indent: usize, out: &mut String) -> Compile<()> {
+        let ("pattern-fields", fields) = self.record()? else {
+            return Err("Expected nested binding fields".into());
         };
         let [count] = fields.as_slice() else {
-            return Err("Invalid object field count".into());
+            return Err("Invalid binding field count".into());
         };
         let pad = "    ".repeat(indent);
         for _ in 0..count.parse::<usize>()? {
-            let ("object-field", fields) = self.record()? else {
-                return Err("Expected an object binding field".into());
+            let (tag, fields) = self.record()?;
+            let (key, name, default) = match (tag, fields.as_slice()) {
+                ("object-field" | "tuple-field", [key, name, default @ ("0" | "1")]) => {
+                    let key = if tag == "tuple-field" {
+                        key.parse::<usize>()?.to_string()
+                    } else {
+                        quote(&decode(key)?)
+                    };
+                    (key, *name, *default == "1")
+                }
+                ("tuple-rest", [start, name]) => {
+                    self.arrays = true;
+                    writeln!(
+                        out,
+                        "{pad}{} = arraySlice(source, {})",
+                        identifier(name)?,
+                        start.parse::<usize>()?
+                    )?;
+                    continue;
+                }
+                _ => return Err("Invalid nested binding field".into()),
             };
-            let [key, name, default @ ("0" | "1")] = fields.as_slice() else {
-                return Err("Invalid object binding field".into());
-            };
-            let key = quote(&decode(key)?);
-            if *name == "-" {
+            if name == "-" {
                 writeln!(out, "{pad}do\n{pad}    local source = source[{key}]")?;
-                if *default == "1" {
+                if default {
                     writeln!(
                         out,
                         "{pad}    if source == nil then source = {} end",
                         self.expression(indent + 1)?
                     )?;
                 }
-                self.object_pattern(indent + 1, out)?;
+                self.binding_pattern(indent + 1, out)?;
                 writeln!(out, "{pad}end")?;
             } else {
                 let name = identifier(name)?;
                 writeln!(out, "{pad}{name} = source[{key}]")?;
-                if *default == "1" {
+                if default {
                     writeln!(
                         out,
                         "{pad}if {name} == nil then {name} = {} end",
@@ -1389,12 +1514,17 @@ impl<'a> Emitter<'a> {
         let ("class-body", members) = self.record()? else {
             return Err("Expected native class body".into());
         };
-        let [name, count] = members.as_slice() else {
+        let [name, count, derived @ ("0" | "1")] = members.as_slice() else {
             return Err("Invalid class member count".into());
         };
+        let derived = *derived == "1";
         let mut out = String::from(
             "(function()\n    local methods, getters, setters, statics = {}, {}, {}, {}\n",
         );
+        if derived {
+            let base = self.expression(1)?;
+            writeln!(out, "    local base = {base}\n    local basePrototype = assert(classPrototypes[base], 'Expected a compiled Kumi base class')")?;
+        }
         for _ in 0..count.parse::<usize>()? {
             let (kind, member) = self.record()?;
             let table = match kind {
@@ -1423,34 +1553,67 @@ impl<'a> Emitter<'a> {
         let [fields, params @ ..] = constructor.as_slice() else {
             return Err("Invalid native class constructor".into());
         };
-        let (params, prologue) = parameters(params, false, 2)?;
-        out.push_str("    local prototype = classPrototype(methods, getters, setters)\n");
+        let (params, prologue) = parameters(params, true, 2)?;
+        let base_prototype = if derived { ", basePrototype" } else { "" };
+        writeln!(
+            out,
+            "    local prototype = classPrototype(methods, getters, setters{base_prototype})"
+        )?;
         writeln!(out, "    local function construct({params})")?;
         out.push_str(&prologue);
         out.push_str(&self.block(2)?);
-        out.push_str("        local self = setmetatable({}, prototype)\n");
+        out.push_str("        if self == nil then self = setmetatable({}, prototype) end\n");
+        if derived {
+            let (opcode, operands) = self.record()?;
+            match (opcode, operands.as_slice()) {
+                ("super-forward", []) => {
+                    out.push_str("        basePrototype.kumiConstruct(self, ...)\n")
+                }
+                ("super-init", [count]) => {
+                    let arguments = self.arguments(count.parse()?, 2)?.join(", ");
+                    let separator = if arguments.is_empty() { "" } else { ", " };
+                    writeln!(
+                        out,
+                        "        basePrototype.kumiConstruct(self{separator}{arguments})"
+                    )?;
+                }
+                _ => return Err("Expected native base class initialization".into()),
+            }
+        }
         for _ in 0..fields.parse::<usize>()? {
-            let ("class-field", field) = self.record()? else {
+            let (operation @ ("class-field" | "define-class-field"), field) = self.record()? else {
                 return Err("Expected native instance field".into());
             };
             let [key] = field.as_slice() else {
                 return Err("Invalid native instance field".into());
             };
             let value = self.expression(2)?;
-            writeln!(out, "        self[{}] = {value}", quote(&decode(key)?))?;
+            let key = quote(&decode(key)?);
+            if operation == "define-class-field" {
+                writeln!(out, "        rawset(self, {key}, {value})")?;
+            } else {
+                writeln!(out, "        self[{key}] = {value}")?;
+            }
         }
         out.push_str(&self.block(2)?);
         out.push_str("        return self\n    end\n");
+        let base_value = if derived { ", base" } else { "" };
         writeln!(
             out,
-            "    return classValue(construct, prototype, methods, statics, {})",
+            "    return classValue(construct, prototype, methods, statics, {}{base_value})",
             quote(&decode(name)?)
         )?;
         out.push_str("end)()");
         Ok(out)
     }
 
-    fn project(mut self, workspace: &Path, addon: bool, link: Option<&str>) -> Compile<String> {
+    fn project(
+        mut self,
+        workspace: &Path,
+        addon: bool,
+        link: Option<&str>,
+        plugin: Option<AddonPlugin>,
+    ) -> Compile<String> {
         if self.records.next() != Some("kumi-project-1") {
             return Err("Unexpected Kumi project IR version".into());
         }
@@ -1508,10 +1671,41 @@ impl<'a> Emitter<'a> {
                     let (width, height) = crate::assets::direct_tga_dimensions(&path)
                         .map_err(|error| format!("{filename}: {error}"))?;
                     addon_assets = true;
-                    format!(
-                        "return {{ default = {{ path = addonTexturePath({}), width = {width}, height = {height}, uMax = 1, vMax = 1 }} }}\n",
-                        quote(&filename.replace('/', "\\")),
-                    )
+                    texture_module(&filename, [width, height, width, height])
+                }
+                ("addon-texture", [id, path, width, height, texture_width, texture_height])
+                    if addon && id.parse::<usize>()? == modules + 1 =>
+                {
+                    let path = decode(path)?;
+                    let hash = path
+                        .strip_prefix("KumiGenerated/Assets/")
+                        .and_then(|name| name.strip_suffix(".tga"));
+                    if !hash.is_some_and(|hash| {
+                        hash.len() == 64 && hash.as_bytes().iter().all(u8::is_ascii_hexdigit)
+                    }) {
+                        return Err("Invalid converted addon texture path".into());
+                    }
+                    let width: u32 = width.parse()?;
+                    let height: u32 = height.parse()?;
+                    let texture_width: u32 = texture_width.parse()?;
+                    let texture_height: u32 = texture_height.parse()?;
+                    if width == 0
+                        || height == 0
+                        || texture_width > crate::assets::MAX_TEXTURE_SIZE
+                        || texture_height > crate::assets::MAX_TEXTURE_SIZE
+                        || texture_width
+                            != width
+                                .checked_next_power_of_two()
+                                .ok_or("Invalid texture width")?
+                        || texture_height
+                            != height
+                                .checked_next_power_of_two()
+                                .ok_or("Invalid texture height")?
+                    {
+                        return Err("Invalid converted addon texture dimensions".into());
+                    }
+                    addon_assets = true;
+                    texture_module(&path, [width, height, texture_width, texture_height])
                 }
                 _ => return Err("Unexpected Kumi project module record".into()),
             };
@@ -1538,19 +1732,28 @@ impl<'a> Emitter<'a> {
         let mut bundle = String::from("-- Generated by kumi-pack compile. Lua 5.1.\n");
         if addon {
             bundle.push_str("local addonName, addonTable = ...\n");
+            if let Some(plugin) = plugin {
+                bundle.push_str("local addonApp\n");
+                if matches!(plugin, AddonPlugin::Embeddable) {
+                    bundle.push_str("if type(addonTable) == 'table' and addonTable.ID == addonName and type(addonTable.RegisterPlugin) == 'function' then addonApp = addonTable end\n");
+                }
+                bundle.push_str("if addonApp == nil then\n    local dependency = C_AddOns.GetAddOnDependencies(addonName)\n    local core = dependency and _G[dependency]\n    addonApp = assert(type(core) == 'table' and core, 'Load the core addon before ' .. addonName)\nend\n");
+            } else {
+                bundle.push_str("local addonApp = addonTable\n");
+            }
             if self.addon_args {
                 bundle.push_str("local addonArgs = { ... }\n");
             }
             if self.addon_locale {
                 bundle.push_str(
-                    "local addonLocale = type(addonTable) == 'table' and addonTable.L or nil\n",
+                    "local addonLocale = type(addonApp) == 'table' and addonApp.L or nil\n",
                 );
             }
             if addon_core {
                 bundle.push_str("local addonUi\n");
             }
             if addon_assets {
-                bundle.push_str("local function addonTexturePath(path)\n    return 'Interface\\\\AddOns\\\\' .. (addonTable.ID or addonName) .. '\\\\' .. path\nend\n");
+                bundle.push_str("local function addonTexturePath(path)\n    return 'Interface\\\\AddOns\\\\' .. (addonApp.ID or addonName) .. '\\\\' .. path\nend\n");
             }
         }
         if let Some(stamp) = link {
@@ -1577,7 +1780,7 @@ impl<'a> Emitter<'a> {
             let registry = if link.is_some() {
                 "nativeRegistry.classPrototypes"
             } else {
-                "setmetatable({}, { __mode = 'k' })"
+                "setmetatable({}, { __mode = 'kv' })"
             };
             writeln!(bundle, "local classPrototypes = {registry}")?;
         }
@@ -1609,8 +1812,22 @@ impl<'a> Emitter<'a> {
     }
 }
 
+fn texture_module(path: &str, [width, height, texture_width, texture_height]: [u32; 4]) -> String {
+    let u_max = f64::from(width) / f64::from(texture_width);
+    let v_max = f64::from(height) / f64::from(texture_height);
+    format!(
+        "return {{ default = {{ path = addonTexturePath({}), width = {width}, height = {height}, uMax = {u_max}, vMax = {v_max} }} }}\n",
+        quote(&path.replace('/', "\\")),
+    )
+}
+
 fn update_number(preparation: &str, target: &str, operator: &str, result: &str) -> String {
     format!("(function() {preparation}local old = {target}; local new = old {operator} 1; {target} = new; return {result} end)()")
+}
+
+pub enum AddonPlugin {
+    External,
+    Embeddable,
 }
 
 pub struct ProjectCompile<'a> {
@@ -1622,6 +1839,8 @@ pub struct ProjectCompile<'a> {
     pub check: bool,
     pub addon: bool,
     pub link: Option<&'a str>,
+    pub assets: Option<&'a Path>,
+    pub plugin: Option<AddonPlugin>,
 }
 
 pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
@@ -1634,6 +1853,8 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         check,
         addon,
         link,
+        assets,
+        plugin,
     } = request;
     let mut command = Command::new("node");
     command
@@ -1645,6 +1866,13 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         .arg(config.unwrap_or_else(|| Path::new("")))
         .arg(if addon { "addon" } else { "standalone" })
         .arg(link.unwrap_or(""))
+        .arg(assets.unwrap_or_else(|| Path::new("")))
+        .arg(if assets.is_some() {
+            std::env::current_exe()?
+        } else {
+            PathBuf::new()
+        })
+        .arg(if check { "check" } else { "" })
         .env("UV_THREADPOOL_SIZE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1678,7 +1906,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         addon_locale: false,
         loop_wrappers: Vec::new(),
     }
-    .project(workspace, addon, link)?;
+    .project(workspace, addon, link, plugin)?;
     if fs::read_to_string(output).ok().as_deref() != Some(&lua) {
         if check {
             return Err(format!("{} is stale; run kumi-pack compile", output.display()).into());

@@ -1,9 +1,9 @@
-if type(addonTable) ~= "table" then error("A native WoW addon requires its shared addon table", 0) end
-local nativeRegistry = rawget(addonTable, "KumiNativeLua")
+if type(addonApp) ~= "table" then error("A native WoW addon requires its shared addon table", 0) end
+local nativeRegistry = rawget(addonApp, "KumiNativeLua")
 if nativeRegistry == nil then
-    nativeRegistry = { abi = 1, build = nativeBuild, modules = {}, classPrototypes = setmetatable({}, { __mode = "k" }) }
-    rawset(addonTable, "KumiNativeLua", nativeRegistry)
-elseif type(nativeRegistry) ~= "table" or nativeRegistry.abi ~= 1 or nativeRegistry.build ~= nativeBuild then
+    nativeRegistry = { abi = 2, build = nativeBuild, modules = {}, classPrototypes = setmetatable({}, { __mode = "kv" }) }
+    rawset(addonApp, "KumiNativeLua", nativeRegistry)
+elseif type(nativeRegistry) ~= "table" or nativeRegistry.abi ~= 2 or nativeRegistry.build ~= nativeBuild then
     error("Native Kumi runtime mismatch for " .. tostring(addonName), 0)
 end
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -131,6 +132,13 @@ declare const t: (this: void, value: string) => string;
 `);
     await writeFile(addonConfig, JSON.stringify({ extends: config, include: ["dev/uikit/src/platform/*.d.ts"],
         files: [join(root, "builder/native-lua.d.ts")] }));
+    const nativeRoute = join(addonWorkspace, "dev/uikit/src/app/routes/example/page.tsx");
+    await mkdir(dirname(nativeRoute), { recursive: true });
+    await writeFile(nativeRoute, `
+import { browser } from "./browser-only";
+export default function () { return "native route"; }
+export const preview = { component: browser };
+`);
     const texture = Buffer.alloc(18 + 2 * 4 * 3);
     texture[2] = 2;
     texture.writeUInt16LE(2, 12);
@@ -141,6 +149,7 @@ declare const t: (this: void, value: string) => string;
 import quad from "./Assets/quad.tga";
 import again from "./Assets/quad.tga";
 import { ok } from "@kumi/core";
+import route from "./dev/uikit/src/app/routes/example/page";
 declare const KumiUI: { active: boolean; events: (this: void, value: string) => void };
 declare const addonName: string;
 function announce(value: string) { KumiUI.events(value); }
@@ -152,6 +161,16 @@ export const metadata = quad;
 export const sameAsset = quad === again;
 export const sameCore = UI.ok === ok;
 export const started = active;
+export const nativeRoute = route();
+export const gameShortCircuit = (value: number, label: string) => ({ number: value || 100, text: label || "default" });
+export function sequenceExtensions(word: string, receiver: { rows: readonly [string, string] } | undefined,
+    read: (this: void) => string) {
+    const values: number[] = [2, 3];
+    const changed = values.unshift(0, 1);
+    return { changed, values: values.concat([4, 5]), generated: Array.from({ length: 3 }, (_, index) => index),
+        present: receiver?.rows.includes(read()), tail: receiver?.rows.slice(0).pop()?.split(".").pop(),
+        substring: word.substring(6, 2), literal: word.replace("%d", "$&") };
+}
 export const sameArguments = loadedName === addonName && loadedTable === KumiUI;
 export const structural = (source: { hidden: boolean; kept?: boolean }) => {
     const { hidden, ...rest } = source;
@@ -177,6 +196,34 @@ export const array = (values: (number | undefined)[]) => {
     assert.match(badAsset.stderr, /expected a direct power-of-two WoW TGA/u);
     assert.equal(await readFile(addonLua, "utf8"), addonSource, "a failed asset compile replaced the last output");
     await copyFile(addonLua, join(output, "fixture-addon.lua"));
+    const paddedEntry = join(addonWorkspace, "padded-addon.ts");
+    const paddedImage = Buffer.alloc(18 + 3 * 2 * 3);
+    texture.copy(paddedImage, 0, 0, 18);
+    paddedImage.writeUInt16LE(2, 14);
+    await writeFile(join(addonWorkspace, "padded-image.tga"), paddedImage);
+    await writeFile(paddedEntry, 'import image from "./padded-image.tga";\nexport const metadata = image;\n');
+    const staged = join(addonWorkspace, "native-stage");
+    const textureArgs = ["compile", paddedEntry, ...addonArgs.slice(2), "--addon-assets-dir", staged];
+    check(run(pack, textureArgs, clean));
+    check(run(pack, [...textureArgs, "--check"], clean));
+    const textureName = createHash("sha256").update(paddedImage).digest("hex") + ".tga";
+    const stagedImage = await readFile(join(staged, "KumiGenerated/Assets", textureName));
+    assert.equal(stagedImage.readUInt16LE(12), 4);
+    assert.equal(stagedImage.readUInt16LE(14), 2);
+    await copyFile(join(addonWorkspace, ".kumi/compiler/padded-addon.lua"), join(output, "padded-addon.lua"));
+    const pluginEntry = join(addonWorkspace, "fixture-plugin.ts");
+    await writeFile(pluginEntry, `
+declare const addonTable: { marker: string };
+declare const KumiUI: { ID: string };
+const [name, raw]: unknown[] = [...$vararg];
+export const values = { name, app: KumiUI.ID, marker: addonTable.marker, same: raw === addonTable, text: t("label") };
+`);
+    for (const mode of ["external", "embeddable"]) {
+        const plugin = ["compile", pluginEntry, ...addonArgs.slice(2), "--addon-plugin", mode, "--addon-link", "plugin-fixture",
+            "--compile-output", join(output, mode + "-plugin.lua")];
+        check(run(pack, plugin, clean));
+        check(run(pack, [...plugin, "--check"], clean));
+    }
     const rawEntry = join(addonWorkspace, "raw-lua.ts");
     const rawConfig = join(addonWorkspace, "raw-lua.json");
     await writeFile(rawConfig, JSON.stringify({ extends: config, include: [], files: [join(root, "builder/native-lua.d.ts")] }));
@@ -260,6 +307,12 @@ export function receiverCallback() {
         return amount();
     };
 }
+export function namedFunction(marks: number) {
+    const visit = function visit(depth: number): number {
+        return depth <= 1 ? depth : visit(depth - 1) + visit(depth - 2);
+    };
+    return visit(marks);
+}
 class ParameterProperty {
     readonly captured: boolean;
     readonly field = () => this.enabled;
@@ -270,6 +323,25 @@ class ParameterProperty {
 export function parameterProperty(enabled: boolean, override?: boolean) {
     const value = new ParameterProperty(enabled, override);
     return { field: value.field(), captured: value.captured };
+}
+class BaseView {
+    private count = 0;
+    constructor(readonly start: number) {}
+    get current() { return this.start + this.count; }
+    set current(value: number) { this.count = value - this.start; }
+    label() { return "base"; }
+}
+class ExplicitView extends BaseView {
+    readonly before = this.current;
+    constructor(offset: number) { super(offset + 1); this.current = offset + 2; }
+    label() { return "derived"; }
+}
+class ImplicitView extends ExplicitView {}
+export function inheritance() {
+    const view = new ImplicitView(4);
+    return { start: view.start, before: view.before, current: view.current, label: view.label(),
+        base: view instanceof BaseView, direct: view instanceof ExplicitView, own: view instanceof ImplicitView,
+        foreign: new BaseView(0) instanceof ImplicitView };
 }
 export function extract(read: (this: void) => { first: number; profile: { shown?: boolean }; last: number },
     fallback: (this: void) => boolean) {
@@ -300,6 +372,21 @@ export function forward(read: (this: void) => LuaMultiReturn<[false, undefined, 
     receive: (this: void, ...values: unknown[]) => number) {
     return receive(...read());
 }
+export function forwardInOrder(read: (this: void) => LuaMultiReturn<[false, undefined, number, undefined]>,
+    finish: (this: void) => string, receive: (this: void, ...values: unknown[]) => number) {
+    return receive("first", ...read(), finish(), ...["last"] as const);
+}
+export function readMulti(read: (this: void) => LuaMultiReturn<[false, undefined, number, undefined]>, index: number) {
+    return { first: read()[0], middle: read()[2], dynamic: read()[index], whole: [...read()] };
+}
+export function iterateMulti(read: (this: void) => LuaMultiReturn<number[]>) {
+    let sum = 0;
+    for (const value of read()) sum += value;
+    return sum;
+}
+export function optionalTable(table: LuaMap<string, boolean> | undefined, read: (this: void) => string) {
+    return { value: table?.get(read()), present: table?.has(read()) };
+}
 export function optionalRest(callback: ((this: void, ...values: unknown[]) => void) | undefined, ...values: unknown[]) {
     callback?.(...values);
 }
@@ -307,6 +394,51 @@ export function logical(read: (this: void) => { active?: boolean }, fallback: (t
     const enabled = read().active ||= fallback();
     const current = read().active &&= fallback();
     return { enabled, current };
+}
+export function pushMany(read: (this: void, value: number) => number) {
+    const values: number[] = [0];
+    return { empty: values.push(), length: values.push(read(1), read(2)), values };
+}
+export function selectionReads(source: { value: boolean; removed?: boolean }) {
+    void source.value;
+    source.value;
+    delete source.removed;
+}
+export function contains(key: (this: void) => string, read: (this: void) => Record<string, boolean>) {
+    return key() in read();
+}
+export function constructMap() {
+    const map = new Map<string | undefined, boolean | undefined>([[undefined, false], ["later", undefined], ["later", true]] as const);
+    return { nilPresent: map.has(undefined), nilValue: map.get(undefined), later: map.get("later"), size: map.size };
+}
+export function nestedTuple(read: (this: void) => LuaMultiReturn<[undefined, { group: [boolean | undefined, number, number] }]>) {
+    const [, { group: [enabled = true, ...values] }] = read();
+    return { enabled, values };
+}
+export function assignField(read: (this: void) => { active: boolean }, target: (this: void) => { enabled: boolean }) {
+    ({ active: target().enabled } = read());
+}
+export function assignSequence(target: { enabled: boolean; count: number }, values: readonly [boolean, number]) {
+    [target.enabled, target.count] = values;
+}
+export function protectedStep(run: (this: void) => void, cleanup: (this: void) => void) {
+    try { run(); } finally { cleanup(); }
+}
+export function handleStep(run: (this: void) => void, cleanup: (this: void) => void): unknown {
+    let caught: unknown;
+    try { run(); } catch (reason) { caught = reason; } finally { cleanup(); }
+    return caught;
+}
+export function leaveEarly(leave: boolean, cleanup: (this: void, phase: string) => void) {
+    try {
+        try { if (leave) return; } finally { cleanup("inner"); }
+        cleanup("body");
+    } finally { cleanup("outer"); }
+    cleanup("end");
+}
+export function chooseMulti(pick: boolean, read: (this: void) => LuaMultiReturn<[boolean, undefined, number?]>):
+    LuaMultiReturn<[boolean, undefined, number?]> {
+    return pick ? read() : $multi(false, undefined);
 }
 export function loop(keep: boolean) {
     let runs = 0;
@@ -367,6 +499,27 @@ export function iterate(source: (this: void) => LuaIterable<LuaMultiReturn<[stri
 `);
     check(run(pack, ["compile", rawEntry, "--workspace", addonWorkspace, "--sdk-root", root, "--tsconfig", rawConfig, "--dev"], clean));
     await copyFile(join(addonWorkspace, ".kumi/compiler/raw-lua.lua"), join(output, "raw-lua.lua"));
+    const routerEntry = join(addonWorkspace, "native-router.ts");
+    const routerPath = relative(addonWorkspace, join(root, "router/index")).replaceAll("\\", "/");
+    await writeFile(routerEntry, `
+import { createRouter } from "${routerPath}";
+import type { UIElement } from "@kumi/core";
+function display(this: void): UIElement { return {} as UIElement; }
+export function routes() {
+    const result = createRouter({ pages: { "./one/page.tsx": { default: display }, "./two/page.tsx": { default: display } },
+        layouts: {}, paths: ["/one", "/two"] });
+    if (!result.ok) return result;
+    const entries = result.value.entries();
+    const first = entries.next();
+    let remaining = "";
+    for (const [path, { page }] of entries) if (page.default === display) remaining += path;
+    const automatic = createRouter({ pages: { "./fallback/page.tsx": { default: display } }, layouts: {} });
+    return { first, remaining, done: entries.next().done, exists: result.value.has("/two"),
+        fallback: automatic.ok && automatic.value.has("/fallback") };
+}
+`);
+    check(run(pack, ["compile", routerEntry, ...addonArgs.slice(2)], clean));
+    await copyFile(join(addonWorkspace, ".kumi/compiler/native-router.lua"), join(output, "native-router.lua"));
     const registry = join(addonWorkspace, "linked-state.ts");
     const owner = join(addonWorkspace, "linked-owner.ts");
     const reader = join(addonWorkspace, "linked-reader.ts");
@@ -378,11 +531,18 @@ import { ownedMap } from "${collections}";
 export const signal = ref(false);
 export const map = ownedMap<string, boolean>();
 export class Widget { value = 12; }
+export const startup: string[] = [];
+function record(step: string) { startup.push(step); return step; }
+export const first = record("binding");
+startup.push("statement");
+for (const step of ["loop"]) record(step);
+export const last = record("after");
 `;
     await writeFile(registry, stateSource);
-    await writeFile(owner, 'export { signal, map, Widget } from "./linked-state";\n');
+    await writeFile(owner, 'export { signal, map, Widget, startup, first, last } from "./linked-state";\n');
     await writeFile(reader, `
 import { signal, map, Widget } from "./linked-state";
+export class DetailedWidget extends Widget { caption = "linked"; }
 export function inspect(value: unknown) {
     const copy = new Map(map);
     return { checked: signal.value, widget: value instanceof Widget, entry: copy.get("enabled"), kind: typeof Widget };
@@ -489,10 +649,10 @@ export const ready = true;
     check(compileFixture(unsupported));
     const validOutput = await readFile(original, "utf8");
     assert.notEqual(validOutput, firstOutput, "successful compilation did not publish its new output");
-    await writeFile(unsupported, "class Base {}\nexport class UserClass extends Base {}\n");
+    await writeFile(unsupported, "class Base {}\nconst alias = Base;\nexport class UserClass extends alias {}\n");
     const invalid = compileFixture(unsupported);
     assert.equal(invalid.status, 1, invalid.stderr);
-    assert.match(invalid.stderr, /unsupported\.ts:2:1: Class inheritance/u);
+    assert.match(invalid.stderr, /unsupported\.ts:3:1: Class inheritance/u);
     assert.equal(await readFile(original, "utf8"), validOutput, "failed compilation replaced its last output");
     const implicit = compileFixture(receiver);
     assert.equal(implicit.status, 1, implicit.stderr);
@@ -2475,6 +2635,10 @@ linked.eval('''function(owner, reader, retrySource, stale, changed)
     local second = inspect("Addon", app)
     local result = second.inspect(controls.Widget())
     assert(result.checked and result.widget and result.entry == false and result.kind == "function")
+    local detail = second.DetailedWidget()
+    assert(detail.value == 12 and detail.caption == "linked" and second.inspect(detail).widget)
+    assert(controls.first == "binding" and controls.last == "after")
+    assert(table.concat(controls.startup, ':') == "binding:statement:loop:after")
     assert(rawequal(expose("Addon", app), controls) and rawequal(inspect("Addon", app), second))
     assert(assert(loadstring(owner))("Other", {}).signal.value == false)
     local matchBuild, buildFailure = pcall(assert(loadstring(stale)), "Addon", app)
@@ -2503,6 +2667,18 @@ linked.eval(r'''function(source)
     local addon = chunk("Plugin", app)
     assert(#seen == 2 and seen[1] == "Plugin" and seen[2] == "locale:start")
     assert(addon.started == false and addon.sameAsset and addon.sameCore and addon.sameArguments)
+    assert(addon.nativeRoute == "native route")
+    local truth = addon.gameShortCircuit(0, "")
+    assert(truth.number == 0 and truth.text == "")
+    local probes = 0
+    local function read() probes = probes + 1; return 'a' end
+    local skipped = addon.sequenceExtensions('abc%dxyz', nil, read)
+    assert(skipped.present == nil and skipped.tail == nil and probes == 0)
+    local sequence = addon.sequenceExtensions('abc%dxyz', { rows = { 'a', 'prefix.tail' } }, read)
+    assert(sequence.present and sequence.tail == 'tail' and probes == 1)
+    assert(sequence.changed == 4 and table.concat(sequence.values, ':') == '0:1:2:3:4:5')
+    assert(table.concat(sequence.generated, ':') == '0:1:2' and sequence.substring == 'c%dx')
+    assert(sequence.literal == 'abc$&xyz')
     local reads = 0
     local structural = addon.structural(setmetatable({ kept = false }, { __index = function(_, key)
         assert(key == "hidden"); reads = reads + 1; return false
@@ -2518,6 +2694,35 @@ linked.eval(r'''function(source)
     app.ID = nil
     assert(chunk("Plugin", app).metadata.path == [[Interface\AddOns\Plugin\Assets\quad.tga]])
 end''')((directory / "fixture-addon.lua").read_text(encoding="utf-8"))
+linked.eval(r'''function(source)
+    local image = assert(loadstring(source))("Folder", { ID = "Core" }).metadata
+    assert(image.path:match([[^Interface\AddOns\Core\KumiGenerated\Assets\%x+%.tga$]]))
+    assert(image.width == 3 and image.height == 2 and image.uMax == 0.75 and image.vMax == 1)
+end''')((directory / "padded-addon.lua").read_text(encoding="utf-8"))
+linked.eval('''function(externalSource, embeddedSource)
+    local external, embedded = assert(loadstring(externalSource)), assert(loadstring(embeddedSource))
+    local lookups = 0
+    C_AddOns = { GetAddOnDependencies = function(name)
+        assert(name == "TestPlugin"); lookups = lookups + 1; return "TestCore", "Other"
+    end }
+    local raw = { marker = "standalone" }
+    local ok, err = pcall(external, "TestPlugin", raw)
+    assert(not ok and err:find("Load the core addon before TestPlugin", 1, true))
+    TestCore = { ID = "TestCore", L = function(value) return "core:" .. value end }
+    local result = external("TestPlugin", raw).values
+    assert(result.name == "TestPlugin" and result.app == "TestCore" and result.marker == "standalone")
+    assert(result.same and result.text == "core:label" and lookups == 2)
+    assert(TestCore.KumiNativeLua ~= nil and raw.KumiNativeLua == nil)
+    local inside = { ID = "EmbeddedCore", marker = "inside", L = TestCore.L, RegisterPlugin = function() end }
+    local linked = embedded("EmbeddedCore", inside).values
+    assert(linked.name == "EmbeddedCore" and linked.app == inside.ID and linked.marker == "inside" and linked.same)
+    assert(inside.KumiNativeLua ~= nil and lookups == 2)
+end''')(*[(directory / (name + "-plugin.lua")).read_text(encoding="utf-8") for name in ("external", "embeddable")])
+linked.eval('''function(source)
+    local result = assert(loadstring(source))("Router", {}).routes()
+    assert(result.first.done == false and result.first.value[1] == "/one")
+    assert(result.remaining == "/two" and result.done and result.exists and result.fallback)
+end''')((directory / "native-router.lua").read_text(encoding="utf-8"))
 raw = linked.execute((directory / "raw-lua.lua").read_text(encoding="utf-8"))
 linked.eval('''function(raw)
     local result = raw.exercise()
@@ -2574,22 +2779,95 @@ linked.eval('''function(raw)
     assert(palette.green == 0.2 and palette.alpha == 0)
     local receiver = { active = true }
     assert(raw.update(receiver, false) == false and receiver.active == false)
+    assert(raw.namedFunction(7) == 13)
     local original = raw.parameterProperty(false)
     assert(original.field == false and original.captured == true)
     local overridden = raw.parameterProperty(true, false)
     assert(overridden.field == true and overridden.captured == false)
+    local child = raw.inheritance()
+    assert(child.start == 5 and child.before == 5 and child.current == 6 and child.label == 'derived')
+    assert(child.base and child.direct and child.own and not child.foreign)
     local function expectForward(...)
         local a, b, c, d = ...
         assert(select('#', ...) == 4 and a == false and b == nil and c == 7 and d == nil)
         return c
     end
     assert(raw.forward(function() return false, nil, 7, nil end, expectForward) == 7)
+    local order = {}
+    local function rawSlots() order[#order + 1] = 'slots'; return false, nil, 7, nil end
+    local function close() order[#order + 1] = 'finish'; return 'middle' end
+    local function receive(...)
+        local a, b, c, d, e, f, g = ...
+        assert(select('#', ...) == 7 and a == 'first' and b == false and c == nil and d == 7 and e == nil)
+        assert(f == 'middle' and g == 'last')
+        return d
+    end
+    assert(raw.forwardInOrder(rawSlots, close, receive) == 7 and table.concat(order, ':') == 'slots:finish')
+    local function values() return false, nil, 7, nil end
+    local results = raw.readMulti(values, 2)
+    assert(results.first == false and results.middle == 7 and results.dynamic == 7)
+    assert(results.whole[1] == false and results.whole[2] == nil and results.whole[3] == 7 and results.whole[4] == nil)
+    assert(raw.iterateMulti(function() return 2, 0, 7 end) == 9)
+    local probes = 0
+    local function lookup() probes = probes + 1; return 'hidden' end
+    assert(raw.optionalTable(nil, lookup).value == nil and probes == 0)
+    local queried = raw.optionalTable({ hidden = false }, lookup)
+    assert(queried.value == false and queried.present == true and probes == 2)
     raw.optionalRest(expectForward, false, nil, 7, nil)
     raw.optionalRest(nil, false, nil, 7, nil)
     local reads, writes = 0, 0
     local function read() reads = reads + 1; return receiver end
     local first = raw.logical(read, function() writes = writes + 1; return false end)
     assert(first.enabled == false and first.current == false and reads == 2 and writes == 1)
+    local order = {}
+    local pushed = raw.pushMany(function(value) order[#order + 1] = value; return value * 2 end)
+    assert(pushed.empty == 1 and pushed.length == 3 and table.concat(pushed.values, ':') == '0:2:4')
+    assert(table.concat(order, ':') == '1:2')
+    local observations = 0
+    local selection = setmetatable({ removed = false }, { __index = function(_, key)
+        assert(key == 'value'); observations = observations + 1; return false
+    end })
+    raw.selectionReads(selection)
+    assert(observations == 2 and rawget(selection, 'removed') == nil)
+    local order = {}
+    local function key() order[#order + 1] = 'key'; return 'enabled' end
+    local function object() order[#order + 1] = 'object'; return { enabled = false } end
+    assert(raw.contains(key, object) and table.concat(order, ':') == 'key:object')
+    local map = raw.constructMap()
+    assert(map.nilPresent and map.nilValue == false and map.later and map.size == 2)
+    local tuple = raw.nestedTuple(function() return nil, { group = { false, 8, 9 } } end)
+    assert(tuple.enabled == false and table.concat(tuple.values, ':') == '8:9')
+    local writes = {}
+    local source = setmetatable({}, { __index = function(_, key)
+        writes[#writes + 1] = 'get-' .. key; return false
+    end })
+    local target = setmetatable({}, { __newindex = function(_, key, value)
+        writes[#writes + 1] = 'set-' .. key; assert(value == false)
+    end })
+    raw.assignField(function() writes[#writes + 1] = 'source'; return source end,
+        function() writes[#writes + 1] = 'target'; return target end)
+    assert(table.concat(writes, ':') == 'source:target:get-active:set-enabled')
+    local tupleTarget = { enabled = true, count = 0 }
+    raw.assignSequence(tupleTarget, { false, 4 })
+    assert(tupleTarget.enabled == false and tupleTarget.count == 4)
+    local fault, reset = {}, 0
+    local function fail() error(fault, 0) end
+    local function cleanup() reset = reset + 1 end
+    local ok, err = pcall(raw.protectedStep, fail, cleanup)
+    assert(not ok and err == fault and reset == 1)
+    assert(raw.handleStep(fail, cleanup) == fault and reset == 2)
+    local ok2, override = pcall(raw.protectedStep, fail, function() error(false, 0) end)
+    assert(not ok2 and override == false and reset == 2)
+    local steps = {}
+    local function stage(phase) steps[#steps + 1] = phase end
+    assert(select('#', raw.leaveEarly(true, stage)) == 1 and table.concat(steps, ':') == 'inner:outer')
+    steps = {}
+    raw.leaveEarly(false, stage)
+    assert(table.concat(steps, ':') == 'inner:body:outer:end')
+    local function branch() return false, nil, 9 end
+    assert(select('#', raw.chooseMulti(false, branch)) == 2)
+    local flag, gap, count = raw.chooseMulti(true, branch)
+    assert(flag == false and gap == nil and count == 9)
     assert(raw.loop(false).runs == 1 and raw.loop(true).runs == 4 and raw.loop(true).sum == 4)
     assert(raw.stopArm('scope', true) == false and raw.stopArm('scope', false) == true and raw.stopArm('other', true) == true)
     local iterations = 0

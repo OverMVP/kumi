@@ -106,6 +106,17 @@ do
         return entry, entry.key, entry.value
     end
 
+    local function stepEntry(cursor)
+        local entry, key, value = step(cursor)
+        if entry then return entry, { key, value } end
+    end
+
+    local function nextEntry(iterator)
+        local entry, record = stepEntry(iterator.cursor)
+        if entry then return { done = false, value = record } end
+        return { done = true }
+    end
+
     collections = {
         map = function() return setmetatable({ size = 0, entries = {} }, map) end,
         set = function() return setmetatable({ size = 0, entries = {} }, set) end,
@@ -113,7 +124,7 @@ do
         snapshot = function(owner, field)
             local values, entry = {}, owner.head
             while entry do
-                local value = entry[field]
+                local value = field == "entry" and { entry.key, entry.value } or entry[field]
                 if value == nil then error("Cannot spread nil into a dense Kumi array", 2) end
                 values[#values + 1] = value
                 entry = entry.following
@@ -126,6 +137,12 @@ do
             owner.cursors[cursor] = true
             return step, cursor
         end,
+        entryIterator = function(owner)
+            local _, cursor = collections.iterate(owner)
+            return { cursor = cursor, next = nextEntry }
+        end,
+        iterateEntries = function(iterator) return step, iterator.cursor end,
+        iterateEntryRecords = function(iterator) return stepEntry, iterator.cursor end,
         values = function(owner)
             if getmetatable(owner) == set then return collections.iterate(owner) end
             return ipairs(owner)
@@ -134,6 +151,14 @@ do
             if getmetatable(source) ~= map then error("Expected a native Kumi Map", 2) end
             local result = collections.map()
             for _, key, value in collections.iterate(source) do put(result, key, value) end
+            return result
+        end,
+        mapFromArray = function(source)
+            local result = collections.map()
+            for index = 1, #source do
+                local pair = source[index]
+                put(result, pair[1], pair[2])
+            end
             return result
         end,
         setFromArray = function(source)
