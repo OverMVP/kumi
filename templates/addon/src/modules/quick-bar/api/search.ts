@@ -1,6 +1,6 @@
 
 import type { RuntimeScope } from "@kumi/core";
-import { api, luaString, reveal, type EventApi } from "@kumi/wow";
+import { api, luaString, readableApi, readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells, type EventApi } from "@kumi/wow";
 import { reportNativeError } from "../../../shared/api/errors";
 import { actionIcon, validateAction } from "./actions";
 import { actionId, parseActionId, type Action, type ActionKind } from "../model/state";
@@ -43,74 +43,31 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
         matches.push({ kind, id, name, icon: actionIcon({ kind, id }) });
     }
 
+    function visit(id: number, label?: string) {
+        add(id, label);
+        return matches.length < limit;
+    }
+
     if (kind === "item") {
-        const lastBag = reveal(api.NUM_TOTAL_EQUIPPED_BAG_SLOTS) ?? 5;
-        for (let bag = 0; bag <= lastBag && matches.length < limit; bag += 1) {
-            const entries = api.C_Container.GetContainerNumSlots(bag) ?? 0;
-            for (let index = 1; index <= entries && matches.length < limit; index += 1) {
-                const item = reveal(api.C_Container.GetContainerItemInfo(bag, index));
-                const id = reveal(item?.itemID);
-                if (!actionId(id)) continue;
-                const link = reveal(item?.hyperlink);
-                add(id, link === undefined ? undefined : luaString.match(link, "|h%[(.-)%]|h"));
-            }
-        }
+        visitBagItems((id, link) => visit(id, link === undefined ? undefined : luaString.match(link, "|h%[(.-)%]|h")));
         if (matches.length === 0) {
-            const [item] = api.C_Item.GetItemInfoInstant(text);
-            const id = reveal(item);
-            if (actionId(id) && validateAction({ kind, id }).ok) add(id, getName(kind, id) ?? text);
+            const id = readItemId(text);
+            if (id !== undefined && validateAction({ kind, id }).ok) add(id, getName(kind, id) ?? text);
         }
         return matches;
     }
 
     if (kind === "toy") {
-        const book = api.C_ToyBox;
-        if (book !== undefined) {
-            const count = reveal(book.GetNumFilteredToys()) ?? 0;
-            for (let index = 1; index <= count && matches.length < limit; index += 1) {
-                const toy = reveal(book.GetToyFromIndex(index));
-                if (!actionId(toy) || reveal(api.PlayerHasToy(toy)) !== true) continue;
-                const [, name] = book.GetToyInfo(toy);
-                add(toy, reveal(name));
-            }
-        }
-        // A known exact name or ID still works when Blizzard's Toy Box filters hide it.
-        const [item] = api.C_Item.GetItemInfoInstant(text);
-        const toy = reveal(item);
-        if (actionId(toy) && reveal(api.PlayerHasToy(toy)) === true) add(toy);
+        visitCollectedToys(visit);
+        // An exact name or ID still works when Blizzard's Toy Box filters hide it.
+        const id = readItemId(text);
+        if (id !== undefined && readableApi.PlayerHasToy(id) === true) add(id);
         return matches;
     }
 
     const exactSpell = api.C_Spell.GetSpellInfo(text)?.spellID;
     if (actionId(exactSpell) && api.C_SpellBook.IsSpellKnownOrInSpellBook(exactSpell) === true) add(exactSpell);
-    const bank = api.Enum.SpellBookSpellBank.Player;
-    const types = api.Enum.SpellBookItemType;
-    const lines = api.C_SpellBook.GetNumSpellBookSkillLines() ?? 0;
-    for (let line = 1; line <= lines && matches.length < limit; line += 1) {
-        const info = reveal(api.C_SpellBook.GetSpellBookSkillLineInfo(line));
-        if (info === undefined || reveal(info.shouldHide) === true) continue;
-        const offset = reveal(info.itemIndexOffset) ?? 0;
-        const count = reveal(info.numSpellBookItems) ?? 0;
-        for (let index = 1; index <= count && matches.length < limit; index += 1) {
-            const entry = reveal(api.C_SpellBook.GetSpellBookItemInfo(offset + index, bank));
-            if (entry === undefined || reveal(entry.isOffSpec) === true || reveal(entry.isPassive) === true) continue;
-            const type = reveal(entry.itemType);
-            if (type === types.Spell) add(reveal(entry.spellID), reveal(entry.name));
-            if (type === types.Flyout) {
-                const id = reveal(entry.actionID);
-                const flyoutInfo = api.GetFlyoutInfo;
-                const flyoutSlot = api.GetFlyoutSlotInfo;
-                if (!actionId(id) || flyoutInfo === undefined || flyoutSlot === undefined) continue;
-                const [, , size, known] = flyoutInfo(id);
-                const length = reveal(size) ?? 0;
-                if (reveal(known) !== true) continue;
-                for (let slot = 1; slot <= length && matches.length < limit; slot += 1) {
-                    const [spell, override, learned, name] = flyoutSlot(id, slot);
-                    if (reveal(learned) === true) add(reveal(override) ?? reveal(spell), reveal(name));
-                }
-            }
-        }
-    }
+    if (matches.length < limit) visitPlayerSpells(visit);
     return matches;
 }
 

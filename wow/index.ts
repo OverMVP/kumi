@@ -37,7 +37,9 @@ export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./
 export { renderUnitHealthText, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
-export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
+export { asTexture, canAccessRegion, readFontPath, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth,
+    setFrameEventListening } from "./frame-access";
+export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";

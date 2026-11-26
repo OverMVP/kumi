@@ -1,6 +1,8 @@
 
 import { fail, ok, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
-import { api, createAnimation, createFrame, createProtectedLayoutUpdate, hasCursorAction, physicalPixel, readCooldownTiming, reveal, snapPixel, type Button, type CooldownTiming, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
+import { api, createAnimation, createFrame, createProtectedLayoutUpdate, hasCursorAction, physicalPixel, readableApi,
+    readCooldownTiming, readFrameScale, readFrameWidth, snapPixel, type Button, type CooldownTiming, type EventApi, type Frame,
+    type FrameMap, type Texture } from "@kumi/wow";
 import { presets } from "@kumi/animation";
 import { actionIcon, canEdit } from "./actions";
 import { drawGlyph, pixelAligned, rounded } from "../../../shared/api/native-art";
@@ -115,8 +117,8 @@ function makeControl(parent: Frame, glyph: string, tooltip: string) {
 
 function position(bar: Frame, x: number, y: number, pixel: number) {
     const parent = api.UIParent as Frame;
-    const available = reveal(parent.GetWidth());
-    const width = reveal(bar.GetWidth());
+    const available = readFrameWidth(parent);
+    const width = readFrameWidth(bar);
     bar.ClearAllPoints();
     if (available === undefined || width === undefined) bar.SetPoint("BOTTOM", parent, "BOTTOM", x, y);
     else bar.SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", snapPixel((available - width) / 2 + x, pixel), snapPixel(y, pixel));
@@ -324,9 +326,7 @@ function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi, store
     }
 
     function cursorOffset(start: DragOrigin) {
-        const [rawX, rawY] = api.GetCursorPosition();
-        const x = reveal(rawX);
-        const y = reveal(rawY);
+        const [x, y] = readableApi.GetCursorPosition();
         if (x === undefined || y === undefined) return undefined;
         return { x: start.fromX + (x - start.cursorX) / start.scale, y: start.fromY + (y - start.cursorY) / start.scale };
     }
@@ -334,10 +334,8 @@ function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi, store
     grip.RegisterForDrag("LeftButton");
     grip.SetScript("OnDragStart", () => {
         if (!canEdit()) return;
-        const [rawX, rawY] = api.GetCursorPosition();
-        const x = reveal(rawX);
-        const y = reveal(rawY);
-        const scale = reveal(bar.GetEffectiveScale());
+        const [x, y] = readableApi.GetCursorPosition();
+        const scale = readFrameScale(bar);
         if (x === undefined || y === undefined || scale === undefined || scale <= 0) return;
         const layout = readAppearance(store.snapshot());
         drag = { cursorX: x, cursorY: y, scale, fromX: layout.x, fromY: layout.y };

@@ -1,4 +1,4 @@
-import { api, createRoundedTextures, reveal, type FontString, type Frame, type FrameMap, type Texture } from "@kumi/wow";
+import { api, createRoundedTextures, readFontPath, type FontString, type Frame, type FrameMap, type Texture } from "@kumi/wow";
 
 const base = "Interface\\AddOns\\__ADDON_NAME__\\Art\\";
 const white = "Interface\\Buttons\\WHITE8X8";
@@ -33,9 +33,7 @@ export function drawGlyph(parent: Frame, name: string, size: number, x?: number)
 }
 
 export function uiFont(text: FontString | FrameMap["EditBox"], size: number) {
-    const [existing] = text.GetFont();
-    const raw = reveal(existing);
-    const previous = typeof raw === "string" ? raw : undefined;
+    const previous = readFontPath(text);
     // WoW uses different font families for some scripts. Keep the client's fallback for those locales.
     const locale = api.GetLocale();
     const path = locale === "ruRU" || locale === "koKR" || locale === "zhCN" || locale === "zhTW"

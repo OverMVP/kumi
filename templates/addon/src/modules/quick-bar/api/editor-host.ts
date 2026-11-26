@@ -1,6 +1,7 @@
 import { ok, type Result, type Runtime, type RuntimeScope, type UIElement } from "@kumi/core";
 import { ref, type ReadonlyRef } from "@kumi/state";
-import { api, createFrame, mountNative, physicalPixel, reveal, snapPixel, type EventApi, type Frame, type NativeViewOptions } from "@kumi/wow";
+import { api, createFrame, mountNative, physicalPixel, readFrameHeight, readFrameShown, readFrameWidth, snapPixel,
+    type EventApi, type Frame, type NativeViewOptions } from "@kumi/wow";
 
 import { canEdit } from "./actions";
 
@@ -28,8 +29,8 @@ export function createEditorHost(scope: RuntimeScope, events: EventApi, width: n
     host.SetSize(width, height);
     function placeHost() {
         const pixel = physicalPixel(host);
-        const screenWidth = reveal(parent.GetWidth());
-        const screenHeight = reveal(parent.GetHeight());
+        const screenWidth = readFrameWidth(parent);
+        const screenHeight = readFrameHeight(parent);
         host.ClearAllPoints();
         if (screenWidth === undefined || screenHeight === undefined) host.SetPoint("CENTER", parent, "CENTER", 0, 70);
         else host.SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", snapPixel((screenWidth - width) / 2, pixel),
@@ -45,7 +46,7 @@ export function createEditorHost(scope: RuntimeScope, events: EventApi, width: n
         locked,
         show: () => { host.Show(); },
         hide: () => { host.Hide(); },
-        isShown: () => reveal(host.IsShown()) === true,
+        isShown: () => readFrameShown(host) === true,
         mount: (runtime, render, options) => mountNative(host, runtime, render, options),
     });
 }

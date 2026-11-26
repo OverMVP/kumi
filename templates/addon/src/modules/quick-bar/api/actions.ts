@@ -1,6 +1,6 @@
 
 import { fail, ok, type Result, type RuntimeScope } from "@kumi/core";
-import { api, reveal, type Button } from "@kumi/wow";
+import { api, readableApi, type Button } from "@kumi/wow";
 import { actionId, type Action } from "../model/state";
 
 export { readCursorAction as readDroppedAction } from "@kumi/wow";
@@ -8,7 +8,7 @@ export { readCursorAction as readDroppedAction } from "@kumi/wow";
 export const emptyIcon = 134400;
 
 export function canEdit(): boolean {
-    return reveal(api.InCombatLockdown()) === false;
+    return readableApi.InCombatLockdown() === false;
 }
 
 export function actionIcon(action?: Action): number {
@@ -27,7 +27,7 @@ export function actionName(action?: Action): string {
 
 export function validateAction(action: Action): Result<Action> {
     if (!actionId(action.id)) return fail("Enter a positive action ID.");
-    if (action.kind === "toy") return reveal(api.PlayerHasToy(action.id)) === true
+    if (action.kind === "toy") return readableApi.PlayerHasToy(action.id) === true
         ? ok(action) : fail("This toy is not in your collection.");
     if (action.kind === "spell") return api.C_SpellBook.IsSpellKnownOrInSpellBook(action.id) === true
         ? ok(action) : fail("This spell is not in your spellbook.");

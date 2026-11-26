@@ -37,6 +37,16 @@ type ReadableUnitKind = LuaMultiReturn<[name?: string, token?: string, id?: numb
 
 const readableMethods = setmetatable({
     C_Spell: readableSpellApi,
+    InCombatLockdown(this: void, ...args: Parameters<typeof api.InCombatLockdown>) {
+        return reveal(api.InCombatLockdown(...args));
+    },
+    PlayerHasToy(this: void, ...args: Parameters<typeof api.PlayerHasToy>) {
+        return reveal(api.PlayerHasToy(...args));
+    },
+    GetCursorPosition(this: void): LuaMultiReturn<[x?: number, y?: number]> {
+        const [x, y] = api.GetCursorPosition();
+        return $multi(reveal(x), reveal(y));
+    },
     UnitName(this: void, unit: string): ReadableName {
         const [name, realm] = api.UnitName(unit);
         return $multi(reveal(name), reveal(realm));

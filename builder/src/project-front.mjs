@@ -538,11 +538,11 @@ function canonicalRevealCall(node) {
 }
 
 function readableHostTupleForwarding(field, host, name) {
-    if (field.parameters.length !== 2 || field.body?.statements.length !== 2) return;
+    if (field.parameters.length < 1 || field.parameters.length > 2 || field.body?.statements.length !== 2) return;
     const [receiver, input] = field.parameters;
     if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
         || !(checker.getTypeAtLocation(receiver).flags & T.Void)
-        || !ts.isIdentifier(input.name) || input.dotDotDotToken || input.initializer) return;
+        || input && (!ts.isIdentifier(input.name) || input.dotDotDotToken || input.initializer)) return;
     const [assignment, exit] = field.body.statements;
     if (!ts.isVariableStatement(assignment) || !(assignment.declarationList.flags & ts.NodeFlags.Const)
         || assignment.declarationList.declarations.length !== 1
@@ -550,8 +550,9 @@ function readableHostTupleForwarding(field, host, name) {
         || !ts.isIdentifier(exit.expression.expression) || !nativeMultiFunction(valueSymbol(exit.expression.expression))) return;
     const { name: pattern, initializer: raw } = assignment.declarationList.declarations[0];
     if (!ts.isArrayBindingPattern(pattern) || !raw || !nativeMultiCall(raw) || !ts.isPropertyAccessExpression(raw.expression)
-        || raw.expression.name.text !== name || valueSymbol(raw.expression.expression) !== host || raw.arguments.length !== 1
-        || !ts.isIdentifier(raw.arguments[0]) || valueSymbol(raw.arguments[0])?.valueDeclaration !== input) return;
+        || raw.expression.name.text !== name || valueSymbol(raw.expression.expression) !== host
+        || raw.arguments.length !== field.parameters.length - 1
+        || input && (!ts.isIdentifier(raw.arguments[0]) || valueSymbol(raw.arguments[0])?.valueDeclaration !== input)) return;
 
     const guards = exit.expression.arguments;
     if (pattern.elements.length === 0 || guards.length !== pattern.elements.length) return;
@@ -561,7 +562,7 @@ function readableHostTupleForwarding(field, host, name) {
             || !canonicalRevealCall(guard) || !ts.isIdentifier(guard.arguments[0])
             || valueSymbol(guard.arguments[0])?.valueDeclaration !== slot) return;
     }
-    return guards.length;
+    return { count: guards.length, arity: raw.arguments.length };
 }
 
 function readableHostOverrides(source) {
@@ -635,9 +636,9 @@ function emitReadableHostCall(node) {
 function readableHostTuple(node) {
     const callee = node.expression;
     const name = staticMemberName(callee);
-    if (name === undefined || node.arguments.length !== 1 || !stableReadableArgument(node.arguments[0])) return;
-    const count = readableHostOverrides(callee.expression)?.guardedTuples.get(name);
-    if (count) return { name, count };
+    if (name === undefined || !node.arguments.every(stableReadableArgument)) return;
+    const read = readableHostOverrides(callee.expression)?.guardedTuples.get(name);
+    if (read && node.arguments.length === read.arity) return { name, count: read.count };
 }
 
 function emitReadableTupleRead(node, name) {

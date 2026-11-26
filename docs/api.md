@@ -270,6 +270,14 @@ export function healthPercent(unit: UnitToken): number | undefined {
 
 `UnitGUID`, `UnitIsUnit`, `UnitThreatSituation`, `UnitGroupRolesAssigned`, `UnitInRaid`, `UnitIsAFK`, `UnitPhaseReason`, `UnitSex`, and `UnitSpellTargetClass` also return readable values. A readable `false` or `0` remains a value. The optional group, status, and spell-target readers return `undefined` when their host function is unavailable.
 
+### Readable cursor, frame and catalog data
+
+`readableApi.GetCursorPosition()` returns the two coordinates separately. Either can be unavailable. `readableApi.InCombatLockdown()` and `readableApi.PlayerHasToy(id)` preserve a readable `false`. A protected action should run only when combat lockdown is explicitly `false`.
+
+Use `readFrameWidth`, `readFrameHeight`, `readFrameScale`, `readFrameShown` and `readFontPath` inside WoW adapters. UI components can use logical node refs and focus handles. See [Mounted element nodes](element-nodes.md).
+
+`visitBagItems`, `visitCollectedToys` and `visitPlayerSpells` read the current client catalog and stop when the visitor returns `false`. Their callbacks receive a readable numeric ID and an optional link or label. Use `readItemId` to resolve an item name or ID without loading additional item details.
+
 ### Readable spell cooldown
 
 Use the readable spell API when your UI needs the cooldown flags as well as timing. The function returns `undefined` when the client cannot supply a readable table. Individual fields can also be unavailable. A held cooldown still has `isEnabled === false`. Use `readCooldownTiming` when you only need active numeric timing for a spell, item, or toy.

@@ -3,9 +3,12 @@ import parser from "@typescript-eslint/parser";
 
 const decorators = "Declare modules with @Module and services with @Injectable.";
 const moduleApi = [{ name: "@kumi/core", importNames: ["defineModule"], message: decorators }];
+const secretGuards = { name: "@kumi/wow",
+    importNames: ["reveal", "isSecret"],
+    message: "Use a readable SDK operation. Secret-value checks belong in the SDK." };
 const nativeApi = { name: "@kumi/wow",
-    importNames: ["api", "readableApi", "createFrame", "rawField", "setRawField", "reveal", "isSecret"],
-    message: "Keep WoW host access and secret guards in an api/ adapter." };
+    importNames: ["api", "readableApi", "createFrame", "rawField", "setRawField"],
+    message: "Keep WoW host access in an api/ adapter." };
 const gameGlobals = ["_G", "CreateFrame", "UIParent", "GameTooltip", "InCombatLockdown", "GetPhysicalScreenSize",
     "GetCursorInfo", "GetCursorPosition", "ClearCursor", "C_Container", "C_Item", "C_Spell", "C_SpellBook", "C_ToyBox",
     "geterrorhandler"].map(name => ({ name, message: "Access native WoW through @kumi/wow in an api/ adapter." }));
@@ -15,7 +18,9 @@ const modelDependencies = "^(?:@kumi/wow(?:-generated)?(?:/|$)|@/modules/[^/]+/(
 const implementationLayers = "^(?:(?:\\.\\./)+(?:services|ui)(?:/|$)|@/modules/[^/]+/(?:services|ui)(?:/|$))";
 
 function restrict(patterns = [], native = false) {
-    return ["error", { paths: native ? moduleApi : [...moduleApi, nativeApi], patterns }];
+    const paths = [...moduleApi, secretGuards];
+    if (!native) paths.push(nativeApi);
+    return ["error", { paths, patterns }];
 }
 
 export default [{
