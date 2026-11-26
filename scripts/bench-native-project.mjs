@@ -506,6 +506,27 @@ export function optionalTable(table: LuaMap<string, boolean> | undefined, read: 
 export function optionalRest(callback: ((this: void, ...values: unknown[]) => void) | undefined, ...values: unknown[]) {
     callback?.(...values);
 }
+export function optionalScalars(
+    saved: readonly [boolean, boolean] | undefined,
+    read: (this: void) => { value: boolean } | undefined,
+    table: LuaMap<string, boolean> | undefined,
+    text: string | undefined,
+    callback: ((this: void) => unknown) | undefined,
+    host: { read?(this: object): unknown; child?: { value: boolean }; free(this: void): unknown } | undefined,
+    consume: (this: void, value: unknown) => unknown,
+    key: (this: void) => string,
+) {
+    return {
+        index: consume(saved?.[0]), property: consume(read()?.value), length: consume(saved?.length),
+        raw: consume(table?.get(key())), present: consume(table?.has(key())),
+        intrinsic: consume(text?.startsWith(key())), call: consume(callback?.()),
+        receiver: consume(host?.free()), member: consume(host?.read?.()),
+        chain: consume(host?.child?.value), text: String(saved?.[0]),
+    };
+}
+export function optionalMember(host: { read?(this: object): unknown }, consume: (this: void, value: unknown) => unknown) {
+    return consume(host.read?.());
+}
 export function logical(read: (this: void) => { active?: boolean }, fallback: (this: void) => boolean) {
     const enabled = read().active ||= fallback();
     const current = read().active &&= fallback();
@@ -2994,6 +3015,25 @@ linked.eval('''function(raw)
     assert(queried.value == false and queried.present == true and probes == 2)
     raw.optionalRest(expectForward, false, nil, 7, nil)
     raw.optionalRest(nil, false, nil, 7, nil)
+    local optionalCount, keyReads = 0, 0
+    local function scalar(...)
+        assert(select('#', ...) == 1, 'optional expression must supply exactly one argument')
+        optionalCount = optionalCount + 1
+        return ...
+    end
+    local function key() keyReads = keyReads + 1; return 'hidden' end
+    local absent = raw.optionalScalars(nil, function() end, nil, nil, nil, nil, scalar, key)
+    assert(optionalCount == 10 and keyReads == 0 and absent.text == 'nil')
+    local host = { child = { value = false }, free = function() end }
+    host.read = function(self) assert(self == host); return false, 'discarded' end
+    local present = raw.optionalScalars({ false, true }, function() return { value = false } end,
+        { hidden = false }, 'other', function() end, host, scalar, key)
+    assert(optionalCount == 20 and keyReads == 3 and present.text == 'false')
+    assert(present.index == false and present.property == false and present.raw == false and present.present == true)
+    assert(present.length == 2 and present.intrinsic == false and present.call == nil and present.receiver == nil)
+    assert(present.member == false and present.chain == false)
+    assert(raw.optionalMember({}, scalar) == nil and optionalCount == 21)
+    assert(raw.optionalMember(host, scalar) == false and optionalCount == 22)
     local reads, writes = 0, 0
     local function read() reads = reads + 1; return receiver end
     local first = raw.logical(read, function() writes = writes + 1; return false end)

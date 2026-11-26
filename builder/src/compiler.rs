@@ -283,7 +283,7 @@ impl<'a> Emitter<'a> {
                 if local {
                     Ok(format!("({receiver} and {receiver}[{key}])"))
                 } else {
-                    Ok(format!("(function() local target = {receiver}; if target ~= nil then return target[{key}] end end)()"))
+                    Ok(format!("(function() local target = {receiver}; if target ~= nil then return target[{key}] end; return nil end)()"))
                 }
             }
             ("array-index", []) => {
@@ -324,7 +324,7 @@ impl<'a> Emitter<'a> {
                     _ => return Err("Unknown Lua table operation".into()),
                 };
                 if optional {
-                    Ok(format!("(function(guardedTarget) if guardedTarget ~= nil then return {value} end end)({source})"))
+                    Ok(format!("(function(guardedTarget) if guardedTarget ~= nil then return {value} end; return nil end)({source})"))
                 } else {
                     Ok(value)
                 }
@@ -335,7 +335,7 @@ impl<'a> Emitter<'a> {
                 if tag == "optional-array-index" {
                     key = format!("({key}) + 1");
                 }
-                Ok(format!("(function() local target = {target}; if target ~= nil then return target[{key}] end end)()"))
+                Ok(format!("(function() local target = {target}; if target ~= nil then return target[{key}] end; return nil end)()"))
             }
             ("object-keys", []) => {
                 self.tables = true;
@@ -361,7 +361,7 @@ impl<'a> Emitter<'a> {
                 Ok(format!("(#({}))", self.expression(indent)?))
             }
             ("optional-length", []) => Ok(format!(
-                "(function() local target = {}; if target ~= nil then return #target end end)()",
+                "(function() local target = {}; if target ~= nil then return #target end; return nil end)()",
                 self.expression(indent)?
             )),
             ("update-local", [operator @ ("+" | "-"), result @ ("old" | "new"), name]) => {
@@ -663,7 +663,7 @@ impl<'a> Emitter<'a> {
             let target = self.expression(indent)?;
             let mut arguments = vec!["value".into()];
             arguments.extend(self.arguments(count.parse()?, indent)?);
-            return Ok(format!("(function() local value = {target}; if value ~= nil then return ({callback}({})) end end)()", arguments.join(", ")));
+            return Ok(format!("(function() local value = {target}; if value ~= nil then return ({callback}({})) end; return nil end)()", arguments.join(", ")));
         }
         if let ("optional-chain", [steps]) = (tag, args) {
             return self.optional_chain(steps.parse()?, indent);
@@ -693,12 +693,12 @@ impl<'a> Emitter<'a> {
             let guard_receiver = if *mode == "member" {
                 ""
             } else {
-                "if target == nil then return end; "
+                "if target == nil then return nil end; "
             };
             let guard_callback = if *mode == "receiver" {
                 ""
             } else {
-                "if callback == nil then return end; "
+                "if callback == nil then return nil end; "
             };
             return Ok(format!("(function() local target = {receiver}; {guard_receiver}local callback = target[{}]; {guard_callback}return (callback({})) end)()", quote(&decode(key)?), args.join(", ")));
         }
@@ -720,7 +720,7 @@ impl<'a> Emitter<'a> {
         let receiver = self.expression(indent)?;
         let arguments = self.arguments(count.parse()?, indent)?.join(", ");
         if tag == "optional-call" {
-            Ok(format!("(function() local callback = {receiver}; if callback ~= nil then return (callback({arguments})) end end)()"))
+            Ok(format!("(function() local callback = {receiver}; if callback ~= nil then return (callback({arguments})) end; return nil end)()"))
         } else if let Some(method) = method {
             identifier(&method)?;
             // WoW's typed native methods have identifier names. Reject Lua keywords.
@@ -762,7 +762,7 @@ impl<'a> Emitter<'a> {
         for _ in 0..steps {
             let (tag, args) = self.record()?;
             if args.first() == Some(&"1") {
-                out.push_str("if target == nil then return end; ");
+                out.push_str("if target == nil then return nil end; ");
             }
             match (tag, args.as_slice()) {
                 ("chain-field", ["0" | "1", key]) => {
@@ -794,7 +794,7 @@ impl<'a> Emitter<'a> {
                     };
                     write!(out, "local callback = target[{key}]; ")?;
                     if *guard == "1" {
-                        out.push_str("if callback == nil then return end; ");
+                        out.push_str("if callback == nil then return nil end; ");
                     }
                     let mut args = self.arguments(count.parse()?, indent)?;
                     if *convention == "self" {
