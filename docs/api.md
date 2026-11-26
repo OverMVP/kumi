@@ -178,6 +178,8 @@ Declare `imports`, `providers`, and `exports` in the metadata passed to `@Module
 | `addonRuntime` | Module input for injecting the runtime shared by the addon and its providers. |
 | `reveal(value)` | Low-level guard for values from raw WoW APIs. Returns `undefined` for a secret value. Prefer a feature-specific SDK adapter when one is available. |
 | `readCursorKind()` | Read the type of the current cursor payload, such as `"item"` or `"spell"`. An empty or restricted cursor returns `undefined`. |
+| `readCursorAction()` | Read a spell, item, or collected toy from the cursor as a `{ kind, id }` action. An empty, restricted, or unsupported payload returns `undefined`. |
+| `hasCursorAction()` | Check whether the current cursor can be assigned to an action slot. Useful for hover feedback, where the complete action is unnecessary. |
 | `readCooldownTiming(kind, id)` | Return readable cooldown timing for a spell, item, or toy, with `start` and `duration` in seconds and a `rate`. Unavailable or unreadable timing returns `undefined`. |
 | `readClassColor(classFile)` | Read a cached RGB tuple for a WoW class file token such as `"MAGE"`. Uses `C_ClassColor.GetClassColor` first, then `RAID_CLASS_COLORS`. An absent or secret token, or a class with no readable color, returns `undefined` so the caller can supply a fallback. |
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |

@@ -1,5 +1,6 @@
 import { fail, Injectable, ok, type Result } from "@kumi/core";
-import { actionOnCursor, canEdit, clearActionCursor, validateAction } from "../api/actions";
+import { readCursorAction } from "@kumi/wow";
+import { canEdit, clearActionCursor, validateAction } from "../api/actions";
 import { openQuickBarStore } from "../api/storage";
 import { appearanceDefaults, readAppearance, writeSlot, type Action, type Appearance, type BarStore } from "../model/state";
 
@@ -27,7 +28,7 @@ export class QuickBarSettingsService {
     });
 
     readonly drop = (index: number): Result<boolean> => {
-        const action = actionOnCursor();
+        const action = readCursorAction();
         if (action === undefined) return ok(false);
         const saved = this.assign(index, action);
         if (!saved.ok) return saved;

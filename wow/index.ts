@@ -4,7 +4,7 @@ import { cvars } from "./cvars";
 import { frameTiming } from "./start-addon";
 export { api, isSecret, reveal } from "./native";
 export { readableApi } from "./readable-api";
-export { readCursorKind } from "./cursor";
+export { hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
 export type { ReadableSpellCooldown } from "./spell-cooldown";
 export { nativeRef, secretSafeEquals } from "./secret-ref";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";

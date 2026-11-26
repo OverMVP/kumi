@@ -33,17 +33,6 @@ export function validateAction(action: Action): Result<Action> {
         ? ok(action) : fail("This item is not in your bags.");
 }
 
-/** Read the game's cursor. The fourth result carries the spell ID, separate from the spellbook index. */
-export function actionOnCursor(): Action | undefined {
-    const [cursor, first, , fourth] = api.GetCursorInfo();
-    const kind = reveal(cursor);
-    const id = reveal(kind === "spell" ? fourth : first);
-    if (!actionId(id)) return undefined;
-    if (kind === "spell" || kind === "toy") return { kind, id };
-    if (kind === "item") return { kind: reveal(api.PlayerHasToy(id)) === true ? "toy" : "item", id };
-    return undefined;
-}
-
 type DropButton = Button & { SetScript(this: object, event: "OnReceiveDrag", callback?: (this: void) => void): void };
 
 export function bindActionDrop(scope: RuntimeScope, button: Button | undefined, receive: (this: void) => void) {

@@ -246,7 +246,7 @@ function nativeMultiFunction(symbol) {
         || !(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)) return false;
     if (nativeLuaDeclaration(declaration)) return true;
     const file = relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/");
-    if (file !== "wow/class-colors.ts" && file !== "wow/map-position.ts") return false;
+    if (!["wow/class-colors.ts", "wow/cursor.ts", "wow/map-position.ts"].includes(file)) return false;
     const marker = checker.getTypeOfSymbolAtLocation(symbol, declaration).getProperty("__tstlExtension");
     return marker && checker.getTypeOfSymbolAtLocation(marker, declaration).value === "MultiFunction";
 }

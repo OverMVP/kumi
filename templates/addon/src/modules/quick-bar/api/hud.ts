@@ -1,8 +1,8 @@
 
 import { fail, ok, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
-import { api, createAnimation, createFrame, createProtectedLayoutUpdate, physicalPixel, readCooldownTiming, reveal, snapPixel, type Button, type CooldownTiming, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
+import { api, createAnimation, createFrame, createProtectedLayoutUpdate, hasCursorAction, physicalPixel, readCooldownTiming, reveal, snapPixel, type Button, type CooldownTiming, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
 import { presets } from "@kumi/animation";
-import { actionIcon, actionOnCursor, canEdit } from "./actions";
+import { actionIcon, canEdit } from "./actions";
 import { drawGlyph, pixelAligned, rounded } from "../../../shared/api/native-art";
 import { readAppearance, readSlot, slotKeys, type Action, type Appearance, type BarStore } from "../model/state";
 
@@ -173,7 +173,7 @@ function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi, store
     function pointerFeedback() {
         const slot = hovered;
         if (slot === undefined) return;
-        const dropping = canEdit() && actionOnCursor() !== undefined;
+        const dropping = canEdit() && hasCursorAction();
         setBorder(slot.edge, dropping);
         if (dropping) showText(slot.button, "Drop to assign");
         else showTooltip(slot);
