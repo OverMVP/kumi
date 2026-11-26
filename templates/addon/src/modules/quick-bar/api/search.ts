@@ -1,5 +1,7 @@
 
-import { api, luaString, reveal } from "@kumi/wow";
+import type { RuntimeScope } from "@kumi/core";
+import { api, luaString, reveal, type EventApi } from "@kumi/wow";
+import { reportNativeError } from "../../../shared/api/errors";
 import { actionIcon, validateAction } from "./actions";
 import { actionId, parseActionId, type Action, type ActionKind } from "../model/state";
 
@@ -110,4 +112,11 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
         }
     }
     return matches;
+}
+
+export function observeSearchCatalog(events: EventApi, scope: RuntimeScope, refresh: (this: void) => void) {
+    for (const event of ["BAG_UPDATE_DELAYED", "TOYS_UPDATED", "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED"] as const) {
+        const subscribed = events.on(scope, event, refresh);
+        if (!subscribed.ok) reportNativeError(subscribed.reason);
+    }
 }

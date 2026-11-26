@@ -6,21 +6,15 @@ import { appearanceDefaults, readAppearance, writeSlot, type Action, type Appear
 @Injectable()
 export class QuickBarSettingsService {
     private readonly state = openQuickBarStore();
-    private reconcile: (this: void) => Result<void> = () => ok(undefined);
 
     open(): Result<BarStore> {
         return this.state;
     }
 
-    attachHud(reconcile: (this: void) => Result<void>): void {
-        this.reconcile = reconcile;
-    }
-
     private apply(change: (this: void, store: BarStore) => Result<void>): Result<void> {
         if (!canEdit()) return fail("The action bar can only be edited outside combat.");
         if (!this.state.ok) return this.state;
-        const saved = change(this.state.value);
-        return saved.ok ? this.reconcile() : saved;
+        return change(this.state.value);
     }
 
     readonly assign = (index: number, action?: Action): Result<void> => this.apply(store => {

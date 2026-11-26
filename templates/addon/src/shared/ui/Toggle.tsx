@@ -2,7 +2,7 @@ import type { Binding, ReadonlyRef } from "@kumi/core";
 import { computed } from "@kumi/state";
 import styles from "@kumi/styles/shared/ui/Controls";
 import { Button } from "./Button";
-import { artwork } from "./native-art";
+import { artwork } from "../api/native-art";
 
 interface ToggleProps {
     label: string;

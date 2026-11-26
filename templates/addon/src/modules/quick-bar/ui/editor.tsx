@@ -1,11 +1,10 @@
 import { ok, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
 import { createRouter } from "@kumi/router";
-import { ref } from "@kumi/state";
-import { api, mountNative, type EventApi } from "@kumi/wow";
-import { rounded, uiFont } from "../../../shared/ui/native-art";
+import type { EventApi } from "@kumi/wow";
+import { reportNativeError } from "../../../shared/api/errors";
+import { rounded, uiFont } from "../../../shared/api/native-art";
 import { rangeSkin } from "../../../shared/ui/RangeInput";
 import { searchSkin, styleSearchInput } from "../../../shared/ui/SearchField";
-import { canEdit } from "../api/actions";
 import { createEditorHost } from "../api/editor-host";
 import type { BarStore } from "../model/state";
 import type { QuickBarSettingsService } from "../services/quick-bar-settings.service";
@@ -30,13 +29,6 @@ export function createEditor(runtime: Runtime, scope: RuntimeScope, events: Even
     commands: QuickBarSettingsService): Result<Editor> {
     if (!pages.ok) return pages;
     const router = pages.value;
-    const locked = ref(!canEdit());
-    const refreshCombat = () => { locked.value = !canEdit(); };
-    const lockedEvent = events.on(scope, "PLAYER_REGEN_DISABLED", refreshCombat);
-    if (!lockedEvent.ok) return lockedEvent;
-    const unlockedEvent = events.on(scope, "PLAYER_REGEN_ENABLED", refreshCombat);
-    if (!unlockedEvent.ok) return unlockedEvent;
-
     const nativeHost = createEditorHost(scope, events, width, height);
     if (!nativeHost.ok) return nativeHost;
     const host = nativeHost.value;
@@ -46,15 +38,15 @@ export function createEditor(runtime: Runtime, scope: RuntimeScope, events: Even
     function close() {
         view?.dispose();
         view = undefined;
-        host.Hide();
+        host.hide();
     }
 
     function navigate(path: EditorPage) {
         close();
         page = path;
-        host.Show();
-        const mounted = mountNative(host, runtime, viewScope => router.render(path,
-            { scope: viewScope, store, events, commands, locked, path, navigate, close })!, {
+        host.show();
+        const mounted = host.mount(runtime, viewScope => router.render(path,
+            { scope: viewScope, store, events, commands, locked: host.locked, path, navigate, close })!, {
             cssFlow: true, initialLayout: "sync", rounded, rangeSkin, fontSize: uiFont,
             input: styleSearchInput,
             inputSkin: searchSkin,
@@ -62,14 +54,14 @@ export function createEditor(runtime: Runtime, scope: RuntimeScope, events: Even
         });
         if (mounted.ok) view = mounted.value;
         else {
-            host.Hide();
-            api.geterrorhandler()(mounted.reason);
+            host.hide();
+            reportNativeError(mounted.reason);
         }
     }
 
     scope.onDispose(close);
     return ok({ toggle: () => {
-        if (host.IsShown()) close();
+        if (host.isShown()) close();
         else navigate(page);
     } });
 }

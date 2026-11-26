@@ -1,12 +1,11 @@
 import type { UIElement } from "@kumi/core";
 import { useForm } from "@kumi/form";
 import { computed, ref } from "@kumi/state";
-import { api } from "@kumi/wow";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
 import { SearchField } from "../../../shared/ui/SearchField";
 import { actionIcon, bindActionDrop } from "../api/actions";
-import { searchActions, type SearchResult } from "../api/search";
+import { observeSearchCatalog, searchActions, type SearchResult } from "../api/search";
 import { readAppearance, readSlot, slotKeys, type ActionKind } from "../model/state";
 import { ActionIcon } from "./ActionIcon";
 import type { EditorContext } from "./editor-context";
@@ -45,10 +44,7 @@ export function actionsPage(this: void, context: EditorContext) {
     }
 
     scope.onDispose(() => { scope.frameJobs.cancel(searchJob); });
-    for (const event of ["BAG_UPDATE_DELAYED", "TOYS_UPDATED", "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED"] as const) {
-        const subscribed = context.events.on(scope, event, queueSearch);
-        if (!subscribed.ok) api.geterrorhandler()(subscribed.reason);
-    }
+    observeSearchCatalog(context.events, scope, queueSearch);
 
     function pick(slot: number) {
         selected.value = slot;
