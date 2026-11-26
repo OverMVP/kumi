@@ -1,8 +1,9 @@
 
 import { fail, ok, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
-import { api, createAnimation, createFrame, createProtectedLayoutUpdate, reveal, type Button, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
+import { api, createAnimation, createFrame, createProtectedLayoutUpdate, physicalPixel, reveal, snapPixel, type Button, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
 import { presets } from "@kumi/animation";
 import { actionCooldown, actionIcon, actionOnCursor, canEdit } from "./actions";
+import { drawGlyph, pixelAligned, rounded } from "./art";
 import type { BarCommands } from "./commands";
 import { readAppearance, readSlot, slotKeys, type Action, type Appearance, type BarStore } from "./state";
 
@@ -16,6 +17,7 @@ type ActionButton = Button & DragScripts & {
 interface ButtonSlot {
     readonly button: ActionButton;
     readonly edge: Texture;
+    readonly face: Texture;
     readonly icon: Texture;
     readonly cooldown: FrameMap["Cooldown"];
     action?: Action;
@@ -27,14 +29,20 @@ export interface Hud {
     sync(this: void): Result<void>;
 }
 
-const gap = 4;
-const pad = 5;
-const controlSize = 24;
-const white = "Interface\\Buttons\\WHITE8X8";
+const gap = 5;
+const pad = 6;
+const controlSize = 28;
+const controlGap = 8;
 
 function setBorder(texture: Texture, hot: boolean) {
-    if (hot) texture.SetColorTexture(0.94, 0.75, 0.41, 1);
-    else texture.SetColorTexture(0.25, 0.33, 0.42, 1);
+    if (hot) texture.SetVertexColor(0.94, 0.75, 0.41, 1);
+    else texture.SetVertexColor(0.33, 0.4, 0.51, 1);
+}
+
+function inset(texture: Texture, outer: Texture, width: number) {
+    texture.ClearAllPoints();
+    texture.SetPoint("TOPLEFT", outer, "TOPLEFT", width, -width);
+    texture.SetPoint("BOTTOMRIGHT", outer, "BOTTOMRIGHT", -width, width);
 }
 
 function showText(button: Button, text: string) {
@@ -65,8 +73,8 @@ function paintIcon(slot: ButtonSlot, force = false) {
     const icon = action === undefined ? undefined : actionIcon(action);
     if (!force && slot.iconId === icon) return;
     slot.iconId = icon;
-    if (icon === undefined) slot.icon.SetColorTexture(0.055, 0.083, 0.128, 1);
-    else slot.icon.SetTexture(icon);
+    if (icon !== undefined) slot.icon.SetTexture(icon);
+    slot.icon.SetShown(icon !== undefined);
 }
 
 function setAction(slot: ButtonSlot, action?: Action) {
@@ -91,25 +99,26 @@ function paintCooldown(slot: ButtonSlot) {
 function makeControl(parent: Frame, glyph: string, tooltip: string) {
     const button = createFrame("Button", undefined, parent) as Button & DragScripts;
     button.SetSize(controlSize, controlSize);
-    const edge = button.CreateTexture(undefined, "BACKGROUND");
+    const edge = rounded.create(button, 6);
     edge.SetAllPoints(button);
     setBorder(edge, false);
-    const face = button.CreateTexture(undefined, "BORDER");
-    face.SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1);
-    face.SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1);
-    face.SetColorTexture(0.09, 0.13, 0.19, 1);
-    const label = button.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
-    label.SetPoint("CENTER", button, "CENTER", 0, 0);
-    label.SetTextColor(0.67, 0.75, 0.86);
-    label.SetText(glyph);
+    const face = rounded.create(button, 4, false, "BORDER");
+    face.SetVertexColor(0.106, 0.145, 0.2, 1);
+    pixelAligned(edge);
+    pixelAligned(face);
+    drawGlyph(button, glyph, 20);
     button.SetScript("OnEnter", () => { setBorder(edge, true); showText(button, tooltip); });
     button.SetScript("OnLeave", () => { setBorder(edge, false); api.GameTooltip?.Hide(); });
-    return button;
+    return { button, edge, face };
 }
 
-function position(bar: Frame, x: number, y: number) {
+function position(bar: Frame, x: number, y: number, pixel: number) {
+    const parent = api.UIParent as Frame;
+    const available = reveal(parent.GetWidth());
+    const width = reveal(bar.GetWidth());
     bar.ClearAllPoints();
-    bar.SetPoint("BOTTOM", api.UIParent, "BOTTOM", x, y);
+    if (available === undefined || width === undefined) bar.SetPoint("BOTTOM", parent, "BOTTOM", x, y);
+    else bar.SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", snapPixel((available - width) / 2 + x, pixel), snapPixel(y, pixel));
 }
 
 interface DragOrigin {
@@ -124,12 +133,15 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
     commands: BarCommands, edit: (this: void) => void): Result<Hud> {
     if (!canEdit()) return fail("The action bar must mount outside combat.");
 
-    const bar = createFrame("Frame", undefined, api.UIParent, "BackdropTemplate");
+    const bar = createFrame("Frame", undefined, api.UIParent);
     bar.SetFrameStrata("MEDIUM");
     bar.SetClampedToScreen(true);
-    bar.SetBackdrop({ bgFile: white, edgeFile: white, edgeSize: 1 });
-    bar.SetBackdropColor(0.055, 0.079, 0.115, 0.98);
-    bar.SetBackdropBorderColor(0.25, 0.33, 0.42, 1);
+    const trayEdge = rounded.create(bar, 8);
+    setBorder(trayEdge, false);
+    const tray = rounded.create(bar, 6, false, "BORDER");
+    tray.SetVertexColor(0.063, 0.09, 0.13, 1);
+    pixelAligned(trayEdge);
+    pixelAligned(tray);
     scope.onDispose(() => {
         if (canEdit()) {
             bar.Hide();
@@ -149,8 +161,10 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
         return defer.value.request();
     });
 
-    const grip = makeControl(bar, "⋮", "Move bar");
-    const gear = makeControl(bar, "⚙", "Edit Kumi Demo");
+    const gripArt = makeControl(bar, "Grip", "Move bar");
+    const gearArt = makeControl(bar, "Gear", "Edit Kumi Demo");
+    const { button: grip } = gripArt;
+    const { button: gear } = gearArt;
     gear.SetScript("OnClick", () => { edit(); });
 
     const slots: ButtonSlot[] = [];
@@ -170,20 +184,26 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
         button.SetAttribute("useOnKeyDown", false);
         button.RegisterForClicks("LeftButtonUp");
         button.RegisterForDrag("LeftButton");
-        const edge = button.CreateTexture(undefined, "BACKGROUND");
+        const edge = rounded.create(button, 6);
         edge.SetAllPoints(button);
         setBorder(edge, false);
+        const face = rounded.create(button, 4, false, "BORDER");
+        face.SetVertexColor(0.051, 0.078, 0.125, 1);
+        pixelAligned(edge);
+        pixelAligned(face);
         const icon = button.CreateTexture(undefined, "ARTWORK");
-        icon.SetPoint("TOPLEFT", button, "TOPLEFT", 2, -2);
-        icon.SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2);
         icon.SetTexCoord(0.08, 0.92, 0.08, 0.92);
-        icon.SetColorTexture(0.055, 0.083, 0.128, 1);
+        pixelAligned(icon);
+        icon.Hide();
+        const mask = button.CreateMaskTexture();
+        mask.SetAllPoints(icon);
+        if (rounded.applyMask(mask, 4)) icon.AddMaskTexture(mask);
         const pulse = createAnimation(icon, presets.popIn(), { scope,
             motion: () => store.field("reducedMotion").value ? "reduced" : "full" });
         const cooldown = createFrame("Cooldown", undefined, button, "CooldownFrameTemplate");
         cooldown.SetAllPoints(button);
         cooldown.EnableMouse(false);
-        const slot: ButtonSlot = { button, edge, icon, cooldown };
+        const slot: ButtonSlot = { button, edge, face, icon, cooldown };
         button.SetScript("OnEnter", () => { hovered = slot; pointerFeedback(); });
         button.SetScript("OnLeave", () => { hovered = undefined; setBorder(edge, false); api.GameTooltip?.Hide(); });
         button.SetScript("OnReceiveDrag", () => {
@@ -200,6 +220,7 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
     }
 
     let currentLayout: Appearance | undefined;
+    let currentPixel = 1;
     let drag: DragOrigin | undefined;
     let placeAfterCombat = false;
 
@@ -207,27 +228,59 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
         const state = store.snapshot();
         const layout = readAppearance(state);
         const previous = currentLayout;
+        const pixel = physicalPixel(bar);
+        const pixelChanged = previous === undefined || currentPixel !== pixel;
+        currentPixel = pixel;
         const geometryChanged = previous === undefined || layout.count !== previous.count
-            || layout.size !== previous.size || layout.vertical !== previous.vertical;
-        if (previous === undefined || layout.x !== previous.x || layout.y !== previous.y || placeAfterCombat) {
-            position(bar, layout.x, layout.y);
-            placeAfterCombat = false;
-        }
+            || layout.size !== previous.size || layout.vertical !== previous.vertical || pixelChanged;
         if (previous === undefined || layout.opacity !== previous.opacity) bar.SetAlpha(layout.opacity / 100);
         if (geometryChanged) {
-            const length = layout.count * layout.size + (layout.count - 1) * gap;
-            bar.SetSize(layout.vertical ? Math.max(layout.size, controlSize) + 2 * pad
-                : length + 2 * (controlSize + gap) + 2 * pad,
-            layout.vertical ? length + 2 * (controlSize + gap) + 2 * pad : layout.size + 2 * pad);
+            const cell = snapPixel(layout.size, pixel);
+            const gutter = snapPixel(gap, pixel);
+            const handle = snapPixel(controlSize, pixel);
+            const padding = snapPixel(pad, pixel);
+            const controlInset = handle + snapPixel(controlGap, pixel);
+            const firstSlot = controlInset + padding;
+            const across = Math.max(cell, handle) + 2 * padding;
+            const cellCenter = snapPixel((across - cell) / 2, pixel);
+            const handleCenter = snapPixel((across - handle) / 2, pixel);
+            if (pixelChanged) {
+                inset(tray, trayEdge, pixel);
+                inset(gripArt.face, gripArt.edge, pixel);
+                inset(gearArt.face, gearArt.edge, pixel);
+                grip.SetSize(handle, handle);
+                gear.SetSize(handle, handle);
+            }
+            const length = layout.count * cell + (layout.count - 1) * gutter + 2 * firstSlot;
+            bar.SetSize(layout.vertical ? across : length, layout.vertical ? length : across);
+            trayEdge.ClearAllPoints();
+            trayEdge.SetPoint("TOPLEFT", bar, "TOPLEFT", layout.vertical ? 0 : controlInset, layout.vertical ? -controlInset : 0);
+            trayEdge.SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", layout.vertical ? 0 : -controlInset, layout.vertical ? controlInset : 0);
             grip.ClearAllPoints();
             gear.ClearAllPoints();
             if (layout.vertical) {
-                grip.SetPoint("TOP", bar, "TOP", 0, -pad);
-                gear.SetPoint("BOTTOM", bar, "BOTTOM", 0, pad);
+                grip.SetPoint("TOPLEFT", bar, "TOPLEFT", handleCenter, 0);
+                gear.SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", handleCenter, 0);
             } else {
-                grip.SetPoint("LEFT", bar, "LEFT", pad, 0);
-                gear.SetPoint("RIGHT", bar, "RIGHT", -pad, 0);
+                grip.SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -handleCenter);
+                gear.SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, -handleCenter);
             }
+            for (let index = 0; index < slots.length; index += 1) {
+                const native = slots[index];
+                if (pixelChanged) {
+                    inset(native.face, native.edge, pixel);
+                    inset(native.icon, native.edge, pixel * 2);
+                }
+                const space = firstSlot + index * (cell + gutter);
+                native.button.ClearAllPoints();
+                native.button.SetPoint("TOPLEFT", bar, "TOPLEFT", layout.vertical ? cellCenter : space, layout.vertical ? -space : -cellCenter);
+                native.button.SetSize(cell, cell);
+                native.button.SetShown(index < layout.count);
+            }
+        }
+        if (geometryChanged || previous?.x !== layout.x || previous?.y !== layout.y || placeAfterCombat) {
+            position(bar, layout.x, layout.y, pixel);
+            placeAfterCombat = false;
         }
         for (let index = 0; index < slotKeys.length; index += 1) {
             const native = slots[index];
@@ -236,13 +289,6 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
                 setAction(native, action);
                 paintCooldown(native);
             }
-            if (!geometryChanged) continue;
-            const space = controlSize + gap + index * (layout.size + gap);
-            native.button.ClearAllPoints();
-            native.button.SetPoint("TOPLEFT", bar, "TOPLEFT", pad + (layout.vertical ? 0 : space),
-                -pad - (layout.vertical ? space : 0));
-            native.button.SetSize(layout.size, layout.size);
-            native.button.SetShown(index < layout.count);
         }
         currentLayout = layout;
     }, { scope, label: "Kumi Demo action bar" });
@@ -285,7 +331,7 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
             const start = drag;
             if (start === undefined || !canEdit()) return;
             const offset = cursorOffset(start);
-            if (offset !== undefined) position(bar, offset.x, offset.y);
+            if (offset !== undefined) position(bar, offset.x, offset.y, currentPixel);
         });
     });
     grip.SetScript("OnDragStop", () => {
@@ -302,6 +348,8 @@ export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi
     scope.onDispose(() => { stopDrag(); });
 
     const subscriptions = [
+        events.on(scope, "UI_SCALE_CHANGED", () => { update.value.request(); }),
+        events.on(scope, "DISPLAY_SIZE_CHANGED", () => { update.value.request(); }),
         events.on(scope, "BAG_UPDATE_DELAYED", repaint),
         events.on(scope, "BAG_UPDATE_COOLDOWN", repaint),
         events.on(scope, "SPELL_UPDATE_COOLDOWN", repaint),

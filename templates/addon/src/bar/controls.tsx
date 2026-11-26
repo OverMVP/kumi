@@ -4,6 +4,7 @@ import { useAnimation } from "@kumi/wow";
 import { presets } from "@kumi/animation";
 import styles from "../../build/bar.styles";
 import { emptyIcon } from "./actions";
+import { artwork } from "./art";
 
 interface ButtonProps {
     width: number;
@@ -28,7 +29,11 @@ export function Control({ width, height = 28, label, accessibleLabel, checked, d
     );
 }
 
-const placeholder = { path: "Interface\\Icons\\INV_Misc_QuestionMark" };
+const empty = artwork("Dot");
+
+export function Glyph({ name, size, classes }: { name: string; size: number; classes?: ClassNames }) {
+    return <image width={size} height={size} src={artwork(name)} className={classes ?? styles.glyph} nativePixelSnap={false} />;
+}
 
 export function ActionIcon({ size, scope, read, reduced }: {
     size: number;
@@ -38,7 +43,7 @@ export function ActionIcon({ size, scope, read, reduced }: {
 }) {
     const feedback = useAnimation(presets.popIn(), { motion: () => reduced?.value === true ? "reduced" : "full" });
     let stop: (() => void) | undefined;
-    return <image width={size} height={size} src={placeholder} ref={texture => {
+    return <image width={size} height={size} src={empty} nativePixelSnap={false} ref={texture => {
         stop?.();
         stop = undefined;
         feedback.ref(texture);
@@ -46,8 +51,11 @@ export function ActionIcon({ size, scope, read, reduced }: {
         let previous: number | undefined;
         const watched = scope.watchEffect(() => {
             const icon = read() ?? emptyIcon;
-            texture.SetTexture(icon);
-            texture.SetAlpha(icon === emptyIcon ? 0.26 : 1);
+            if (icon !== emptyIcon) {
+                texture.SetTexture(icon);
+                texture.SetTexCoord(0.08, 0.92, 0.08, 0.92);
+            }
+            texture.SetShown(icon !== emptyIcon);
             if (previous !== undefined && previous !== icon) feedback.play();
             previous = icon;
         });

@@ -1,7 +1,7 @@
 
 import { fail, type Result } from "@kumi/core";
 import { createStateStore, type StateStore } from "@kumi/state";
-import { savedVariablesStorage } from "@kumi/wow";
+import { luaString, savedVariablesStorage } from "@kumi/wow";
 
 export type ActionKind = "item" | "spell" | "toy";
 export type Action = { readonly kind: ActionKind; readonly id: number };
@@ -61,12 +61,19 @@ export function actionId(id: number | undefined): id is number {
     return id !== undefined && Number.isFinite(id) && id > 0 && id <= 2147483647 && Math.floor(id) === id;
 }
 
+export function parseActionId(text: string): number | undefined {
+    // Number(name) can produce an invalid Lua number. Never send text, NaN, or infinity to a native ID parameter.
+    if (luaString.match(text, "^[0-9]+$") === undefined) return undefined;
+    const id = Number(text);
+    return actionId(id) ? id : undefined;
+}
+
 export function readSlot(value: string): Action | undefined {
     const split = value.indexOf(":");
     if (split <= 0) return undefined;
     const kind = value.slice(0, split);
-    const id = Number(value.slice(split + 1));
-    return actionKind(kind) && actionId(id) ? { kind, id } : undefined;
+    const id = parseActionId(value.slice(split + 1));
+    return actionKind(kind) && id !== undefined ? { kind, id } : undefined;
 }
 
 export function writeSlot(store: BarStore, index: number, action?: Action): Result<void> {

@@ -3,11 +3,12 @@ import { ok, type Result, type Runtime, type RuntimeScope, type UIElement } from
 import { useForm } from "@kumi/form";
 import { createRouter } from "@kumi/router";
 import { computed, ref, type ReadonlyRef } from "@kumi/state";
-import { api, createFrame, mountNative, type Button, type EventApi, type NativeViewOptions } from "@kumi/wow";
+import { api, createFrame, mountNative, physicalPixel, reveal, snapPixel, type Button, type EventApi, type Frame, type NativeViewOptions } from "@kumi/wow";
 import styles from "../../build/bar.styles";
 import { actionIcon, canEdit } from "./actions";
 import type { BarCommands } from "./commands";
-import { ActionIcon, Control } from "./controls";
+import { artwork, drawGlyph, rounded, uiFont } from "./art";
+import { ActionIcon, Control, Glyph } from "./controls";
 import { searchActions, type SearchResult } from "./search";
 import { appearanceDefaults, readAppearance, readSlot, slotKeys, type ActionKind, type Appearance, type BarStore } from "./state";
 
@@ -29,21 +30,25 @@ export interface Editor {
 }
 
 const width = 520;
-const height = 445;
+const height = 464;
 
-function shell(context: EditorContext, content: UIElement) {
+function shell(context: EditorContext, content: UIElement, footer: UIElement) {
     return (
         <div className={styles.editor}>
-            <div className={styles.header}>
-                <span className={styles.brand}>Kumi Demo</span>
+            <div nativeRoundedArt className={styles.header}>
+                <span className={styles.brand}>KUMI DEMO</span>
                 <span className={styles.title}>Quick bar</span>
-                <Control width={32} label="×" onClick={context.close} classes={styles.close} />
+                <Control width={26} height={26} accessibleLabel="Close" onClick={context.close} classes={styles.close}>
+                    <Glyph name="Close" size={17} />
+                </Control>
             </div>
+            <div className={styles.rule} />
             <div className={styles.tabs}>
                 <Control width={86} label="Actions" checked={context.path === "/actions"} onClick={() => context.navigate("/actions")} />
                 <Control width={108} label="Appearance" checked={context.path === "/appearance"} onClick={() => context.navigate("/appearance")} />
             </div>
             {content}
+            {footer}
         </div>
     );
 }
@@ -53,6 +58,8 @@ const sources = [
     { kind: "spell", tab: "Spells" },
     { kind: "toy", tab: "Toys" },
 ] as const;
+
+const sourceNames: Record<ActionKind, string> = { item: "Bag item", spell: "Spell", toy: "Toy" };
 
 function actionsPage(this: void, context: EditorContext) {
     const { store, scope, commands } = context;
@@ -103,10 +110,10 @@ function actionsPage(this: void, context: EditorContext) {
         const slot = index;
         const stored = store.field(slotKeys[slot]);
         slotButtons.push(
-            <Control width={38} height={38} classes={styles.slot} checked={computed(() => selected.value === slot)}
+            <Control width={42} height={42} classes={styles.slot} checked={computed(() => selected.value === slot)}
                 accessibleLabel={"Slot " + String(slot + 1)} onClick={() => pick(slot)}
                 ref={button => { if (button !== undefined) (button as DropButton).SetScript("OnReceiveDrag", () => pick(slot)); }}>
-                <ActionIcon size={28} scope={scope} reduced={store.field("reducedMotion")} read={() => actionIcon(readSlot(stored.value))} />
+                <ActionIcon size={36} scope={scope} reduced={store.field("reducedMotion")} read={() => actionIcon(readSlot(stored.value))} />
             </Control>,
         );
     }
@@ -114,45 +121,58 @@ function actionsPage(this: void, context: EditorContext) {
     const empty = computed(() => results.value.length === 0);
     const emptyText = computed(() => query.value.value === "" ? "Enter a name or ID, or drop an action onto a slot." : "No matching actions.");
     const assignDisabled = computed(() => context.locked.value || actionId.value === 0);
-    const footer = computed(() => context.locked.value ? "Editing resumes after combat." : message.value);
+    const footer = computed(() => context.locked.value ? "Editing resumes after combat." : message.value || "Drag an action onto any slot");
 
     return shell(context, (
         <div className={styles.body}>
             <div className={styles.row}>{slotButtons}</div>
             <div className={styles.rule} />
-            <div className={styles.row}>
+            <div className={styles.sourceTabs}>
                 {sources.map(source => (
                     <Control key={source.kind} width={81} label={source.tab} checked={computed(() => kind.value === source.kind)}
-                        onClick={() => { kind.value = source.kind; actionId.value = 0; message.value = ""; refresh(); }} />
+                        onClick={() => {
+                            if (kind.value === source.kind) return;
+                            scope.frameJobs.cancel(searchJob);
+                            kind.value = source.kind;
+                            query.onChange("");
+                            message.value = "";
+                            refresh();
+                        }} />
                 ))}
             </div>
-            <input unstyled type="search" label="Action name or ID" placeholder="Search by name or ID" maxLetters={160}
-                className={styles.search} value={query.value} onChange={value => {
-                    query.onChange(value);
-                    message.value = "";
-                    queueSearch();
-                }} onEnter={() => { refresh(); assign(); }} onEscape={context.close} />
+            <div className={styles.searchRow}>
+                <input unstyled type="search" label="Action name or ID" placeholder="Search by name or ID" maxLetters={160}
+                    className={styles.search} value={query.value} onChange={value => {
+                        query.onChange(value);
+                        message.value = "";
+                        queueSearch();
+                    }} onEnter={() => { refresh(); assign(); }} onEscape={context.close} />
+            </div>
             <div className={styles.results}>
                 <span className={styles.copy} shown={empty} value={emptyText} />
                 {results.value.map(row => (
-                    <Control key={row.id} width={486} height={36} classes={styles.result}
+                    <Control key={row.id} width={486} height={42} classes={styles.result}
                         checked={computed(() => row.id === actionId.value)} accessibleLabel={row.name}
                         onClick={() => { actionId.value = row.id; }}>
                         <div className={styles.resultBody}>
-                            <ActionIcon size={24} scope={scope} read={() => row.icon} />
-                            <span className={styles.resultName} value={row.name} />
+                            <ActionIcon size={32} scope={scope} read={() => row.icon} />
+                            <div className={styles.resultCopy}>
+                                <span className={styles.resultName} value={row.name} />
+                                <span className={styles.resultKind} value={computed(() => sourceNames[kind.value])} />
+                            </div>
                         </div>
                     </Control>
                 ))}
             </div>
-            <div className={styles.footer}>
-                <span className={styles.feedback} value={footer} />
-                <Control width={82} label="Assign" disabled={assignDisabled} classes={styles.primary} onClick={assign} />
-                <Control width={64} label="Clear" disabled={context.locked} onClick={() => {
-                    const result = commands.assign(selected.value);
-                    message.value = result.ok ? "Slot cleared" : result.reason;
-                }} />
-            </div>
+        </div>
+    ), (
+        <div className={styles.footer}>
+            <span className={styles.feedback} value={footer} />
+            <Control width={96} label="Assign" disabled={assignDisabled} classes={styles.primary} onClick={assign} />
+            <Control width={78} label="Clear" disabled={context.locked} onClick={() => {
+                const result = commands.assign(selected.value);
+                message.value = result.ok ? "Slot cleared" : result.reason;
+            }} />
         </div>
     ));
 }
@@ -160,13 +180,17 @@ function actionsPage(this: void, context: EditorContext) {
 const rangeSkin: NonNullable<NativeViewOptions["rangeSkin"]> = {
     control: styles.slider,
     caption: styles.copy,
-    thumbSize: 12,
-    render: () => ({ track: <div className={styles.track} />, fill: <div className={styles.fill} />, thumb: <div className={styles.thumb} /> }),
+    thumbSize: 16,
+    render: () => ({
+        track: <div fullWidth anchor={{ point: "CENTER" }} className={styles.track} />,
+        fill: <div fullWidth anchor={{ point: "CENTER" }} className={styles.fill} />,
+        thumb: <Glyph name="Dot" size={16} classes={styles.thumb} />,
+    }),
 };
 
 function appearancePage(this: void, context: EditorContext) {
     const form = useForm({ defaultValues: readAppearance(context.store.snapshot()) });
-    const saved = ref("");
+    const saved = ref("Changes saved");
     const message = computed(() => context.locked.value ? "Editing resumes after combat." : saved.value);
 
     function change(patch: Partial<Appearance>) {
@@ -186,9 +210,11 @@ function appearancePage(this: void, context: EditorContext) {
         return (
             <div className={styles.setting}>
                 <span className={styles.settingLabel} value={label} />
-                <input type="range" hideLabel width={240} height={20} min={min} max={max} step={1} label={label}
+                <input type="range" hideLabel width={254} height={24} min={min} max={max} step={1} label={label}
                     value={value} disabled={context.locked} onChange={write} />
-                <span className={styles.settingValue} value={computed(() => String(value.value) + suffix)} />
+                <div className={styles.chip}>
+                    <span className={styles.settingValue} value={computed(() => String(value.value) + suffix)} />
+                </div>
             </div>
         );
     }
@@ -200,25 +226,31 @@ function appearancePage(this: void, context: EditorContext) {
             {setting("Opacity", opacity.value, 30, 100, "%", opacity => change({ opacity }))}
             <div className={styles.setting}>
                 <span className={styles.settingLabel}>Orientation</span>
-                <Control width={109} label="Horizontal" checked={computed(() => !vertical.value.value)}
+                <Control width={123} label="Horizontal" checked={computed(() => !vertical.value.value)}
                     disabled={context.locked} onClick={() => change({ vertical: false })} />
-                <Control width={109} label="Vertical" checked={vertical.value}
+                <Control width={123} label="Vertical" checked={vertical.value}
                     disabled={context.locked} onClick={() => change({ vertical: true })} />
             </div>
             <div className={styles.setting}>
                 <span className={styles.settingLabel}>Reduce motion</span>
-                <Control width={68} checked={reduceMotion.value} disabled={context.locked} accessibleLabel="Reduce motion"
-                    label={computed(() => reduceMotion.value.value ? "On" : "Off")}
-                    onClick={() => change({ reducedMotion: !reduceMotion.value.value })} />
+                <div className={styles.spacer} />
+                <Control width={46} height={22} checked={reduceMotion.value} disabled={context.locked} accessibleLabel="Reduce motion"
+                    classes={styles.switch} onClick={() => change({ reducedMotion: !reduceMotion.value.value })}>
+                    <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOff}
+                        shown={computed(() => !reduceMotion.value.value)} />
+                    <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOn}
+                        shown={reduceMotion.value} />
+                </Control>
             </div>
-            <div className={styles.footer}>
-                <span className={styles.feedback} value={message} />
-                <Control width={72} label="Reset" disabled={context.locked} onClick={() => {
-                    const result = context.commands.reset();
-                    if (result.ok) form.setValues(appearanceDefaults());
-                    saved.value = result.ok ? "Appearance reset" : result.reason;
-                }} />
-            </div>
+        </div>
+    ), (
+        <div className={styles.footer}>
+            <span className={styles.feedback} value={message} />
+            <Control width={72} label="Reset" disabled={context.locked} onClick={() => {
+                const result = context.commands.reset();
+                if (result.ok) form.setValues(appearanceDefaults());
+                saved.value = result.ok ? "Appearance reset" : result.reason;
+            }} />
         </div>
     ));
 }
@@ -240,10 +272,25 @@ export function createEditor(runtime: Runtime, scope: RuntimeScope, events: Even
     const unlockedEvent = events.on(scope, "PLAYER_REGEN_ENABLED", refreshCombat);
     if (!unlockedEvent.ok) return unlockedEvent;
 
-    const host = createFrame("Frame", undefined, api.UIParent);
+    const parent = api.UIParent as Frame;
+    const host = createFrame("Frame", undefined, parent);
     host.SetFrameStrata("DIALOG");
+    host.SetClampedToScreen(true);
     host.SetSize(width, height);
-    host.SetPoint("CENTER", api.UIParent, "CENTER", 0, 70);
+    function placeHost() {
+        const pixel = physicalPixel(host);
+        const screenWidth = reveal(parent.GetWidth());
+        const screenHeight = reveal(parent.GetHeight());
+        host.ClearAllPoints();
+        if (screenWidth === undefined || screenHeight === undefined) host.SetPoint("CENTER", parent, "CENTER", 0, 70);
+        else host.SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", snapPixel((screenWidth - width) / 2, pixel),
+            snapPixel((screenHeight - height) / 2 + 70, pixel));
+    }
+    placeHost();
+    const zoom = events.on(scope, "UI_SCALE_CHANGED", placeHost);
+    if (!zoom.ok) return zoom;
+    const screen = events.on(scope, "DISPLAY_SIZE_CHANGED", placeHost);
+    if (!screen.ok) return screen;
     host.Hide();
     let page: Page = "/actions";
     let view: { dispose(this: void): Result<void> } | undefined;
@@ -260,7 +307,14 @@ export function createEditor(runtime: Runtime, scope: RuntimeScope, events: Even
         host.Show();
         const mounted = mountNative(host, runtime, viewScope => router.render(path,
             { scope: viewScope, store, events, commands, locked, path, navigate, close })!, {
-            cssFlow: true, initialLayout: "sync", rangeSkin, reduceMotion: () => store.field("reducedMotion").value,
+            cssFlow: true, initialLayout: "sync", rounded, rangeSkin, fontSize: uiFont,
+            input: (edit, _props, _scope, hint) => {
+                uiFont(edit, 15);
+                if (hint !== undefined) uiFont(hint, 14);
+                drawGlyph(edit, "Search", 20, 10);
+            },
+            inputSkin: { unstyled: true, control: styles.search, caption: styles.searchHint },
+            reduceMotion: () => store.field("reducedMotion").value,
         });
         if (mounted.ok) view = mounted.value;
         else {

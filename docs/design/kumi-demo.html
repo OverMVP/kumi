@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kumi Demo layout reference</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --board: #0c121d; --panel: #101721; --header: #17212e;
+    --control: #1b2533; --raised: #263345; --line: #405168;
+    --text: #edf2fb; --muted: #a7bdd3; --gold: #efbf68;
+    font: 14px/1.3 system-ui, sans-serif; color: var(--text); background: var(--board);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; }
+  main { display: grid; gap: 42px; margin: auto; width: max-content; }
+  .scene { display: flex; align-items: center; gap: 24px; }
+  .bar, .slots, .tabs, .group, .footer { display: flex; align-items: center; gap: 6px; }
+  .bar { width: 332px; }
+  .bar .slots { padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .hud { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--line); border-radius: 6px; background: var(--control); color: var(--muted); }
+  .slot { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid #536682; border-radius: 5px; background: #0d1420; }
+  .editor { width: 520px; height: 464px; overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  header { height: 36px; display: flex; flex: none; align-items: center; gap: 12px; padding: 0 16px; background: var(--header); border-bottom: 1px solid var(--line); }
+  .brand { color: var(--gold); font-size: 15px; font-weight: 700; }
+  .title { color: var(--muted); font-size: 16px; flex: 1; }
+  button, input { font: inherit; color: inherit; }
+  button { height: 28px; padding: 0 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--control); }
+  .close { width: 26px; padding: 0; color: var(--muted); border: 0; background: transparent; font-size: 21px; }
+  .tabs { margin: 9px 10px 0; border-bottom: 1px solid var(--line); }
+  .tabs button { border-radius: 4px 4px 0 0; color: var(--muted); }
+  .selected, .tabs .selected { color: var(--text); border-color: var(--gold); background: #483921; }
+  .content { display: flex; flex: 1; flex-direction: column; gap: 10px; padding: 15px 16px 0; min-height: 0; }
+  .editor .slot { width: 42px; height: 42px; }
+  .rule { margin: 4px 0; border-top: 1px solid var(--line); }
+  .content .tabs { margin: 0; }
+  .search { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border: 1px solid #536682; border-radius: 6px; background: var(--control); }
+  .search input { flex: 1; border: 0; background: transparent; }
+  .result { display: flex; align-items: center; gap: 10px; height: 45px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+  .result .slot { width: 34px; height: 34px; }
+  small, .status { color: var(--muted); font-size: 13px; }
+  .setting { display: flex; align-items: center; gap: 12px; height: 50px; border-bottom: 1px solid var(--line); }
+  .setting > span:first-child { width: 142px; }
+  .setting .group { display: flex; flex: 1; justify-content: flex-end; }
+  .setting .orientation { justify-content: flex-start; }
+  .orientation button { width: 127px; }
+  .track { flex: 1; height: 6px; position: relative; border-radius: 4px; background: #3a485a; }
+  .track i { display: block; position: relative; width: var(--fill); height: 100%; border-radius: inherit; background: var(--gold); }
+  .track i::after, .switch::after { position: absolute; content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--gold); }
+  .track i::after { right: -7px; top: -5px; }
+  .chip { display: grid; place-items: center; width: 57px; height: 28px; margin-left: 9px; border: 1px solid var(--line); border-radius: 6px; }
+  .switch { position: relative; height: 22px; width: 44px; border-radius: 11px; }
+  .switch::after { left: 3px; top: 2px; background: #91a6be; }
+  .footer { margin: auto 10px 0; padding: 9px 6px 12px; border-top: 1px solid var(--line); }
+  .status { flex: 1; }
+  .primary { width: 96px; border-color: #aa7a36; background: #936222; }
+  .clear { width: 78px; }
+  @media (max-width: 930px) { .scene { flex-direction: column; align-items: flex-start; } }
+</style>
+<main>
+  <section class="scene" aria-label="Actions">
+    <div class="bar" aria-label="Quick bar preview">
+      <div class="hud" aria-label="Move bar">⠿</div>
+      <div class="slots">
+        <div class="slot">◈</div><div class="slot">◉</div><div class="slot">✦</div>
+        <div class="slot"></div><div class="slot selected"></div><div class="slot">◐</div>
+      </div>
+      <div class="hud" aria-label="Open settings">⚙</div>
+    </div>
+    <article class="editor">
+      <header><strong class="brand">KUMI DEMO</strong><span class="title">Quick bar</span><button class="close" aria-label="Close">×</button></header>
+      <nav class="tabs"><button class="selected">Actions</button><button>Appearance</button></nav>
+      <div class="content">
+        <div class="slots">
+          <div class="slot">◈</div><div class="slot selected">◉</div><div class="slot">✦</div>
+          <div class="slot"></div><div class="slot">✧</div><div class="slot">◐</div>
+        </div>
+        <div class="rule"></div>
+        <nav class="tabs"><button class="selected">Bags</button><button>Spells</button><button>Toys</button></nav>
+        <label class="search"><span aria-hidden="true">⚲</span><input aria-label="Action name or ID" value="Hearthstone"></label>
+        <div class="result"><div class="slot">◈</div><div>Hearthstone<br><small>Bag item</small></div></div>
+      </div>
+      <div class="footer"><span class="status">Drag an action onto any slot</span><button class="primary">Assign</button><button class="clear">Clear</button></div>
+    </article>
+  </section>
+  <section class="scene" aria-label="Appearance">
+    <div class="bar" aria-label="Quick bar preview">
+      <div class="hud" aria-label="Move bar">⠿</div>
+      <div class="slots">
+        <div class="slot">◈</div><div class="slot">◉</div><div class="slot">✦</div>
+        <div class="slot"></div><div class="slot">✧</div><div class="slot">◐</div>
+      </div>
+      <div class="hud selected" aria-label="Open settings">⚙</div>
+    </div>
+    <article class="editor">
+      <header><strong class="brand">KUMI DEMO</strong><span class="title">Quick bar</span><button class="close" aria-label="Close">×</button></header>
+      <nav class="tabs"><button>Actions</button><button class="selected">Appearance</button></nav>
+      <div class="content">
+        <div class="setting"><span>Slots</span><div class="track" style="--fill:56%"><i></i></div><output class="chip">6</output></div>
+        <div class="setting"><span>Icon size</span><div class="track" style="--fill:50%"><i></i></div><output class="chip">40</output></div>
+        <div class="setting"><span>Opacity</span><div class="track" style="--fill:100%"><i></i></div><output class="chip">100%</output></div>
+        <div class="setting"><span>Orientation</span><div class="group orientation"><button class="selected">Horizontal</button><button>Vertical</button></div></div>
+        <div class="setting"><span>Reduce motion</span><div class="group"><button class="switch" role="switch" aria-checked="false" aria-label="Reduce motion"></button></div></div>
+      </div>
+      <div class="footer"><span class="status">Changes saved</span><button>Reset</button></div>
+    </article>
+  </section>
+</main>
+</html>

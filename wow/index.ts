@@ -67,6 +67,7 @@ export type { FrameStrata } from "./frame-layer";
 export type { CreateScrollArea, ScrollArea } from "./scroll-view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
+export { physicalPixel, snapPixel, watchDisplayMetrics } from "./pixel";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";

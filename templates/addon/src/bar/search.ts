@@ -1,7 +1,7 @@
 
-import { api, reveal } from "@kumi/wow";
+import { api, luaString, reveal } from "@kumi/wow";
 import { actionIcon, validateAction } from "./actions";
-import { actionId, type Action, type ActionKind } from "./state";
+import { actionId, parseActionId, type Action, type ActionKind } from "./state";
 
 export interface SearchResult extends Action {
     readonly name: string;
@@ -21,8 +21,8 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
     const matches: SearchResult[] = [];
     if (text === "") return matches;
 
-    const exactId = Number(text);
-    if (actionId(exactId)) {
+    const exactId = parseActionId(text);
+    if (exactId !== undefined) {
         const action = { kind, id: exactId };
         if (validateAction(action).ok) {
             const name = getName(kind, exactId) ?? kind + " #" + String(exactId);
@@ -35,9 +35,9 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
     const seen = new Set<number>();
     function add(id: number | undefined, label?: string) {
         if (!actionId(id) || seen.has(id) || matches.length >= limit) return;
-        seen.add(id);
         const name = label ?? getName(kind, id);
         if (name === undefined || !name.toLowerCase().includes(needle)) return;
+        seen.add(id);
         matches.push({ kind, id, name, icon: actionIcon({ kind, id }) });
     }
 
@@ -47,8 +47,16 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
             const entries = reveal(api.C_Container.GetContainerNumSlots(bag)) ?? 0;
             for (let index = 1; index <= entries && matches.length < limit; index += 1) {
                 const item = reveal(api.C_Container.GetContainerItemInfo(bag, index));
-                add(reveal(item?.itemID));
+                const id = reveal(item?.itemID);
+                if (!actionId(id)) continue;
+                const link = reveal(item?.hyperlink);
+                add(id, link === undefined ? undefined : luaString.match(link, "|h%[(.-)%]|h"));
             }
+        }
+        if (matches.length === 0) {
+            const [item] = api.C_Item.GetItemInfoInstant(text);
+            const id = reveal(item);
+            if (actionId(id) && validateAction({ kind, id }).ok) add(id, getName(kind, id) ?? text);
         }
         return matches;
     }

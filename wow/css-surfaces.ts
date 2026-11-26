@@ -9,6 +9,7 @@ import type { RGBA } from "../utils/colors";
 import { readCssColor } from "./css-color";
 import type { Frame, MaskTexture, Texture } from "./frames";
 import { isSecret, reveal } from "./native";
+import { snapPixel } from "./pixel";
 import type { RoundedTextures } from "./rounded-texture";
 
 type Insets = readonly [top: number, right: number, bottom: number, left: number];
@@ -37,6 +38,7 @@ export interface CssSurfaceOptions {
     readonly color?: boolean;
     readonly image?: boolean;
     readonly borderState?: boolean;
+    readonly pixelSize?: (this: void) => number;
 }
 
 export interface CssSurface {
@@ -190,6 +192,10 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         let part = parts[index];
         if (part === undefined) {
             part = makeLayer("BORDER", -8, true);
+            if (options.pixelSize !== undefined) {
+                part.texture.SetSnapToPixelGrid?.(false);
+                part.texture.SetTexelSnappingBias?.(0);
+            }
             parts.push(part);
         }
         part.texture.ClearAllPoints();
@@ -261,10 +267,10 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         if (isSecret(radius) || !Number.isFinite(radius) || radius < 0) return fail("Invalid CSS border radius");
         const read = readBorder(border, options.environment);
         if (!read.ok) return read;
-        const { insets, colors } = read.value;
+        const { insets: logical, colors } = read.value;
         if (artwork !== undefined) {
             const edge = colors.top;
-            if (border !== undefined && (!insets.every(amount => amount === 1) || edge === undefined
+            if (border !== undefined && (!logical.every(amount => amount === 1) || edge === undefined
                 || !borderSides.every(side => colors[side]?.literal === edge.literal))) {
                 return fail("Native rounded art requires a uniform 1px CSS border");
             }
@@ -290,6 +296,10 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             });
             return configured;
         }
+        const pixel = border === undefined ? undefined : options.pixelSize?.();
+        const snap = (value: number) => value === 0 || pixel === undefined ? value
+            : value === 1 ? pixel : Math.max(pixel, snapPixel(value, pixel));
+        const insets: Insets = pixel === undefined ? logical : [snap(logical[0]), snap(logical[1]), snap(logical[2]), snap(logical[3])];
         const configured = scope.protect(() => {
             if (radius !== previousRadius || !sameInsets(previousInsets, insets)) {
                 const masked = setMask(radius > 0 ? radius : insets.some(value => value > 0) ? 0 : undefined);

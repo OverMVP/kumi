@@ -39,6 +39,8 @@ The addon's TOC declares `__ADDON_DB__` as its SavedVariables table. WoW restore
 | [src/bar/actions.ts](src/bar/actions.ts) | Read and validate cursor payloads, icons, descriptions, and cooldowns through the WoW adapter. |
 | [src/bar/hud.ts](src/bar/hud.ts) | Prepare ten protected buttons once. Reconcile shown slots and secure attributes outside combat. Scoped game events refresh icons and cooldowns. |
 | [src/bar/bar.scss](src/bar/bar.scss) | Sass controls the editor's spacing, typography, and colors. |
+| [src/bar/art.ts](src/bar/art.ts) | The editor and HUD share native texture paths, rounded art, and a font setup that uses the requested glyph size. |
+| [scripts/art.mjs](scripts/art.mjs) | The build writes the addon's antialiased TGA icons and corners to `Art/`. |
 | [scripts/build.mjs](scripts/build.mjs) | Sass and Kumi turn the stylesheet into typed classes. Kumi compiles TSX and TypeScript to Lua 5.1 and assembles the TOC. |
 
 The editor uses automatic JSX. Import the components and hooks you use; Kumi supplies the JSX factory at compile time. The editor uses stylesheet classes for layout. The HUD uses native anchors for its protected buttons.

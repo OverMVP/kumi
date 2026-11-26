@@ -6,6 +6,7 @@ import postcss from "postcss";
 import { compile } from "sass";
 import { compileCssDeclarations } from "__KUMI_PACKAGE__/builder/css-v1.mjs";
 import { compareStyleStates, parseLocalStyleSelector } from "__KUMI_PACKAGE__/builder/style-states.mjs";
+import { writeArt } from "./art.mjs";
 
 const cli = fileURLToPath(import.meta.resolve("__KUMI_PACKAGE__/scripts/kumi-cli.mjs"));
 const mode = process.argv[2];
@@ -23,19 +24,30 @@ function styles() {
     const source = "src/bar/bar.scss";
     const classes = {};
     const css = postcss.parse(compile(source).css, { from: source });
+    const rules = new Map();
     const states = new Map();
     css.walkRules(rule => {
-        const declarations = rule.nodes.filter(node => node.type === "decl");
         for (const selector of rule.selectors) {
             const { name, when } = parseLocalStyleSelector(selector);
-            const style = compileCssDeclarations(declarations, { state: when.length !== 0 });
-            if (when.length === 0) classes[name] = { className: name, ...style };
-            else {
-                if (!states.has(name)) states.set(name, []);
-                states.get(name).push({ when, paint: style });
+            const key = name + ":" + when.join(":");
+            if (!rules.has(key)) rules.set(key, { name, when, declarations: new Map() });
+            const { declarations } = rules.get(key);
+            for (const node of rule.nodes) {
+                if (node.type !== "decl") continue;
+                // A later declaration wins and retains its order relative to shorthands.
+                declarations.delete(node.prop);
+                declarations.set(node.prop, node);
             }
         }
     });
+    for (const { name, when, declarations } of rules.values()) {
+        const style = compileCssDeclarations([...declarations.values()], { state: when.length !== 0 });
+        if (when.length === 0) classes[name] = { className: name, ...style };
+        else {
+            if (!states.has(name)) states.set(name, []);
+            states.get(name).push({ when, paint: style });
+        }
+    }
     for (const [name, variants] of states) {
         const base = classes[name] ??= { className: name };
         base.stateStyles = variants.sort(compareStyleStates);
@@ -53,6 +65,7 @@ if (mode === "build") {
     mkdirSync(addon, { recursive: true });
     pack("compile", "src/app/main.tsx", "--tsconfig", "tsconfig.json", "--addon-entry",
         "--compile-output", addon + "/__ADDON_NAME__.lua");
+    writeArt(addon);
     copyFileSync("__ADDON_NAME__.toc", addon + "/__ADDON_NAME__.toc");
     console.log("Addon available at " + addon);
 }

@@ -1,116 +1,126 @@
-
-$window: #111a28;
-$raised: #202b3d;
-$slot: #141d2a;
-$line: #40536b;
-$muted: #9fb3cd;
+$panel: #101721;
+$header: #17212e;
+$control: #1b2533;
+$raised: #263345;
+$line: #405168;
+$edge: #536682;
 $text: #edf2fb;
+$muted: #a7bdd3;
 $gold: #efbf68;
 
 .editor {
     display: flex;
     flex-direction: column;
-    gap: 10px;
     width: 520px;
-    height: 445px;
-    padding: 16px;
-    background-color: $window;
+    height: 464px;
+    background-color: $panel;
     border: 1px solid $line;
+    border-radius: 8px;
 }
 .header {
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 32px;
+    height: 36px;
+    padding: 0 16px;
+    margin: 1px 1px 0;
+    background-color: $header;
+    border-radius: 6px;
 }
 .brand {
+    width: 114px;
     font-size: 15px;
+    text-align: left;
+    white-space: nowrap;
     color: $gold;
 }
 .title {
     flex-grow: 1;
-    font-size: 19px;
-    color: $text;
+    font-size: 16px;
+    text-align: left;
+    color: $muted;
 }
 .close {
-    background-color: $slot;
-    border: 1px solid $line;
-    font-size: 19px;
-    color: $muted;
+    background-color: $header;
+    border-radius: 4px;
 }
 .close:hover {
     background-color: $raised;
-    color: $text;
 }
-.tabs {
+.glyph { color: $muted; }
+.tabs, .sourceTabs {
     display: flex;
-    gap: 6px;
-    padding: 0 0 6px;
+    align-items: center;
+    gap: 7px;
     border-bottom: 1px solid $line;
 }
+.tabs { padding: 9px 16px 0; }
 .body, .appearance {
     display: flex;
     flex-direction: column;
-    gap: 8px;
     flex-grow: 1;
     min-height: 0;
+    padding: 15px 16px 0;
 }
+.body { gap: 10px; }
 .row {
     display: flex;
-    gap: 6px;
     align-items: center;
+    gap: 6px;
 }
 .rule {
     width: 100%;
     height: 1px;
     background-color: $line;
 }
-.control {
-    background-color: $slot;
+.control, .primary {
     border: 1px solid $line;
-    font-size: 13px;
+    border-radius: 4px;
+    font-size: 14px;
     color: $text;
 }
-.control:hover {
-    background-color: $raised;
-}
+.control { background-color: $control; }
+.control:hover { background-color: $raised; }
 .control:checked {
-    background-color: #3a3024;
+    background-color: #483921;
     border-color: $gold;
-}
-.control:disabled {
-    opacity: 0.45;
 }
 .primary {
-    background-color: #725026;
-    border: 1px solid $gold;
-    font-size: 13px;
-    color: #fff3dc;
+    background-color: #936222;
+    border: 1px solid #aa7a36;
 }
-.primary:hover {
-    background-color: #9b7239;
-}
-.primary:disabled {
-    opacity: 0.45;
-}
+.primary:hover { background-color: #ad7528; }
+.control:disabled, .primary:disabled, .switch:disabled { opacity: 0.55; }
 .slot {
-    background-color: $slot;
-    border: 1px solid $line;
+    border: 1px solid $edge;
+    border-radius: 6px;
+    background-color: #0d1420;
 }
-.slot:hover, .slot:checked {
-    border-color: $gold;
+.slot:hover, .slot:checked { border-color: $gold; }
+.searchRow {
+    display: flex;
+    width: 100%;
+    height: 32px;
 }
 .search {
     width: 100%;
     height: 32px;
-    padding: 0 11px;
-    background-color: #182332;
-    border: 1px solid $line;
+    padding: 0 11px 0 37px;
+    background-color: $control;
+    border: 1px solid $edge;
+    border-radius: 6px;
     color: $text;
-    font-size: 14px;
 }
-.search:focus {
-    border-color: $gold;
+.search:focus { border-color: $gold; }
+.searchHint {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 37px;
+    right: 11px;
+    font-size: 14px;
+    text-align: left;
+    color: $muted;
 }
 .results {
     display: flex;
@@ -120,16 +130,12 @@ $gold: #efbf68;
     min-height: 0;
 }
 .result {
-    background-color: $slot;
     border: 1px solid $line;
-}
-.result:hover {
+    border-radius: 6px;
     background-color: $raised;
 }
-.result:checked {
-    background-color: $raised;
-    border-color: $gold;
-}
+.result:hover { background-color: #314057; }
+.result:checked { border-color: $gold; }
 .resultBody {
     display: flex;
     align-items: center;
@@ -138,69 +144,96 @@ $gold: #efbf68;
     height: 100%;
     padding: 5px 8px;
 }
-.resultName {
-    width: 410px;
-    font-size: 14px;
-    color: $text;
+.resultCopy {
+    display: flex;
+    flex-direction: column;
+    width: 420px;
+}
+.resultName, .resultKind {
     text-align: left;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-.copy {
+.resultName {
+    height: 17px;
+    font-size: 15px;
+    color: $text;
+}
+.resultKind {
+    height: 14px;
     font-size: 12px;
     color: $muted;
 }
-.preview {
-    display: flex;
-    flex-direction: row;
-    gap: 10px;
-    padding: 8px;
-    background-color: $raised;
+.copy, .feedback {
+    text-align: left;
+    font-size: 13px;
+    color: $muted;
 }
 .footer {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 0 0;
+    gap: 9px;
+    height: 48px;
+    padding: 8px 16px 11px;
     border-top: 1px solid $line;
 }
-.feedback {
-    flex-grow: 1;
-    font-size: 12px;
-    color: $muted;
-}
+.feedback, .spacer { flex-grow: 1; }
 .setting {
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 41px;
+    gap: 12px;
+    height: 50px;
     border-bottom: 1px solid $line;
 }
 .settingLabel {
-    width: 145px;
+    width: 142px;
     text-align: left;
-    font-size: 14px;
+    font-size: 15px;
     color: $text;
+}
+.chip {
+    width: 58px;
+    height: 28px;
+    border: 1px solid $line;
+    border-radius: 6px;
+    background-color: #141d29;
 }
 .settingValue {
-    width: 61px;
-    text-align: right;
+    width: 56px;
+    height: 28px;
+    text-align: center;
     font-size: 14px;
     color: $text;
 }
-.slider {
-    background-color: $window;
+.switch {
+    border: 1px solid $edge;
+    border-radius: 11px;
+    background-color: $control;
 }
+.switch:hover { border-color: $muted; }
+.switch:checked {
+    border-color: $gold;
+    background-color: #483921;
+}
+.switchOn, .switchOff {
+    position: absolute;
+    top: 3px;
+}
+.switchOff {
+    left: 3px;
+    color: $muted;
+}
+.switchOn {
+    right: 3px;
+    color: $gold;
+}
+.slider { height: 24px; }
 .track {
     height: 6px;
-    background-color: $line;
+    background-color: #3a485a;
 }
 .fill {
     height: 6px;
     background-color: $gold;
 }
-.thumb {
-    width: 12px;
-    height: 12px;
-    background-color: $gold;
-}
+.thumb { color: $gold; }
