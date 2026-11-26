@@ -36,12 +36,16 @@ src/routes/
     appearance/page.tsx
 ```
 
-These files create `/actions` and `/appearance`. Both get the shared shell and the settings layout.
+These files create `/actions` and `/appearance`. Both get the shared shell and the settings layout. Add `Appearance.module.scss` next to the appearance page.
+
+```scss
+.preview { display: flex; flex-direction: column; gap: 8px; }
+```
 
 ```tsx
 // src/routes/(settings)/appearance/page.tsx
 import type { RouteContext } from "@kumi/router"
-import styles from "../../../../build/bar.styles"
+import styles from "@kumi/styles/routes/(settings)/appearance/Appearance"
 
 type Services = { bar: { name(this: void): string } }
 

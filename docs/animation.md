@@ -22,7 +22,11 @@ if (alert.ok) {
 
 ## Animate a native element through its ref
 
-This example can live in the npm starter's `src/bar` folder, where the generated `preview` class is available.
+Put the component in `src/shared/ui/ReadyBadge.tsx` next to `ReadyBadge.module.scss`.
+
+```scss
+.preview { display: flex; align-items: center; gap: 8px; }
+```
 
 `useAnimation(spec, options)` returns a handle with a `ref` and playback methods. The renderer passes the element's native
 handle to `ref` once it and its children mount, and passes nothing when the element is released. The animation is
@@ -32,7 +36,7 @@ built on mount and disposed on release, so no scope is passed around.
 import { mergeRefs } from "@kumi/core";
 import { presets } from "@kumi/animation";
 import { useAnimation } from "@kumi/wow";
-import styles from "../../build/bar.styles";
+import styles from "@kumi/styles/shared/ui/ReadyBadge";
 
 export function ReadyBadge({ onReady }: { onReady(this: void): void }) {
     const pop = useAnimation(presets.popIn(), { autoplay: true });
