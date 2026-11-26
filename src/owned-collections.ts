@@ -5,6 +5,10 @@ export interface OwnedMap<Key, Value> extends Map<Key, Value> {
     readonly [collectionOwner]: "map";
 }
 
+export interface OwnedReadonlyMap<Key, Value> extends ReadonlyMap<Key, Value> {
+    readonly [collectionOwner]: "map";
+}
+
 export interface OwnedSet<Value> extends Set<Value> {
     readonly [collectionOwner]: "set";
 }

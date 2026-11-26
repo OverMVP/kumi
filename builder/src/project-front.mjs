@@ -155,11 +155,11 @@ const hostGlobals = new Map([
 ]);
 
 const addonHostGlobals = new Set([
-    "_G", "assert", "collectgarbage", "date", "error", "getmetatable", "ipairs", "math", "next", "pairs", "pcall",
-    "print", "rawequal", "rawget", "rawset", "select", "setmetatable", "string", "table", "time", "tonumber", "tostring", "type", "unpack", "xpcall",
-    "C_AddOns", "C_ChallengeMode", "C_Timer", "ChatTypeInfo", "CreateFont", "DEFAULT_CHAT_FRAME", "EnumerateFrames", "GetAddOnMetadata",
+    "_G", "assert", "collectgarbage", "coroutine", "date", "error", "getmetatable", "ipairs", "loadstring", "math", "next", "pairs", "pcall",
+    "print", "rawequal", "rawget", "rawset", "select", "setfenv", "setmetatable", "string", "table", "time", "tonumber", "tostring", "type", "unpack", "xpcall",
+    "C_AddOns", "C_ChallengeMode", "C_Timer", "ChatFrame1", "ChatTypeInfo", "CreateFont", "DEFAULT_CHAT_FRAME", "EnumerateFrames", "GetAddOnMetadata",
     "GetInstanceInfo", "GetLocale", "GetNormalizedRealmName", "GetPlayerInfoByGUID", "GetRealmName", "InCombatLockdown", "IsInGroup",
-    "LibStub", "STANDARD_TEXT_FONT", "UIParent", "UNKNOWN", "UNKNOWNOBJECT", "UnitClass", "UnitExists", "UnitFullName",
+    "LibStub", "ReloadUI", "STANDARD_TEXT_FONT", "UIParent", "UNKNOWN", "UNKNOWNOBJECT", "UnitClass", "UnitExists", "UnitFullName",
     "UnitGUID", "UnitGroupRolesAssigned", "UnitIsUnit", "UnitName", "UnitNameFromGUID", "debugstack", "geterrorhandler", "hooksecurefunc",
     "issecretvalue", "strsplit", "wipe",
 ]);
@@ -347,6 +347,13 @@ function nativeClass(node) {
         && !declaration.getSourceFile().isDeclarationFile;
 }
 
+function classMethodUsesSelf(declaration) {
+    if (!declaration || !ts.isMethodDeclaration(declaration) || !ts.isClassDeclaration(declaration.parent)) return false;
+    const receiver = checker.getSignatureFromDeclaration(declaration)?.thisParameter;
+    if (receiver) return !(checker.getTypeOfSymbolAtLocation(receiver, declaration).flags & T.Void);
+    return addonMethodUsesSelf(declaration, declaration) !== false;
+}
+
 function nativeLuaStringCall(node, method) {
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)
         || node.expression.name.text !== method) return false;
@@ -364,6 +371,7 @@ function classBody(node) {
     const base = node.heritageClauses?.find(clause => clause.token === K.ExtendsKeyword)?.types[0]?.expression;
     if (base && !nativeClass(base)) unsupported(node, "Class inheritance requires a declared native base class");
     for (const member of node.members) {
+        if (ts.isSemicolonClassElement(member)) continue;
         if (member.modifiers?.some(modifier => !classModifiers.includes(modifier.kind)
             && !(modifier.kind === K.StaticKeyword && ts.isMethodDeclaration(member)))) unsupported(member);
         if (ts.isConstructorDeclaration(member) && member.body && !constructor) constructor = member;
@@ -380,9 +388,10 @@ function classBody(node) {
             : member.modifiers?.some(modifier => modifier.kind === K.StaticKeyword) ? "static-method" : "method";
         const receiver = member.parameters[0];
         const explicit = receiver && ts.isIdentifier(receiver.name) && receiver.name.text === "this";
-        if (explicit && receiver.type?.kind === K.VoidKeyword) unsupported(receiver, "A native class member requires a receiver");
         const params = explicit ? member.parameters.slice(1) : member.parameters;
-        emit(method, text(propertyName(member.name)), ...parameters(params));
+        const free = ts.isMethodDeclaration(member) ? !classMethodUsesSelf(member) : explicit && receiver.type?.kind === K.VoidKeyword;
+        if (free && (method === "getter" || method === "setter")) unsupported(receiver, "A native accessor requires a receiver");
+        emit(free ? `free-${method}` : method, text(propertyName(member.name)), ...parameters(params));
         body(member.body, params);
     }
     const params = constructor?.parameters ?? [];
@@ -475,11 +484,17 @@ function nativeLuaIteration(node) {
 }
 
 function collectionReference(node) {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
+        const inner = collectionReference(node.expression);
+        if (inner) return inner;
+    }
+    const constructed = collectionConstructor(node);
+    if (constructed) return constructed;
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     const symbol = type.getSymbol();
-    if ((symbol?.name === "OwnedMap" || symbol?.name === "OwnedSet") && symbol.declarations?.some(declaration =>
+    if (["OwnedMap", "OwnedReadonlyMap", "OwnedSet"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
-        return symbol.name === "OwnedMap" ? "map" : "set";
+        return symbol.name === "OwnedSet" ? "set" : "map";
     }
     const field = privateReadonlyInitializer(node);
     if (field) return collectionConstructor(field);
@@ -641,7 +656,7 @@ function collectionProjection(node, includeEntries = false) {
         || collectionReference(owner) !== "map") return;
     const declaration = checker.getResolvedSignature(node)?.getDeclaration();
     if (declaration && ts.isMethodSignature(declaration) && ts.isInterfaceDeclaration(declaration.parent)
-        && declaration.parent.name.text === "Map" && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
+        && ["Map", "ReadonlyMap"].includes(declaration.parent.name.text) && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) {
         return { source: owner, field: name.text === "keys" ? "key" : name.text === "values" ? "value" : "entry" };
     }
 }
@@ -767,10 +782,15 @@ function structuralLuaTable(node) {
     return usesLuaTableAbi(node) && tableType(checker.getNonNullableType(checker.getTypeAtLocation(node)));
 }
 
+function addonAny(node, type = checker.getTypeAtLocation(node)) {
+    return addonSource(node) && Boolean(type.flags & T.Any);
+}
+
 function tableIndex(node, optional = false) {
     let target = checker.getTypeAtLocation(node.expression);
     if (optional) target = checker.getNonNullableType(target);
-    if (!recordType(target) || collectionReference(node.expression) || !recordKey(checker.getTypeAtLocation(node.argumentExpression))) {
+    if ((!recordType(target) && !addonAny(node.expression, target)) || collectionReference(node.expression)
+        || !recordKey(checker.getTypeAtLocation(node.argumentExpression))) {
         unsupported(node, "Table indexing requires an object with known string or number keys");
     }
     expression(node.expression);
@@ -847,16 +867,21 @@ function collectionMember(declaration, receiver) {
         || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
     const kind = declaration.parent.name.text.replace(/^Readonly/, "");
     if (kind !== "Map" && kind !== "Set" && kind !== "WeakMap") return false;
-    if (collectionReference(receiver) !== kind.toLowerCase()) unsupported(receiver, "Collection receiver has no proven native representation");
+    const name = propertyName(declaration.name);
+    const owned = collectionReference(receiver) === kind.toLowerCase();
+    if (!owned && (!addonSource(receiver) || name === "entries")) {
+        unsupported(receiver, "Collection receiver has no proven native representation");
+    }
     const methods = kind === "WeakMap" ? ["get", "has", "set", "delete"]
         : kind === "Map" ? ["get", "has", "set", "delete", "clear", "entries"] : ["has", "add", "delete", "clear"];
-    if (!methods.includes(propertyName(declaration.name))) unsupported(declaration, "Unsupported collection method");
+    if (!methods.includes(name)) unsupported(receiver, `Unsupported ${kind} method: ${name}`);
     return true;
 }
 
 const numericMembers = {
     Math: { floor: "math.floor", ceil: "math.ceil", abs: "math.abs", sqrt: "math.sqrt", atan2: "math.atan2",
         sin: "math.sin", cos: "math.cos", tan: "math.tan", atan: "math.atan", random: "math.random",
+        exp: "math.exp", log: "math.log", pow: "math.pow",
         min: "numberMin", max: "numberMax", round: "numberRound" },
     Number: { isFinite: "numberFinite", isNaN: "numberNaN", isInteger: "numberInteger" },
 };
@@ -903,6 +928,7 @@ const stringMethods = {
     indexOf: ["byteIndexOf", 1, 2], includes: ["byteIncludes", 1, 2],
     slice: ["byteSlice", 0, 2], split: ["byteSplit", 0, 1], trim: ["byteTrim", 0, 0],
     substring: ["byteSubstring", 1, 2], replace: ["byteReplace", 2, 2],
+    repeat: ["byteRepeat", 1, 1], trimEnd: ["byteTrimEnd", 0, 0],
     toLowerCase: ["string.lower", 0, 0], toUpperCase: ["string.upper", 0, 0],
 };
 
@@ -996,8 +1022,13 @@ function optionalReceiverConvention(node, signature) {
     const collection = ts.isPropertyAccessExpression(node.expression) && collectionMember(declaration, node.expression.expression);
     const freeFunction = declaration && (ts.isFunctionDeclaration(declaration) && declaration.body || ts.isArrowFunction(declaration)
         || ts.isFunctionExpression(declaration) || ts.isFunctionTypeNode(declaration));
-    if (!receiver && !classMethod && !collection && !freeFunction) unsupported(node, "Optional calls require an explicit calling convention");
-    return classMethod || collection || receiver && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void) ? "self" : "free";
+    const addonMethod = addonMethodUsesSelf(node, declaration);
+    if (!receiver && !classMethod && !collection && !freeFunction && addonMethod === undefined) {
+        unsupported(node, "Optional calls require an explicit calling convention");
+    }
+    const usesSelf = receiver ? !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void)
+        : collection || (addonMethod ?? classMethod);
+    return usesSelf ? "self" : "free";
 }
 
 function optionalCall(node, signature) {
@@ -1070,7 +1101,7 @@ function optionalChain(node) {
             steps.push(() => { emit("chain-call", guard, step.arguments.length); callArguments(step.arguments); });
         } else if (ts.isPropertyAccessExpression(step)) {
             const member = valueSymbol(step.name)?.valueDeclaration;
-            if (member && ts.isMethodDeclaration(member) && ts.isClassDeclaration(member.parent)) {
+            if (classMethodUsesSelf(member)) {
                 unsupported(step, "A class method requires its receiver at the call site");
             }
             const type = checker.getNonNullableType(checker.getTypeAtLocation(step.expression));
@@ -1092,7 +1123,8 @@ function optionalChain(node) {
 function optionalIndexKind(node) {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
     if (nativeArrayReference(node.expression) || knownTuple(type)) return "array";
-    if (!recordType(type) || collectionReference(node.expression) || !recordKey(checker.getTypeAtLocation(node.argumentExpression))) {
+    if ((!recordType(type) && !addonAny(node.expression, type)) || collectionReference(node.expression)
+        || !recordKey(checker.getTypeAtLocation(node.argumentExpression))) {
         unsupported(node, "Table indexing requires an object with known string or number keys");
     }
     return "table";
@@ -1191,6 +1223,14 @@ function call(node, mode = "scalar") {
                 return expression(map);
             }
         }
+        if (node.arguments.length === 2 && !ts.isSpreadElement(source) && !ts.isSpreadElement(map)) {
+            const collection = collectionReference(source);
+            if (collection === "map" || collection === "set") {
+                emit("map-collection", collection);
+                expression(source);
+                return expression(map);
+            }
+        }
     }
     if (node.flags & ts.NodeFlags.OptionalChain) {
         if (ts.isPropertyAccessExpression(node.expression) && node.expression.questionDotToken && !node.questionDotToken
@@ -1249,7 +1289,8 @@ function call(node, mode = "scalar") {
     if (standardMember(node.expression, "Object", "assign") && node.arguments.length >= 2) {
         const [target, ...sources] = node.arguments;
         const proven = sources.every(nativeRecord);
-        if (!tableType(checker.getTypeAtLocation(target)) || !proven && !sources.every(value => nativeRecord(value) || structuralLuaTable(value))) {
+        if ((!tableType(checker.getTypeAtLocation(target)) && !addonAny(target))
+            || !proven && !sources.every(value => nativeRecord(value) || structuralLuaTable(value) || addonAny(value))) {
             unsupported(node, "Object.assign requires a table target and proven native source records");
         }
         emit("call", node.arguments.length);
@@ -1295,6 +1336,11 @@ function call(node, mode = "scalar") {
         }
         if (method === "pop" && node.arguments.length === 0) {
             emit("array-pop");
+            return expression(target);
+        }
+        if ((method === "shift" || method === "reverse") && node.arguments.length === 0) {
+            emit("call", 1);
+            emit("global", method === "shift" ? "arrayShift" : "arrayReverse");
             return expression(target);
         }
         if (method === "concat" && node.arguments.every(argument => !ts.isSpreadElement(argument) && nativeArrayReference(argument))) {
@@ -1364,14 +1410,17 @@ function call(node, mode = "scalar") {
     }
     const member = ts.isPropertyAccessExpression(callee) && collectionMember(declaration, callee.expression);
     const classMethod = declaration && ts.isMethodDeclaration(declaration) && ts.isClassDeclaration(declaration.parent);
+    const addonMethod = addonMethodUsesSelf(node, declaration);
     if (member && callee.name.text === "entries" && node.arguments.length === 0) {
         emit("map-entry-iterator");
         return expression(callee.expression);
     }
-    if (!receiver && !member && !classMethod && declaration && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
+    if (!receiver && !member && !classMethod && addonMethod === undefined && declaration
+        && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
         unsupported(node, "Method signatures require an explicit this type");
     }
-    const usesSelf = member || classMethod || receiver !== undefined && !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void);
+    const usesSelf = receiver ? !(checker.getTypeOfSymbolAtLocation(receiver, node).flags & T.Void)
+        : member || (addonMethod ?? classMethod);
     if (usesSelf) {
         if (!ts.isPropertyAccessExpression(callee) || callee.flags & ts.NodeFlags.OptionalChain) {
             unsupported(node, "A native method call requires its explicit receiver");
@@ -1385,12 +1434,40 @@ function call(node, mode = "scalar") {
     callArguments(node.arguments);
 }
 
+function addonMethodUsesSelf(use, declaration) {
+    if (!declaration || !addonSource(use) || !addonSource(declaration)
+        || !ts.isMethodSignature(declaration) && !ts.isMethodDeclaration(declaration)) return;
+    if (ts.getJSDocTags(declaration).some(tag => tag.tagName.text === "noSelf")) return false;
+    let owner = declaration.parent;
+    while (owner && !ts.isSourceFile(owner)) {
+        if (ts.isClassDeclaration(owner) || ts.isClassExpression(owner) || ts.isInterfaceDeclaration(owner)) {
+            return !ts.getJSDocTags(owner).some(tag => tag.tagName.text === "noSelf");
+        }
+        owner = owner.parent;
+    }
+    return true;
+}
+
 function objectMethodHasSelf(node) {
     const key = propertyName(node.name);
     const method = checker.getSignatureFromDeclaration(node);
     const context = checker.getContextualType(node.parent);
-    const candidates = method?.thisParameter ? [method]
-        : context && checker.getTypeOfPropertyOfType(context, key)?.getCallSignatures();
+    const contextual = (context && checker.getTypeOfPropertyOfType(context, key))
+        ?? (addonSource(node) ? checker.getContextualTypeForObjectLiteralElement(node) : undefined);
+    const candidates = method?.thisParameter ? [method] : contextual?.getCallSignatures();
+    if (addonSource(node)) {
+        const signatures = candidates?.length ? candidates : [method];
+        const conventions = signatures.map(signature => {
+            if (signature?.thisParameter) {
+                const receiver = checker.getTypeOfSymbolAtLocation(signature.thisParameter, node);
+                return receiver.flags & T.Void ? false : tableType(receiver) ? true : undefined;
+            }
+            const declaration = signature?.getDeclaration();
+            return addonMethodUsesSelf(node, declaration);
+        });
+        const [convention] = conventions;
+        if (convention !== undefined && conventions.every(value => value === convention)) return convention;
+    }
     if (!candidates?.length || candidates.some(signature => !signature.thisParameter)) {
         unsupported(node, "Object method requires a declared or contextual this type");
     }
@@ -1647,7 +1724,14 @@ function expression(node) {
     if (node.kind === K.ThisKeyword) {
         let parent = node.parent;
         while (parent && !ts.isSourceFile(parent)) {
-            if (ts.isClassElement(parent) && ts.isClassDeclaration(parent.parent)) return emit("self");
+            if (ts.isClassElement(parent) && ts.isClassDeclaration(parent.parent)) {
+                const receiver = parent.parameters?.[0];
+                const explicit = receiver && ts.isIdentifier(receiver.name) && receiver.name.text === "this";
+                if (explicit ? receiver.type?.kind === K.VoidKeyword : addonMethodUsesSelf(parent, parent) === false) {
+                    return emit("literal", "nil");
+                }
+                return emit("self");
+            }
             if (ts.isMethodDeclaration(parent) && ts.isObjectLiteralExpression(parent.parent) && objectMethodHasSelf(parent)) {
                 return emit("self");
             }
@@ -1671,7 +1755,7 @@ function expression(node) {
         if (moduleMarker(symbol)) unsupported(node, "Kumi module declaration must be lowered before linking");
         const member = symbol?.valueDeclaration;
         if (rawTableMember(member)) unsupported(node, "A Lua table operation requires its receiver at the call site");
-        if (member && ts.isMethodDeclaration(member) && ts.isClassDeclaration(member.parent)) {
+        if (classMethodUsesSelf(member)) {
             unsupported(node, "A class method requires its receiver at the call site");
         }
         if (node.name.text === "length") {
@@ -2109,6 +2193,19 @@ function referencesBinding(node, symbol) {
     return ts.forEachChild(node, child => referencesBinding(child, symbol));
 }
 
+function multiArrayValue(node) {
+    while (ts.isParenthesizedExpression(node)) node = node.expression;
+    if (ts.isConditionalExpression(node)) {
+        emit("select");
+        booleanCondition(node.condition);
+        multiArrayValue(node.whenTrue);
+        return multiArrayValue(node.whenFalse);
+    }
+    if (!nativeMultiCall(node)) unsupported(node, "Destructure native multiple results from calls");
+    emit("multi-array");
+    return call(node, "multi");
+}
+
 function localDeclaration(declaration, predeclared) {
     const initializer = declaration.initializer;
     if (ts.isObjectBindingPattern(declaration.name)) {
@@ -2120,9 +2217,8 @@ function localDeclaration(declaration, predeclared) {
         const bindings = declaration.name.elements;
         const type = checker.getTypeAtLocation(initializer);
         if (type.getProperty("__tstlMultiReturn")) {
-            if (!nativeMultiCall(initializer)) unsupported(declaration, "Destructure native multiple results in a direct call");
-            if (compoundTuple(declaration.name) || bindings.some(element => element.initializer)) {
-                return bindTuple(declaration.name, () => { emit("multi-array"); call(initializer, "multi"); }, predeclared);
+            if (!nativeMultiCall(initializer) || compoundTuple(declaration.name) || bindings.some(element => element.initializer)) {
+                return bindTuple(declaration.name, () => multiArrayValue(initializer), predeclared);
             }
             emit(predeclared ? "multi-binding" : "multi-local", ...tupleLocals(declaration.name));
             return call(initializer, "multi");
@@ -2241,12 +2337,12 @@ function protectedAncestor(node) {
 }
 
 function protectedBlockControl(block) {
-    let returns = false;
+    let returns = 0;
     function inspect(node) {
         if (ts.isFunctionLike(node)) return;
         if (ts.isReturnStatement(node)) {
-            returns = true;
-            return node.expression ? node : undefined;
+            returns = Math.max(returns, node.expression ? 2 : 1);
+            return;
         }
         if (ts.isBreakStatement(node) || ts.isContinueStatement(node)) {
             if (node.label) return node;
@@ -2303,8 +2399,10 @@ function forOf(node) {
     const continued = hasContinue(node.statement) ? 1 : 0;
     let prelude = [];
     if (iterator) {
-        if (!ts.isIdentifier(name)) unsupported(name, "This native iterator uses a single capture");
-        emit("for-native-values", continued, identifier(name));
+        if (ts.isIdentifier(name)) emit("for-native-values", continued, identifier(name));
+        else if (ts.isArrayBindingPattern(name) && name.elements.length && hasNativeMultiReturn(name, checker.getTypeAtLocation(name))) {
+            emit("for-native-values", continued, ...nativeIteratorBindings(name, prelude));
+        } else unsupported(name, "String captures require a direct iterator binding");
     } else if (rawPairs) {
         if (!ts.isArrayBindingPattern(name) || !name.elements.length || name.elements.length > 2 || name.elements.some(element => element.initializer)) {
             unsupported(name, "Native pairs require direct key and value bindings");
@@ -2388,6 +2486,17 @@ function hasContinue(node) {
     if (ts.isContinueStatement(node)) return !node.label;
     if (ts.isFunctionLike(node) || ts.isIterationStatement(node, false)) return false;
     return ts.forEachChild(node, child => hasContinue(child) || undefined) === true;
+}
+
+function forIn(node) {
+    const [binding] = ts.isVariableDeclarationList(node.initializer) ? node.initializer.declarations : [];
+    if (!binding || node.initializer.declarations.length !== 1 || !(node.initializer.flags & ts.NodeFlags.BlockScoped)
+        || !ts.isIdentifier(binding.name) || !structuralLuaTable(node.expression) || collectionReference(node.expression)) {
+        unsupported(node, "Key iteration requires a Lua table and a local identifier");
+    }
+    emit("for-raw-table", hasContinue(node.statement) ? 1 : 0, identifier(binding.name));
+    expression(node.expression);
+    body(node.statement);
 }
 
 function nativeSwitch(node) {
@@ -2479,8 +2588,13 @@ function statement(node, predeclared = []) {
         let parent = node.parent;
         while (parent && !ts.isFunctionLike(parent)) parent = parent.parent;
         if (protectedAncestor(node)) {
-            if (node.expression || parent && ts.isConstructorDeclaration(parent)) unsupported(node, "Protected returns must be bare function returns");
-            return emit("try-exit");
+            if (parent && ts.isConstructorDeclaration(parent)) unsupported(node, "Protected constructor returns are unsupported");
+            if (!node.expression) return emit("try-exit");
+            if (hasNativeMultiReturn(node.expression, checker.getTypeAtLocation(node.expression))) {
+                unsupported(node, "Protected multiple-result returns are unsupported");
+            }
+            emit("try-return");
+            return expression(node.expression);
         }
         if (parent && ts.isConstructorDeclaration(parent)) {
             if (node.expression) unsupported(node, "Constructors returning a replacement instance are unsupported");
@@ -2498,10 +2612,10 @@ function statement(node, predeclared = []) {
         const attempted = protectedBlockControl(tryBlock);
         const caught = catchClause && protectedBlockControl(catchClause.block);
         const invalid = attempted.invalid ?? caught?.invalid;
-        if (invalid) unsupported(invalid, "Protected blocks support bare returns and local loop control");
+        if (invalid) unsupported(invalid, "Protected blocks require local loop control");
         const catchName = catchClause?.variableDeclaration?.name;
         emit("try", catchClause ? 1 : 0, catchName ? identifier(catchName) : "-", finallyBlock ? 1 : 0,
-            attempted.returns || caught?.returns ? 1 : 0, protectedAncestor(node) ? 1 : 0);
+            Math.max(attempted.returns, caught?.returns ?? 0), protectedAncestor(node) ? 1 : 0);
         body(tryBlock);
         if (catchClause) body(catchClause.block);
         if (finallyBlock) body(finallyBlock);
@@ -2519,6 +2633,7 @@ function statement(node, predeclared = []) {
         return;
     }
     if (ts.isForOfStatement(node)) return forOf(node);
+    if (ts.isForInStatement(node)) return forIn(node);
     if (ts.isForStatement(node)) return forClassic(node);
     if (ts.isWhileStatement(node)) {
         emit("while", hasContinue(node.statement) ? 1 : 0);
@@ -2589,7 +2704,9 @@ function statement(node, predeclared = []) {
             if (ts.isArrayLiteralExpression(value.left)) return assignTuple(value);
             if (ts.isObjectLiteralExpression(value.left)) return assignObject(value);
             if (ts.isPropertyAccessExpression(value.left) && value.left.name.text === "length"
-                && !(value.left.flags & ts.NodeFlags.OptionalChain) && denseArrayReference(value.left.expression)) {
+                && !(value.left.flags & ts.NodeFlags.OptionalChain)
+                && (denseArrayReference(value.left.expression) || addonSource(node) && ts.isNumericLiteral(value.right)
+                    && Number(value.right.text) === 0 && luaArrayAbiReference(value.left.expression))) {
                 emit("array-trim");
                 expression(value.left.expression);
                 return numericIndex(value.right);
@@ -2663,6 +2780,10 @@ function moduleIdentity(path, source) {
     emit("linked-module", text(key), createHash("sha256").update(source).digest("hex"));
 }
 
+function nativeImageDeclaration(declaration) {
+    return declaration && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/image-imports.d.ts";
+}
+
 function addonTexture(node) {
     const specifier = node.moduleSpecifier;
     if (!addon || !ts.isStringLiteral(specifier)) return;
@@ -2670,8 +2791,7 @@ function addonTexture(node) {
     if (!extension) return;
     const declaration = checker.getSymbolAtLocation(specifier)?.declarations;
     if (!declaration?.some(value => ts.isModuleDeclaration(value) && ts.isStringLiteral(value.name)
-        && value.name.text === `*.${extension}`
-        && relative(sdkRoot, realpathSync(value.getSourceFile().fileName)).replaceAll("\\", "/") === "src/image-imports.d.ts")) return;
+        && value.name.text === `*.${extension}` && nativeImageDeclaration(value))) return;
     if (!node.importClause?.name || node.importClause.namedBindings) unsupported(node, "An addon texture requires one default import");
     if (!/^\.{1,2}[/\\]/u.test(specifier.text)) unsupported(node, "Addon textures require relative imports");
     const requested = resolve(node.getSourceFile().fileName, "..", specifier.text);
@@ -2916,7 +3036,8 @@ async function visit(file, origin) {
                 const symbol = checker.getSymbolAtLocation(element.name);
                 const target = checker.getAliasedSymbol(symbol);
                 if (moduleMarker(target)) unsupported(element, "Kumi module declaration must be lowered before linking");
-                if (!target.valueDeclaration || target.valueDeclaration.getSourceFile().isDeclarationFile) {
+                if (!target.valueDeclaration || target.valueDeclaration.getSourceFile().isDeclarationFile
+                    && !(addon && nativeImageDeclaration(target.valueDeclaration))) {
                     unsupported(element, "Runtime import must name a compiled value export");
                 }
                 imports.push(["import", identifier(element.name), id, text((element.propertyName ?? element.name).text)]);

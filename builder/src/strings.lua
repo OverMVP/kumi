@@ -75,6 +75,14 @@ local function byteTrim(value)
     return (value:match("^%s*(.-)%s*$"))
 end
 
+local function byteTrimEnd(value)
+    return (value:match("^(.-)[%s\194\160\239\187\191]*$"))
+end
+
+local function byteRepeat(value, count)
+    return value:rep(math.floor(count))
+end
+
 local function byteSplit(value, separator)
     local parts = {}
     if separator == nil then return { value } end

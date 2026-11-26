@@ -142,8 +142,8 @@ impl<'a> Emitter<'a> {
                 "global",
                 [name @ ("tostring" | "math.huge" | "math.floor" | "math.ceil" | "math.abs"
                 | "math.sqrt" | "math.atan2" | "math.pi" | "math.sin" | "math.cos"
-                | "math.tan" | "math.atan" | "math.random" | "string.lower"
-                | "string.upper")],
+                | "math.tan" | "math.atan" | "math.random" | "math.exp" | "math.log"
+                | "math.pow" | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
             (
                 "global",
@@ -160,7 +160,8 @@ impl<'a> Emitter<'a> {
                 | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
                 | "arrayFilter" | "arrayFind" | "arrayFindIndex" | "arrayFlatMap"
                 | "arrayPushAll" | "arrayPushValues" | "arrayFromLength" | "arrayConcat"
-                | "arrayUnshift" | "arrayReduce" | "arrayPop")],
+                | "arrayUnshift" | "arrayReduce" | "arrayPop" | "arrayShift"
+                | "arrayReverse")],
             ) => {
                 self.arrays = true;
                 Ok(if *name == "arrayPop" {
@@ -189,7 +190,7 @@ impl<'a> Emitter<'a> {
                 "global",
                 [name @ ("byteCharAt" | "byteCharCodeAt" | "byteEndsWith" | "byteStartsWith"
                 | "byteIndexOf" | "byteIncludes" | "byteSlice" | "byteSplit" | "byteTrim"
-                | "byteSubstring" | "byteReplace" | "byteAt")],
+                | "byteSubstring" | "byteReplace" | "byteAt" | "byteTrimEnd" | "byteRepeat")],
             ) => {
                 self.strings = true;
                 Ok((*name).into())
@@ -207,6 +208,15 @@ impl<'a> Emitter<'a> {
                 Ok(format!(
                     "collections.snapshot({}, {field:?})",
                     self.expression(indent)?,
+                ))
+            }
+            ("map-collection", [kind @ ("map" | "set")]) => {
+                self.collections = true;
+                let source = self.expression(indent)?;
+                let mapper = self.expression(indent)?;
+                let pairs = *kind == "map";
+                Ok(format!(
+                    "collections.mapToArray({source}, {mapper}, {pairs})"
                 ))
             }
             ("map-entry-iterator", []) => {
@@ -847,18 +857,22 @@ impl<'a> Emitter<'a> {
                     writeln!(out, "{pad}error({}, 0)", self.expression(indent)?)?;
                 }
                 ("try-exit", []) => writeln!(out, "{pad}do return true end")?,
+                ("try-return", []) => {
+                    writeln!(out, "{pad}do return true, {} end", self.expression(indent)?)?;
+                }
                 (
                     "try",
-                    [catch @ ("0" | "1"), binding, finally @ ("0" | "1"), returns @ ("0" | "1"), parent @ ("0" | "1")],
+                    [catch @ ("0" | "1"), binding, finally @ ("0" | "1"), returns @ ("0" | "1" | "2"), parent @ ("0" | "1")],
                 ) => {
+                    let result_binding = if *returns == "2" { ", result" } else { "" };
                     writeln!(
                         out,
-                        "{pad}do\n{pad}    local passed, failure = pcall(function()"
+                        "{pad}do\n{pad}    local passed, failure{result_binding} = pcall(function()"
                     )?;
                     out.push_str(&self.block(indent + 2)?);
                     writeln!(out, "{pad}    end)")?;
                     if *catch == "1" {
-                        writeln!(out, "{pad}    if not passed then\n{pad}        passed, failure = pcall(function()")?;
+                        writeln!(out, "{pad}    if not passed then\n{pad}        passed, failure{result_binding} = pcall(function()")?;
                         if *binding != "-" {
                             writeln!(
                                 out,
@@ -875,8 +889,13 @@ impl<'a> Emitter<'a> {
                         writeln!(out, "{pad}    end")?;
                     }
                     writeln!(out, "{pad}    if not passed then error(failure, 0) end")?;
-                    if *returns == "1" {
-                        let result = if *parent == "1" { "true" } else { "nil" };
+                    if *returns != "0" {
+                        let result = match (*parent, *returns) {
+                            ("1", "2") => "true, result",
+                            ("1", _) => "true",
+                            (_, "2") => "result",
+                            _ => "nil",
+                        };
                         writeln!(out, "{pad}    if failure == true then return {result} end")?;
                     }
                     writeln!(out, "{pad}end")?;
@@ -1528,8 +1547,8 @@ impl<'a> Emitter<'a> {
         for _ in 0..count.parse::<usize>()? {
             let (kind, member) = self.record()?;
             let table = match kind {
-                "method" => "methods",
-                "static-method" => "statics",
+                "method" | "free-method" => "methods",
+                "static-method" | "free-static-method" => "statics",
                 "getter" => "getters",
                 "setter" => "setters",
                 _ => return Err("Invalid native class member".into()),
@@ -1537,7 +1556,7 @@ impl<'a> Emitter<'a> {
             let [key, params @ ..] = member.as_slice() else {
                 return Err("Missing class member name".into());
             };
-            let (params, prologue) = parameters(params, true, 2)?;
+            let (params, prologue) = parameters(params, !kind.starts_with("free-"), 2)?;
             writeln!(
                 out,
                 "    {table}[{}] = function({params})",

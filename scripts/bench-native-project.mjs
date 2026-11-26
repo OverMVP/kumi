@@ -145,11 +145,14 @@ export const preview = { component: browser };
     texture.writeUInt16LE(4, 14);
     texture[16] = 24;
     await writeFile(addonAsset, texture);
+    await writeFile(join(addonWorkspace, "texture-exports.ts"), 'import image from "./Assets/quad.tga";\nexport { image as sharedTexture };\n');
     await writeFile(addonEntry, `
 import quad from "./Assets/quad.tga";
 import again from "./Assets/quad.tga";
+import { sharedTexture } from "./texture-exports";
 import { ok } from "@kumi/core";
 import route from "./dev/uikit/src/app/routes/example/page";
+import { luaString } from "../../../wow/lua-string";
 declare const KumiUI: { active: boolean; events: (this: void, value: string) => void };
 declare const addonName: string;
 function announce(value: string) { KumiUI.events(value); }
@@ -158,7 +161,7 @@ if (loadedName === addonName) announce(addonName);
 const { active } = KumiUI;
 if (active === false) KumiUI.events(t("start"));
 export const metadata = quad;
-export const sameAsset = quad === again;
+export const sameAsset = quad === again && quad === sharedTexture;
 export const sameCore = UI.ok === ok;
 export const started = active;
 export const nativeRoute = route();
@@ -169,7 +172,48 @@ export function sequenceExtensions(word: string, receiver: { rows: readonly [str
     const changed = values.unshift(0, 1);
     return { changed, values: values.concat([4, 5]), generated: Array.from({ length: 3 }, (_, index) => index),
         present: receiver?.rows.includes(read()), tail: receiver?.rows.slice(0).pop()?.split(".").pop(),
-        substring: word.substring(6, 2), literal: word.replace("%d", "$&") };
+        substring: word.substring(6, 2), literal: word.replace("%d", "$&"),
+        repeated: "a".repeat(2.5), trimmed: "  a\\n b  ".trimEnd() };
+}
+class FreeMethods {
+    read(this: void, value: boolean) { return value; }
+    static read(this: void, value: string) { return value; }
+}
+export function freeMethodCall(receiver: FreeMethods | undefined, read: (this: void) => boolean) {
+    const direct = new FreeMethods();
+    return { direct: direct.read(false), optional: receiver?.read(read()), staticValue: FreeMethods.read("") };
+}
+export function tableKeys(source: Record<string, boolean>) {
+    const seen: string[] = [];
+    for (const key in source) {
+        if (source[key] === true) continue;
+        seen.push(key);
+    }
+    return seen;
+}
+export function clearAndShift(values: boolean[]) {
+    values.reverse();
+    const first = values.shift();
+    values.length = 0;
+    return { first, same: values, empty: values.shift() };
+}
+export function mapSet() {
+    const source = new Set([1, 2]);
+    return Array.from(source, (value, index) => {
+        if (index === 0) source.add(3);
+        return value + index;
+    });
+}
+export function stringCaptures(text: string) {
+    const values: string[] = [];
+    for (const [key, value] of luaString.gmatch<[string, string]>(text, "(%a+)=(%d+)")) values.push(key + value);
+    return values;
+}
+export function selectResults(choose: boolean,
+    first: (this: void) => LuaMultiReturn<[boolean, number | undefined, number]>,
+    second: (this: void) => LuaMultiReturn<[boolean, number | undefined, number]>) {
+    const [active, gap = 17, last] = choose ? first() : second();
+    return { active, gap, last };
 }
 export const sameArguments = loadedName === addonName && loadedTable === KumiUI;
 export const structural = (source: { hidden: boolean; kept?: boolean }) => {
@@ -435,6 +479,14 @@ export function leaveEarly(leave: boolean, cleanup: (this: void, phase: string) 
         cleanup("body");
     } finally { cleanup("outer"); }
     cleanup("end");
+}
+export function protectedResult(run: (this: void) => boolean, cleanup: (this: void) => void) {
+    try {
+        try { return run(); } finally { cleanup(); }
+    } catch (reason) {
+        if (reason === false) return undefined;
+        throw reason;
+    } finally { cleanup(); }
 }
 export function chooseMulti(pick: boolean, read: (this: void) => LuaMultiReturn<[boolean, undefined, number?]>):
     LuaMultiReturn<[boolean, undefined, number?]> {
@@ -2679,6 +2731,20 @@ linked.eval(r'''function(source)
     assert(sequence.changed == 4 and table.concat(sequence.values, ':') == '0:1:2:3:4:5')
     assert(table.concat(sequence.generated, ':') == '0:1:2' and sequence.substring == 'c%dx')
     assert(sequence.literal == 'abc$&xyz')
+    assert(sequence.repeated == 'aa' and sequence.trimmed == '  a\n b')
+    local free = addon.freeMethodCall(nil, function() error('optional argument ran') end)
+    assert(free.direct == false and free.optional == nil and free.staticValue == '')
+    free = addon.freeMethodCall({ read = function(arg) assert(arg == false); return true end }, function() return false end)
+    assert(free.optional == true)
+    local keys = addon.tableKeys(setmetatable({ skipped = true, included = false }, { __index = { inherited = false } }))
+    assert(#keys == 1 and keys[1] == 'included')
+    local items = { true, false, kept = false }
+    local cleared = addon.clearAndShift(items)
+    assert(cleared.first == false and cleared.empty == nil and cleared.same == items and #items == 0 and items.kept == false)
+    assert(table.concat(addon.mapSet(), ':') == '1:3:5')
+    assert(table.concat(addon.stringCaptures('alpha=4 beta=6'), ':') == 'alpha4:beta6')
+    local result = addon.selectResults(false, function() error('wrong multi-return branch ran') end, function() return false, nil, 23 end)
+    assert(result.active == false and result.gap == 17 and result.last == 23)
     local reads = 0
     local structural = addon.structural(setmetatable({ kept = false }, { __index = function(_, key)
         assert(key == "hidden"); reads = reads + 1; return false
@@ -2864,6 +2930,10 @@ linked.eval('''function(raw)
     steps = {}
     raw.leaveEarly(false, stage)
     assert(table.concat(steps, ':') == 'inner:body:outer:end')
+    assert(raw.protectedResult(function() return false end, cleanup) == false and reset == 4)
+    assert(raw.protectedResult(function() error(false, 0) end, cleanup) == nil and reset == 6)
+    local returned, reason = pcall(raw.protectedResult, fail, cleanup)
+    assert(not returned and reason == fault and reset == 8)
     local function branch() return false, nil, 9 end
     assert(select('#', raw.chooseMulti(false, branch)) == 2)
     local flag, gap, count = raw.chooseMulti(true, branch)

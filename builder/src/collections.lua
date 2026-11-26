@@ -137,6 +137,16 @@ do
             owner.cursors[cursor] = true
             return step, cursor
         end,
+        mapToArray = function(owner, mapValue, mapEntries)
+            local result, index = {}, 0
+            for _, key, value in collections.iterate(owner) do
+                local item = key
+                if mapEntries then item = { key, value } end
+                index = index + 1
+                result[index] = mapValue(item, index - 1)
+            end
+            return result
+        end,
         entryIterator = function(owner)
             local _, cursor = collections.iterate(owner)
             return { cursor = cursor, next = nextEntry }

@@ -58,6 +58,19 @@ local function arrayJoin(array, separator)
     return table.concat(parts, separator or ",")
 end
 
+local function arrayShift(array)
+    return table.remove(array, 1)
+end
+
+local function arrayReverse(array)
+    local length = #array
+    for left = 1, math.floor(length / 2) do
+        local right = length - left + 1
+        array[left], array[right] = array[right], array[left]
+    end
+    return array
+end
+
 local function arrayTakeTail(array, offset)
     local length = #array
     local start = arrayOffset(offset, length, 0)
