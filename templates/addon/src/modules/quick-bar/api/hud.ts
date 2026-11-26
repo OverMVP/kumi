@@ -3,9 +3,8 @@ import { fail, ok, type Result, type Runtime, type RuntimeScope } from "@kumi/co
 import { api, createAnimation, createFrame, createProtectedLayoutUpdate, physicalPixel, reveal, snapPixel, type Button, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
 import { presets } from "@kumi/animation";
 import { actionCooldown, actionIcon, actionOnCursor, canEdit } from "./actions";
-import { drawGlyph, pixelAligned, rounded } from "./art";
-import type { BarCommands } from "./commands";
-import { readAppearance, readSlot, slotKeys, type Action, type Appearance, type BarStore } from "./state";
+import { drawGlyph, pixelAligned, rounded } from "../../../shared/ui/native-art";
+import { readAppearance, readSlot, slotKeys, type Action, type Appearance, type BarStore } from "../model/state";
 
 interface DragScripts {
     SetScript(this: object, event: "OnReceiveDrag" | "OnDragStart" | "OnDragStop" | "OnUpdate", callback?: (this: void) => void): void;
@@ -23,6 +22,11 @@ interface ButtonSlot {
     action?: Action;
     iconId?: number;
     time?: ReturnType<typeof actionCooldown>;
+}
+
+export interface HudCommands {
+    drop(this: void, index: number): Result<boolean>;
+    appearance(this: void, patch: Partial<Appearance>): Result<void>;
 }
 
 export interface Hud {
@@ -130,7 +134,7 @@ interface DragOrigin {
 }
 
 export function mountHud(runtime: Runtime, scope: RuntimeScope, events: EventApi, store: BarStore,
-    commands: BarCommands, edit: (this: void) => void): Result<Hud> {
+    commands: HudCommands, edit: (this: void) => void): Result<Hud> {
     if (!canEdit()) return fail("The action bar must mount outside combat.");
 
     const bar = createFrame("Frame", undefined, api.UIParent);

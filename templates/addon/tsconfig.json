@@ -34,9 +34,16 @@
       ],
       "@kumi/core/jsx-runtime": [
         "./node_modules/__KUMI_PACKAGE__/src/jsx-runtime.ts"
+      ],
+      "@/*": [
+        "./src/*"
+      ],
+      "@kumi/styles/*": [
+        "./build/styles/*"
       ]
     },
-    "jsxImportSource": "@kumi/core"
+    "jsxImportSource": "@kumi/core",
+    "experimentalDecorators": true
   },
   "files": [
     "node_modules/__KUMI_PACKAGE__/src/jsx.d.ts",

@@ -1,7 +1,7 @@
 
-import { fail, ok, type Result } from "@kumi/core";
-import { api, reveal } from "@kumi/wow";
-import { actionId, type Action } from "./state";
+import { fail, ok, type Result, type RuntimeScope } from "@kumi/core";
+import { api, reveal, type Button } from "@kumi/wow";
+import { actionId, type Action } from "../model/state";
 
 export const emptyIcon = 134400;
 type Cooldown = { readonly start: number; readonly duration: number; readonly rate: number };
@@ -59,4 +59,17 @@ export function actionOnCursor(): Action | undefined {
     if (kind === "spell" || kind === "toy") return { kind, id };
     if (kind === "item") return { kind: reveal(api.PlayerHasToy(id)) === true ? "toy" : "item", id };
     return undefined;
+}
+
+type DropButton = Button & { SetScript(this: object, event: "OnReceiveDrag", callback?: (this: void) => void): void };
+
+export function bindActionDrop(scope: RuntimeScope, button: Button | undefined, receive: (this: void) => void) {
+    if (button === undefined) return;
+    const target = button as DropButton;
+    target.SetScript("OnReceiveDrag", receive);
+    scope.onDispose(() => target.SetScript("OnReceiveDrag", undefined));
+}
+
+export function clearActionCursor() {
+    api.ClearCursor();
 }

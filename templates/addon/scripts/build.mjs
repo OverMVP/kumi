@@ -1,6 +1,7 @@
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import postcss from "postcss";
 import { compile } from "sass";
@@ -20,8 +21,7 @@ function pack(...args) {
     if (child.status !== 0) process.exit(child.status ?? 1);
 }
 
-function styles() {
-    const source = "src/bar/bar.scss";
+function compileStyleModule(source) {
     const classes = {};
     const css = postcss.parse(compile(source).css, { from: source });
     const rules = new Map();
@@ -52,18 +52,24 @@ function styles() {
         const base = classes[name] ??= { className: name };
         base.stateStyles = variants.sort(compareStyleStates);
     }
-    mkdirSync("build", { recursive: true });
-    writeFileSync("build/bar.styles.ts",
+    const name = relative("src", source).replace(/\.module\.scss$/u, ".ts");
+    const output = join("build", "styles", name);
+    mkdirSync(dirname(output), { recursive: true });
+    writeFileSync(output,
         'import type { StyleClass } from "@kumi/core";\n' +
         "export default " + JSON.stringify(classes, null, 2) + " satisfies Record<string, StyleClass>;\n");
 }
 
-styles();
+for (const entry of readdirSync("src", { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".module.scss")) {
+        compileStyleModule(join(entry.parentPath, entry.name));
+    }
+}
 if (!existsSync("build/types/wow-api.d.ts")) pack("wow-api");
 if (mode === "build") {
     const addon = "build/addons/__ADDON_NAME__";
     mkdirSync(addon, { recursive: true });
-    pack("compile", "src/app/main.tsx", "--tsconfig", "tsconfig.json", "--addon-entry",
+    pack("compile", "src/app/main.ts", "--tsconfig", "tsconfig.json", "--addon-entry",
         "--compile-output", addon + "/__ADDON_NAME__.lua");
     writeArt(addon);
     copyFileSync("__ADDON_NAME__.toc", addon + "/__ADDON_NAME__.toc");

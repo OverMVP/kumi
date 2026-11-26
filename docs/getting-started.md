@@ -18,7 +18,7 @@ npm run check
 npm run build
 ```
 
-`npm install` installs the SDK version pinned by the starter. `npm run check` generates missing API declarations and typed styles, typechecks the addon, and runs ESLint. `npm run build` compiles `src/app/main.tsx` to `build/addons/MyAddon/MyAddon.lua` and stages `MyAddon.toc` and the generated `Art/` textures in the same folder. Update the TOC's interface number when targeting a different client.
+`npm install` installs the SDK version pinned by the starter. `npm run check` generates missing API declarations and typed styles, typechecks the addon, and runs ESLint. `npm run build` compiles `src/app/main.ts` to `build/addons/MyAddon/MyAddon.lua` and stages `MyAddon.toc` and the generated `Art/` textures in the same folder. Update the TOC's interface number when targeting a different client.
 
 ## Put the build in AddOns
 
@@ -32,6 +32,6 @@ Add `--dry-run` to see the link first. Existing physical addon folders are prote
 
 ## Explore the demo
 
-Drop a bag item, a collected toy, or a learned spell straight onto the bar. Open the gear to search by name or ID and adjust appearance. The appearance controls apply their changes immediately outside combat. The generated project's README walks through the module, editor routes, store, SCSS, and protected HUD.
+Drop a bag item, a collected toy, or a learned spell straight onto the bar. Open the gear to search by name or ID and adjust appearance. The appearance controls apply their changes immediately outside combat. The generated project's README walks through decorator-based modules and services, the feature slices, shared UI, store, SCSS, and protected HUD.
 
 Use [Kumi by example](examples.md) to create a component or service, then follow the topic guides from there. For CLI options and Lua calling conventions, see [Kumi's compiler](compiler.md).

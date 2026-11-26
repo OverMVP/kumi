@@ -1,12 +1,4 @@
-$panel: #101721;
-$header: #17212e;
-$control: #1b2533;
-$raised: #263345;
-$line: #405168;
-$edge: #536682;
-$text: #edf2fb;
-$muted: #a7bdd3;
-$gold: #efbf68;
+@use "../../../shared/styles/tokens" as *;
 
 .editor {
     display: flex;
@@ -17,6 +9,7 @@ $gold: #efbf68;
     border: 1px solid $line;
     border-radius: 8px;
 }
+
 .header {
     display: flex;
     align-items: center;
@@ -27,6 +20,7 @@ $gold: #efbf68;
     background-color: $header;
     border-radius: 6px;
 }
+
 .brand {
     width: 114px;
     font-size: 15px;
@@ -34,27 +28,32 @@ $gold: #efbf68;
     white-space: nowrap;
     color: $gold;
 }
+
 .title {
     flex-grow: 1;
     font-size: 16px;
     text-align: left;
     color: $muted;
 }
+
 .close {
     background-color: $header;
     border-radius: 4px;
 }
+
 .close:hover {
     background-color: $raised;
 }
-.glyph { color: $muted; }
+
 .tabs, .sourceTabs {
     display: flex;
     align-items: center;
     gap: 7px;
     border-bottom: 1px solid $line;
 }
+
 .tabs { padding: 9px 16px 0; }
+
 .body, .appearance {
     display: flex;
     flex-direction: column;
@@ -62,66 +61,51 @@ $gold: #efbf68;
     min-height: 0;
     padding: 15px 16px 0;
 }
+
 .body { gap: 10px; }
+
 .row {
     display: flex;
     align-items: center;
     gap: 6px;
 }
+
 .rule {
     width: 100%;
     height: 1px;
     background-color: $line;
 }
-.control, .primary {
+
+.primary {
     border: 1px solid $line;
     border-radius: 4px;
     font-size: 14px;
     color: $text;
 }
-.control { background-color: $control; }
-.control:hover { background-color: $raised; }
-.control:checked {
-    background-color: #483921;
-    border-color: $gold;
-}
+
 .primary {
     background-color: #936222;
     border: 1px solid #aa7a36;
 }
+
 .primary:hover { background-color: #ad7528; }
-.control:disabled, .primary:disabled, .switch:disabled { opacity: 0.55; }
+
+.primary:disabled { opacity: 0.55; }
+
 .slot {
     border: 1px solid $edge;
     border-radius: 6px;
     background-color: #0d1420;
 }
+
 .slot:hover, .slot:checked { border-color: $gold; }
+
 .searchRow {
     display: flex;
     width: 100%;
     height: 32px;
 }
-.search {
-    width: 100%;
-    height: 32px;
-    padding: 0 11px 0 37px;
-    background-color: $control;
-    border: 1px solid $edge;
-    border-radius: 6px;
-    color: $text;
-}
-.search:focus { border-color: $gold; }
-.searchHint {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 37px;
-    right: 11px;
-    font-size: 14px;
-    text-align: left;
-    color: $muted;
-}
+
 .results {
     display: flex;
     flex-direction: column;
@@ -129,13 +113,17 @@ $gold: #efbf68;
     flex-grow: 1;
     min-height: 0;
 }
+
 .result {
     border: 1px solid $line;
     border-radius: 6px;
     background-color: $raised;
 }
+
 .result:hover { background-color: #314057; }
+
 .result:checked { border-color: $gold; }
+
 .resultBody {
     display: flex;
     align-items: center;
@@ -144,31 +132,37 @@ $gold: #efbf68;
     height: 100%;
     padding: 5px 8px;
 }
+
 .resultCopy {
     display: flex;
     flex-direction: column;
     width: 420px;
 }
+
 .resultName, .resultKind {
     text-align: left;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
+
 .resultName {
     height: 17px;
     font-size: 15px;
     color: $text;
 }
+
 .resultKind {
     height: 14px;
     font-size: 12px;
     color: $muted;
 }
+
 .copy, .feedback {
     text-align: left;
     font-size: 13px;
     color: $muted;
 }
+
 .footer {
     display: flex;
     align-items: center;
@@ -177,7 +171,9 @@ $gold: #efbf68;
     padding: 8px 16px 11px;
     border-top: 1px solid $line;
 }
+
 .feedback, .spacer { flex-grow: 1; }
+
 .setting {
     display: flex;
     align-items: center;
@@ -185,12 +181,14 @@ $gold: #efbf68;
     height: 50px;
     border-bottom: 1px solid $line;
 }
+
 .settingLabel {
     width: 142px;
     text-align: left;
     font-size: 15px;
     color: $text;
 }
+
 .chip {
     width: 58px;
     height: 28px;
@@ -198,6 +196,7 @@ $gold: #efbf68;
     border-radius: 6px;
     background-color: #141d29;
 }
+
 .settingValue {
     width: 56px;
     height: 28px;
@@ -205,35 +204,3 @@ $gold: #efbf68;
     font-size: 14px;
     color: $text;
 }
-.switch {
-    border: 1px solid $edge;
-    border-radius: 11px;
-    background-color: $control;
-}
-.switch:hover { border-color: $muted; }
-.switch:checked {
-    border-color: $gold;
-    background-color: #483921;
-}
-.switchOn, .switchOff {
-    position: absolute;
-    top: 3px;
-}
-.switchOff {
-    left: 3px;
-    color: $muted;
-}
-.switchOn {
-    right: 3px;
-    color: $gold;
-}
-.slider { height: 24px; }
-.track {
-    height: 6px;
-    background-color: #3a485a;
-}
-.fill {
-    height: 6px;
-    background-color: $gold;
-}
-.thumb { color: $gold; }

@@ -1,7 +1,7 @@
 
 import { api, luaString, reveal } from "@kumi/wow";
 import { actionIcon, validateAction } from "./actions";
-import { actionId, parseActionId, type Action, type ActionKind } from "./state";
+import { actionId, parseActionId, type Action, type ActionKind } from "../model/state";
 
 export interface SearchResult extends Action {
     readonly name: string;

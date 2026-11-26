@@ -1,7 +1,6 @@
 
 import { fail, type Result } from "@kumi/core";
-import { createStateStore, type StateStore } from "@kumi/state";
-import { luaString, savedVariablesStorage } from "@kumi/wow";
+import type { StateStore } from "@kumi/state";
 
 export type ActionKind = "item" | "spell" | "toy";
 export type Action = { readonly kind: ActionKind; readonly id: number };
@@ -20,18 +19,12 @@ export const slotKeys = ["slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "
 export type SlotKey = (typeof slotKeys)[number];
 
 const appearance: Appearance = { count: 6, size: 40, opacity: 100, vertical: false, reducedMotion: false, x: 0, y: 145 };
-const defaults = {
+export const quickBarDefaults = {
     ...appearance,
     slot1: "", slot2: "", slot3: "", slot4: "", slot5: "",
     slot6: "", slot7: "", slot8: "", slot9: "", slot10: "",
 };
-export type BarStore = StateStore<typeof defaults>;
-
-export function openBarStore(): Result<BarStore> {
-    return createStateStore(defaults, savedVariablesStorage({
-        global: "__ADDON_DB__", key: "bar", defaults, isReady: () => true,
-    }));
-}
+export type BarStore = StateStore<typeof quickBarDefaults>;
 
 function bounded(value: number, fallback: number, min: number, max: number): number {
     return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value))) : fallback;
@@ -62,9 +55,13 @@ export function actionId(id: number | undefined): id is number {
 }
 
 export function parseActionId(text: string): number | undefined {
-    // Number(name) can produce an invalid Lua number. Never send text, NaN, or infinity to a native ID parameter.
-    if (luaString.match(text, "^[0-9]+$") === undefined) return undefined;
-    const id = Number(text);
+    let id = 0;
+    for (let index = 0; index < text.length; index += 1) {
+        const digit = text.charCodeAt(index) - 48;
+        if (digit < 0 || digit > 9) return undefined;
+        id = id * 10 + digit;
+        if (id > 2147483647) return undefined;
+    }
     return actionId(id) ? id : undefined;
 }
 
