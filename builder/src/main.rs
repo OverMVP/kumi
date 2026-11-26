@@ -57,6 +57,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut compile_link = None;
     let mut compile_assets = None;
     let mut compile_output = None;
+    let mut compile_fragments = false;
     let mut compile_plugin = None;
     let mut native_emission = false;
     let mut native_ir = None;
@@ -86,6 +87,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--addon-entry" => compile_addon = true,
             "--addon-link" => compile_link = Some(args.next().ok_or_else(value)?),
+            "--addon-fragments" => compile_fragments = true,
             "--compile-output" => {
                 compile_output = Some(PathBuf::from(args.next().ok_or_else(value)?))
             }
@@ -187,6 +189,9 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         if compile_plugin.is_some() && !compile_addon {
             return Err("--addon-plugin requires --addon-entry".into());
         }
+        if compile_fragments && (compile_link.is_none() || compile_output.is_none()) {
+            return Err("--addon-fragments requires --addon-link and --compile-output".into());
+        }
         let input = absolute(workspace.join(input))?;
         let stem = input
             .file_stem()
@@ -212,6 +217,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                 link: compile_link.as_deref(),
                 assets: assets.as_deref(),
                 plugin: compile_plugin,
+                fragments: compile_fragments,
             },
         )?;
         return Ok(true);
@@ -223,6 +229,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         || compile_assets.is_some()
         || compile_output.is_some()
         || compile_plugin.is_some()
+        || compile_fragments
     {
         return Err("Native compiler options require compile".into());
     }

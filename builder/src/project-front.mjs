@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 
 const require = createRequire(resolve("package.json"));
 const ts = require("typescript");
-const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets] = process.argv.slice(2);
+const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets, fragments] = process.argv.slice(2);
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const entryPath = realpathSync(entry);
@@ -3173,8 +3173,9 @@ async function visit(file, origin) {
             const elements = named && ts.isNamedImports(named) ? named.elements.filter(element => !element.isTypeOnly) : [];
             if (!clause?.name && named && ts.isNamedImports(named) && elements.length === 0 && named.elements.length > 0) continue;
             const id = addonTexture(node) ?? await visit(moduleOf(node), node);
-            if (clause?.name) imports.push(["import", identifier(clause.name), id, text("default")]);
-            if (named && ts.isNamespaceImport(named)) imports.push(["import-module", identifier(named.name), id]);
+            const importName = node => fragments ? node : identifier(node);
+            if (clause?.name) imports.push(["import", importName(clause.name), id, text("default")]);
+            if (named && ts.isNamespaceImport(named)) imports.push(["import-module", importName(named.name), id]);
             for (const element of elements ?? []) {
                 const symbol = checker.getSymbolAtLocation(element.name);
                 const target = checker.getAliasedSymbol(symbol);
@@ -3183,12 +3184,19 @@ async function visit(file, origin) {
                     && !(addon && nativeImageDeclaration(target.valueDeclaration))) {
                     unsupported(element, "Runtime import must name a compiled value export");
                 }
-                imports.push(["import", identifier(element.name), id, text((element.propertyName ?? element.name).text)]);
+                imports.push(["import", importName(element.name), id, text((element.propertyName ?? element.name).text)]);
             }
         }
         moduleIdentity(path, file.text);
         emit("module", ids.size + textureIds.size + 1);
-        for (const dependency of imports) emit(...dependency);
+        if (fragments) {
+            // Module locals have no cross-file identity. Start at the same slot in every entry graph.
+            bindings.clear();
+            unique = 0;
+        }
+        for (const [operation, name, ...operands] of imports) {
+            emit(operation, fragments ? identifier(name) : name, ...operands);
+        }
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;

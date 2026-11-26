@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::fs;
 use std::io::Write as IoWrite;
@@ -81,6 +82,8 @@ struct Emitter<'a> {
     errors: bool,
     addon_args: bool,
     addon_locale: bool,
+    fragments: bool,
+    addon_globals: BTreeSet<&'a str>,
     loop_wrappers: Vec<bool>,
 }
 
@@ -127,6 +130,9 @@ impl<'a> Emitter<'a> {
             ) => {
                 self.addon_args |= *name == "addonArgs";
                 self.addon_locale |= *name == "addonLocale";
+                if self.fragments {
+                    self.addon_globals.insert(name);
+                }
                 Ok((*name).into())
             }
             ("number", [value]) if value.parse::<f64>().is_ok_and(f64::is_finite) => {
@@ -1477,7 +1483,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn module(&mut self, id: usize) -> Compile<String> {
+    fn module(&mut self, id: usize, dependencies: &mut Vec<usize>) -> Compile<String> {
         let mut locals = Vec::new();
         let mut exports = String::new();
         let mut declarations = String::new();
@@ -1494,6 +1500,7 @@ impl<'a> Emitter<'a> {
                             "A runtime dependency must be linked before its importer".into()
                         );
                     }
+                    let dependency = self.dependency_slot(dependencies, dependency);
                     writeln!(
                         declarations,
                         "local {} = modules[{dependency}][{}]",
@@ -1506,6 +1513,7 @@ impl<'a> Emitter<'a> {
                     if dependency == 0 || dependency >= id {
                         return Err("A namespace import must follow its dependency".into());
                     }
+                    let dependency = self.dependency_slot(dependencies, dependency);
                     writeln!(
                         declarations,
                         "local {} = modules[{dependency}]",
@@ -1519,6 +1527,7 @@ impl<'a> Emitter<'a> {
                             "A re-exported dependency must be linked before its importer".into(),
                         );
                     }
+                    let dependency = self.dependency_slot(dependencies, dependency);
                     writeln!(
                         exports,
                         "module[{}] = modules[{dependency}][{}]",
@@ -1588,6 +1597,17 @@ impl<'a> Emitter<'a> {
         out.push_str(&exports);
         out.push_str("return module\n");
         Ok(out)
+    }
+
+    fn dependency_slot(&self, dependencies: &mut Vec<usize>, dependency: usize) -> usize {
+        if !self.fragments {
+            return dependency;
+        }
+        if let Some(slot) = dependencies.iter().position(|&id| id == dependency) {
+            return slot + 1;
+        }
+        dependencies.push(dependency);
+        dependencies.len()
     }
 
     fn class_body(&mut self) -> Compile<String> {
@@ -1694,7 +1714,7 @@ impl<'a> Emitter<'a> {
         addon: bool,
         link: Option<&str>,
         plugin: Option<AddonPlugin>,
-    ) -> Compile<String> {
+    ) -> Compile<Vec<u8>> {
         if self.records.next() != Some("kumi-project-1") {
             return Err("Unexpected Kumi project IR version".into());
         }
@@ -1703,8 +1723,11 @@ impl<'a> Emitter<'a> {
         let mut addon_assets = false;
         let mut addon_core = false;
         let mut identity = None;
+        let mut fragments = Vec::new();
         loop {
             let (opcode, fields) = self.record()?;
+            let mut dependencies = Vec::new();
+            self.addon_globals.clear();
             let contents = match (opcode, fields.as_slice()) {
                 ("entry", [id])
                     if identity.is_none() && modules > 0 && id.parse::<usize>()? == modules =>
@@ -1725,12 +1748,17 @@ impl<'a> Emitter<'a> {
                     if id == 0 || id > modules {
                         return Err("The addon UI core must already be linked".into());
                     }
-                    writeln!(out, "addonUi = modules[{id}]")?;
+                    let binding = if self.fragments {
+                        "nativeContext.addonUi"
+                    } else {
+                        "addonUi"
+                    };
+                    writeln!(out, "{binding} = modules[{id}]")?;
                     addon_core = true;
                     continue;
                 }
                 ("module", [id]) if id.parse::<usize>()? == modules + 1 => {
-                    self.module(modules + 1)?
+                    self.module(modules + 1, &mut dependencies)?
                 }
                 ("native-signal", [id, source, fingerprint])
                     if id.parse::<usize>()? == modules + 1 =>
@@ -1752,6 +1780,9 @@ impl<'a> Emitter<'a> {
                     let (width, height) = crate::assets::direct_tga_dimensions(&path)
                         .map_err(|error| format!("{filename}: {error}"))?;
                     addon_assets = true;
+                    if self.fragments {
+                        self.addon_globals.insert("addonTexturePath");
+                    }
                     texture_module(&filename, [width, height, width, height])
                 }
                 ("addon-texture", [id, path, width, height, texture_width, texture_height])
@@ -1786,6 +1817,9 @@ impl<'a> Emitter<'a> {
                         return Err("Invalid converted addon texture dimensions".into());
                     }
                     addon_assets = true;
+                    if self.fragments {
+                        self.addon_globals.insert("addonTexturePath");
+                    }
                     texture_module(&path, [width, height, texture_width, texture_height])
                 }
                 _ => return Err("Unexpected Kumi project module record".into()),
@@ -1797,9 +1831,45 @@ impl<'a> Emitter<'a> {
                     out,
                     "modules[{modules}] = cachedNativeModule({key}, {fingerprint})"
                 )?;
-                writeln!(out, "if modules[{modules}] == nil then\n    modules[{modules}] = initializeNativeModule({key}, {fingerprint}, function()")?;
-                out.push_str(&contents);
-                writeln!(out, "    end)\nend")?;
+                write!(out, "if modules[{modules}] == nil then\n    modules[{modules}] = initializeNativeModule({key}, {fingerprint}, ")?;
+                if self.fragments {
+                    if self.addon_globals.contains("addonUi") && !addon_core {
+                        return Err(
+                            "The addon UI core must be linked before a module captures UI".into(),
+                        );
+                    }
+                    let mut factory = String::from("function(modules, nativeContext)\n");
+                    for name in &self.addon_globals {
+                        writeln!(factory, "local {name} = nativeContext.{name}")?;
+                    }
+                    factory.push_str(&contents);
+                    factory.push_str("end");
+                    let mut arguments = String::new();
+                    if dependencies.is_empty() {
+                        arguments.push_str(", nil");
+                    } else {
+                        arguments.push_str(", {");
+                        for (index, dependency) in dependencies.into_iter().enumerate() {
+                            if index != 0 {
+                                arguments.push_str(", ");
+                            }
+                            write!(arguments, "modules[{dependency}]")?;
+                        }
+                        arguments.push('}');
+                    }
+                    arguments.push_str(", nativeContext)\nend\n");
+                    fragments.push([
+                        key,
+                        fingerprint,
+                        std::mem::take(&mut out),
+                        factory,
+                        arguments,
+                    ]);
+                } else {
+                    out.push_str("function()\n");
+                    out.push_str(&contents);
+                    writeln!(out, "    end)\nend")?;
+                }
             } else {
                 writeln!(out, "modules[{modules}] = (function()")?;
                 out.push_str(&contents);
@@ -1810,7 +1880,7 @@ impl<'a> Emitter<'a> {
             return Err("Trailing compiler input".into());
         }
         writeln!(out, "return modules[{modules}]")?;
-        let mut bundle = String::from("-- Generated by kumi-pack compile. Lua 5.1.\n");
+        let mut bundle = String::from(LUA_HEADER);
         if addon {
             bundle.push_str("local addonName, addonTable = ...\n");
             if let Some(plugin) = plugin {
@@ -1830,7 +1900,7 @@ impl<'a> Emitter<'a> {
                     "local addonLocale = type(addonApp) == 'table' and addonApp.L or nil\n",
                 );
             }
-            if addon_core {
+            if addon_core && !self.fragments {
                 bundle.push_str("local addonUi\n");
             }
             if addon_assets {
@@ -1841,8 +1911,46 @@ impl<'a> Emitter<'a> {
             writeln!(bundle, "local nativeBuild = {}", quote(stamp))?;
             bundle.push_str(include_str!("addon-link.lua"));
         }
-        if self.collections {
-            if link.is_some() {
+        self.write_helpers(&mut bundle, link.is_some(), false)?;
+        bundle.push_str("local modules = {}\n");
+        if self.fragments {
+            bundle.push_str("local nativeDefinitions = nativeRegistry.definitions\nif nativeDefinitions == nil then error('Missing native Kumi package definitions for ' .. tostring(addonName), 0) end\nlocal nativeContext = { addonName = addonName, addonTable = addonTable, addonApp = addonApp");
+            for (enabled, name) in [
+                (self.addon_args, "addonArgs"),
+                (self.addon_locale, "addonLocale"),
+                (addon_assets, "addonTexturePath"),
+            ] {
+                if enabled {
+                    write!(bundle, ", {name} = {name}")?;
+                }
+            }
+            bundle.push_str(" }\n");
+            let stamp = link.ok_or("A package fragment requires a linked addon")?;
+            let mut prelude = String::from(LUA_HEADER);
+            prelude.push_str("local addonName, addonApp = ...\n");
+            writeln!(prelude, "local nativeBuild = {}", quote(stamp))?;
+            prelude.push_str(include_str!("addon-link.lua"));
+            prelude.push_str("if nativeRegistry.definitions ~= nil then error('Duplicate native Kumi package definitions', 0) end\n");
+            self.write_helpers(&mut prelude, true, true)?;
+            prelude.push_str("local definitions = {}\n");
+            let mut packet = b"kumi-addon-fragments-1\n".to_vec();
+            write_field(&mut packet, &bundle)?;
+            write_field(&mut packet, &prelude)?;
+            write_field(&mut packet, &out)?;
+            for module in fragments {
+                for field in module {
+                    write_field(&mut packet, &field)?;
+                }
+            }
+            return Ok(packet);
+        }
+        bundle.push_str(&out);
+        Ok(bundle.into_bytes())
+    }
+
+    fn write_helpers(&self, bundle: &mut String, linked: bool, all: bool) -> Compile<()> {
+        if all || self.collections {
+            if linked {
                 bundle.push_str(
                     "local collections = nativeRegistry.collections\nif collections == nil then\n",
                 );
@@ -1850,47 +1958,53 @@ impl<'a> Emitter<'a> {
                 bundle.push_str("local collections\n");
             }
             bundle.push_str(include_str!("collections.lua"));
-            if link.is_some() {
+            if linked {
                 bundle.push_str("nativeRegistry.collections = collections\nend\n");
             }
         }
-        if self.arrays {
+        if all || self.arrays {
             bundle.push_str(include_str!("arrays.lua"));
         }
-        if self.classes || link.is_some() && self.types {
-            let registry = if link.is_some() {
+        if all || self.classes || linked && self.types {
+            let registry = if linked {
                 "nativeRegistry.classPrototypes"
             } else {
                 "setmetatable({}, { __mode = 'kv' })"
             };
             writeln!(bundle, "local classPrototypes = {registry}")?;
         }
-        if self.classes {
+        if all || self.classes {
             bundle.push_str(include_str!("classes.lua"));
         }
-        if self.types {
+        if all || self.types {
             bundle.push_str("local function valueType(value)\n    local kind = type(value)\n    if kind == 'nil' then return 'undefined' end\n    if kind == 'table' then\n");
-            if self.classes || link.is_some() {
+            if all || self.classes || linked {
                 bundle.push_str("        if classPrototypes[value] then return 'function' end\n");
             }
             bundle.push_str("        return 'object'\n    end\n    return kind\nend\n");
         }
-        if self.numbers {
+        if all || self.numbers {
             bundle.push_str(include_str!("numbers.lua"));
         }
-        if self.strings {
+        if all || self.strings {
             bundle.push_str(include_str!("strings.lua"));
         }
-        if self.tables {
+        if all || self.tables {
             bundle.push_str(include_str!("records.lua"));
         }
-        if self.errors {
+        if all || self.errors {
             bundle.push_str(include_str!("errors.lua"));
         }
-        bundle.push_str("local modules = {}\n");
-        bundle.push_str(&out);
-        Ok(bundle)
+        Ok(())
     }
+}
+
+const LUA_HEADER: &str = "-- Generated by kumi-pack compile. Lua 5.1.\n";
+
+fn write_field(packet: &mut Vec<u8>, field: &str) -> Compile<()> {
+    packet.extend_from_slice(&u32::try_from(field.len())?.to_le_bytes());
+    packet.extend_from_slice(field.as_bytes());
+    Ok(())
 }
 
 fn texture_module(path: &str, [width, height, texture_width, texture_height]: [u32; 4]) -> String {
@@ -1922,6 +2036,7 @@ pub struct ProjectCompile<'a> {
     pub link: Option<&'a str>,
     pub assets: Option<&'a Path>,
     pub plugin: Option<AddonPlugin>,
+    pub fragments: bool,
 }
 
 pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
@@ -1936,6 +2051,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         link,
         assets,
         plugin,
+        fragments,
     } = request;
     let mut command = Command::new("node");
     command
@@ -1954,6 +2070,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
             PathBuf::new()
         })
         .arg(if check { "check" } else { "" })
+        .arg(if fragments { "fragments" } else { "" })
         .env("UV_THREADPOOL_SIZE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1985,10 +2102,12 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         errors: false,
         addon_args: false,
         addon_locale: false,
+        fragments,
+        addon_globals: BTreeSet::new(),
         loop_wrappers: Vec::new(),
     }
     .project(workspace, addon, link, plugin)?;
-    if fs::read_to_string(output).ok().as_deref() != Some(&lua) {
+    if fs::read(output).ok().as_deref() != Some(&lua) {
         if check {
             return Err(format!("{} is stale; run kumi-pack compile", output.display()).into());
         }

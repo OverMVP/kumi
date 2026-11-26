@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { transformModuleDeclarations } from "../builder/module-declarations.mjs";
 import { transformSecureSnippets } from "../builder/secure-snippet.mjs";
 import { transformJsx } from "../builder/jsx-lists.mjs";
+import { linkAddonPackage } from "../builder/link-addon-package.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pack = process.argv[2] && resolve(process.argv[2]);
@@ -694,8 +695,8 @@ export function inspect(value: unknown) {
 }
 `);
     await writeFile(retry, `
-declare const addonTable: { initialize: (this: void) => void };
-addonTable.initialize();
+declare const KumiUI: { initialize: (this: void) => void };
+KumiUI.initialize();
 export const ready = true;
 `);
     async function linkFixture(file, artifact, stamp) {
@@ -708,6 +709,23 @@ export const ready = true;
     await linkFixture(reader, "link-reader.lua", "fixture-build");
     await linkFixture(retry, "link-retry.lua", "fixture-build");
     await linkFixture(reader, "link-stale.lua", "older-build");
+    const retryAlias = join(addonWorkspace, "retry-alias.ts");
+    await writeFile(retryAlias, 'export { ready } from "./linked-retry";\n');
+    const fragmentEntries = [];
+    for (const [file, name, mode] of [
+        [owner, "owner"], [reader, "reader"], [retry, "retry"], [retryAlias, "retry-alias"],
+        [pluginEntry, "external", "external"], [pluginEntry, "embedded", "embeddable"],
+    ]) {
+        const fragment = join(output, `package-${name}.kumi`);
+        check(run(pack, ["compile", file, "--workspace", addonWorkspace, "--sdk-root", root, "--tsconfig", addonConfig,
+            "--addon-entry", "--addon-link", "fixture-build", "--addon-fragments", "--compile-output", fragment,
+            ...(mode ? ["--addon-plugin", mode] : [])], clean));
+        fragmentEntries.push({ fragment, lua: join(output, `package-${name}.lua`) });
+    }
+    const prelude = join(output, "package-prelude.lua");
+    const packaged = await linkAddonPackage(fragmentEntries, prelude);
+    assert.ok(packaged.shared > 3 && packaged.duplicateBytes > 0);
+    assert.deepEqual(await linkAddonPackage(fragmentEntries, prelude, true), packaged);
     await writeFile(registry, stateSource.replace("value = 12", "value = 13"));
     await linkFixture(reader, "link-changed.lua", "fixture-build");
     check(run(pack, args, clean));
@@ -2770,10 +2788,23 @@ end
 """
 linked = LuaRuntime(unpack_returned_tuples=True)
 linked.execute("require = nil")
-linked.eval('''function(owner, reader, retrySource, stale, changed)
+linked_probe = linked.eval('''function(owner, reader, retrySource, stale, changed, prelude)
     local app = {}
     local expose = assert(loadstring(owner))
     local inspect = assert(loadstring(reader))
+    if prelude then
+        local ok, err = pcall(expose, 'Addon', app)
+        assert(not ok and err:find('Missing native Kumi package definitions', 1, true))
+        assert(next(app.KumiNativeLua.modules) == nil)
+        local install = assert(loadstring(prelude))
+        install('Addon', app)
+        assert(next(app.KumiNativeLua.modules) == nil)
+        local duplicate, duplicateError = pcall(install, 'Addon', app)
+        assert(not duplicate and duplicateError:find('Duplicate native Kumi package definitions', 1, true))
+        local staleApp = { KumiNativeLua = { abi = 2, build = 'wrong' } }
+        local staleOK, staleError = pcall(install, 'Addon', staleApp)
+        assert(not staleOK and staleError:find('Native Kumi runtime mismatch', 1, true))
+    end
     local controls = expose("Addon", app)
     controls.signal.value = true
     controls.map:set("enabled", false)
@@ -2785,7 +2816,9 @@ linked.eval('''function(owner, reader, retrySource, stale, changed)
     assert(controls.first == "binding" and controls.last == "after")
     assert(table.concat(controls.startup, ':') == "binding:statement:loop:after")
     assert(rawequal(expose("Addon", app), controls) and rawequal(inspect("Addon", app), second))
-    assert(assert(loadstring(owner))("Other", {}).signal.value == false)
+    local other = {}
+    if prelude then assert(loadstring(prelude))('Other', other) end
+    assert(expose("Other", other).signal.value == false)
     local matchBuild, buildFailure = pcall(assert(loadstring(stale)), "Addon", app)
     assert(not matchBuild and buildFailure:find("Native Kumi runtime mismatch", 1, true))
     local matchModule, moduleFailure = pcall(assert(loadstring(changed)), "Addon", app)
@@ -2802,8 +2835,30 @@ linked.eval('''function(owner, reader, retrySource, stale, changed)
     local calls = 0
     app.initialize = function() calls = calls + 1 end
     assert(retry("Addon", app).ready and retry("Addon", app).ready and calls == 1)
-end''')(*[(directory / name).read_text(encoding="utf-8") for name in
+end''')
+linked_probe(*[(directory / name).read_text(encoding="utf-8") for name in
     ["link-owner.lua", "link-reader.lua", "link-retry.lua", "link-stale.lua", "link-changed.lua"]])
+linked_probe(*[(directory / name).read_text(encoding="utf-8") for name in
+    ["package-owner.lua", "package-reader.lua", "package-retry.lua", "link-stale.lua", "link-changed.lua", "package-prelude.lua"]])
+linked.eval('''function(prelude, external, embedded)
+    local loadPrelude = assert(loadstring(prelude))
+    local function core(name)
+        local app = { ID = name, RegisterPlugin = function() end, L = function(label) return name .. ':' .. label end }
+        loadPrelude(name, app)
+        return app
+    end
+    local outer = core('CoreFixture')
+    _G.CoreFixture = outer
+    C_AddOns = { GetAddOnDependencies = function(name) assert(name == 'PluginFixture'); return 'CoreFixture' end }
+    local actual = assert(loadstring(external))('PluginFixture', {})
+    assert(actual.values.name == 'PluginFixture' and actual.values.app == 'CoreFixture')
+    assert(actual.values.same and actual.values.text == 'CoreFixture:label')
+    local inner = core('EmbeddedFixture')
+    actual = assert(loadstring(embedded))('EmbeddedFixture', inner)
+    assert(actual.values.name == 'EmbeddedFixture' and actual.values.app == 'EmbeddedFixture')
+    assert(actual.values.same and actual.values.text == 'EmbeddedFixture:label')
+end''')(*[(directory / name).read_text(encoding="utf-8") for name in
+    ["package-prelude.lua", "package-external.lua", "package-embedded.lua"]])
 linked.eval(r'''function(source)
     local seen = {}
     local app = { ID = "Core", active = false, L = function(key) return "locale:" .. key end,

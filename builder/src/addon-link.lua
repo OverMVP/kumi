@@ -16,10 +16,10 @@ local function cachedNativeModule(key, fingerprint)
     return entry.value
 end
 
-local function initializeNativeModule(key, fingerprint, initialize)
+local function initializeNativeModule(key, fingerprint, initialize, ...)
     local entry = { fingerprint = fingerprint }
     sharedModules[key] = entry
-    local ok, value = pcall(initialize)
+    local ok, value = pcall(initialize, ...)
     if not ok then
         sharedModules[key] = nil
         error(value, 0)
