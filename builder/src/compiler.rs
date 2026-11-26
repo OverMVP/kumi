@@ -411,7 +411,14 @@ impl<'a> Emitter<'a> {
             ("object", [count]) => self.object(count.parse()?, indent),
             ("array", [count]) => self.array(count.parse()?, indent),
             ("array-copy", []) => Ok(format!("{{ unpack({}) }}", self.expression(indent)?)),
-            ("arrow" | "object-method" | "named-arrow" | "named-object-method", names) => {
+            (
+                "arrow"
+                | "arrow-receiver"
+                | "object-method"
+                | "named-arrow"
+                | "named-object-method",
+                names,
+            ) => {
                 let (name, names) = if tag.starts_with("named-") {
                     let [name, names @ ..] = names else {
                         return Err("Expected a named function binding".into());
@@ -420,8 +427,18 @@ impl<'a> Emitter<'a> {
                 } else {
                     (None, names)
                 };
-                let (names, prologue) =
+                let (mut names, prologue) =
                     parameters(names, tag.ends_with("object-method"), indent + 1)?;
+                if tag == "arrow-receiver" {
+                    names.insert_str(
+                        0,
+                        if names.is_empty() {
+                            "ignoredReceiver"
+                        } else {
+                            "ignoredReceiver, "
+                        },
+                    );
+                }
                 let function = format!(
                     "function({names})\n{prologue}{}{pad}end",
                     self.block(indent + 1)?
@@ -450,6 +467,11 @@ impl<'a> Emitter<'a> {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
                 Ok(format!("math.fmod({left}, {right})"))
+            }
+            ("lua-modulo", []) => {
+                let left = self.expression(indent)?;
+                let right = self.expression(indent)?;
+                Ok(format!("({left} % {right})"))
             }
             (
                 "binary",

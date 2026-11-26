@@ -197,6 +197,14 @@ export function clearAndShift(values: boolean[]) {
     values.length = 0;
     return { first, same: values, empty: values.shift() };
 }
+export function optionalPush(target: boolean[] | undefined, read: (this: void) => boolean) {
+    return target?.push(read());
+}
+export function optionalReceiver(read: ((this: { offset: number }, value: number) => number) | undefined,
+    receiver: { offset: number }, value: (this: void) => number) {
+    return read?.call(receiver, value());
+}
+export const gameModulo = (value: number, divisor: number) => value % divisor;
 export function mapSet() {
     const source = new Set([1, 2]);
     return Array.from(source, (value, index) => {
@@ -231,6 +239,13 @@ export function existingLoop() {
 type Handle = { Read(this: object, value: number): number };
 export function computedMethod(target: (this: void) => Handle, key: (this: void) => "Read", arg: (this: void) => number) {
     return target()[key()](arg());
+}
+export class LexicalReceiver {
+    private offset = 12;
+    readFrom(target: Handle) {
+        target.Read = value => this.offset + value;
+        return target.Read(9);
+    }
 }
 export function gameValues(raw: (number | undefined)[], id: number | undefined) {
     const requested = raw.push(id);
@@ -2783,6 +2798,13 @@ linked.eval(r'''function(source)
     local items = { true, false, kept = false }
     local cleared = addon.clearAndShift(items)
     assert(cleared.first == false and cleared.empty == nil and cleared.same == items and #items == 0 and items.kept == false)
+    assert(addon.optionalPush(nil, function() error('optional argument ran') end) == nil)
+    local appended = {}
+    assert(addon.optionalPush(appended, function() return false end) == 1 and appended[1] == false)
+    assert(addon.optionalReceiver(nil, { offset = 1 }, function() error('optional argument ran') end) == nil)
+    assert(addon.optionalReceiver(function(self, value) return self.offset + value end,
+        { offset = 8 }, function() return 3 end) == 11)
+    assert(addon.gameModulo(-1, 6) == 5)
     assert(table.concat(addon.mapSet(), ':') == '1:3:5')
     assert(table.concat(addon.stringCaptures('alpha=4 beta=6'), ':') == 'alpha4:beta6')
     local sorted = addon.compareWithReceiver({ 8, 1, 4 })
@@ -2798,6 +2820,8 @@ linked.eval(r'''function(source)
     local returned = addon.computedMethod(function() step('target'); return handle end,
         function() step('key'); return 'Read' end, function() step('arg'); return 19 end)
     assert(returned == 19 and table.concat(trace, ':') == 'target:key:lookup:arg:method')
+    local lexical = addon.LexicalReceiver()
+    assert(lexical:readFrom({}) == 21)
     local game = addon.gameValues({ 1 }, nil)
     assert(game.requested == 2 and game.concat == 'id=nil' and game.first and not game.following)
     local extra = addon.extraCollections()

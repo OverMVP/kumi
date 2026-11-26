@@ -915,6 +915,12 @@ function arrayCallbackTarget(node, method) {
 function arrayChainTarget(node, declaration) {
     const method = arrayMethod(declaration);
     const count = node.arguments.length;
+    if (method === "push" && node.arguments.every(argument => !ts.isSpreadElement(argument))) {
+        if (addonSource(node) && luaArrayAbiReference(node.expression.expression)
+            && node.arguments.some(argument => !knownPresent(checker.getTypeAtLocation(argument)))) return "arrayPushSlots";
+        for (const argument of node.arguments) denseValue(argument);
+        return "arrayPushValues";
+    }
     if (method === "includes" && count >= 1 && count <= 2) return "arrayIncludes";
     if (method === "indexOf" && count >= 1 && count <= 2) return "arrayIndexOf";
     if (method === "join" && count <= 1) return "arrayJoin";
@@ -923,6 +929,8 @@ function arrayChainTarget(node, declaration) {
     if (method === "splice" && count === 2) return "arraySplice";
     if (method === "reduce" && count === 2) return "arrayReduce";
     if (method === "pop" && count === 0) return "arrayPop";
+    if (method === "shift" && count === 0) return "arrayShift";
+    if (method === "reverse" && count === 0) return "arrayReverse";
     return arrayCallbackTarget(node, method);
 }
 
@@ -1153,8 +1161,12 @@ function nativeReceiverCall(node, declaration) {
         || !declaration || !ts.isMethodSignature(declaration) || !ts.isInterfaceDeclaration(declaration.parent)
         || !["Function", "CallableFunction"].includes(declaration.parent.name.text)
         || !program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
-    const target = node.expression.expression;
-    const signatures = checker.getTypeAtLocation(target).getCallSignatures();
+    const callee = node.expression;
+    const target = callee.expression;
+    if (target.flags & ts.NodeFlags.OptionalChain) unsupported(node, "Bind the optional callback before calling it with a receiver");
+    const optional = Boolean(callee.questionDotToken);
+    const type = checker.getTypeAtLocation(target);
+    const signatures = (optional ? checker.getNonNullableType(type) : type).getCallSignatures();
     if (!node.arguments.length || ts.isSpreadElement(node.arguments[0]) || !signatures.length
         || signatures.some(signature => {
             if (!signature.thisParameter) return true;
@@ -1163,7 +1175,7 @@ function nativeReceiverCall(node, declaration) {
         })) {
         unsupported(node, "Function.call requires a callable with an explicit table receiver");
     }
-    emit("call", node.arguments.length);
+    emit(optional ? "optional-call" : "call", node.arguments.length);
     expression(target);
     callArguments(node.arguments);
     return true;
@@ -1221,6 +1233,7 @@ function call(node, mode = "scalar") {
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
     if (rawTableOperation(node, declaration, false)) return;
+    if (nativeReceiverCall(node, declaration)) return;
     if (standardMember(node.expression, "Array", "from")) {
         const [source, map] = node.arguments;
         if (node.arguments.length === 1) {
@@ -1268,7 +1281,6 @@ function call(node, mode = "scalar") {
     }
     if (nativeStringCall(node, declaration)) return;
     if (nativeFixedNumber(node, declaration)) return;
-    if (nativeReceiverCall(node, declaration)) return;
     if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
         emit("call", 1);
         emit("global", "isLuaArray");
@@ -1538,6 +1550,23 @@ function functionHasSelf(node) {
     const signatures = type && checker.getNonNullableType(type).getCallSignatures();
     return signatures?.length && signatures.every(signature => signature.thisParameter
         && tableType(checker.getTypeOfSymbolAtLocation(signature.thisParameter, node)));
+}
+
+function arrowReceivesSelf(node) {
+    const assigned = outerExpression(node);
+    const assignment = assigned.parent;
+    if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== K.EqualsToken || assignment.right !== assigned
+        || !ts.isPropertyAccessExpression(assignment.left) && !ts.isElementAccessExpression(assignment.left)) return false;
+    const type = checker.getContextualType(node);
+    const signatures = type && checker.getNonNullableType(type).getCallSignatures();
+    if (!signatures?.length) return false;
+    const conventions = signatures.map(signature => {
+        if (!signature.thisParameter) return false;
+        const receiver = checker.getTypeOfSymbolAtLocation(signature.thisParameter, node);
+        return !(receiver.flags & T.Void);
+    });
+    if (conventions.some(self => self !== conventions[0])) unsupported(node, "An arrow requires one receiver convention");
+    return conventions[0];
 }
 
 function isOwnedRecord(type) {
@@ -2020,7 +2049,7 @@ function expression(node) {
         return body(node.body, node.parameters);
     }
     if (ts.isArrowFunction(node) && !node.modifiers?.length) {
-        emit("arrow", ...parameters(node.parameters));
+        emit(arrowReceivesSelf(node) ? "arrow-receiver" : "arrow", ...parameters(node.parameters));
         if (ts.isBlock(node.body)) body(node.body, node.parameters);
         else {
             const prelude = parameterPrelude(node.parameters);
@@ -2111,7 +2140,8 @@ function expression(node) {
                 numberOperand(node.left, "Numeric operator requires a number on the left");
                 numberOperand(node.right, "Numeric operator requires a number on the right");
             }
-            emit("binary", op === K.AsteriskAsteriskToken ? "^" : node.operatorToken.getText());
+            if (op === K.PercentToken && addon) emit("lua-modulo");
+            else emit("binary", op === K.AsteriskAsteriskToken ? "^" : node.operatorToken.getText());
         } else if (op === K.PlusToken) {
             const left = checker.getTypeAtLocation(node.left);
             const right = checker.getTypeAtLocation(node.right);
