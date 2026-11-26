@@ -7,6 +7,7 @@ This is the implementation contract for the planned `defineStore` and `storeToRe
 A setup store owns reactive state, computed values, watches and actions on that state. Services coordinate WoW events, secure actions, host I/O and the module lifecycle. Views receive the store or selected bindings through one props object. Shared controls receive props and callbacks.
 
 ```ts
+import { serviceToken } from "@kumi/core";
 import { computed, defineStore, ref, watch, type StoreStorage } from "@kumi/state";
 
 export function defineQuickBarStore(storage: StoreStorage<{ slots: number }>) {
@@ -26,25 +27,25 @@ export function defineQuickBarStore(storage: StoreStorage<{ slots: number }>) {
         return { slots, selectedSlot, canAdd, addSlot };
     }, { persist: { storage, pick: ["slots"] } });
 }
+
+export type QuickBarStoreFactory = ReturnType<typeof defineQuickBarStore>;
+export const QuickBarStore = serviceToken<QuickBarStoreFactory>("quick-bar/store");
 ```
 
 Outside setup, read and write state as `store.slots` and call actions as `store.addSlot()`. Successful computed values are readonly properties such as `store.canAdd`. Use `storeToRefs(store)` for reactive JSX bindings. Keep the existing standalone `computed` result contract and use the same reactive dependency graph. A setup or read failure must reach the owning runtime with the store ID and the original diagnostic.
 
 ## Inject the factory and choose its owner
 
-Bind the **factory** as a module input. Binding stores the function. Setup, persistence reads and watches start on the first successful call for an active owner. The module input is required by services that inject it.
+Register the **factory** as a provider in `@Module` and inject its token. Resolving the provider creates the factory. Setup, persistence reads and watches start on the first successful call for an active owner.
 
 ```ts
-import { Inject, Injectable, moduleInput, moduleScope, type RuntimeScope } from "@kumi/core";
-import type { defineQuickBarStore } from "../model/quick-bar.store";
-
-type QuickBarStoreFactory = ReturnType<typeof defineQuickBarStore>;
-export const quickBarStoreInput = moduleInput<QuickBarStoreFactory>("quick-bar/store");
+import { Inject, Injectable, moduleScope, type RuntimeScope } from "@kumi/core";
+import { QuickBarStore, type QuickBarStoreFactory } from "../model/quick-bar.store";
 
 @Injectable()
 export class QuickBarService {
     constructor(
-        @Inject(quickBarStoreInput) private readonly useStore: QuickBarStoreFactory,
+        @Inject(QuickBarStore) private readonly useStore: QuickBarStoreFactory,
         @Inject(moduleScope) private readonly owner: RuntimeScope,
     ) {}
 
@@ -54,7 +55,32 @@ export class QuickBarService {
 }
 ```
 
-In the addon's composition root, call `modules.bind(quickBarStoreInput, defineQuickBarStore(storage))` from `startAddon(..., { prepare })`. The app's `api/` slice can supply `savedVariablesStorage` from `@kumi/wow`. Wait for the TOC-declared SavedVariables global to become available before resolving a store that needs it. Open the store from the feature's activation or when mounting its first consumer. Pass that same instance to the editor and HUD.
+In `quick-bar.module.ts`, register a named factory provider. Keep the SavedVariables adapter in `api/storage.ts`.
+
+```ts
+import { Module, ModuleType, moduleScope } from "@kumi/core";
+import { createQuickBarStorage } from "./api/storage";
+import { defineQuickBarStore, QuickBarStore } from "./model/quick-bar.store";
+import { QuickBarService } from "./services/quick-bar.service";
+
+function createQuickBarStoreFactory(this: void) {
+    return defineQuickBarStore(createQuickBarStorage());
+}
+
+const metadata = {
+    id: "quick-bar",
+    providers: [
+        { provide: QuickBarStore, inject: [], useFactory: createQuickBarStoreFactory },
+        QuickBarService,
+    ],
+    exports: { quickBar: QuickBarService },
+} as const;
+
+@Module(metadata)
+export class QuickBarModule extends ModuleType<typeof metadata> {}
+```
+
+Open the store from feature activation or when mounting its first consumer, after the TOC-declared SavedVariables are ready. Pass the same instance to the editor and HUD. Reserve `moduleInput` for dependencies supplied by the host at the composition boundary.
 
 - Within one owner, one store ID resolves to one instance, with stable field refs and action identities. Give a genuinely shared store a common owner and pass the same instance to all of its consumers.
 - A feature that must stop its watches on disable uses its activation scope. A store owned by the module scope lasts until that scope is disposed.
@@ -64,7 +90,7 @@ In the addon's composition root, call `modules.bind(quickBarStoreInput, defineQu
 
 ## Check the implementation
 
-- Verify that defining and binding a factory do not call setup or touch storage. Resolve the same ID twice in one owner and in two different owners.
+- Verify that defining a factory and resolving its module provider leave setup and storage untouched. Resolve the same ID twice in one owner and in two different owners.
 - Check lazy computed reads, reactive JSX bindings, disposal and a failed setup followed by a retry. Exercise object properties named like store actions on ordinary user types.
 - Compile the public entry through the native compiler and run the same checks in Lua 5.1. Check saved data with missing keys, `false` and `0`, then confirm that a rejected save leaves the mounted UI unchanged.
 - Enforce mechanical placement and import rules in ESLint. The starter currently rejects host table access, frame helpers and secret guards from views, models and services. Keep the examples in the template as the reference when implementing a new feature.

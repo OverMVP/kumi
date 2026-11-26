@@ -6,5 +6,5 @@
 - Run the relevant typecheck and lint checks. Verify generated WoW declarations against a complete client export. Open the browser or game only when asked by the maintainer.
 - Use the installed codebase-memory skill for structural exploration. Check graph coverage and read the actual source for incomplete or stale results.
 - Follow the [contribution guide](CONTRIBUTING.md) and normal Git Flow. Keep generated output, credentials, client files, installed dependencies, and workspace paths out of commits.
-- Follow the [setup store contract](docs/agents/setup-store.md) when implementing the planned state API or wiring a store through module DI.
+- Follow the [setup store contract](docs/agents/setup-store.md) when implementing the planned state API or wiring a store through a decorated module provider.
 - Keep the npm starter aligned with KumiUI. Use decorator-based modules and services, keep feature code in explicit `model/`, `api/`, `services/`, and `ui/` slices, and put reusable controls in `shared/ui`. The [starter instructions](templates/addon/AGENTS.md) apply to the generated project.
