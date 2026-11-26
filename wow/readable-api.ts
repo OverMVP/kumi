@@ -1,6 +1,9 @@
-import { api, reveal } from "./native";
+import { api, reveal, type LuaMultiReturn } from "./native";
 import { readSpellCooldown } from "./spell-cooldown";
 
+declare const $multi: (<Values extends unknown[]>(this: void, ...values: Values) => LuaMultiReturn<Values>) & {
+    readonly __tstlExtension: "MultiFunction";
+};
 declare function error(this: void, message: string): never;
 declare function setmetatable<View extends object>(
     this: void, view: object,
@@ -29,8 +32,35 @@ const readableSpellApi = setmetatable<ReadableSpellApi>({}, {
     __metatable: false,
 });
 
+type ReadableName = LuaMultiReturn<[name?: string, realm?: string]>;
+type ReadableUnitKind = LuaMultiReturn<[name?: string, token?: string, id?: number]>;
+
 const readableMethods = setmetatable({
     C_Spell: readableSpellApi,
+    UnitName(this: void, unit: string): ReadableName {
+        const [name, realm] = api.UnitName(unit);
+        return $multi(reveal(name), reveal(realm));
+    },
+    UnitFullName(this: void, unit: string): ReadableName {
+        const [name, realm] = api.UnitFullName(unit);
+        return $multi(reveal(name), reveal(realm));
+    },
+    UnitNameFromGUID(this: void, guid: string): ReadableName {
+        const [name, realm] = api.UnitNameFromGUID(guid);
+        return $multi(reveal(name), reveal(realm));
+    },
+    UnitNameUnmodified(this: void, unit: string): ReadableName {
+        const [name, realm] = api.UnitNameUnmodified(unit);
+        return $multi(reveal(name), reveal(realm));
+    },
+    UnitClass(this: void, unit: string): ReadableUnitKind {
+        const [name, token, id] = api.UnitClass(unit);
+        return $multi(reveal(name), reveal(token), reveal(id));
+    },
+    UnitRace(this: void, unit: string): ReadableUnitKind {
+        const [name, token, id] = api.UnitRace(unit);
+        return $multi(reveal(name), reveal(token), reveal(id));
+    },
     UnitGUID(this: void, ...args: Parameters<typeof api.UnitGUID>) {
         return reveal(api.UnitGUID(...args));
     },

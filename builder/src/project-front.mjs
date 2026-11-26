@@ -246,7 +246,7 @@ function nativeMultiFunction(symbol) {
         || !(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)) return false;
     if (nativeLuaDeclaration(declaration)) return true;
     const file = relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/");
-    if (!["wow/class-colors.ts", "wow/cursor.ts", "wow/map-position.ts"].includes(file)) return false;
+    if (!["wow/class-colors.ts", "wow/cursor.ts", "wow/map-position.ts", "wow/readable-api.ts"].includes(file)) return false;
     const marker = checker.getTypeOfSymbolAtLocation(symbol, declaration).getProperty("__tstlExtension");
     return marker && checker.getTypeOfSymbolAtLocation(marker, declaration).value === "MultiFunction";
 }
@@ -486,6 +486,7 @@ function readReadableOverrides(symbol) {
     if (!host || !ts.isIdentifier(host) || host.text !== "_G" || !hostGlobal(valueSymbol(host))) return;
     const keys = new Set();
     const guardedReads = new Map();
+    const guardedTuples = new Map();
     const namespaces = new Map();
     for (const field of lookup.table.properties) {
         if ((!ts.isMethodDeclaration(field) && !ts.isPropertyAssignment(field)) || !ts.isIdentifier(field.name)) return;
@@ -494,13 +495,17 @@ function readReadableOverrides(symbol) {
         if (ts.isMethodDeclaration(field)) {
             const forwarding = readableHostForwarding(field, hostSymbol, name);
             if (forwarding) guardedReads.set(name, forwarding);
+            else {
+                const tuple = readableHostTupleForwarding(field, hostSymbol, name);
+                if (tuple) guardedTuples.set(name, tuple);
+            }
         }
         if (ts.isPropertyAssignment(field)) {
             const nested = readReadableNamespace(field.initializer, name, hostSymbol, reject);
             if (nested) namespaces.set(name, nested);
         }
     }
-    return { keys, guardedReads, namespaces };
+    return { keys, guardedReads, guardedTuples, namespaces };
 }
 
 function readableHostForwarding(field, host, name) {
@@ -512,9 +517,7 @@ function readableHostForwarding(field, host, name) {
     const [exit] = field.body.statements;
     if (!ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
         || exit.expression.arguments.length !== 1 || !ts.isIdentifier(exit.expression.expression)) return false;
-    const reveal = valueSymbol(exit.expression.expression)?.valueDeclaration;
-    const guard = reveal && checker.resolveName("isSecret", reveal, ts.SymbolFlags.Value, false)?.valueDeclaration;
-    if (!canonicalReveal(reveal, guard)) return false;
+    if (!canonicalRevealCall(exit.expression)) return false;
 
     const [raw] = exit.expression.arguments;
     if (!ts.isCallExpression(raw) || !ts.isPropertyAccessExpression(raw.expression)
@@ -524,6 +527,41 @@ function readableHostForwarding(field, host, name) {
     if (!ts.isSpreadElement(arg) || !ts.isIdentifier(arg.expression)
         || valueSymbol(arg.expression)?.valueDeclaration !== rest || raw.expression.questionDotToken) return false;
     return raw.questionDotToken ? "optional" : "required";
+}
+
+function canonicalRevealCall(node) {
+    if (!ts.isCallExpression(node) || node.flags & ts.NodeFlags.OptionalChain || node.arguments.length !== 1
+        || !ts.isIdentifier(node.expression)) return false;
+    const reveal = valueSymbol(node.expression)?.valueDeclaration;
+    const guard = reveal && checker.resolveName("isSecret", reveal, ts.SymbolFlags.Value, false)?.valueDeclaration;
+    return canonicalReveal(reveal, guard);
+}
+
+function readableHostTupleForwarding(field, host, name) {
+    if (field.parameters.length !== 2 || field.body?.statements.length !== 2) return;
+    const [receiver, input] = field.parameters;
+    if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
+        || !(checker.getTypeAtLocation(receiver).flags & T.Void)
+        || !ts.isIdentifier(input.name) || input.dotDotDotToken || input.initializer) return;
+    const [assignment, exit] = field.body.statements;
+    if (!ts.isVariableStatement(assignment) || !(assignment.declarationList.flags & ts.NodeFlags.Const)
+        || assignment.declarationList.declarations.length !== 1
+        || !ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
+        || !ts.isIdentifier(exit.expression.expression) || !nativeMultiFunction(valueSymbol(exit.expression.expression))) return;
+    const { name: pattern, initializer: raw } = assignment.declarationList.declarations[0];
+    if (!ts.isArrayBindingPattern(pattern) || !raw || !nativeMultiCall(raw) || !ts.isPropertyAccessExpression(raw.expression)
+        || raw.expression.name.text !== name || valueSymbol(raw.expression.expression) !== host || raw.arguments.length !== 1
+        || !ts.isIdentifier(raw.arguments[0]) || valueSymbol(raw.arguments[0])?.valueDeclaration !== input) return;
+
+    const guards = exit.expression.arguments;
+    if (pattern.elements.length === 0 || guards.length !== pattern.elements.length) return;
+    for (const [index, slot] of pattern.elements.entries()) {
+        const guard = guards[index];
+        if (!ts.isBindingElement(slot) || slot.initializer || slot.dotDotDotToken || !ts.isIdentifier(slot.name)
+            || !canonicalRevealCall(guard) || !ts.isIdentifier(guard.arguments[0])
+            || valueSymbol(guard.arguments[0])?.valueDeclaration !== slot) return;
+    }
+    return guards.length;
 }
 
 function readableHostOverrides(source) {
@@ -592,6 +630,31 @@ function emitReadableHostCall(node) {
     emit("host-global", "_G");
     callArguments(node.arguments);
     return true;
+}
+
+function readableHostTuple(node) {
+    const callee = node.expression;
+    const name = staticMemberName(callee);
+    if (name === undefined || node.arguments.length !== 1 || !stableReadableArgument(node.arguments[0])) return;
+    const count = readableHostOverrides(callee.expression)?.guardedTuples.get(name);
+    if (count) return { name, count };
+}
+
+function emitReadableTupleRead(node, name) {
+    emit("call", node.arguments.length);
+    emit("property", text(name));
+    emit("host-global", "_G");
+    callArguments(node.arguments);
+}
+
+function bindNativeTuple(names, node, predeclared) {
+    const readable = readableHostTuple(node);
+    if (readable && names.length <= readable.count) {
+        emit(predeclared ? "readable-multi-binding" : "readable-multi-local", ...names);
+        return emitReadableTupleRead(node, readable.name);
+    }
+    emit(predeclared ? "multi-binding" : "multi-local", ...names);
+    return call(node, "multi");
 }
 
 function nativeClass(node) {
@@ -2171,7 +2234,16 @@ function expression(node) {
         if (nativeMultiCall(source)) {
             const index = node.argumentExpression;
             if (ts.isNumericLiteral(index) && Number.isSafeInteger(Number(index.text)) && Number(index.text) < 1000) {
-                emit("multi-slot", Number(index.text) + 1);
+                const offset = Number(index.text) + 1;
+                const readable = readableHostTuple(source);
+                const guard = ["wowReadable", "wowReadableSecond", "wowReadableThird"][offset - 1];
+                if (readable && offset <= readable.count && guard !== undefined) {
+                    emit("call", 1);
+                    emit("global", guard);
+                    emit("spread-native");
+                    return emitReadableTupleRead(source, readable.name);
+                }
+                emit("multi-slot", offset);
                 return call(source, "multi");
             }
             emit("array-index");
@@ -2622,8 +2694,7 @@ function localDeclaration(declaration, predeclared) {
             if (!nativeMultiCall(initializer) || compoundTuple(declaration.name) || bindings.some(element => element.initializer)) {
                 return bindTuple(declaration.name, () => multiArrayValue(initializer), predeclared);
             }
-            emit(predeclared ? "multi-binding" : "multi-local", ...tupleLocals(declaration.name));
-            return call(initializer, "multi");
+            return bindNativeTuple(tupleLocals(declaration.name), initializer, predeclared);
         }
         if (!knownTuple(type) && !nativeArrayReference(initializer)) unsupported(declaration, "Array destructuring requires a native tuple or sequence");
         return bindTuple(declaration.name, () => expression(initializer), predeclared);
@@ -2693,8 +2764,7 @@ function assignTuple(node) {
         unsupported(node.left, "Tuple assignment requires distinct local targets");
     }
     if (nativeCall && !marker) {
-        emit("multi-binding", ...names);
-        return call(source, "multi");
+        return bindNativeTuple(names, source, true);
     }
     if (nativeCall || ts.isArrayLiteralExpression(source) && source.elements.every(element => !ts.isSpreadElement(element))) {
         const values = nativeCall ? source.arguments : source.elements;

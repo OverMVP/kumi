@@ -283,20 +283,23 @@ export function isSpellCooldownOnHold(spellId: number): boolean | undefined {
 }
 ```
 
-### Unit tokens
+### Readable unit identity
 
-`UnitToken` is derived from the client’s `Enum.UnitTokenType`. `api.UnitClass` suggests tokens such as `"player"`, `"party1"`, and `"nameplate12"`, and accepts target suffixes such as `"party1target"`. TypeScript reports unknown literals. Dynamic strings are checked by the client when called.
+`UnitName`, `UnitFullName`, `UnitNameFromGUID`, `UnitNameUnmodified`, `UnitClass`, and `UnitRace` preserve the native result positions. An unavailable or restricted field is `undefined`. A regular Lua call returns the complete pair or triple. In direct code that reads a known subset, Kumi's compiler checks just the positions used.
 
 ```ts
-import { api, reveal, type UnitToken } from "@kumi/wow"
+import { readableApi as api, type UnitToken } from "@kumi/wow";
 
-export function readClass(unit: UnitToken) {
-    const [, classFile] = api.UnitClass(unit)
-    return reveal(classFile)
+export function readIdentity(unit: UnitToken) {
+    const [name, realm] = api.UnitName(unit);
+    const [, classFile] = api.UnitClass(unit);
+    return { name, realm, classFile };
 }
 
-const partyTargetClass = readClass("party1target")
+const partyTarget = readIdentity("party1target");
 ```
+
+`UnitToken` is derived from the client’s `Enum.UnitTokenType`. It accepts tokens such as `"player"`, `"party1"` and `"nameplate12"` with supported target suffixes. TypeScript reports unknown literals. The client handles dynamic strings.
 
 ### Native aura slots
 

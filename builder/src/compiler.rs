@@ -157,7 +157,10 @@ impl<'a> Emitter<'a> {
                 self.store_views = true;
                 Ok((*name).into())
             }
-            ("global", [name @ ("wowReadable" | "wowOptionalReadable")]) => {
+            (
+                "global",
+                [name @ ("wowReadable" | "wowReadableSecond" | "wowReadableThird" | "wowOptionalReadable")],
+            ) => {
                 self.wow_reads = true;
                 Ok((*name).into())
             }
@@ -1113,6 +1116,50 @@ impl<'a> Emitter<'a> {
                     out.push_str(&prologue);
                     out.push_str(&self.block(indent + 1)?);
                     writeln!(out, "{pad}end")?;
+                }
+                ("readable-multi-local" | "readable-multi-binding", names) if !names.is_empty() => {
+                    let mut targets = Vec::new();
+                    let mut raw = Vec::new();
+                    let mut revealed = Vec::new();
+                    for (index, name) in names.iter().enumerate() {
+                        if *name == "-" {
+                            raw.push("_".into());
+                        } else {
+                            targets.push(identifier(name)?);
+                            raw.push(format!("raw{}", index + 1));
+                            revealed.push(format!("wowReadable({})", raw[index]));
+                        }
+                    }
+                    if targets.is_empty() {
+                        return Err(
+                            "A readable Lua tuple requires at least one result binding".into()
+                        );
+                    }
+                    self.wow_reads = true;
+                    let (operation, operands) = self.record()?;
+                    let values = self.call(operation, &operands, indent + 1)?;
+                    let guard = if targets.len() == 1 {
+                        let offset = names.iter().position(|name| *name != "-").unwrap_or(0);
+                        ["wowReadable", "wowReadableSecond", "wowReadableThird"].get(offset)
+                    } else {
+                        None
+                    };
+                    let targets = targets.join(", ");
+                    let revealed = revealed.join(", ");
+                    if let Some(guard) = guard {
+                        let local = if tag == "readable-multi-local" {
+                            "local "
+                        } else {
+                            ""
+                        };
+                        writeln!(out, "{pad}{local}{targets} = {guard}({values})")?;
+                    } else {
+                        if tag == "readable-multi-local" {
+                            writeln!(out, "{pad}local {targets}")?;
+                        }
+                        let raw = raw.join(", ");
+                        writeln!(out, "{pad}do\n{pad}    local {raw} = {values}\n{pad}    {targets} = {revealed}\n{pad}end")?;
+                    }
                 }
                 ("multi-local" | "multi-binding", names) if !names.is_empty() => {
                     let omitted = names.contains(&"-");
