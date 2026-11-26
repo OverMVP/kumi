@@ -1,4 +1,5 @@
 import type { RuntimeScope } from "../src/runtime";
+import { ownedMap } from "../src/owned-collections";
 import { fail, type Failure } from "../src/result";
 import { easeProgress } from "./ease";
 import type { Ease } from "./spec";
@@ -56,9 +57,10 @@ function finite(color: Color) {
 
 /** Interpolate ordinary RGBA channels on the scope's existing frame budget. */
 export function createColorTransitions<Key extends object>(this: void, scope: RuntimeScope,
-    { now, maxStep, paint }: ColorTransitionOptions<Key>): ColorTransitions<Key> {
+    options: ColorTransitionOptions<Key>): ColorTransitions<Key> {
+    const { now, maxStep, paint } = options;
     const { frameJobs } = scope;
-    const active = new Map<Key, Track<Key>>();
+    const active = ownedMap<Key, Track<Key>>();
     let painting: Track<Key> | undefined;
     const job = { lane: "normal", label: "Color transition" } as const;
 
@@ -150,7 +152,7 @@ export function createColorTransitions<Key extends object>(this: void, scope: Ru
     }
 
     scope.onDispose(() => {
-        for (const track of active.values()) frameJobs.cancel(track);
+        for (const [, track] of active) frameJobs.cancel(track);
         active.clear();
     });
 

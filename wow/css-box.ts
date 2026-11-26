@@ -1,13 +1,14 @@
 import type { Element, NativeStyle } from "../src/elements";
+import type { OwnedRecord } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { StyleEnvironment } from "../src/style-variables";
-import { createFrame, type Frame } from "./frames";
+import { createFrame, type Frame, type FrameParent } from "./frames";
 import { borderInsets, createCssSurface, type CssSurface, type CssSurfaceOptions } from "./css-surfaces";
 import type { ReadCssStyle } from "./css-style";
 import { hookScript } from "./native-hooks";
 import { reveal } from "./native";
-import { mountLayoutRoot, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
+import { mountLayoutRoot, readLayoutValue, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import type { NativePaintState } from "./state-paint";
 
@@ -21,9 +22,9 @@ export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePain
 }
 
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
-    rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle): Result<CssSurface> {
+    rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle, nativeRoundedArt?: true): Result<CssSurface> {
     const created = createCssSurface(scope, frame, {
-        rounded, environment, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
+        rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
         image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
     });
@@ -36,28 +37,28 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     return installed.ok ? created : installed;
 }
 
-function padding(style: NativeStyle | undefined, live?: ReadCssStyle): Result<Inset> {
+function padding(style: NativeStyle | undefined, live?: ReadCssStyle, decorativeBorder = false): Result<Inset> {
     const read = readLayoutValue(style?.padding);
     if (!read.ok) return read;
-    const [bt, br, bb, bl] = borderInsets((live?.() ?? style)?.border);
+    const [bt, br, bb, bl] = borderInsets(decorativeBorder ? undefined : (live?.() ?? style)?.border);
     const amount = read.value ?? 0;
     if (typeof amount === "number") return ok([amount + bt, amount + br, amount + bb, amount + bl]);
     const [top, right, bottom, left] = amount;
     return ok([top + bt, (right ?? top) + br, (bottom ?? top) + bb, (left ?? right ?? top) + bl]);
 }
 
-export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: FrameProps, live?: ReadCssStyle): FrameProps {
+export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: FrameProps, live?: ReadCssStyle, decorativeBorder = false): FrameProps {
     const style = props.style;
-    if (style?.border === undefined) return props;
+    if (decorativeBorder || style?.border === undefined) return props;
     const adjusted = scope.computedResult(() => padding(style, live), "CSS border padding");
-    return { ...props, style: { ...style, padding: adjusted } };
+    return { ...props as OwnedRecord<FrameProps>, style: { ...style as OwnedRecord<NativeStyle>, padding: adjusted } };
 }
 
-function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle): Result<Frame> {
+function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle, decorativeBorder = false): Result<Frame> {
     const content = createFrame("Frame", undefined, frame);
     let last: Inset | undefined;
     const placed = scope.watchEffect(() => {
-        const read = padding(style, live);
+        const read = padding(style, live, decorativeBorder);
         if (!read.ok) return read;
         const next = read.value;
         if (last !== undefined && last.every((value, index) => value === next[index])) return;
@@ -72,10 +73,11 @@ function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, liv
 
 /** Choose native clipping and the standalone flow root for a CSS scrolling box. */
 export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle,
-    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle): Result<Content> {
+    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle, decorativeBorder = false,
+    stageInitial?: StageInitialLayout): Result<Content> {
     const overflow = style.overflow;
-    const needsInset = style.border !== undefined && layout === undefined;
-    const content = needsInset ? insetContent(scope, frame, style, live) : ok(frame);
+    const needsInset = layout === undefined && (decorativeBorder ? style.padding !== undefined : style.border !== undefined);
+    const content = needsInset ? insetContent(scope, frame, style, live, decorativeBorder) : ok(frame);
     if (!content.ok) return content;
     if (overflow !== "scroll") return ok({ frame: content.value, layout });
 
@@ -83,7 +85,7 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
     if (scroll.failure !== undefined) return scroll.failure;
     scroll.frame.SetAllPoints(content.value);
     const display = style.display === "grid" ? "grid" : "flex";
-    const contentStyle: NativeStyle = { ...style, display, flexDirection: style.flexDirection ?? "column" };
+    const contentStyle: NativeStyle = { ...style as OwnedRecord<NativeStyle>, display, flexDirection: style.flexDirection ?? "column" };
     // The viewport uses the declared height. The scroll child uses its content's height.
     contentStyle.width = undefined;
     contentStyle.height = undefined;
@@ -99,7 +101,9 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
         scroll.frame.SetContentHeight(Math.max(1, next));
     }, scope);
     if (!resize.ok) return resize;
-    const root = mountLayoutRoot(scroll.content, scroll.frame, { style: contentStyle, fullWidth: true }, scope);
+    // A host can wrap the viewport in a wider frame that owns padding and the scrollbar.
+    const viewport = (reveal(scroll.content.GetParent()) as FrameParent | undefined) ?? scroll.frame;
+    const root = mountLayoutRoot(scroll.content, viewport, { style: contentStyle, fullWidth: true }, scope, undefined, stageInitial);
     if (!root.ok) return root;
     scroll.notifyVisible();
     return ok({ frame: scroll.content, layout: root.value.group });

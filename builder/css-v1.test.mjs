@@ -26,7 +26,7 @@ test("compiles ordered margin shorthands and individual sides into dense native 
         assert.throws(() => single("margin-" + side, "1px 2px"), /Invalid value for margin-/);
         assert.throws(() => single("margin-" + side, "2%"), /Invalid value for margin-/);
     }
-    for (const value of ["", "auto", "1 2px", "2rem", "1px, 2px", "1px 2px 3px 4px 5px"]) {
+    for (const value of ["", "auto auto auto auto auto", "1 2px", "2rem", "1px, 2px", "1px 2px 3px 4px 5px"]) {
         assert.throws(() => single("margin", value), /Invalid value for margin/, value);
     }
 });
@@ -61,7 +61,8 @@ test("compiles absolute position, inset shorthand and the individual bounds in d
         assert.throws(() => single(side, "auto"), /Invalid value for/);
         assert.throws(() => single(side, "1"), /Invalid value for/);
     }
-    assert.throws(() => single("position", "relative"), /Invalid value for position/);
+    for (const position of ["static", "relative", "absolute"]) assert.deepEqual(single("position", position), { position });
+    assert.throws(() => single("position", "fixed"), /Invalid value for position/);
     assert.throws(() => single("inset", "0 auto"), /Invalid value for inset/);
     assert.throws(() => single("inset", "0 0 0 0 0"), /Invalid value for inset/);
 });
@@ -142,10 +143,14 @@ test("validates typography properties and registered font weights", () => {
     })) for (const value of values) assert.throws(() => single(prop, value), /Invalid value for/, prop + " " + value);
 });
 
-test("preserves flex/grid display, adds none, and keeps overflow fixed at mount", () => {
-    for (const display of ["flex", "grid", "none"]) assert.deepEqual(single("display", display), { display });
+test("compiles block, inline and flex/grid display, none, wrapping and percent sizes; keeps overflow fixed at mount", () => {
+    for (const display of ["block", "inline", "inline-block", "flex", "grid", "none"]) assert.deepEqual(single("display", display), { display });
     for (const overflow of ["hidden", "scroll"]) assert.deepEqual(single("overflow", overflow), { overflow });
-    assert.throws(() => single("display", "block"), /Invalid value for display/);
+    for (const wrap of ["nowrap", "wrap"]) assert.deepEqual(single("flex-wrap", wrap), { flexWrap: wrap });
+    assert.deepEqual(single("width", "50%"), { width: "50%" });
+    assert.deepEqual(single("height", "12.5%"), { height: "12.5%" });
+    assert.throws(() => single("width", "-5%"), /Invalid value for width/);
+    assert.throws(() => single("display", "table"), /Invalid value for display/);
     assert.throws(() => single("overflow", "auto"), /Invalid value for overflow/);
     assert.throws(() => single("overflow", "hidden scroll"), /Invalid value for overflow/);
     assert.throws(() => single("overflow", "hidden", { state: true }), /Unsupported property overflow in a style state/);
@@ -161,7 +166,7 @@ test("compiles border-color as paint without changing border geometry", () => {
     assert.deepEqual(single("border-color", "#Aa2299", options), { borderColor: "#Aa2299" });
     assert.deepEqual(single("border-color", "var(--ink)", options), {
         borderColor: "#224466",
-        styleTokens: [{ path: ["borderColor"], token: "--ink", kind: "color", fallback: "#224466" }],
+        styleTokens: [{ path: ["borderColor"], token: "--ink", source: "#224466", kind: "color", fallback: "#224466" }],
     });
     assert.throws(() => single("border-color", "var(--width)", options), /Invalid value for border-color/);
     assert.throws(() => single("border-color", "#112233 #445566", options), /Invalid value for border-color/);
@@ -186,13 +191,13 @@ test("emits typed native token recipes for inputs inside shorthands", () => {
         textAlign: "left",
         color: "var(--ink, #224466)",
         styleTokens: [
-            { path: ["margin", 2], token: "--space", kind: "signedLength", fallback: 3, add: -2 },
-            { path: ["border", "top", "width"], token: "--space", kind: "length", fallback: 1, add: -4 },
-            { path: ["border", "top", "color"], token: "--ink", kind: "color", fallback: "#224466" },
-            { path: ["textShadow", "y"], token: "--space", kind: "signedLength", fallback: 5 },
-            { path: ["textShadow", "color"], token: "--ink", kind: "color", fallback: "#224466" },
-            { path: ["fontWeight"], token: "--weight", kind: "fontWeight", fallback: 600, values: [400, 600, 700] },
-            { path: ["textAlign"], token: "--align", kind: "enum", fallback: "left", values: ["left", "center", "right"] },
+            { path: ["margin", 2], token: "--space", source: "5px", kind: "signedLength", fallback: 3, add: -2 },
+            { path: ["border", "top", "width"], token: "--space", source: "5px", kind: "length", fallback: 1, add: -4 },
+            { path: ["border", "top", "color"], token: "--ink", source: "#224466", kind: "color", fallback: "#224466" },
+            { path: ["textShadow", "y"], token: "--space", source: "5px", kind: "signedLength", fallback: 5 },
+            { path: ["textShadow", "color"], token: "--ink", source: "#224466", kind: "color", fallback: "#224466" },
+            { path: ["fontWeight"], token: "--weight", source: "600", kind: "fontWeight", fallback: 600, values: [400, 600, 700] },
+            { path: ["textAlign"], token: "--align", source: "left", kind: "enum", fallback: "left", values: ["left", "center", "right"] },
         ],
     });
 });
@@ -210,23 +215,23 @@ test("projects whole shorthand tokens and drops overwritten fields", () => {
         border: { left: { width: 0, color: "#aabbcc" } }, textShadow: { x: 0, y: -2, color: "#ffffff" },
     });
     assert.deepEqual(styleTokens, [
-        { path: ["margin", 0], token: "--outside", kind: "margin", fallback: -1, part: 0 },
-        { path: ["margin", 2], token: "--outside", kind: "margin", fallback: 3, part: 2 },
-        { path: ["margin", 3], token: "--outside", kind: "margin", fallback: 2, part: 3 },
-        { path: ["top"], token: "--outside", kind: "margin", fallback: -1, part: 0 },
-        { path: ["bottom"], token: "--outside", kind: "margin", fallback: 3, part: 2 },
-        { path: ["left"], token: "--outside", kind: "margin", fallback: 2, part: 3 },
-        ...[1, 2, 1, 2].map((fallback, part) => ({ path: ["padding", part], token: "--padding", kind: "padding", fallback, part })),
-        { path: ["border", "left", "width"], token: "--stroke", kind: "border", fallback: 0, part: "width" },
-        { path: ["border", "left", "color"], token: "--stroke", kind: "border", fallback: "#aabbcc", part: "color" },
-        { path: ["textShadow", "x"], token: "--shadow", kind: "textShadow", fallback: 0, part: "x" },
-        { path: ["textShadow", "y"], token: "--shadow", kind: "textShadow", fallback: -2, part: "y" },
-        { path: ["textShadow", "color"], token: "--shadow", kind: "textShadow", fallback: "#ffffff", part: "color" },
+        { path: ["margin", 0], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: -1, part: 0 },
+        { path: ["margin", 2], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 3, part: 2 },
+        { path: ["margin", 3], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 2, part: 3 },
+        { path: ["top"], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: -1, part: 0 },
+        { path: ["bottom"], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 3, part: 2 },
+        { path: ["left"], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 2, part: 3 },
+        ...[1, 2, 1, 2].map((fallback, part) => ({ path: ["padding", part], token: "--padding", source: "1px 2px", kind: "padding", fallback, part })),
+        { path: ["border", "left", "width"], token: "--stroke", source: "0 solid #aabbcc", kind: "border", fallback: 0, part: "width" },
+        { path: ["border", "left", "color"], token: "--stroke", source: "0 solid #aabbcc", kind: "border", fallback: "#aabbcc", part: "color" },
+        { path: ["textShadow", "x"], token: "--shadow", source: "#ffffff 0 -2px", kind: "textShadow", fallback: 0, part: "x" },
+        { path: ["textShadow", "y"], token: "--shadow", source: "#ffffff 0 -2px", kind: "textShadow", fallback: -2, part: "y" },
+        { path: ["textShadow", "color"], token: "--shadow", source: "#ffffff 0 -2px", kind: "textShadow", fallback: "#ffffff", part: "color" },
     ]);
     assert.deepEqual(compile([["border-left", "var(--stroke)"], ["border", "1px #ffffff"]], options).styleTokens, undefined);
     assert.deepEqual(single("padding", "var(--uniform)", { tokens: tokens({ "--uniform": "6px" }) }), {
         padding: 6,
-        styleTokens: [{ path: ["padding"], token: "--uniform", kind: "padding", fallback: 6 }],
+        styleTokens: [{ path: ["padding"], token: "--uniform", source: "6px", kind: "padding", fallback: 6 }],
     });
 });
 
@@ -242,11 +247,11 @@ test("checks typed token defaults and restricted calc operands and results", () 
     ], options), {
         minWidth: 1, height: 7.5, borderRadius: 11, opacity: 0.25, backgroundImage: { atlas: "kumi-check" },
         styleTokens: [
-            { path: ["minWidth"], token: "--near", kind: "length", fallback: 1, add: 5 },
-            { path: ["height"], token: "--space", kind: "size", fallback: 7.5, add: 2.5 },
-            { path: ["borderRadius"], token: "--round", kind: "radius", fallback: 11, add: 1, values: cssRadii },
-            { path: ["opacity"], token: "--number", kind: "opacity", fallback: 0.25, add: -0.25 },
-            { path: ["backgroundImage"], token: "--art", kind: "backgroundImage", fallback: { atlas: "kumi-check" } },
+            { path: ["minWidth"], token: "--near", source: "-4px", kind: "length", fallback: 1, add: 5 },
+            { path: ["height"], token: "--space", source: "5px", kind: "size", fallback: 7.5, add: 2.5 },
+            { path: ["borderRadius"], token: "--round", source: "10px", kind: "radius", fallback: 11, add: 1, values: cssRadii },
+            { path: ["opacity"], token: "--number", source: "0.5", kind: "opacity", fallback: 0.25, add: -0.25 },
+            { path: ["backgroundImage"], token: "--art", source: "atlas(kumi-check)", kind: "backgroundImage", fallback: { atlas: "kumi-check" } },
         ],
     });
     assert.deepEqual(compile([
@@ -254,8 +259,8 @@ test("checks typed token defaults and restricted calc operands and results", () 
     ], { ...options, state: true }), {
         backgroundColor: "var(--ink, #123456)", opacity: 0.5, backgroundImage: { atlas: "kumi-check" },
         styleTokens: [
-            { path: ["opacity"], token: "--number", kind: "opacity", fallback: 0.5 },
-            { path: ["backgroundImage"], token: "--art", kind: "backgroundImage", fallback: { atlas: "kumi-check" } },
+            { path: ["opacity"], token: "--number", source: "0.5", kind: "opacity", fallback: 0.5 },
+            { path: ["backgroundImage"], token: "--art", source: "atlas(kumi-check)", kind: "backgroundImage", fallback: { atlas: "kumi-check" } },
         ],
     });
     for (const [prop, value] of [
@@ -291,8 +296,8 @@ test("supports legacy property adapters, duplicate checks, and the array/scalar 
     ], options), {
         gridTemplateColumns: "1fr 2fr", gridColumn: "span 2", host: "HOST",
         styleTokens: [
-            { path: ["gridTemplateColumns"], token: "--columns", kind: "gridTracks", fallback: "1fr 2fr" },
-            { path: ["gridColumn"], token: "--span", kind: "gridColumn", fallback: "span 2" },
+            { path: ["gridTemplateColumns"], token: "--columns", source: "1fr 2fr", kind: "gridTracks", fallback: "1fr 2fr" },
+            { path: ["gridColumn"], token: "--span", source: "span 2", kind: "gridColumn", fallback: "span 2" },
         ],
     });
     assert.deepEqual(single("padding", "4px"), { padding: 4 });
@@ -305,4 +310,12 @@ test("supports legacy property adapters, duplicate checks, and the array/scalar 
     assert.throws(() => compileCssDeclarations([{
         prop: "position", value: "sticky", error: message => new SyntaxError("panel.css:2 " + message),
     }]), /^SyntaxError: panel\.css:2 Invalid value for position: sticky/);
+});
+
+test("compiles auto margins to centering flags beside the numeric margins", () => {
+    assert.deepEqual(single("margin", "auto"), { autoMargin: [true, true, true, true] });
+    assert.deepEqual(single("margin", "4px auto"), { margin: [4, 0, 4, 0], autoMargin: [false, true, false, true] });
+    assert.deepEqual(compile([["inset", "0"], ["margin", "auto 0"]]),
+        { top: 0, right: 0, bottom: 0, left: 0, margin: [0, 0, 0, 0], autoMargin: [true, false, true, false] });
+    assert.deepEqual(compile([["margin-left", "auto"], ["margin-right", "auto"]]), { autoMargin: [false, true, false, true] });
 });

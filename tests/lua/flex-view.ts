@@ -45,7 +45,7 @@ class FixtureRegion {
     GetParent() { return this.parent; }
     IsForbidden() { return false; }
     IsProtected(): LuaMultiReturn<[boolean | undefined, boolean]> {
-        return $multi(this.protection === "unknown" ? undefined : this.protection, false);
+        return $multi(this.protection === "unknown" ? undefined : this.protection, this.protection === true);
     }
     HasScript() { return true; }
     HookScript(name: string, callback: Script) { this.hooks.set(name, callback); }
@@ -128,12 +128,12 @@ function defined<T>(item: T | undefined, label: string): T {
     return item;
 }
 
-function scene(protection: boolean | "unknown" = false) {
+function scene(protection: boolean | "unknown" = false, rootProtection: boolean | "unknown" = false) {
     const metrics: Metrics = { created: [], layouts: 0, textReads: 0, fontReady: true };
     const parent = new FixtureRegion(metrics, undefined, protection);
     parent.SetSize(40, 20);
     native.CreateFrame = (kind, _name, owner) => {
-        const frame = new FixtureRegion(metrics, owner, false, kind);
+        const frame = new FixtureRegion(metrics, owner, owner === parent ? rootProtection : false, kind);
         metrics.created.push(frame);
         return frame;
     };
@@ -224,7 +224,8 @@ function mixedChildren() {
     check(overlay.point?.point === "TOPRIGHT" && overlay.point.parent === root && overlay.point.x === -2
         && overlay.point.y === -3 && overlay.width === 80 && overlay.writes === overlayWrites,
     "An explicit anchor is out of flow and keeps its native coordinates");
-    check(!test.queued(), "An idle root schedules no new pass");
+    test.drain();
+    check(test.metrics.layouts === 1, "Deferred anchor checks do not rerun layout for an idle root");
     test.parent.SetSize(40, 21);
     check(!test.queued(), "An unrelated containing height does not enqueue layout");
     padding.value = [1, 1];
@@ -239,7 +240,8 @@ function mixedChildren() {
     test.parent.SetSize(52, 20);
     test.parent.SetSize(53, 20);
     test.tick();
-    check(test.metrics.layouts === 2 && !test.queued(), "Text edits and parent resize share one layout job");
+    test.drain();
+    check(test.metrics.layouts === 2, "Text edits and parent resize share one layout job through anchor checks");
     rect(frame, root, 1, 1, 5, 3);
     rect(image, root, 6, 1, 3, 2);
     rect(bar, root, 9, 1, 27, 4);
@@ -355,8 +357,8 @@ function fontRetry() {
     ));
     test.drain();
     const text = refs.read("text");
-    check(test.metrics.layouts === 2 && test.metrics.textReads === 0 && text.width === 0,
-        "Unavailable font yields fallback geometry and only one retry per revision");
+    check(test.metrics.layouts === 2 && test.metrics.textReads === 0 && text.width === 0.01,
+        "Unavailable font yields the minimum native width and only one retry per revision");
     test.metrics.fontReady = true;
     label.value = "new";
     test.drain();
@@ -366,9 +368,9 @@ function fontRetry() {
     check(mounted.dispose().ok, "Dispose text root");
 }
 
-function rejectedParents() {
+function protectedBoundaries() {
     for (const protection of [true, "unknown"] as const) {
-        const test = scene(protection);
+        const test = scene(false, protection);
         const result = mountNative(test.nativeParent, test.runtime, () =>
             createElement("div", { style: { display: "flex" }, width: 20, height: 12 },
                 createElement("div", { width: 8, height: 8 }),
@@ -376,14 +378,26 @@ function rejectedParents() {
         );
         check(!result.ok && result.reason.includes("unprotected") && test.metrics.layouts === 0 && !test.queued()
             && test.metrics.created.every(item => item.writes === 0),
-        "Protected or unreadable parent fails before queuing layout or writing any native geometry");
+        "A protected or unreadable layout region fails before queuing layout or writing native geometry");
     }
+
+    const test = scene(true);
+    native.InCombatLockdown = () => false;
+    const writes = test.parent.writes;
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { style: { display: "flex" }, fullWidth: true, height: 12 },
+            createElement("div", { width: 8, height: 8 }),
+        ), { unanchoredRoot: true }));
+    test.drain();
+    check(test.metrics.layouts === 1 && test.metrics.created[0].width === 40 && test.parent.writes === writes,
+        `Outside combat an unanchored layout can read a protected ancestor (layouts ${test.metrics.layouts}, root width ${test.metrics.created[0].width}, ancestor geometry writes ${test.parent.writes - writes})`);
+    check(mounted.dispose().ok, "Dispose the layout under a protected ancestor");
 }
 
 mixedChildren();
 keyedChildren();
 gridChildren();
 fontRetry();
-rejectedParents();
+protectedBoundaries();
 
 print("Native flex and grid geometry, reactive rows, protection and disposal passed");

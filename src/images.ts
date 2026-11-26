@@ -1,6 +1,14 @@
 import type { Binding } from "./elements";
 import { fail, ok, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
+import type { RGBA } from "../utils/colors";
+
+/** A WoW image can paint a vertical fill in place of its source texture. */
+export interface ImageVerticalGradient {
+    readonly bottom: Readonly<RGBA>;
+    readonly top: Readonly<RGBA>;
+    readonly fallback: Readonly<RGBA>;
+}
 
 /** A statically imported image, resolved for the target at build time. */
 export interface ImageAsset {
@@ -9,6 +17,15 @@ export interface ImageAsset {
     readonly height?: number;
     readonly uMax?: number;
     readonly vMax?: number;
+}
+
+/** A decorative WoW texture in logical units relative to its frame's top-left corner. */
+export interface NativeImageLayer {
+    readonly source: string | number;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
 }
 
 export function imageSize(source: ImageAsset, width?: number, height?: number) {

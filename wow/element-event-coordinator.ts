@@ -1,4 +1,5 @@
 import type { ClickEvent } from "../src/elements";
+import type { OwnedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
@@ -99,8 +100,8 @@ export function createElementEventCoordinator(this: void, scope: RuntimeScope, e
     function press(this: void, raw: unknown) {
         const event = readClickEvent(raw);
         if (event === undefined || !scope.isActive()) return;
-        const entries: PressEntry[] = visible.filter(({ entry }) => entry.ignoreOutside === true || entry.onClickOutside !== undefined || transient(entry))
-            .map(watch => ({ watch, generation: watch.generation }));
+        const entries = visible.filter(({ entry }) => entry.ignoreOutside === true || entry.onClickOutside !== undefined || transient(entry))
+            .map(watch => ({ watch, generation: watch.generation })) as OwnedArray<PressEntry>;
         for (const entry of entries) {
             if (eligible(entry)) entry.hit = readHit(entry.watch.entry);
         }

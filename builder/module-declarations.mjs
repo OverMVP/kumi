@@ -1,6 +1,6 @@
 const moduleMarkers = new Set(["Module", "ModuleType", "Injectable", "Inject"]);
 
-export function transformModuleDeclarations(ts, path, source, { program, rejectUnknown = false, onModule } = {}) {
+export function transformModuleDeclarations(ts, path, source, { program, rejectUnknown = false, onModule, isMarkerSymbol } = {}) {
     if (!/\.tsx?$/.test(path) || path.endsWith(".d.ts") || !source.includes("@")) return;
     const original = program?.getSourceFile(path);
     const file = original?.text === source ? original : ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
@@ -58,8 +58,11 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         const declaration = node.parent.parent.parent;
         if (!ts.isImportDeclaration(declaration)) return;
         const imported = (node.propertyName ?? node.name).text;
-        if (declaration.moduleSpecifier.text === "@kumi/core" && moduleMarkers.has(imported)
-            || declaration.moduleSpecifier.text === "@kumi/wow" && imported === "OnEvent") return imported;
+        const recognized = declaration.moduleSpecifier.text === "@kumi/core" && moduleMarkers.has(imported)
+            || declaration.moduleSpecifier.text === "@kumi/wow" && imported === "OnEvent";
+        if (!recognized) return;
+        if (isMarkerSymbol && (!checker || !isMarkerSymbol(checker.getAliasedSymbol(checker.getSymbolAtLocation(node.name)), imported))) return;
+        return imported;
     }
 
     function marker(identifier) {

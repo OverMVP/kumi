@@ -12,7 +12,7 @@ export interface FormIssue extends FormError {
 
 export type FormValidator<State> = (this: void, values: Readonly<State>) => readonly FormIssue[];
 export interface FormSchema {
-    safeParse(value: unknown): { success: true } | { success: false; error: { issues: readonly FormIssue[] } };
+    safeParse(this: object, value: unknown): { success: true } | { success: false; error: { issues: readonly FormIssue[] } };
 }
 
 export interface FormField<Value> {

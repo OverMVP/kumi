@@ -1,6 +1,8 @@
 import { mergeCssTokens, resolveCssTokens } from "../src/css-tokens";
+import type { CssTokenRecipe } from "../src/css-v1";
 import type { Element, NativeStyle } from "../src/elements";
 import type { MediaObserver } from "../src/media-query";
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import { ref } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -8,6 +10,8 @@ import type { StyleEnvironment } from "../src/style-variables";
 import { readLayoutValue } from "./layout-view";
 
 type Layout = Pick<Element<"frame">["props"], "style" | "shown" | "opacity">;
+type MediaStyle = NonNullable<NativeStyle["mediaStyles"]>[number];
+type ActiveMediaStyle = { style: NativeStyle; active: ReturnType<MediaObserver<string>["matches"]> };
 export type ReadCssStyle = (this: void) => NativeStyle;
 
 const layoutValues = new Set<keyof NativeStyle>([
@@ -21,33 +25,54 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
     canContainLayout = false, media?: MediaObserver<string>):
     Result<{ readonly props: Props; readonly read: ReadCssStyle }> {
     const base = props.style!;
-    const variants = media && base.mediaStyles?.map(variant => ({ style: variant.style, active: media.matches(variant.when) }));
+    let variants: OwnedArray<ActiveMediaStyle> | undefined;
+    const mediaStyles = media === undefined ? undefined : base.mediaStyles;
+    if (media !== undefined && mediaStyles !== undefined) {
+        const observed = ownedArray<ActiveMediaStyle>();
+        for (const variant of mediaStyles as OwnedReadonlyArray<MediaStyle>) {
+            observed.push({ style: variant.style, active: media.matches(variant.when) });
+        }
+        variants = observed;
+    }
     const roots = new Set<string>();
     function collectRoots(style: NativeStyle) {
-        for (const recipe of style.styleTokens ?? []) {
-            const field = recipe.path[0];
+        const recipes = style.styleTokens;
+        if (recipes === undefined) return;
+        for (const recipe of recipes as OwnedReadonlyArray<CssTokenRecipe>) {
+            const field = (recipe.path as OwnedReadonlyArray<string | number>)[0];
             if (typeof field === "string") roots.add(field);
         }
     }
     collectRoots(base);
-    for (const variant of variants ?? []) {
-        for (const field of Object.keys(variant.style)) roots.add(field);
-        collectRoots(variant.style);
+    if (variants !== undefined) {
+        for (const variant of variants) {
+            for (const field of Object.keys(variant.style)) roots.add(field);
+            collectRoots(variant.style);
+        }
     }
     function readStyle() {
         if (variants === undefined) return resolveCssTokens(base, environment);
-        const current = { ...base };
+        const current = { ...base as OwnedRecord<NativeStyle> };
         for (const variant of variants) {
             if (!variant.active.value) continue;
             const tokens = mergeCssTokens(current.styleTokens, variant.style);
-            Object.assign(current, variant.style);
+            Object.assign(current, variant.style as OwnedRecord<NativeStyle>);
             current.styleTokens = tokens;
         }
         return resolveCssTokens(current, environment);
     }
-    const initial = readStyle();
-    if (!initial.ok) return initial;
-    const first = initial.value;
+    let initial: NativeStyle | undefined;
+    const live = ref<NativeStyle>(base);
+    const watched = scope.watchEffect(() => {
+        const next = readStyle();
+        if (!next.ok) return next;
+        if (initial !== undefined && next.value.overflow !== initial.overflow) return fail("CSS overflow is fixed at mount");
+        initial ??= next.value;
+        live.value = next.value;
+    });
+    if (!watched.ok) return watched;
+    const first = initial;
+    if (first === undefined) return fail("CSS style did not initialize");
     const dynamicDisplay = canContainLayout && roots.has("display");
     let display = first.display;
     if (display === "none") {
@@ -55,23 +80,14 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
         if (display === "none") display = undefined;
     }
     if (dynamicDisplay && display === undefined) display = "flex";
-    const live = ref(first);
-    const watched = scope.watchEffect(() => {
-        const next = readStyle();
-        if (!next.ok) return next;
-        if (next.value.overflow !== first.overflow) return fail("CSS overflow is fixed at mount");
-        live.value = next.value;
-    });
-    if (!watched.ok) return watched;
-
-    const style: NativeStyle = { ...first, display };
+    const style: NativeStyle = { ...first as OwnedRecord<NativeStyle>, display };
     const rebound = style as Record<string, unknown>;
     for (const field of roots) {
         const key = field as keyof NativeStyle;
         if (!layoutValues.has(key)) continue;
         rebound[field] = scope.computedResult(() => readLayoutValue(live.value[key]), "CSS " + field);
     }
-    const nextProps = { ...props, style };
+    const nextProps = { ...props as OwnedRecord<Props>, style };
     if (roots.has("opacity") && props.opacity === undefined) {
         nextProps.opacity = scope.computedResult(() => ok(live.value.opacity ?? 1), "CSS opacity");
     }

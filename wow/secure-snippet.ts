@@ -1,3 +1,4 @@
+import { ownedArray, type OwnedArray, type OwnedMap, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { isSecret, reveal } from "./native";
 import { driverKey, hasSecureStateHandler, isMacroCondition, registerSecureStateDriver } from "./secure-state";
@@ -69,7 +70,7 @@ type Reference = readonly [label: string, frame: SecureFrame];
 interface SnippetCode {
     readonly event: SecureSnippetEvent;
     readonly body: string;
-    readonly refs: readonly Reference[];
+    readonly refs: OwnedReadonlyArray<Reference>;
 }
 
 const compiled = new WeakMap<SecureSnippet, SnippetCode>();
@@ -83,7 +84,7 @@ export function secureSnippet(this: void, body: unknown, options?: Partial<Secur
     const snippet = {} as SecureSnippet;
     if (!isSecret(body) && typeof body === "string") {
         const refs = options?.refs;
-        const values: Reference[] = [];
+        const values = ownedArray<Reference>();
         if (refs !== undefined) {
             for (const name of Object.keys(refs).sort()) values.push([name, refs[name]]);
         }
@@ -108,7 +109,7 @@ interface SharedReference {
     handle?: unknown;
 }
 
-const references = new WeakMap<SecureFrame, Map<string, SharedReference>>();
+const references = new WeakMap<SecureFrame, OwnedMap<string, SharedReference>>();
 
 function retainRef(transaction: SecureTransaction, control: SecureFrame, [label, frame]: Reference): Result<void> {
     if (!attributeName(label)) return fail("Invalid secure frame reference: " + label);
@@ -117,7 +118,7 @@ function retainRef(transaction: SecureTransaction, control: SecureFrame, [label,
 
     let refs = references.get(control);
     if (refs === undefined) {
-        refs = new Map();
+        refs = new Map<string, SharedReference>() as OwnedMap<string, SharedReference>;
         references.set(control, refs);
     }
     const attribute = "frameref-" + label;
@@ -148,7 +149,7 @@ function retainRef(transaction: SecureTransaction, control: SecureFrame, [label,
     return result;
 }
 
-function retainRefs(transaction: SecureTransaction, control: SecureFrame, refs: readonly Reference[]): Result<void> {
+function retainRefs(transaction: SecureTransaction, control: SecureFrame, refs: OwnedReadonlyArray<Reference>): Result<void> {
     for (const ref of refs) {
         const installed = retainRef(transaction, control, ref);
         if (!installed.ok) return installed;
@@ -156,8 +157,9 @@ function retainRefs(transaction: SecureTransaction, control: SecureFrame, refs: 
     return ok(undefined);
 }
 
-function signature(code: SnippetCode): unknown[] {
-    return [code.event, code.body, code.refs.length, ...code.refs.flatMap(([label, frame]) => [label, frame])];
+function signature(code: SnippetCode) {
+    const refs = code.refs.flatMap(([label, frame]) => [label, frame]) as OwnedArray<string | SecureFrame>;
+    return [code.event, code.body, code.refs.length, ...refs] as OwnedArray<string | number | SecureFrame>;
 }
 
 export function wrapSecureSnippet(this: void, frame: SecureFrame, control: SecureFrame, snippet: SecureSnippet<SecureScript>,
@@ -179,7 +181,7 @@ export function wrapSecureSnippet(this: void, frame: SecureFrame, control: Secur
             if (!target.ok) return target;
             const header = secureFrame(control, true);
             if (!header.ok) return header;
-            const linked = retainRefs(transaction, control, post === undefined ? refs : [...refs, ...post.refs]);
+            const linked = retainRefs(transaction, control, post === undefined ? refs : [...refs, ...post.refs] as OwnedArray<Reference>);
             if (!linked.ok) return linked;
             const wrapped = transaction.wrap(frame, event, control, body, post?.body);
             return wrapped.ok ? ok({ dispose }) : wrapped;

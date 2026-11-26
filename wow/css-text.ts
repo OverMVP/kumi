@@ -1,13 +1,16 @@
-import type { CssFontWeight, CssTextAlign, CssTextShadow, CssV1Style } from "../src/css-v1";
+import { createColorTransitions, type ColorTransitions } from "../animation/color-transition";
+import type { CssFontWeight, CssTextAlign, CssTextShadow, CssTokenRecipe, CssV1Style } from "../src/css-v1";
 import type { Binding, Element, NativeStyle } from "../src/elements";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
-import { hexToRGB, type RGBA } from "../utils/colors";
-import type { FontString } from "./frames";
+import type { RGBA } from "../utils/colors";
+import { readCssColor } from "./css-color";
+import type { FontString, FrameMap } from "./frames";
 import { luaString } from "./lua-string";
-import { isSecret, reveal, type SecretValue } from "./native";
-import type { NativePaintState } from "./state-paint";
+import { api, isSecret, reveal, type SecretValue } from "./native";
+import { bindColorChannel, type ButtonPaintTiming, type NativePaintState, type TextColorStateChange } from "./state-paint";
 
 type Transform = NonNullable<CssV1Style["textTransform"]>;
 type ColorRead = (this: void) => Result<string | undefined>;
@@ -22,9 +25,17 @@ interface Typography {
 }
 
 type TypographySources = { readonly [Property in keyof Typography]?: Value<Typography[Property]> };
+type TextColorDuration = (this: void, change: TextColorStateChange) => number;
+
+interface TextColorMotion {
+    readonly change: NonNullable<NativePaintState["colorChange"]>;
+    readonly duration: TextColorDuration;
+}
 
 export type NativeTextStyle = TypographySources & {
     readonly color?: ColorRead;
+    readonly colorMotion?: TextColorMotion;
+    readonly buttonTiming?: ButtonPaintTiming;
     readonly shadowEnvironment?: StyleEnvironment;
 };
 
@@ -40,6 +51,27 @@ type TextRead = string | SecretValue<string>;
 const headingSizes = [24, 20, 18, 16, 14, 12];
 const alignment = { left: "LEFT", center: "CENTER", right: "RIGHT" } as const;
 
+export function bindEditTextAlign(this: void, edit: FrameMap["EditBox"], scope: RuntimeScope,
+    style: NativeStyle | undefined, live?: (this: void) => NativeStyle): Failure | undefined {
+    const authored = reveal(style?.textAlign);
+    if (authored === undefined) return;
+    const tokens = live === undefined ? undefined : style?.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
+    if (live === undefined || tokens === undefined
+        || !tokens.some(recipe => (recipe.path as OwnedReadonlyArray<string | number>)[0] === "textAlign")) {
+        edit.SetJustifyH(alignment[authored]);
+        return;
+    }
+
+    let previous: CssTextAlign | undefined;
+    const observed = scope.watchEffect(() => {
+        const next = reveal(live().textAlign);
+        if (next === undefined || next === previous) return;
+        edit.SetJustifyH(alignment[next]);
+        previous = next;
+    });
+    return observed.ok ? undefined : observed;
+}
+
 function read<T>(value: Value<T> | undefined): T | undefined {
     // All typography leaf types are ordinary values; functions are live readers.
     return typeof value === "function" ? (value as (this: void) => T | undefined)() : value;
@@ -48,10 +80,10 @@ function read<T>(value: Value<T> | undefined): T | undefined {
 /** Carry nearest property sources through the logical JSX mount, including portal branches. */
 export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined, style: NativeStyle | undefined,
     environment?: StyleEnvironment, paint?: NativePaintState, color?: Binding<string>,
-    live?: (this: void) => NativeStyle): NativeTextStyle | undefined {
+    live?: (this: void) => NativeStyle, duration?: TextColorDuration, buttonTiming?: ButtonPaintTiming): NativeTextStyle | undefined {
     if (style?.fontSize === undefined && style?.fontWeight === undefined && style?.textAlign === undefined
         && style?.textShadow === undefined && style?.textTransform === undefined && style?.color === undefined
-        && color === undefined && paint?.usesColor !== true) return parent;
+        && color === undefined && paint?.usesColor !== true && buttonTiming === undefined) return parent;
 
     function property<Key extends keyof Typography>(name: Key): Value<Typography[Key]> | undefined {
         const initial: Partial<Typography> | undefined = style;
@@ -66,14 +98,17 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
     }
 
     function colorSource(this: void): Result<string | undefined> {
-        const current = paint?.usesColor === true ? paint.current().color : undefined;
-        const authored = current ?? color ?? (live === undefined ? style?.color : live().color);
+        const current = paint?.usesColor === true ? paint.evaluate() : undefined;
+        if (current?.ok === false) return current;
+        const authored = current?.value.color ?? color ?? (live === undefined ? style?.color : live().color);
         if (authored === undefined) return parent?.color?.() ?? ok(undefined);
         const plain = styleValue(authored, isSecret);
         if (!plain.ok || plain.value === undefined) return plain;
         return resolveStyleValue(plain.value, environment);
     }
 
+    const ownColor = color !== undefined || style?.color !== undefined || paint?.usesColor === true;
+    const colorChange = paint?.colorChange;
     return {
         fontSize: property("fontSize"),
         fontWeight: property("fontWeight"),
@@ -81,16 +116,11 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
         textShadow: property("textShadow"),
         textTransform: property("textTransform"),
         shadowEnvironment: style?.textShadow === undefined ? parent?.shadowEnvironment : environment,
-        color: color !== undefined || style?.color !== undefined || paint?.usesColor === true ? colorSource : parent?.color,
+        color: ownColor ? colorSource : parent?.color,
+        colorMotion: !ownColor ? parent?.colorMotion
+            : duration === undefined || colorChange === undefined ? undefined : { change: colorChange, duration },
+        buttonTiming: buttonTiming ?? parent?.buttonTiming,
     };
-}
-
-function channels(value: string): RGBA | undefined {
-    if (isSecret(value)) return;
-    const rgb = hexToRGB(value.length === 9 && value.startsWith("#") ? value.slice(0, 7) : value);
-    if (rgb === undefined) return;
-    const alpha = value.length === 9 ? hexToRGB(value.slice(7) + "0000")?.[0] : 1;
-    if (alpha !== undefined) return [rgb[0], rgb[1], rgb[2], alpha];
 }
 
 function nativeColor(text: FontString): RGBA {
@@ -101,23 +131,70 @@ function nativeColor(text: FontString): RGBA {
 }
 
 /** Subscribe only when a color source is present, and never schedule geometry from a paint write. */
-export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined): Failure | undefined {
+export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined,
+    onTextPaint?: (this: void, paint: (this: void) => Failure | undefined) => void,
+    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean, buttonTiming?: ButtonPaintTiming): Failure | undefined {
     if (source === undefined) return;
+    const readColor = source;
+    if (buttonTiming !== undefined) {
+        let original: RGBA | undefined;
+        return bindColorChannel(scope, readColor, undefined, (r, g, b, a) => {
+            original ??= nativeColor(text);
+            text.SetTextColor(r, g, b, a);
+        }, { buttonTiming, reduceMotion, visible: () => reveal(text.IsVisible()) === true }, () => {
+            if (original !== undefined) text.SetTextColor(...original);
+            original = undefined;
+        });
+    }
     let fallback: RGBA | undefined;
     let previous: string | undefined;
-    const watched = scope.watchEffect(() => {
-        const resolved = source();
+    let drawn: Readonly<RGBA> | undefined;
+    let target: Readonly<RGBA> | undefined;
+    let previousChange: TextColorStateChange | undefined;
+    let transition: ColorTransitions<FontString> | undefined;
+    const duration = motion === undefined ? undefined : (change: TextColorStateChange) =>
+        reveal(text.IsVisible()) === true && reduceMotion?.() !== true ? motion.duration(change) : 0;
+    if (duration !== undefined) {
+        transition = createColorTransitions(scope, {
+            now: () => api.GetTime(),
+            maxStep: 0.05,
+            paint: (_, value) => {
+                const running = transition?.running(text) === true;
+                const finish = running && previousChange !== undefined && duration(previousChange) <= 0;
+                if (finish) transition?.cancel(text);
+                const next = finish ? target ?? value : value;
+                text.SetTextColor(next[0], next[1], next[2], next[3]);
+                // The transition owns intermediate samples. Only keep colors that outlive the track.
+                if (finish || !running) drawn = next;
+            },
+        });
+    }
+    function apply(force: boolean) {
+        const resolved = readColor();
         if (!resolved.ok) return resolved;
         const value = reveal(resolved.value);
-        if (previous === value) return;
-        const next = value === undefined ? fallback : channels(value) ?? fallback;
+        const change = motion?.change();
+        const stateChanged = change !== undefined && change !== previousChange;
+        previousChange = change;
+        if (!force && previous === value) return;
+        const next = value === undefined ? fallback : readCssColor(value) ?? fallback;
         if (next !== undefined) {
             fallback ??= nativeColor(text);
-            text.SetTextColor(next[0], next[1], next[2], next[3]);
+            if (transition === undefined) text.SetTextColor(next[0], next[1], next[2], next[3]);
+            else {
+                target = next;
+                const seconds = change !== undefined && !force && drawn !== undefined ? duration?.(change) ?? 0 : 0;
+                const failure = !stateChanged && seconds > 0 && transition.running(text)
+                    ? transition.retarget(text, next)
+                    : transition.start(text, drawn ?? next, next, stateChanged ? seconds : 0, "out");
+                if (failure !== undefined) return failure;
+            }
         }
         previous = value;
-    });
-    return watched.ok ? undefined : watched;
+    }
+    const watched = scope.watchEffect(() => apply(false));
+    if (!watched.ok) return watched;
+    onTextPaint?.(() => scope.isActive() ? apply(true) : undefined);
 }
 
 function sizeValue(binding: Binding<number>): Result<number | undefined> {
@@ -176,7 +253,7 @@ export function bindTextTypography(this: void, text: FontString, scope: RuntimeS
         if (previousShadow?.x !== shadow.x || previousShadow?.y !== shadow.y) text.SetShadowOffset(shadow.x, -shadow.y);
         const color = reveal(resolved.value);
         if (color !== previousShadowColor) {
-            const rgba = color === undefined ? undefined : channels(color);
+            const rgba = color === undefined ? undefined : readCssColor(color);
             if (rgba !== undefined) text.SetShadowColor(rgba[0], rgba[1], rgba[2], rgba[3]);
             else if (previousShadowColor !== undefined) text.SetShadowColor(0, 0, 0, 0);
         }

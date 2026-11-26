@@ -2,13 +2,16 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{absolute, Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, Output, Stdio};
+use std::thread;
 
 mod assets;
 mod compiler;
 mod config;
 mod entries;
 mod lua_data;
+mod native_ir;
+mod native_signal;
 mod routes;
 mod wow_client;
 mod wow_types;
@@ -27,6 +30,14 @@ fn modules(directory: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
+fn wait_for_node_output(
+    worker: io::Result<thread::ScopedJoinHandle<'_, io::Result<Output>>>,
+) -> io::Result<Output> {
+    worker?
+        .join()
+        .unwrap_or_else(|_| Err(io::Error::other("Node build worker panicked")))
+}
+
 fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let root = env::current_dir()?;
     let mut workspace = root.clone();
@@ -36,9 +47,22 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut api_only = false;
     let mut diff = false;
     let mut lua_only = false;
+    let mut jobs = 1;
     let mut routes_only = false;
     let mut routes_dir = None;
     let mut compile_source = None;
+    let mut compile_config = None;
+    let mut compile_sdk = None;
+    let mut compile_addon = false;
+    let mut compile_link = None;
+    let mut compile_assets = None;
+    let mut compile_output = None;
+    let mut compile_fragments = false;
+    let mut compile_plugin = None;
+    let mut native_emission = false;
+    let mut native_ir = None;
+    let mut native_out = None;
+    let mut native_kernels = "none";
     let mut image_source = None;
     let mut image_output = None;
     let mut image_input_tga = false;
@@ -59,6 +83,34 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "wow-api" => api_only = true,
             "routes" => routes_only = true,
             "compile" => compile_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--tsconfig" => compile_config = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--addon-entry" => compile_addon = true,
+            "--addon-link" => compile_link = Some(args.next().ok_or_else(value)?),
+            "--addon-fragments" => compile_fragments = true,
+            "--compile-output" => {
+                compile_output = Some(PathBuf::from(args.next().ok_or_else(value)?))
+            }
+            "--addon-plugin" => {
+                compile_plugin = Some(match args.next().as_deref() {
+                    Some("external") => compiler::AddonPlugin::External,
+                    Some("embeddable") => compiler::AddonPlugin::Embeddable,
+                    _ => return Err("Expected --addon-plugin external or embeddable".into()),
+                });
+            }
+            "--addon-assets-dir" => {
+                compile_assets = Some(PathBuf::from(args.next().ok_or_else(value)?))
+            }
+            "emit-native" => native_emission = true,
+            "--ir" => native_ir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--out" => native_out = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--native-kernels" => {
+                native_kernels = match args.next().as_deref() {
+                    Some("none") => "none",
+                    Some("signal") => "signal",
+                    _ => return Err("Expected --native-kernels none or signal".into()),
+                };
+            }
             "image" => image_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-output" => image_output = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-input-tga" => image_input_tga = true,
@@ -67,6 +119,18 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--diff" => diff = true,
             "--dev" => dev = true,
             "--lua-only" => lua_only = true,
+            "--jobs" => {
+                jobs = match args.next().as_deref() {
+                    Some("1") => 1,
+                    Some("2") => 2,
+                    Some(value) => {
+                        return Err(
+                            format!("Invalid --jobs value {value:?}. Expected 1 or 2.").into()
+                        )
+                    }
+                    None => return Err("Expected 1 or 2 after --jobs".into()),
+                };
+            }
             "--workspace" => workspace = absolute(args.next().ok_or_else(value)?)?,
             "--packager" => packager = Some(absolute(args.next().ok_or_else(value)?)?),
             "--addons-dir" => addons_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
@@ -84,6 +148,18 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         }
     }
     let output = workspace.join(if dev { ".kumi" } else { "build" });
+    if native_emission {
+        let input = native_ir.ok_or("emit-native requires --ir")?;
+        let target = native_out.ok_or("emit-native requires --out")?;
+        compiler::emit_native(&workspace.join(input), &workspace.join(target))?;
+        return Ok(true);
+    }
+    if native_ir.is_some() || native_out.is_some() {
+        return Err("--ir and --out require emit-native".into());
+    }
+    if native_kernels == "signal" && !lua_only {
+        return Err("--native-kernels signal requires --lua-only".into());
+    }
     if let Some(input) = image_source {
         let output = image_output.ok_or("Expected --image-output for image")?;
         let source = if input == Path::new("-") {
@@ -101,18 +177,61 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
         return Err("--image-input-tga requires the image command".into());
     }
     if let Some(input) = compile_source {
+        if compile_link
+            .as_ref()
+            .is_some_and(|stamp| !compile_addon || stamp.trim().is_empty())
+        {
+            return Err("--addon-link requires --addon-entry and a build stamp".into());
+        }
+        if compile_assets.is_some() && !compile_addon {
+            return Err("--addon-assets-dir requires --addon-entry".into());
+        }
+        if compile_plugin.is_some() && !compile_addon {
+            return Err("--addon-plugin requires --addon-entry".into());
+        }
+        if compile_fragments && (compile_link.is_none() || compile_output.is_none()) {
+            return Err("--addon-fragments requires --addon-link and --compile-output".into());
+        }
         let input = absolute(workspace.join(input))?;
         let stem = input
             .file_stem()
             .and_then(|stem| stem.to_str())
             .ok_or("Invalid TypeScript filename")?;
+        let sdk = compile_sdk.map_or_else(|| workspace.clone(), |path| workspace.join(path));
+        let config = compile_config.map(|path| workspace.join(path));
+        let assets = compile_assets.map(|path| workspace.join(path));
+        let output = compile_output.map_or_else(
+            || output.join("compiler").join(format!("{stem}.lua")),
+            |path| workspace.join(path),
+        );
         compiler::compile(
             &root,
-            &input,
-            &output.join("compiler").join(format!("{stem}.lua")),
-            check,
+            compiler::ProjectCompile {
+                workspace: &workspace,
+                sdk: &sdk,
+                config: config.as_deref(),
+                source: &input,
+                output: &output,
+                check,
+                addon: compile_addon,
+                link: compile_link.as_deref(),
+                assets: assets.as_deref(),
+                plugin: compile_plugin,
+                fragments: compile_fragments,
+            },
         )?;
         return Ok(true);
+    }
+    if compile_config.is_some()
+        || compile_sdk.is_some()
+        || compile_addon
+        || compile_link.is_some()
+        || compile_assets.is_some()
+        || compile_output.is_some()
+        || compile_plugin.is_some()
+        || compile_fragments
+    {
+        return Err("Native compiler options require compile".into());
     }
     if routes_only || routes_dir.is_some() {
         let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));
@@ -153,36 +272,46 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
 
     let entries = entries::generate(&workspace, &root, &output, &selected, check)?;
     let executable = env::current_exe()?;
-    let mut children = Vec::new();
-    for module in selected {
-        let mut command = Command::new("node");
-        command
-            .current_dir(&root)
-            .args(["scripts/build.mjs", &module])
-            .env("KUMI_OUTPUT", &output)
-            .env("KUMI_PACK_BIN", &executable)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if let Some(entry) = entries.get(&module) {
-            command.env("KUMI_BUNDLE_ENTRY", entry);
-        }
-        if check {
-            command.arg("--check");
-        }
-        children.push((module, command.spawn()));
-    }
-
     let mut succeeded = true;
-    for (module, child) in children {
-        match child.and_then(|child| child.wait_with_output()) {
-            Ok(output) => {
-                io::stdout().write_all(&output.stdout)?;
-                io::stderr().write_all(&output.stderr)?;
-                succeeded &= output.status.success();
-            }
-            Err(error) => {
-                eprintln!("{module}: {error}");
-                succeeded = false;
+    for batch in selected.chunks(jobs) {
+        let outputs = thread::scope(|scope| {
+            let children: Vec<_> = batch
+                .iter()
+                .map(|module| {
+                    let mut command = Command::new("node");
+                    command
+                        .current_dir(&root)
+                        .args(["--v8-pool-size=1", "scripts/build.mjs", module])
+                        .env("KUMI_OUTPUT", &output)
+                        .env("KUMI_PACK_BIN", &executable)
+                        .env("KUMI_NATIVE_KERNELS", native_kernels)
+                        .env("UV_THREADPOOL_SIZE", "1")
+                        .stdin(Stdio::inherit());
+                    if let Some(entry) = entries.get(module) {
+                        command.env("KUMI_BUNDLE_ENTRY", entry);
+                    }
+                    if check {
+                        command.arg("--check");
+                    }
+                    thread::Builder::new().spawn_scoped(scope, move || command.output())
+                })
+                .collect();
+            children
+                .into_iter()
+                .map(wait_for_node_output)
+                .collect::<Vec<_>>()
+        });
+        for (module, result) in batch.iter().zip(outputs) {
+            match result {
+                Ok(output) => {
+                    io::stdout().write_all(&output.stdout)?;
+                    io::stderr().write_all(&output.stderr)?;
+                    succeeded &= output.status.success();
+                }
+                Err(error) => {
+                    eprintln!("{module}: {error}");
+                    succeeded = false;
+                }
             }
         }
     }
@@ -191,7 +320,9 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             let mut command = Command::new("node");
             command
                 .current_dir(&root)
+                .arg("--v8-pool-size=1")
                 .arg(packager)
+                .env("UV_THREADPOOL_SIZE", "1")
                 .env("KUMI_OUTPUT", &output);
             if let Some(target) = install {
                 command.env("KUMI_ADDONS_DIR", workspace.join(target));
@@ -210,5 +341,27 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn node_worker_failures_are_reported_as_io_errors() {
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            wait_for_node_output(Err(denied)).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+
+        thread::scope(|scope| {
+            let worker = thread::Builder::new().spawn_scoped(scope, || panic!("worker failed"));
+            assert_eq!(
+                wait_for_node_output(worker).unwrap_err().to_string(),
+                "Node build worker panicked"
+            );
+        });
     }
 }

@@ -139,7 +139,7 @@ if (feature.ok) {
 }
 ```
 
-Use a class when the service owns actions or lifecycle. A provider can also use a factory or accept a host input. See [module providers, injection and lifecycle](modules.md).
+Use a class when the service owns actions or lifecycle. A provider can also use a factory or accept a host input. See [module providers, injection and lifecycle](modules.md) and the [native addon entry pattern](../examples/addon-entry.ts).
 
 ## Keep editing, navigation and feedback separate
 

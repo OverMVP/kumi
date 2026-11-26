@@ -1,5 +1,6 @@
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createFrameDriver, createFrameScheduler, type FrameDriver, type FrameLimits, type FrameScheduler } from "./frame-scheduler";
+import type { OwnedReadonlyArray } from "./owned-collections";
 
 export type Cancel = (this: void) => void;
 export type Job = (this: void) => void | Failure;
@@ -62,7 +63,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     function queue(job: Job) {
         let effect = effects.get(job);
         if (!effect) {
-            const entry: ReactiveJob = { run };
+            let entry: ReactiveJob;
             function run(this: void) {
                 const queued = entry.queued;
                 if (!queued) return;
@@ -75,6 +76,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
                 releaseCallbacks();
                 return result.ok ? result.value : result;
             }
+            entry = { run };
             effects.set(job, entry);
             effect = entry;
         }
@@ -141,6 +143,7 @@ export function wait(seconds: number): RoutineStep {
 }
 
 export function createRoutine(scheduler: Scheduler, steps: readonly RoutineStep[]) {
+    const sequence = steps as OwnedReadonlyArray<RoutineStep>;
     let cancelWait: Cancel | undefined;
     let generation = 0;
 
@@ -158,8 +161,8 @@ export function createRoutine(scheduler: Scheduler, steps: readonly RoutineStep[
         function advance(): void | Failure {
             if (run !== generation) return;
             cancelWait = undefined;
-            while (run === generation && index < steps.length) {
-                const step = steps[index++];
+            while (run === generation && index < sequence.length) {
+                const step = sequence[index++];
                 if (typeof step === "function") {
                     const result = step();
                     if (result) return result;

@@ -1,3 +1,4 @@
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { AuraDispelTarget } from "./aura-button";
 import type { FontString, Frame, FrameMap, FrameParent, Texture } from "./frames";
@@ -144,8 +145,10 @@ declare function rawset(this: void, table: object, key: AuraButton, value: true)
 const noUnit = "none";
 
 export function createAuraContainer(parent: FrameParent, options: AuraContainerOptions): Result<AuraContainer> {
-    const { anchor, defer, gap, groups, lineWidth, onActivated, onBuildFailure, onGroupChanged, onReusedFrame, reread, size,
-        initialUnit = noUnit, cellWidth = size, cellHeight = size, lineSpacing = gap, rowGap = gap, slots = [] } = options;
+    const { anchor, defer, gap, groups: suppliedGroups, lineWidth, onActivated, onBuildFailure, onGroupChanged, onReusedFrame, reread, size,
+        initialUnit = noUnit, cellWidth = size, cellHeight = size, lineSpacing = gap, rowGap = gap, slots: suppliedSlots = [] } = options;
+    const groups = suppliedGroups as OwnedReadonlyArray<AuraContainerGroup>;
+    const slots = suppliedSlots as OwnedReadonlyArray<AuraContainerSlot>;
     const hasGroups = groups.length > 0;
     if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(cellWidth) || cellWidth <= 0
         || !Number.isFinite(cellHeight) || cellHeight <= 0 || !Number.isFinite(gap) || gap < 0
@@ -348,7 +351,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return changed;
     }
 
-    function rebind(this: void, unit: string, filters: readonly AuraGroupFilter[]): Result<void> {
+    function rebind(this: void, unit: string, supplied: readonly AuraGroupFilter[]): Result<void> {
         if (retired) return fail("Aura container is retired");
         if (building) return fail("Aura container is still building");
         if (initializationFailure !== undefined) {
@@ -357,6 +360,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         }
         if (isSecret(unit) || unit === "" || unit === noUnit) return fail("Invalid aura unit token");
 
+        const filters = supplied as OwnedReadonlyArray<AuraGroupFilter>;
         const keys = new Set<string>();
         for (const { key, filter } of filters) {
             if (isSecret(key) || isSecret(filter) || filter === "" || !registeredGroups.has(key)) return fail("Invalid aura group filter");

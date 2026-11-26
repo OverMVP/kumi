@@ -1,8 +1,29 @@
-import type { FrameStep } from "../src/frame-scheduler";
+import { createFrameScheduler, type FrameStep } from "../src/frame-scheduler";
+import { createRuntime } from "../src/runtime";
+import { fail, ok, type Protect } from "../src/result";
 import { createScheduler, type Job } from "../src/scheduler";
 
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
+}
+
+function checkScopeDisposal() {
+    const parent = createRuntime(() => () => {}).scope();
+    const child = parent.fork();
+    const source = child.computed(() => 42);
+    const consumer = parent.computedResult(() => source.value);
+    const initial = consumer.value;
+    check(initial.ok && initial.value === 42, "A live consumer reads an active child computation");
+    check(child.dispose().ok && !consumer.value.ok, "Disposing a child invalidates the parent's cached value");
+
+    const failing = parent.fork();
+    const sibling = parent.fork();
+    let siblingClosed = false;
+    failing.onDispose(() => fail("child cleanup failed"));
+    sibling.onDispose(() => { siblingClosed = true; });
+    const closed = parent.dispose();
+    check(!closed.ok && closed.reason === "child cleanup failed", "A parent reports a returned child cleanup failure");
+    check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
 }
 
 function createHarness() {
@@ -194,6 +215,84 @@ function checkCycles() {
     check(selfRuns === 101 && failures.length === 2, "A new external invalidation can run a previously blocked effect");
 }
 
+function checkSharedFrameBudget() {
+    let time = 0;
+    let combat = true;
+    let clockStep: FrameStep | undefined;
+    const frames = createFrameScheduler({
+        nowMs: () => time,
+        inCombat: () => combat,
+        start(step) {
+            clockStep = step;
+            return () => { clockStep = undefined; };
+        },
+    });
+    const order: string[] = [];
+    const user = { lane: "user" } as const;
+    const idle = { lane: "idle" } as const;
+    function spend(label: string) {
+        order.push(label);
+        time += combat ? 2 : 4;
+    }
+    frames.queue(true, () => { spend("user"); return true; }, user);
+    frames.queue("normal", () => { spend("old normal"); });
+    frames.queue("normal", () => { spend("normal"); });
+    frames.queue("idle", () => { spend("idle"); }, idle);
+    const stale = clockStep;
+    check(frames.inspect().jobs.length === 3 && frames.inspect().current.batched === 1, "Keyed work is coalesced in the shared queue");
+    check(frames.step() === 3 && order.join() === "user", "Initial priority spends the combat frame on one user job");
+    stale?.();
+    check(order.length === 1, "An explicitly stepped frame invalidates its previously scheduled wake");
+    clockStep?.();
+    check(order.join() === "user,normal", "A continually requeued user job leaves the next frame to normal work");
+    for (let frame = 2; frame < 20; frame++) clockStep?.();
+    check(!order.includes("idle") && order.length === 20, "Continuous combat work stays within one slow job per frame and defers idle");
+    time = 5000;
+    clockStep?.();
+    check(order[20] === "idle", "Aged idle work receives a turn while combat user work continues");
+    combat = false;
+    frames.cancel(true);
+    frames.queue(false, () => {
+        spend("parent");
+        frames.queue("child", () => { spend("child"); });
+        check(frames.step(true) === 0, "Nested diagnostic steps cannot dispatch");
+    }, user);
+    frames.queue("idle ready", () => { spend("released"); }, idle);
+    frames.combatChanged();
+    const start = order.length;
+    check(frames.step(true) === 1 && order.slice(start).join() === "parent,released", "Explicit steps retain cutoff and admit idle outside combat");
+    check(frames.step(true) === 0 && order.slice(start).join() === "parent,released,child", "Jobs queued by jobs run once in the next step");
+    check(clockStep === undefined, "An empty shared queue leaves no scheduled wake");
+}
+
+function checkFaultyFrameObservers() {
+    const observed: string[] = [];
+    let runs = 0;
+    const protect: Protect = run => {
+        try {
+            return ok(run());
+        } catch (reason) {
+            return fail(String(reason));
+        }
+    };
+    const frames = createFrameScheduler({
+        start: () => () => {},
+        onJob: () => { throw new Error("broken measurements"); },
+    }, {}, failure => {
+        observed.push(failure.reason);
+        throw new Error("broken reporting");
+    }, protect);
+    frames.queue("failure", () => fail("failed task"));
+    frames.queue("success", () => { runs++; });
+    check(frames.step() === 0 && runs === 1, "Faulty diagnostics do not interrupt other jobs in a frame");
+    frames.queue("later", () => { runs++; });
+    check(frames.step() === 0 && runs === 2, "The scheduler still dispatches the next frame after a diagnostic failure");
+    check(observed[0] === "failed task" && observed[1]?.includes("broken measurements"),
+        "The original error and the diagnostic error reach the reporter");
+}
+
+checkScopeDisposal();
+checkFaultyFrameObservers();
 checkSteadyExternalLoad();
 checkSteadyDerivedLoad();
 checkFiniteFanout();
@@ -201,3 +300,4 @@ checkExternalRefresh();
 checkTickUnderExternalLoad();
 checkTickOrder();
 checkCycles();
+checkSharedFrameBudget();

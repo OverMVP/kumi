@@ -138,6 +138,21 @@ each view. Configure the Vite JSX transform to use the same import source and re
 and `@kumi/core/jsx-dev-runtime` to the files in `vendor/kumi/src/`. For the Lua build, use the classic JSX
 configuration above with the current TypeScriptToLua version.
 
+## Start a WoW addon
+
+Compile an entry file and list its Lua output in the addon's TOC. Declare a root `@Module` in the entry and pass it to `startAddon` once. [Independent addon entry](../examples/addon-entry.ts)
+
+```ts
+import { api, startAddon } from "@kumi/wow"
+
+const addon = startAddon(AppModule)
+if (!addon.ok) api.geterrorhandler()(addon.reason)
+```
+
+Read `addon.value.activation.value` on a successful startup call. It is `undefined` until `PLAYER_LOGIN`, then holds the root exports or a failure. An addon loaded after login activates during the call. Deferred failures also reach `onError`, which defaults to the client error handler. Call `addon.value.dispose()` during teardown to release module scopes and native subscriptions. Disposing before login cancels activation.
+
+An existing host can pass `{ phase: "immediate", modules, driver, prepare }`. Configure that container to fork from the root scope delivered to `prepare`. Startup reuses its resolved providers and bound dispatcher. Inject `addonRuntime` in a provider to use the runtime shared with the rest of the addon.
+
 ## Connect a view to the host
 
 ```ts

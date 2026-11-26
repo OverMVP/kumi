@@ -1,4 +1,5 @@
 import type { ElementEvents, ElementTooltip, MouseButton } from "../src/elements";
+import { ownedArray, ownedSet, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
@@ -34,7 +35,7 @@ type ScopeFactory = (this: void) => RuntimeScope;
 export function hasElementInput(this: void, input: ElementInput) {
     return input.onClick !== undefined || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined
         || input.onShow !== undefined || input.onHide !== undefined || input.onClickOutside !== undefined
-        || input.onDismiss !== undefined || input.ignoreOutside === true || input.tooltip !== undefined;
+        || input.onDismiss !== undefined || input.ignoreOutside === true || input.tooltip !== undefined || input.propagateClicks === false;
 }
 
 function targetHit(this: void, raw: unknown): boolean | undefined {
@@ -55,7 +56,7 @@ function hit(this: void, frame: Frame, targets?: ElementEvents["inside"], logica
     const main = logical === undefined ? targetHit(frame) : hitViewNode(logical);
     if (main === true || targets === undefined) return main;
     let known = main !== undefined;
-    for (const target of targets) {
+    for (const target of targets as OwnedReadonlyArray<(typeof targets)[number]>) {
         const outside = protect(() => targetHit(target));
         if (outside.ok && outside.value === true) return true;
         if (!outside.ok || outside.value === undefined) known = false;
@@ -64,7 +65,7 @@ function hit(this: void, frame: Frame, targets?: ElementEvents["inside"], logica
 }
 
 function installScript<Script>(read: (this: void) => Script | undefined, write: (this: void, value?: Script) => void,
-    hook: (this: void, callback: Script) => Result<Cancel>, callback: Script, hookOnly: boolean, restorers: Cancel[]) {
+    hook: (this: void, callback: Script) => Result<Cancel>, callback: Script, hookOnly: boolean, restorers: OwnedArray<Cancel>) {
     if (hookOnly || read() !== undefined) {
         const registered = hook(callback);
         if (!registered.ok) return registered;
@@ -76,7 +77,7 @@ function installScript<Script>(read: (this: void) => Script | undefined, write: 
 }
 
 function changeInputFlag(read: (this: void) => boolean | undefined, write: (this: void, state: boolean) => void,
-    state: boolean, restorers: Cancel[]) {
+    state: boolean, restorers: OwnedArray<Cancel>) {
     const previous = read();
     if (previous === state) return;
     if (previous !== undefined) restorers.push(() => { if (read() === state) write(previous); });
@@ -96,10 +97,11 @@ function protectedFrame(frame: Frame) {
 
 export function bindElementEvents(this: void, frame: Frame, input: ElementInput, owner: RuntimeScope, newScope: ScopeFactory,
     host?: NativeElementEventHost, button?: Button, borrowed = false, logical?: LogicalNode,
-    style?: ElementStyleInput): Failure | undefined {
+    style?: ElementStyleInput, preserveNativeClicks = false): Failure | undefined {
     const hover = style?.needs("hover") === true;
     const activeStyle = style?.needs("active") === true;
-    if (!hasElementInput(input) && !hover && !activeStyle) return;
+    const disabledStyle = style?.needs("disabled") === true ? button : undefined;
+    if (!hasElementInput(input) && !hover && !activeStyle && disabledStyle === undefined) return;
     if (!canChange(frame)) return fail("Element input target is inaccessible or restricted");
     if (input.tooltip !== undefined && host?.tooltip === undefined) return fail("Element tooltip requires the host tooltip port");
     const outside = input.onClickOutside !== undefined || input.onDismiss !== undefined || input.ignoreOutside === true;
@@ -117,9 +119,9 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
     if (registered?.ok === false) return registered;
     const lease = registered?.value;
 
-    const restorers: Cancel[] = [];
+    const restorers = ownedArray<Cancel>();
     const motion = hover || activeStyle || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined || input.tooltip !== undefined;
-    const pressed = activeStyle || (button === undefined && input.onClick !== undefined) ? new Set<MouseButton>() : undefined;
+    const pressed = activeStyle || (button === undefined && input.onClick !== undefined) ? ownedSet<MouseButton>() : undefined;
     const observesVisibility = pressed !== undefined || outside || input.onShow !== undefined || input.onHide !== undefined
         || input.tooltip !== undefined || hover;
     let hoveredTip: Cancel | undefined;
@@ -145,7 +147,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         const visibleValue = typeof frame.IsVisible === "function" ? reveal(frame.IsVisible()) : reveal(frame.IsShown());
         const shown = visibleValue === true;
         if (!shown) {
-            pressed?.clear();
+            if (pressed !== undefined) pressed.clear();
             if (activeStyle) style?.set("active", false);
             if (hover) style?.set("hover", false);
         }
@@ -197,6 +199,16 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 handler => hookScript(frame, script, handler, owner), callback, hookOnly, restorers);
         }
 
+        if (disabledStyle !== undefined) {
+            function watchEnabled(native: Button, script: "OnEnable" | "OnDisable", disabled: boolean) {
+                return installScript(() => native.GetScript?.(script), value => native.SetScript(script, value),
+                    handler => hookScript(native, script, handler, owner),
+                    () => { if (live()) style?.set("disabled", disabled); }, hookOnly, restorers);
+            }
+            const failure = watchEnabled(disabledStyle, "OnEnable", false) ?? watchEnabled(disabledStyle, "OnDisable", true);
+            if (failure !== undefined) return failure;
+        }
+
         if (input.onClick !== undefined && button !== undefined) {
             const click = input.onClick;
             const failure = installScript(() => button.GetScript?.("OnClick"), value => button.SetScript("OnClick", value),
@@ -246,8 +258,8 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 ?? listen("OnHide", () => { synchronize(true); }) ?? synchronize(false);
             if (failure !== undefined) return failure;
         }
-        const click = input.onClick !== undefined || activeStyle;
-        if ((click || motion) && typeof frame.SetMouseClickEnabled === "function") {
+        const click = input.onClick !== undefined || activeStyle || input.propagateClicks === false;
+        if (!preserveNativeClicks && (click || motion) && typeof frame.SetMouseClickEnabled === "function") {
             const nativeClick = frame.GetScript?.("OnMouseDown") !== undefined || frame.GetScript?.("OnMouseUp") !== undefined
                 || frame.GetScript?.("OnDragStart") !== undefined || button?.GetScript?.("OnClick") !== undefined;
             if (click || !nativeClick) {
@@ -258,7 +270,8 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
             changeInputFlag(() => reveal(frame.IsMouseMotionEnabled?.()), state => frame.SetMouseMotionEnabled(state), true, restorers);
         }
         let propagate = input.propagateClicks;
-        if (propagate === undefined && activeStyle && input.onClick === undefined && button === undefined && !borrowed) propagate = true;
+        if (!preserveNativeClicks && propagate === undefined && activeStyle && input.onClick === undefined
+            && button === undefined && !borrowed) propagate = true;
         if (click && propagate !== undefined && typeof frame.SetPropagateMouseClicks === "function") {
             changeInputFlag(() => reveal(frame.CanPropagateMouseClicks?.()), state => frame.SetPropagateMouseClicks(state),
                 propagate, restorers);

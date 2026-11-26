@@ -1,5 +1,6 @@
 import type { UIElement } from "../src/elements";
 import { fail, ok } from "@kumi/core";
+import { ownedMap } from "../src/owned-collections";
 import { collectRoutes, renderRoute, type RouteLayoutProps } from "./routes";
 
 export type { RouteContext, RouteLayoutProps } from "./routes";
@@ -18,7 +19,7 @@ export function createRouter<Page extends PageModule, Path extends string = stri
 }) {
     const registry = collectRoutes(files);
     if (!registry.ok) return registry;
-    const routes = new Map<Path, NonNullable<ReturnType<typeof registry.value.get>>>();
+    const routes = ownedMap<Path, NonNullable<ReturnType<typeof registry.value.get>>>();
     const paths = files.paths ?? Array.from(registry.value.keys()) as Path[];
     for (const path of paths) {
         const route = registry.value.get(path);

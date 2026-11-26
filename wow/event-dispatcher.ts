@@ -1,4 +1,5 @@
 import type { Cancel } from "../src";
+import { ownedArray, type OwnedArray, type OwnedMap, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 import { createScopedEvents } from "./events";
@@ -21,7 +22,7 @@ interface Listener {
 
 interface Channel {
     frame: EventDispatcherFrame;
-    listeners: Map<WoWEvent, Set<Listener>>;
+    listeners: OwnedMap<WoWEvent, OwnedSet<Listener>>;
 }
 
 function nativeFailure(problem: unknown, fallback: string) {
@@ -34,7 +35,7 @@ function report(problem: unknown) {
 }
 
 function createChannel(makeFrame: (this: void) => EventDispatcherFrame): Result<Channel> {
-    const listeners = new Map<WoWEvent, Set<Listener>>();
+    const listeners = new Map<WoWEvent, OwnedSet<Listener>>() as OwnedMap<WoWEvent, OwnedSet<Listener>>;
     const [success, frame] = protectNative(() => {
         const native = makeFrame();
         native.SetScript("OnEvent", (_, event, ...payload) => {
@@ -64,7 +65,7 @@ function unregister(channel: Channel, event: WoWEvent) {
     else if (reveal(result) !== true) report(`Could not unregister native event ${event}`);
 }
 
-function ensureListeners(channel: Channel, event: WoWEvent, units: string[]): Result<Set<Listener>> {
+function ensureListeners(channel: Channel, event: WoWEvent, units: OwnedArray<string>): Result<OwnedSet<Listener>> {
     const existing = channel.listeners.get(event);
     if (existing !== undefined) return ok(existing);
     const { frame } = channel;
@@ -82,14 +83,14 @@ function ensureListeners(channel: Channel, event: WoWEvent, units: string[]): Re
         const reason = `Could not register native event ${event}`;
         return success ? fail(reason) : nativeFailure(result, reason);
     }
-    const listeners = new Set<Listener>();
+    const listeners = new Set<Listener>() as OwnedSet<Listener>;
     channel.listeners.set(event, listeners);
     return ok(listeners);
 }
 
-function groupUnits(options?: EventOptions): Result<string[][]> {
-    const units = options?.units ?? (options?.unit === undefined ? undefined : [options.unit]);
-    if (units === undefined) return ok([[]]);
+function groupUnits(options?: EventOptions): Result<OwnedArray<OwnedArray<string>>> {
+    const units = (options?.units ?? (options?.unit === undefined ? undefined : [options.unit])) as OwnedArray<string> | undefined;
+    if (units === undefined) return ok([ownedArray<string>()] as OwnedArray<OwnedArray<string>>);
     const seen = new Set<string>();
     for (const unit of units) {
         const token = reveal(unit);
@@ -97,8 +98,8 @@ function groupUnits(options?: EventOptions): Result<string[][]> {
         seen.add(token.toLowerCase());
     }
     const sorted = [...seen].sort();
-    const groups: string[][] = [];
-    for (let i = 0; i < sorted.length; i += 2) groups.push(sorted.slice(i, i + 2));
+    const groups = ownedArray<OwnedArray<string>>();
+    for (let i = 0; i < sorted.length; i += 2) groups.push(sorted.slice(i, i + 2) as OwnedArray<string>);
     return ok(groups);
 }
 
@@ -115,10 +116,11 @@ export function createEventDispatcher(this: void,
         if (!groups.ok) return groups;
 
         const listener: Listener = { dispatch: handler as Dispatch };
-        const subscriptions: { channel: Channel; list: Set<Listener> }[] = [];
+        const subscriptions: { channel: Channel; list: OwnedSet<Listener> }[] = [];
         function cancel() {
             listener.dispatch = undefined;
-            for (const { channel, list } of subscriptions) {
+            for (const subscription of subscriptions) {
+                const { channel, list } = subscription;
                 list.delete(listener);
                 if (list.size === 0) unregister(channel, event);
             }
@@ -143,7 +145,7 @@ export function createEventDispatcher(this: void,
             }
             subscriptions.push({ channel, list: result.value });
         }
-        for (const { list } of subscriptions) list.add(listener);
+        for (const subscription of subscriptions) subscription.list.add(listener);
         return ok(cancel);
     });
 }

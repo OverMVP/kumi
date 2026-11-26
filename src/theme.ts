@@ -1,3 +1,4 @@
+import type { OwnedMap, OwnedRecord } from "./owned-collections";
 import { ref, type ReadonlyRef } from "./reactivity";
 import { fail, ok, type Failure, type Result } from "./result";
 
@@ -14,18 +15,18 @@ export interface Theme<T extends Tokens, Name extends string> {
 }
 
 export class ThemeBuilder<T extends Tokens, Name extends string = never> {
-    private readonly variants = new Map<string, Resolved<T>>();
-    private readonly defaults: T;
+    private readonly variants = new Map<string, Resolved<T>>() as OwnedMap<string, Resolved<T>>;
+    private readonly defaults: OwnedRecord<T>;
     private failure?: Failure;
 
     constructor(defaults: T) {
-        this.defaults = { ...defaults };
+        this.defaults = { ...defaults as OwnedRecord<T> };
     }
 
     add<Next extends string, Patch extends Partial<Resolved<T>>>(name: Next extends "Default" ? never : Next,
         tokens: Patch & Record<Exclude<keyof Patch, keyof T>, never>): ThemeBuilder<T, Name | Next> {
         if (name === "Default" || this.variants.has(name)) this.failure ??= fail(`Duplicate theme: ${name}`);
-        else this.variants.set(name, { ...this.defaults, ...tokens } as Resolved<T>);
+        else this.variants.set(name, { ...this.defaults, ...tokens as unknown as OwnedRecord<Patch> } as Resolved<T>);
         return this as ThemeBuilder<T, Name | Next>;
     }
 

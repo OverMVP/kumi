@@ -1,0 +1,134 @@
+import { createModuleContainer, defineModule, moduleScope } from "../../src/module";
+import { serviceToken } from "../../src/providers";
+import type { Failure, Result } from "../../src/result";
+import type { Runtime, RuntimeScope } from "../../src/runtime";
+import { createEventDispatcher, type EventDispatcherFrame } from "../../wow/event-dispatcher";
+import { moduleEvents } from "../../wow/module-events";
+import { protect } from "../../wow/protect";
+import { addonRuntime, startAddon } from "../../wow/start-addon";
+import type { WoWEvent } from "../../wow/contract";
+
+declare function error(this: void, message: string): never;
+declare function print(this: void, message: string): void;
+declare function loadstring(this: void, script: string): (this: void) => void;
+declare function makeEventFrame(this: void): EventDispatcherFrame;
+declare function emit(this: void, event: WoWEvent): void;
+declare function listening(this: void, event: WoWEvent): number;
+declare function markLoggedIn(this: void): void;
+
+loadstring(`
+    local frames, loggedIn = {}, false
+    function IsLoggedIn() return loggedIn end
+    function GetTime() return 0 end
+    function markLoggedIn() loggedIn = true end
+    function makeEventFrame()
+        local events = {}
+        local frame = { events = events }
+        function frame:RegisterEvent(event) events[event] = true; return true end
+        function frame:IsEventRegistered(event) return events[event] == true end
+        function frame:UnregisterEvent(event) events[event] = nil; return true end
+        function frame:SetScript(script, handler) self[script] = handler end
+        frames[#frames + 1] = frame
+        return frame
+    end
+    function CreateFrame(kind) return makeEventFrame() end
+    function emit(event)
+        for _, frame in ipairs(frames) do
+            if frame.events[event] then frame:OnEvent(event) end
+        end
+    end
+    function listening(event)
+        local count = 0
+        for _, frame in ipairs(frames) do
+            if frame.events[event] then count = count + 1 end
+        end
+        return count
+    end
+`)();
+
+function expect(condition: boolean, message: string) { if (!condition) error(message); }
+function value<T>(result: Result<T> | undefined): T {
+    if (result === undefined) return error("Expected addon activation");
+    if (!result.ok) return error(result.reason);
+    return result.value;
+}
+
+const Counter = serviceToken<{ serial: number }>("early counter");
+const Session = serviceToken<{ counter: { serial: number }; runtime: Runtime; scope: RuntimeScope }>("session");
+let counters = 0;
+let activations = 0;
+let disposals = 0;
+let reject = false;
+const Early = defineModule({
+    id: "tests/start-addon/early",
+    providers: [{ provide: Counter, useFactory: () => ({ serial: ++counters }), inject: [] }],
+    exports: { counter: Counter },
+});
+const AppModule = defineModule({
+    id: "tests/start-addon/app",
+    imports: [Early],
+    providers: [{
+        provide: Session,
+        inject: [Counter, addonRuntime, moduleScope],
+        useFactory: (counter: { serial: number }, runtime: Runtime, scope: RuntimeScope) => {
+            activations++;
+            value(scope.onDispose(() => { disposals++; }));
+            if (reject) error("Root activation rejected");
+            return { counter, runtime, scope };
+        },
+    }],
+    exports: { session: Session },
+});
+
+const first = value(startAddon(AppModule));
+const other = value(startAddon(AppModule));
+const canceled = value(startAddon(AppModule));
+expect(first.activation.value === undefined && activations === 0, "Default phase waits for login");
+expect(listening("PLAYER_LOGIN") === 3, "Addons listen independently");
+value(canceled.dispose());
+expect(listening("PLAYER_LOGIN") === 2, "Disposing before login detaches the listener");
+emit("PLAYER_LOGIN");
+emit("PLAYER_LOGIN");
+const left = value(first.activation.value).session;
+const right = value(other.activation.value).session;
+expect(activations === 2 && canceled.activation.value === undefined, "Each live addon activates once");
+expect(listening("PLAYER_LOGIN") === 0, "Login listeners detach after the first delivery");
+expect(first.modules !== other.modules && first.runtime !== other.runtime && left.counter !== right.counter,
+    "Starts using the same descriptor own isolated application state");
+expect(first.runtime === left.runtime && first.scope.frameJobs === left.scope.frameJobs,
+    "Providers use the startup runtime and its frame scheduler");
+value(first.dispose());
+expect(!left.scope.isActive() && right.scope.isActive() && disposals === 1, "Disposal is isolated");
+value(other.dispose());
+
+let borrowedScope: RuntimeScope | undefined;
+const borrowed = createModuleContainer(protect, { forkScope: () => borrowedScope?.fork() });
+const events = createEventDispatcher(makeEventFrame);
+borrowed.bind(moduleEvents, events);
+const counter = value(borrowed.resolve(Early)).counter;
+const immediate = value(startAddon(AppModule, {
+    phase: "immediate",
+    modules: borrowed,
+    prepare: context => { borrowedScope = context.scope; },
+}));
+expect(immediate.modules === borrowed && immediate.events === events && value(borrowed.resolve(moduleEvents)) === events,
+    "Immediate startup retains the early container and its dispatcher");
+expect(value(immediate.activation.value).session.counter === counter, "Early providers keep their identity");
+expect(!startAddon(AppModule, { modules: borrowed }).ok, "A container cannot start a second runtime");
+value(immediate.dispose());
+
+reject = true;
+const problems: Failure[] = [];
+const failed = value(startAddon(AppModule, { onError: failure => { problems.push(failure); } }));
+emit("PLAYER_LOGIN");
+const result = failed.activation.value;
+expect(result?.ok === false && result.reason.includes("Root activation rejected"), "Deferred activation exposes its failure");
+expect(problems.length === 1 && problems[0] === result, "Deferred failure is reported once");
+expect(!failed.scope.isActive() && disposals === 4 && listening("PLAYER_REGEN_ENABLED") === 0,
+    "Failed activation releases the attempted scope and native subscriptions");
+reject = false;
+markLoggedIn();
+const late = value(startAddon(AppModule));
+expect(late.activation.value?.ok === true && listening("PLAYER_LOGIN") === 0, "Load on demand starts after login");
+value(late.dispose());
+print("addon startup ok")

@@ -1,5 +1,6 @@
 import type { Binding } from "./elements";
 import type { ReadonlyRef } from "./reactivity";
+import type { OwnedReadonlyArray } from "./owned-collections";
 import { ok, type Result } from "./result";
 
 type Text = string | number;
@@ -11,12 +12,13 @@ export class TextBinding implements ReadonlyRef<Result<string>> {
     constructor(private readonly parts: readonly TextPart[]) {}
 
     static join(values: readonly Binding<string>[]): Binding<string> {
-        if (values.length === 1) return values[0];
+        const source = values as OwnedReadonlyArray<Binding<string>>;
+        if (source.length === 1) return source[0];
 
         const parts: TextPart[] = [];
-        for (const value of values) {
+        for (const value of source) {
             if (value instanceof TextBinding) {
-                for (const part of value.parts) parts.push(part);
+                for (const part of value.parts as OwnedReadonlyArray<TextPart>) parts.push(part);
             } else parts.push(value);
         }
         return new TextBinding(parts);
@@ -24,7 +26,7 @@ export class TextBinding implements ReadonlyRef<Result<string>> {
 
     get value(): Result<string> {
         let text = "";
-        for (const part of this.parts) {
+        for (const part of this.parts as OwnedReadonlyArray<TextPart>) {
             if (typeof part === "string") {
                 text += part;
                 continue;

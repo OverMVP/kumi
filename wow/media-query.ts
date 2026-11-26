@@ -1,4 +1,5 @@
 import { createMediaObserver, type BreakpointTable, type MediaObserver } from "../src/media-query";
+import { ownedMap, type OwnedMap } from "../src/owned-collections";
 import type { ReadonlyRef } from "../src/reactivity";
 import { ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -19,12 +20,12 @@ interface Entry {
     users: number;
 }
 
-const environments = new Map<NativeMediaOptions, Map<Frame, Entry>>();
+const environments = new Map<NativeMediaOptions, OwnedMap<Frame, Entry>>();
 
 export function observeContainer(this: void, options: NativeMediaOptions, nearest: Frame | undefined, consumer: RuntimeScope,
     newScope: (this: void) => RuntimeScope): Result<MediaObserver<string>> {
     const container = nearest ?? api.UIParent as Frame;
-    const containers = environments.get(options) ?? new Map<Frame, Entry>();
+    const containers = environments.get(options) ?? ownedMap<Frame, Entry>();
     let entry = containers.get(container);
     if (entry === undefined) {
         const owner = newScope();

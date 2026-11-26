@@ -135,6 +135,7 @@ class Region {
     SetColorTexture() { this.metrics.writes++; }
     SetVertexColor() { this.metrics.writes++; }
     SetTexture() { this.metrics.writes++; return true; }
+    SetTexCoord() { this.metrics.writes++; }
     SetTextureSliceMargins() { this.metrics.writes++; }
     AddMaskTexture() { this.metrics.writes++; }
     RemoveMaskTexture() { this.metrics.writes++; }
@@ -299,7 +300,7 @@ function scrolling() {
     const mounted = value(mountNative(test.parent, test.runtime, () =>
         createElement("div", { width: 70, height: 28, ref: test.capture("root"), cssVars: { "--overflow": overflow },
             style: { display: "flex", flexDirection: "column", overflow: "scroll", border, padding: 1, gap: 2,
-                styleTokens: [{ path: ["overflow"], token: "--overflow", kind: "enum", fallback: "scroll", values: ["scroll", "hidden"] }] } },
+                styleTokens: [{ path: ["overflow"], token: "--overflow", kind: "enum", fallback: "scroll", source: "scroll", values: ["scroll", "hidden"] }] } },
         createElement("div", { height: 20, ref: test.capture("first") }),
         createElement("div", { height: second, ref: test.capture("second") })),
     ));
@@ -343,7 +344,7 @@ function reactiveDisplay() {
         createElement("div", { width: 20, height: 10, ref: test.capture("switch"),
             nodeRef: next => { node = next; if (next !== undefined) refs++; }, onClick: () => { clicks++; },
             cssVars: { "--display": display }, style: { display: "flex",
-                styleTokens: [{ path: ["display"], token: "--display", kind: "enum", fallback: "flex", values: ["flex", "none"] }] } }),
+                styleTokens: [{ path: ["display"], token: "--display", kind: "enum", fallback: "flex", source: "flex", values: ["flex", "none"] }] } }),
         createElement("div", { width: 15, height: 6, ref: test.capture("sibling") })),
     ));
     test.drain();
@@ -404,6 +405,45 @@ function radiusWithoutCssPaint() {
     value(mounted.dispose());
 }
 
+function absoluteImagesWithOneStretchedAxis() {
+    const test = fixture();
+    const width = ref(200);
+    const height = ref(120);
+    const src = { path: "Image" };
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+        width, height, ref: test.capture("root"),
+    }, createElement("image", {
+        src, style: { position: "absolute", right: 4, top: 6, bottom: 8, width: 3, height: "auto" },
+        ref: test.capture("vertical"),
+    }), createElement("image", {
+        src, style: { position: "absolute", left: 5, right: 7, bottom: 4, width: "auto", height: 2 },
+        ref: test.capture("horizontal"),
+    }), createElement("image", {
+        src, style: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }, ref: test.capture("fill"),
+    }), createElement("image", {
+        src: { path: "Icon", width: 6, height: 12 }, width: 3,
+        style: { position: "absolute", left: 9, top: 5, height: "auto" }, ref: test.capture("intrinsic"),
+    }))));
+    test.drain();
+    const root = test.get("root");
+    const vertical = test.get("vertical");
+    const horizontal = test.get("horizontal");
+    rect(vertical, root, 193, 6, 3, 106, "Vertical image uses both insets and a fixed width");
+    rect(horizontal, root, 5, 114, 188, 2, "Horizontal image uses both insets and a fixed height");
+    rect(test.get("fill"), root, 0, 0, 200, 120, "An absolute image can still fill both axes");
+    rect(test.get("intrinsic"), root, 9, 5, 3, 6, "An intrinsic aspect ratio still determines auto height");
+    const allocated = test.metrics.created;
+    width.value = 240;
+    height.value = 160;
+    test.drain();
+    rect(vertical, root, 233, 6, 3, 146, "Vertical image follows the resized parent");
+    rect(horizontal, root, 5, 154, 228, 2, "Horizontal image follows the resized parent");
+    check(test.metrics.created === allocated, "Resizing an inset image keeps its native region");
+    test.idle();
+    value(mounted.dispose());
+    check(!vertical.IsVisible() && !horizontal.IsVisible(), "Disposing the parent hides its stretched images");
+}
+
 flexAndBorderBox();
 gridAndPosition();
 clippingAndManualContent();
@@ -411,5 +451,6 @@ scrolling();
 reactiveDisplay();
 keyedAbsoluteAndOverflow();
 radiusWithoutCssPaint();
+absoluteImagesWithOneStretchedAxis();
 
 print("CSS native layout: " + String(checks) + " checks passed");

@@ -1,4 +1,5 @@
 import { currentScope } from "../src/reactive-scope";
+import { ownedSet, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
@@ -26,7 +27,7 @@ interface Listener {
 
 interface Entry {
     installed: boolean;
-    listeners: Set<Listener>;
+    listeners: OwnedSet<Listener>;
 }
 
 type Slots = Partial<Record<string, Entry | false>>;
@@ -45,7 +46,7 @@ function nativeFailure(problem: unknown) {
 
 function subscribe(entry: Entry, scope: RuntimeScope, callback: Callback): Result<Cancel> {
     const listener: Listener = { scope, callback };
-    let listeners: Set<Listener> | undefined = entry.listeners;
+    let listeners: OwnedSet<Listener> | undefined = entry.listeners;
     function cancel() {
         if (listeners === undefined) return;
         listeners.delete(listener);
@@ -104,7 +105,7 @@ function register(registry: object, frame: Frame, key: string, callback: Callbac
 
         const prepared = prepare();
         if (!prepared.ok) return prepared;
-        const entry: Entry = { installed: false, listeners: new Set() };
+        const entry: Entry = { installed: false, listeners: ownedSet<Listener>() };
         const registered = subscribe(entry, scope, callback);
         if (!registered.ok) return registered;
         if (slots === undefined) {
@@ -130,13 +131,18 @@ function register(registry: object, frame: Frame, key: string, callback: Callbac
 }
 
 /** Run after a native frame script while its owner scope is active. */
+export function hookScript<Native extends Button>(this: void, frame: Native, script: "OnEnable" | "OnDisable",
+    callback: (this: void, self: NoInfer<Native>) => void, ownerScope?: RuntimeScope): Result<Cancel>;
 export function hookScript<Native extends Frame, Script extends keyof CommonScripts>(this: void, frame: Native, script: Script,
     callback: (this: void, self: NoInfer<Native>, ...args: CommonScripts[Script]) => void,
-    ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
-    return register(scripts, frame, script, callback as Callback, ownerScope, () => {
+    ownerScope?: RuntimeScope): Result<Cancel>;
+export function hookScript(this: void, frame: Frame, script: keyof CommonScripts | "OnEnable" | "OnDisable",
+    callback: Callback, ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
+    return register(scripts, frame, script, callback, ownerScope, () => {
+        const native = frame as Button;
         if (typeof reveal(frame.HasScript) !== "function" || typeof reveal(frame.HookScript) !== "function"
-            || reveal(frame.HasScript(script)) !== true) return fail("Frame does not support the script");
-        return ok<Install>(dispatch => frame.HookScript(script, dispatch));
+            || reveal(native.HasScript(script)) !== true) return fail("Frame does not support the script");
+        return ok<Install>(dispatch => native.HookScript(script, dispatch));
     });
 }
 

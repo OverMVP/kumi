@@ -15,12 +15,16 @@ export function currentScope(): RuntimeScope | undefined {
     return context.use();
 }
 
+function missingComputationScope(operation: "computed" | "computedResult", name?: string) {
+    return name === undefined || name === "" ? missingScope : fail(`${operation} ${name}: ${missingScope.reason}`);
+}
+
 export function computed<Value>(read: (this: void) => Value, name?: string) {
-    return context.use()?.computed(read, name) ?? ref<Result<Value>>(missingScope);
+    return context.use()?.computed(read, name) ?? ref<Result<Value>>(missingComputationScope("computed", name));
 }
 
 export function computedResult<Value>(read: (this: void) => Result<Value>, name?: string) {
-    return context.use()?.computedResult(read, name) ?? ref<Result<Value>>(missingScope);
+    return context.use()?.computedResult(read, name) ?? ref<Result<Value>>(missingComputationScope("computedResult", name));
 }
 
 export const watch: RuntimeScope["watch"] = (read, change, options) =>

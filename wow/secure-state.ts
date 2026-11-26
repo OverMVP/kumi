@@ -1,4 +1,5 @@
 import { fail, ok, type Result } from "../src/result";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import { createdWithSecureStateHandler } from "./frames";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal } from "./native";
@@ -91,7 +92,8 @@ export function stateDriver(this: void, frame: SecureFrame, state: string, macro
 }
 
 export function secureActionPaging(this: void, header: SecureFrame, options: SecureActionPagingOptions): Result<StateDriverInstallation> {
-    const { buttons, slotsPerPage, macroCondition } = options;
+    const { buttons: supplied, slotsPerPage, macroCondition } = options;
+    const buttons = supplied as OwnedReadonlyArray<SecureButton>;
     if (!positiveInteger(slotsPerPage) || !readableArray(buttons) || buttons.length === 0
         || buttons.length > slotsPerPage || new Set(buttons).size !== buttons.length || !isMacroCondition(macroCondition)) {
         return fail("Secure paging requires distinct buttons, a page size and a readable macro condition");

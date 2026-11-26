@@ -1,6 +1,7 @@
 # Working on kumi
 
 - Follow [the shared Lua runtime contract](docs/shared-lua-runtime.md) when generating or loading addon bundles.
+- Native compilation rejects ambient values without a verified host binding. Check actual native calls and scoped cleanup in the Lua 5.1 regressions before adding an adapter to the compiled surface.
 
 - Keep TSX, reactive scheduling, context, and themes in `src/`. It has no game, DOM, or addon dependencies.
 - Expose stores in `@kumi/state`, form controllers in `@kumi/form`, and route matching in `@kumi/router`.
@@ -9,19 +10,28 @@
 - Compose custom button contents with JSX children on an unstyled native button. Use pointer events for hover feedback.
 - Keep text input focus and Enter/Escape callbacks in the JSX contract. Let hosts extend mounted EditBoxes with scoped native integrations through the renderer's `input` hook.
 - Use manual native bindings for pooled widgets whose host commits each recycled item in one callback. Flush bindings before changing the click target.
+- In a manual button paint pass, apply checked and disabled flags before evaluating the paint and opacity they select.
 - Describe native animations as data in `animation/` (`@kumi/animation`) and build them with `createAnimation` in `wow/animation.ts`. Create one group per region and replay it. All steps use order 1 with start delays. Validate plans before native calls and return `Result`. Bake keyframe cycles with `cycleAnimation`. In TSX attach animations with `useAnimation(spec).ref`; the renderer passes typed native handles to element refs after mount and nothing on release. Rotation and flipbooks type-check only on textures. Inside component setup `createAnimation` and `createTicker` use `currentScope()` when no scope is given. Keep presets in `animation/presets.ts` and return them to their start so loops do not drift. Keep scripts off regions the client shows with restricted values: no `onFinish` or `playWhileVisible` there. Reduced motion freezes loops on their first pose and finishes one-shots at once. Run native animation and core behavior fixtures with `npm run test:lua`. The runner uses TypeScriptToLua and executes Lua 5.1.
 
 - Use `createColorTransitions` for ordinary RGBA interpolation through the owning runtime frame budget. Validate inputs before scheduling and read the clock through the runtime protection boundary. Keep native color reads, restricted values and theme policy in the caller.
+- Preserve the active transition order during a step and the snapshot of keys during a flush. A paint may schedule a new transition, which belongs to the next pass.
 - Share one class-color lookup across host consumers. Use the readable tuple for arithmetic and comparison. Forward native channels only to permitted native setters. Keep the fallback palette in the host.
 - Keep reusable WoW font objects in `createFontCache` and refresh them in place after the host changes its font paths or scale. Use a unique name prefix per cache. The host owns palette and text roles.
 - Use `createRoundedTextures` for native nine-slice art. Supply the supported radii and square fallback from the addon. Provide an asset directory or a resolver that returns the exact variant as a native path or FileID. Return undefined for absent variants so the helper can try the next candidate. Keep theme tokens and texture ownership markers in the host. Bind a status bar fill to a mask fixed to the full bar. Pass its current mask to overlays that share its shape.
 - Keep the core in `src/`. It owns TSX, state, scheduling, themes, and route matching. It has no game, DOM, or addon dependencies.
 - Keep computed evaluation lazy. Report re-entry with the dependency chain and keep failed dependency reads eligible for invalidation. Keep unrelated jobs running when a job fails.
+- Name computed bindings when a missing reactive scope should identify the owning component and field.
 - Schedule reactive bindings and native jobs on the same frame budget. Use stable job keys and yield long operations at explicit boundaries. Start an independent cause for external invalidations. Limit repeated runs along the active causal chain and keep the native frame budget and tick ordering shared.
+- Rotate eligible frame lanes within the same budget while retaining FIFO within each lane. Use the existing runtime frame jobs for host compatibility and leave diagnostic stepping explicit and non-reentrant.
+- Let hosts style native checkboxes and sliders through the optional `checkbox` and `range` view options, as with `input`. Keep the stock template when they are omitted.
+- Let hosts style native dropdowns through the optional `listbox` view option and an edit box placeholder through the optional `hint` argument of `input`. Keep the stock template when they are omitted.
+- Distinguish read-only layout ancestry from the region and anchor used for geometry. Recheck inherited protection and anchoring capability before geometry or visibility writes. Resume deferred writes through the existing protected layout queue.
 - Let nextTick wait for the reactive work already pending and its descendants. Later external invalidations use a new batch. Run ready callbacks in order under the same normal frame budget.
+- Lay out `cssFlow` views as a browser does: frames default to `display: block`, text to `inline`, native controls to `inline-block`; inline runs wrap in anonymous line boxes; `position` takes `static`, `relative` and `absolute` (the parent is the containing block); sizes take percentages. Keep `anchor` as the explicit escape hatch that leaves the flow. Keep the solver in `src/flex-layout.ts` pure and covered by node tests. See [Native CSS](docs/css-v1.md#css-flow).
 - Map native `style.zIndex` to parent-relative frame levels and OVERLAY sublevels. Let hosts choose the native view’s root strata and optional absolute level through `mountNative`’s `rootLayer` option. Keep JSX `zIndex` local to the layout. Include the shared Sass layer mixin in project templates.
 - Bind layout and opacity at the region level. The host handles class styling. Compose transition opacity with the bound base opacity.
 - Use `Result` for public operations that can fail. Keep exception syntax out of `src/` and `wow/`. Adapt native exceptions through `wow/protect.ts`.
+- Start a WoW addon with `startAddon(AppModule)`. The handle owns the runtime, module scopes, native dispatcher, and activation result. Use immediate activation with the existing container and driver when an addon provides its own lifecycle.
 - Put typed native calls and frame wrappers in `wow/`. The core stays platform independent. Share contracts with browser mocks through type imports.
 - Use the optional `createButton` factory in `mountNative` for host-owned button art. The factory supplies a native Button and attaches its label with `SetFontString`. Kumi applies layout, enabled state, value, and action bindings. Keep unstyled buttons on the plain native path.
 - Use `hookScript` and `hookSecureMethod` for scoped post-hooks on native frames. Capture a scope during setup for later callbacks, and leave the original script or method intact. See [Scoped native hooks](docs/native-hooks.md).
@@ -29,6 +39,52 @@
 - Share one `createElementEventCoordinator` across an application's native mounts and bundles. Use transient layers for popovers, and window layers for persistent panels. Element bindings use scoped post-hooks for protected frames and foreign scripts. Queue protected installations and input flag cleanup. Supply the tooltip port from the host. See [Native element events](docs/element-events.md).
 - Use `nodeRef` for logical native view traversal. Preserve JSX ancestry across portals and stable keyed rows. Materialize node handles on demand and reuse ordered child snapshots until a branch changes. Retire logical branches with their scopes. Treat missing and secret rectangles as unavailable. Keep native handles at service boundaries. See [Mounted element nodes](docs/element-nodes.md).
 - Compile CSS state variants to paint-only rules. Reuse the native interaction scripts and scoped color transitions, and leave layout writes out of paint changes. Reserve `:hover` for interactive UI because it enables native mouse motion. See [State styles](docs/style-states.md).
+- Apply authored native image `color` as a texture tint. Resolve live CSS variables and let active state colors take precedence. Capture the host tint before the first CSS write and restore the original channels when CSS stops supplying a color.
+- Let a native image with `inheritColor` use the resolved color of its logical parent, including live CSS variables and active states. Give an authored image color priority.
+- Use an image's `verticalGradient` for a native bottom-to-top RGBA fill with an explicit solid fallback. Keep geometry in its layout and leave the CSS grammar unchanged.
+- Keep button `:disabled` paint synchronized with native enable and disable scripts as well as declarative bindings. Keep the common signature last in scoped script hook overloads for callers that extract its parameter types.
+- Flush a manually batched button or edit box subtree when native interaction changes its paint state. Keep inherited text and image colors live through state token resolution.
+- Bind an optional positive native `rootScale` independently of the view's manual content queue. Keep root layout dimensions in the view's own coordinates.
+- Use `unanchoredRoot` when the host owns a native view's root anchors. It skips only the implicit root anchor.
+- Use `checkboxSkin` for decorative CheckButton children and CSS. Keep checked and enabled input on the native control.
+- Use `rangeSkin` to decorate the native slider's track, fill and thumb. Keep input and thumb travel in the native slider.
+- Use `mountNativeRangeArt` to decorate a host-owned horizontal Slider without taking over its scripts or backdrop. Let the art own its native thumb until release.
+- Use `listboxSkin` to style a native dropdown. The client owns the menu, selected text and input scripts.
+- Use `inputSkin` for standard edit box CSS and placeholder styling. Unstyled boxes keep their authored surface and insets.
+- Use `borrowedSlot` for replaceable caller-owned frames with CSS absolute placement. The slot keeps the frame's own dimensions and paint. A placement-only slot can update one right inset without replacing its logical child.
+  Confirm an explicit detach before releasing the slot. Scope disposal always drops the attachment.
+  A placement-only request leaves Show and Hide under the caller's ownership.
+- Use `nativePixelSnap={false}` for image regions whose measured geometry already accounts for physical pixels.
+- Use `nativeDesaturated` to bind a native texture's grayscale state without changing the source asset or remounting a retained keyed row.
+- Use `nativeMaxLines` when a wrapping FontString should display a bounded number of lines. CSS `nowrap` still takes precedence.
+- Use `nativeTextSpacing` and `nativeTextVerticalAlign` for explicitly authored FontString line gaps and vertical justification. Apply them after host font setup and preserve native defaults for other text.
+- Use `textStartAfter` for centered absolute text with left/right insets that follows a native target's right edge. The text's right edge remains with its parent.
+- Use `textEndBefore` for centered absolute text whose right edge follows a native FontString's left edge. An empty target keeps the text's single left anchor. Restore the last applied anchors when an update fails.
+- Use `frameEndBefore` for a centered absolute frame with a single right anchor that follows a native FontString's left edge. An empty target keeps that anchor on the parent.
+- Use `buttonStartAfter` for a fixed-size absolute button with a single left or top-left anchor relative to a native target. An unstyled button can opt into `nativeRoundedArt` for a decorative fill and border.
+- Mount an unstyled button as the root of `mountNative` when the button itself must be the direct child and returned frame. Root layer and root scale stay with frame roots. Use `unanchoredRoot` for either root kind when the host owns placement.
+- Use `rootBackdrop` when the frame root must carry BackdropTemplate or a global native name. The renderer still owns the frame's mount and disposal.
+- Bind an image's `verticalGradient` to a ref when its colors change with the theme. The native renderer keeps the same Texture and uses the solid fallback if gradient support is absent.
+- Use `regionsOnly` to mount text or images directly on a caller-owned frame. The view owns the created regions and preserves the parent's geometry and visibility on disposal.
+- Use an optional `Slot` when the host may legitimately omit its widget. An empty optional slot creates no native region or logical node.
+- Use `inheritedTextColorDuration` to supply timing for FontStrings that inherit a button's CSS color. Paint initial, hidden and reduced-motion colors immediately. Retarget a visible active transition on theme changes and otherwise apply the new theme color immediately. Keep image tint independent of text interpolation.
+- Use `buttonPaintStateChanged` to observe a button's native CSS input changes even when the paint is unchanged. For images with `inheritColor`, an explicitly supplied local color variable that resolves to no value falls back to inherited color.
+- Use `nativeRoundedArt` for a CSS color fill and optional uniform 1px border that need the host's nine-slice textures. A zero radius uses the host's square artwork.
+- An unstyled edit box can be mounted as a native root. An explicit `inputSkin.unstyled` styles it without loading the input template. `emptyCaption` keeps a native caption for an authored empty placeholder.
+- Use `buttonPaintMotion` to time a native button's CSS surface and foreground. Increment its repaint revision to apply its current colors immediately. Retarget running colors when the palette changes.
+  The art border overlays the frame. Only authored padding insets its contents.
+- Use `propagateClicks={false}` to capture clicks on a native hit region with or without a click handler.
+- Use a frame's optional `nativeScale` binding to scale its native subtree. Apply it in the frame's binding scope and give an explicit host `rootScale` priority on the root.
+- Use `applyFrameScale` for one-shot scaling of an existing native frame. It applies the same checks as view scale bindings.
+- Use `bindContainedFrame` to center borrowed frames and refit when the current frame or its declared host changes size. Leave selection, visibility and disposal of the borrowed frame with its owner.
+- Use `createContainedFrame` for explicitly supplied previews. Capture a growth limit from the supplier's own scale before applying fit and keep that limit across geometry changes.
+- Use `centerOnly` when the borrowed preview keeps its own dimensions and inherits the holder's scale. No size hooks are needed for that placement.
+- Use `setNativeRightInset` to replace only the right point of an existing native region. Use `mountNativeWidthReserve` for caller-owned controls whose holder follows the control width. Keep the reservation policy in the host.
+- Apply authored padding and text color to unstyled native edit boxes. Capture text insets after host setup and restore them when CSS padding stops applying. Keep template defaults for edit boxes without these styles.
+- Apply authored `text-align` to native edit boxes after host setup. Keep the host's horizontal alignment when the edit box has no authored alignment.
+- Preserve the alpha byte in live CSS color tokens when painting plain backgrounds, rounded surfaces and borders, including state transitions. Keep surface alpha separate from text and control opacity.
+- Apply status bar `color` to the fill through `SetStatusBarColor`. Retain the host's readable tint before the first CSS write and restore it when the CSS color clears. Leave the host tint alone when it cannot be saved.
+- Keep the CSS state property allowlist in `builder/style-states.mjs`. Reuse it for admission and preserve the value handling of each builder call path.
 - Compile native CSS classes with typed fallbacks, preserve scalar padding defaults, normalize class names in JSX, and bind only the token-backed paint and geometry fields. Keep overflow topology fixed and pass secret text straight to the client. Allocate rounded masks for CSS borders and backgrounds. See [Native CSS](docs/css-v1.md).
 - Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
 
@@ -53,6 +109,7 @@
 - Define known CVars with typed codecs. Use explicit raw access for the client's dynamic console catalog. Keep the codecs platform independent and return native write failures as `Result`.
 - The WoW CVar schema covers colorblind mode, the simulator filter and its numeric strength.
 - Put extraction and declaration generation in the Rust CLI under `builder/`. Treat Blizzard documentation as data. Emit declarations under `build/types` or `.kumi/types` and keep Cargo output under `build/rust`. Leave extracted client files, generated output, binaries, and local paths out of commits.
+- Limit concurrent host Node transpilers in the Rust CLI. Builds and checks use two workers by default. Accept `--jobs 1` for serial builds and reject values other than 1 or 2 before starting any transpilers. Keep worker startup and completion failures local to the selected target.
 - Generate plugin activation files from explicitly configured feature declarations. Keep the entry and the TOC dependency summary under `build/entries` or `.kumi/entries`. The host owns packaging and plugin lifecycle.
 - Discover `page.tsx` and `layout.tsx` in the CLI and emit the route registry under `build/routes` or `.kumi/routes`. Keep the renderer and application routes outside the builder.
 - Keep `KumiConfig` in `config.ts`. Bundle placement is build metadata that the host packager applies. Module imports describe public service dependencies and work in either placement.
@@ -68,6 +125,22 @@
 - Keep intrinsic JSX tags and both JSX runtimes in the core. Put the animation entry point in `motion/`. Keep styled and compound controls in the consuming project's UI kit. `tsconfig.app.json` and `viteProjectAliases` map `@/` to the application's `src/`.
 - Normalize browser-like intrinsic tags in the JSX factory. `span` maps to text, `input` dispatches by `type`, and `select` maps to a listbox with string options. Keep value and callback types on the native node contract.
 - Use `createElement` and `Fragment` as the named classic JSX factories in native examples. Keep examples in the standalone typecheck and put the starter runtime and native mount in its entry point.
+- Preserve JSX attribute evaluation, component and fragment order and text normalization when passing TSX to classic factories. Exercise the fixture on Lua 5.1 with the standalone and previous compilers.
+- Compile module containers through the ordinary service runtime. Exercise import deduplication, cached resolution, cycle paths, failed scope cleanup and retry with both Lua 5.1 outputs.
+- Recognize build decorators through symbols declared by the selected SDK. Type-check transformed source before Rust lowering. Exercise keyed list identity, ordered delivery, and disposal in Lua 5.1.
+- Compile the WoW CVar schema through its typed factories. Verify false and zero defaults, rejected writes and native multiple returns with the Lua 5.1 mock.
+- Keep native event payload arity, dispatch order and the listener snapshot. Exercise registration rollback, scope disposal and opaque payloads in Lua 5.1.
+- Compile addon startup through the native dispatcher and scheduler. Exercise delayed and immediate activation, cancellation before login, and failure cleanup in Lua 5.1.
+- Preserve live `Map` iterator order for native caches. Confirm fonts are updated in place and rounded textures retain fallback order and native margins.
+- Capture a native dense multiple return in local arrays without extra arity work. Keep results that may contain nil on the explicit Lua tuple path. Verify frame reparenting preserves relative levels and respects combat lockdown.
+- Compare the live native layout engine on the same mocked frames. Assert flow compaction, restored geometry and subscription cleanup when a child is hidden or disposed.
+- Preserve optional slots when saving and restoring native anchors. Check invalid insets before writing and restore the caller's control if width-reserve installation fails.
+- Preserve the explicit receiver of secure transaction methods. Verify duplicate ownership and defer secure cleanup through combat lockdown using the Lua 5.1 mock.
+- Keep native geometry unchanged for reapplying identical CSS borders or updating only their color. Compare mask attachment, token repaint and disposal through the Lua 5.1 mock.
+- Lower `Function.call` with an explicit table receiver through the declared Lua calling convention. Preserve user methods named `call` and the evaluation order of the callable and its arguments.
+- Compare secure click wrappers and override bindings at the native call boundary. Preserve explicit false priorities and restore frame references and attributes on disposal.
+- Preserve Lua iterator state for native `pairs`. Verify special-window cleanup leaves unrelated and sparse registrations intact.
+- Preserve native multiple returns at the return statement and through forwarding calls. Verify opaque class color channels and independent nil map coordinates on Lua 5.1.
 - Expose typed JSX input bindings through `form.register(key)` in `@kumi/form`. Prefer a reactive state store through `values` for persisted forms. Validate the candidate before applying its patch and keep rejected edits local. Keep persistence in the host source. Preserve keyed and per-field adapters for existing consumers.
 - Keep portable schemas in `@kumi/validate`. Forms accept synchronous `safeParse` schemas through `validator` and retain snapshot values on submit.
 - Read form snapshots and error lists through `form.formState`. Read only the requested fields for keyed queries. Keep live view bindings on the field.
@@ -102,6 +175,8 @@ Current implementation: scoped WoW events, typed frame creation, and client-deri
 
 Image dimensions accept bindings. Preserve the intrinsic aspect ratio when one dimension is omitted. The WoW host can apply texture-specific styling through the native image hook.
 
+An absolute native image with zero insets, no margins and CSS width and height of 100% uses both native corner points to follow its parent size.
+
 Native WoW JSX supports frame, text, image, statusbar, button, editbox, checkbox, range, and listbox nodes with reactive bindings. `createForm` owns field state and accepts a synchronous validator. The core exposes `Result`, `pipe`, and explicit computed failures. Layouts receive `context` and `children`. The CLI discovers route groups and generates imports at build time.
 
 Use `FC`, `PropsWithChildren`, and `UINode` for typed component composition. `<div>` and `Slot` describe layout and named widget positions. The WoW host supplies widget factories and receives frame handles through `mountNative`.
@@ -125,7 +200,74 @@ Pass secret text directly to a FontString without using it in formatting, compar
 
 Use the typed anchor and texture-coordinate APIs to capture and restore native regions.
 
-`kumi-pack compile` emits standalone Lua 5.1 modules using the TypeScript checker and the Rust backend. The Result module is the first supported target. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
+- Outside combat, absolute CSS can position an otherwise eligible child against its protected parent. The parent stays an anchor target and the child still passes the normal geometry checks. Images with opposing insets and auto sizing stretch to those insets.
+- Use `anchorNativeRegion` for layouts that follow external WoW regions, measured offsets, or native animation. Use CSS or JSX for geometry owned by a view. Snapshot anchors with `captureNativeAnchors` before temporarily taking over a host frame and restore them with `restoreNativeAnchors`.
+
+`kumi-pack compile` links the closed TypeScript module graph into Lua 5.1 using the TypeScript checker and the Rust backend. Unsupported runtime imports and unsupported syntax stop the standalone build with diagnostics. The current status-panel example links Result and the internal Signal factory. `Protect` is injected by each host, and WoW uses a `pcall` adapter.
+
+Preserve native class receivers and the ordinary Lua access path for user getters and setters. Class methods require their receiver at the call site. Plain object properties and class accessors share the property ABI. Use declared class identity for instance checks, and keep text children lazy when joining nested text bindings.
+
+Resolve constructor providers against compiled class identity. Preserve imported service values, dependency order, lifecycle calls, and circular dependency error paths.
+
+Bind host globals through the SDK locations that declare the host ABI. Keep secret values behind the existing guards. Use raw tables for frame registries and preserve optional arguments through the `wow/frames.ts` host calls.
+
+Preserve native hook installation guards and listener lifetime. A listener added during dispatch joins the next event, and a disposed owner stops receiving calls.
+
+Evaluate destructured parameter defaults from left to right. Preserve the active scope default and the deferred latest-position write of the protected layout queue.
+
+Initialize local function declarations at block entry so mutually recursive callbacks can call one another. Evaluate ordinary local initializers in their original order and make a captured self-reference resolve to its lexical local.
+
+Bind native pattern operations through `wow/lua-string.ts`. Preserve Lua iterator calls and multiple results. In ordinary TypeScript tuple destructuring, evaluate the source once and apply defaults only to absent positions.
+
+Preserve the order of receiver lookup and arguments in an optional call. A missing receiver or callback skips arguments, and an explicit native `this` still receives its original object. Named re-exports and namespace imports resolve to the same module instance as direct imports. Default style exports keep their own tables, and star exports follow the checker's binding selection.
+
+Capture rest arguments as Lua varargs and keep populated slots at their original indices. Check own keys when a JSX child list can contain explicit nil slots.
+
+Preserve the received argument count when forwarding a rest parameter through a closure. Emit unpacking only for a final spread argument whose representation has been checked.
+
+Compile the production `createElement` factory in the Lua 5.1 regression. Exercise class overrides, keyed children in fragments, children after nil, lazy reactive text and native select options.
+
+Resolve qualified classic JSX factories through their checker symbols, and require a free calling convention when invoking a factory by a qualified name.
+
+Limit native object spread to materialized records from known object literals and compiled record factories. Copy own fields in spread order. Keep host and structural objects on the normal property access path.
+
+Preserve array spread and expression evaluation order. Emit a Lua table constructor for a dense final spread and emit ordered appends when later entries follow a spread.
+
+Lower standard numeric operations by their checker symbols. Keep TypeScript remainder, finite checks, NaN and signed zero semantics when crossing to Lua 5.1.
+
+Represent `null` and `undefined` as Lua `nil` for WoW. Keep `false` as a value through nullish defaults, positional results and comparisons.
+
+Use WoW's byte-string convention for compiled string operations. Keep CSS Grid scanning on the regular parser and verify valid tracks, invalid input and track limits in Lua 5.1.
+
+Keep the existing layout solver as the reference for flex, grid and absolute child positions. Use dense internal sequences for owned work lists and keep sparse column scratch space indexed as a Lua array.
+
+Keep CSS custom property lookup scoped to its element. Preserve its parent lookup, nested fallbacks, cycle handling and restricted-value guard.
+
+Keep CSS token recipes on their existing resolve and merge paths. Copy changed record branches and numbered array slots while preserving unrelated values and the original style when nothing resolves differently.
+
+Keep authored class order and inline overrides when composing CSS. Object rest copies only the remaining own fields. Class names, state variants and media variants retain their separate fields.
+
+Keep state paint precedence by condition count, disabled state and author order, and reuse snapshot identity for unchanged paint.
+
+Keep media queries attached to the element and scope that requested them. Resolve widths at inclusive boundaries, and use the same frame scheduler for binding updates and disposal.
+
+Run `scripts/bench-native-project.mjs` with the built Rust package to compare the standalone Lua 5.1 compiler with the existing backend. It compiles `src/reactivity.ts` directly and links the real frame scheduler with a scoped watcher scenario. Check cycle recovery, conditional dependencies, cancellation, disposal, next-tick order, frame count and routine timers.
+
+Keep the lazy field bindings in `state/store-bindings.ts` and the public export in `@kumi/state`. A keyed sync reads only the cached field. Run the settings fixture to compare cold mount, queued field updates and native text writes before changing this path.
+
+Keep `@kumi/state` linked through named exports to the actual scope and store modules. Compile the public entry in the standalone regression and preserve missing-scope errors and computed cleanup through that entry.
+
+Validate state patches before persistence and publish only after storage accepts the candidate. Keep false and zero in restored defaults. Snapshots expose an independent table, and observers stay attached to their original refs across writes and resets.
+
+Create internal reactive dependency arrays, sets and observer maps through `src/owned-collections.ts`. Keep owned arrays dense and append present values only. Use `OwnedReadonlyArray` only at SDK boundaries that already require dense caller-provided arrays. Preserve Map and Set semantics and keep WeakMap keys weak.
+
+Keep a reactive dependency's numeric ID on its own record, separate from the owned observer Set. Retain revision-based subscription cleanup. Native initial layout and image-layer updates must preserve the Trial runtime behavior; check synchronous geometry, texture reuse, and disposal with the native view fixture.
+
+Use the SDK's `wow/lua-table.ts` boundary for weak WoW handle lookups. Keep the metatable on the owned registry table and use native frames only as keys.
+
+Keep the native mount dispatcher within Lua 5.1's 60-upvalue limit. Text and image routines have their own captures. A layout root reads its containing frame during its queued pass. The guard checks every writable region and each in-flow anchor at dispatch.
+
+The opt-in native Signal kernel replaces the internal factory module in the WoW bundle. Keep its TypeScript fallback and Rust emission in sync. The owner supplies tracking, notification, and dependency creation. The Lua backend keeps the public `ref().value` interface.
 
 `createModuleContainer` resolves typed imports lazily and caches public exports by module ID. Service modules declare local providers with typed tokens and factories and export only registered tokens. Provider dependencies resolve inside the owning module. Keep raw host data outside the inter-module import graph. Missing inputs, dependency cycles, and protected factory failures return a `Result`. Setup and routes read services through `ModuleContext`. Providers can inject `moduleScope` with a host fork function. Register cleanup as resources are acquired. Failed attempts dispose their own scope and preserve resolved import scopes.
 
@@ -145,6 +287,7 @@ The WoW adapter declares legacy macro-book calls and slot constants omitted by t
 - Keep color token references live through native style bindings. Inherit JSX CSS variables by subtree and repaint only the mounted properties that use them. Keep palettes and profile policies in the host addon.
 
 - Use <scrollview> for vertical scrolling. Set its viewport height and bind its content extent. The WoW host can supply a scrolling area with its own scrollbar and motion. Keep row pooling and application data in the consuming component.
+- Size CSS scroll content against its native viewport. A custom scroll area can wrap that viewport in a wider frame.
 
 - Intrinsic button drag handlers report vertical displacement in host layout pixels, positive down. Keep event conversion and cancellation in the renderer. Keep application ordering in the consuming component.
 

@@ -1,3 +1,4 @@
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import type { Frame, StatusBar, Texture } from "./frames";
 
 type Layer = Parameters<Frame["CreateTexture"]>[1];
@@ -38,7 +39,7 @@ const maskWrap = "CLAMPTOBLACKADDITIVE";
 /** Apply host-supplied Round textures with native nine-slice margins. */
 export function createRoundedTextures(this: void, { directory, resolveArt, fallback, radii, stretched }:
     RoundedTextureOptions | RoundedTextureResolverOptions): RoundedTextures {
-    const rounded = radii.filter(radius => radius > 0).sort((left, right) => right - left);
+    const rounded = (radii as OwnedReadonlyArray<number>).filter(radius => radius > 0).sort((left, right) => right - left);
     const square = [0];
     const hasRadiusTwo = rounded.includes(2);
 
@@ -71,9 +72,10 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
 
         // Keep an outline's faint second pixel outside the stretched center.
         const minimumMargin = outline ? 2 : 1;
-        for (; index < candidates.length; index++) {
+        while (index < candidates.length) {
             const candidate = candidates[index];
             if (setArt(texture, readArt(prefix, candidate, outline), Math.max(minimumMargin, candidate), wrap)) return true;
+            index++;
         }
 
         // Retain the older radius-two fallback after the smallest candidate fails.
@@ -121,13 +123,13 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
 
             if (radius > 0 && stretched !== undefined && typeof bar.CreateMaskTexture === "function"
                 && typeof fill.AddMaskTexture === "function" && typeof fill.RemoveMaskTexture === "function") {
-                if (!mask) {
+                if (mask === undefined) {
                     mask = bar.CreateMaskTexture();
                     mask.SetAllPoints(bar);
                 }
                 if (typeof mask.SetTextureSliceMargins === "function" && typeof mask.SetTextureSliceMode === "function"
                     && tryRound(mask, radius, false, side, maskWrap)) {
-                    if (!activeMask) {
+                    if (activeMask === undefined) {
                         setWhite(fill);
                         fill.AddMaskTexture(mask);
                         activeMask = mask;
@@ -136,7 +138,7 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
                 }
             }
 
-            if (activeMask) {
+            if (activeMask !== undefined) {
                 // Overlays can retain the mask until their next refresh.
                 setWhite(activeMask, maskWrap);
                 fill.RemoveMaskTexture(activeMask);

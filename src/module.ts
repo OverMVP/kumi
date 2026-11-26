@@ -3,6 +3,7 @@ import { createServiceProvider, resolveProviders, serviceToken, type CheckedProv
     type PublicServices, type ServiceExports, type ServiceProvider, type ServiceToken } from "./providers";
 import type { RuntimeScope } from "./runtime";
 import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
+import type { OwnedReadonlyArray } from "./owned-collections";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
@@ -124,7 +125,7 @@ export function defineModule<
         kind: "module",
         id: legacy.id,
         serviceExports: typeof legacy.exports === "function" ? undefined : legacy.exports,
-        initialize(resolve, scope) {
+        initialize(this: void, resolve, scope) {
             const dependencies = legacy.imports();
             const services: Record<string, object> = {};
             for (const alias of Object.keys(dependencies)) {
@@ -159,10 +160,10 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
         id,
         serviceExports: exports,
         feature,
-        initialize(resolve, scope, attachFeature) {
+        initialize(this: void, resolve, scope, attachFeature) {
             const imported = new Map<ServiceToken<object>, object>();
             const seen = new Set<string>();
-            for (const reference of imports) {
+            for (const reference of imports as OwnedReadonlyArray<ModuleDependency<object>>) {
                 const dependency = reference as ModuleDeclaration<object>;
                 if (seen.has(dependency.id)) continue;
                 seen.add(dependency.id);
@@ -187,7 +188,8 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                 if (!created.ok) return created;
                 lifecycle = created.value;
             }
-            const services = resolveProviders(id, providers.map(provider => createServiceProvider(provider)), exports, imported,
+            const declarations = providers as OwnedReadonlyArray<ProviderDeclaration>;
+            const services = resolveProviders(id, declarations.map(provider => createServiceProvider(provider)), exports, imported,
                 hostInputs(resolve, scope), scope, lifecycle);
             if (services.ok && lifecycle !== undefined) attachFeature?.(lifecycle);
             return services;

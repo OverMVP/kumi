@@ -1,4 +1,5 @@
 import { fail, ok, type Result } from "@kumi/core";
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import type { AnchorPoint, AnimationSpec, AnimationStep, Ease, RegionAnimation, ScaleValue } from "./spec";
 
 /** One keyframe of a looping cycle: time in seconds within the period and the value at that time. */
@@ -54,7 +55,8 @@ function unchanged(from: ScaleValue, to: ScaleValue) {
 
 /** Insert a key at the phase so the baked loop can start there. An in-out ease splits into in and out. */
 function withPhase<Value>(source: readonly CycleKey<Value>[], phase: number, period: number, interpolate: Interpolate<Value>) {
-    const keys = source.map(key => ({ ...key }));
+    const records = source as OwnedReadonlyArray<OwnedRecord<CycleKey<Value>>>;
+    const keys = records.map<CycleKey<Value>>(key => ({ ...key })) as OwnedArray<CycleKey<Value>>;
     if (keys.some(key => Math.abs(key.t - phase) < phaseEpsilon)) return keys;
     for (let index = 0; index < keys.length; index++) {
         const from = keys[index];
@@ -71,16 +73,16 @@ function withPhase<Value>(source: readonly CycleKey<Value>[], phase: number, per
 }
 
 function bakeChannel<Value>(cycle: AnimationCycle, source: readonly CycleKey<Value>[] | undefined, interpolate: Interpolate<Value>,
-    same: (this: void, from: Value, to: Value) => boolean, keepUnchanged: boolean): Segment<Value>[] {
-    if (source === undefined || source.length === 0) return [];
+    same: (this: void, from: Value, to: Value) => boolean, keepUnchanged: boolean): OwnedReadonlyArray<Segment<Value>> {
+    if (source === undefined || (source as OwnedReadonlyArray<CycleKey<Value>>).length === 0) return ownedArray<Segment<Value>>();
     const phase = cycle.phase ?? 0;
     const keys = withPhase(source, phase, cycle.period, interpolate);
     let first = -1;
     for (let index = 0; index < keys.length; index++) {
         if (Math.abs(keys[index].t - phase) < phaseEpsilon) first = index;
     }
-    if (first < 0) return [];
-    const segments: Segment<Value>[] = [];
+    if (first < 0) return ownedArray<Segment<Value>>();
+    const segments = ownedArray<Segment<Value>>();
     let delay = 0;
     for (let step = 0; step < keys.length; step++) {
         const index = (first + step) % keys.length;
@@ -99,7 +101,7 @@ function bakeChannel<Value>(cycle: AnimationCycle, source: readonly CycleKey<Val
 function validKeys(keys: readonly CycleKey<unknown>[] | undefined, period: number) {
     if (keys === undefined) return true;
     let previous = -1;
-    for (const key of keys) {
+    for (const key of keys as OwnedReadonlyArray<CycleKey<unknown>>) {
         if (!Number.isFinite(key.t) || key.t < 0 || key.t >= period || key.t <= previous) return false;
         previous = key.t;
     }
@@ -117,8 +119,9 @@ export function cycleAnimation(cycle: AnimationCycle): Result<AnimationSpec> {
     if (!Number.isFinite(period) || period <= 0) return fail("A cycle needs a positive period");
     const phase = cycle.phase ?? 0;
     if (!Number.isFinite(phase) || phase < 0 || phase >= period) return fail("A cycle phase must lie within its period");
-    for (const keys of [cycle.x, cycle.y, cycle.alpha, cycle.scale, cycle.turn]) {
-        if (!validKeys(keys, period)) return fail("Cycle keys need increasing times within the period");
+    if (!validKeys(cycle.x, period) || !validKeys(cycle.y, period) || !validKeys(cycle.alpha, period)
+        || !validKeys(cycle.scale, period) || !validKeys(cycle.turn, period)) {
+        return fail("Cycle keys need increasing times within the period");
     }
     const origin = cycle.origin === undefined ? undefined : { point: cycle.origin };
     const steps: AnimationStep[] = [];

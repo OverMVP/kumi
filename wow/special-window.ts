@@ -1,4 +1,5 @@
 import type { LuaMultiReturn } from "@kumi/wow-generated";
+import type { OwnedLuaArray } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -11,7 +12,7 @@ import { api, isSecret, reveal } from "./native";
 import { protectNative } from "./protect";
 
 type CloseHandler = (this: void) => void;
-type SpecialFrames = unknown[];
+type SpecialFrames = OwnedLuaArray<unknown>;
 
 export interface SpecialWindowProxy {
     setCloseHandler(this: void, close?: CloseHandler): Result<void>;
@@ -233,7 +234,7 @@ function bind(registration: Registration, initialOwner: RuntimeScope): Result<Sp
 }
 
 /** One native special-window proxy for a manager. First registration and arming occur at the next clock boundary. */
-export function createSpecialWindowProxy(this: void, parent: Frame, namePrefix: string,
+export function createSpecialWindowProxy(this: void, parent: Frame | undefined, namePrefix: string,
     ownerScope: RuntimeScope | undefined = currentScope()): Result<SpecialWindowProxy> {
     if (!ownerScope?.isActive()) return fail("Special window proxy requires an active scope");
     const prefix = reveal(namePrefix);
@@ -241,7 +242,7 @@ export function createSpecialWindowProxy(this: void, parent: Frame, namePrefix: 
     const [ran, result] = protectNative(() => {
         const list = readList();
         if (list === undefined) return fail("UISpecialFrames is unavailable");
-        if (!isUnprotected(parent)) return fail("Special window parent is protected or inaccessible");
+        if (isSecret(parent) || parent !== undefined && !isUnprotected(parent)) return fail("Special window parent is protected or inaccessible");
 
         const name = prefix + "_" + ++sequence;
         if (occupied(rawField(api, name))) return fail("Special window global name already exists");

@@ -1,3 +1,3 @@
-export { computed, computedResult, ref, watch, watchEffect, withReactiveScope } from "@kumi/core";
-export type { Equality, ReadonlyRef, Ref, RefOptions, WatchOptions } from "@kumi/core";
-export * from "./store";
+export { computed, computedResult, watch, watchEffect, withReactiveScope } from "../src/reactive-scope";
+export { ref, type Equality, type ReadonlyRef, type Ref, type RefOptions, type WatchOptions } from "../src/reactivity";
+export { createStateStore, createStore, type StateStore, type StoreStorage } from "./store";

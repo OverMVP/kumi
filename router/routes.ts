@@ -1,6 +1,7 @@
 import type { RuntimeScope } from "../src/runtime";
 import type { UIElement } from "../src/elements";
 import type { ModuleContext } from "../src/module";
+import { ownedMap, type OwnedMap } from "../src/owned-collections";
 import { fail, ok, type Result } from "@kumi/core";
 
 export interface RouteContext<Services extends object, Path extends string = string> extends ModuleContext<Services> {
@@ -31,10 +32,10 @@ export function renderRoute<Context>(page: PageFactory<Context>, layouts: readon
     return children;
 }
 
-type Routes<Page, Layout> = Map<string, { page: Page; layouts: Layout[] }>;
+type Routes<Page, Layout> = OwnedMap<string, { page: Page; layouts: Layout[] }>;
 
 export function collectRoutes<Page, Layout>(files: Files<Page, Layout>): Result<Routes<Page, Layout>> {
-    const routes: Routes<Page, Layout> = new Map();
+    const routes: Routes<Page, Layout> = ownedMap();
     for (const [file, page] of Object.entries(files.pages)) {
         const dirs = (file.startsWith("./") ? file.slice(2) : file).split("/");
         dirs.pop();

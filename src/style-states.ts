@@ -1,5 +1,6 @@
 import type { CssTokenRecipe } from "./css-v1";
 import { mergeCssTokens } from "./css-tokens";
+import type { OwnedArray, OwnedReadonlyArray } from "./owned-collections";
 
 export type StyleState = "hover" | "active" | "focus" | "disabled" | "checked";
 
@@ -22,8 +23,16 @@ export interface PreparedStyleStates {
     current(this: void): Readonly<StatePaint>;
     /** Whether a state appears in any variant and needs to be observed by the host. */
     needs(this: void, state: StyleState): boolean;
+    isActive(this: void, state: StyleState): boolean;
     /** Update a flag and return the new cached snapshot only if its paint changed. */
     set(this: void, state: StyleState, on: boolean): Readonly<StatePaint> | undefined;
+}
+
+interface StyleRule {
+    readonly mask: number;
+    readonly paint: Readonly<StatePaint>;
+    readonly order: number;
+    readonly priority: number;
 }
 
 const bits: Readonly<Record<StyleState, number>> = { hover: 1, active: 2, focus: 4, disabled: 8, checked: 16 };
@@ -51,23 +60,28 @@ function sameImage(left: StatePaint["backgroundImage"], right: StatePaint["backg
 }
 
 function sameTokens(left: StatePaint["styleTokens"], right: StatePaint["styleTokens"]) {
-    return left === right || left !== undefined && right !== undefined && left.length === right.length
-        && left.every((recipe, index) => recipe === right[index]);
+    if (left === right) return true;
+    if (left === undefined || right === undefined) return false;
+    const before = left as OwnedReadonlyArray<CssTokenRecipe>;
+    const after = right as OwnedReadonlyArray<CssTokenRecipe>;
+    return before.length === after.length && before.every((recipe, index) => recipe === after[index]);
 }
 
 /** Compile state conditions once. More conditions win, then disabled, then author order. */
 export function prepareStyleStates(this: void, base: Readonly<StatePaint>, variants: readonly StateStyleVariant[]): PreparedStyleStates {
     let needed = 0;
-    const rules = variants.map(({ when, paint }, order) => {
+    const rules = (variants as OwnedReadonlyArray<StateStyleVariant>).map((variant, order) => {
+        const { when, paint } = variant;
         let mask = 0;
         let count = 0;
-        for (const state of when) {
+        for (const state of when as OwnedReadonlyArray<StyleState>) {
             const bit = bits[state];
             if (!has(mask, bit)) { mask += bit; count++; }
             if (!has(needed, bit)) needed += bit;
         }
         return { mask, paint, order, priority: count * 2 + (has(mask, bits.disabled) ? 1 : 0) };
-    }).sort((left, right) => left.priority === right.priority ? left.order - right.order : left.priority - right.priority);
+    }) as OwnedArray<StyleRule>;
+    rules.sort((left, right) => left.priority === right.priority ? left.order - right.order : left.priority - right.priority);
 
     const paints: Partial<Record<number, Readonly<StatePaint>>> = {};
     const snapshots: Readonly<StatePaint>[] = [base];
@@ -107,6 +121,7 @@ export function prepareStyleStates(this: void, base: Readonly<StatePaint>, varia
     return {
         current: () => paints[active]!,
         needs: state => has(needed, bits[state]),
+        isActive: state => has(active, bits[state]),
         set: (state, on) => {
             const bit = bits[state];
             if (!has(needed, bit) || has(active, bit) === on) return;

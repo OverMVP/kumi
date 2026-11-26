@@ -1,4 +1,4 @@
-import type { ImageAsset } from "./images";
+import type { ImageAsset, ImageVerticalGradient, NativeImageLayer } from "./images";
 import type { KumiNode, MountedElementKind, NodeRef } from "./element-node";
 import type { CssV1Style } from "./css-v1";
 import type { StateStyleVariant } from "./style-states";
@@ -6,6 +6,7 @@ import { resolveStyleClasses, type ClassNames } from "./style-classes";
 import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
+import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import type { ReadonlyRef } from "./reactivity";
 import type { Result } from "./result";
 import type { StyleVariables } from "./style-variables";
@@ -89,6 +90,7 @@ export interface ElementEvents {
     dismissOn?: { outside?: boolean; escape?: boolean };
     inside?: readonly InsideTarget[];
     ignoreOutside?: boolean;
+    /** Explicitly disabling propagation captures native clicks even without an onClick action. */
     propagateClicks?: boolean;
     tooltip?: ElementTooltip;
 }
@@ -104,7 +106,8 @@ type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 export type ElementKey = string | number;
 
-type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn">;
+type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn"
+    | "position" | "top" | "right" | "bottom" | "left">;
 type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
 export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
@@ -147,10 +150,26 @@ type ElementLayout<Kind extends MountedElementKind> = NativeLayout & { nodeRef?:
 interface NativeProps {
     frame: ElementLayout<"frame"> & ElementEvents & {
         ref?: ElementRef<"frame">;
+        /** The native frame's own scale in parent coordinates. */
+        nativeScale?: Binding<number>;
+        /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
+        nativeImageLayers?: Binding<readonly NativeImageLayer[]>;
+        /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
+        nativeRoundedArt?: true;
         onShow?(this: void): void;
         onHide?(this: void): void;
     };
-    image: ElementLayout<"image"> & ElementEvents & { src: ImageAsset; alt?: string; ref?: ElementRef<"image"> };
+    image: ElementLayout<"image"> & ElementEvents & {
+        src: ImageAsset;
+        alt?: string;
+        inheritColor?: boolean;
+        verticalGradient?: Binding<ImageVerticalGradient>;
+        /** Disable native texture snapping for geometry already measured in physical pixels. */
+        nativePixelSnap?: false;
+        /** Bind the texture's native desaturated state. */
+        nativeDesaturated?: Binding<boolean>;
+        ref?: ElementRef<"image">;
+    };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
         ref?: ElementRef<"scrollview">;
@@ -160,6 +179,10 @@ interface NativeProps {
     };
     text: ElementLayout<"text"> & ElementEvents & {
         value: Binding<string>;
+        /** Limit the visible native FontString lines while retaining ordinary wrapping. */
+        nativeMaxLines?: number;
+        nativeTextSpacing?: number;
+        nativeTextVerticalAlign?: "TOP" | "MIDDLE" | "BOTTOM";
         font?: string;
         fontSize?: Binding<number>;
         color?: Binding<string>;
@@ -178,6 +201,8 @@ interface NativeProps {
         value: Binding<string>;
         ariaLabel?: string;
         unstyled?: boolean;
+        /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
+        nativeRoundedArt?: true;
         disabled?: Binding<boolean>;
         checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
@@ -191,6 +216,7 @@ interface NativeProps {
         label?: string;
         placeholder?: string;
         unstyled?: boolean;
+        nativeRoundedArt?: true;
         disabled?: Binding<boolean>;
         maxLetters?: number;
         ref?: FocusRef;
@@ -203,13 +229,16 @@ interface NativeProps {
     checkbox: ElementLayout<"checkbox"> & {
         checked: Binding<boolean>;
         disabled?: Binding<boolean>;
-        label: string;
+        label?: string;
+        ariaLabel?: string;
         onChange?(this: void, checked: boolean): void;
     };
     range: ElementLayout<"range"> & {
         value: Binding<number>;
         disabled?: Binding<boolean>;
         label: string;
+        /** The label may be presented by the containing field. */
+        hideLabel?: true;
         min: number;
         max: number;
         step?: number;
@@ -268,8 +297,17 @@ interface BuiltInProps extends NativeProps {
     transition: TransitionOptions;
     portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };
-    slot: ElementLayout<"slot"> & { name: string };
+    slot: ElementLayout<"slot"> & { name: string; optional?: true };
 }
+
+type CustomTag = Exclude<Extract<keyof CustomElements, string>, NativeTag | keyof BuiltInProps>;
+type CustomIntrinsicElements = {
+    [Tag in CustomTag]: PropsWithChildren<CustomElements[Tag]> & { key?: ElementKey };
+};
+
+export type IntrinsicElements = NativeIntrinsicElements & CustomIntrinsicElements;
+export type IntrinsicTag = keyof IntrinsicElements;
+export type IntrinsicKind<Tag extends IntrinsicTag> = Tag extends NativeTag ? NativeKind<Tag> : Tag;
 
 type Props = BuiltInProps & CustomElements;
 type Kind = keyof Props;
@@ -298,20 +336,20 @@ function isNodeList(node: readonly UINode[] | TextRef): node is readonly UINode[
     // TSTL arrays have numeric keys, including when the first child is nil.
     // Empty getter-backed refs can have no own keys in Lua.
     return node.constructor === undefined && Object.getOwnPropertyDescriptor(node, "value") === undefined
-        && Object.keys(node).every(key => typeof key === "number");
+        && Object.keys(node as OwnedLuaArray<UINode>).every(key => typeof key === "number");
 }
 
-function appendChild(child: UINode, result: UIElement[]): void {
+function appendChild(child: UINode, result: OwnedArray<UIElement>): void {
     if (child == null || typeof child === "boolean" || typeof child === "function") return;
     if (typeof child === "string" || typeof child === "number") {
         result.push({ kind: "text", props: { value: String(child) }, children: [] });
     } else if (isElement(child)) {
         if (child.kind === "fragment" && child.key === undefined) {
-            for (const node of child.children) result.push(node);
+            for (const node of child.children as OwnedArray<UIElement>) result.push(node);
         } else result.push(child);
     } else if (isNodeList(child)) {
         // Lua's nil entries can leave holes in a JSX list. Keep the remaining children in order.
-        const entries = Object.entries(child);
+        const entries = Object.entries(child as OwnedLuaArray<UINode>);
         entries.sort((left, right) => Number(left[0]) - Number(right[0]));
         for (const [, item] of entries) appendChild(item, result);
     } else {
@@ -319,28 +357,28 @@ function appendChild(child: UINode, result: UIElement[]): void {
     }
 }
 
-function normalizeChildren(children?: UINode): UIElement[] {
+function normalizeChildren(children?: UINode): OwnedArray<UIElement> {
     if (children != null && typeof children === "object" && !isElement(children) && isNodeList(children)
-        && Object.keys(children).length === children.length
-        && !children.some(child => !isElement(child) || child.kind === "fragment" && child.key === undefined)) {
-        return children as UIElement[];
+        && Object.keys(children as OwnedLuaArray<UINode>).length === (children as OwnedLuaArray<UINode>).length
+        && !(children as OwnedReadonlyArray<UINode>).some(child => !isElement(child) || child.kind === "fragment" && child.key === undefined)) {
+        return children as OwnedArray<UIElement>;
     }
-    const nodes: UIElement[] = [];
+    const nodes = ownedArray<UIElement>();
     appendChild(children, nodes);
     return nodes;
 }
 
 function textChildren(nodes: UIElement[]): Binding<string> {
     let text = "";
-    let parts: Binding<string>[] | undefined;
+    let parts: OwnedArray<Binding<string>> | undefined;
     function collect(children: UIElement[]): void {
-        for (const node of children) {
+        for (const node of children as OwnedArray<UIElement>) {
             if (node.kind === "fragment") collect(node.children);
             else if (node.kind === "text") {
                 const { value } = node.props;
                 if (parts) parts.push(value);
                 else if (typeof value === "string") text += value;
-                else parts = text === "" ? [value] : [text, value];
+                else parts = (text === "" ? [value] : [text, value]) as OwnedArray<Binding<string>>;
             }
         }
     }
@@ -348,15 +386,15 @@ function textChildren(nodes: UIElement[]): Binding<string> {
     return parts ? TextBinding.join(parts) : text;
 }
 
-function optionLabel(nodes: UIElement[]): string {
+function optionLabel(nodes: OwnedReadonlyArray<UIElement>): string {
     let text = "";
     for (const node of nodes) if (node.kind === "text" && typeof node.props.value === "string") text += node.props.value;
     return text;
 }
 
-export function createElement<K extends NativeTag>(
-    this: void, component: K, props: NativeIntrinsicElements[K] | undefined, ...children: UINode[]
-): Element<NativeKind<K>>;
+export function createElement<K extends IntrinsicTag>(
+    this: void, component: K, props: IntrinsicElements[K] | (K extends NativeTag ? undefined : never), ...children: UINode[]
+): Element<IntrinsicKind<K>>;
 export function createElement<P, E extends UIElement>(
     this: void,
     component: (this: void, props: P) => E,
@@ -365,7 +403,7 @@ export function createElement<P, E extends UIElement>(
 ): E;
 export function createElement<P>(
     this: void,
-    component: NativeTag | ((this: void, props: P) => UIElement),
+    component: IntrinsicTag | ((this: void, props: P) => UIElement),
     props: P | undefined,
     ...children: (UINode | RenderChild)[]
 ): UIElement {
@@ -378,12 +416,14 @@ export function createElement<P>(
     if (typeof component !== "string" && typeof child === "function"
         && (!hasChildren || Object.keys(children).length === 1)) {
         const mark = markMediaReads();
-        return attachMediaReads(assignKey(component({ ...inputs, children: child }), key), mark);
+        return attachMediaReads(assignKey(component({ ...inputs as OwnedRecord<P & object>, children: child }), key), mark);
     }
     const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
         const { className, style } = inputs as { className?: ClassNames; style?: NativeStyle };
-        if (className !== undefined && typeof className !== "string") inputs = { ...inputs, ...resolveStyleClasses(className, style) };
+        if (className !== undefined && typeof className !== "string") {
+            inputs = { ...inputs as OwnedRecord<P & object>, ...resolveStyleClasses(className, style) };
+        }
         if (component === "box" || component === "div") return { kind: "frame", key, props: inputs, children: nodes } as UIElement;
         if (component === "input") {
             const { type } = inputs as NativeIntrinsicElements["input"];
@@ -392,31 +432,32 @@ export function createElement<P>(
         }
         if (component === "option") {
             const { value } = inputs as NativeIntrinsicElements["option"];
-            return { kind: "selectItem", key, props: { value, label: optionLabel(nodes) || value }, children: [] };
+            const label = optionLabel(nodes);
+            return { kind: "selectItem", key, props: { value, label: label !== "" ? label : value }, children: [] };
         }
         if (component === "select") {
             const items = nodes.flatMap(node => node.kind === "selectItem" ? [{ key: node.props.value, label: node.props.label }] : []);
             const props = inputs as PropsWithChildren<NativeProps["listbox"]>;
-            return { kind: "listbox", key, props: { ...props, items: props.items ?? items }, children: [] };
+            return { kind: "listbox", key, props: { ...props as OwnedRecord<typeof props>, items: props.items ?? items }, children: [] };
         }
         const heading = headingLevels[component as HeadingTag];
         if (component === "text" || component === "span" || component === "button" || heading !== undefined) {
             const kind = component === "button" ? "button" : "text";
             const label = (inputs as { value?: Binding<string> }).value;
             if (component === "button" && (inputs as NativeIntrinsicElements["button"]).unstyled === true) {
-                return { kind, key, props: { ...inputs, value: label ?? "" }, children: nodes } as UIElement;
+                return { kind, key, props: { ...inputs as OwnedRecord<P & object>, value: label ?? "" }, children: nodes } as UIElement;
             }
             if (label !== undefined && heading === undefined) return { kind, key, props: inputs, children: nodes } as UIElement;
-            return { kind, key, props: { ...inputs, value: label ?? textChildren(nodes), heading }, children: [] } as UIElement;
+            return { kind, key, props: { ...inputs as OwnedRecord<P & object>, value: label ?? textChildren(nodes), heading }, children: [] } as UIElement;
         }
         return { kind: component, key, props: inputs, children: nodes } as UIElement;
     }
     const mark = markMediaReads();
-    return attachMediaReads(assignKey(component({ ...inputs, children: nodes }), key), mark);
+    return attachMediaReads(assignKey(component({ ...inputs as OwnedRecord<P & object>, children: nodes }), key), mark);
 }
 
 function assignKey(element: UIElement, key: ElementKey | undefined): UIElement {
-    return key === undefined || element.key === key ? element : { ...element, key };
+    return key === undefined || element.key === key ? element : { ...element as OwnedRecord<UIElement>, key };
 }
 
 export function createNode<K extends Kind>(this: void, kind: K, props: PropsWithChildren<Props[K]>): Element<K> {
@@ -429,5 +470,10 @@ function define<K extends Kind>(kind: K) {
 
 export const Fragment = define("fragment");
 export const Transition = define("transition");
-export const Slot = define("slot");
+/** A host widget placed in the view; like the intrinsic elements it takes style classes. */
+export const Slot = (props: WithStyleClasses<PropsWithChildren<Props["slot"]>>): Element<"slot"> => {
+    const { className, style } = props;
+    return createNode("slot", (className === undefined || typeof className === "string" ? props
+        : { ...props as OwnedRecord<typeof props>, ...resolveStyleClasses(className, style) }) as PropsWithChildren<Props["slot"]>);
+};
 export const Portal = define("portal");

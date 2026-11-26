@@ -1,5 +1,6 @@
 import type { Binding } from "./elements";
 import type { StatePaint } from "./style-states";
+import type { LayoutDisplay, LayoutPosition } from "./flex-layout";
 
 export type CssSide = "top" | "right" | "bottom" | "left";
 export type CssOverflow = "hidden" | "scroll";
@@ -24,17 +25,23 @@ export interface CssTokenRecipe {
     readonly token: `--${string}`;
     readonly kind: string;
     readonly fallback: unknown;
+    /** @internal Exact compiler-validated token text whose decoded value is `fallback`. */
+    readonly source?: string;
     readonly add?: number;
     readonly part?: string | number;
     readonly values?: readonly (string | number)[];
 }
 
 export interface CssV1Style {
-    position?: "absolute";
+    /** `static` (default), `relative` (shifted after layout) or `absolute` (out of flow, in the containing block). */
+    position?: LayoutPosition;
     top?: Binding<number>;
     right?: Binding<number>;
     bottom?: Binding<number>;
     left?: Binding<number>;
+    /** Sides whose margin is `auto` (top, right, bottom, left): an absolute box with both insets on an axis is centered
+     *  between them, its own size or its content's (as `width: fit-content`). */
+    autoMargin?: Binding<readonly [boolean, boolean, boolean, boolean]>;
     border?: CssBorder;
     borderRadius?: number;
     backgroundImage?: StatePaint["backgroundImage"];
@@ -47,5 +54,5 @@ export interface CssV1Style {
     overflow?: CssOverflow;
     styleTokens?: readonly CssTokenRecipe[];
     /** @internal The flow mode of a live CSS display binding. */
-    layoutDisplay?: Binding<"flex" | "grid">;
+    layoutDisplay?: Binding<LayoutDisplay>;
 }

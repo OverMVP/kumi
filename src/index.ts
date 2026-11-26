@@ -15,6 +15,8 @@ export { provide, serviceToken, type ResolveProviderInput, type ServiceProvider,
 export * from "./images";
 export * from "./keyed-list";
 export { createMediaHooks, type BreakpointTable, type MediaQuery } from "./media-query";
+export type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord } from "./owned-collections";
+export { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedReadonlyMap, type OwnedSet } from "./owned-collections";
 export * from "./reactivity";
 export * from "./reactive-scope";
 export * from "./result";

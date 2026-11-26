@@ -1,6 +1,6 @@
 # Scoped special windows
 
-Create one `createSpecialWindowProxy(parent, namePrefix, ownerScope?)` per window manager. Use an addon-specific prefix and a stable, unprotected parent owned by the addon. The proxy uses the current reactive scope when created during setup. Pass an explicit manager scope when creating it elsewhere.
+Create one `createSpecialWindowProxy(parent, namePrefix, ownerScope?)` per window manager. Use an addon-specific prefix. A global window manager can pass `undefined` to create the proxy without a parent. If the proxy should follow a window hierarchy, use a stable, unprotected parent owned by the addon. The proxy uses the current reactive scope when created during setup. Pass an explicit manager scope when creating it elsewhere.
 
 ```ts
 import { createSpecialWindowProxy } from "@kumi/wow";

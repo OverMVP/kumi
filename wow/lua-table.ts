@@ -1,13 +1,15 @@
-declare function rawget(this: void, value: object, key: string | number): unknown;
-declare function rawset(this: void, value: object, key: string | number, entry: unknown): void;
+type LuaKey = string | number | object;
+
+declare function rawget(this: void, value: object, key: LuaKey): unknown;
+declare function rawset(this: void, value: object, key: LuaKey, entry: unknown): void;
 declare function setmetatable<T extends object>(this: void, value: T, meta: { __mode: "k" }): T;
 
-export function rawField<T = unknown>(value: unknown, key: string | number): T | undefined {
+export function rawField<T = unknown>(value: unknown, key: LuaKey): T | undefined {
     return typeof value === "object" && value ? rawget(value, key) as T | undefined : undefined;
 }
 
 /** Writes a Lua table field without invoking its metatable. Pass undefined to clear the key. */
-export function setRawField(table: object, key: string | number, value: unknown): void {
+export function setRawField(table: object, key: LuaKey, value: unknown): void {
     rawset(table, key, value);
 }
 

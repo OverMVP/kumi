@@ -12,6 +12,22 @@ The host compiles local CSS and SCSS classes through `builder/css-v1.mjs`. In JS
 
 Flex and grid accept margin shorthand and sides, four min/max constraints, and existing track settings. Absolute children use parent inset offsets outside the normal flow. Opposite insets stretch an auto-sized axis. When an axis has a definite size, its leading inset takes precedence. The native `anchor` prop takes precedence over CSS positioning.
 
+### CSS flow
+
+Pass `cssFlow: true` in the native mount options to lay a view out as a browser does:
+
+- `display: block` is the default for a frame. Its children stack top to bottom, fill its content width and give it its height. Touching sibling margins collapse. Block children keep their size: they neither grow into free space nor shrink.
+- `display: inline` is the default for text, and `inline-block` for buttons, checkboxes, ranges, listboxes, edit boxes, images and status bars. A run of inline-level children shares wrapping line boxes, bottoms aligned.
+- `display: flex` and `grid` work as before. `flex-wrap: wrap` breaks a row into lines, stacked with `row-gap`.
+- In a column, a flex item's `min-height` is `auto`, as in CSS: a `flex: 1` item does not shrink below its height, or below its content if it is a container, and the column counts it. Set `min-height: 0` to let it shrink. Text and other leaves without a height have no automatic minimum. A row's `min-width: auto` is not implemented yet.
+- Every container takes `padding`. Width, height and flex basis accept a percentage of the parent's content box.
+- `position: static` is the default. `relative` shifts the laid-out box by its insets and leaves its neighbors in place. `absolute` leaves the flow and is placed by its insets in its parent's box: the parent is the containing block.
+- `inset` sets all four insets. `margin: auto` on an axis with both insets centers an absolute box between them at its own size, as `inset: 0; margin: auto` does in a browser with a sized box: `top: 8px; left: 0; right: 0; margin: 0 auto` is a box centered at the top. This is how a view places a box by hand instead of a native `anchor`. An absolute box keeps its children's placement like an anchored one: it gets no default display.
+- The view root is a block at its parent's top-left corner, as wide as its parent.
+- `anchor` stays the explicit native escape hatch. An anchored element leaves the flow and keeps its hand placement.
+
+Without `cssFlow`, only flex and grid lay children out, and an element without `anchor` is centered on its parent.
+
 Borders use pixel widths and colors for the entire box or individual sides. Border widths are part of the content inset alongside padding. The outer frame retains its selected size. The client paints each edge inside the box and applies the host's registered rounded mask. Background images take a local client texture path or a Blizzard atlas. Pass the existing rounded-texture registry as `rounded` in the native mount options. A radius on its own can be read by a custom native paint factory. CSS creates a mask when it owns a border or background on that element, including a background that appears in a state.
 
 `display: none` hides the node and excludes it from flow. A live display token updates the existing node. `overflow: hidden` clips native descendants. A scrolling box mounts a native scroll area with independently measured content. Overflow is fixed at mount. A keyed update that changes it returns a failure and preserves the current branch.

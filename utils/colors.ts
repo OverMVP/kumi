@@ -1,10 +1,12 @@
+import type { OwnedReadonlyArray } from "../src/owned-collections";
+
 /** Color channels in the range used by WoW and normalized CSS conversions. */
 export type RGB = [red: number, green: number, blue: number];
 export type RGBA = [...RGB, alpha: number];
 
 export function isRGB(this: void, value: unknown): value is RGB {
     if (typeof value !== "object" || value === null) return false;
-    const color = value as readonly unknown[];
+    const color = value as OwnedReadonlyArray<unknown>;
     const red = color[0], green = color[1], blue = color[2];
     return typeof red === "number" && Number.isFinite(red)
         && typeof green === "number" && Number.isFinite(green)
@@ -50,8 +52,14 @@ function toHexChannel(channel: number): string {
     return hexDigits.charAt(Math.floor(byte / 16)) + hexDigits.charAt(byte % 16);
 }
 
-export function rgbToHex(this: void, [red, green, blue]: Readonly<RGB>): string {
+export function rgbToHex(this: void, color: Readonly<RGB>): string {
+    const [red, green, blue] = color;
     return "#" + toHexChannel(red) + toHexChannel(green) + toHexChannel(blue);
+}
+
+export function rgbaToHex(this: void, red: number, green: number, blue: number, alpha: number): string {
+    const color = rgbToHex([red, green, blue]);
+    return alpha === 1 ? color : color + toHexChannel(alpha);
 }
 
 export function hexToRGB(this: void, value: string): RGB | undefined {

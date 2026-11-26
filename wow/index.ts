@@ -1,9 +1,7 @@
-import { createFrameDriver } from "../src";
-import { clock } from "./clock";
 import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
-import { rawField } from "./lua-table";
+import { frameTiming } from "./start-addon";
 export { api, isSecret, reveal } from "./native";
 export { nativeRef, secretSafeEquals } from "./secret-ref";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
@@ -12,6 +10,11 @@ export { createFontCache, type FontCache, type FontCacheOptions, type FontObject
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { reparentFrame } from "./reparent-frame";
+export { bindContainedFrame, createContainedFrame } from "./contained-frame";
+export { bindAbsolutePosition } from "./absolute-position";
+export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, readNativeAnchor, restoreNativeAnchors,
+    type NativeAnchor, type NativeAnchorPoint, type NativeAnchorRegion } from "./native-placement";
+export { mountNativeWidthReserve, setNativeRightInset } from "./width-reserve";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
 export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "./secure-clicks";
 export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,
@@ -22,6 +25,7 @@ export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecure
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
+export { scheduleVisibleFrameUpdate } from "./visible-frame-job";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
 export { createCastClock, type CastClockOptions } from "./cast-clock";
@@ -32,6 +36,7 @@ export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFr
 export { asTexture, canAccessRegion, setFrameEventListening } from "./frame-access";
 export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
+export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
 export { hookScript, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
@@ -55,8 +60,9 @@ export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation } from "./animation";
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
-export { mountNative, statusBarValue } from "./view";
+export { applyFrameScale, mountNative, mountNativeRangeArt, statusBarValue } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
+export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";
 export type { CreateScrollArea, ScrollArea } from "./scroll-view";
 export { protect } from "./protect";
@@ -71,13 +77,6 @@ export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "
 declare const DoReadyCheck: ((this: void) => void) | undefined;
 
 export { clock } from "./clock";
-
-const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
-export const frameTiming = {
-    nowMs: () => profileClock?.() ?? api.GetTime() * 1000,
-    inCombat: () => api.InCombatLockdown() === true,
-};
-export const frameDriver = createFrameDriver(clock, frameTiming);
 
 export const wow: WoWApi = {
     cvars,

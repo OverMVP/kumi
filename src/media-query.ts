@@ -1,5 +1,6 @@
 import { ref, type ReadonlyRef, type Ref } from "./reactivity";
 import { currentScope } from "./reactive-scope";
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import type { RuntimeScope } from "./runtime";
 
 export type BreakpointTable = Readonly<Record<string, number>> & { readonly base: 0 };
@@ -16,22 +17,25 @@ interface MediaElement {
 }
 
 // JSX creates child elements before native frames exist. Keep only actual hook reads until mount.
-const pending = new Map<RuntimeScope, MediaRead[]>();
+const pending = new Map<RuntimeScope, OwnedArray<MediaRead>>();
 const owned = new Set<RuntimeScope>();
 
 export function markMediaReads(this: void) {
     const scope = pending.size > 0 ? currentScope() : undefined;
-    return scope === undefined ? 0 : pending.get(scope)?.length ?? 0;
+    const reads = scope === undefined ? undefined : pending.get(scope);
+    return reads === undefined ? 0 : reads.length;
 }
 
 export function attachMediaReads<Element extends MediaElement>(this: void, element: Element, mark: number): Element {
     const scope = pending.size > 0 ? currentScope() : undefined;
     const reads = scope === undefined ? undefined : pending.get(scope);
     if (reads === undefined || reads.length === mark) return element;
-    const attached = reads.splice(mark);
+    const attached = reads.splice(mark) as OwnedArray<MediaRead>;
     if (reads.length === 0 && scope !== undefined) pending.delete(scope);
-    if (element.mediaReads !== undefined) attached.push(...element.mediaReads);
-    return { ...element, mediaReads: attached };
+    if (element.mediaReads !== undefined) {
+        for (const read of element.mediaReads as OwnedReadonlyArray<MediaRead>) attached.push(read);
+    }
+    return { ...(element as OwnedRecord<Element>), mediaReads: attached };
 }
 
 function captureRead<Value>(initial: Value, select: (this: void, observer: MediaObserver<string>) => ReadonlyRef<Value>): ReadonlyRef<Value> {
@@ -40,7 +44,7 @@ function captureRead<Value>(initial: Value, select: (this: void, observer: Media
     if (scope === undefined) return value;
     let reads = pending.get(scope);
     if (reads === undefined) {
-        reads = [];
+        reads = ownedArray<MediaRead>();
         pending.set(scope, reads);
         if (!owned.has(scope)) {
             owned.add(scope);
@@ -79,7 +83,7 @@ interface Threshold<Name> {
     max?: Ref<boolean>;
 }
 
-function countReached<Name>(thresholds: readonly Threshold<Name>[], width: number, inclusive: boolean) {
+function countReached<Name>(thresholds: OwnedReadonlyArray<Threshold<Name>>, width: number, inclusive: boolean) {
     let from = 0;
     let to = thresholds.length;
     while (from < to) {
@@ -94,10 +98,14 @@ function countReached<Name>(thresholds: readonly Threshold<Name>[], width: numbe
 export function createMediaObserver<Table extends BreakpointTable>(this: void, breakpoints: Table,
     reducedMotion: ReadonlyRef<boolean>): MediaObserver<Extract<keyof Table, string>> {
     type Name = Extract<keyof Table, string>;
-    const thresholds: Threshold<Name>[] = (Object.keys(breakpoints) as Name[])
-        .map(name => ({ name, width: breakpoints[name] }))
-        .sort((left, right) => left.width - right.width || (left.name < right.name ? -1 : 1));
-    const byName = new Map(thresholds.map(threshold => [threshold.name, threshold]));
+    const thresholds = ownedArray<Threshold<Name>>();
+    for (const name of Object.keys(breakpoints) as Name[]) thresholds.push({ name, width: breakpoints[name] });
+    thresholds.sort((left, right) => {
+        const order = left.width - right.width;
+        return order !== 0 ? order : left.name < right.name ? -1 : 1;
+    });
+    const byName = new Map<Name, Threshold<Name>>();
+    for (const threshold of thresholds) byName.set(threshold.name, threshold);
     const breakpoint = ref<Name>("base" as Name);
     let width = 0;
     let minCount = countReached(thresholds, width, true);

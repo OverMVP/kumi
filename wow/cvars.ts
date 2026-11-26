@@ -1,4 +1,5 @@
 import { createCVars, fail, ok, type CVarSchema, type CVars, type RawCVars } from "../src";
+import type { OwnedArray } from "../src/owned-collections";
 import { wowCVarSchema } from "./cvar-schema";
 import { rawField } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
@@ -74,7 +75,7 @@ export const rawCVars: WoWRawCVars = {
         if (!result.ok || typeof result.value !== "object") return [];
         const type = api.Enum?.ConsoleCommandType?.Cvar ?? 0;
         const entries: WoWCVarEntry[] = [];
-        for (const entry of result.value) {
+        for (const entry of result.value as OwnedArray<NonNullable<ReturnType<ConsoleCommands>>[number]>) {
             const name = reveal(entry.command);
             if (name === undefined || reveal(entry.commandType) !== type) continue;
             entries.push({ name, help: reveal(entry.help) ?? "" });

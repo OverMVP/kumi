@@ -1,0 +1,99 @@
+import { createFrameDriver, type FrameDriver } from "../src/frame-scheduler";
+import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleInput, type ModuleReference } from "../src/module";
+import { ref, type ReadonlyRef } from "../src/reactivity";
+import { fail, ok, type Failure, type Result } from "../src/result";
+import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
+import { clock } from "./clock";
+import type { EventApi } from "./contract";
+import { createEventDispatcher } from "./event-dispatcher";
+import { rawField } from "./lua-table";
+import { moduleEvents } from "./module-events";
+import { api, reveal } from "./native";
+import { protect } from "./protect";
+
+const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
+export const frameTiming = {
+    nowMs: () => profileClock?.() ?? api.GetTime() * 1000,
+    inCombat: () => api.InCombatLockdown() === true,
+};
+export const frameDriver = createFrameDriver(clock, frameTiming);
+
+/** The runtime of the addon that resolved a provider. */
+export const addonRuntime = moduleInput<Runtime>("kumi/wow/addon-runtime");
+
+export interface AddonContext {
+    readonly runtime: Runtime;
+    readonly scope: RuntimeScope;
+    readonly modules: ModuleContainer;
+    readonly events: EventApi;
+}
+
+export interface AddonStartOptions {
+    /** Immediate activation is for hosts that manage their own lifecycle. */
+    readonly phase?: "PLAYER_LOGIN" | "immediate";
+    readonly modules?: ModuleContainer;
+    readonly driver?: FrameDriver;
+    readonly prepare?: (this: void, context: AddonContext) => void;
+    readonly onError?: (this: void, failure: Failure) => void;
+}
+
+export interface AddonStart<Exports extends object> extends AddonContext {
+    /** Undefined while waiting for login. Retains the result after activation. */
+    readonly activation: ReadonlyRef<Result<Readonly<Exports>> | undefined>;
+    readonly dispose: RuntimeScope["dispose"];
+}
+
+/** Compose one native runtime and activate the root module at the selected lifecycle phase. */
+export function startAddon<Exports extends object>(this: void,
+    root: Exclude<ModuleReference<Exports>, ModuleInput<Exports>>, options: AddonStartOptions = {},
+): Result<AddonStart<Exports>> {
+    const existing = options.modules;
+    if (existing !== undefined && existing.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
+    const report = options.onError ?? (failure => api.geterrorhandler()(failure.reason));
+    const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver });
+    const scope = runtime.scope();
+    const modules = options.modules ?? createModuleContainer(protect, { forkScope: scope.fork });
+    const registered = modules.resolve(moduleEvents);
+    const events = registered.ok ? registered.value : createEventDispatcher();
+    const context = { runtime, scope, modules, events };
+    const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
+
+    function release(failure: Failure): Failure {
+        const cleaned = scope.dispose();
+        return cleaned.ok ? failure : fail(`${failure.reason}\nAddon cleanup: ${cleaned.reason}`);
+    }
+
+    modules.bind(addonRuntime, runtime);
+    if (!registered.ok) modules.bind(moduleEvents, events);
+    const prepared = protect(() => options.prepare?.(context));
+    if (!prepared.ok) return release(prepared);
+
+    function activate(): Result<Readonly<Exports>> {
+        const wake = events.on(scope, "PLAYER_REGEN_ENABLED", runtime.frameJobs.combatChanged);
+        const result = wake.ok ? modules.resolve(root) : wake;
+        const settled = result.ok ? result : release(result);
+        activation.value = settled;
+        return settled;
+    }
+
+    if (options.phase === "immediate" || reveal(api.IsLoggedIn?.()) === true) {
+        const started = activate();
+        if (!started.ok) return started;
+    } else {
+        const waiting = scope.fork();
+        const login = events.on(waiting, "PLAYER_LOGIN", () => {
+            if (!waiting.isActive()) return;
+            const closed = waiting.dispose();
+            if (closed.ok) {
+                const started = activate();
+                if (!started.ok) report(started);
+            } else {
+                const failure = release(closed);
+                activation.value = failure;
+                report(failure);
+            }
+        });
+        if (!login.ok) return release(login);
+    }
+    return ok({ ...context, activation, dispose: scope.dispose });
+}

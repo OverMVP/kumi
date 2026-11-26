@@ -8,6 +8,8 @@ Use `@kumi/core` for JSX primitives, `@kumi/state` for reactivity, and `@kumi/wo
 
 `<>…</>` and `<Fragment>` group children without adding a frame. A mounted WoW view owns one root frame, so a fragment used at the root must contain that one frame. JSX records a string or number `key` on the element.
 
+Hosts can augment `CustomElements` from `@kumi/core` and consume the resulting node in their own renderer. For example, a host can add `"settings-group": { label: string }` and write `<settings-group label="Display">…</settings-group>`. Both JSX runtimes preserve the declared kind and props, the node key, and the normalized children. Choose a tag unique to the host. Existing Kumi tags such as `input`, `select`, and `listbox` retain their native JSX contracts.
+
 Pass `style={styles.panel}` when your build emits CSS rules as property tables. The native style properties include `width`, `height`, `opacity`, `backgroundColor` on frames, and `fontSize` and `color` on text. Explicit size and opacity props take precedence and can be reactive. The host can apply additional rules from `className` through its style adapter.
 
 Text and heading nodes also take `color` and `fontSize` bindings. Use `#rrggbb` for color and a positive size in UI units. These props update the mounted text only. In WoW, `mountNative` accepts a `fontSize(region, size)` option when the host needs to pick a font object for that size.
