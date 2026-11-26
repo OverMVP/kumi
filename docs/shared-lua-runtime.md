@@ -1,7 +1,20 @@
-# Shared Lua runtime
 
-The Lua 5.1 builder uses the full `lualib_bundle` from TypeScriptToLua 1.37.1. The builder guards error stringification on WoW, where the Lua `debug` table is unavailable. It validates that the factory uses its own lexical bindings and portable Lua globals, then hashes the factory and its sorted export manifest. Nested functions may use their own varargs. The shared factory has no access to addon file varargs, the consumer's addon table, localization, or resource paths.
+# Build and load several addon bundles
 
-The host puts `KumiGenerated/SharedRuntime.lua` first among generated Lua files in the Core TOC. It initializes the registry on the Core addon table and evaluates the library factory once on first demand. Every consumer uses the shared export table for `lualib_bundle` and its own loader for other keys. External plugins use the Core addon table resolved by the host from their TOC dependency. Embedded entries use the Core addon table from their file arguments.
+An ordinary `kumi pack compile --addon-entry` writes one closed Lua chunk. Keep this for small addons like Kumi Demo. For separate startup or optional features, give each chunk an entry.
 
-The builder removes each consumer's bundled factory and checks that the consumer carries exactly one matching stamp after minification. The stamp includes the schema, pinned compiler version, Lua target, and manifest hash. The emitted guard fails before the consumer entry runs and names the addon plus the expected and actual stamp. The host should validate the complete staged set against the registry stamp before packaging a release. Rebuild the registry and all consumers together when updating the compiler or runtime schema.
+## Choose placement
+
+The host packager reads `build.imports` in [KumiConfig](../config.ts). Each entry names a bundle and uses `mode: "embedded"` or `mode: "plugin"`. An embedded entry goes into the main addon's TOC. An external plugin has its own addon directory and TOC. The host owns the final files, dependencies, and activation, while the feature still declares its own [module services](modules.md).
+
+For an addon loaded on demand, use a separate plugin TOC with `## LoadOnDemand: 1` and the required core dependency. The host calls `C_AddOns.LoadAddOn` when opening the feature and checks whether loading succeeded before asking its services to initialize. Embedding a file in the main TOC loads that file when the main addon loads. [Blizzard TOC example](https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_ClickBindingUI/Blizzard_ClickBindingUI.toc)
+
+## Link shared modules
+
+1. Compile each native package entry with the same `--addon-link <build-stamp>`, `--addon-fragments`, and an explicit `--compile-output <fragment>`.
+2. Call `linkAddonPackage(entries, output)` from [the package linker](../builder/link-addon-package.mjs). Each entry has a `fragment` path and a final `lua` path. `output` names the Lua file containing the shared definitions.
+3. Put that shared file in the core TOC before its consumers. External plugins require the core to load first. Use the same built set of definitions and chunks in the final package.
+
+The shared file defines factories. A chunk initializes only the modules it needs, in import order, and each shared module keeps one export identity within the same linked addon runtime. A mismatched build stamp or missing definition file stops the consumer before its initializers. Rebuild the full linked set when changing the SDK or compiler. A failed initialization clears its registry entry so it can be retried.
+
+KumiUI's native build uses `--addon-plugin external` or `--addon-plugin embeddable` for its plugin ABI. Those modes expect the core addon table and platform conventions supplied by that host.

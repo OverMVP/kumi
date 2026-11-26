@@ -1,6 +1,6 @@
-# Native CSS
+# Style native views with SCSS
 
-The host compiles local CSS and SCSS classes through `builder/css-v1.mjs`. In JSX, pass a compiled class to `className`. An array combines compiled classes and string names in order. The final `style` prop can supply live values. The mounted node exposes the combined names to selectors.
+The npm starter compiles `src/bar/bar.scss` with Sass, then uses Kumi to write typed classes to `build/bar.styles.ts`. Import that class table in TSX. [Styled component walkthrough](examples.md#create-a-reactive-ui-component) In JSX, pass a compiled class to `className`. An array combines compiled classes and string names in order. The final `style` prop can supply live values. The mounted node exposes the combined names to selectors.
 
 ```tsx
 <div className={styles.panel}>
@@ -14,7 +14,7 @@ Flex and grid accept margin shorthand and sides, four min/max constraints, and e
 
 ### CSS flow
 
-Pass `cssFlow: true` in the native mount options to lay a view out as a browser does:
+Pass `cssFlow: true` in the native mount options to enable normal flow and CSS positioning for a native view.
 
 - `display: block` is the default for a frame. Its children stack top to bottom, fill its content width and give it its height. Touching sibling margins collapse. Block children keep their size: they neither grow into free space nor shrink.
 - `display: inline` is the default for text, and `inline-block` for buttons, checkboxes, ranges, listboxes, edit boxes, images and status bars. A run of inline-level children shares wrapping line boxes, bottoms aligned.

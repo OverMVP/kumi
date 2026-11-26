@@ -3,7 +3,7 @@
 Use `nodeRef` to receive a `KumiNode` after a native JSX element mounts. The existing `ref` still receives the native handle. A node ref receives `undefined` on release. A previously saved node becomes inert, including its navigation, native handle and geometry.
 
 ```tsx
-import { createElement, Fragment, Portal, type KumiNode } from "@kumi/core";
+import { Portal, type KumiNode } from "@kumi/core";
 import { ref } from "@kumi/state";
 
 const menu = ref<KumiNode<"frame"> | undefined>(undefined);
@@ -55,3 +55,5 @@ The same 500-node fixture measures a resize from 250 to 1,200 layout units acros
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Without media | 0 | 0 | 0 | 0 | 0 |
 | With media | 1 | 49 | 145 | 0 | 0 |
+
+Use a [scoped native hook](native-hooks.md) when working with an existing client's frame outside the mounted JSX tree.

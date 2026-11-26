@@ -3,8 +3,7 @@
 Put the source image next to its view or in a shared assets directory. Import the file relative to the source file.
 
 ```tsx
-import { createElement } from "@kumi/core"
-import portrait from "../assets/portrait.webp"
+import portrait from "../assets/portrait.png"
 
 export function PlayerPortrait() {
     return (
@@ -50,12 +49,16 @@ The resolver returns a native path or numeric FileID. Return `undefined` when th
 
 Addons that already ship textures under the `Round` naming convention can keep passing `directory: () => path`. Include the trailing separator. The helper appends names such as `Round2LBorder`.
 
-## Integrate the build
+## Build native image assets
 
-Call `prepareLuaImages` from [builder/lua-assets.mjs](../builder/lua-assets.mjs) before emitting the Lua bundle. Pass the TypeScript program, the current build output, the executable path supplied by `KUMI_PACK_BIN`, and a Lua resolver name in `texturePath`. Define that function in the bundle before its modules load. It receives the texture path relative to the addon's folder and returns the path for the current installation. Add the image `plugin` to TypeScriptToLua's emit plugins. Call `writeManifest` after emitting the bundle successfully.
+The starter shows a texture supplied by the game. To import artwork in an addon you own, add `node_modules/@overmvp/kumi/src/image-imports.d.ts` to the project's `tsconfig.json` `files` list. Keep the image under the project root and use a relative default import in TSX.
 
-The generated Lua carries the resolved texture path, intrinsic dimensions, and texture coordinates. Source files with identical bytes share one TGA. The packager copies the relative entries from `assets/<bundle>.json` out of the staged `lua/` tree into the addon that owns the textures. The generated textures live in `KumiGenerated/Assets` alongside the shipped Lua. A development build uses `.kumi` and a production build uses `build`.
+For converted artwork, pass the final addon output folder with `--addon-assets-dir`. Add these arguments to the starter's `pack("compile", ...)` call in `scripts/build.mjs`.
 
-Use [viteImageAssets](../builder/vite-assets.mjs) in a Vite preview. PNG, JPEG, and WebP imports expose the source URL. For TGA, configure `viteImageAssets({ pack, cacheDir })` with the kumi-pack executable and a cache directory. The plugin generates a PNG for the browser and watches the TGA source for changes. Imports that explicitly use `?url` remain normal Vite URL imports. If the preview uses TypeScript's Vite ambient types, include `vite/types/importMeta.d.ts` in place of `vite/client` so the framework can declare the image import types.
+```sh
+npm exec -- kumi pack compile src/app/main.tsx --tsconfig tsconfig.json --addon-entry --addon-assets-dir build/addons/MyAddon --compile-output build/addons/MyAddon/MyAddon.lua
+```
 
-For a single conversion, run `kumi-pack image ./portrait.webp --image-output ./build/portrait.tga`. Use a `.png` output for browser assets. When piping a TGA to the command on standard input, pass `--image-input-tga`. Adding `--check` verifies the generated output.
+The compiler places converted images in `KumiGenerated/Assets` under that folder. Ship those generated textures alongside the Lua and TOC. Identical source bytes resolve to one generated texture. A ready-to-use uncompressed, power-of-two TGA imported from the project-level `Assets` directory keeps its relative path. Copy that `Assets` directory to the addon output when using direct textures.
+
+For one manual conversion, run `npm exec -- kumi pack image ./portrait.webp --image-output ./build/portrait.tga`. Add `--check` to verify an existing output.

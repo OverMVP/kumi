@@ -32,7 +32,7 @@ Use `createClassColorLookup()` to share a class-color cache between WoW views. `
 Wrap restricted WoW numbers with `statusBarValue` before storing them in a ref. Keep ordinary numbers as plain values.
 
 ```tsx
-import { createElement, type StatusBarValue } from "@kumi/core"
+import { type StatusBarValue } from "@kumi/core"
 import { ref } from "@kumi/state"
 import { api, statusBarValue } from "@kumi/wow"
 
@@ -98,7 +98,7 @@ Mount the component with `mountNative(parent, runtime, () => <Roster members={me
 
 The key stays with the member when its position changes. Compatible rows keep their native controls and update bound values and layout. Rows removed from the array release their subscriptions. Keys must be unique strings or finite numbers within a list. WoW retains allocated frames until reload, so use lists with a bounded number of row changes.
 
-For a custom packager, pass TSX source through [`transformJsx`](../builder/jsx-lists.mjs) before compiling it to Lua. A Vite preview can add `viteJsxLists(ts)` from the same module. Both use the same JSX source.
+Kumi applies the keyed JSX transform during its native build. For a custom compiler host, the transform lives in [builder/jsx-lists.mjs](../builder/jsx-lists.mjs).
 
 For a pooled row controlled by a native scroll frame, mount with `{ bindings: "manual" }`. Replace the row's
 reactive snapshot, call the returned `flushBindings()`, and then hand clicks to the new item. Regular mounts use the
@@ -154,7 +154,6 @@ A WoW host can supply `NativeViewOptions.createButton(parent, props, scope)` to 
 Wrap positioned content in `<scrollview>`. The viewport's `height` stays fixed while `contentHeight` follows the content. `onScroll` receives the current vertical offset in pixels. Use `onShow` to defer data loading and `onHide` to cancel pending work when the viewport closes.
 
 ```tsx
-import { createElement } from "@kumi/core"
 
 <scrollview fullWidth height={160} contentHeight={contentHeight} onScroll={setOffset}>
     {children}
@@ -197,7 +196,7 @@ and hides the root immediately. Keep the same mounted frame while showing and hi
 frame objects until reload.
 
 ```tsx
-import { createElement, type Anchor } from "@kumi/core"
+import { type Anchor } from "@kumi/core"
 import { ref } from "@kumi/state"
 
 const compact = ref(false)
@@ -219,7 +218,7 @@ when declaring the function directly. `UINode` describes content passed through 
 tags. It accepts elements, text, numbers, nested arrays, and empty conditional entries.
 
 ```tsx
-import { createElement, type FC, type UINode } from "@kumi/core"
+import { type FC, type UINode } from "@kumi/core"
 
 interface NoticeProps {
     heading: string
@@ -255,7 +254,6 @@ Use `unstyled` when the host paints the text input. Text inputs support `onFocus
 [AliasForm.tsx](../examples/AliasForm.tsx) puts a form inside a frame. `useForm({ defaultValues, validator })` from `@kumi/form` creates fields by typed key. Spread `form.register(key)` into a controlled input to pass its typed `name`, reactive `value`, `onChange`, and `onBlur`. An existing `form.bind(key)` call returns the same binding. A field exposes `value`, `error`, `touched` and `dirty` as refs. Blur and submit validate the current snapshot. Editing a touched field or a form that has been submitted rechecks errors.
 
 ```tsx
-import { createElement } from "@kumi/core"
 import { useForm } from "@kumi/form"
 
 const { register } = useForm({ defaultValues: { alias: "", zoom: 100 } })
@@ -301,7 +299,6 @@ form.revertField("zoom")
 Wrap a settings subtree in `<Form {...form}>` to give descendants access to its controller. The shared JSX transform defers the children of a directly imported `Form` so the nearest form context is active when the children are rendered.
 
 ```tsx
-import { createElement } from "@kumi/core"
 import { Form, useFormField } from "@kumi/form"
 
 function AliasField() {
@@ -347,14 +344,20 @@ A JavaScript host can also pass a Zod schema through the same synchronous contra
 
 ## Explicit errors
 
-[result-pipe.ts](../examples/result-pipe.ts) shows parsing, a fallible transformation, a successful-value transformation, and folding both outcomes. `chain` runs a function returning another Result. `map` wraps a successful value. `fold` converts either branch to an output. WoW hosts can pass `protect` from `@kumi/wow` to `createRuntime(clock, onError, protect)`. It uses Lua's `pcall` and returns a Result. Without a host adapter, callbacks must report errors as values.
+Return a failed `Result` when an operation cannot complete so the view can show feedback. The demo editor validates a slot assignment, persists it through the store, and reports the failure beside the controls.
+
+```ts
+const saved = form.submit(values => store.patch(values))
+feedback.value = saved.ok ? "Settings saved" : saved.reason
+```
+
+Use `protect` from `@kumi/wow` at a native boundary that can raise a Lua error. It returns a `Result` using Lua's `pcall`. Keep validation and storage failures as values that the caller can handle. [Demo editor](../templates/addon/src/bar/editor.tsx)
 
 `runtime.errors` exposes the most recent queued failure. Pass an error callback to `createRuntime(clock, onError)` when the host should log or display it. Synchronous failures, such as invalid input to `mountNative` or a failed form submission, are returned to the caller.
 
 ### Button dragging
 
 ```tsx
-import { createElement } from "@kumi/core"
 
 <button onDrag={offsetY => moveGuide(offsetY)}
     onDragEnd={offsetY => commitMove(offsetY)} onDragCancel={resetGuide}>

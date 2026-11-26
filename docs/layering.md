@@ -6,7 +6,6 @@ Use `rootLayer` in `mountNative` when the host needs a particular WoW strata for
 It applies to the one root frame of that mount, including a frame wrapped in a single-child fragment or transition.
 
 ```tsx
-import { createElement } from "@kumi/core";
 import { mountNative, type NativeRootLayer } from "@kumi/wow";
 
 const rootLayer = { strata: "DIALOG", level: 40 } satisfies NativeRootLayer;
@@ -52,3 +51,5 @@ A child frame with `zIndex` uses the parent's frame level plus one and the offse
 A descendant that reaches the cap still mounts. Native layer readback applies only to the requested root layer.
 Text and image regions with a specified order use `OVERLAY` with the offset as the sublevel, clamped to −8 through 7.
 Omitting the property preserves the default draw layer. Group related regions under one parent when their relative order matters.
+
+For scoped dismissal and tooltips on these mounts, see [native element events](element-events.md).

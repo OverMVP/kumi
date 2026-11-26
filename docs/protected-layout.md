@@ -1,6 +1,6 @@
 # Protected layout
 
-Use `createProtectedLayoutUpdate` from `@kumi/wow` when an update needs to change protected frame geometry, visibility, or attributes. Call it in component setup or pass the `RuntimeScope` that owns the layout. A service can use a scope whose lifetime includes cleanup after a feature is disabled.
+Use `createProtectedLayoutUpdate` from `@kumi/wow` when an update needs to change protected frame geometry, visibility, or attributes. Call it in component setup or pass the `RuntimeScope` that owns the layout. For a feature that closes during combat, keep its deferred cleanup scope alive until the protected write succeeds. See the [demo HUD](../templates/addon/src/bar/hud.ts) for guarded layout updates and deferred cleanup.
 
 ```ts
 import { createProtectedLayoutUpdate } from "@kumi/wow"

@@ -1,75 +1,84 @@
-# File-based routing
 
-Add a `page.tsx` to the route directory to create a route. A `layout.tsx` wraps its descendants.
+# Routing views
 
-```text
-routes/
-  layout.tsx
-  (settings)/
-    layout.tsx
-    leader-tools/
-      page.tsx
-    profiles/
-      page.tsx
+Use the router when several screens share one mounted editor or window. A route receives its path, scoped services, a navigation function, and a translation function when the host uses `RouteContext`.
+
+## Start with a small registry
+
+Kumi Demo defines two pages in its [editor](../templates/addon/src/bar/editor.tsx). Use `createRouter` from `@kumi/router` when the route set is known in one file.
+
+```ts
+import { createRouter } from "@kumi/router"
+import { actionsPage, appearancePage } from "./pages"
+
+const routes = createRouter({
+  pages: {
+    "./actions/page.tsx": { default: actionsPage },
+    "./appearance/page.tsx": { default: appearancePage },
+  },
+  layouts: {},
+  paths: ["/actions", "/appearance"] as const,
+})
 ```
 
-The paths are `/leader-tools` and `/profiles`. Each route gets the root layout and the settings group layout. Duplicate paths are rejected when building the registry.
+Check the returned `Result` before using `routes.value.render(path, context)`. Mount the returned tree under a scope the host can dispose when the route changes.
 
 ## Page and layout
 
+For file-based routes add `page.tsx` to each directory, and `layout.tsx` where descendants should share a shell. The build drops parenthesized group names from the public URL.
+
+```text
+src/routes/
+  layout.tsx
+  (settings)/
+    layout.tsx
+    actions/page.tsx
+    appearance/page.tsx
+```
+
+These files create `/actions` and `/appearance`. Both get the shared shell and the settings layout.
+
 ```tsx
-// routes/(settings)/leader-tools/page.tsx
-import { createElement } from "@kumi/core"
+// src/routes/(settings)/appearance/page.tsx
 import type { RouteContext } from "@kumi/router"
+import styles from "../../../../build/bar.styles"
 
-export interface Services {
-    group: { isLeader: () => boolean }
-}
+type Services = { bar: { name(this: void): string } }
 
-export default function Page({ services, t }: RouteContext<Services>) {
-    const subtitle = services.group.isLeader() ? t("Manage the group") : t("Group settings")
-    return <box width={240} height={68}>
-        <h2 anchor={{ point: "TOP", y: -8 }}>{t("Leader tools")}</h2>
-        <text anchor={{ point: "BOTTOM", y: 8 }}>{subtitle}</text>
-    </box>
+export default function Appearance({ services, t }: RouteContext<Services>) {
+  return (
+    <div className={styles.preview}>
+      <h2>{t("Appearance")}</h2>
+      <span>{services.bar.name()}</span>
+    </div>
+  )
 }
 ```
 
 ```tsx
-// routes/(settings)/layout.tsx
-import { createElement, Transition } from "@kumi/core"
-import type { RouteContext, RouteLayoutProps } from "@kumi/router"
-import type { Services } from "./leader-tools/page"
+// src/routes/(settings)/layout.tsx
+import { Transition } from "@kumi/core"
+import type { RouteLayoutProps } from "@kumi/router"
 
-export default function Layout({ children }: RouteLayoutProps<RouteContext<Services>>) {
-    return (
-        <Transition duration={0.18} enter="fade-in" exit="fade-out" enterOffset={4}
-            timing={progress => 1 - (1 - progress) ** 3}>
-            {children}
-        </Transition>
-    )
+export default function SettingsLayout({ children }: RouteLayoutProps<unknown>) {
+  return (
+    <Transition duration={0.18} enter="fade-in" exit="fade-out">
+      {children}
+    </Transition>
+  )
 }
 ```
 
-`RouteContext` carries the active path, a scope for subscriptions, typed services, navigation, and the host's translation function. Its `services` field follows `ModuleContext<Services>`, so the host can supply the public exports of a module. A layout receives `{ context, children }`. The same `Transition` can wrap one native widget anywhere in a mounted WoW tree. A native widget starts its exit transition when its `shown` binding becomes false. [Module dependencies](modules.md)
+A layout receives `{ context, children }`. The router renders the page, then applies the layouts from the nearest directory to the root. Give each page the services exposed by its [module](modules.md).
 
 ## Discover routes
 
-Run `kumi-pack routes` to discover `routes/**/page.tsx` and `routes/**/layout.tsx`. It writes the initialized router to `build/routes/index.ts` and the `RoutePath` type to `build/routes/paths.ts`. Use `--routes-dir app/routes` for a different workspace-relative route directory, `--dev` for `.kumi/routes/index.ts`, and `--check` to verify that an existing manifest is current. The same `--routes-dir` option can be supplied to a full build to regenerate the manifest before compiling modules.
+From the generated project, run:
 
-```ts
-import { router, type RoutePath } from "./build/routes"
-import type { RouteContext } from "@kumi/router"
-import type { Services } from "./routes/(settings)/leader-tools/page"
-
-export function resolvePage(context: RouteContext<Services, RoutePath>) {
-    if (!router.ok) return router
-    return router.value.render(context.path, context)
-}
+```sh
+npm exec -- kumi pack routes --routes-dir src/routes
 ```
 
-Use `RouteContext<Services, RoutePath>` in pages and layouts to type `navigate` and the active path. Use a type-only import from `build/routes/paths` in route files. `router.value.has(path)` narrows a string from a URL or a slash command to a valid route. The host supplies context and disposes the scope when it unmounts the page. Rendering evaluates the page once and applies layouts from the nearest layout to the root.
+The generated `build/routes/index.ts` exports the initialized router; `build/routes/paths.ts` exports `RoutePath`. Import `RoutePath` as a type in route modules. Call `router.value.has(path)` before using a string received from outside the application. Use `--dev` for `.kumi/routes` or `--check` to verify the generated registry.
 
-A host that discovers files itself can pass `pages` and `layouts` to `createRouter` from `@kumi/router`. Pass a literal `paths` tuple to restrict navigation at compile time. The same API works in Lua and in the browser. The router supports static paths, groups, and nested layouts.
-
-[Route types and matching](../router/index.ts) · [UI elements](../src/elements.ts) · [Scoped runtime](../src/runtime.ts)
+If a feature needs its own Lua file or on-demand loading, configure [bundle placement](shared-lua-runtime.md) in addition to routes.

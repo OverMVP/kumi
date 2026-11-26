@@ -61,3 +61,5 @@ const preferences = modules.resolve(PreferencesModule)
 The WoW adapter accepts flat string, finite number, and boolean fields. Missing fields use defaults. Host-specific codecs for larger data can implement `StoreStorage`. Writes update the SavedVariables table synchronously, and the game serializes it during a normal logout, exit, or UI reload. Use a different record key for each independent store.
 
 [Module dependencies](modules.md) · [State API](api.md)
+
+Follow the [demo store](../templates/addon/src/bar/state.ts) for ten saved slots with stable typed IDs and a separate appearance snapshot. The application decides which fields to expose to its editor.
