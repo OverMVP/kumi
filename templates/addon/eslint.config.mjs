@@ -3,8 +3,9 @@ import parser from "@typescript-eslint/parser";
 
 const decorators = "Declare modules with @Module and services with @Injectable.";
 const moduleApi = [{ name: "@kumi/core", importNames: ["defineModule"], message: decorators }];
-const nativeApi = { name: "@kumi/wow", importNames: ["api", "createFrame", "rawField", "setRawField"],
-    message: "Put direct WoW calls in an api/ adapter." };
+const nativeApi = { name: "@kumi/wow",
+    importNames: ["api", "readableApi", "createFrame", "rawField", "setRawField", "reveal", "isSecret"],
+    message: "Keep WoW host access and secret guards in an api/ adapter." };
 const gameGlobals = ["_G", "CreateFrame", "UIParent", "GameTooltip", "InCombatLockdown", "GetPhysicalScreenSize",
     "GetCursorInfo", "GetCursorPosition", "ClearCursor", "C_Container", "C_Item", "C_Spell", "C_SpellBook", "C_ToyBox",
     "geterrorhandler"].map(name => ({ name, message: "Access native WoW through @kumi/wow in an api/ adapter." }));
