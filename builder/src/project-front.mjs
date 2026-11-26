@@ -174,7 +174,8 @@ const hostGlobals = new Map([
     ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
     ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
     ["getmetatable", ["wow/native-placement.ts"]],
-    ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
+    ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts", "wow/readable-api.ts"]],
+    ["error", ["wow/readable-api.ts"]],
     ["string", ["wow/lua-string.ts"]],
     ["CreateFrame", ["wow/frames.ts"]],
     ["GameFontNormal", ["wow/view.ts"]],
@@ -327,12 +328,12 @@ function body(node, params = []) {
     statements(ts.isBlock(node) ? node.statements : [node], parameterPrelude(params));
 }
 
-function emitCanonicalReveal(path, file, declaration, exports, params) {
-    if (declaration.name?.text !== "reveal" || params.length !== 1
-        || relative(sdkRoot, path).replaceAll("\\", "/") !== "wow/native.ts"
-        || exports.get("reveal")?.valueDeclaration !== declaration) return false;
-    const guard = exports.get("isSecret")?.valueDeclaration;
-    if (!guard?.body || !ts.isFunctionDeclaration(guard) || guard.getSourceFile() !== file) return false;
+function canonicalReveal(declaration, guard) {
+    if (!declaration || !ts.isFunctionDeclaration(declaration) || declaration.name?.text !== "reveal"
+        || !declaration.body || declaration.parameters.length !== 1) return false;
+    const file = declaration.getSourceFile();
+    if (relative(sdkRoot, realpathSync(file.fileName)).replaceAll("\\", "/") !== "wow/native.ts"
+        || !guard?.body || !ts.isFunctionDeclaration(guard) || guard.getSourceFile() !== file) return false;
 
     // The Rust lowering inlines this exact pair, including its single read of the host predicate.
     // A changed SDK body uses ordinary function emission.
@@ -341,8 +342,13 @@ function emitCanonicalReveal(path, file, declaration, exports, params) {
     if (createHash("sha256").update(source).digest("hex") !== "b37a4d648682becadede60fa3a88813830eb3c65cac2a1d2acc23d1a320fdd1b") return false;
     const callee = declaration.body.statements[0].expression.condition.expression;
     const predicate = guard.body.statements[0].declarationList.declarations[0].initializer;
-    if (checker.getSymbolAtLocation(callee)?.valueDeclaration !== guard
-        || !hostGlobal(checker.getSymbolAtLocation(predicate))) return false;
+    return checker.getSymbolAtLocation(callee)?.valueDeclaration === guard
+        && hostGlobal(checker.getSymbolAtLocation(predicate));
+}
+
+function emitCanonicalReveal(declaration, exports, params) {
+    if (params.length !== 1 || exports.get("reveal")?.valueDeclaration !== declaration
+        || !canonicalReveal(declaration, exports.get("isSecret")?.valueDeclaration)) return false;
 
     emit("block", 1);
     emit("return-wow-reveal", params[0]);
@@ -392,6 +398,111 @@ function parameterPrelude(params) {
 function valueSymbol(node) {
     const symbol = checker.getSymbolAtLocation(node);
     return symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+}
+
+const readableOverrides = new WeakMap();
+
+function sdkVariable(symbol, name, path) {
+    const declaration = symbol?.valueDeclaration;
+    return symbol?.name === name && declaration && ts.isVariableDeclaration(declaration)
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === path
+        && (declaration.parent.flags & ts.NodeFlags.Const) !== 0 ? declaration : undefined;
+}
+
+function readReadableOverrides(symbol) {
+    const declaration = sdkVariable(symbol, "readableApi", "wow/readable-api.ts");
+    const init = declaration?.initializer;
+    if (!init || !ts.isCallExpression(init) || init.arguments.length !== 2
+        || !ts.isIdentifier(init.expression) || init.expression.text !== "setmetatable"
+        || !hostGlobal(valueSymbol(init.expression))) return;
+    const [overrides, meta] = init.arguments;
+    if (!ts.isObjectLiteralExpression(overrides) || !ts.isObjectLiteralExpression(meta)
+        || meta.properties.length !== 3 || !meta.properties.every(ts.isPropertyAssignment)) return;
+    const fields = new Map(meta.properties.map(field => [ts.isIdentifier(field.name) ? field.name.text : "", field.initializer]));
+    const index = fields.get("__index");
+    const newIndex = fields.get("__newindex");
+    const metatable = fields.get("__metatable");
+    if (!index || !ts.isIdentifier(index) || !newIndex || !ts.isIdentifier(newIndex)
+        || metatable?.kind !== K.FalseKeyword) return;
+    const reject = valueSymbol(newIndex)?.valueDeclaration;
+    if (!reject || !ts.isFunctionDeclaration(reject) || reject.getSourceFile() !== declaration.getSourceFile()
+        || reject.body?.statements.length !== 1) return;
+    const [exit] = reject.body.statements;
+    if (!ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
+        || !ts.isIdentifier(exit.expression.expression) || exit.expression.expression.text !== "error"
+        || !hostGlobal(valueSymbol(exit.expression.expression))) return;
+    const host = sdkVariable(valueSymbol(index), "api", "wow/native.ts")?.initializer;
+    if (!host || !ts.isIdentifier(host) || host.text !== "_G" || !hostGlobal(valueSymbol(host))) return;
+    const keys = new Set();
+    const guardedReads = new Set();
+    const hostSymbol = valueSymbol(index);
+    for (const field of overrides.properties) {
+        if ((!ts.isMethodDeclaration(field) && !ts.isPropertyAssignment(field)) || !ts.isIdentifier(field.name)) return;
+        const name = field.name.text;
+        keys.add(name);
+        if (ts.isMethodDeclaration(field) && forwardsReadableHostCall(field, hostSymbol, name)) guardedReads.add(name);
+    }
+    return { keys, guardedReads };
+}
+
+function forwardsReadableHostCall(field, host, name) {
+    if (field.parameters.length !== 2 || field.body?.statements.length !== 1) return false;
+    const [receiver, rest] = field.parameters;
+    if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
+        || !(checker.getTypeAtLocation(receiver).flags & T.Void)
+        || !rest.dotDotDotToken || !ts.isIdentifier(rest.name)) return false;
+    const [exit] = field.body.statements;
+    if (!ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
+        || exit.expression.arguments.length !== 1 || !ts.isIdentifier(exit.expression.expression)) return false;
+    const reveal = valueSymbol(exit.expression.expression)?.valueDeclaration;
+    const guard = reveal && checker.resolveName("isSecret", reveal, ts.SymbolFlags.Value, false)?.valueDeclaration;
+    if (!canonicalReveal(reveal, guard)) return false;
+
+    const [raw] = exit.expression.arguments;
+    if (!ts.isCallExpression(raw) || !ts.isPropertyAccessExpression(raw.expression)
+        || raw.expression.name.text !== name || !ts.isIdentifier(raw.expression.expression)
+        || valueSymbol(raw.expression.expression) !== host || raw.arguments.length !== 1) return false;
+    const [arg] = raw.arguments;
+    return ts.isSpreadElement(arg) && ts.isIdentifier(arg.expression)
+        && valueSymbol(arg.expression)?.valueDeclaration === rest;
+}
+
+function readableHostOverrides(source) {
+    const symbol = valueSymbol(ts.isPropertyAccessExpression(source) ? source.name : source);
+    if (symbol?.name !== "readableApi") return;
+    let overrides = readableOverrides.get(symbol);
+    if (overrides === undefined) {
+        overrides = readReadableOverrides(symbol) ?? false;
+        readableOverrides.set(symbol, overrides);
+    }
+    return overrides || undefined;
+}
+
+function emitReadableHostProperty(source, name) {
+    const overrides = readableHostOverrides(source);
+    if (!overrides || overrides.keys.has(name)) return false;
+
+    // Direct, unguarded reads use the original host table. Aliases that escape as
+    // values keep the real read-only view and its runtime lookup.
+    emit("property", text(name));
+    emit("host-global", "_G");
+    return true;
+}
+
+function emitReadableHostCall(node) {
+    const callee = node.expression;
+    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text
+        : ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)
+            ? callee.argumentExpression.text : undefined;
+    if (name === undefined || !readableHostOverrides(callee.expression)?.guardedReads.has(name)) return false;
+
+    emit("call", 1);
+    emit("global", "wowReadable");
+    emit("call", node.arguments.length);
+    emit("property", text(name));
+    emit("host-global", "_G");
+    callArguments(node.arguments);
+    return true;
 }
 
 function nativeClass(node) {
@@ -1367,6 +1478,7 @@ function call(node, mode = "scalar") {
         }
         return optionalCall(node, signature);
     }
+    if (mode === "scalar" && emitReadableHostCall(node)) return;
     if (nativeStringCall(node, declaration)) return;
     if (nativeFixedNumber(node, declaration)) return;
     if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
@@ -1934,7 +2046,10 @@ function expression(node) {
                 unsupported(node, "Optional access requires a table or undefined");
             }
             emit("optional-property", text(node.name.text));
-        } else emit("property", text(node.name.text));
+        } else {
+            if (emitReadableHostProperty(node.expression, node.name.text)) return;
+            emit("property", text(node.name.text));
+        }
         return expression(node.expression);
     }
     if (ts.isElementAccessExpression(node) && node.flags & ts.NodeFlags.OptionalChain
@@ -1950,6 +2065,7 @@ function expression(node) {
     }
     if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
         const source = node.expression;
+        if (ts.isStringLiteralLike(node.argumentExpression) && emitReadableHostProperty(source, node.argumentExpression.text)) return;
         if (knownString(checker.getTypeAtLocation(source))) {
             emit("call", 2);
             emit("global", "byteAt");
@@ -3329,7 +3445,7 @@ async function visit(file, origin) {
             const params = parameters(node.parameters, usesSelf);
             emit(usesSelf ? "function-self" : "function", key === undefined ? "-" : text(key),
                 name, ...params);
-            if (!emitCanonicalReveal(path, file, node, exports, params)) body(node.body, node.parameters);
+            if (!emitCanonicalReveal(node, exports, params)) body(node.body, node.parameters);
         }
         emit("end-module");
     }

@@ -173,6 +173,7 @@ Declare `imports`, `providers`, and `exports` in the metadata passed to `@Module
 | API | Purpose |
 | --- | --- |
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
+| `readableApi` | Read-only view for code that needs readable results. The health and power readers return `undefined` for restricted values. Other APIs retain their existing signatures. |
 | `startAddon(AppModule, options?)` | Create the addon runtime, root scope, and module container. Activate at `PLAYER_LOGIN` or immediately when the client is already logged in. The handle retains the activation `Result` and releases its owned resources on disposal. |
 | `addonRuntime` | Module input for injecting the runtime shared by the addon and its providers. |
 | `reveal(value)` | Low-level guard for values from raw WoW APIs. Returns `undefined` for a secret value. Prefer a feature-specific SDK adapter when one is available. |
@@ -243,6 +244,22 @@ import { api, smoothStatusBarValue, type StatusBar } from "@kumi/wow"
 
 export function updateHealth(bar: StatusBar) {
     smoothStatusBarValue(bar, api.UnitHealth("player"))
+}
+```
+
+
+### Readable health and power
+
+Import the readable view for arithmetic or comparisons in a model. A restricted result is unavailable. Use the existing native painting adapters when a value needs to reach a Blizzard widget while it is restricted.
+
+```ts
+import { readableApi as api, type UnitToken } from "@kumi/wow";
+
+export function healthPercent(unit: UnitToken): number | undefined {
+    const current = api.UnitHealth(unit);
+    const maximum = api.UnitHealthMax(unit);
+    if (current === undefined || maximum === undefined || maximum <= 0) return undefined;
+    return current / maximum * 100;
 }
 ```
 

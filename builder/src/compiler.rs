@@ -77,6 +77,7 @@ struct Emitter<'a> {
     classes: bool,
     types: bool,
     numbers: bool,
+    wow_reads: bool,
     strings: bool,
     tables: bool,
     errors: bool,
@@ -151,6 +152,10 @@ impl<'a> Emitter<'a> {
                 | "math.tan" | "math.atan" | "math.random" | "math.exp" | "math.log"
                 | "math.pow" | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
+            ("global", [name @ "wowReadable"]) => {
+                self.wow_reads = true;
+                Ok((*name).into())
+            }
             (
                 "global",
                 [name @ ("numberFinite" | "numberNaN" | "numberInteger" | "numberMin" | "numberMax"
@@ -2017,6 +2022,9 @@ impl<'a> Emitter<'a> {
         if all || self.numbers {
             bundle.push_str(include_str!("numbers.lua"));
         }
+        if all || self.wow_reads {
+            bundle.push_str(include_str!("wow-reads.lua"));
+        }
         if all || self.strings {
             bundle.push_str(include_str!("strings.lua"));
         }
@@ -2128,6 +2136,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         classes: false,
         types: false,
         numbers: false,
+        wow_reads: false,
         strings: false,
         tables: false,
         errors: false,
