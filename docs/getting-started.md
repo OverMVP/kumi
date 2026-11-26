@@ -4,7 +4,7 @@ A kumi application has an entry point, TSX views, and a host that mounts them. T
 
 ## Build the starter
 
-From the Kumi checkout, install its pinned Node dependencies and generate the client declarations with Rust. Use an exported copy of the Retail Blizzard UI documentation for `--docs`. [Other ways to generate WoW types](../README.md#generate-wow-types)
+From the Kumi checkout, install its pinned Node dependencies and generate the client declarations with Rust. Use an exported copy of the Retail Blizzard UI documentation for `--docs`. [Other ways to generate WoW types](source-checkout.md#generate-wow-types)
 
 ```powershell
 npm ci
@@ -20,7 +20,7 @@ The TOC targets Retail 12.1.5. If you build for a different client version, gene
 
 ### Verify the starter in CI
 
-Use Node.js 20 or newer with npm, a Rust toolchain with Cargo, and an exported Retail Blizzard UI documentation directory. Put Lua 5.1 or LuaJIT on PATH, or provide Python with `lupa.lua51`. The [Lua runner](../README.md#run-the-lua-tests) also accepts a local Lupa library path.
+Use Node.js 20 or newer with npm, a Rust toolchain with Cargo, and an exported Retail Blizzard UI documentation directory. Put Lua 5.1 or LuaJIT on PATH, or provide Python with `lupa.lua51`. The [Lua runner](source-checkout.md#run-the-lua-tests) also accepts a local Lupa library path.
 
 ```sh
 npm run check:starter -- --docs "/path/to/BlizzardInterfaceCode"
@@ -124,7 +124,7 @@ Install TypeScript and TypeScriptToLua in the host project. Add these options to
 }
 ```
 
-Import `createElement` from `@kumi/core` in TSX files and `Fragment` when using `<>…</>`. Run `wow-api` before typechecking code that imports the WoW adapter. List the compiled entry files in your addon's `.toc`, with shared code loaded before its consumers. [Generate WoW types](../README.md#generate-wow-types)
+Import `createElement` from `@kumi/core` in TSX files and `Fragment` when using `<>…</>`. Run `wow-api` before typechecking code that imports the WoW adapter. List the compiled entry files in your addon's `.toc`, with shared code loaded before its consumers. [Generate WoW types](source-checkout.md#generate-wow-types)
 
 The host defines its aliases in `compilerOptions.paths`. The starter inherits the smaller set it uses from Kumi's
 `tsconfig.json`. To inherit just `@/`, extend `vendor/kumi/tsconfig.app.json`. Keep the `@/*` entry if you supply
