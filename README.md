@@ -3,6 +3,10 @@
 
 Build World of Warcraft Retail addons with TypeScript, TSX, and SCSS. Kumi compiles to Lua 5.1 and includes native UI, reactive state, forms, routing, and animations.
 
+Follow the [Quick Bar tutorial](templates/addon/README.md) to create the demo, load it in WoW, and work through its components, SCSS, textures, store, forms, and router. The tutorial uses the starter from Kumi 0.2.0 and includes local archive commands for releases that are still ahead of npm.
+
+With a release containing the Quick Bar starter available on npm, run the following from the directory where you want to create your addon.
+
 ```sh
 npx @overmvp/kumi init MyAddon
 cd MyAddon

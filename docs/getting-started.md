@@ -3,6 +3,8 @@
 
 Use Kumi's compiler to build TypeScript and TSX into a Lua 5.1 addon for WoW Retail. The default `init` creates Kumi Demo, an action bar with saved slots for items, toys, and spells. The project includes SCSS, automatic JSX, generated WoW API types, and ESLint.
 
+The [Quick Bar tutorial](../templates/addon/README.md) walks through the 0.2.0 starter from scaffolding to installation, including the [local archive path](../templates/addon/README.md#try-the-starter-from-a-local-sdk-archive).
+
 ## Build the starter
 
 Install Node.js 24 or newer and Rust with Cargo. Point `KUMI_WOW_DOCS` to a complete Blizzard UI documentation export for the Retail client you target.
@@ -16,7 +18,7 @@ npm run check
 npm run build
 ```
 
-`npm install` installs the SDK version pinned by the starter. `npm run check` generates missing API declarations and typed styles, typechecks the addon, and runs ESLint. `npm run build` compiles `src/app/main.tsx` to `build/addons/MyAddon/MyAddon.lua` and copies `MyAddon.toc` to the same folder. Update the TOC's interface number when targeting a different client.
+`npm install` installs the SDK version pinned by the starter. `npm run check` generates missing API declarations and typed styles, typechecks the addon, and runs ESLint. `npm run build` compiles `src/app/main.tsx` to `build/addons/MyAddon/MyAddon.lua` and stages `MyAddon.toc` and the generated `Art/` textures in the same folder. Update the TOC's interface number when targeting a different client.
 
 ## Put the build in AddOns
 
