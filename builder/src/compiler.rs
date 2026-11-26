@@ -969,6 +969,16 @@ impl<'a> Emitter<'a> {
                         writeln!(out, "{pad}do return {values} end")?;
                     }
                 }
+                ("return-wow-reveal", [value]) => {
+                    let value = identifier(value)?;
+                    writeln!(out, "{pad}do")?;
+                    writeln!(out, "{pad}    local secret = issecretvalue")?;
+                    writeln!(
+                        out,
+                        "{pad}    if secret ~= nil and secret({value}) == true then return nil end"
+                    )?;
+                    writeln!(out, "{pad}    return {value}\n{pad}end")?;
+                }
                 ("return-native", []) => {
                     let (tag, arguments) = self.record()?;
                     if !matches!(tag, "call" | "method" | "method-index") {

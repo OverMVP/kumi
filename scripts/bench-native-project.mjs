@@ -62,6 +62,7 @@ const animationCycleEntry = join(root, "animation/cycle.ts");
 const viewNodesEntry = join(root, "wow/view-nodes.ts");
 const nativeViewEntry = join(root, "examples/native-compiler/native-view.tsx");
 const wowEntry = join(root, "wow/index.ts");
+const revealEntry = join(root, "wow/native.ts");
 const config = join(root, "tsconfig.json");
 const args = [
     "compile", entry, "--workspace", root, "--sdk-root", root, "--tsconfig", config, "--dev",
@@ -761,6 +762,7 @@ export const ready = true;
     check(run(pack, ["compile", viewNodesEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", nativeViewEntry, ...args.slice(2)], clean));
     check(run(pack, ["compile", wowEntry, ...args.slice(2)], clean));
+    check(run(pack, ["compile", revealEntry, ...args.slice(2)], clean));
     await copyFile(join(root, ".kumi/compiler/status-panel.lua"), nativePath);
     await copyFile(join(root, ".kumi/compiler/scope.lua"), join(output, "scope-native.lua"));
     await copyFile(join(root, ".kumi/compiler/collections.lua"), join(output, "collections-native.lua"));
@@ -793,6 +795,7 @@ export const ready = true;
     await copyFile(join(root, ".kumi/compiler/view-nodes.lua"), join(output, "view-nodes-native.lua"));
     await copyFile(join(root, ".kumi/compiler/native-view.lua"), join(output, "native-view-native.lua"));
     await copyFile(join(root, ".kumi/compiler/index.lua"), join(output, "wow-native.lua"));
+    await copyFile(join(root, ".kumi/compiler/native.lua"), join(output, "reveal-native.lua"));
     const native = await readFile(nativePath, "utf8");
     assert(!/lualib_bundle|__TS__|\brequire\s*\(/u.test(native), "native bundle depends on TSTL or require");
     const wow = await readFile(join(output, "wow-native.lua"), "utf8");
@@ -883,7 +886,7 @@ for (const [file, name] of [
     [classColorsEntry, "class-colors-legacy.lua"], [playerMapEntry, "player-map-legacy.lua"],
     [auraContainerEntry, "aura-container-legacy.lua"], [auraCountdownEntry, "aura-countdown-legacy.lua"],
     [animationSpecEntry, "animation-spec-legacy.lua"], [animationCycleEntry, "animation-cycle-legacy.lua"], [viewNodesEntry, "view-nodes-legacy.lua"],
-    [nativeViewEntry, "native-view-legacy.lua"],
+    [nativeViewEntry, "native-view-legacy.lua"], [revealEntry, "reveal-legacy.lua"],
 ]) {
     const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
         rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
@@ -981,7 +984,7 @@ function(addon)
     return mounted, updated, frames, regions, writes, reads, notifications, hides
 end
 """
-report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}, "nativeView": {}}
+report = {"lua": "5.1", "lupa": lupa.__version__, "quantum": quantum, "runs": {}, "nativeView": {}, "reveal": {}}
 abi = """
 function(addon, native)
     local missing, kept = addon.nilAndFalse(false), addon.nilAndFalse(true)
@@ -3176,7 +3179,49 @@ stylesheet = linked.execute((directory / "stylesheet.lua").read_text(encoding="u
 assert stylesheet.mode == "wrapper" and stylesheet.included == False and stylesheet.matches
 assert stylesheet.style.opacity == False and stylesheet.style.inset == -2
 assert linked.execute((directory / "wow-native.lua").read_text(encoding="utf-8")).mountNative
+reveal_abi = r'''
+function(api)
+    local reveal = api.reveal
+    local wrapped = {}
+    issecretvalue = nil
+    assert(reveal(false) == false and select('#', reveal(nil)) == 1)
+    assert(reveal(wrapped) == wrapped and api.isSecret(wrapped) == false)
+    local calls = 0
+    issecretvalue = function(value)
+        calls = calls + 1
+        issecretvalue = function() return false end
+        return value == wrapped
+    end
+    assert(select('#', reveal(wrapped)) == 1 and calls == 1)
+    assert(reveal(wrapped) == wrapped and calls == 1)
+    issecretvalue = function() return 1 end
+    assert(reveal(wrapped) == wrapped)
+    local failure = {}
+    issecretvalue = function() error(failure, 0) end
+    local success, caught = pcall(reveal, wrapped)
+    assert(not success and caught == failure)
+
+    issecretvalue = function(value) return value == wrapped end
+    assert(reveal(wrapped) == nil and reveal(false) == false)
+    local pulses, retained = 0, 0
+    debug.sethook(function() pulses = pulses + 1 end, '', 100)
+    for i = 1, 20000 do
+        if reveal(i) == i and reveal(wrapped) == nil then retained = retained + 1 end
+    end
+    debug.sethook()
+    assert(retained == 20000)
+    return pulses * 100
+end
+'''
 for variant in ["legacy", "native"]:
+    reveals = []
+    for _ in range(3):
+        state = LuaRuntime(unpack_returned_tuples=True)
+        if variant == "native": state.execute("require = nil")
+        reveal_code = (directory / ("reveal-" + variant + ".lua")).read_text(encoding="utf-8")
+        reveals.append(state.eval(reveal_abi)(state.execute(reveal_code)))
+    assert reveals == [reveals[0]] * 3
+    report["reveal"][variant] = reveals[0]
     samples = []
     view_samples = []
     for _ in range(3):

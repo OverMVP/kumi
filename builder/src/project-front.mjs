@@ -296,6 +296,28 @@ function body(node, params = []) {
     statements(ts.isBlock(node) ? node.statements : [node], parameterPrelude(params));
 }
 
+function emitCanonicalReveal(path, file, declaration, exports, params) {
+    if (declaration.name?.text !== "reveal" || params.length !== 1
+        || relative(sdkRoot, path).replaceAll("\\", "/") !== "wow/native.ts"
+        || exports.get("reveal")?.valueDeclaration !== declaration) return false;
+    const guard = exports.get("isSecret")?.valueDeclaration;
+    if (!guard?.body || !ts.isFunctionDeclaration(guard) || guard.getSourceFile() !== file) return false;
+
+    // The Rust lowering inlines this exact pair, including its single read of the host predicate.
+    // A changed SDK body uses ordinary function emission.
+    const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
+    const source = [guard, declaration].map(node => printer.printNode(ts.EmitHint.Unspecified, node, file)).join("\n");
+    if (createHash("sha256").update(source).digest("hex") !== "b37a4d648682becadede60fa3a88813830eb3c65cac2a1d2acc23d1a320fdd1b") return false;
+    const callee = declaration.body.statements[0].expression.condition.expression;
+    const predicate = guard.body.statements[0].declarationList.declarations[0].initializer;
+    if (checker.getSymbolAtLocation(callee)?.valueDeclaration !== guard
+        || !hostGlobal(checker.getSymbolAtLocation(predicate))) return false;
+
+    emit("block", 1);
+    emit("return-wow-reveal", params[0]);
+    return true;
+}
+
 function parameters(nodes, usesSelf = false) {
     const names = [];
     for (const param of nodes) {
@@ -3270,9 +3292,11 @@ async function visit(file, origin) {
             const exported = node.modifiers?.some(modifier => modifier.kind === K.ExportKeyword);
             const usesSelf = functionHasSelf(node);
             const key = defaultExport ? "default" : exported ? node.name.text : undefined;
+            const name = node.name ? identifier(node.name) : `b${++unique}`;
+            const params = parameters(node.parameters, usesSelf);
             emit(usesSelf ? "function-self" : "function", key === undefined ? "-" : text(key),
-                node.name ? identifier(node.name) : `b${++unique}`, ...parameters(node.parameters, usesSelf));
-            body(node.body, node.parameters);
+                name, ...params);
+            if (!emitCanonicalReveal(path, file, node, exports, params)) body(node.body, node.parameters);
         }
         emit("end-module");
     }
