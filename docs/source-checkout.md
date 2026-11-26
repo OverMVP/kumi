@@ -32,7 +32,7 @@ The starter includes TypeScript, TSX, ESLint, a Retail TOC and a native Lua 5.1 
 
 ## Guides
 
-- [Start an addon project](getting-started.md) covers folder layout, TypeScriptToLua configuration, the host renderer, and the build hooks.
+- [Start an addon project](getting-started.md) covers the npm starter, the Kumi compiler, and addon output.
 - [File-based routing](routing.md) shows route groups, nested layouts, typed services, navigation, and cleanup.
 - [Module dependencies](modules.md) shows declarative `imports`, `exports`, and typed `context.services`.
 - [Components and forms](components.md) shows native WoW JSX, local and shared state, validation, transitions, and result pipelines.
@@ -41,7 +41,7 @@ The starter includes TypeScript, TSX, ESLint, a Retail TOC and a native Lua 5.1 
 - [Scoped special windows](special-window.md) shows how a window manager routes Escape through a scope-owned native proxy.
 - [Protected layout](protected-layout.md) covers scope-owned geometry and visibility updates after combat lockdown.
 - [Images and asset packaging](assets.md) shows static image imports, TGA output, and browser preview integration.
-- [Experimental TypeScript compiler](compiler.md) documents the Rust Lua backend and supported syntax.
+- [Kumi Lua compiler](compiler.md) documents the Rust Lua backend and supported syntax.
 - [API reference](api.md) covers elements and controls, reactive state, routines, themes, and the WoW adapter.
 - [State and persistence](state.md) covers reactive stores and host-supplied storage.
 - [Reactive text children](text-children.md) shows how text bindings track refs and computed values.
@@ -118,7 +118,7 @@ card.SetBackdrop({ bgFile: "Interface\\Buttons\\WHITE8X8" })
 card.SetBackdropColor(0.08, 0.08, 0.10, 0.9)
 ```
 
-Configure `@kumi/core` to point to `src/index.ts`, `@kumi/wow` to `wow/index.ts`, and `@kumi/wow-generated` to the generated declarations. Compile game code with TypeScriptToLua. The declaration types describe Lua values and preserve multiple returns. APIs with secret values or combat restrictions still follow the client's rules.
+Configure `@kumi/core` to point to `src/index.ts`, `@kumi/wow` to `wow/index.ts`, and `@kumi/wow-generated` to the generated declarations. See the [TypeScriptToLua compatibility guide](legacy-tstl.md) for the TSTL form of this setup. Use the [npm starter](getting-started.md) for a new project. The declaration types describe Lua values and preserve multiple returns. APIs with secret values or combat restrictions still follow the client's rules.
 
 Use `createEvents(subscribe)` to bind a host's event service. A subscription takes a runtime scope and is cancelled when that scope closes. Event names and payload positions come from the selected client's documentation.
 

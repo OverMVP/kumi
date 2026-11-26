@@ -1,6 +1,14 @@
-# Standalone Lua 5.1 compiler
+# Kumi Lua 5.1 compiler
 
-`kumi-pack compile <entry.ts>` typechecks the entry and its dependencies, then emits a Lua 5.1 bundle to `build/compiler/<entry>.lua`. The compiler uses TypeScript for analysis and Rust for Lua code generation and linking. Install `typescript` in the invoking project. The resulting Lua loads as a chunk that returns the entry's exports.
+`kumi-pack compile <entry.ts>` typechecks the entry and its dependencies, then emits a Lua 5.1 bundle to `build/compiler/<entry>.lua`. The compiler uses TypeScript for analysis and Rust for Lua code generation and linking. Install `typescript` in the invoking project. A plain compile emits a chunk that returns the entry's exports. Addon builds use the WoW entry ABI.
+
+For a new addon, use the [npm starter](getting-started.md). The starter's `npm run build` invokes the installed compiler through `kumi pack compile`. To compile the same entry directly from the addon root after `npm run prepare:types`:
+
+```sh
+npm exec -- kumi pack compile src/app/main.tsx --tsconfig tsconfig.json --addon-entry --compile-output build/addons/MyAddon/MyAddon.lua
+```
+
+The starter also copies the TOC into the output directory. In a source checkout, use Cargo to run the Rust CLI directly:
 
 ```powershell
 npm ci
@@ -19,7 +27,7 @@ Pass `--addon-link <build-stamp>` to link chunks meant to run on the same addon 
 
 For a complete addon package, pass `--addon-fragments` with `--addon-link` and an explicit `--compile-output` for each entry. The output is a versioned build artifact. The package linker reads the opaque Rust output and emits one shared definition for each repeated combination of module key, source fingerprint and generated factory bytes. Other definitions stay in their entries. Entry chunks retain their original initializer order and pass resolved imports and the active addon arguments into each factory. Load the generated definition file before the first consumer in the core TOC, including when a plugin is embedded or first loaded externally. Loading the definition file does not run module initializers. A missing or mismatched definition file fails before any consumer initializes. The normal single-entry command continues to emit closed Lua.
 
-The first supported graph includes [Result](../src/result.ts) and the [Signal factory](../src/signal-kernel.ts). It supports named imports, functions and overloads, local bindings, object literals, property access, typed callbacks, explicit receiver methods, assignments, returns and branches. The frontend rejects cycles in runtime imports and reports unsupported syntax with its TypeScript file and line. Use explicit comparisons in conditions where JavaScript and Lua disagree on truthiness. The Signal intrinsic admits a canonical SDK declaration and checks the implementation fingerprint. A structurally similar user class remains outside this subset.
+The compiler supports [Result](../src/result.ts) and the [Signal factory](../src/signal-kernel.ts). It supports named imports, functions and overloads, local bindings, object literals, property access, typed callbacks, explicit receiver methods, assignments, returns and branches. The frontend rejects cycles in runtime imports and reports unsupported syntax with its TypeScript file and line. Use explicit comparisons in conditions where JavaScript and Lua disagree on truthiness. The Signal intrinsic admits a canonical SDK declaration and checks the implementation fingerprint. A structurally similar user class remains outside this subset.
 
 The [scope fixture](../examples/native-compiler/scope.ts) builds with the real [context](../src/context.ts) and [WoW protection adapter](../wow/protect.ts). A direct call can bind several locals when its return signature uses the SDK's generated Lua ABI. Lua supplies the values in one assignment, preserving false and nil slots. A constant result index selects a single result without building a table. Explicit receiver methods require a member call. Global `pcall` is available through the canonical protection adapter.
 
@@ -41,7 +49,9 @@ Reactive dependencies keep their numeric ID in an ordinary record beside the own
 
 Include `builder/native-lua.d.ts` in the project configuration to use the compiler's Lua declarations for multiple results, raw tables and iterators. Lua table operations lower to indexed reads or writes on a Lua table. `has` tests for nil, so false remains present. `LuaMap` and `LuaSet` iterate with Lua `pairs`. Canonical declaration paths distinguish these operations from user methods with the same names.
 
-The compiler can build the public WoW adapter and mount a TSX view with reactive or manual bindings. The Lua regression covers scope disposal, protected parents and rendered geometry. Keep standalone artifacts out of the production TOC until the full addon regression passes.
+Declare stateful Lua iterators as `LuaIterable<T, S>`, where `S` is the state type. A function typed as `LuaIterable<T>` returns a single iterator closure. A WoW pool wrapper that forwards an iterator, a state table, and a starting key needs the state type on its return signature to preserve all three Lua results.
+
+The compiler can build the public WoW adapter and mount a TSX view with reactive or manual bindings. The Lua regression covers scope disposal, protected parents and rendered geometry. Validate the full addon when changing compiler or SDK versions.
 
 The native view regression also covers synchronous initial CSS layout and decorative image layers from the Trial runtime. Initial geometry is visible before mount returns; later layer updates reuse textures, unchanged layers avoid native writes, and disposal stops the binding. The same fixture runs on both backends.
 
