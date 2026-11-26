@@ -204,3 +204,26 @@
     font-size: 14px;
     color: $text;
 }
+
+.hudTray {
+    background-color: $panel;
+    border: 1px solid $line;
+    border-radius: 8px;
+}
+
+.hudControl {
+    background-color: $raised;
+    border: 1px solid $line;
+    border-radius: 6px;
+}
+
+.hudControl:hover,
+.hudSlot:hover {
+    border-color: $gold;
+}
+
+.hudSlot {
+    background-color: $panel;
+    border: 1px solid $line;
+    border-radius: 6px;
+}

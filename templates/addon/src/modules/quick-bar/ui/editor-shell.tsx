@@ -1,4 +1,4 @@
-import type { Binding, UIElement } from "@kumi/core";
+import type { Binding, NodeRef, UIElement } from "@kumi/core";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
 import { Glyph } from "../../../shared/ui/Glyph";
@@ -9,12 +9,13 @@ interface EditorShellProps {
     readonly content: UIElement;
     readonly feedback: Binding<string>;
     readonly footerActions: UIElement;
+    readonly ref?: NodeRef<"frame">;
 }
 
-function editorShell(props: EditorShellProps) {
+export function EditorShell(props: EditorShellProps) {
     const { context } = props;
     return (
-        <div className={styles.editor}>
+        <div className={styles.editor} nodeRef={props.ref}>
             <div nativeRoundedArt className={styles.header}>
                 <span className={styles.brand}>KUMI DEMO</span>
                 <span className={styles.title}>Quick bar</span>
@@ -35,5 +36,3 @@ function editorShell(props: EditorShellProps) {
         </div>
     );
 }
-
-export { editorShell as EditorShell };

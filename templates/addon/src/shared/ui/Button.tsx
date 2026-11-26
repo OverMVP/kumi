@@ -1,5 +1,5 @@
 
-import type { Binding, ClassNames, ElementRef, UINode } from "@kumi/core";
+import type { Binding, ClassNames, NodeRef, UINode } from "@kumi/core";
 import styles from "@kumi/styles/shared/ui/Controls";
 
 interface ButtonProps {
@@ -11,15 +11,17 @@ interface ButtonProps {
     disabled?: Binding<boolean>;
     classes?: ClassNames;
     onClick(this: void): void;
-    ref?: ElementRef<"button">;
+    onReceiveDrag?(this: void): void;
+    ref?: NodeRef<"button">;
     children?: UINode;
 }
 
-export function Button({ width, height = 28, label, accessibleLabel, checked, disabled, classes, onClick, ref, children }: ButtonProps) {
+export function Button(props: ButtonProps) {
+    const { width, height = 28, label, accessibleLabel, checked, disabled, classes, onClick, children } = props;
     const ariaLabel = accessibleLabel ?? (typeof label === "string" ? label : undefined);
     return (
         <button unstyled width={width} height={height} ariaLabel={ariaLabel} checked={checked}
-            disabled={disabled} onClick={onClick} ref={ref} className={classes ?? styles.control}>
+            disabled={disabled} onClick={onClick} onReceiveDrag={props.onReceiveDrag} nodeRef={props.ref} className={classes ?? styles.control}>
             {label === undefined ? children : <span width={width - 8} height={height} align="CENTER" value={label} />}
         </button>
     );

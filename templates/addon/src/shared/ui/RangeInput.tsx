@@ -1,4 +1,4 @@
-import type { Binding } from "@kumi/core";
+import type { Binding, NodeRef } from "@kumi/core";
 import type { NativeViewOptions } from "@kumi/wow";
 import styles from "@kumi/styles/shared/ui/Controls";
 import { Glyph } from "./Glyph";
@@ -10,12 +10,13 @@ interface RangeInputProps {
     max: number;
     value: Binding<number>;
     disabled?: Binding<boolean>;
+    ref?: NodeRef<"range">;
     onChange(this: void, value: number): void;
 }
 
-export function RangeInput({ label, width, min, max, value, disabled, onChange }: RangeInputProps) {
-    return <input type="range" hideLabel width={width} height={24} min={min} max={max} step={1} label={label}
-        value={value} disabled={disabled} onChange={onChange} />;
+export function RangeInput(props: RangeInputProps) {
+    return <input type="range" hideLabel width={props.width} height={24} min={props.min} max={props.max} step={1}
+        label={props.label} value={props.value} disabled={props.disabled} nodeRef={props.ref} onChange={props.onChange} />;
 }
 
 export const rangeSkin: NonNullable<NativeViewOptions["rangeSkin"]> = {

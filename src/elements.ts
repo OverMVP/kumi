@@ -34,6 +34,10 @@ export interface Anchor {
 }
 
 export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
+export type TextureSource = string | number | undefined;
+export type TextureCoordinates = readonly [left: number, right: number, bottom: number, top: number];
+export type ActionSlot = Readonly<{ kind: "item" | "spell" | "toy"; id: number }>;
+export type CooldownValue = Readonly<{ start: number; duration: number; rate: number }>;
 
 declare const nativeStatusBarValue: unique symbol;
 
@@ -170,6 +174,14 @@ interface NativeProps {
         nativeDesaturated?: Binding<boolean>;
         ref?: ElementRef<"image">;
     };
+    texture: Omit<NativeProps["image"], "src"> & {
+        src: Binding<TextureSource>;
+        texCoords?: TextureCoordinates;
+        onSourceChange?(this: void, source: TextureSource): void;
+    };
+    cooldown: NativeLayout & {
+        value: Binding<CooldownValue | undefined>;
+    };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
         ref?: ElementRef<"scrollview">;
@@ -206,6 +218,11 @@ interface NativeProps {
         disabled?: Binding<boolean>;
         checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
+        secureAction?: Binding<ActionSlot | undefined>;
+        onReceiveDrag?(this: void): Result<boolean> | void;
+        onMove?(this: void, x: number, y: number): void;
+        onMoveEnd?(this: void, x: number, y: number): void;
+        onMoveCancel?(this: void): void;
         onDrag?(this: void, offsetY: number): void;
         onDragEnd?(this: void, offsetY: number): void;
         onDragCancel?(this: void): void;
@@ -216,6 +233,7 @@ interface NativeProps {
         label?: string;
         placeholder?: string;
         unstyled?: boolean;
+        nativeImageLayers?: Binding<readonly NativeImageLayer[]>;
         nativeRoundedArt?: true;
         disabled?: Binding<boolean>;
         maxLetters?: number;

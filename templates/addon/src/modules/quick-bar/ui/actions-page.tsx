@@ -4,8 +4,9 @@ import { computed, ref } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
 import { SearchField } from "../../../shared/ui/SearchField";
-import { actionIcon, bindActionDrop } from "../api/actions";
-import { observeSearchCatalog, searchActions, type SearchResult } from "../api/search";
+import { actionIcon } from "../api/actions";
+import { observeSearchCatalog } from "../api/search";
+import { searchActions, type SearchResult } from "../model/search";
 import { readSlot, slotKeys, type ActionKind } from "../model/state";
 import { ActionIcon } from "./ActionIcon";
 import type { EditorContext } from "./editor-context";
@@ -19,8 +20,8 @@ const sources = [
 
 const sourceNames: Record<ActionKind, string> = { item: "Bag item", spell: "Spell", toy: "Toy" };
 
-export function actionsPage(this: void, context: EditorContext) {
-    const { store, scope, commands } = context;
+export function ActionsPage(props: EditorContext) {
+    const { store, scope } = props;
     const count = store.appearance.count;
     const selected = ref(0);
     const kind = ref<ActionKind>("item");
@@ -44,11 +45,11 @@ export function actionsPage(this: void, context: EditorContext) {
     }
 
     scope.onDispose(() => { scope.frameJobs.cancel(searchJob); });
-    observeSearchCatalog(context.events, scope, queueSearch);
+    observeSearchCatalog(props.events, scope, queueSearch);
 
     function pick(slot: number) {
         selected.value = slot;
-        const dropped = commands.drop(slot);
+        const dropped = store.drop(slot);
         if (!dropped.ok) message.value = dropped.reason;
         else if (dropped.value) message.value = "Assigned to slot " + String(slot + 1);
     }
@@ -56,7 +57,7 @@ export function actionsPage(this: void, context: EditorContext) {
     function assign() {
         const id = actionId.value;
         if (id === 0) return;
-        const result = commands.assign(selected.value, { kind: kind.value, id });
+        const result = store.assign(selected.value, { kind: kind.value, id });
         message.value = result.ok ? "Assigned to slot " + String(selected.value + 1) : result.reason;
     }
 
@@ -67,16 +68,16 @@ export function actionsPage(this: void, context: EditorContext) {
         slotButtons.push(
             <Button width={42} height={42} classes={styles.slot} checked={computed(() => selected.value === slot)}
                 accessibleLabel={"Slot " + String(slot + 1)} onClick={() => pick(slot)}
-                ref={button => bindActionDrop(scope, button, () => pick(slot))}>
-                <ActionIcon size={36} scope={scope} reduced={store.field("reducedMotion")} read={() => actionIcon(readSlot(stored.value))} />
+                onReceiveDrag={() => pick(slot)}>
+                <ActionIcon size={36} reduced={store.field("reducedMotion")} read={() => actionIcon(readSlot(stored.value))} />
             </Button>,
         );
     }
 
     const empty = computed(() => results.value.length === 0);
     const emptyText = computed(() => query.value.value === "" ? "Enter a name or ID, or drop an action onto a slot." : "No matching actions.");
-    const assignDisabled = computed(() => context.locked.value || actionId.value === 0);
-    const footer = computed(() => context.locked.value ? "Editing resumes after combat." : message.value || "Drag an action onto any slot");
+    const assignDisabled = computed(() => props.locked.value || actionId.value === 0);
+    const footer = computed(() => props.locked.value ? "Editing resumes after combat." : message.value || "Drag an action onto any slot");
 
     const content = (
         <div className={styles.body}>
@@ -100,7 +101,7 @@ export function actionsPage(this: void, context: EditorContext) {
                         query.onChange(value);
                         message.value = "";
                         queueSearch();
-                    }} onEnter={() => { refresh(); assign(); }} onEscape={context.close} />
+                    }} onEnter={() => { refresh(); assign(); }} onEscape={props.close} />
             </div>
             <div className={styles.results}>
                 <span className={styles.copy} shown={empty} value={emptyText} />
@@ -109,7 +110,7 @@ export function actionsPage(this: void, context: EditorContext) {
                         checked={computed(() => row.id === actionId.value)} accessibleLabel={row.name}
                         onClick={() => { actionId.value = row.id; }}>
                         <div className={styles.resultBody}>
-                            <ActionIcon size={32} scope={scope} read={() => row.icon} />
+                            <ActionIcon size={32} read={() => row.icon} />
                             <div className={styles.resultCopy}>
                                 <span className={styles.resultName} value={row.name} />
                                 <span className={styles.resultKind} value={computed(() => sourceNames[kind.value])} />
@@ -123,12 +124,11 @@ export function actionsPage(this: void, context: EditorContext) {
     const footerActions = (
         <>
             <Button width={96} label="Assign" disabled={assignDisabled} classes={styles.primary} onClick={assign} />
-            <Button width={78} label="Clear" disabled={context.locked} onClick={() => {
-                const result = commands.assign(selected.value);
+            <Button width={78} label="Clear" disabled={props.locked} onClick={() => {
+                const result = store.assign(selected.value);
                 message.value = result.ok ? "Slot cleared" : result.reason;
             }} />
         </>
     );
-    const props = { context, content, feedback: footer, footerActions };
-    return <EditorShell {...props} />;
+    return <EditorShell context={props} content={content} feedback={footer} footerActions={footerActions} ref={props.ref} />;
 }

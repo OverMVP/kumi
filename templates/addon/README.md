@@ -70,8 +70,8 @@ src/
 ├── modules/quick-bar/
 │   ├── quick-bar.module.ts      Feature dependencies and public service
 │   ├── model/                   Slot IDs, saved values, and defaults
-│   ├── services/                Settings changes and feature lifecycle
-│   ├── api/                     SavedVariables, search, cursor, and secure buttons
+│   ├── services/                Feature activation and scoped mounts
+│   ├── api/                     Thin WoW catalog, persistence and host adapters
 │   └── ui/                      Actions and Appearance pages, router, and feature SCSS
 └── shared/
     ├── ui/                      Button, Glyph, SearchField, RangeInput, and Toggle
@@ -81,18 +81,13 @@ src/
 
 [The entry point](src/app/main.ts) calls `startAddon(AppModule)`. The runtime activates the [app module](src/app/app.module.ts) after login. The app module imports the feature. A larger addon can add more modules at this boundary.
 
-[QuickBarModule](src/modules/quick-bar/quick-bar.module.ts) registers two decorated service classes and a named provider for the setup-store factory. `ModuleType` derives the type of the module's public services from its metadata.
+[QuickBarModule](src/modules/quick-bar/quick-bar.module.ts) registers a decorated service and a named provider for the setup-store factory. The provider passes plain defaults to the persistence adapter. `ModuleType` derives the public service types from the metadata.
 
 ```ts
-function createQuickBarStoreFactory(this: void) {
-    return defineQuickBarStore(createQuickBarStorage());
-}
-
 const metadata = {
     id: "kumi/demo/quick-bar",
     providers: [
         { provide: QuickBarStore, inject: [], useFactory: createQuickBarStoreFactory },
-        QuickBarSettingsService,
         QuickBarService,
     ],
     exports: { quickBar: QuickBarService },
@@ -104,7 +99,7 @@ export class QuickBarModule extends ModuleType<typeof metadata> {}
 
 ## 4. Inject a service and mount the feature
 
-[QuickBarService](src/modules/quick-bar/services/quick-bar.service.ts) owns the lifecycle. It creates the editor and arranges for the native HUD to mount outside combat. [QuickBarSettingsService](src/modules/quick-bar/services/quick-bar-settings.service.ts) injects the store factory and owning module scope. It validates WoW commands from either surface before calling the store actions. Both surfaces receive the same store instance.
+[QuickBarService](src/modules/quick-bar/services/quick-bar.service.ts) opens the setup store under its injected scope and mounts the editor and HUD. Both receive the same instance. The store owns slot validation, assignment, cursor drops, and settings writes. Its actions consume the feature's WoW adapters.
 
 ```ts
 @Injectable()
@@ -113,13 +108,13 @@ export class QuickBarService {
         @Inject(addonRuntime) private readonly runtime: Runtime,
         @Inject(moduleEvents) private readonly events: EventApi,
         @Inject(moduleScope) private readonly scope: RuntimeScope,
-        @Inject(QuickBarSettingsService) private readonly settings: QuickBarSettingsService,
+        @Inject(QuickBarStore) private readonly useStore: BarStoreFactory,
     ) {}
     // onModuleInit opens the editor and requests the protected HUD mount.
 }
 ```
 
-In this provider `@Inject` names the runtime, event API, scope, and settings service tokens explicitly. A decorated service class can also infer the token for a concrete constructor parameter imported as a value. Add a new service by decorating its class with `@Injectable()` and listing it in the module's `providers`. Use the injected scope for subscriptions and cleanup. Bring the constructor's tokens into scope in the module that provides the class so the compiler can resolve them. The starter enables TypeScript's `experimentalDecorators`. Kumi compiles the declarations and constructor bindings as part of the native build.
+In this provider `@Inject` names the runtime, event API, scope, and store factory tokens explicitly. A decorated service class can also infer the token for a concrete constructor parameter imported as a value. Add a new service by decorating its class with `@Injectable()` and listing it in the module's `providers`. Use the injected scope for subscriptions and cleanup. Bring the constructor's tokens into scope in the module that provides the class so the compiler can resolve them. The starter enables TypeScript's `experimentalDecorators`. Kumi compiles the declarations and constructor bindings as part of the native build.
 
 ## 5. Compose shared controls and feature SCSS
 
@@ -156,17 +151,18 @@ In this provider `@Inject` names the runtime, event API, scope, and settings ser
 
 [The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The store publishes changed field refs after that write succeeds.
 
-[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) initializes `useForm` from `store.appearance`. The registered count field supplies a reactive value to the shared [RangeInput](src/shared/ui/RangeInput.tsx). Each edit goes through the settings service. The form uses `store.field(key)` and the HUD observes the fields it needs.
+[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) passes the setup store directly to `useForm`. The form reads reactive fields and persists edits through `store.patch`. The registered count field supplies the value and callback to the shared [RangeInput](src/shared/ui/RangeInput.tsx).
 
 ```tsx
+const form = useForm<Appearance>({ defaultValues: appearanceDefaults(), values: props.store });
 const slots = form.register("count");
 ```
 
 ```tsx
-{setting("Slots", slots.value, 1, 10, "", slots.onChange)}
+<RangeSetting label="Slots" value={slots.value} min={1} max={10} locked={props.locked} onChange={slots.onChange} />
 ```
 
-`useForm` uses `store.field` as its read source and the guarded `appearance` action as its write source. The HUD reacts to store changes even when they come from a different caller. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
+`useForm` uses `store.field` as its read source and guarded `store.patch` as its write source. The HUD reacts to store changes even when they come from a different caller. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
 
 ## 7. Route between Actions and Appearance
 
@@ -180,11 +176,11 @@ const pages = createRouter({
 });
 ```
 
-When a main tab changes, `navigate` disposes the old native view and renders the new route with the store and settings service. The [Actions page](src/modules/quick-bar/ui/actions-page.tsx) uses a local ref for the active Bags, Spells or Toys source. Switching source clears the search and cancels its pending job while preserving the selected slot. [The search adapter](src/modules/quick-bar/api/search.ts) queries the WoW catalog.
+When a main tab changes, `navigate` disposes the old native view and renders the new route with the shared store. The [Actions page](src/modules/quick-bar/ui/actions-page.tsx) uses a local ref for the active Bags, Spells or Toys source. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts).
 
 ## 8. Follow a drop into a secure slot
 
-[The HUD adapter](src/modules/quick-bar/api/hud.ts) prepares ten secure action buttons and shows the configured count. A drop uses the same service as **Assign** in the editor. The service validates the payload, saves the new slot and clears the cursor on success. Its state change wakes the scoped HUD observer. The `api/` adapters wrap `@kumi/wow`. The HUD uses its `createProtectedLayoutUpdate` for operations that must wait until combat ends.
+[The JSX HUD](src/modules/quick-bar/ui/hud.tsx) declares ten secure action buttons and binds their visibility to the configured count. A drop calls the same store that handles **Assign** in the editor. The store validates the payload, saves the new slot, and clears the cursor on success. Declare FileID art with `<texture>`, countdowns with `<cooldown>`, and secure activation with a button's `secureAction` binding. [The host adapter](src/modules/quick-bar/api/hud.ts) exposes the SDK's protected mount. The renderer owns native button identity, writes and combat deferral. CSS owns the slot, tray and control paint.
 
 To test the whole path, drop a learned spell on a slot, switch to a vertical bar, and run `/reload`. The spell and the layout should both return. Then open the editor and clear the slot through **Actions**.
 

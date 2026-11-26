@@ -1,4 +1,4 @@
-import { api, createRoundedTextures, readFontPath, type FontString, type Frame, type FrameMap, type Texture } from "@kumi/wow";
+import { api, createLocaleFont, createRoundedTextures } from "@kumi/wow";
 
 const base = "Interface\\AddOns\\__ADDON_NAME__\\Art\\";
 const white = "Interface\\Buttons\\WHITE8X8";
@@ -16,28 +16,4 @@ export const rounded = createRoundedTextures({
     stretched: api.Enum.UITextureSliceMode.Stretched,
 });
 
-export function pixelAligned(texture: Texture) {
-    texture.SetSnapToPixelGrid?.(false);
-    texture.SetTexelSnappingBias?.(0);
-}
-
-export function drawGlyph(parent: Frame, name: string, size: number, x?: number) {
-    const texture = parent.CreateTexture(undefined, "ARTWORK");
-    const point = x === undefined ? "CENTER" : "LEFT";
-    texture.SetPoint(point, parent, point, x ?? 0, 0);
-    texture.SetSize(size, size);
-    texture.SetTexture(artwork(name).path);
-    texture.SetVertexColor(0.65, 0.74, 0.83, 1);
-    pixelAligned(texture);
-    return texture;
-}
-
-export function uiFont(text: FontString | FrameMap["EditBox"], size: number) {
-    const previous = readFontPath(text);
-    // WoW uses different font families for some scripts. Keep the client's fallback for those locales.
-    const locale = api.GetLocale();
-    const path = locale === "ruRU" || locale === "koKR" || locale === "zhCN" || locale === "zhTW"
-        ? previous ?? sans : sans;
-    if (!text.SetFont(path, size, "") && previous !== undefined && path !== previous) text.SetFont(previous, size, "");
-    text.SetShadowOffset(0, 0);
-}
+export const uiFont = createLocaleFont(sans);

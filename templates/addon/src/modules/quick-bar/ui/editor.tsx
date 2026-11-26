@@ -7,10 +7,10 @@ import { rangeSkin } from "../../../shared/ui/RangeInput";
 import { searchSkin, styleSearchInput } from "../../../shared/ui/SearchField";
 import { createEditorHost } from "../api/editor-host";
 import type { BarStore } from "../model/state";
-import type { QuickBarSettingsService } from "../services/quick-bar-settings.service";
-import { actionsPage } from "./actions-page";
-import { appearancePage } from "./appearance-page";
-import type { EditorPage } from "./editor-context";
+
+import { ActionsPage } from "./actions-page";
+import { AppearancePage } from "./appearance-page";
+import type { EditorContext, EditorPage } from "./editor-context";
 
 export interface Editor {
     toggle(this: void): void;
@@ -19,14 +19,16 @@ export interface Editor {
 const width = 520;
 const height = 464;
 
+function renderActions(this: void, props: EditorContext) { return <ActionsPage {...props} />; }
+function renderAppearance(this: void, props: EditorContext) { return <AppearancePage {...props} />; }
+
 const pages = createRouter({
-    pages: { "./actions/page.tsx": { default: actionsPage }, "./appearance/page.tsx": { default: appearancePage } },
+    pages: { "./actions/page.tsx": { default: renderActions }, "./appearance/page.tsx": { default: renderAppearance } },
     layouts: {},
     paths: ["/actions", "/appearance"] as const,
 });
 
-export function createEditor(runtime: Runtime, scope: RuntimeScope, events: EventApi, store: BarStore,
-    commands: QuickBarSettingsService): Result<Editor> {
+export function createEditor(runtime: Runtime, scope: RuntimeScope, events: EventApi, store: BarStore): Result<Editor> {
     if (!pages.ok) return pages;
     const router = pages.value;
     const nativeHost = createEditorHost(scope, events, width, height);
@@ -46,7 +48,7 @@ export function createEditor(runtime: Runtime, scope: RuntimeScope, events: Even
         page = path;
         host.show();
         const mounted = host.mount(runtime, viewScope => router.render(path,
-            { scope: viewScope, store, events, commands, locked: host.locked, path, navigate, close })!, {
+            { scope: viewScope, store, events, locked: host.locked, path, navigate, close })!, {
             cssFlow: true, initialLayout: "sync", rounded, rangeSkin, fontSize: uiFont,
             input: styleSearchInput,
             inputSkin: searchSkin,
