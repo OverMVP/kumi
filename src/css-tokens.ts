@@ -11,25 +11,30 @@ type Bag = Record<Field, unknown>;
 function digit(code: number) { return code >= 48 && code <= 57; }
 
 function decimal(text: string): number | undefined {
+    const length = text.length;
     const start = text.startsWith("-") || text.startsWith("+") ? 1 : 0;
     let index = start;
-    while (digit(text.charCodeAt(index))) index++;
+    while (index < length && digit(text.charCodeAt(index))) index += 1;
     const hasWhole = index > start;
-    if (text.charCodeAt(index) === 46) {
-        const fraction = ++index;
-        while (digit(text.charCodeAt(index))) index++;
+    if (index < length && text.charCodeAt(index) === 46) {
+        index += 1;
+        const fraction = index;
+        while (index < length && digit(text.charCodeAt(index))) index += 1;
         if (fraction === index) return;
     } else if (!hasWhole) return;
-    const separator = text.charCodeAt(index);
-    if (separator === 69 || separator === 101) {
-        index++;
-        const sign = text.charCodeAt(index);
-        if (sign === 43 || sign === 45) index++;
+    if (index < length) {
+        const separator = text.charCodeAt(index);
+        if (separator !== 69 && separator !== 101) return;
+        index += 1;
+        if (index < length) {
+            const sign = text.charCodeAt(index);
+            if (sign === 43 || sign === 45) index += 1;
+        }
         const exponent = index;
-        while (digit(text.charCodeAt(index))) index++;
+        while (index < length && digit(text.charCodeAt(index))) index += 1;
         if (exponent === index) return;
     }
-    if (index !== text.length) return;
+    if (index !== length) return;
     const number = Number(text);
     return Number.isFinite(number) ? number : undefined;
 }
