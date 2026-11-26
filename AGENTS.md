@@ -2,6 +2,7 @@
 
 - Follow [the shared Lua runtime contract](docs/shared-lua-runtime.md) when generating or loading addon bundles.
 - Resolve addon routes and ambient UI declarations from a source root selected by the addon entry. A project with entries in `src/app` can build from its own repository root. Older nested projects still use `dev/uikit/src`.
+- Keep the npm artifact limited to the public SDK, compiler inputs, CLI, and starter template. Keep Cargo outputs and addon builds outside the publish inventory. Check the packed artifact by initializing and compiling a standalone addon.
 - Native compilation rejects ambient values without a verified host binding. Check actual native calls and scoped cleanup in the Lua 5.1 regressions before adding an adapter to the compiled surface.
 
 - Keep TSX, reactive scheduling, context, and themes in `src/`. It has no game, DOM, or addon dependencies.

@@ -1,7 +1,16 @@
 {
-  "name": "kumi",
+  "name": "@overmvp/kumi",
   "version": "0.1.0",
-  "private": true,
+  "description": "TypeScript and TSX toolkit and native Lua compiler for World of Warcraft addons",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
+  "engines": { "node": ">=24" },
+  "bin": { "kumi": "scripts/kumi-cli.mjs" },
+  "files": [
+    "animation", "builder", "config.ts", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
+    "scripts/kumi-cli.mjs", "scripts/link-addons.mjs", "templates/addon"
+  ],
+  "publishConfig": { "access": "public" },
   "scripts": {
     "check": "tsc -p tsconfig.json && node scripts/check-parity.mjs",
     "check:starter": "node scripts/check-starter.mjs",

@@ -55,9 +55,8 @@ async function checkedProgram() {
     }
     const original = ts.createProgram(paths, options, host);
     diagnostics(ts.getPreEmitDiagnostics(original));
-    const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile
-        && !/[\\/]node_modules[\\/]/i.test(file.fileName) && (file.text.includes("@") || file.text.includes("secureSnippet") || file.fileName.endsWith(".tsx"))
-        && (inRoot(workspaceRoot, file.fileName) || inRoot(sdkRoot, file.fileName))).map(file => file.fileName);
+    const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile && compilerOwnsPath(file.fileName)
+        && (file.text.includes("@") || file.text.includes("secureSnippet") || file.fileName.endsWith(".tsx"))).map(file => file.fileName);
     if (!candidates.length) return original;
     const [{ transformSecureSnippets }, { transformModuleDeclarations }, { transformJsx }] = await Promise.all([
         frontend("secure-snippet"), frontend("module-declarations"), frontend("jsx-lists"),
@@ -2928,6 +2927,11 @@ function inRoot(root, file) {
     return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
 }
 
+function compilerOwnsPath(path) {
+    const root = inRoot(sdkRoot, path) ? sdkRoot : workspaceRoot;
+    return inRoot(root, path) && !relative(root, path).split(/[\\/]/).some(part => part.toLowerCase() === "node_modules");
+}
+
 function usesAddonUi(file, symbol) {
     const jsx = file.fileName.endsWith(".tsx") && [options.jsxFactory, options.jsxFragmentFactory]
         .some(factory => factory?.startsWith("UI."));
@@ -3142,7 +3146,7 @@ function moduleInitializer(node) {
 async function visit(file, origin) {
     const path = realpathSync(file.fileName);
     if (ids.has(path)) return ids.get(path);
-    if ((!inRoot(workspaceRoot, path) && !inRoot(sdkRoot, path)) || /[\\/]node_modules[\\/]/i.test(path)) {
+    if (!compilerOwnsPath(path)) {
         unsupported(origin, "Runtime module outside project or SDK");
     }
     const active = stack.indexOf(path);

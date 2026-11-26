@@ -2,6 +2,18 @@
 
 kumi is a TypeScript and TSX toolkit for World of Warcraft addons. It provides a platform-independent UI runtime and a typed adapter for WoW Lua. Host applications choose their renderer, event transport, and packaging.
 
+## Create an addon
+
+```sh
+npx @overmvp/kumi init MyAddon
+cd MyAddon
+npm install
+npm run check
+npm run build
+```
+
+The starter includes TypeScript, TSX, ESLint, a Retail TOC and a native Lua 5.1 build. For the build, install Rust with Cargo and set `KUMI_WOW_DOCS` to an export for the targeted client. Run `npm run link -- "<WoW Retail>/Interface/AddOns"` to link the built addon into an existing AddOns directory.
+
 [Build the Retail starter](docs/getting-started.md#build-the-starter) to compile a reactive TSX counter into a standalone Lua addon.
 
 | Directory | Responsibility |

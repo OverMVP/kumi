@@ -1,0 +1,4 @@
+## Interface: 120105
+## Title: __ADDON_NAME__
+
+__ADDON_NAME__.lua
