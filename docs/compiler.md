@@ -5,10 +5,14 @@
 The [npm starter](getting-started.md) uses Kumi's compiler for its addon build. To run it directly in an npm-generated project, first generate the WoW API declarations with `npm run prepare:types`, then run:
 
 ```sh
-npm exec -- kumi pack compile src/app/main.tsx --tsconfig tsconfig.json --addon-entry --compile-output build/addons/MyAddon/MyAddon.lua
+npm exec -- kumi pack compile src/app/main.ts --tsconfig tsconfig.json --addon-entry --compile-output build/addons/MyAddon/MyAddon.lua
 ```
 
-`npm run build` also copies the TOC. The commands below run the compiler from the SDK source checkout.
+`npm run build` also stages the TOC and generated demo textures. Run it with `--target` or `--toc` to select the interface number. [Build targets](getting-started.md#put-the-build-in-addons)
+
+The starter uses automatic JSX with `jsx: "react-jsx"` and `jsxImportSource: "@kumi/core"`. Import your components and hooks as usual. Kumi supplies the element and fragment factories. [Styled TSX example](examples.md#create-a-reactive-ui-component)
+
+The commands below run the compiler from the SDK source checkout.
 
 ```powershell
 npm ci
@@ -47,7 +51,7 @@ The reactive kernel uses private collection types from `src/owned-collections.ts
 
 Reactive dependencies keep their numeric ID in an ordinary record beside the owned observer Set. Revision checks use those IDs without a Map lookup. The compiler continues to reject arbitrary property writes on collection objects. Disposal clears the observers and removes the recorded dependencies.
 
-Include `builder/native-lua.d.ts` in the project configuration to use the compiler's Lua declarations for multiple results, raw tables and iterators. Lua table operations lower to indexed reads or writes on a Lua table. `has` tests for nil, so false remains present. `LuaMap` and `LuaSet` iterate with Lua `pairs`. Canonical declaration paths distinguish these operations from user methods with the same names.
+Include `builder/native-lua.d.ts` in the project configuration to use the compiler's Lua declarations for multiple results, raw tables and iterators. Use `LuaIterable<T, S>` for a native iterator with state of type `S`. `LuaIterable<T>` describes a single iterator closure. Lua table operations lower to indexed reads or writes on a Lua table. `has` tests for nil, so false remains present. `LuaMap` and `LuaSet` iterate with Lua `pairs`. Canonical declaration paths distinguish these operations from user methods with the same names.
 
 The compiler can build the public WoW adapter and mount a TSX view with reactive or manual bindings. The Lua regression covers scope disposal, protected parents and rendered geometry. Keep standalone artifacts out of the production TOC until the full addon regression passes.
 

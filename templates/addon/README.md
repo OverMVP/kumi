@@ -1,0 +1,199 @@
+# __ADDON_NAME__ · Build the Kumi Demo quick bar
+
+Build a World of Warcraft Retail bar that starts with six slots. Drag in a bag item, a collected toy, or a learned spell such as a Mythic+ dungeon portal. Build the starter first, then follow one assignment and one settings change through the source.
+
+## 1. Create the project with npx
+
+Install Node.js 24 or newer and Rust with Cargo. Get a complete Blizzard UI documentation export for the Retail build you want to target. In PowerShell, point `KUMI_WOW_DOCS` to that export in the same terminal you use to build.
+
+```powershell
+node --version
+cargo --version
+$env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
+npm view @overmvp/kumi version
+```
+
+If you have the installed client and CASCConsole, you can leave `KUMI_WOW_DOCS` unset and supply the install directory through `KUMI_WOW_INSTALL` and the executable through `KUMI_WOW_EXTRACTOR`. Kumi uses them when it generates the API declarations.
+
+Use Kumi 0.2.0 or a newer release that ships this Quick Bar starter. If your registry has an earlier release, follow [Try the starter from a local SDK archive](#try-the-starter-from-a-local-sdk-archive). If you are already in a project created by `init`, start with `npm install`.
+
+```powershell
+npx --yes @overmvp/kumi init __ADDON_NAME__
+Set-Location __ADDON_NAME__
+npm install
+npm run check
+npm run build
+```
+
+`init` creates the project folder, pins the SDK in `package.json`, and writes a matching TOC and SavedVariables name. `check` generates any missing WoW declarations and the typed style classes, then runs TypeScript and ESLint. `build` runs Kumi's compiler on `src/app/main.ts` and stages the Lua 5.1 bundle, TOC, and textures together.
+
+## 2. Load it in WoW
+
+`npm run build` defaults to Retail and uses the interface number from the source TOC. Select the client explicitly when needed.
+
+```powershell
+npm run build -- --target retail
+npm run build -- --target forever
+npm run build -- --toc 16001
+```
+
+The Forever target writes `## Interface: 16001` to the built TOC. An explicit `--toc` number takes priority over either target. Both options leave the source TOC in place. Build with one target at a time per project. Use `_forever_/Interface/AddOns` in the link command when testing on Forever.
+
+The build produces this folder. Keep the Lua file, TOC, and `Art/` together.
+
+```text
+build/addons/__ADDON_NAME__/
+├── __ADDON_NAME__.toc
+├── __ADDON_NAME__.lua
+└── Art/
+    ├── Search.tga
+    └── …
+```
+
+For a development install on Windows, create a junction in your client’s `Interface/AddOns` directory. Subsequent builds update the linked addon. For a standalone install, copy the built folder into the same directory. The link command checks for a built folder with a matching TOC and refuses to replace an existing addon folder.
+
+```powershell
+$addons = "D:/Games/World of Warcraft/_retail_/Interface/AddOns"
+npm run link -- "$addons" --dry-run
+npm run link -- "$addons"
+```
+
+Enable the addon in WoW and log in. Outside combat, drag an action onto the bar or open the gear, select a slot, and search by name or ID. Switching between **Bags**, **Spells**, and **Toys** clears the search. Toy names follow the client's Toy Box filters. The ID of an owned toy also works. In **Appearance**, change the slot count and drag the grip to move the bar. Rebuild and use `/reload` to see code or style changes. If you copied the addon, copy the new build before reloading.
+
+## 3. Lay out the app and feature module
+
+```text
+src/
+├── app/
+│   ├── main.ts                  Startup and login lifecycle
+│   └── app.module.ts            Root module, imports QuickBarModule
+├── modules/quick-bar/
+│   ├── quick-bar.module.ts      Feature dependencies and public service
+│   ├── model/                   Slot IDs, saved values, and defaults
+│   ├── services/                Settings changes and feature lifecycle
+│   ├── api/                     SavedVariables, search, cursor, and secure buttons
+│   └── ui/                      Actions and Appearance pages, router, and feature SCSS
+└── shared/
+    ├── ui/                      Button, Glyph, SearchField, RangeInput, and Toggle
+    └── styles/                  Sass design tokens
+```
+
+[The entry point](src/app/main.ts) calls `startAddon(AppModule)`. The runtime activates the [app module](src/app/app.module.ts) after login. The app module imports the feature. A larger addon can add more modules at this boundary.
+
+[QuickBarModule](src/modules/quick-bar/quick-bar.module.ts) registers two decorated service classes. `ModuleType` derives the type of the module's public services from its metadata.
+
+```ts
+const metadata = {
+    id: "kumi/demo/quick-bar",
+    providers: [QuickBarSettingsService, QuickBarService],
+    exports: { quickBar: QuickBarService },
+} as const;
+
+@Module(metadata)
+export class QuickBarModule extends ModuleType<typeof metadata> {}
+```
+
+## 4. Inject a service and mount the feature
+
+[QuickBarService](src/modules/quick-bar/services/quick-bar.service.ts) owns the lifecycle. It creates the editor and arranges for the native HUD to mount outside combat. [QuickBarSettingsService](src/modules/quick-bar/services/quick-bar-settings.service.ts) owns the saved state and applies slot and appearance edits from both surfaces.
+
+```ts
+@Injectable()
+export class QuickBarService {
+    constructor(
+        @Inject(addonRuntime) private readonly runtime: Runtime,
+        @Inject(moduleEvents) private readonly events: EventApi,
+        @Inject(moduleScope) private readonly scope: RuntimeScope,
+        @Inject(QuickBarSettingsService) private readonly settings: QuickBarSettingsService,
+    ) {}
+    // onModuleInit opens the editor and requests the protected HUD mount.
+}
+```
+
+In this provider `@Inject` names the runtime, event API, scope, and settings service tokens explicitly. A decorated service class can also infer the token for a concrete constructor parameter imported as a value. Add a new service by decorating its class with `@Injectable()` and listing it in the module's `providers`. Use the injected scope for subscriptions and cleanup. Bring the constructor's tokens into scope in the module that provides the class so the compiler can resolve them. The starter enables TypeScript's `experimentalDecorators`. Kumi compiles the declarations and constructor bindings as part of the native build.
+
+## 5. Compose shared controls and feature SCSS
+
+[The editor shell](src/modules/quick-bar/ui/editor-shell.tsx) supplies the close callback and the context-specific style to [Button](src/shared/ui/Button.tsx). [Glyph](src/shared/ui/Glyph.tsx) renders a reusable texture. TSX uses Kumi's automatic JSX configuration.
+
+```tsx
+<Button width={26} height={26} accessibleLabel="Close" onClick={context.close} classes={styles.close}>
+    <Glyph name="Close" size={17} />
+</Button>
+```
+
+[QuickBar.module.scss](src/modules/quick-bar/ui/QuickBar.module.scss) defines the editor layout, slot styles, and close button variant. Shared controls use [Controls.module.scss](src/shared/ui/Controls.module.scss). Both import [shared Sass tokens](src/shared/styles/_tokens.scss).
+
+```scss
+.close {
+    background-color: $header;
+    border-radius: 4px;
+}
+
+.close:hover {
+    background-color: $raised;
+}
+```
+
+[The build script](scripts/build.mjs) discovers files ending in `.module.scss` and emits typed style modules under `build/styles`. For example, import `QuickBar.module.scss` from `@kumi/styles/modules/quick-bar/ui/QuickBar`. Edit the hover color and rebuild to see it in the client.
+
+### Package textures
+
+[The texture generator](scripts/art.mjs) writes TGA icons and rounded surfaces to the addon's `Art/` directory during the build. [The shared art adapter](src/shared/ui/native-art.ts) resolves them under `Interface\\AddOns\\__ADDON_NAME__\\Art\\`. Add a glyph by registering its name and shape in `writeArt` and passing that name to `Glyph`. [The feature's ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) displays WoW texture IDs and plays a scoped assignment animation that respects reduced motion.
+
+## 6. Bind the form to saved state
+
+[The model](src/modules/quick-bar/model/state.ts) defines the default count and appearance, validates IDs, and encodes a slot as a value such as `item:6948`. [The storage adapter](src/modules/quick-bar/api/storage.ts) opens a Kumi store backed by the `bar` key of the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). Use `store.field(slotKey)` to react to one slot and `store.snapshot()` when a command needs all the current values.
+
+[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) initializes `useForm` from that snapshot. The registered count field supplies a reactive value to the shared [RangeInput](src/shared/ui/RangeInput.tsx). Each edit goes through the settings service and refreshes the HUD when accepted.
+
+```tsx
+const slots = form.register("count");
+```
+
+```tsx
+{setting("Slots", slots.value, 1, 10, "", count => change({ count }))}
+```
+
+Each `change` calls the service's `appearance` command, then updates the form on success. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
+
+## 7. Route between Actions and Appearance
+
+[The editor router](src/modules/quick-bar/ui/editor.tsx) imports the two pages from the feature's `ui/` slice. The route entries point to those functions.
+
+```tsx
+const pages = createRouter({
+    pages: { "./actions/page.tsx": { default: actionsPage }, "./appearance/page.tsx": { default: appearancePage } },
+    layouts: {},
+    paths: ["/actions", "/appearance"] as const,
+});
+```
+
+When a main tab changes, `navigate` disposes the old native view and renders the new route with the store and settings service. The [Actions page](src/modules/quick-bar/ui/actions-page.tsx) uses a local ref for the active Bags, Spells or Toys source. Switching source clears the search and cancels its pending job while preserving the selected slot. [The search adapter](src/modules/quick-bar/api/search.ts) queries the WoW catalog.
+
+## 8. Follow a drop into a secure slot
+
+[The HUD adapter](src/modules/quick-bar/api/hud.ts) prepares ten secure action buttons and shows the configured count. A drop uses the same service as **Assign** in the editor. The service validates the payload, saves the new slot, refreshes the HUD, and clears the cursor on success. The HUD uses `createProtectedLayoutUpdate` for operations that must wait until combat ends.
+
+To test the whole path, drop a learned spell on a slot, switch to a vertical bar, and run `/reload`. The spell and the layout should both return. Then open the editor and clear the slot through **Actions**.
+
+[Project conventions](AGENTS.md) record the slice boundaries and decorator conventions. `npm run check` enforces import direction and decorator-based modules with ESLint.
+
+## Try the starter from a local SDK archive
+
+Use these commands from a checkout of the Kumi SDK when the starter you want is ahead of npm. Pick a workspace where the `__ADDON_NAME__` subfolder is still available. Keep `KUMI_WOW_DOCS` set as in step 1.
+
+```powershell
+$workspace = "D:/Addons"
+New-Item -ItemType Directory -Force $workspace | Out-Null
+$packed = npm pack --json --pack-destination "$workspace" | ConvertFrom-Json
+$sdk = Join-Path $workspace $packed[0].filename
+Set-Location $workspace
+npx --yes --package "$sdk" kumi init __ADDON_NAME__
+Set-Location __ADDON_NAME__
+npm install --save-dev "$sdk"
+npm run check
+npm run build
+```
+
+The generated project uses the same SDK archive for scaffolding and compilation. Pick up at [Load it in WoW](#2-load-it-in-wow).

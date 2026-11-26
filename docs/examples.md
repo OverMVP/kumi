@@ -1,39 +1,13 @@
 # Kumi by example
 
-Start with the [npm addon template](getting-started.md). The examples below show how to grow a single-screen addon into a small feature with styled UI, a service, shared state, and pages.
+Build the [Quick Bar starter](../templates/addon/README.md) first. It puts startup in `src/app`, reusable controls in `src/shared/ui`, and the feature under `src/modules/quick-bar`. The feature separates its model, native API adapters, services, and views. The tutorial traces these slices from the entry point to a protected action slot.
 
-The starter config resolves core, state, and WoW imports. When adding another SDK entry point, add it to `compilerOptions.paths` in `tsconfig.json`. For example, map `@kumi/form` to `./node_modules/@overmvp/kumi/form/index.ts` and `@kumi/router` to `./node_modules/@overmvp/kumi/router/index.ts`.
+## Create a reactive UI component
 
-## Organize a feature
+Put these styles in `src/shared/ui/Counter.module.scss`. `npm run check` and `npm run build` emit typed style modules from files ending in `.module.scss`.
 
-```text
-src/
-  app/
-    main.tsx                    # Create the runtime, resolve modules, mount the addon
-  features/
-    checklist/
-      checklist.module.ts       # Declare providers and exports
-      checklist.service.ts      # Actions and access to the feature state
-      checklist.store.ts        # Defaults and persistence
-      ui/
-        ChecklistPanel.tsx      # Native TSX and bindings
-        panel.css               # Authored styles
-  routes/
-    layout.tsx                  # Shared navigation and shell
-    page.tsx                    # Checklist
-    settings/
-      page.tsx                  # Settings form
-```
-
-The feature owns its model, service and views. The app supplies WoW-specific inputs such as persistence. Routes receive resolved services and own the lifetimes of their mounted pages.
-
-## Build a styled reactive component
-
-Author layout and paint in CSS. The component below keeps its toggle local and gives the button a computed label.
-
-```css
-/* panel.css */
-.panel {
+```scss
+.counter {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -42,121 +16,83 @@ Author layout and paint in CSS. The component below keeps its toggle local and g
   background-color: #182232;
 }
 
-.caption {
-  font-size: 14px;
+.label {
   color: #e5ecf7;
+  font-size: 13px;
 }
 ```
 
-For this example, add `postcss` with `npm install -D postcss`. Save this small stylesheet generator at `scripts/styles.mjs`, run `node scripts/styles.mjs` before `npm run check` and `npm run build`, and regenerate when the CSS changes.
-
-```js
-import { readFileSync, writeFileSync } from "node:fs"
-import postcss from "postcss"
-import { compileCssDeclarations } from "@overmvp/kumi/builder/css-v1.mjs"
-
-const dir = new URL("../src/features/checklist/ui/", import.meta.url)
-const input = new URL("panel.css", dir)
-const classes = {}
-postcss.parse(readFileSync(input, "utf8")).walkRules(rule => {
-    const name = rule.selector.slice(1)
-    if (!/^\.[a-z][a-z0-9-]*$/i.test(rule.selector)) throw rule.error("Expected one local class")
-    const declarations = rule.nodes.filter(node => node.type === "decl")
-    classes[name] = { className: name, ...compileCssDeclarations(declarations) }
-})
-writeFileSync(new URL("panel.styles.ts", dir),
-    'import type { StyleClass } from "@kumi/core"\n' +
-    'export default ' + JSON.stringify(classes, null, 2) +
-    ' satisfies Record<string, StyleClass>\n')
-```
-
-For SCSS, install `sass` as a dev dependency and pass its compiled CSS to `postcss.parse`. The Lua build still imports the generated TypeScript class table.
-
-Apply the generated classes in TSX. Mount the component with `mountNative(parent, runtime, () => <ChecklistPanel />, { cssFlow: true })` from the addon's entry.
+Create `src/shared/ui/Counter.tsx` next to it and import the compiled style by its path under `src`.
 
 ```tsx
-import { createElement } from "@kumi/core"
 import { computed, ref } from "@kumi/state"
-import styles from "./panel.styles"
+import styles from "@kumi/styles/shared/ui/Counter"
+import { Button } from "./Button"
 
-export function ChecklistPanel() {
-    const done = ref(false)
-    const caption = computed(() => done.value ? "Ready" : "Mark ready")
+export function Counter() {
+  const count = ref(0)
+  const label = computed(() => "Count " + String(count.value))
 
-    return (
-        <div className={styles.panel}>
-            <span className={styles.caption}>Raid checklist</span>
-            <button height={24} value={caption}
-                onClick={() => { done.value = !done.value }} />
-        </div>
-    )
+  return (
+    <div className={styles.counter}>
+      <span className={styles.label} value={label} />
+      <Button width={96} label="Add" onClick={() => { count.value += 1 }} />
+    </div>
+  )
 }
 ```
 
-Kumi updates the bound label on the mounted button. Use `anchor` when you need WoW's explicit region attachment. For example, `anchor={{ point: "TOPRIGHT", x: -8, y: -8 }}` places a close button relative to its parent, outside CSS flow. See [native layout and SCSS](css-v1.md) and [reactive JSX](reactive-jsx.md).
+Render `<Counter />` in a mounted editor view. Kumi observes the label's dependency and updates it when the count changes. The starter uses automatic JSX. For reactive collections, put a [stable key on each row](components.md#lists).
 
-## Create a service and initialize its module
+## Create a service and resolve its module
 
-Move state out of the component when more than one page needs it. Here the module owns the service, and each view can bind its `done` ref without rerunning the whole page.
+Share values between pages through a service. Add `src/modules/counter/services/counter.service.ts` with the state and action.
 
 ```ts
-// checklist.service.ts
+import { Injectable } from "@kumi/core"
 import { ref } from "@kumi/state"
 
-export class ChecklistService {
-    readonly done = ref(false)
+@Injectable()
+export class CounterService {
+  readonly count = ref(0)
 
-    toggle() {
-        this.done.value = !this.done.value
-    }
+  increment() {
+    this.count.value += 1
+  }
 }
 ```
 
-```ts
-// checklist.module.ts
-import { defineModule } from "@kumi/core"
-import { ChecklistService } from "./checklist.service"
-
-export const ChecklistModule = defineModule({
-    id: "example/checklist",
-    imports: [],
-    providers: [ChecklistService],
-    exports: { checklist: ChecklistService },
-})
-```
+Expose the service from `src/modules/counter/counter.module.ts`.
 
 ```ts
-// In src/app/main.tsx, before mounting the UI
-import { createModuleContainer } from "@kumi/core"
-import { protect } from "@kumi/wow"
-import { ChecklistModule } from "../features/checklist/checklist.module"
+import { Module, ModuleType } from "@kumi/core"
+import { CounterService } from "./services/counter.service"
 
-const modules = createModuleContainer(protect)
-const feature = modules.resolve(ChecklistModule)
-if (feature.ok) {
-    const { checklist } = feature.value
-    // Pass checklist.done to the mounted view and call checklist.toggle() from a button.
-}
+const metadata = {
+  id: "example/counter",
+  providers: [CounterService],
+  exports: { counter: CounterService },
+} as const
+
+@Module(metadata)
+export class CounterModule extends ModuleType<typeof metadata> {}
 ```
 
-Use a class when the service owns actions or lifecycle. A provider can also use a factory or accept a host input. See [module providers, injection and lifecycle](modules.md) and the [native addon entry pattern](../examples/addon-entry.ts).
+Add `CounterModule` to the root module's `imports`. A view can receive the service through its feature controller and pass its ref and action to a shared control. A host that needs to read the public service directly can call `modules.resolve(CounterModule)` on its module container and check the returned `Result`. See [constructor injection and lifecycle](modules.md#constructor-injection-and-event-handlers).
 
-## Keep editing, navigation and feedback separate
+Add an SDK package to `compilerOptions.paths` if the starter has no alias for it. For instance, map `@kumi/translate` to `./node_modules/@overmvp/kumi/translate/index.ts`.
 
-- **Store and persistence.** Use `createStateStore(defaults, storage)` for shared values, bind `store.field("showHints")` to the view, and commit changes with `store.set` or `store.patch`. [Save flat fields with WoW SavedVariables](state.md).
-- **Form and validation.** Use `useForm` for the editable draft, `form.register` to bind a control, and `form.submit(save)` to validate before saving. Use a typed validator or a schema from `@kumi/validate`. [Runnable form component](../examples/AliasForm.tsx) · [Form and store values](form-values.md).
-- **Routing.** Add `page.tsx` for each screen and a `layout.tsx` for shared navigation. Generate the route registry with `npm exec -- kumi pack routes --routes-dir src/routes`. Pass resolved services through the route context. [Page, layout and typed navigation examples](routing.md).
-- **Animation and motion.** Use `useAnimation(presets.popIn())` on a completion badge and play it when the last item is checked. Use a scoped `Transition` for page enter and exit. [Animation presets, native refs and reduced motion](animation.md) · [Animated route layout](routing.md#page-and-layout).
-- **Localization.** Configure one resolver with `configureTranslation` and call `useT()` in views or use the route context's `t` function. Keep message catalogs in the addon. [Translated route example](routing.md#page-and-layout) · [Translation API](../translate/index.ts).
+## Follow a task
 
-## More native recipes
-
-| Task | Example |
+| To do this | Read or open this |
 | --- | --- |
-| Display and recycle lists, bind text, sliders, checkboxes and other native controls | [Keyed list](../examples/KeyedList.tsx) · [Intrinsic controls](../examples/IntrinsicControls.tsx) · [Reactive text](text-children.md) |
-| Use CSS tokens, paint states and media queries | [Native CSS](css-v1.md) · [State styles](style-states.md) |
-| Subscribe to game events or observe existing scripts without replacing them | [Module event handlers](modules.md#constructor-injection-and-event-handlers) · [Scoped native hooks](native-hooks.md) |
-| Position overlays or update a frame protected by combat rules | [Layers](layering.md) · [Protected layout](protected-layout.md) · [Closing windows with Escape](special-window.md) |
-| Read native handles safely | [Element refs and traversal](element-nodes.md) · [Native element events](element-events.md) |
-| Use a texture, atlas or packaged asset | [Asset pipeline](assets.md) · [Display controls](../examples/DisplayControls.tsx) |
-| Work with Lua multi-return, stateful iterators and host calls | [Compiler and Lua ABI](compiler.md) · [Protection and native APIs](api.md) |
+| Style and mount a native view | [Native SCSS](css-v1.md) · [State styles](style-states.md) · [Components and keyed lists](components.md) |
+| Hold local or shared state and save it in WoW | [State and SavedVariables](state.md) · [Demo model](../templates/addon/src/modules/quick-bar/model/state.ts) |
+| Edit form values or apply changes on Save | [Validation](components.md#form-state-and-validation) · [Form value boundaries](form-values.md) · [Demo appearance page](../templates/addon/src/modules/quick-bar/ui/appearance-page.tsx) |
+| Switch between pages and share a layout | [Routing](routing.md) · [Demo router](../templates/addon/src/modules/quick-bar/ui/editor.tsx) |
+| Show textures, tooltips, and feedback | [Images](assets.md) · [Element events](element-events.md) · [Animation](animation.md) |
+| Work with native frames and protection | [Protected layout](protected-layout.md) · [Secure buttons](secure-builders.md) · [Demo HUD](../templates/addon/src/modules/quick-bar/api/hud.ts) |
+| Read native handles safely | [Element refs and traversal](element-nodes.md) |
+| Subscribe to game events or observe existing scripts | [Module event handlers](modules.md#constructor-injection-and-event-handlers) · [Native hooks](native-hooks.md) |
+| Translate labels and format game values | [Translation](api.md#translation) · [Formatting](api.md#text-numbers-and-formatting) |
+| Split the addon into bundles | [Compiler](compiler.md) · [Bundle placement and load order](shared-lua-runtime.md) |

@@ -24,3 +24,5 @@ Kumi installs one dispatcher per frame and script or method. The frame's native 
 A first install on a protected frame during combat returns a failure. Retry out of combat. A listener can join an existing dispatcher during combat when the frame is accessible. Inaccessible or unreadable native state can prevent registration, and an install with uncertain results leaves that hook unavailable. Apply the client's visibility and protection rules to any work the listener does. Secret arguments are passed through unchanged.
 
 Use [scoped events](../wow/events.ts) for game events and `SetScript` for a script slot your own frame exclusively owns.
+
+Register scripts directly during setup for a new control you own. Use a scoped post-hook when observing a control owned by WoW or another feature. [Element events](element-events.md)

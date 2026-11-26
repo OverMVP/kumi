@@ -12,6 +12,11 @@ const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const entryPath = realpathSync(entry);
 const addon = mode === "addon";
+const rootSources = resolve(workspaceRoot, "src");
+const rootEntry = relative(resolve(rootSources, "app"), entryPath);
+const usesRootSources = rootEntry !== "" && !isAbsolute(rootEntry) && rootEntry.split(/[\\/]/)[0] !== "..";
+const addonSources = usesRootSources ? rootSources : resolve(workspaceRoot, "dev/uikit/src");
+const addonPlatform = resolve(addonSources, "platform/ui-globals.d.ts");
 const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, types: [] };
 const display = {
     getCurrentDirectory: ts.sys.getCurrentDirectory, getCanonicalFileName: name => name, getNewLine: () => "\n",
@@ -40,19 +45,44 @@ function moduleMarker(symbol, name = symbol?.name) {
         && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === expected;
 }
 
+const kumiJsxFactories = new Map();
+
+function jsxPragma(file, key, argument) {
+    const found = file.pragmas.get(key);
+    return (Array.isArray(found) ? found[0] : found)?.arguments[argument];
+}
+
+function withKumiJsx(file, source) {
+    if (options.jsx !== ts.JsxEmit.ReactJSX || !file.fileName.endsWith(".tsx")) return source;
+    const runtime = jsxPragma(file, "jsxruntime", "runtime");
+    const importSource = jsxPragma(file, "jsximportsource", "factory") ?? options.jsxImportSource;
+    if (runtime === "classic" || importSource !== "@kumi/core") return source;
+    function hasJsx(node) {
+        return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)
+            || ts.forEachChild(node, hasJsx);
+    }
+    if (!hasJsx(file)) return source;
+    let suffix = 0;
+    while (source.includes("__kumiCreateElement" + suffix) || source.includes("__kumiFragment" + suffix)) suffix += 1;
+    const factory = "__kumiCreateElement" + suffix;
+    const fragment = "__kumiFragment" + suffix;
+    kumiJsxFactories.set(file.fileName, { factory, fragment });
+    // Imports are hoisted. Append the aliases to preserve source diagnostic positions.
+    return source + `\nimport { createElement as ${factory}, Fragment as ${fragment} } from "@kumi/core";\n`;
+}
+
 async function checkedProgram() {
     const paths = [entry, ...declarations];
     const host = ts.createCompilerHost(options);
     const frontend = name => import(pathToFileURL(resolve(sdkRoot, `builder/${name}.mjs`)).href);
     if (addon) {
         const { useNativeRoutes } = await frontend("native-routes");
-        useNativeRoutes(ts, host, resolve(workspaceRoot, "dev/uikit/src/app/routes"));
+        useNativeRoutes(ts, host, resolve(addonSources, "app/routes"));
     }
     const original = ts.createProgram(paths, options, host);
     diagnostics(ts.getPreEmitDiagnostics(original));
-    const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile
-        && !/[\\/]node_modules[\\/]/i.test(file.fileName) && (file.text.includes("@") || file.text.includes("secureSnippet") || file.fileName.endsWith(".tsx"))
-        && (inRoot(workspaceRoot, file.fileName) || inRoot(sdkRoot, file.fileName))).map(file => file.fileName);
+    const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile && compilerOwnsPath(file.fileName)
+        && (file.text.includes("@") || file.text.includes("secureSnippet") || file.fileName.endsWith(".tsx"))).map(file => file.fileName);
     if (!candidates.length) return original;
     const [{ transformSecureSnippets }, { transformModuleDeclarations }, { transformJsx }] = await Promise.all([
         frontend("secure-snippet"), frontend("module-declarations"), frontend("jsx-lists"),
@@ -74,7 +104,7 @@ async function checkedProgram() {
         const declared = transformModuleDeclarations(ts, path, file.text, {
             program: secured, rejectUnknown: true, isMarkerSymbol: moduleMarker,
         }) ?? file.text;
-        const source = transformJsx(ts, path, declared) ?? declared;
+        const source = withKumiJsx(file, transformJsx(ts, path, declared) ?? declared);
         if (source === file.text) continue;
         rewritten = true;
         changes.set(canonical(path), source);
@@ -195,7 +225,7 @@ function addonBinding(symbol) {
         if (symbol.name === "addonTable") return "addonTable";
     }
     if (symbol.name === "KumiUI" && addonOwnsPath(path)) return "addonApp";
-    if (relative(workspaceRoot, path).replaceAll("\\", "/") === "dev/uikit/src/platform/ui-globals.d.ts") {
+    if (relative(addonPlatform, path) === "") {
         if (symbol.name === "t") return "addonLocale";
         if (symbol.name === "UI") return "addonUi";
     }
@@ -1795,13 +1825,10 @@ function jsxProps(attributes) {
 }
 
 function jsx(node) {
-    const pragmas = node.getSourceFile().pragmas;
-    const pragma = (key, argument) => {
-        const found = pragmas.get(key);
-        return (Array.isArray(found) ? found[0] : found)?.arguments[argument];
-    };
-    if (options.jsx !== ts.JsxEmit.React || pragma("jsxruntime", "runtime") === "automatic") {
-        unsupported(node, "The native compiler requires classic JSX factories");
+    const pragma = (key, argument) => jsxPragma(node.getSourceFile(), key, argument);
+    const automatic = kumiJsxFactories.get(node.getSourceFile().fileName);
+    if (!automatic && (options.jsx !== ts.JsxEmit.React || pragma("jsxruntime", "runtime") === "automatic")) {
+        unsupported(node, "The native compiler requires classic JSX or Kumi's automatic JSX runtime");
     }
     const fragment = ts.isJsxFragment(node);
     const opening = ts.isJsxElement(node) ? node.openingElement : node;
@@ -1816,8 +1843,8 @@ function jsx(node) {
         } else children.push(child);
     }
     emit("call", 2 + children.length);
-    jsxFactory(pragma("jsx", "factory") ?? options.jsxFactory, node, true);
-    if (fragment) jsxFactory(pragma("jsxfrag", "factory") ?? options.jsxFragmentFactory, node);
+    jsxFactory(automatic?.factory ?? pragma("jsx", "factory") ?? options.jsxFactory, node, true);
+    if (fragment) jsxFactory(automatic?.fragment ?? pragma("jsxfrag", "factory") ?? options.jsxFragmentFactory, node);
     else if (ts.isIdentifier(opening.tagName) && ts.isIntrinsicJsxName(opening.tagName.text)) emit("string", text(opening.tagName.text));
     else expression(opening.tagName);
     jsxProps(opening.attributes?.properties);
@@ -2923,6 +2950,11 @@ function inRoot(root, file) {
     return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
 }
 
+function compilerOwnsPath(path) {
+    const root = inRoot(sdkRoot, path) ? sdkRoot : workspaceRoot;
+    return inRoot(root, path) && !relative(root, path).split(/[\\/]/).some(part => part.toLowerCase() === "node_modules");
+}
+
 function usesAddonUi(file, symbol) {
     const jsx = file.fileName.endsWith(".tsx") && [options.jsxFactory, options.jsxFragmentFactory]
         .some(factory => factory?.startsWith("UI."));
@@ -3137,7 +3169,7 @@ function moduleInitializer(node) {
 async function visit(file, origin) {
     const path = realpathSync(file.fileName);
     if (ids.has(path)) return ids.get(path);
-    if ((!inRoot(workspaceRoot, path) && !inRoot(sdkRoot, path)) || /[\\/]node_modules[\\/]/i.test(path)) {
+    if (!compilerOwnsPath(path)) {
         unsupported(origin, "Runtime module outside project or SDK");
     }
     const active = stack.indexOf(path);
@@ -3307,7 +3339,7 @@ async function visit(file, origin) {
 }
 
 const file = program.getSourceFile(entry);
-const platform = addon && program.getSourceFile(resolve(workspaceRoot, "dev/uikit/src/platform/ui-globals.d.ts"));
+const platform = addon && program.getSourceFile(addonPlatform);
 const ui = platform && checker.resolveName("UI", platform, ts.SymbolFlags.Value, false);
 let uiCore;
 let uiLinked = false;

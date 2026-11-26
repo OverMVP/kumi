@@ -1,4 +1,6 @@
-# Module dependencies
+# Modules and services
+
+A module declares which services it creates, which dependencies it imports, and which services other modules can use. Start with [a decorated service and module](examples.md#create-a-service-and-resolve-its-module). In a standalone addon, `startAddon` creates the runtime and resolves the root module after login.
 
 ## The @Module decorator
 
@@ -26,7 +28,7 @@ if (result.ok) result.value.clock.now()
 
 The declaration class is empty. Its providers own the implementation. A decorator accepts an inline object or a top-level const object. Use named functions and classes for provider implementations. Metadata accepts literals and references; calls, spreads, and computed properties produce source diagnostics in the build.
 
-Custom compiler hosts can call `transformModuleDeclarations` from `builder/module-declarations.mjs` before TypeScript-to-Lua. For a browser compiler host, install the `viteModuleDeclarations` plugin. The build emits the same module descriptor as the equivalent explicit declaration. WoW builds reject unknown decorators.
+Kumi lowers supported decorators during the native build and emits the same descriptor as an explicit declaration. A custom build host can call `transformModuleDeclarations` from `builder/module-declarations.mjs`. Unsupported decorators produce a diagnostic.
 
 ## Constructor injection and event handlers
 
@@ -62,6 +64,8 @@ Add `feature: true` to a module declaration and call `modules.setFeatureEnabled(
 One switch owns a module's feature scope. Split independently toggleable features into separate modules. The container releases the feature before invoking the module's `onModuleDestroy`; module-scoped resources can finish protected cleanup after the feature is off.
 
 ## Module declarations
+
+The explicit descriptors in this section are supported for existing hosts. Use `@Module` in the generated starter.
 
 Use `imports` for direct module dependencies and `providers` for local services. A provider can supply a value, call a factory, or instantiate a class. The export map names the tokens that consumers can inject.
 
@@ -307,7 +311,7 @@ if (timer.ok) timer.value.endsAt(10) // 130
 The host packager can read `build.imports` from `kumi.config.ts` and choose where to place a module's files. Use `mode: "embedded"` for a bundle loaded by the main addon's TOC, or `mode: "plugin"` for a separate addon with its own TOC and player-controlled enable state. The module declaration and its DI exports stay the same.
 
 ```ts
-import type { KumiConfig } from "./vendor/kumi/config"
+import type { KumiConfig } from "@overmvp/kumi/config"
 
 export default {
     build: {
@@ -317,3 +321,5 @@ export default {
 ```
 
 The packager owns the placement rules and the WoW load order. In either mode, resolve the bundle's modules in the same container after its prerequisites load. The container caches successful resolutions by module ID.
+
+When modules need separate Lua files, follow the [native bundle guide](shared-lua-runtime.md).

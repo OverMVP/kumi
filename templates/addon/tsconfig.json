@@ -1,0 +1,56 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": [
+      "ES2020"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "types": [],
+    "jsx": "react-jsx",
+    "paths": {
+      "@kumi/core": [
+        "./node_modules/__KUMI_PACKAGE__/src/index.ts"
+      ],
+      "@kumi/state": [
+        "./node_modules/__KUMI_PACKAGE__/state/index.ts"
+      ],
+      "@kumi/wow": [
+        "./node_modules/__KUMI_PACKAGE__/wow/index.ts"
+      ],
+      "@kumi/wow-generated": [
+        "./build/types/wow-api.d.ts"
+      ],
+      "@kumi/animation": [
+        "./node_modules/__KUMI_PACKAGE__/animation/index.ts"
+      ],
+      "@kumi/form": [
+        "./node_modules/__KUMI_PACKAGE__/form/index.ts"
+      ],
+      "@kumi/router": [
+        "./node_modules/__KUMI_PACKAGE__/router/index.ts"
+      ],
+      "@kumi/core/jsx-runtime": [
+        "./node_modules/__KUMI_PACKAGE__/src/jsx-runtime.ts"
+      ],
+      "@/*": [
+        "./src/*"
+      ],
+      "@kumi/styles/*": [
+        "./build/styles/*"
+      ]
+    },
+    "jsxImportSource": "@kumi/core",
+    "experimentalDecorators": true
+  },
+  "files": [
+    "node_modules/__KUMI_PACKAGE__/src/jsx.d.ts",
+    "node_modules/__KUMI_PACKAGE__/builder/native-lua.d.ts"
+  ],
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ]
+}

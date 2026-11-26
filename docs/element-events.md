@@ -21,3 +21,5 @@ Use `onDismiss` and `onClickOutside` only for insecure UI. Protected popups use 
 Pass the host's `ElementTooltipPort` through `elementEvents.tooltip`. The JSX `tooltip` binding describes content, placement and delay. Its content can be text, a list of lines, an item or spell request, or a reader returning one of these values. The port opens the request for the anchor and owner scope and returns its cancellation callback. Pointer leave, hiding the anchor and scope disposal cancel that request.
 
 Native callbacks stop when the scope closes. Protected frames and foreign scripts use scoped native post-hooks, keeping the original action in its native path. Kumi uses `SetScript` only on an unprotected frame it created with a free script slot. Protected installation and input flag restoration run outside combat. Cleanup can outlive the view and clears an owned script only while it still matches the binding.
+
+For a tooltip on an owned secure slot, keep that integration on the native button. The [demo HUD](../templates/addon/src/modules/quick-bar/api/hud.ts) shows this boundary.

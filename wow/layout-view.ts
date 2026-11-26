@@ -8,6 +8,7 @@ import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, FrameParent } from "./frames";
 import { api, isSecret, reveal } from "./native";
 import { hookScript } from "./native-hooks";
+import { physicalPixel, watchDisplayMetrics } from "./pixel";
 import { protect } from "./protect";
 import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./protected-layout";
 
@@ -509,12 +510,6 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
     };
 }
 
-function localPixel(frame: Frame): number {
-    const [, screenHeight] = api.GetPhysicalScreenSize();
-    const scale = frame.GetEffectiveScale();
-    return validNumber(scale) && scale > 0 && validNumber(screenHeight) && screenHeight > 0 ? 768 / screenHeight / scale : 1;
-}
-
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
     diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout): Result<NativeLayoutItem> {
     // The root keeps its own anchors: layout only reads the parent's width, so the parent is not an anchor target.
@@ -567,7 +562,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
                 const safe = acceptRegion(item.region);
                 if (!safe.ok) return safe;
             }
-            pixel = localPixel(frame);
+            pixel = physicalPixel(frame);
             const result = solveLayout(tree.node, { width: availableWidth });
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             committing = true;
@@ -626,6 +621,8 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         enqueue();
     }, scope);
     if (!resize.ok) return resize;
+    const metrics = watchDisplayMetrics(scope, enqueue);
+    if (!metrics.ok) return metrics;
     const installed = root.bind(props, scope);
     return installed.ok ? ok(root) : installed;
 }

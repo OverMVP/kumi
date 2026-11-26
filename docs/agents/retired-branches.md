@@ -10,3 +10,5 @@ The four branch tips below share merge base df04155f841a8d4399deeba1fa6003deff2d
 | feat/persistent-store | b3194ddc56b25d8d628e9180030f27c64f0cb2d0 | 5ea8256 carries the original store and SavedVariables code. The store now lives in `@kumi/state`, while `savedVariablesStorage` remains in `@kumi/wow`. |
 
 Tracked inline JSX rows now require an arrow callback returning one explicitly keyed JSX element directly. A function expression, a JSX row returned indirectly through a local variable, and a key derived from a local variable declared in the callback are outside the current contract. Existing supported lists retain keyed reconciliation. See [Lists](../components.md#lists).
+
+This historical record applies to the named branch tips. For current native compiler behavior, see the [compiler guide](../compiler.md).

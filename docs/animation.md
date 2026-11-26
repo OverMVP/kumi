@@ -20,7 +20,9 @@ if (alert.ok) {
 }
 ```
 
-## In TSX: animate through `ref`
+## Animate a native element through its ref
+
+This example can live in the npm starter's `src/bar` folder, where the generated `preview` class is available.
 
 `useAnimation(spec, options)` returns a handle with a `ref` and playback methods. The renderer passes the element's native
 handle to `ref` once it and its children mount, and passes nothing when the element is released. The animation is
@@ -30,14 +32,15 @@ built on mount and disposed on release, so no scope is passed around.
 import { mergeRefs } from "@kumi/core";
 import { presets } from "@kumi/animation";
 import { useAnimation } from "@kumi/wow";
+import styles from "../../build/bar.styles";
 
 export function ReadyBadge({ onReady }: { onReady(this: void): void }) {
     const pop = useAnimation(presets.popIn(), { autoplay: true });
     const nudge = useAnimation(presets.shake({ distance: 3 }));
     return (
-        <div ref={mergeRefs(pop.ref, nudge.ref)} width={140} height={32}>
+        <div ref={mergeRefs(pop.ref, nudge.ref)} className={styles.preview}>
             <span>Ready</span>
-            <button value="Again" anchor={{ point: "RIGHT" }} onClick={() => { nudge.play(); onReady(); }} />
+            <button value="Again" height={24} onClick={() => { nudge.play(); onReady(); }} />
         </div>
     );
 }
@@ -189,27 +192,6 @@ Return `false` to stop. Lua runs only on ticks, unlike an `OnUpdate` counter.
 `easeProgress(ease, t)` gives the cubic curves of the Lua Motion engine for values the client cannot animate natively.
 Native steps map the same names to WoW smoothing (`NONE`, `IN`, `OUT`, `IN_OUT`).
 
-## Compared with Anime.js 4
-
-**Kept:**
-- property tracks with `[from, to]` values;
-- timeline positions: sequential by default, `"<"` for "with the previous step", absolute seconds;
-- named steps that can be changed between plays;
-- `loop` with `"bounce"` as alternate;
-- keyframes, as cycles;
-- one `ease` vocabulary.
-
-**Left out:**
-- spring and custom bezier easing;
-- per-target stagger functions;
-- `onUpdate` callbacks during native playback;
-- relative string values such as `"+=10"`;
-- loop counts;
-- seek and scrub on a running group.
-
-Native groups cannot express these without per-frame Lua, or they would hide a cost. A shared frame tween driver is the
-place for scripted values. The RGBA driver below uses the same easing names.
-
 ## Lua output
 
 Specs compile to plain table literals. The controller is a table of closures called with `.`, and native methods use `:`.
@@ -224,3 +206,5 @@ The normal frame lane limits work across active colors. Retargeting starts from 
 Cancel to keep the latest color drawn, or finish to paint the endpoint. Flush completes all active destinations. Disposing the scope releases queued work.
 Invalid timing or channel values return a failure and preserve any existing track. A duration of zero draws immediately.
 A failed deferred paint retires its track. The caller owns native getters and setters, target visibility and reduced-motion policy.
+
+The [demo action icon](../templates/addon/src/modules/quick-bar/ui/ActionIcon.tsx) updates its texture from the saved action and plays feedback when the icon changes.

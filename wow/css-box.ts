@@ -7,8 +7,10 @@ import { createFrame, type Frame, type FrameParent } from "./frames";
 import { borderInsets, createCssSurface, type CssSurface, type CssSurfaceOptions } from "./css-surfaces";
 import type { ReadCssStyle } from "./css-style";
 import { hookScript } from "./native-hooks";
-import { reveal } from "./native";
+import { api, reveal } from "./native";
 import { mountLayoutRoot, readLayoutValue, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
+import { physicalPixel, watchDisplayMetrics } from "./pixel";
+import { createProtectedLayoutUpdate } from "./protected-layout";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import type { NativePaintState } from "./state-paint";
 
@@ -27,14 +29,27 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
         image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
+        pixelSize: style.border !== undefined && nativeRoundedArt !== true ? () => physicalPixel(frame) : undefined,
     });
     if (!created.ok) return created;
-    const installed = scope.watchEffect(() => {
+    const surface = created.value;
+    function refresh() {
         const current = live?.() ?? style;
-        const result = created.value.setBorder(current.border, current.borderRadius);
+        const result = surface.setBorder(current.border, current.borderRadius);
         if (!result.ok) return result;
-    });
-    return installed.ok ? created : installed;
+    }
+    const installed = scope.watchEffect(refresh);
+    if (!installed.ok) return installed;
+    if (style.border !== undefined && nativeRoundedArt !== true) {
+        const redraw = createProtectedLayoutUpdate(refresh, { scope, label: "CSS border pixels" });
+        if (!redraw.ok) return redraw;
+        const watched = watchDisplayMetrics(scope, () => {
+            const refreshed = redraw.value.request();
+            if (!refreshed.ok) api.geterrorhandler()(refreshed.reason);
+        });
+        if (!watched.ok) return watched;
+    }
+    return created;
 }
 
 function padding(style: NativeStyle | undefined, live?: ReadCssStyle, decorativeBorder = false): Result<Inset> {

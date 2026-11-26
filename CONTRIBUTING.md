@@ -1,10 +1,10 @@
 # Contributing to kumi
 
-Read [AGENTS.md](AGENTS.md) before changing the project. Keep changes focused and update the architecture notes there when you make a change.
+Use the [source checkout guide](docs/source-checkout.md) to set up the SDK. Keep changes focused and update the relevant [developer guide](docs/examples.md) or [implementation note](docs/agents/implementation.md) when a contract changes.
 
 ## Verify your change
 
-Generate declarations from an installed client or its complete API export. Run `npm ci`, `npm run check`, and `cargo fmt --manifest-path builder/Cargo.toml -- --check`. Run Clippy for Rust changes. Use the same WoW flavor when comparing API changes.
+Generate declarations from an installed client or its complete API export. Run `npm ci`, `npm run check`, and `cargo fmt --manifest-path builder/Cargo.toml -- --check`. Run Clippy for Rust changes. Use the same WoW flavor when comparing API changes. Validate compiler and template changes against a [fresh generated addon](docs/releasing.md#verify-the-exact-archive).
 
 ## Commits
 

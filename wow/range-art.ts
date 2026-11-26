@@ -45,6 +45,13 @@ export function mountRangeArt(this: void, slider: FrameMap["Slider"], size: numb
     const thumb = createFrame("Frame", undefined, slider);
     scope.onDispose(() => thumb.Hide());
 
+    const level = reveal(slider.GetFrameLevel());
+    if (level !== undefined) {
+        track.SetFrameLevel(level + 1);
+        fill.SetFrameLevel(level + 2);
+        thumb.SetFrameLevel(level + 3);
+    }
+
     track.SetHeight(size);
     track.SetPoint("LEFT", slider, "LEFT", size / 2, 0);
     track.SetPoint("RIGHT", slider, "RIGHT", -size / 2, 0);

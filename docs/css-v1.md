@@ -1,6 +1,6 @@
-# Native CSS
+# Style native views with SCSS
 
-The host compiles local CSS and SCSS classes through `builder/css-v1.mjs`. In JSX, pass a compiled class to `className`. An array combines compiled classes and string names in order. The final `style` prop can supply live values. The mounted node exposes the combined names to selectors.
+The npm starter compiles `.module.scss` files under `src/` and writes typed classes to `build/styles/`. Import the class table in TSX through `@kumi/styles/` using the file's path relative to `src/`, without `.module.scss`. [Styled component walkthrough](examples.md#create-a-reactive-ui-component) In JSX, pass a compiled class to `className`. An array combines compiled classes and string names in order. The final `style` prop can supply live values. The mounted node exposes the combined names to selectors.
 
 ```tsx
 <div className={styles.panel}>
@@ -14,7 +14,7 @@ Flex and grid accept margin shorthand and sides, four min/max constraints, and e
 
 ### CSS flow
 
-Pass `cssFlow: true` in the native mount options to lay a view out as a browser does:
+Pass `cssFlow: true` in the native mount options to enable normal flow and CSS positioning for a native view.
 
 - `display: block` is the default for a frame. Its children stack top to bottom, fill its content width and give it its height. Touching sibling margins collapse. Block children keep their size: they neither grow into free space nor shrink.
 - `display: inline` is the default for text, and `inline-block` for buttons, checkboxes, ranges, listboxes, edit boxes, images and status bars. A run of inline-level children shares wrapping line boxes, bottoms aligned.
@@ -29,6 +29,8 @@ Pass `cssFlow: true` in the native mount options to lay a view out as a browser 
 Without `cssFlow`, only flex and grid lay children out, and an element without `anchor` is centered on its parent.
 
 Borders use pixel widths and colors for the entire box or individual sides. Border widths are part of the content inset alongside padding. The outer frame retains its selected size. The client paints each edge inside the box and applies the host's registered rounded mask. Background images take a local client texture path or a Blizzard atlas. Pass the existing rounded-texture registry as `rounded` in the native mount options. A radius on its own can be read by a custom native paint factory. CSS creates a mask when it owns a border or background on that element, including a background that appears in a state.
+
+For native CSS border paint, `1px` draws one physical display pixel; wider strokes round to a whole number of physical pixels. The authored widths still define content insets in layout units. The renderer measures the current display and effective frame scale, and recalculates border paint on `UI_SCALE_CHANGED` and `DISPLAY_SIZE_CHANGED`. When you supply pre-painted borders through `nativeRoundedArt` or hand-position a protected frame, the addon owns its art thickness and pixel alignment.
 
 `display: none` hides the node and excludes it from flow. A live display token updates the existing node. `overflow: hidden` clips native descendants. A scrolling box mounts a native scroll area with independently measured content. Overflow is fixed at mount. A keyed update that changes it returns a failure and preserves the current branch.
 

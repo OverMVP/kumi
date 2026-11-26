@@ -1,5 +1,7 @@
 # API reference
 
+For a walkthrough from a generated project, open [Kumi by example](examples.md). The reference below links to the SDK contract behind each case.
+
 Use `@kumi/core` for UI descriptions and `@kumi/state` for reactive state. Use `@kumi/wow` for calls in the game and type imports from `@kumi/wow/contract` for shared services and mocks.
 
 ## Text, numbers, and formatting
@@ -112,7 +114,7 @@ A computed that reads itself through a dependency chain returns a failure with t
 Use one runtime per addon. Reactive bindings already use its frame queue. In a native JSX view, pass the ref itself to a property such as `value`, `shown`, or `disabled`. The mounted property updates when its resolved value changes.
 
 ```tsx
-import { createElement, createRuntime } from "@kumi/core"
+import { createRuntime } from "@kumi/core"
 import { ref } from "@kumi/state"
 import { clock, frameDriver, mountNative, protect } from "@kumi/wow"
 import type { FrameParent } from "@kumi/wow"
@@ -164,7 +166,7 @@ if (built.ok) {
 
 ## Module dependencies
 
-Declare `imports`, `providers`, and `exports` with `defineModule`. A container created by `createModuleContainer` resolves public exports once per module ID and passes them to consumers through `context.services`. Bind typed environment inputs with `moduleInput` and `container.bind`. `container.resolve` returns a `Result`. `ModuleContext<Services>` also types the route context. [Module examples](modules.md), [module source](../src/module.ts)
+Declare `imports`, `providers`, and `exports` in the metadata passed to `@Module`. A container created by `createModuleContainer` resolves public exports once per module ID and passes them to consumers through `context.services`. Bind typed environment inputs with `moduleInput` and `container.bind`. `container.resolve` returns a `Result`. `ModuleContext<Services>` also types the route context. [Module examples](modules.md), [module source](../src/module.ts)
 
 ## WoW adapter
 
@@ -524,4 +526,18 @@ group.Play()
 
 ## Translation
 
-Call `configureTranslation(app.translate)` from the application entry, then call `const t = useT()` inside consumers. Both functions are exported by `@kumi/translate`. The returned function uses the active resolver. Without configuration it returns the key. Multiple Lua bundles should import the same translation package instance from the application's shared runtime.
+Configure the resolver in the addon entry and use it in views through `@kumi/translate`. The resolver receives a string key and optional formatting values. With no resolver, Kumi returns the key.
+
+```ts
+import { configureTranslation } from "@kumi/translate"
+import { api } from "@kumi/wow"
+
+const russian: Readonly<Record<string, string>> = {
+  actions: "Действия",
+  appearance: "Внешний вид",
+}
+
+configureTranslation(key => api.GetLocale() === "ruRU" ? russian[key] ?? key : key)
+```
+
+A component calls `const t = useT()` and renders `t("appearance")`. A linked package should share one translation module across its bundles. [Bundle load order](shared-lua-runtime.md)

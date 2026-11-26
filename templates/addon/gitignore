@@ -1,0 +1,9 @@
+/node_modules/
+/build/
+/dist/
+/.kumi/
+*.tgz
+*.log
+.env
+.env.*
+/.local/

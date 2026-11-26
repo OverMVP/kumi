@@ -1,6 +1,10 @@
 # Kumi
 
-Build World of Warcraft Retail addons with TypeScript and TSX. Kumi compiles to Lua 5.1 and includes a native UI renderer, reactive state, forms, validation, routing, and animations.
+Build World of Warcraft Retail addons with TypeScript, TSX, and SCSS. Use decorators for modules and services. Kumi compiles to Lua 5.1 and includes native UI, reactive state, forms, routing, and animations.
+
+Follow the [Quick Bar tutorial](templates/addon/README.md) to create the demo, load it in WoW, and work through its components, SCSS, textures, store, forms, and router. The tutorial uses the starter from Kumi 0.2.0 and includes local archive commands for releases that are still ahead of npm.
+
+With a release containing the Quick Bar starter available on npm, run the following from the directory where you want to create your addon.
 
 ```sh
 npx @overmvp/kumi init MyAddon
@@ -10,7 +14,7 @@ npm run check
 npm run build
 ```
 
-`npm install` installs the starter's pinned SDK version. `npm run build` uses Kumi's compiler and writes Lua and a TOC to `build/addons/MyAddon/`. The starter includes ESLint and a reactive counter. Building requires Node.js 24 or newer, Rust with Cargo, and `KUMI_WOW_DOCS` pointing to an exported set of Blizzard UI documentation for your Retail client.
+The starter creates Kumi Demo, a configurable bar for items, toys, and spells. Building requires Node.js 24 or newer, Rust with Cargo, and `KUMI_WOW_DOCS` pointing to a complete Blizzard UI documentation export for the targeted Retail client.
 
 [npm package](https://www.npmjs.com/package/@overmvp/kumi) · [Install and build](docs/getting-started.md) · [Kumi by example](docs/examples.md) · [Compiler](docs/compiler.md) · [MIT license](LICENSE)
 
@@ -18,9 +22,9 @@ npm run build
 
 ## Styled native UI
 
-Author layout in CSS and bind a compiled class in TSX.
+Author layout in SCSS and bind a compiled class in TSX.
 
-```css
+```scss
 .panel { display: flex; padding: 8px; width: 220px; }
 ```
 
@@ -28,4 +32,4 @@ Author layout in CSS and bind a compiled class in TSX.
 <div className={styles.panel}><span>Raid checklist</span></div>
 ```
 
-[Build the stylesheet and mount the component](docs/examples.md#build-a-styled-reactive-component).
+[Build the stylesheet and mount the component](docs/examples.md#create-a-reactive-ui-component).

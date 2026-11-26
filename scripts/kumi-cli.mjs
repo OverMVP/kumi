@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { linkAddons } from "./link-addons.mjs";
+
+const sdk = fileURLToPath(new URL("../", import.meta.url));
+const { name, version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
+const template = join(sdk, "templates", "addon");
+const usage = "Usage: kumi init <AddonName> | kumi pack <kumi-pack arguments> | kumi link <build-dir> <AddOns-dir> [--dry-run] | kumi --version";
+
+function init(destination) {
+    const target = resolve(destination);
+    const addon = basename(target);
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,62}$/u.test(addon)) throw new Error("Use a folder name such as MyAddon");
+    const replacements = {
+        __ADDON_NAME__: addon,
+        __ADDON_DB__: "KumiDemo_" + addon.replace(/[_-]/g, character => character === "_" ? "_u" : "_h") + "_DB",
+        __PROJECT_NAME__: addon.toLowerCase(),
+        __KUMI_PACKAGE__: name,
+        __KUMI_VERSION__: version,
+    };
+    const fill = text => text.replace(/__(ADDON_NAME|ADDON_DB|PROJECT_NAME|KUMI_PACKAGE|KUMI_VERSION)__/gu, key => replacements[key]);
+    function copy(from, to) {
+        for (const entry of readdirSync(from, { withFileTypes: true })) {
+            const source = join(from, entry.name);
+            const output = join(to, entry.name === "gitignore" ? ".gitignore" : fill(entry.name));
+            if (entry.isDirectory()) {
+                mkdirSync(output);
+                copy(source, output);
+            } else if (entry.isFile()) writeFileSync(output, fill(readFileSync(source, "utf8")), { flag: "wx" });
+        }
+    }
+    mkdirSync(target);
+    copy(template, target);
+    console.log(`Created ${addon}. Run npm install, then npm run check and npm run build from its directory.`);
+}
+
+function run(command, args, env) {
+    const result = spawnSync(command, args, { stdio: "inherit", env, windowsHide: true });
+    if (result.error) {
+        if (command === "cargo" && result.error.code === "ENOENT") throw new Error("Install Rust with Cargo on PATH to build Lua");
+        throw result.error;
+    }
+    if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function pack(args) {
+    const target = resolve("build", "toolchain");
+    const env = { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: "1", UV_THREADPOOL_SIZE: "1" };
+    run("cargo", ["build", "--locked", "--jobs", "1", "--manifest-path", join(sdk, "builder", "Cargo.toml")], env);
+    const packer = join(target, "debug", process.platform === "win32" ? "kumi-pack.exe" : "kumi-pack");
+    run(packer, [ ...(args.includes("--workspace") ? [] : ["--workspace", process.cwd()]),
+        ...(args.includes("compile") && !args.includes("--sdk-root") ? ["--sdk-root", sdk] : []), ...args], env);
+}
+
+const [command, ...args] = process.argv.slice(2);
+try {
+    if (command === "--version") console.log(version);
+    else if (command === undefined || command === "--help" || command === "-h") console.log(usage);
+    else if (command === "init" && args.length === 1 && !args[0].startsWith("-")) init(args[0]);
+    else if (command === "pack" && args.length > 0) pack(args);
+    else if (command === "link" && (args.length === 2 || args.length === 3 && args[2] === "--dry-run")) {
+        linkAddons(args[0], args[1], args[2] === "--dry-run");
+    }
+    else throw new Error(usage);
+} catch (error) {
+    console.error(`kumi: ${error.code === "EEXIST" ? "The destination already exists. Choose a new directory." : error.message}`);
+    process.exitCode = 1;
+}

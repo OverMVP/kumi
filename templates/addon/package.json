@@ -1,0 +1,23 @@
+{
+  "name": "__PROJECT_NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:types": "node scripts/build.mjs types",
+    "typecheck": "npm run prepare:types && tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "check": "npm run typecheck && npm run lint",
+    "build": "node scripts/build.mjs build",
+    "link": "kumi link build/addons"
+  },
+  "devDependencies": {
+    "__KUMI_PACKAGE__": "__KUMI_VERSION__",
+    "@typescript-eslint/eslint-plugin": "8.72.2",
+    "@typescript-eslint/parser": "8.72.2",
+    "eslint": "10.14.0",
+    "typescript": "6.0.2",
+    "postcss": "8.5.6",
+    "sass": "1.108.2"
+  }
+}
