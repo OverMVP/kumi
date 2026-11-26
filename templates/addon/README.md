@@ -174,11 +174,11 @@ When a main tab changes, `navigate` disposes the old native view and renders the
 
 ## 8. Follow a drop into a secure slot
 
-[The HUD adapter](src/modules/quick-bar/api/hud.ts) prepares ten secure action buttons and shows the configured count. A drop uses the same service as **Assign** in the editor. The service validates the payload, saves the new slot and clears the cursor on success. Its state change wakes the scoped HUD observer. The HUD uses `createProtectedLayoutUpdate` for operations that must wait until combat ends.
+[The HUD adapter](src/modules/quick-bar/api/hud.ts) prepares ten secure action buttons and shows the configured count. A drop uses the same service as **Assign** in the editor. The service validates the payload, saves the new slot and clears the cursor on success. Its state change wakes the scoped HUD observer. The `api/` adapters wrap `@kumi/wow`. The HUD uses its `createProtectedLayoutUpdate` for operations that must wait until combat ends.
 
 To test the whole path, drop a learned spell on a slot, switch to a vertical bar, and run `/reload`. The spell and the layout should both return. Then open the editor and clear the slot through **Actions**.
 
-[Project conventions](AGENTS.md) record the slice boundaries and decorator conventions. `npm run check` enforces import direction, decorator-based modules, and direct WoW API imports only inside `api/`.
+[Project conventions](AGENTS.md) record the slice boundaries and decorator conventions. `npm run check` enforces import direction, decorator-based modules, and the WoW boundary. Use `@kumi/wow` for native access inside `api/`.
 
 ## Try the starter from a local SDK archive
 
