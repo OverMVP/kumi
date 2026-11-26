@@ -71,6 +71,8 @@ owning service's scope to create and dispose subscriptions.
 | `scope.fork()` | Create a child scope using the same scheduler. Disposing the parent also disposes the child. |
 | `createStore<Settings>(read)` | Expose an existing profile as read-only refs. Use `.field(key)` to read a ref and `.sync(key?)` after external writes or a profile switch. |
 | `createStateStore(defaults, storage?)` | Create a typed store with field refs, `set`, `patch`, `reset`, and optional synchronous persistence. See [State and persistence](state.md). |
+| `defineStore(id, setup)` | Lazily open one in-memory setup store per ID and runtime scope. Use `useStore(scope)` from the owning module or service. Read and write the exposed signal fields directly. |
+| `storeToRefs(store)` | Supply stable field refs and readonly computed refs to JSX. Methods and plain values stay on the store. |
 
 ```ts
 import { createRuntime, wait } from "@kumi/core"

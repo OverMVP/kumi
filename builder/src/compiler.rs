@@ -78,6 +78,7 @@ struct Emitter<'a> {
     types: bool,
     numbers: bool,
     wow_reads: bool,
+    store_views: bool,
     strings: bool,
     tables: bool,
     errors: bool,
@@ -152,6 +153,10 @@ impl<'a> Emitter<'a> {
                 | "math.tan" | "math.atan" | "math.random" | "math.exp" | "math.log"
                 | "math.pow" | "string.lower" | "string.upper")],
             ) => Ok((*name).into()),
+            ("global", [name @ "setupStoreView"]) => {
+                self.store_views = true;
+                Ok((*name).into())
+            }
             ("global", [name @ ("wowReadable" | "wowOptionalReadable")]) => {
                 self.wow_reads = true;
                 Ok((*name).into())
@@ -2025,6 +2030,9 @@ impl<'a> Emitter<'a> {
         if all || self.wow_reads {
             bundle.push_str(include_str!("wow-reads.lua"));
         }
+        if all || self.store_views {
+            bundle.push_str(include_str!("setup-store.lua"));
+        }
         if all || self.strings {
             bundle.push_str(include_str!("strings.lua"));
         }
@@ -2137,6 +2145,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         types: false,
         numbers: false,
         wow_reads: false,
+        store_views: false,
         strings: false,
         tables: false,
         errors: false,

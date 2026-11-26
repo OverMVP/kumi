@@ -751,8 +751,9 @@ function collectionReference(node) {
     if (constructed) return constructed;
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     const symbol = type.getSymbol();
-    if (["OwnedMap", "OwnedReadonlyMap", "OwnedSet"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
+    if (["OwnedMap", "OwnedReadonlyMap", "OwnedSet", "OwnedWeakMap"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
+        if (symbol.name === "OwnedWeakMap") return "weakmap";
         return symbol.name === "OwnedSet" ? "set" : "map";
     }
     const field = privateReadonlyInitializer(node);
@@ -1568,6 +1569,12 @@ function call(node, mode = "scalar") {
         return optionalCall(node, signature);
     }
     if (mode === "scalar" && emitReadableHostCall(node)) return;
+    if (standardMember(node.expression, "Object", "defineProperties") && node.arguments.length === 2
+        && relative(sdkRoot, realpathSync(node.getSourceFile().fileName)).replaceAll("\\", "/") === "state/setup-store-view.ts") {
+        emit("call", 2);
+        emit("global", "setupStoreView");
+        return callArguments(node.arguments);
+    }
     if (nativeStringCall(node, declaration)) return;
     if (nativeFixedNumber(node, declaration)) return;
     if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
@@ -3363,6 +3370,11 @@ function moduleInitializer(node) {
                 if (argument && ts.isObjectLiteralExpression(argument) && argument.properties.some(property =>
                     ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
                     && property.name.text === "providers")) return moduleInitializer(node.arguments[0]);
+            }
+            if (target.name === "defineStore" && declaration && node.arguments.length === 2
+                && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "state/setup-store.ts") {
+                for (const argument of node.arguments) moduleInitializer(argument);
+                return;
             }
             if (target.name === "createSignalFactory" && declaration &&
                 relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/signal-kernel.ts"

@@ -5,7 +5,10 @@ export function createSignalFactory<Dependency>(
     track: (this: void, dependency: Dependency) => void,
     notify: (this: void, dependency: Dependency) => void,
     makeDependency: (this: void) => Dependency,
-): <Value>(this: void, initial: Value, equals?: Equality<Value>) => Ref<Value> {
+): {
+    create<Value>(this: void, initial: Value, equals?: Equality<Value>): Ref<Value>;
+    owns(this: void, value: unknown): boolean;
+} {
     class Signal<Value> implements Ref<Value> {
         private readonly observers = makeDependency();
 
@@ -26,5 +29,8 @@ export function createSignalFactory<Dependency>(
         }
     }
 
-    return (initial, equals) => new Signal(initial, equals);
+    return {
+        create: (initial, equals) => new Signal(initial, equals),
+        owns: value => value instanceof Signal,
+    };
 }

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 export const signalIntrinsic = {
     file: "src/signal-kernel.ts",
     module: "src/signal-kernel",
-    operation: "SignalFactoryV1",
+    operation: "SignalFactoryV2",
     abi: "createSignalFactory\tno-self\t3\tscalar",
     fingerprint: readFileSync(new URL("./signal-kernel.fingerprint", import.meta.url), "utf8").trim(),
 };
@@ -46,7 +46,7 @@ export function lowerSignalFactory(ts, program, sdkRoot, input = resolve(sdkRoot
     const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
     const fingerprint = sha256(printer.printFile(file));
     if (fingerprint !== signalIntrinsic.fingerprint) {
-        invalid(declaration, `SignalFactoryV1 source changed (${fingerprint}); review the native lowering`);
+        invalid(declaration, `SignalFactoryV2 source changed (${fingerprint}); review the native lowering`);
     }
     const source = sha256(file.text);
     const start = file.getLineAndCharacterOfPosition(declaration.getStart(file));
