@@ -81,12 +81,20 @@ src/
 
 [The entry point](src/app/main.ts) calls `startAddon(AppModule)`. The runtime activates the [app module](src/app/app.module.ts) after login. The app module imports the feature. A larger addon can add more modules at this boundary.
 
-[QuickBarModule](src/modules/quick-bar/quick-bar.module.ts) registers two decorated service classes. `ModuleType` derives the type of the module's public services from its metadata.
+[QuickBarModule](src/modules/quick-bar/quick-bar.module.ts) registers two decorated service classes and a named provider for the setup-store factory. `ModuleType` derives the type of the module's public services from its metadata.
 
 ```ts
+function createQuickBarStoreFactory(this: void) {
+    return defineQuickBarStore(createQuickBarStorage());
+}
+
 const metadata = {
     id: "kumi/demo/quick-bar",
-    providers: [QuickBarSettingsService, QuickBarService],
+    providers: [
+        { provide: QuickBarStore, inject: [], useFactory: createQuickBarStoreFactory },
+        QuickBarSettingsService,
+        QuickBarService,
+    ],
     exports: { quickBar: QuickBarService },
 } as const;
 
@@ -96,7 +104,7 @@ export class QuickBarModule extends ModuleType<typeof metadata> {}
 
 ## 4. Inject a service and mount the feature
 
-[QuickBarService](src/modules/quick-bar/services/quick-bar.service.ts) owns the lifecycle. It creates the editor and arranges for the native HUD to mount outside combat. [QuickBarSettingsService](src/modules/quick-bar/services/quick-bar-settings.service.ts) owns the saved state and applies slot and appearance edits from both surfaces.
+[QuickBarService](src/modules/quick-bar/services/quick-bar.service.ts) owns the lifecycle. It creates the editor and arranges for the native HUD to mount outside combat. [QuickBarSettingsService](src/modules/quick-bar/services/quick-bar-settings.service.ts) injects the store factory and owning module scope. It validates WoW commands from either surface before calling the store actions. Both surfaces receive the same store instance.
 
 ```ts
 @Injectable()
@@ -144,9 +152,11 @@ In this provider `@Inject` names the runtime, event API, scope, and settings ser
 
 ## 6. Bind the form to saved state
 
-[The model](src/modules/quick-bar/model/state.ts) defines the default count and appearance, validates IDs, and encodes a slot as a value such as `item:6948`. [The storage adapter](src/modules/quick-bar/api/storage.ts) opens a Kumi store backed by the `bar` key of the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). Use `store.field(slotKey)` to react to one slot and `store.snapshot()` when a command needs all the current values.
+[The model](src/modules/quick-bar/model/state.ts) uses `defineStore("quick-bar", setup, { persist: { pick: ["state"], storage } })`. The setup function collects the saved settings in one `ref`, derives the sanitized appearance with `computed`, and returns actions alongside the reactive values. The named module provider supplies the storage adapter. Opening the store under the module scope restores saved state before the editor or HUD reads it.
 
-[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) initializes `useForm` from that snapshot. The registered count field supplies a reactive value to the shared [RangeInput](src/shared/ui/RangeInput.tsx). Each edit goes through the settings service. The form reads the store's refs and the HUD observes the fields it needs.
+[The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The store publishes changed field refs after that write succeeds.
+
+[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) initializes `useForm` from `store.appearance`. The registered count field supplies a reactive value to the shared [RangeInput](src/shared/ui/RangeInput.tsx). Each edit goes through the settings service. The form uses `store.field(key)` and the HUD observes the fields it needs.
 
 ```tsx
 const slots = form.register("count");

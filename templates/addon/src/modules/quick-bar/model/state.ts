@@ -1,6 +1,6 @@
 
-import { fail, type Result } from "@kumi/core";
-import type { StateStore } from "@kumi/state";
+import { fail, ok, serviceToken, type Result, type RuntimeScope } from "@kumi/core";
+import { computed, createStore, defineStore, ref, type ReadonlyRef, type StoreStorage } from "@kumi/state";
 
 export type ActionKind = "item" | "spell" | "toy";
 export type Action = { readonly kind: ActionKind; readonly id: number };
@@ -24,7 +24,7 @@ export const quickBarDefaults = {
     slot1: "", slot2: "", slot3: "", slot4: "", slot5: "",
     slot6: "", slot7: "", slot8: "", slot9: "", slot10: "",
 };
-export type BarStore = StateStore<typeof quickBarDefaults>;
+export type QuickBarState = typeof quickBarDefaults;
 
 function bounded(value: number, fallback: number, min: number, max: number): number {
     return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value))) : fallback;
@@ -73,9 +73,65 @@ export function readSlot(value: string): Action | undefined {
     return actionKind(kind) && id !== undefined ? { kind, id } : undefined;
 }
 
-export function writeSlot(store: BarStore, index: number, action?: Action): Result<void> {
-    const key = slotKeys[index];
-    if (key === undefined) return fail("Choose a valid slot.");
-    if (action !== undefined && !actionId(action.id)) return fail("Enter a positive action ID.");
-    return store.set(key, action === undefined ? "" : action.kind + ":" + String(action.id));
+export interface BarStore {
+    readonly appearance: Readonly<Appearance>;
+    field<Key extends keyof QuickBarState>(this: void, key: Key): ReadonlyRef<QuickBarState[Key]>;
+    snapshot(this: void): Readonly<QuickBarState>;
+    hasVisibleSlot(this: void, index: number): boolean;
+    assign(this: void, index: number, action?: Action): Result<void>;
+    applyAppearance(this: void, values: Partial<Appearance>): Result<void>;
+}
+
+export type BarStoreFactory = (this: void, owner?: RuntimeScope) => BarStore;
+export const QuickBarStore = serviceToken<BarStoreFactory>("quick-bar/store");
+
+export function defineQuickBarStore(storage: StoreStorage<{ state: Readonly<QuickBarState> }>): BarStoreFactory {
+    return defineStore("quick-bar", () => {
+        const state = ref<Readonly<QuickBarState>>(quickBarDefaults);
+        const appearance = computed(() => readAppearance(state.value));
+        const { field, sync } = createStore<QuickBarState>(key => state.value[key]);
+
+        function snapshot(this: void) {
+            return state.value;
+        }
+
+        function patch(this: void, values: Partial<QuickBarState>): Result<void> {
+            const previous = state.value;
+            const keys = Object.keys(values) as (keyof QuickBarState)[];
+            let changed = false;
+            for (const key of keys) {
+                if (previous[key] !== values[key]) {
+                    changed = true;
+                    break;
+                }
+            }
+            if (!changed) return ok(undefined);
+            state.value = { ...previous, ...values };
+            for (const key of keys) if (previous[key] !== values[key]) sync(key);
+            return ok(undefined);
+        }
+
+        function hasVisibleSlot(this: void, index: number) {
+            return index >= 0 && index < bounded(state.value.count, quickBarDefaults.count, 1, 10);
+        }
+
+        function assign(this: void, index: number, action?: Action): Result<void> {
+            const key = slotKeys[index];
+            if (key === undefined) return fail("Choose a valid slot.");
+            if (action !== undefined && !actionId(action.id)) return fail("Enter a positive action ID.");
+            const value = action === undefined ? "" : action.kind + ":" + String(action.id);
+            const previous = state.value;
+            if (previous[key] !== value) {
+                state.value = { ...previous, [key]: value };
+                sync(key);
+            }
+            return ok(undefined);
+        }
+
+        function applyAppearance(this: void, values: Partial<Appearance>) {
+            return patch(readAppearance({ ...state.value, ...values }));
+        }
+
+        return { state, appearance, field, snapshot, hasVisibleSlot, assign, applyAppearance };
+    }, { persist: { pick: ["state"], storage } });
 }

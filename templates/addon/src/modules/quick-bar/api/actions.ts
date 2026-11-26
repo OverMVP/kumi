@@ -3,6 +3,8 @@ import { fail, ok, type Result, type RuntimeScope } from "@kumi/core";
 import { api, reveal, type Button } from "@kumi/wow";
 import { actionId, type Action } from "../model/state";
 
+export { readCursorAction as readDroppedAction } from "@kumi/wow";
+
 export const emptyIcon = 134400;
 
 export function canEdit(): boolean {

@@ -6,7 +6,7 @@ import { Button } from "../../../shared/ui/Button";
 import { SearchField } from "../../../shared/ui/SearchField";
 import { actionIcon, bindActionDrop } from "../api/actions";
 import { observeSearchCatalog, searchActions, type SearchResult } from "../api/search";
-import { readAppearance, readSlot, slotKeys, type ActionKind } from "../model/state";
+import { readSlot, slotKeys, type ActionKind } from "../model/state";
 import { ActionIcon } from "./ActionIcon";
 import type { EditorContext } from "./editor-context";
 import { EditorShell } from "./editor-shell";
@@ -21,7 +21,7 @@ const sourceNames: Record<ActionKind, string> = { item: "Bag item", spell: "Spel
 
 export function actionsPage(this: void, context: EditorContext) {
     const { store, scope, commands } = context;
-    const count = readAppearance(store.snapshot()).count;
+    const count = store.appearance.count;
     const selected = ref(0);
     const kind = ref<ActionKind>("item");
     const actionId = ref(0);

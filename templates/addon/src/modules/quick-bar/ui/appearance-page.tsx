@@ -4,15 +4,15 @@ import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
 import { RangeInput } from "../../../shared/ui/RangeInput";
 import { Toggle } from "../../../shared/ui/Toggle";
-import { readAppearance } from "../model/state";
+import type { Appearance } from "../model/state";
 import type { EditorContext } from "./editor-context";
 import { EditorShell } from "./editor-shell";
 
 export function appearancePage(this: void, context: EditorContext) {
     const saved = ref("Changes saved");
     const message = computed(() => context.locked.value ? "Editing resumes after combat." : saved.value);
-    const form = useForm({
-        defaultValues: readAppearance(context.store.snapshot()),
+    const form = useForm<Appearance>({
+        defaultValues: context.store.appearance,
         values: {
             field: context.store.field,
             patch: values => {
