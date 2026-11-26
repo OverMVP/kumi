@@ -1,7 +1,7 @@
 import type { Cancel, Job, Scheduler } from "./scheduler";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
-import { ownedArray, ownedMap, ownedSet, type OwnedArray, type OwnedMap, type OwnedSet } from "./owned-collections";
+import { ownedArray, ownedSet, type OwnedArray, type OwnedSet } from "./owned-collections";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -23,18 +23,26 @@ export interface WatchOptions<T> {
     equals?: Equality<T>;
 }
 
-type Dependency = OwnedSet<Observer>;
+interface Dependency {
+    readonly id: number;
+    readonly observers: OwnedSet<Observer>;
+}
 type Cleanup = (this: void) => unknown;
 interface Observer {
     dependencies: OwnedArray<Dependency>;
-    seen: OwnedMap<Dependency, number>;
+    seen: Record<number, number | undefined>;
     revision: number;
     invalidate: Job;
 }
 
 let active: Observer | undefined;
+let lastDependencyId = 0;
 const computations = ownedArray<{ readonly name?: string }>();
 const closed = fail("The reactive scope has been disposed");
+
+function createDependency() {
+    return { id: ++lastDependencyId, observers: ownedSet<Observer>() };
+}
 
 function circularDependency(target: { readonly name?: string }): Failure {
     let path = "Circular computed dependency: ";
@@ -47,29 +55,32 @@ function circularDependency(target: { readonly name?: string }): Failure {
 }
 
 function createObserver(invalidate: Job): Observer {
-    return { dependencies: ownedArray(), seen: ownedMap(), revision: 0, invalidate };
+    return { dependencies: ownedArray(), seen: {}, revision: 0, invalidate };
 }
 
 function track(dependency: Dependency) {
-    if (!active) return;
-    const seen = active.seen.get(dependency);
-    if (seen === active.revision) return;
-    if (seen === undefined) {
-        dependency.add(active);
-        active.dependencies.push(dependency);
+    const observer = active;
+    if (!observer) return;
+    const { seen, revision } = observer;
+    const id = dependency.id;
+    const visited = seen[id];
+    if (visited === revision) return;
+    if (visited === undefined) {
+        dependency.observers.add(observer);
+        observer.dependencies.push(dependency);
     }
-    active.seen.set(dependency, active.revision);
+    seen[id] = revision;
 }
 
 function notify(dependency: Dependency) {
     // Invalidation marks computed values dirty and queues observers. Reads collect dependencies later.
-    for (const observer of dependency) observer.invalidate();
+    for (const observer of dependency.observers) observer.invalidate();
 }
 
 function unlink(observer: Observer) {
-    for (const dependency of observer.dependencies) dependency.delete(observer);
+    for (const dependency of observer.dependencies) dependency.observers.delete(observer);
     observer.dependencies.length = 0;
-    observer.seen.clear();
+    observer.seen = {};
 }
 
 function collect<T>(observer: Observer, read: (this: void) => T, protect: Protect): Result<T> {
@@ -82,26 +93,25 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
     const { dependencies, seen } = observer;
     let retained = 0;
     for (const dependency of dependencies) {
-        if (seen.get(dependency) === revision) {
-            dependencies[retained] = dependency;
-            retained = retained + 1;
-        } else {
-            dependency.delete(observer);
-            seen.delete(dependency);
+        const id = dependency.id;
+        if (seen[id] === revision) dependencies[retained++] = dependency;
+        else {
+            dependency.observers.delete(observer);
+            delete seen[id];
         }
     }
     dependencies.length = retained;
     return result;
 }
 
-const newSignal = createSignalFactory(track, notify, ownedSet);
+const newSignal = createSignalFactory(track, notify, createDependency);
 
 export function ref<T>(value: T, options?: RefOptions<T>): Ref<T> {
     return newSignal(value, options?.equals);
 }
 
 class Computed<T> implements ReadonlyRef<Result<T>> {
-    private readonly observers = ownedSet<Observer>();
+    private readonly observers = createDependency();
     private readonly observer = createObserver(() => {
         if (this.dirty || this.stopped) return;
         this.dirty = true;
@@ -140,7 +150,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
         this.cached = closed;
         unlink(this.observer);
         notify(this.observers);
-        this.observers.clear();
+        this.observers.observers.clear();
     }
 }
 

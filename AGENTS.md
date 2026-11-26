@@ -261,6 +261,8 @@ Validate state patches before persistence and publish only after storage accepts
 
 Create internal reactive dependency arrays, sets and observer maps through `src/owned-collections.ts`. Keep owned arrays dense and append present values only. Use `OwnedReadonlyArray` only at SDK boundaries that already require dense caller-provided arrays. Preserve Map and Set semantics and keep WeakMap keys weak.
 
+Keep a reactive dependency's numeric ID on its own record, separate from the owned observer Set. Retain revision-based subscription cleanup. Native initial layout and image-layer updates must preserve the Trial runtime behavior; check synchronous geometry, texture reuse, and disposal with the native view fixture.
+
 Use the SDK's `wow/lua-table.ts` boundary for weak WoW handle lookups. Keep the metatable on the owned registry table and use native frames only as keys.
 
 Keep the native mount dispatcher within Lua 5.1's 60-upvalue limit. Text and image routines have their own captures. A layout root reads its containing frame during its queued pass. The guard checks every writable region and each in-flow anchor at dispatch.

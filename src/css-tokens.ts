@@ -191,15 +191,17 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
     const recipes = base.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
     if (recipes === undefined || environment === undefined) return ok(base);
     let values: Bag | undefined;
-    const sourced = new Map<string, string | undefined>();
+    // Token names start with "--". A plain table avoids Lua Map descriptors; false records a missing value.
+    const sourced: Record<string, string | false | undefined> = {};
     for (const recipe of recipes) {
-        if (!sourced.has(recipe.token)) {
+        let token = sourced[recipe.token];
+        if (token === undefined) {
             const authored = environment(recipe.token);
             if (!authored.ok) return authored;
-            sourced.set(recipe.token, authored.value);
+            token = authored.value ?? false;
+            sourced[recipe.token] = token;
         }
-        const token = sourced.get(recipe.token);
-        if (token === undefined) continue;
+        if (token === false || token === recipe.source) continue;
         const parsed = decode(token, recipe);
         const path = recipe.path as OwnedReadonlyArray<Field>;
         if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${path.join(".")}: ${token.slice(0, 80)}`);

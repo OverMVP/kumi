@@ -25,6 +25,8 @@ export interface CssTokenRecipe {
     readonly token: `--${string}`;
     readonly kind: string;
     readonly fallback: unknown;
+    /** @internal Exact compiler-validated token text whose decoded value is `fallback`. */
+    readonly source?: string;
     readonly add?: number;
     readonly part?: string | number;
     readonly values?: readonly (string | number)[];

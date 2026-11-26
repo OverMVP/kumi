@@ -221,7 +221,7 @@ export function compileCssDeclarations(declarations, {
         parent[path.at(-1)] = value;
         const key = JSON.stringify(path);
         if (live && token !== undefined) {
-            recipes.set(key, { path, token, kind, fallback: value,
+            recipes.set(key, { path, token, kind, fallback: value, source: tokenValue(tokens, token),
                 ...(add === undefined ? {} : { add }), ...(part === undefined ? {} : { part }),
                 ...(values === undefined ? {} : { values }) });
         } else recipes.delete(key);

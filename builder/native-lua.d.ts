@@ -1,3 +1,4 @@
+declare type AnyNotNil = {};
 declare type LuaMultiReturn<T extends unknown[]> = T & { readonly __tstlMultiReturn: never };
 
 declare const $multi: <T extends unknown[]>(this: void, ...values: T) => LuaMultiReturn<T>;

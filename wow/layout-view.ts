@@ -3,6 +3,7 @@ import { layoutPercent, solveLayout, type FlexLayout, type FlexNode, type Layout
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
 import type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
+import type { Job } from "../src/scheduler";
 import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, FrameParent } from "./frames";
 import { api, isSecret, reveal } from "./native";
@@ -241,6 +242,7 @@ export interface NativeLayoutGroup {
     readonly visibility: OwnedSet<NativeLayoutItem>;
     readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined) => Measure;
 }
+export type StageInitialLayout = (this: void, job: Job) => boolean;
 
 export class NativeLayoutItem {
     readonly group: NativeLayoutGroup;
@@ -514,7 +516,7 @@ function localPixel(frame: Frame): number {
 }
 
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
-    diagnostics?: NativeLayoutDiagnostics): Result<NativeLayoutItem> {
+    diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout): Result<NativeLayoutItem> {
     // The root keeps its own anchors: layout only reads the parent's width, so the parent is not an anchor target.
     const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;
@@ -530,7 +532,12 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let lastFailure: string | undefined;
     let root: NativeLayoutItem;
     const visibility = new Set<NativeLayoutItem>() as OwnedSet<NativeLayoutItem>;
-    const enqueue = () => { if (scope.isActive() && !waiting) scope.frameJobs.queue(key, layout, layoutJob); };
+    const initial = stageInitial === undefined ? undefined : () => layout(true);
+    const enqueue = () => {
+        if (!scope.isActive() || waiting) return;
+        if (initial !== undefined && stageInitial?.(initial) === true) return;
+        scope.frameJobs.queue(key, layout, layoutJob);
+    };
     // Only the regions the last layout moved are checked, parents first, for a few frames at most; a region drops out
     // as soon as it has a rect or has been anchored again (A279 walked the whole tree for up to 120 frames).
     const repairKey = {};
@@ -549,7 +556,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let pixel = 1;
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue), () => pixel);
 
-    function layout(this: void) {
+    function layout(this: void, initial?: true) {
         const attempt = protect(() => {
             const live = acceptParent(owner, "ancestor");
             if (!live.ok) return live;
@@ -580,6 +587,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         committing = false;
         const result = attempt.ok ? attempt.value : attempt;
         if (result.ok) { lastFailure = undefined; return; }
+        if (initial === true) return result;
         if ((result as LayoutFailure).combat === true) {
             if (deferred === undefined) {
                 const update = createProtectedLayoutUpdate(() => {

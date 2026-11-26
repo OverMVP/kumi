@@ -2,6 +2,7 @@
 /** @jsxFrag UI.Fragment */
 /// <reference path="../../src/jsx.d.ts" />
 import * as UI from "../../src/elements";
+import type { NativeImageLayer } from "../../src/images";
 import { ref } from "../../src/reactivity";
 import { createRuntime, type Runtime } from "../../src/runtime";
 import type { Clock } from "../../src/scheduler";
@@ -25,4 +26,13 @@ export function mountView(parent: Frame, runtime: Runtime, manual: boolean) {
 
 export function mountProtectedLayer(parent: Frame, runtime: Runtime) {
     return mountNative(parent, runtime, () => <frame />, { rootLayer: { strata: "DIALOG", level: 5 } });
+}
+
+export function mountInitialLayers(parent: Frame, runtime: Runtime) {
+    const layers = ref<readonly NativeImageLayer[]>([{ source: "first.tga", x: 3, y: 5, width: 24, height: 20 }]);
+    const mounted = mountNative(parent, runtime, () => <frame nativeImageLayers={layers}
+        style={{ display: "flex", width: 120, height: 60 }}>
+        <text value="Ready" width={40} height={12} />
+    </frame>, { cssFlow: true, initialLayout: "sync" });
+    return { mounted, layers };
 }

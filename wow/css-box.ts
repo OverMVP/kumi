@@ -8,7 +8,7 @@ import { borderInsets, createCssSurface, type CssSurface, type CssSurfaceOptions
 import type { ReadCssStyle } from "./css-style";
 import { hookScript } from "./native-hooks";
 import { reveal } from "./native";
-import { mountLayoutRoot, readLayoutValue, type NativeLayoutGroup } from "./layout-view";
+import { mountLayoutRoot, readLayoutValue, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
 import { mountScrollView, type CreateScrollArea } from "./scroll-view";
 import type { NativePaintState } from "./state-paint";
 
@@ -73,7 +73,8 @@ function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, liv
 
 /** Choose native clipping and the standalone flow root for a CSS scrolling box. */
 export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle,
-    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle, decorativeBorder = false): Result<Content> {
+    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle, decorativeBorder = false,
+    stageInitial?: StageInitialLayout): Result<Content> {
     const overflow = style.overflow;
     const needsInset = layout === undefined && (decorativeBorder ? style.padding !== undefined : style.border !== undefined);
     const content = needsInset ? insetContent(scope, frame, style, live, decorativeBorder) : ok(frame);
@@ -102,7 +103,7 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
     if (!resize.ok) return resize;
     // A host can wrap the viewport in a wider frame that owns padding and the scrollbar.
     const viewport = (reveal(scroll.content.GetParent()) as FrameParent | undefined) ?? scroll.frame;
-    const root = mountLayoutRoot(scroll.content, viewport, { style: contentStyle, fullWidth: true }, scope);
+    const root = mountLayoutRoot(scroll.content, viewport, { style: contentStyle, fullWidth: true }, scope, undefined, stageInitial);
     if (!root.ok) return root;
     scroll.notifyVisible();
     return ok({ frame: scroll.content, layout: root.value.group });

@@ -100,6 +100,7 @@ const events = createEvents((_scope, event, handler) => {
 });
 const breakpoints = { base: 0, compact: 530, narrow: 760 } as const;
 const reducedMotion = ref(false);
+const mediaOpacity = ref("0.75");
 const media = { breakpoints, reducedMotion, events };
 const hooks = createMediaHooks(breakpoints);
 const reducedReads: ReadonlyRef<boolean>[] = [];
@@ -112,8 +113,9 @@ function Consumer() {
     maxReads.push(hooks.useMediaQuery({ maxWidth: "compact" }));
     reducedReads.push(hooks.useMediaQuery({ reducedMotion: true }));
     tiers.push(hooks.useBreakpoint());
-    return createElement("div", { style: { opacity: 1, mediaStyles: [
-        { when: { minWidth: "compact" }, style: { opacity: 0.75 } },
+    return createElement("div", { cssVars: { "--media-opacity": mediaOpacity }, style: { opacity: 1, mediaStyles: [
+        { when: { minWidth: "compact" }, style: { opacity: 0.75,
+            styleTokens: [{ path: ["opacity"], token: "--media-opacity", kind: "opacity", fallback: 0.75, source: "0.75" }] } },
         { when: { reducedMotion: true }, style: { opacity: 0.5 } },
     ] } });
 }
@@ -133,6 +135,12 @@ equal(minReads[0].value, true, "min width includes the bound");
 equal(maxReads[0].value, true, "max width includes the bound");
 equal(tiers[0].value, "compact", "threshold belongs to its tier");
 equal(frame.alpha, 0.75, "CSS uses the same width as the hook");
+mediaOpacity.value = "0.6";
+drain();
+equal(frame.alpha, 0.6, "a compiled media token retains its live dependency");
+mediaOpacity.value = "0.75";
+drain();
+equal(frame.alpha, 0.75, "a media token can return to its compiled source");
 
 const writes = frame.alphaWrites;
 uiParent.SetSize(531, 40);

@@ -19,6 +19,15 @@ export interface ImageAsset {
     readonly vMax?: number;
 }
 
+/** A decorative WoW texture in logical units relative to its frame's top-left corner. */
+export interface NativeImageLayer {
+    readonly source: string | number;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+}
+
 export function imageSize(source: ImageAsset, width?: number, height?: number) {
     const ratio = source.width !== undefined && source.height !== undefined && source.height > 0
         ? source.width / source.height : undefined;

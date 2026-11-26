@@ -1,4 +1,4 @@
-import type { ImageAsset, ImageVerticalGradient } from "./images";
+import type { ImageAsset, ImageVerticalGradient, NativeImageLayer } from "./images";
 import type { KumiNode, MountedElementKind, NodeRef } from "./element-node";
 import type { CssV1Style } from "./css-v1";
 import type { StateStyleVariant } from "./style-states";
@@ -152,6 +152,8 @@ interface NativeProps {
         ref?: ElementRef<"frame">;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
+        /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
+        nativeImageLayers?: Binding<readonly NativeImageLayer[]>;
         /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
         nativeRoundedArt?: true;
         onShow?(this: void): void;
@@ -227,10 +229,8 @@ interface NativeProps {
     checkbox: ElementLayout<"checkbox"> & {
         checked: Binding<boolean>;
         disabled?: Binding<boolean>;
-        label: string;
+        label?: string;
         ariaLabel?: string;
-        /** The label may be presented by the containing field. */
-        hideLabel?: true;
         onChange?(this: void, checked: boolean): void;
     };
     range: ElementLayout<"range"> & {

@@ -31,9 +31,13 @@ The compiler includes its own Lua Map and Set implementation when needed. Empty 
 
 The reactive kernel uses private collection types from `src/owned-collections.ts` for dependencies and observer metadata. These types carry a TypeScript-only brand. The compiler recognizes the brand by its canonical SDK declaration. Those collections retain the standard Map and Set API in the comparison build.
 
+Reactive dependencies keep their numeric ID in an ordinary record beside the owned observer Set. Revision checks use those IDs without a Map lookup. The compiler continues to reject arbitrary property writes on collection objects. Disposal clears the observers and removes the recorded dependencies.
+
 Include `builder/native-lua.d.ts` in the project configuration to use the compiler's Lua declarations for multiple results, raw tables and iterators. Lua table operations lower to indexed reads or writes on a Lua table. `has` tests for nil, so false remains present. `LuaMap` and `LuaSet` iterate with Lua `pairs`. Canonical declaration paths distinguish these operations from user methods with the same names.
 
 The compiler can build the public WoW adapter and mount a TSX view with reactive or manual bindings. The Lua regression covers scope disposal, protected parents and rendered geometry. Keep standalone artifacts out of the production TOC until the full addon regression passes.
+
+The native view regression also covers synchronous initial CSS layout and decorative image layers from the Trial runtime. Initial geometry is visible before mount returns; later layer updates reuse textures, unchanged layers avoid native writes, and disposal stops the binding. The same fixture runs on both backends.
 
 Expected failures flow through `Result`. `@kumi/wow` exports a `protect` boundary backed by Lua `pcall` for native calls that can raise an error. Protected `try` and `catch` blocks support bare returns and local loop control. `finally` runs before that return or before an unhandled error is rethrown. An error in cleanup replaces the pending error. The target host supplies protection when it invokes third-party code.
 

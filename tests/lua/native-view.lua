@@ -69,6 +69,13 @@ local function nativeView(fixture, quantum)
         assert(kind == "Frame" and name == nil and holder)
         local root = frame(kind, holder)
         root.CreateFontString = addFont
+        function root:CreateTexture()
+            local texture = frame("Texture", self)
+            function texture:SetTexture(source) self.source = source; writes = writes + 1 end
+            self.regions[#self.regions + 1] = texture
+            regions = regions + 1
+            return texture
+        end
         frames = frames + 1
         holder.children[#holder.children + 1] = root
         return root
@@ -116,6 +123,32 @@ local function nativeView(fixture, quantum)
         combat, parent.protected = false, false
         return { cold = cold, update = update, frames = coldFrames, regions = coldRegions, coldWrites = coldWrites, updateWrites = updateWrites }
     end
-    return { watched = run(false), manual = run(true) }
+    local measurements = { watched = run(false), manual = run(true) }
+    local runtime = fixture.createViewRuntime(clock)
+    local state = fixture.mountInitialLayers(parent, runtime)
+    assert(state.mounted.ok, state.mounted.reason)
+    local mounted = state.mounted.value
+    assert(mounted.frame.width == 120 and mounted.frame.height == 60, "initial CSS layout must finish before mount returns")
+    local texture = mounted.frame.regions[1]
+    assert(texture.source == "first.tga" and texture.width == 24 and texture.height == 20 and texture.shown)
+    assert(texture.point.x == 3 and texture.point.y == -5)
+    settle()
+    local beforeFrames, beforeRegions, beforeWrites = frames, regions, writes
+    state.layers.value = { state.layers.value[1] }
+    settle()
+    assert(writes == beforeWrites and frames == beforeFrames and regions == beforeRegions, "retained layer must not repaint")
+    state.layers.value = { { source = "next.tga", x = 8, y = 9, width = 30, height = 18 } }
+    settle()
+    assert(texture.source == "next.tga" and texture.point.x == 8 and texture.point.y == -9 and texture.width == 30)
+    assert(frames == beforeFrames and regions == beforeRegions, "layer updates must retain native regions")
+    state.layers.value = {}
+    settle()
+    assert(not texture.shown)
+    assert(mounted.dispose().ok)
+    beforeWrites = writes
+    state.layers.value = { { source = "retired.tga", x = 0, y = 0, width = 10, height = 10 } }
+    settle()
+    assert(writes == beforeWrites and not texture.shown, "disposed image binding must stop")
+    return measurements
 end
 return nativeView
