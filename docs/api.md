@@ -173,7 +173,7 @@ Declare `imports`, `providers`, and `exports` in the metadata passed to `@Module
 | API | Purpose |
 | --- | --- |
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
-| `readableApi` | Read-only view for code that needs readable results. The health and power readers return `undefined` for restricted values. Other APIs retain their existing signatures. |
+| `readableApi` | Read-only view for code that needs readable results. Health and power reads return `undefined` for restricted values. `C_Spell.GetSpellCooldown` returns a readable snapshot. Other APIs retain their existing signatures. |
 | `startAddon(AppModule, options?)` | Create the addon runtime, root scope, and module container. Activate at `PLAYER_LOGIN` or immediately when the client is already logged in. The handle retains the activation `Result` and releases its owned resources on disposal. |
 | `addonRuntime` | Module input for injecting the runtime shared by the addon and its providers. |
 | `reveal(value)` | Low-level guard for values from raw WoW APIs. Returns `undefined` for a secret value. Prefer a feature-specific SDK adapter when one is available. |
@@ -260,6 +260,19 @@ export function healthPercent(unit: UnitToken): number | undefined {
     const maximum = api.UnitHealthMax(unit);
     if (current === undefined || maximum === undefined || maximum <= 0) return undefined;
     return current / maximum * 100;
+}
+```
+
+### Readable spell cooldown
+
+Use the readable spell API when your UI needs the cooldown flags as well as timing. The function returns `undefined` when the client cannot supply a readable table. Individual fields can also be unavailable. A held cooldown still has `isEnabled === false`. Use `readCooldownTiming` when you only need active numeric timing for a spell, item, or toy.
+
+```ts
+import { readableApi as api } from "@kumi/wow";
+
+export function isSpellCooldownOnHold(spellId: number): boolean | undefined {
+    const info = api.C_Spell.GetSpellCooldown(spellId);
+    return info?.isEnabled === undefined ? undefined : info.isEnabled === false;
 }
 ```
 

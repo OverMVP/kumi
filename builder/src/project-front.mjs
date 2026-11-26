@@ -421,17 +421,56 @@ function readableMetatable(init, fieldCount) {
     return { table, fields };
 }
 
+function readOnlyApiMetatable(initializer) {
+    const view = readableMetatable(initializer, 3);
+    if (!view || view.table.properties.length !== 0) return;
+    const index = view.fields.get("__index");
+    const write = view.fields.get("__newindex");
+    if (!index || !ts.isIdentifier(index) || !write || !ts.isIdentifier(write)
+        || view.fields.get("__metatable")?.kind !== K.FalseKeyword) return;
+    return { index, reject: valueSymbol(write)?.valueDeclaration };
+}
+
+function readReadableNamespace(initializer, name, host, reject) {
+    if (!ts.isIdentifier(initializer)) return;
+    const symbol = valueSymbol(initializer);
+    const declaration = sdkVariable(symbol, symbol?.name, "wow/readable-api.ts");
+    const view = readOnlyApiMetatable(declaration?.initializer);
+    if (!view || view.reject !== reject) return;
+    const lookup = valueSymbol(view.index)?.valueDeclaration;
+    if (!lookup || !ts.isFunctionDeclaration(lookup) || lookup.getSourceFile() !== declaration.getSourceFile()
+        || !lookup.body || lookup.parameters.length !== 3) return;
+    const [receiver, , key] = lookup.parameters;
+    if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
+        || !(checker.getTypeAtLocation(receiver).flags & T.Void) || !ts.isIdentifier(key.name)) return;
+
+    const keySymbol = valueSymbol(key.name);
+    const statements = lookup.body.statements;
+    const exit = statements.at(-1);
+    if (!exit || !ts.isReturnStatement(exit) || !exit.expression || !ts.isElementAccessExpression(exit.expression)) return;
+    const nativeLookup = exit.expression;
+    const target = nativeLookup.expression;
+    if (!ts.isPropertyAccessExpression(target) || target.name.text !== name || !ts.isIdentifier(target.expression)
+        || valueSymbol(target.expression) !== host || !ts.isIdentifier(nativeLookup.argumentExpression)
+        || valueSymbol(nativeLookup.argumentExpression) !== keySymbol) return;
+
+    const keys = new Set();
+    for (const statement of statements.slice(0, -1)) {
+        if (!ts.isIfStatement(statement) || statement.elseStatement || !ts.isReturnStatement(statement.thenStatement)
+            || !statement.thenStatement.expression || !ts.isBinaryExpression(statement.expression)) return;
+        const { left, operatorToken, right } = statement.expression;
+        if (operatorToken.kind !== K.EqualsEqualsEqualsToken || !ts.isIdentifier(left)
+            || valueSymbol(left) !== keySymbol || !ts.isStringLiteralLike(right)) return;
+        keys.add(right.text);
+    }
+    return keys;
+}
+
 function readReadableOverrides(symbol) {
     const declaration = sdkVariable(symbol, "readableApi", "wow/readable-api.ts");
-    const view = readableMetatable(declaration?.initializer, 3);
-    if (!view || view.table.properties.length !== 0) return;
-    const fields = view.fields;
-    const index = fields.get("__index");
-    const newIndex = fields.get("__newindex");
-    const metatable = fields.get("__metatable");
-    if (!index || !ts.isIdentifier(index) || !newIndex || !ts.isIdentifier(newIndex)
-        || metatable?.kind !== K.FalseKeyword) return;
-    const reject = valueSymbol(newIndex)?.valueDeclaration;
+    const view = readOnlyApiMetatable(declaration?.initializer);
+    if (!view) return;
+    const { index, reject } = view;
     if (!reject || !ts.isFunctionDeclaration(reject) || reject.getSourceFile() !== declaration.getSourceFile()
         || reject.body?.statements.length !== 1) return;
     const [exit] = reject.body.statements;
@@ -447,13 +486,18 @@ function readReadableOverrides(symbol) {
     if (!host || !ts.isIdentifier(host) || host.text !== "_G" || !hostGlobal(valueSymbol(host))) return;
     const keys = new Set();
     const guardedReads = new Set();
+    const namespaces = new Map();
     for (const field of lookup.table.properties) {
         if ((!ts.isMethodDeclaration(field) && !ts.isPropertyAssignment(field)) || !ts.isIdentifier(field.name)) return;
         const name = field.name.text;
         keys.add(name);
         if (ts.isMethodDeclaration(field) && forwardsReadableHostCall(field, hostSymbol, name)) guardedReads.add(name);
+        if (ts.isPropertyAssignment(field)) {
+            const nested = readReadableNamespace(field.initializer, name, hostSymbol, reject);
+            if (nested) namespaces.set(name, nested);
+        }
     }
-    return { keys, guardedReads };
+    return { keys, guardedReads, namespaces };
 }
 
 function forwardsReadableHostCall(field, host, name) {
@@ -489,13 +533,31 @@ function readableHostOverrides(source) {
     return overrides || undefined;
 }
 
+function staticMemberName(node) {
+    if (node.flags & ts.NodeFlags.OptionalChain) return;
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+        return node.argumentExpression.text;
+    }
+}
+
 function emitReadableHostProperty(source, name) {
     const overrides = readableHostOverrides(source);
-    if (!overrides || overrides.keys.has(name)) return false;
+    if (overrides && !overrides.keys.has(name)) {
+        emit("property", text(name));
+        emit("host-global", "_G");
+        return true;
+    }
 
-    // Direct, unguarded reads use the original host table. Aliases that escape as
-    // values keep the real read-only view and its runtime lookup.
+    const namespace = staticMemberName(source);
+    if (namespace === undefined) return false;
+    const nested = readableHostOverrides(source.expression)?.namespaces.get(namespace);
+    if (!nested || nested.has(name)) return false;
+
+    // Keep an escaping namespace as the facade. A direct unguarded lookup has
+    // the same host receiver and key as the proven __index fallback.
     emit("property", text(name));
+    emit("property", text(namespace));
     emit("host-global", "_G");
     return true;
 }
