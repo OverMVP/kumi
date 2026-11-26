@@ -3,7 +3,9 @@ import { currentScope, withReactiveScope } from "../src/reactive-scope";
 import { setupRefKind, type ComputedRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
 import type { RuntimeScope } from "../src/runtime";
 import { ownedMap, ownedWeakMap, type OwnedMap, type OwnedWeakMap } from "../src/owned-collections";
+import { deferStoreWatches, hydrateSetupStore, type StorePersistence } from "./setup-store-persistence";
 import { createSetupStoreView, type StoreAccessor } from "./setup-store-view";
+import type { StoreStorage } from "./store";
 
 declare const setupStoreShape: unique symbol;
 
@@ -23,6 +25,15 @@ export type SetupStoreRefs<Source extends object> = {
     [Key in keyof Source as Source[Key] extends SignalRef<unknown> | ComputedRef<unknown> ? Key : never]:
     Source[Key] extends ComputedRef<infer State> ? ReadonlyRef<State> : Source[Key]
 };
+
+type PersistedStoreKey<Source> = WritableStoreKeys<Source> & string;
+
+export interface SetupStoreOptions<Source extends object, Key extends PersistedStoreKey<Source>> {
+    readonly persist?: {
+        readonly pick: readonly Key[];
+        readonly storage: StoreStorage<{ [Field in NoInfer<Key>]: StoreField<Source[Field]> }>;
+    };
+}
 
 interface StoreSlot {
     readonly definition: object;
@@ -75,9 +86,11 @@ function protectLocalSetup<T>(this: void, run: (this: void) => T): Result<T> {
 }
 
 /** Define a lazy store which is shared by ID within its owning runtime scope. */
-export function defineStore<Source extends object>(id: string, setup: (this: void) => Source):
-    (this: void, owner?: RuntimeScope) => SetupStore<Source> {
+export function defineStore<Source extends object, Key extends PersistedStoreKey<Source> = PersistedStoreKey<Source>>(
+    id: string, setup: (this: void) => Source, options?: SetupStoreOptions<NoInfer<Source>, Key>,
+): (this: void, owner?: RuntimeScope) => SetupStore<Source> {
     const definition = {};
+    const persistence = options?.persist as unknown as StorePersistence | undefined;
     return (owner = activeOwner ?? currentScope()) => {
         if (owner === undefined || !owner.isActive()) throw new Error("Store " + id + " needs an active owner");
         const registry = owners ??= ownedWeakMap<RuntimeScope, OwnedMap<string, StoreSlot>>();
@@ -103,7 +116,17 @@ export function defineStore<Source extends object>(id: string, setup: (this: voi
         activeOwner = owner;
         let opened = false;
         try {
-            const ready = withReactiveScope(scope, () => createStoreFields(id, setup() as Record<string, unknown>));
+            const ready = withReactiveScope(scope, () => {
+                if (persistence === undefined || persistence.pick.length === 0) {
+                    return createStoreFields(id, setup() as Record<string, unknown>);
+                }
+                const startWatches = deferStoreWatches(scope);
+                const source = setup() as Record<string, unknown>;
+                hydrateSetupStore(id, scope, persistence, source);
+                const fields = createStoreFields(id, source);
+                startWatches();
+                return fields;
+            });
             if (!ready.ok) throw new Error("Store " + id + ": " + formatFailure(ready));
             const { store, refs } = ready.value;
             const registered = scope.onDispose(() => {

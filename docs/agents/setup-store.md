@@ -1,6 +1,6 @@
 # Setup store contract
 
-`defineStore(id, setup)` and `storeToRefs(store)` support in-memory setup stores. This contract also specifies the planned `persist` option used by the examples below. For shipped persisted state today, see [Form and store values](../form-values.md).
+`defineStore(id, setup)` and `storeToRefs(store)` support in-memory setup stores. Pass `{ persist: { pick, storage } }` as a third argument to save selected refs with a synchronous `StoreStorage` adapter. See also [Form and store values](../form-values.md).
 
 ## Define the store in the feature model
 

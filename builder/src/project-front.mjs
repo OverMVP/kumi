@@ -3371,7 +3371,7 @@ function moduleInitializer(node) {
                     ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
                     && property.name.text === "providers")) return moduleInitializer(node.arguments[0]);
             }
-            if (target.name === "defineStore" && declaration && node.arguments.length === 2
+            if (target.name === "defineStore" && declaration && (node.arguments.length === 2 || node.arguments.length === 3)
                 && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "state/setup-store.ts") {
                 for (const argument of node.arguments) moduleInitializer(argument);
                 return;

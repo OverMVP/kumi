@@ -117,6 +117,8 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
 
 const signalFactory = createSignalFactory(track, notify, createDependency);
 const newSignal = signalFactory.create;
+/** @internal Used only by setup-store persistence. Ordinary signals keep their original setter. */
+export const guardSetupSignal = signalFactory.guard;
 
 export function ref<T>(value: T, options?: RefOptions<T>): SignalRef<T> {
     return newSignal(value, options?.equals) as SignalRef<T>;
