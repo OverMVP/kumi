@@ -16,11 +16,12 @@ function init(destination) {
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,62}$/u.test(addon)) throw new Error("Use a folder name such as MyAddon");
     const replacements = {
         __ADDON_NAME__: addon,
+        __ADDON_DB__: "KumiDemo_" + addon.replace(/[_-]/g, character => character === "_" ? "_u" : "_h") + "_DB",
         __PROJECT_NAME__: addon.toLowerCase(),
         __KUMI_PACKAGE__: name,
         __KUMI_VERSION__: version,
     };
-    const fill = text => text.replace(/__(ADDON_NAME|PROJECT_NAME|KUMI_PACKAGE|KUMI_VERSION)__/gu, key => replacements[key]);
+    const fill = text => text.replace(/__(ADDON_NAME|ADDON_DB|PROJECT_NAME|KUMI_PACKAGE|KUMI_VERSION)__/gu, key => replacements[key]);
     function copy(from, to) {
         for (const entry of readdirSync(from, { withFileTypes: true })) {
             const source = join(from, entry.name);

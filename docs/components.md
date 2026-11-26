@@ -53,12 +53,30 @@ Pass `part` to identify a bar in the optional `statusbar` mount callback, where 
 
 Render lists with `map` and a stable `key`. Put `members.value.map(...)` directly in JSX to subscribe that list to changes. A selector such as `visibleMembers().map(...)` tracks refs read by the selector. Replace the ref's array to add, remove, or reorder members. An ordinary array works with the same syntax and renders its current contents. See [KeyedList.tsx](../examples/KeyedList.tsx).
 
-A tracked inline JSX row uses an arrow callback that returns one JSX element directly, with an explicit key derived from the callback parameters or the enclosing scope. A block body may use one direct return.
+A tracked inline JSX row uses an arrow that returns one JSX element. Put a stable `key` on that element. Each row owns a reactive scope, so a change can update that row and removal releases its subscriptions.
 
-Each keyed row runs in its own reactive scope. Changing one item or a ref read by a row rerenders that row while compatible native views and their bindings stay mounted. Removing a key disposes the row and its subscriptions.
+For this example, add the following classes to `src/bar/bar.scss` from the [npm starter](getting-started.md). The build generates the typed class table used below.
+
+```scss
+$row-gap: 6px;
+
+.roster {
+  display: flex;
+  flex-direction: column;
+  gap: $row-gap;
+  width: 220px;
+}
+
+.member {
+  color: #e5ecf7;
+  font-size: 13px;
+}
+```
 
 ```tsx
-import { createElement, type ReadonlyRef } from "@kumi/core"
+// src/bar/Roster.tsx
+import type { ReadonlyRef } from "@kumi/state"
+import styles from "../../build/bar.styles"
 
 interface Member {
   id: string
@@ -67,20 +85,18 @@ interface Member {
 
 export function Roster({ members }: { members: ReadonlyRef<readonly Member[]> }) {
   return (
-    <box width={220} height={120}>
-      {members.value.map((member, index) => (
-        <text
-          key={member.id}
-          value={member.name}
-          anchor={{ point: "TOPLEFT", x: 8, y: -8 - index * 20 }}
-        />
+    <div className={styles.roster}>
+      {members.value.map(member => (
+        <span key={member.id} className={styles.member}>{member.name}</span>
       ))}
-    </box>
+    </div>
   )
 }
 ```
 
-The key stays with the member when its position changes. Compatible rows keep their native controls and update values, anchors, and other bound props. Rows removed from the array release their subscriptions. Keys must be unique strings or finite numbers within a list. WoW retains allocated frames until reload, so use lists with a bounded number of row changes.
+Mount the component with `mountNative(parent, runtime, () => <Roster members={members} />, { cssFlow: true })`.
+
+The key stays with the member when its position changes. Compatible rows keep their native controls and update bound values and layout. Rows removed from the array release their subscriptions. Keys must be unique strings or finite numbers within a list. WoW retains allocated frames until reload, so use lists with a bounded number of row changes.
 
 For a custom packager, pass TSX source through [`transformJsx`](../builder/jsx-lists.mjs) before compiling it to Lua. A Vite preview can add `viteJsxLists(ts)` from the same module. Both use the same JSX source.
 

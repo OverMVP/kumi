@@ -45,6 +45,32 @@ function moduleMarker(symbol, name = symbol?.name) {
         && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === expected;
 }
 
+const kumiJsxFactories = new Map();
+
+function jsxPragma(file, key, argument) {
+    const found = file.pragmas.get(key);
+    return (Array.isArray(found) ? found[0] : found)?.arguments[argument];
+}
+
+function withKumiJsx(file, source) {
+    if (options.jsx !== ts.JsxEmit.ReactJSX || !file.fileName.endsWith(".tsx")) return source;
+    const runtime = jsxPragma(file, "jsxruntime", "runtime");
+    const importSource = jsxPragma(file, "jsximportsource", "factory") ?? options.jsxImportSource;
+    if (runtime === "classic" || importSource !== "@kumi/core") return source;
+    function hasJsx(node) {
+        return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)
+            || ts.forEachChild(node, hasJsx);
+    }
+    if (!hasJsx(file)) return source;
+    let suffix = 0;
+    while (source.includes("__kumiCreateElement" + suffix) || source.includes("__kumiFragment" + suffix)) suffix += 1;
+    const factory = "__kumiCreateElement" + suffix;
+    const fragment = "__kumiFragment" + suffix;
+    kumiJsxFactories.set(file.fileName, { factory, fragment });
+    // Imports are hoisted. Append the aliases to preserve source diagnostic positions.
+    return source + `\nimport { createElement as ${factory}, Fragment as ${fragment} } from "@kumi/core";\n`;
+}
+
 async function checkedProgram() {
     const paths = [entry, ...declarations];
     const host = ts.createCompilerHost(options);
@@ -78,7 +104,7 @@ async function checkedProgram() {
         const declared = transformModuleDeclarations(ts, path, file.text, {
             program: secured, rejectUnknown: true, isMarkerSymbol: moduleMarker,
         }) ?? file.text;
-        const source = transformJsx(ts, path, declared) ?? declared;
+        const source = withKumiJsx(file, transformJsx(ts, path, declared) ?? declared);
         if (source === file.text) continue;
         rewritten = true;
         changes.set(canonical(path), source);
@@ -1799,13 +1825,10 @@ function jsxProps(attributes) {
 }
 
 function jsx(node) {
-    const pragmas = node.getSourceFile().pragmas;
-    const pragma = (key, argument) => {
-        const found = pragmas.get(key);
-        return (Array.isArray(found) ? found[0] : found)?.arguments[argument];
-    };
-    if (options.jsx !== ts.JsxEmit.React || pragma("jsxruntime", "runtime") === "automatic") {
-        unsupported(node, "The native compiler requires classic JSX factories");
+    const pragma = (key, argument) => jsxPragma(node.getSourceFile(), key, argument);
+    const automatic = kumiJsxFactories.get(node.getSourceFile().fileName);
+    if (!automatic && (options.jsx !== ts.JsxEmit.React || pragma("jsxruntime", "runtime") === "automatic")) {
+        unsupported(node, "The native compiler requires classic JSX or Kumi's automatic JSX runtime");
     }
     const fragment = ts.isJsxFragment(node);
     const opening = ts.isJsxElement(node) ? node.openingElement : node;
@@ -1820,8 +1843,8 @@ function jsx(node) {
         } else children.push(child);
     }
     emit("call", 2 + children.length);
-    jsxFactory(pragma("jsx", "factory") ?? options.jsxFactory, node, true);
-    if (fragment) jsxFactory(pragma("jsxfrag", "factory") ?? options.jsxFragmentFactory, node);
+    jsxFactory(automatic?.factory ?? pragma("jsx", "factory") ?? options.jsxFactory, node, true);
+    if (fragment) jsxFactory(automatic?.fragment ?? pragma("jsxfrag", "factory") ?? options.jsxFragmentFactory, node);
     else if (ts.isIdentifier(opening.tagName) && ts.isIntrinsicJsxName(opening.tagName.text)) emit("string", text(opening.tagName.text));
     else expression(opening.tagName);
     jsxProps(opening.attributes?.properties);

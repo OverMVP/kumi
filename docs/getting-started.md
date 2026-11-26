@@ -1,6 +1,6 @@
 # Start a World of Warcraft addon
 
-Use Kumi's compiler to build TypeScript and TSX into a Lua 5.1 addon for WoW Retail. The starter includes a TOC, a reactive TSX counter, generated API type support, and ESLint.
+Use Kumi's compiler to build TypeScript and TSX into a Lua 5.1 addon for WoW Retail. The starter is Kumi Demo, a configurable bar for items, toys, and spells. It includes a TOC, SCSS, automatic JSX, generated WoW API types, and ESLint.
 
 ## Build the starter
 

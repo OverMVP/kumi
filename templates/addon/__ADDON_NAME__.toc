@@ -1,4 +1,6 @@
 ## Interface: 120105
 ## Title: __ADDON_NAME__
+## Notes: Kumi Demo quick bar
+## SavedVariables: __ADDON_DB__
 
 __ADDON_NAME__.lua

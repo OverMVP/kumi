@@ -10,6 +10,6 @@ npm run check
 npm run build
 ```
 
-The starter includes ESLint and a reactive counter. Building requires Node.js 24 or newer, Rust with Cargo, and `KUMI_WOW_DOCS` pointing to an exported set of Blizzard UI documentation for your Retail client.
+The starter is Kumi Demo, a six-slot action bar with an editor, saved settings, SCSS, and ESLint. Building requires Node.js 24 or newer, Rust with Cargo, and `KUMI_WOW_DOCS` pointing to an exported set of Blizzard UI documentation for your Retail client.
 
 [Source and documentation](https://github.com/OverMVP/kumi) · [MIT license](https://opensource.org/license/mit)

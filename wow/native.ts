@@ -28,6 +28,16 @@ interface MerchantApi {
 
 // Native globals omitted by Blizzard's generated API documentation.
 interface LegacyGlobals {
+    GetCursorInfo(this: void): LuaMultiReturn<[kind?: string, first?: number, detail?: unknown, spellId?: number]>;
+    PlayerHasToy(this: void, itemID: number): boolean;
+    readonly GameTooltip?: {
+        SetOwner(this: object, owner: FrameParent, anchor: string): void;
+        SetItemByID(this: object, itemId: number): void;
+        SetSpellByID(this: object, spellId: number): void;
+        SetText(this: object, text: string): void;
+        Show(this: object): void;
+        Hide(this: object): void;
+    };
     CreateFont(this: void, name: string): SimpleFont;
     CreateColor?(this: void, red: number, green: number, blue: number, alpha: number): unknown;
     readonly CurveConstants?: { readonly ScaleTo100?: Parameters<WoWGlobals["UnitHealthPercent"]>[2] };
