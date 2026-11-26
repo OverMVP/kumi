@@ -114,6 +114,11 @@ export interface NativeListboxSkin extends NativeControlSkinStyle {
 
 export interface NativeViewOptions extends NativeTextHost {
     bindings?: "manual";
+    /** Capture the manual bindings of matching text regions for a targeted flush. Full view flushes still include them. */
+    manualTextBindings?: {
+        readonly part: string;
+        capture(this: void, flush: (this: void) => void): void;
+    };
     /** Observe successful layout passes and the native geometry and visibility writes they commit. */
     layoutDiagnostics?: NativeLayoutDiagnostics;
     /** Complete the newly mounted tree's first CSS layout before returning. Later updates use the frame budget. */
@@ -923,7 +928,10 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     const skinnedHint = inputSkin !== undefined && node.kind === "editbox" && node.props.placeholder !== undefined
         && (node.props.placeholder !== "" || styledInput?.emptyCaption === true);
     const decorated = skin !== undefined || skinnedHint;
-    const manualControl = decorated || interactive ? options.manualControl?.(scope, decorated) : undefined;
+    const manualText = options.manualTextBindings;
+    const captureText = manualText !== undefined && node.kind === "text" && node.props.part === manualText.part;
+    const manualControl = decorated || interactive || captureText
+        ? options.manualControl?.(scope, decorated || captureText) : undefined;
     scope = manualControl?.scope ?? scope;
     const theme = (skin ?? (skinnedHint ? inputSkin : undefined))?.defaultTheme;
     const defaults = extendStyleEnvironment(undefined, typeof theme === "function" ? theme(parent, scope, manualControl?.flush) : theme, isSecret);
@@ -1024,8 +1032,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return place(widget, parent, node.props, scope, motion, flow)
                 ?? finishViewNode(scope, mountViewNode(scope, group, "slot", widget, node.props), node.props.nodeRef);
         }
-        case "text":
-            return mountText(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
+        case "text": {
+            const failure = mountText(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
+            if (failure === undefined && captureText && manualControl !== undefined) manualText.capture(manualControl.flush);
+            return failure;
+        }
         case "image":
             return mountImage(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
         case "statusbar": {

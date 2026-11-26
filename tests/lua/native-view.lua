@@ -149,6 +149,24 @@ local function nativeView(fixture, quantum)
     state.layers.value = { { source = "retired.tga", x = 0, y = 0, width = 10, height = 10 } }
     settle()
     assert(writes == beforeWrites and not texture.shown, "disposed image binding must stop")
+
+    local group = fixture.mountManualText(parent, runtime)
+    assert(group.mounted.ok, group.mounted.reason)
+    local flushText = assert(group.flush())
+    local target, sibling = unpack(group.mounted.value.frame.regions)
+    assert(target.text == "Selected" and sibling.text == "Unchanged")
+    group.note.value, group.sibling.value = "Layout", "Awaiting full flush"
+    flushText()
+    assert(target.text == "Layout" and sibling.text == "Unchanged")
+    group.note.value = "Included in full flush"
+    assert(group.mounted.value.flushBindings().ok)
+    assert(target.text == "Included in full flush" and sibling.text == "Awaiting full flush")
+    assert(group.mounted.value.dispose().ok)
+    beforeWrites = writes
+    group.note.value = "Retired"
+    flushText()
+    assert(writes == beforeWrites and target.text == "Included in full flush")
+
     return measurements
 end
 return nativeView

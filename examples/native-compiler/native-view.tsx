@@ -36,3 +36,17 @@ export function mountInitialLayers(parent: Frame, runtime: Runtime) {
     </frame>, { cssFlow: true, initialLayout: "sync" });
     return { mounted, layers };
 }
+
+export function mountManualText(parent: Frame, runtime: Runtime) {
+    const note = ref("Selected");
+    const sibling = ref("Unchanged");
+    let flush: ((this: void) => void) | undefined;
+    const mounted = mountNative(parent, runtime, () => <frame>
+        <text part="selection-note" value={note} width={110} height={15} />
+        <text value={sibling} width={100} height={15} />
+    </frame>, {
+        bindings: "manual",
+        manualTextBindings: { part: "selection-note", capture: next => { flush = next; } },
+    });
+    return { mounted, note, sibling, flush: () => flush };
+}
