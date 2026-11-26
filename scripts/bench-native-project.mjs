@@ -274,6 +274,15 @@ export function selectResults(choose: boolean,
     const [active, gap = 17, last] = choose ? first() : second();
     return { active, gap, last };
 }
+export function scalarStores(choose: boolean, read: (this: void) => boolean | undefined, otherwise: (this: void) => boolean,
+    receiver: (this: void) => { active?: boolean }, late: (this: void) => boolean | undefined) {
+    const initial = choose ? read() : otherwise();
+    let value = initial;
+    value = value ?? otherwise();
+    receiver().active = choose ? late() ?? value : undefined;
+    return { initial, value };
+}
+
 export const sameArguments = loadedName === addonName && loadedTable === KumiUI;
 export const structural = (source: { hidden: boolean; kept?: boolean }) => {
     const { hidden, ...rest } = source;
@@ -2923,6 +2932,25 @@ linked.eval(r'''function(source)
     assert(extra.active == false and extra.size == 7 and table.concat(extra.copied, ':') == '1:2' and #extra.remaining == 1)
     local result = addon.selectResults(false, function() error('wrong multi-return branch ran') end, function() return false, nil, 23 end)
     assert(result.active == false and result.gap == 17 and result.last == 23)
+    local stores = {}
+    local receiver = setmetatable({}, { __newindex = function(_, name, value)
+        assert(name == "active"); stores[#stores + 1] = tostring(value)
+    end })
+    local readCount, alternate = 0, 0
+    local function read() readCount = readCount + 1; return false, 'extra' end
+    local function fallback() alternate = alternate + 1; return true end
+    local function target() stores[#stores + 1] = 'target'; return receiver end
+    local function late() assert(stores[#stores] == "target") end
+    local scalar = addon.scalarStores(true, read, fallback, target, late)
+    assert(scalar.initial == false and scalar.value == false and readCount == 1 and alternate == 0)
+    assert(table.concat(stores, ':') == 'target:false')
+    scalar = addon.scalarStores(true, function() end, fallback, target, late)
+    assert(scalar.initial == nil and scalar.value == true and alternate == 1)
+    assert(table.concat(stores, ':') == 'target:false:target:true')
+    scalar = addon.scalarStores(false, read, fallback, target, function() error("unselected branch") end)
+    assert(scalar.initial == true and scalar.value == true and readCount == 1 and alternate == 2)
+    assert(table.concat(stores, ':') == 'target:false:target:true:target:nil')
+
     local reads = 0
     local structural = addon.structural(setmetatable({ kept = false }, { __index = function(_, key)
         assert(key == "hidden"); reads = reads + 1; return false

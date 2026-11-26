@@ -872,29 +872,44 @@ impl<'a> Emitter<'a> {
         Ok(vec![spread])
     }
 
-    fn return_value(&mut self, indent: usize, out: &mut String) -> Compile<()> {
+    fn has_scalar_branch(&self) -> bool {
+        matches!(self.records.clone().next(), Some("nullish" | "select"))
+    }
+
+    fn scalar_value(
+        &mut self,
+        indent: usize,
+        out: &mut String,
+        target: Option<&str>,
+    ) -> Compile<()> {
         let pad = "    ".repeat(indent);
-        if self.records.clone().next() == Some("nullish") {
-            self.records.next();
-            let left = self.expression(indent + 1)?;
-            writeln!(out, "{pad}do")?;
-            writeln!(out, "{pad}    local value = {left}")?;
-            writeln!(out, "{pad}    if value == nil then")?;
-            self.return_value(indent + 2, out)?;
-            writeln!(out, "{pad}    else")?;
-            writeln!(out, "{pad}        return value")?;
-            writeln!(out, "{pad}    end")?;
-            writeln!(out, "{pad}end")?;
-        } else if self.records.clone().next() == Some("select") {
-            self.records.next();
-            let condition = self.expression(indent)?;
-            writeln!(out, "{pad}if {condition} then")?;
-            self.return_value(indent + 1, out)?;
-            writeln!(out, "{pad}else")?;
-            self.return_value(indent + 1, out)?;
-            writeln!(out, "{pad}end")?;
-        } else {
-            writeln!(out, "{pad}do return {} end", self.expression(indent)?)?;
+        let write_value = |out: &mut String, pad: &str, value: &str| match target {
+            Some(target) => writeln!(out, "{pad}{target} = {value}"),
+            None => writeln!(out, "{pad}do return {value} end"),
+        };
+        match self.records.clone().next() {
+            Some("nullish") => {
+                self.records.next();
+                let left = self.expression(indent + 1)?;
+                writeln!(out, "{pad}do")?;
+                writeln!(out, "{pad}    local value = {left}")?;
+                writeln!(out, "{pad}    if value == nil then")?;
+                self.scalar_value(indent + 2, out, target)?;
+                writeln!(out, "{pad}    else")?;
+                write_value(out, &format!("{pad}        "), "value")?;
+                writeln!(out, "{pad}    end")?;
+                writeln!(out, "{pad}end")?;
+            }
+            Some("select") => {
+                self.records.next();
+                let condition = self.expression(indent)?;
+                writeln!(out, "{pad}if {condition} then")?;
+                self.scalar_value(indent + 1, out, target)?;
+                writeln!(out, "{pad}else")?;
+                self.scalar_value(indent + 1, out, target)?;
+                writeln!(out, "{pad}end")?;
+            }
+            _ => write_value(out, &pad, &self.expression(indent)?)?,
         }
         Ok(())
     }
@@ -912,7 +927,7 @@ impl<'a> Emitter<'a> {
             let (tag, args) = self.record()?;
             match (tag, args.as_slice()) {
                 ("return", []) => {
-                    self.return_value(indent, &mut out)?;
+                    self.scalar_value(indent, &mut out, None)?;
                 }
                 ("raise", []) => {
                     writeln!(out, "{pad}error({}, 0)", self.expression(indent)?)?;
@@ -994,16 +1009,16 @@ impl<'a> Emitter<'a> {
                         .collect::<Compile<Vec<_>>>()?;
                     writeln!(out, "{pad}local {}", names.join(", "))?;
                 }
-                ("local", [name]) => writeln!(
+                ("local", [name]) if !self.has_scalar_branch() => writeln!(
                     out,
                     "{pad}local {} = {}",
                     identifier(name)?,
                     self.expression(indent)?
                 )?,
-                ("local-initializer", [name]) => {
+                ("local" | "local-initializer", [name]) => {
                     let name = identifier(name)?;
-                    let value = self.expression(indent)?;
-                    writeln!(out, "{pad}local {name}\n{pad}{name} = {value}")?;
+                    writeln!(out, "{pad}local {name}")?;
+                    self.scalar_value(indent, &mut out, Some(&name))?;
                 }
                 ("object-local" | "object-binding", [rest, fields @ ..])
                     if fields.len().is_multiple_of(2) && (!fields.is_empty() || *rest != "-") =>
@@ -1152,12 +1167,9 @@ impl<'a> Emitter<'a> {
                     }
                     writeln!(out, "{pad}end")?;
                 }
-                ("assign", [name]) => writeln!(
-                    out,
-                    "{pad}{} = {}",
-                    identifier(name)?,
-                    self.expression(indent)?
-                )?,
+                ("assign", [name]) => {
+                    self.scalar_value(indent, &mut out, Some(&identifier(name)?))?;
+                }
                 ("nil-assign", [name]) => {
                     let name = identifier(name)?;
                     let value = self.expression(indent + 1)?;
@@ -1166,13 +1178,22 @@ impl<'a> Emitter<'a> {
                         "{pad}if {name} == nil then\n{pad}    {name} = {value}\n{pad}end"
                     )?;
                 }
-                ("write", [key]) => writeln!(
-                    out,
-                    "{pad}do local target = {}; target[{}] = {} end",
-                    self.expression(indent + 1)?,
-                    quote(&decode(key)?),
-                    self.expression(indent + 1)?
-                )?,
+                ("write", [key]) => {
+                    let receiver = self.expression(indent + 1)?;
+                    let key = quote(&decode(key)?);
+                    if self.has_scalar_branch() {
+                        writeln!(out, "{pad}do")?;
+                        writeln!(out, "{pad}    local target = {receiver}")?;
+                        self.scalar_value(indent + 1, &mut out, Some(&format!("target[{key}]")))?;
+                        writeln!(out, "{pad}end")?;
+                    } else {
+                        let value = self.expression(indent + 1)?;
+                        writeln!(
+                            out,
+                            "{pad}do local target = {receiver}; target[{key}] = {value} end"
+                        )?;
+                    }
+                }
                 ("table-write", []) => {
                     let target = self.expression(indent + 1)?;
                     let key = self.expression(indent + 1)?;
