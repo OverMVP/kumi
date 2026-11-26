@@ -13,8 +13,8 @@ export interface SearchResult extends Action {
 const limit = 4;
 
 function getName(kind: ActionKind, id: number): string | undefined {
-    if (kind === "spell") return reveal(api.C_Spell.GetSpellInfo(id)?.name);
-    return reveal(api.C_Item.GetItemNameByID(id));
+    if (kind === "spell") return api.C_Spell.GetSpellInfo(id)?.name;
+    return api.C_Item.GetItemNameByID(id);
 }
 
 /** Read the game catalog only while the action editor is searching. */
@@ -46,7 +46,7 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
     if (kind === "item") {
         const lastBag = reveal(api.NUM_TOTAL_EQUIPPED_BAG_SLOTS) ?? 5;
         for (let bag = 0; bag <= lastBag && matches.length < limit; bag += 1) {
-            const entries = reveal(api.C_Container.GetContainerNumSlots(bag)) ?? 0;
+            const entries = api.C_Container.GetContainerNumSlots(bag) ?? 0;
             for (let index = 1; index <= entries && matches.length < limit; index += 1) {
                 const item = reveal(api.C_Container.GetContainerItemInfo(bag, index));
                 const id = reveal(item?.itemID);
@@ -81,11 +81,11 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
         return matches;
     }
 
-    const exactSpell = reveal(api.C_Spell.GetSpellInfo(text)?.spellID);
-    if (actionId(exactSpell) && reveal(api.C_SpellBook.IsSpellKnownOrInSpellBook(exactSpell)) === true) add(exactSpell);
+    const exactSpell = api.C_Spell.GetSpellInfo(text)?.spellID;
+    if (actionId(exactSpell) && api.C_SpellBook.IsSpellKnownOrInSpellBook(exactSpell) === true) add(exactSpell);
     const bank = api.Enum.SpellBookSpellBank.Player;
     const types = api.Enum.SpellBookItemType;
-    const lines = reveal(api.C_SpellBook.GetNumSpellBookSkillLines()) ?? 0;
+    const lines = api.C_SpellBook.GetNumSpellBookSkillLines() ?? 0;
     for (let line = 1; line <= lines && matches.length < limit; line += 1) {
         const info = reveal(api.C_SpellBook.GetSpellBookSkillLineInfo(line));
         if (info === undefined || reveal(info.shouldHide) === true) continue;

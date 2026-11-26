@@ -175,7 +175,8 @@ Declare `imports`, `providers`, and `exports` in the metadata passed to `@Module
 | `api` | Typed Blizzard globals and namespaces from the selected client build. |
 | `startAddon(AppModule, options?)` | Create the addon runtime, root scope, and module container. Activate at `PLAYER_LOGIN` or immediately when the client is already logged in. The handle retains the activation `Result` and releases its owned resources on disposal. |
 | `addonRuntime` | Module input for injecting the runtime shared by the addon and its providers. |
-| `reveal(value)` | Return a readable value or `undefined` when it is secret. The client still enforces its restrictions. |
+| `reveal(value)` | Low-level guard for values from raw WoW APIs. Returns `undefined` for a secret value. Prefer a feature-specific SDK adapter when one is available. |
+| `readCooldownTiming(kind, id)` | Return readable cooldown timing for a spell, item, or toy, with `start` and `duration` in seconds and a `rate`. Unavailable or unreadable timing returns `undefined`. |
 | `readClassColor(classFile)` | Read a cached RGB tuple for a WoW class file token such as `"MAGE"`. Uses `C_ClassColor.GetClassColor` first, then `RAID_CLASS_COLORS`. An absent or secret token, or a class with no readable color, returns `undefined` so the caller can supply a fallback. |
 | `isSecret(value)` | Check whether a value is restricted. Use it when `undefined` already has a meaning in the API. |
 | `formatWoWNumber(value)` | Format an ordinary finite number using client locale grouping, with a plain numeric string as fallback. Returns `undefined` for missing or restricted values. Round explicitly before calling if the display requires it. |

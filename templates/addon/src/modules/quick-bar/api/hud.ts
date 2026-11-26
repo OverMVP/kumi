@@ -1,8 +1,8 @@
 
 import { fail, ok, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
-import { api, createAnimation, createFrame, createProtectedLayoutUpdate, physicalPixel, reveal, snapPixel, type Button, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
+import { api, createAnimation, createFrame, createProtectedLayoutUpdate, physicalPixel, readCooldownTiming, reveal, snapPixel, type Button, type CooldownTiming, type EventApi, type Frame, type FrameMap, type Texture } from "@kumi/wow";
 import { presets } from "@kumi/animation";
-import { actionCooldown, actionIcon, actionOnCursor, canEdit } from "./actions";
+import { actionIcon, actionOnCursor, canEdit } from "./actions";
 import { drawGlyph, pixelAligned, rounded } from "../../../shared/api/native-art";
 import { readAppearance, readSlot, slotKeys, type Action, type Appearance, type BarStore } from "../model/state";
 
@@ -21,7 +21,7 @@ interface ButtonSlot {
     readonly cooldown: FrameMap["Cooldown"];
     action?: Action;
     iconId?: number;
-    time?: ReturnType<typeof actionCooldown>;
+    time?: CooldownTiming;
 }
 
 export interface HudCommands {
@@ -88,7 +88,8 @@ function setAction(slot: ButtonSlot, action?: Action) {
 }
 
 function paintCooldown(slot: ButtonSlot) {
-    const time = slot.action === undefined ? undefined : actionCooldown(slot.action);
+    const action = slot.action;
+    const time = action === undefined ? undefined : readCooldownTiming(action.kind, action.id);
     const previous = slot.time;
     if (previous?.start === time?.start && previous?.duration === time?.duration && previous?.rate === time?.rate) return;
     slot.time = time;

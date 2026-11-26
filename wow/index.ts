@@ -29,6 +29,7 @@ export { scheduleVisibleFrameUpdate } from "./visible-frame-job";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
 export { createCastClock, type CastClockOptions } from "./cast-clock";
+export { readCooldownTiming, type CooldownTiming } from "./cooldown-timing";
 export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./cast-text";
 export { renderUnitHealthText, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
