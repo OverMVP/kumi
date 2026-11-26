@@ -6,7 +6,7 @@ import { RangeInput } from "../../../shared/ui/RangeInput";
 import { Toggle } from "../../../shared/ui/Toggle";
 import { readAppearance } from "../model/state";
 import type { EditorContext } from "./editor-context";
-import { editorShell } from "./editor-shell";
+import { EditorShell } from "./editor-shell";
 
 export function appearancePage(this: void, context: EditorContext) {
     const saved = ref("Changes saved");
@@ -43,7 +43,7 @@ export function appearancePage(this: void, context: EditorContext) {
         );
     }
 
-    return editorShell(context, (
+    const content = (
         <div className={styles.appearance}>
             {setting("Slots", slots.value, 1, 10, "", slots.onChange)}
             {setting("Icon size", size.value, 26, 54, "", size.onChange)}
@@ -62,13 +62,15 @@ export function appearancePage(this: void, context: EditorContext) {
                     onChange={reduceMotion.onChange} />
             </div>
         </div>
-    ), (
-        <div className={styles.footer}>
-            <span className={styles.feedback} value={message} />
+    );
+    const footerActions = (
+        <>
             <Button width={72} label="Reset" disabled={context.locked} onClick={() => {
                 const result = context.commands.reset();
                 saved.value = result.ok ? "Appearance reset" : result.reason;
             }} />
-        </div>
-    ));
+        </>
+    );
+    const props = { context, content, feedback: message, footerActions };
+    return <EditorShell {...props} />;
 }

@@ -1,10 +1,18 @@
-import type { UIElement } from "@kumi/core";
+import type { Binding, UIElement } from "@kumi/core";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
 import { Glyph } from "../../../shared/ui/Glyph";
 import type { EditorContext } from "./editor-context";
 
-export function editorShell(context: EditorContext, content: UIElement, footer: UIElement) {
+interface EditorShellProps {
+    readonly context: EditorContext;
+    readonly content: UIElement;
+    readonly feedback: Binding<string>;
+    readonly footerActions: UIElement;
+}
+
+function editorShell(props: EditorShellProps) {
+    const { context } = props;
     return (
         <div className={styles.editor}>
             <div nativeRoundedArt className={styles.header}>
@@ -19,8 +27,13 @@ export function editorShell(context: EditorContext, content: UIElement, footer: 
                 <Button width={86} label="Actions" checked={context.path === "/actions"} onClick={() => context.navigate("/actions")} />
                 <Button width={108} label="Appearance" checked={context.path === "/appearance"} onClick={() => context.navigate("/appearance")} />
             </div>
-            {content}
-            {footer}
+            {props.content}
+            <div className={styles.footer}>
+                <span className={styles.feedback} value={props.feedback} />
+                {props.footerActions}
+            </div>
         </div>
     );
 }
+
+export { editorShell as EditorShell };

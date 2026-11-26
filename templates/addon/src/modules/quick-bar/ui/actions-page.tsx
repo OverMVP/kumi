@@ -9,7 +9,7 @@ import { observeSearchCatalog, searchActions, type SearchResult } from "../api/s
 import { readAppearance, readSlot, slotKeys, type ActionKind } from "../model/state";
 import { ActionIcon } from "./ActionIcon";
 import type { EditorContext } from "./editor-context";
-import { editorShell } from "./editor-shell";
+import { EditorShell } from "./editor-shell";
 
 const sources = [
     { kind: "item", tab: "Bags" },
@@ -78,7 +78,7 @@ export function actionsPage(this: void, context: EditorContext) {
     const assignDisabled = computed(() => context.locked.value || actionId.value === 0);
     const footer = computed(() => context.locked.value ? "Editing resumes after combat." : message.value || "Drag an action onto any slot");
 
-    return editorShell(context, (
+    const content = (
         <div className={styles.body}>
             <div className={styles.row}>{slotButtons}</div>
             <div className={styles.rule} />
@@ -119,14 +119,16 @@ export function actionsPage(this: void, context: EditorContext) {
                 ))}
             </div>
         </div>
-    ), (
-        <div className={styles.footer}>
-            <span className={styles.feedback} value={footer} />
+    );
+    const footerActions = (
+        <>
             <Button width={96} label="Assign" disabled={assignDisabled} classes={styles.primary} onClick={assign} />
             <Button width={78} label="Clear" disabled={context.locked} onClick={() => {
                 const result = commands.assign(selected.value);
                 message.value = result.ok ? "Slot cleared" : result.reason;
             }} />
-        </div>
-    ));
+        </>
+    );
+    const props = { context, content, feedback: footer, footerActions };
+    return <EditorShell {...props} />;
 }
