@@ -37,6 +37,10 @@ function bounded(value: number, fallback: number, min: number, max: number): num
     return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value))) : fallback;
 }
 
+export function appearanceDefaults(): Appearance {
+    return { ...appearance };
+}
+
 export function readAppearance(state: Appearance): Appearance {
     return {
         count: bounded(state.count, appearance.count, 1, 10),

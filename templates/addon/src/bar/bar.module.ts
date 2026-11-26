@@ -2,6 +2,7 @@
 import { defineModule, moduleScope, ok, serviceToken, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
 import { addonRuntime, createProtectedLayoutUpdate, moduleEvents, type EventApi } from "@kumi/wow";
 import { createEditor } from "./editor";
+import { createCommands } from "./commands";
 import { mountHud, type Hud } from "./hud";
 import { openBarStore } from "./state";
 
@@ -14,12 +15,13 @@ function activate(this: void, runtime: Runtime, events: EventApi, scope: Runtime
     if (!store.ok) return store;
 
     let hud: Hud | undefined;
-    const editor = createEditor(runtime, scope, store.value, () => hud?.sync() ?? ok(undefined));
+    const commands = createCommands(store.value, () => hud?.sync() ?? ok(undefined));
+    const editor = createEditor(runtime, scope, events, store.value, commands);
     if (!editor.ok) return editor;
     const toggleEditor = editor.value.toggle;
 
     const init = createProtectedLayoutUpdate(() => {
-        const mounted = mountHud(runtime, scope, events, store.value, toggleEditor);
+        const mounted = mountHud(runtime, scope, events, store.value, commands, toggleEditor);
         if (!mounted.ok) return mounted;
         hud = mounted.value;
     }, { scope, label: "Mount Kumi Demo" });

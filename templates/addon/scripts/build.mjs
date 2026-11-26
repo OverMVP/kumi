@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import postcss from "postcss";
 import { compile } from "sass";
 import { compileCssDeclarations } from "__KUMI_PACKAGE__/builder/css-v1.mjs";
+import { compareStyleStates, parseLocalStyleSelector } from "__KUMI_PACKAGE__/builder/style-states.mjs";
 
 const cli = fileURLToPath(import.meta.resolve("__KUMI_PACKAGE__/scripts/kumi-cli.mjs"));
 const mode = process.argv[2];
@@ -22,12 +23,23 @@ function styles() {
     const source = "src/bar/bar.scss";
     const classes = {};
     const css = postcss.parse(compile(source).css, { from: source });
+    const states = new Map();
     css.walkRules(rule => {
-        if (!/^\.[a-z][a-z0-9-]*$/i.test(rule.selector)) throw rule.error("Expected one local class");
-        const name = rule.selector.slice(1);
         const declarations = rule.nodes.filter(node => node.type === "decl");
-        classes[name] = { className: name, ...compileCssDeclarations(declarations) };
+        for (const selector of rule.selectors) {
+            const { name, when } = parseLocalStyleSelector(selector);
+            const style = compileCssDeclarations(declarations, { state: when.length !== 0 });
+            if (when.length === 0) classes[name] = { className: name, ...style };
+            else {
+                if (!states.has(name)) states.set(name, []);
+                states.get(name).push({ when, paint: style });
+            }
+        }
     });
+    for (const [name, variants] of states) {
+        const base = classes[name] ??= { className: name };
+        base.stateStyles = variants.sort(compareStyleStates);
+    }
     mkdirSync("build", { recursive: true });
     writeFileSync("build/bar.styles.ts",
         'import type { StyleClass } from "@kumi/core";\n' +

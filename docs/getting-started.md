@@ -30,6 +30,6 @@ Add `--dry-run` to see the link first. Existing physical addon folders are prote
 
 ## Explore the demo
 
-Open **Edit** beside the bar. Drop a bag item, a collected toy, or a learned spell onto a numbered slot. Save appearance settings outside combat. The generated project's README walks through the module, editor routes, store, SCSS, and protected HUD.
+Drop a bag item, a collected toy, or a learned spell straight onto the bar. Open the gear to search by name or ID and adjust appearance. The appearance controls apply their changes immediately outside combat. The generated project's README walks through the module, editor routes, store, SCSS, and protected HUD.
 
 Use [Kumi by example](examples.md) to create a component or service, then follow the topic guides from there. For CLI options and Lua calling conventions, see [Kumi's compiler](compiler.md).

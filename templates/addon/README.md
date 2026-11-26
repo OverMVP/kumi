@@ -19,7 +19,9 @@ Copy `build/addons/__ADDON_NAME__` to `_retail_/Interface/AddOns`, or link it on
 npm run link -- "D:/Games/World of Warcraft/_retail_/Interface/AddOns"
 ```
 
-Open **Edit** beside the bar. Drop an item from your bags, a toy from the Toy Box, or a learned spell from the spellbook onto a numbered slot. You can also select a slot and enter an action ID. **Appearance** controls slot count (1–10), icon size, opacity, orientation, position, and reduced motion. Save outside combat. Reducing the slot count hides extra slots and retains their stored actions.
+Drag an item from your bags, a collected toy from the Toy Box, or a learned spell from the spellbook directly onto the bar. The target lights up when it can accept the action. Open the gear to find actions by name or ID, select a slot, and assign or clear it. Retail's current Toy Box filters apply to name results in the Toys tab; you can always enter the ID of an owned toy.
+
+**Appearance** changes slot count (1–10), icon size, opacity, orientation, and reduced motion immediately. Drag the grip at the end of the bar to move it. **Reset** resets appearance and keeps actions. Reducing slot count hides the extra slots and retains their actions. Edit secure slots and move the bar outside combat.
 
 The addon's TOC declares `__ADDON_DB__` as its SavedVariables table. WoW restores it on login and writes it during normal logout or UI reload.
 
@@ -29,8 +31,11 @@ The addon's TOC declares `__ADDON_DB__` as its SavedVariables table. WoW restore
 | --- | --- |
 | [src/app/main.tsx](src/app/main.tsx) | `startAddon` creates the shared runtime and resolves the root module after login. |
 | [src/bar/bar.module.ts](src/bar/bar.module.ts) | `defineModule` declares a provider and injects its runtime, events, and scope. |
-| [src/bar/editor.tsx](src/bar/editor.tsx) | Typed routes open the action picker and appearance form. The selected slot drives the preview label and image. |
-| [src/bar/state.ts](src/bar/state.ts) | The typed store saves stable action IDs and appearance. Form submission persists a patch and asks the HUD to reconcile. |
+| [src/bar/editor.tsx](src/bar/editor.tsx) | Typed routes open the action picker and appearance form. The selected slot determines where the editor assigns actions. |
+| [src/bar/state.ts](src/bar/state.ts) | The typed store saves stable action IDs and appearance. Appearance edits persist a patch and ask the HUD to reconcile. |
+| [src/bar/commands.ts](src/bar/commands.ts) | The editor and HUD share guarded commands for assigning, dropping, and changing appearance. |
+| [src/bar/search.ts](src/bar/search.ts) | Search bags, the Toy Box, the spellbook, and learned flyout spells. |
+| [src/bar/controls.tsx](src/bar/controls.tsx) | Reusable Kumi buttons and animated action icons. |
 | [src/bar/actions.ts](src/bar/actions.ts) | Read and validate cursor payloads, icons, descriptions, and cooldowns through the WoW adapter. |
 | [src/bar/hud.ts](src/bar/hud.ts) | Prepare ten protected buttons once. Reconcile shown slots and secure attributes outside combat. Scoped game events refresh icons and cooldowns. |
 | [src/bar/bar.scss](src/bar/bar.scss) | Sass controls the editor's spacing, typography, and colors. |

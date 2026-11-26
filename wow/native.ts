@@ -30,10 +30,18 @@ interface MerchantApi {
 interface LegacyGlobals {
     GetCursorInfo(this: void): LuaMultiReturn<[kind?: string, first?: number, detail?: unknown, spellId?: number]>;
     PlayerHasToy(this: void, itemID: number): boolean;
+    readonly C_ToyBox?: {
+        GetNumFilteredToys(this: void): number;
+        GetToyFromIndex(this: void, index: number): number;
+        GetToyInfo(this: void, itemID: number): LuaMultiReturn<[id?: number, name?: string, icon?: number]>;
+    };
+    GetFlyoutInfo?(this: void, flyoutID: number): LuaMultiReturn<[name?: string, description?: string, slots?: number, known?: boolean]>;
+    GetFlyoutSlotInfo?(this: void, flyoutID: number, index: number): LuaMultiReturn<[id?: number, override?: number, known?: boolean, name?: string]>;
     readonly GameTooltip?: {
         SetOwner(this: object, owner: FrameParent, anchor: string): void;
         SetItemByID(this: object, itemId: number): void;
         SetSpellByID(this: object, spellId: number): void;
+        SetToyByItemID?(this: object, itemId: number): boolean;
         SetText(this: object, text: string): void;
         Show(this: object): void;
         Hide(this: object): void;
