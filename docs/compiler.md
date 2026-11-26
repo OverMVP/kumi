@@ -1,6 +1,14 @@
-# Standalone Lua 5.1 compiler
+# Kumi Lua 5.1 compiler
 
 `kumi-pack compile <entry.ts>` typechecks the entry and its dependencies, then emits a Lua 5.1 bundle to `build/compiler/<entry>.lua`. The compiler uses TypeScript for analysis and Rust for Lua code generation and linking. Install `typescript` in the invoking project. The resulting Lua loads as a chunk that returns the entry's exports.
+
+The [npm starter](getting-started.md) uses Kumi's compiler for its addon build. To run it directly in an npm-generated project, first generate the WoW API declarations with `npm run prepare:types`, then run:
+
+```sh
+npm exec -- kumi pack compile src/app/main.tsx --tsconfig tsconfig.json --addon-entry --compile-output build/addons/MyAddon/MyAddon.lua
+```
+
+`npm run build` also copies the TOC. The commands below run the compiler from the SDK source checkout.
 
 ```powershell
 npm ci
