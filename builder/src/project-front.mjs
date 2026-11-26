@@ -409,16 +409,23 @@ function sdkVariable(symbol, name, path) {
         && (declaration.parent.flags & ts.NodeFlags.Const) !== 0 ? declaration : undefined;
 }
 
-function readReadableOverrides(symbol) {
-    const declaration = sdkVariable(symbol, "readableApi", "wow/readable-api.ts");
-    const init = declaration?.initializer;
+function readableMetatable(init, fieldCount) {
     if (!init || !ts.isCallExpression(init) || init.arguments.length !== 2
         || !ts.isIdentifier(init.expression) || init.expression.text !== "setmetatable"
         || !hostGlobal(valueSymbol(init.expression))) return;
-    const [overrides, meta] = init.arguments;
-    if (!ts.isObjectLiteralExpression(overrides) || !ts.isObjectLiteralExpression(meta)
-        || meta.properties.length !== 3 || !meta.properties.every(ts.isPropertyAssignment)) return;
-    const fields = new Map(meta.properties.map(field => [ts.isIdentifier(field.name) ? field.name.text : "", field.initializer]));
+    const [table, meta] = init.arguments;
+    if (!ts.isObjectLiteralExpression(table) || !ts.isObjectLiteralExpression(meta)
+        || meta.properties.length !== fieldCount
+        || !meta.properties.every(field => ts.isPropertyAssignment(field) && ts.isIdentifier(field.name))) return;
+    const fields = new Map(meta.properties.map(field => [field.name.text, field.initializer]));
+    return { table, fields };
+}
+
+function readReadableOverrides(symbol) {
+    const declaration = sdkVariable(symbol, "readableApi", "wow/readable-api.ts");
+    const view = readableMetatable(declaration?.initializer, 3);
+    if (!view || view.table.properties.length !== 0) return;
+    const fields = view.fields;
     const index = fields.get("__index");
     const newIndex = fields.get("__newindex");
     const metatable = fields.get("__metatable");
@@ -431,12 +438,16 @@ function readReadableOverrides(symbol) {
     if (!ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
         || !ts.isIdentifier(exit.expression.expression) || exit.expression.expression.text !== "error"
         || !hostGlobal(valueSymbol(exit.expression.expression))) return;
-    const host = sdkVariable(valueSymbol(index), "api", "wow/native.ts")?.initializer;
+    const methods = sdkVariable(valueSymbol(index), "readableMethods", "wow/readable-api.ts");
+    const lookup = readableMetatable(methods?.initializer, 1);
+    const raw = lookup?.fields.get("__index");
+    if (!raw || !ts.isIdentifier(raw)) return;
+    const hostSymbol = valueSymbol(raw);
+    const host = sdkVariable(hostSymbol, "api", "wow/native.ts")?.initializer;
     if (!host || !ts.isIdentifier(host) || host.text !== "_G" || !hostGlobal(valueSymbol(host))) return;
     const keys = new Set();
     const guardedReads = new Set();
-    const hostSymbol = valueSymbol(index);
-    for (const field of overrides.properties) {
+    for (const field of lookup.table.properties) {
         if ((!ts.isMethodDeclaration(field) && !ts.isPropertyAssignment(field)) || !ts.isIdentifier(field.name)) return;
         const name = field.name.text;
         keys.add(name);
