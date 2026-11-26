@@ -29,6 +29,16 @@ npm run build
 
 ## 2. Load it in WoW
 
+`npm run build` defaults to Retail and uses the interface number from the source TOC. Select the client explicitly when needed.
+
+```powershell
+npm run build -- --target retail
+npm run build -- --target forever
+npm run build -- --toc 16001
+```
+
+The Forever target writes `## Interface: 16001` to the built TOC. An explicit `--toc` number takes priority over either target. Both options leave the source TOC in place. Build with one target at a time per project. Use `_forever_/Interface/AddOns` in the link command when testing on Forever.
+
 The build produces this folder. Keep the Lua file, TOC, and `Art/` together.
 
 ```text

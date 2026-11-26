@@ -22,6 +22,8 @@ npm run build
 
 ## Put the build in AddOns
 
+Use `npm run build -- --target forever` for the Forever client. The build writes `Interface: 16001` to the output TOC. Use `--target retail` or the default command for Retail. To set the number directly, run `npm run build -- --toc 16001`.
+
 Copy `build/addons/MyAddon` into `_retail_/Interface/AddOns`. On Windows you can create a junction so WoW uses the output folder directly.
 
 ```powershell

@@ -1,8 +1,9 @@
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import postcss from "postcss";
 import { compile } from "sass";
 import { compileCssDeclarations } from "__KUMI_PACKAGE__/builder/css-v1.mjs";
@@ -12,6 +13,20 @@ import { writeArt } from "./art.mjs";
 const cli = fileURLToPath(import.meta.resolve("__KUMI_PACKAGE__/scripts/kumi-cli.mjs"));
 const mode = process.argv[2];
 if (mode !== "types" && mode !== "build") throw new Error("Expected types or build");
+
+const { values } = parseArgs({
+    args: process.argv.slice(3),
+    options: { target: { type: "string" }, toc: { type: "string" } },
+});
+const target = values.target ?? "retail";
+if (target !== "retail" && target !== "forever") throw new Error("Expected --target retail or --target forever");
+if (mode !== "build" && (values.target !== undefined || values.toc !== undefined)) {
+    throw new Error("--target and --toc are only supported for build");
+}
+if (values.toc !== undefined && (!/^[1-9][0-9]*$/u.test(values.toc) || !Number.isSafeInteger(Number(values.toc)))) {
+    throw new Error("Expected a positive interface number after --toc");
+}
+const interfaceVersion = values.toc ?? (target === "forever" ? "16001" : undefined);
 
 function pack(...args) {
     const child = spawnSync(process.execPath, ["--v8-pool-size=1", cli, "pack", ...args], {
@@ -72,6 +87,15 @@ if (mode === "build") {
     pack("compile", "src/app/main.ts", "--tsconfig", "tsconfig.json", "--addon-entry",
         "--compile-output", addon + "/__ADDON_NAME__.lua");
     writeArt(addon);
-    copyFileSync("__ADDON_NAME__.toc", addon + "/__ADDON_NAME__.toc");
+    const sourceToc = "__ADDON_NAME__.toc";
+    const outputToc = addon + "/__ADDON_NAME__.toc";
+    if (interfaceVersion === undefined) {
+        copyFileSync(sourceToc, outputToc);
+    } else {
+        const toc = readFileSync(sourceToc, "utf8");
+        const header = /^## Interface:[^\r\n]*/mu;
+        if (!header.test(toc)) throw new Error("The TOC is missing its Interface header");
+        writeFileSync(outputToc, toc.replace(header, "## Interface: " + interfaceVersion));
+    }
     console.log("Addon available at " + addon);
 }
