@@ -2,6 +2,14 @@
 
 `kumi-pack compile src/result.ts` typechecks a standalone TypeScript module and emits Lua 5.1 to `build/compiler/result.lua`. `--dev` writes to `.kumi/compiler`. `--check` compares the generated Lua with the file already on disk. Paths are relative to the workspace. Install `typescript` in the invoking project so the frontend can resolve it.
 
+The [npm starter](getting-started.md) uses Kumi's compiler for its addon build. To run it directly in an npm-generated project, first generate the WoW API declarations with `npm run prepare:types`, then run:
+
+```sh
+npm exec -- kumi pack compile src/app/main.tsx --tsconfig tsconfig.json --addon-entry --compile-output build/addons/MyAddon/MyAddon.lua
+```
+
+`npm run build` also copies the TOC. The commands below run the compiler from the SDK source checkout.
+
 ```powershell
 npm ci
 cargo run --locked --manifest-path builder/Cargo.toml -- compile src/result.ts
