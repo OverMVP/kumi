@@ -32,7 +32,7 @@ export type PluginServices<Id extends string> = Id extends keyof KumiPlugins ? R
 export type PluginStatus = "off" | "waiting" | "loading" | "ready" | "error";
 
 export interface PluginInfo {
-    readonly id: string;
+    readonly id: PluginId;
     readonly addon: string;
     readonly title: string;
     readonly notes: string;
@@ -214,7 +214,7 @@ export const usePlugins = defineStore("kumi/plugins", () => {
             const state = current.states.get(plugin.id);
             if (state === undefined) continue;
             rows.push({
-                id: plugin.id, addon: plugin.addon, title: plugin.title, notes: plugin.notes, load: plugin.load,
+                id: plugin.id as PluginId, addon: plugin.addon, title: plugin.title, notes: plugin.notes, load: plugin.load,
                 enabled: state.enabled.value, status: state.status.value, error: state.error.value,
             });
         }
