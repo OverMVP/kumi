@@ -67,7 +67,10 @@ Enable the addon in WoW and log in. Outside combat, drag an action onto the bar 
 src/
 ├── app/
 │   ├── main.ts                  Startup and login lifecycle
-│   └── app.module.ts            Root module, imports QuickBarModule
+│   ├── app.module.ts            Root module, imports QuickBarModule
+│   └── routes/(settings)/
+│       ├── main/page.tsx         /main → ActionsPage
+│       └── appearance/page.tsx   /appearance → AppearancePage
 ├── modules/quick-bar/
 │   ├── quick-bar.module.ts      Feature dependencies and public service
 │   ├── domain/                  Action IDs, slot rules, and appearance limits
@@ -75,9 +78,9 @@ src/
 │   ├── services/                Feature activation, HUD mount, and editor navigation
 │   ├── api/                     Thin WoW catalog, persistence and host adapters
 │   ├── ui/                      Feature components and SCSS
-│   └── views/
-│       ├── actions/page.tsx     Slot picker, action search, and results
-│       └── appearance/page.tsx  Appearance form and settings controls
+│   └── widgets/
+│       ├── actions/ActionsPage.tsx
+│       └── appearance/AppearancePage.tsx
 └── shared/
     ├── ui/                      Button, Glyph, SearchField, and Toggle
     ├── api/                     Shared WoW art and error adapters
@@ -123,7 +126,7 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 
 ## 5. Compose shared controls and feature SCSS
 
-[The editor shell](src/modules/quick-bar/views/EditorLayout.tsx) supplies the close callback and the context-specific style to [Button](src/shared/ui/Button.tsx). [Glyph](src/shared/ui/Glyph.tsx) renders a reusable texture. TSX uses Kumi's automatic JSX configuration.
+[The editor shell](src/modules/quick-bar/widgets/EditorLayout.tsx) supplies the close callback and the context-specific style to [Button](src/shared/ui/Button.tsx). [Glyph](src/shared/ui/Glyph.tsx) renders a reusable texture. TSX uses Kumi's automatic JSX configuration.
 
 ```tsx
 <Button className={styles.close} accessibleLabel="Close" onClick={props.close}>
@@ -178,7 +181,7 @@ import closeIcon from "../assets/close.png";
 
 [The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The reactive snapshot changes only after storage accepts the write.
 
-[The appearance page](src/modules/quick-bar/views/appearance/page.tsx) reads the setup store through `useForm` and passes its guarded action as `commit`. The [appearance fields](src/modules/quick-bar/ui/appearance/AppearanceFields.tsx) read the controller from the nearest `Form`. Spread `register(name)` into the controlled component. [RangeSlider](src/modules/quick-bar/ui/appearance/RangeSlider.tsx) takes the reactive value and the change handler as props. Labels and ranges come from [the appearance configuration](src/modules/quick-bar/model/appearance-controls.ts).
+[The appearance page](src/modules/quick-bar/widgets/appearance/AppearancePage.tsx) reads the setup store through `useForm` and passes its guarded action as `commit`. The [appearance fields](src/modules/quick-bar/ui/appearance/AppearanceFields.tsx) read the controller from the nearest `Form`. Spread `register(name)` into the controlled component. [RangeSlider](src/modules/quick-bar/ui/appearance/RangeSlider.tsx) takes the reactive value and the change handler as props. Labels and ranges come from [the appearance configuration](src/modules/quick-bar/model/appearance-controls.ts).
 
 ```tsx
 const form = useForm<Appearance>({
@@ -205,7 +208,7 @@ Use `<Form form={form}>` to share a controller with nested components. `useFormC
 
 ## 7. Route between Actions and Appearance
 
-The demo's build passes `--routes-dir src/modules/quick-bar/views` to the file router. It discovers `views/<route>/page.tsx` and generates `build/routes/index.ts` and `build/routes/paths.ts`. The page file exports a renderer that composes its PascalCase component through JSX.
+The file router reads `src/app/routes` and generates `build/routes/index.ts` and `build/routes/paths.ts`. A group such as `(settings)` organizes files without adding a URL segment. [The main route](src/app/routes/%28settings%29/main/page.tsx) maps to `/main` and renders the feature's `ActionsPage`.
 
 ```tsx
 export default function renderActions(this: void, props: EditorContext) {
@@ -213,9 +216,9 @@ export default function renderActions(this: void, props: EditorContext) {
 }
 ```
 
-[The editor service](src/modules/quick-bar/services/mount-quick-bar-editor.tsx) uses the generated router and `RoutePath`. The layout reads the active path and calls `navigate` through `useNavigation<RoutePath>()`. To add a screen, create its page under `views/`, run `npm run check` to regenerate the paths, and add its navigation button in `EditorLayout`.
+[The editor service](src/modules/quick-bar/services/mount-quick-bar-editor.tsx) uses the generated router and `RoutePath`. The layout reads the active path and calls `navigate` through `useNavigation<RoutePath>()`. To add a screen, add a `page.tsx` under `src/app/routes` and render the feature screen from the feature's `widgets/` directory, run `npm run check` to regenerate the paths, and add its navigation button in `EditorLayout`.
 
-The editor mounts its layout once and renders each route on its first visit with the shared store. The layout maps the visited pages to JSX and uses the route path as each page's key. Each visit opens an activity scope. Leaving Actions cancels outstanding search work and releases catalog subscriptions. Returning reuses the controls with a cleared search. Clicking the active tab preserves the current search. The [Actions editor](src/modules/quick-bar/views/actions/use-action-editor.ts) uses a local ref for the active Bags, Spells or Toys source. The page composes `SlotPicker`, `ActionSearch` and `SearchResults` inside the shared editor layout. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts). The slot picker has stable `key` props and renders only the current count. A slot button opts into `directKeyedLayout` so it participates directly in the CSS flow of the picker row.
+The editor mounts its layout once and renders each route on its first visit with the shared store. The layout maps the visited pages to JSX and uses the route path as each page's key. Each visit opens an activity scope. Leaving Actions cancels outstanding search work and releases catalog subscriptions. Returning reuses the controls with a cleared search. Clicking the active tab preserves the current search. The [Actions editor](src/modules/quick-bar/widgets/actions/use-action-editor.ts) uses a local ref for the active Bags, Spells or Toys source. The page composes `SlotPicker`, `ActionSearch` and `SearchResults` inside the shared editor layout. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts). The slot picker has stable `key` props and renders only the current count. A slot button opts into `directKeyedLayout` so it participates directly in the CSS flow of the picker row.
 
 ## 8. Follow a drop into a secure slot
 

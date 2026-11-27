@@ -62,7 +62,7 @@ for (const entry of readdirSync("src", { recursive: true, withFileTypes: true })
     }
 }
 if (!existsSync("build/types/wow-api.d.ts")) pack("wow-api");
-pack("routes", "--routes-dir", "src/modules/quick-bar/views");
+pack("routes");
 if (mode === "build") {
     const addon = "build/addons/__ADDON_NAME__";
     mkdirSync(addon, { recursive: true });

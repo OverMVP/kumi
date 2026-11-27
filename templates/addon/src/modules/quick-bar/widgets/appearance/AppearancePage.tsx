@@ -34,7 +34,3 @@ export function AppearancePage(props: EditorContext) {
         </>
     );
 }
-
-export default function renderAppearance(this: void, props: EditorContext) {
-    return <AppearancePage {...props} />;
-}

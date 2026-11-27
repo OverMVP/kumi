@@ -13,7 +13,7 @@ import { searchSkin, styleSearchInput } from "../../../shared/ui/SearchField";
 import { createEditorHost } from "../api/editor-host";
 import type { BarStore } from "../model/quick-bar.store";
 import type { PageActivation } from "../ui/editor-context";
-import { EditorLayout, type EditorPage } from "../views/EditorLayout";
+import { EditorLayout, type EditorPage } from "../widgets/EditorLayout";
 
 interface Editor {
     toggle(this: void): void;
@@ -30,7 +30,7 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
     const navigation = { path: activePath, navigate };
     const pages = ref<readonly EditorPage[]>([]);
     const visited = new Map<RoutePath, { readonly owner: RuntimeScope; readonly activate: readonly PageActivation[] }>();
-    let lastPath: RoutePath = "/actions";
+    let lastPath: RoutePath = "/main";
     let viewScope: RuntimeScope | undefined;
     let activity: RuntimeScope | undefined;
 

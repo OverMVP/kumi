@@ -34,8 +34,8 @@ export function EditorLayout(props: EditorLayoutProps) {
             </div>
             <div className={styles.rule} />
             <div className={styles.tabs}>
-                <Button className={[controls.control, styles.actionsTab]} label="Actions" checked={computed(() => path.value === "/actions")}
-                    onClick={() => navigate("/actions")} />
+                <Button className={[controls.control, styles.actionsTab]} label="Actions" checked={computed(() => path.value === "/main")}
+                    onClick={() => navigate("/main")} />
                 <Button className={[controls.control, styles.appearanceTab]} label="Appearance" checked={computed(() => path.value === "/appearance")}
                     onClick={() => navigate("/appearance")} />
             </div>

@@ -30,7 +30,3 @@ export function ActionsPage(props: EditorContext) {
         </>
     );
 }
-
-export default function renderActions(this: void, props: EditorContext) {
-    return <ActionsPage {...props} />;
-}
