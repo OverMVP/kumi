@@ -19,8 +19,8 @@ type Inset = readonly [top: number, right: number, bottom: number, left: number]
 type Content = { readonly frame: Frame; readonly layout?: NativeLayoutGroup };
 
 export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePaintState): boolean {
-    return style.border !== undefined || style.backgroundImage !== undefined || (style.borderRadius !== undefined
-        && (style.backgroundColor !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true));
+    return style.border !== undefined || style.backgroundImage !== undefined || paint?.usesBackgroundImage === true
+        || (style.borderRadius !== undefined && (style.backgroundColor !== undefined || paint?.usesBackgroundColor === true));
 }
 
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
@@ -32,7 +32,7 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     const fixedBorderRadius = rounded?.borderOutline !== undefined && style.border !== undefined ? fixedRadius : undefined;
     const created = createCssSurface(scope, frame, {
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
-        image, fixedFillRadius, fixedBorderRadius,
+        image, maskImage: style.maskImage, fixedFillRadius, fixedBorderRadius,
         liveOutline: live !== undefined && style.border !== undefined && style.borderRadius !== undefined,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
         fixedBorder: live === undefined ? style.border : undefined,
