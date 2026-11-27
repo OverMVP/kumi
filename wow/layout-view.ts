@@ -287,6 +287,13 @@ export class NativeLayoutItem {
         this.updateVisibility();
     }
 
+    retire(): void {
+        // A keyed list can still reference the row until it publishes its new order.
+        this.shown = false;
+        this.group.visibility.delete(this);
+        if (acceptRegion(this.region).ok) this.region.SetShown(false);
+    }
+
     private updateVisibility() {
         if (this.lastRect === undefined) return;
         if (acceptRegion(this.region).ok) this.commitVisibility();
@@ -654,8 +661,7 @@ export function attachLayoutItem(this: void, group: NativeLayoutGroup, region: G
     const remove = scope.onDispose(() => {
         const index = group.children.indexOf(item);
         if (index >= 0) group.children.splice(index, 1);
-        group.visibility.delete(item);
-        if (acceptRegion(region).ok) region.SetShown(false);
+        item.retire();
         group.enqueue();
     });
     if (!remove.ok) return remove;
