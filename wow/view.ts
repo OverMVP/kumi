@@ -27,7 +27,7 @@ import { bindButtonDrag } from "./button-drag";
 import { bindActionVisibility, bindButtonMove, bindSecureAction, listenForDrop, unlockedActionSlot } from "./action-button";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
-import { hookSecureMethod } from "./native-hooks";
+import { hookScript, hookSecureMethod } from "./native-hooks";
 import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
@@ -1396,7 +1396,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "range": {
-            const { value, disabled, label, hideLabel, min, max, step = 1, onChange } = node.props;
+            const { value, disabled, label, hideLabel, min, max, step = 1, onChange, onCommit } = node.props;
             if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(step) || max <= min || step <= 0) {
                 return fail("Invalid slider range");
             }
@@ -1425,12 +1425,22 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (failure) return failure;
             if (rangeSkin !== undefined) hideStockControlArt(slider, caption);
             if (caption !== undefined) options.range?.(slider, caption, node.props, scope);
+            let changedByPointer = false;
+            if (onCommit !== undefined) {
+                const complete = hookScript(slider, "OnMouseUp", () => {
+                    if (!changedByPointer) return;
+                    changedByPointer = false;
+                    onCommit();
+                }, scope);
+                if (!complete.ok) return complete;
+            }
             if (onChange !== undefined) {
                 slider.SetScript("OnValueChanged", (_, raw, userInput) => {
                     if (!userInput || !scope.isActive()) return;
                     const next = reveal(raw);
                     if (next === undefined || next === current) return;
                     slider.SetValue(current, false);
+                    changedByPointer = onCommit !== undefined;
                     onChange(next);
                 });
                 scope.onDispose(() => slider.SetScript("OnValueChanged", undefined));

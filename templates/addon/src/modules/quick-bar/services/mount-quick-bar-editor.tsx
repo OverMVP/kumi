@@ -1,7 +1,7 @@
 import { fail, ok, withReactiveScope, type Result, type Runtime, type RuntimeScope, type UIElement } from "@kumi/core";
 import { router } from "@kumi/routes";
 import type { RoutePath } from "@kumi/routes/paths";
-import { ref } from "@kumi/state";
+import { ref, storeToRefs } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import breakpoints from "@kumi/styles/shared/styles/breakpoints";
 import type { EventApi } from "@kumi/wow";
@@ -24,7 +24,7 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
     const nativeHost = createEditorHost(scope, events, styles.editorWidth.width, styles.editor.height);
     if (!nativeHost.ok) return nativeHost;
     const host = nativeHost.value;
-    const reducedMotion = store.field("reducedMotion");
+    const { reducedMotion } = storeToRefs(store);
     const activePath = ref<RoutePath | undefined>(undefined);
     const pages = ref<readonly UIElement[]>([]);
     const visited = new Map<RoutePath, { readonly owner: RuntimeScope; readonly activate: readonly PageActivation[] }>();

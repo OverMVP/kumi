@@ -1,15 +1,15 @@
-import type { Anchor, NodeRef } from "@kumi/core";
+import type { Anchor, NodeRef, Result } from "@kumi/core";
 import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { actionIcon } from "../../api/actions";
 import { readCooldownTiming, type useActionBarLayout } from "../../api/hud";
-import { readSlot, SLOT_KEYS } from "../../domain/slots";
-import type { BarStore } from "../../model/quick-bar.store";
+import { readSlot } from "../../domain/slots";
 import { ActionIcon } from "../ActionIcon";
 
 interface HudActionSlotProps {
     readonly slot: number;
-    readonly store: BarStore;
+    readonly stored: ReadonlyRef<string>;
+    drop(this: void, index: number): Result<boolean>;
     readonly count: ReadonlyRef<number>;
     readonly reduced: ReadonlyRef<boolean>;
     readonly cooldownRevision: ReadonlyRef<number>;
@@ -21,9 +21,8 @@ interface HudActionSlotProps {
 const COOLDOWN_ANCHOR: Anchor = { point: "TOPLEFT" };
 
 export function HudActionSlot(props: HudActionSlotProps) {
-    const { slot, store, layout } = props;
-    const field = store.field(SLOT_KEYS[slot]);
-    const action = computed(() => slot < props.count.value ? readSlot(field.value) : undefined);
+    const { slot, layout } = props;
+    const action = computed(() => slot < props.count.value ? readSlot(props.stored.value) : undefined);
     const timing = computed(() => {
         const revision = props.cooldownRevision.value;
         const source = action.value;
@@ -32,7 +31,7 @@ export function HudActionSlot(props: HudActionSlotProps) {
     });
 
     function receive() {
-        const result = store.drop(slot);
+        const result = props.drop(slot);
         if (result.ok && result.value) props.repaint();
         return result;
     }

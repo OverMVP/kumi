@@ -1,5 +1,5 @@
 import type { Binding, NodeRef } from "@kumi/core";
-import { computed, type ReadonlyRef } from "@kumi/state";
+import { computed, storeToRefs, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../../shared/ui/Button";
 import { actionIcon } from "../../api/actions";
@@ -35,12 +35,12 @@ interface SlotPickerProps {
 
 export function SlotPicker(props: SlotPickerProps) {
     const { store } = props;
-    const count = store.field("count");
-    const reduced = store.field("reducedMotion");
+    const fields = storeToRefs(store);
+    const { count, reducedMotion } = fields;
     return (
         <div className={styles.row} nodeRef={props.ref}>
             {SLOT_KEYS.slice(0, count.value).map((key, index) => (
-                <SlotButton key={key} index={index} stored={store.field(key)} reduced={reduced}
+                <SlotButton key={key} index={index} stored={fields[key]} reduced={reducedMotion}
                     checked={computed(() => props.activeSlot() === index)} onPick={props.onPick} />
             ))}
         </div>

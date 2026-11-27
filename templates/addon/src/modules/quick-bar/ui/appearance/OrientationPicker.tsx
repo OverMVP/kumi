@@ -12,17 +12,22 @@ interface OrientationPickerProps {
     readonly disabled?: Binding<boolean>;
     readonly ref?: FocusRef;
     onChange(this: void, vertical: boolean): void;
+    onBlur?(this: void): void;
 }
 
 export function OrientationPicker(props: OrientationPickerProps) {
     const width = styles.orientationOption.width;
+    function select(vertical: boolean) {
+        props.onChange(vertical);
+        props.onBlur?.();
+    }
     return (
         <div className={styles.setting}>
             <span className={styles.settingLabel} value={props.label} />
             <Button width={width} label={props.horizontalLabel} checked={computed(() => !props.value.value)}
-                disabled={props.disabled} onClick={() => props.onChange(false)} ref={focusNodeRef<"button">(props.ref)} />
+                disabled={props.disabled} onClick={() => select(false)} ref={focusNodeRef<"button">(props.ref)} />
             <Button width={width} label={props.verticalLabel} checked={props.value}
-                disabled={props.disabled} onClick={() => props.onChange(true)} />
+                disabled={props.disabled} onClick={() => select(true)} />
         </div>
     );
 }

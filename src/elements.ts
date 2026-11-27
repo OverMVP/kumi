@@ -267,6 +267,8 @@ interface NativeProps {
         max: number;
         step?: number;
         onChange?(this: void, value: number): void;
+        /** Runs after a pointer adjustment that changed the value. */
+        onCommit?(this: void): void;
     };
     listbox: ElementLayout<"listbox"> & {
         value: Binding<string>;

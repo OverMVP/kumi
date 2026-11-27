@@ -9,6 +9,7 @@ interface SwitchRowProps {
     readonly disabled?: Binding<boolean>;
     readonly ref?: FocusRef;
     onChange(this: void, value: boolean): void;
+    onBlur?(this: void): void;
 }
 
 export function SwitchRow(props: SwitchRowProps) {

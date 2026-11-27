@@ -1,5 +1,5 @@
 import type { NodeRef, Result, UIElement } from "@kumi/core";
-import { computed, ref, type ReadonlyRef } from "@kumi/state";
+import { computed, ref, storeToRefs, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { reportNativeError } from "../../../../shared/api/errors";
 import { useActionBarLayout, type ActionBarPosition } from "../../api/hud";
@@ -19,16 +19,15 @@ interface QuickBarHudProps {
 
 export function QuickBarHud(props: QuickBarHudProps) {
     const { store, pixel } = props;
-    const count = store.field("count");
-    const opacity = store.field("opacity");
-    const reduced = store.field("reducedMotion");
+    const fields = storeToRefs(store);
+    const { count, opacity, reducedMotion, size, vertical, x, y } = fields;
     const moving = ref<ActionBarPosition | undefined>(undefined);
     const layout = useActionBarLayout({
         count,
-        slotSize: store.field("size"),
-        vertical: store.field("vertical"),
-        x: store.field("x"),
-        y: store.field("y"),
+        slotSize: size,
+        vertical,
+        x,
+        y,
         preview: moving,
         pixel,
         gap: styles.hudLayout.columnGap,
@@ -45,7 +44,7 @@ export function QuickBarHud(props: QuickBarHudProps) {
     }
 
     function position(x: number, y: number): ActionBarPosition {
-        const start = origin ??= { x: store.appearance.x, y: store.appearance.y };
+        const start = origin ??= { x: store.x, y: store.y };
         return { x: start.x + x, y: start.y + y };
     }
 
@@ -61,14 +60,15 @@ export function QuickBarHud(props: QuickBarHudProps) {
     }
 
     function finishMove(x: number, y: number) {
-        const result = store.patch(position(x, y));
+        const result = store.updateAppearance(position(x, y));
         if (!result.ok) reportNativeError(result.reason);
         cancelMove();
     }
 
     const slots: UIElement[] = [];
     for (let slot = 0; slot < SLOT_KEYS.length; ++slot) {
-        slots.push(<HudActionSlot key={slot} slot={slot} store={store} count={count} reduced={reduced}
+        slots.push(<HudActionSlot key={slot} slot={slot} stored={fields[SLOT_KEYS[slot]]} count={count}
+            reduced={reducedMotion} drop={store.drop}
             layout={layout} cooldownRevision={props.cooldownRevision} repaint={repaint} />);
     }
 

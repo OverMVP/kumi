@@ -172,20 +172,23 @@ import closeIcon from "../assets/close.png";
 
 ## 6. Bind the form to saved state
 
-[The setup store](src/modules/quick-bar/model/quick-bar.store.ts) uses `defineStore("quick-bar", setup, { persist: { pick: ["state"], storage } })`. The setup function collects the saved settings in one `ref`, derives the sanitized appearance with `computed`, and returns actions alongside the reactive values. The named module provider supplies the storage adapter. Opening the store under the module scope restores saved state before the editor or HUD reads it. [Slot rules](src/modules/quick-bar/domain/slots.ts) handle visible slot selection and the saved action format. [Appearance rules](src/modules/quick-bar/domain/appearance.ts) provide the defaults and ranges used by the store and the form. Both operate on plain values.
+[The setup store](src/modules/quick-bar/model/quick-bar.store.ts) uses `defineStore("quick-bar", setup, { persist: { pick: ["state"], storage } })`. The setup function holds the persisted snapshot in one `ref` and exposes computed fields such as `store.count`. A `watch` keeps the transient selected slot inside the visible range. The HUD uses `storeToRefs(store)` to pass reactive fields to JSX. The named module provider supplies the storage adapter. Opening the store under the module scope restores saved state before the editor or HUD reads it. [Slot rules](src/modules/quick-bar/domain/slots.ts) handle visible slot selection and the saved action format. [Appearance rules](src/modules/quick-bar/domain/appearance.ts) provide the defaults and ranges used by the store and the form. Both operate on plain values.
 
-[The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The store publishes changed field refs after that write succeeds.
+[The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The reactive snapshot changes only after storage accepts the write.
 
-[The appearance page](src/modules/quick-bar/views/appearance/page.tsx) passes the setup store directly to `useForm`. Spread `register(name)` into the controlled component. [RangeSlider](src/modules/quick-bar/ui/appearance/RangeSlider.tsx) takes the reactive value and the change handler as props. Labels and ranges come from [the appearance configuration](src/modules/quick-bar/model/appearance-controls.ts).
+[The appearance page](src/modules/quick-bar/views/appearance/page.tsx) reads the setup store through `useForm` and passes its guarded action as `commit`. The [appearance fields](src/modules/quick-bar/ui/appearance/AppearanceFields.tsx) read the controller from the nearest `Form`. Spread `register(name)` into the controlled component. [RangeSlider](src/modules/quick-bar/ui/appearance/RangeSlider.tsx) takes the reactive value and the change handler as props. Labels and ranges come from [the appearance configuration](src/modules/quick-bar/model/appearance-controls.ts).
 
 ```tsx
-const form = useForm<Appearance>({ defaultValues: DEFAULT_APPEARANCE, values: props.store });
-const { register } = form;
+const form = useForm<Appearance>({
+    defaultValues: DEFAULT_APPEARANCE,
+    values: props.store,
+    commit: props.store.updateAppearance,
+});
 
-<RangeSlider {...register("count")} {...APPEARANCE_FIELDS.count} disabled={props.locked} />
+<Form form={form}>{() => <AppearanceFields disabled={props.locked} />}</Form>
 ```
 
-`useForm` uses `store.field` as its read source and guarded `store.patch` as its write source. The HUD reacts to store changes even when they come from a different caller. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
+The controller validates edits and sends each change to `store.updateAppearance`. The HUD follows the saved state. A range input saves each valid change and marks the field touched at the end of the pointer adjustment. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
 
 For an input whose props match the registered field, spread the binding. The search box receives the reactive value, change and blur handlers, and focus ref together. Its `onEdit` callback schedules the catalog lookup after the form receives the text.
 

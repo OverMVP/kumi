@@ -8,8 +8,6 @@ import type { EditorContext } from "../../ui/editor-context";
 
 export function useActionEditor(context: EditorContext) {
     const { store, events } = context;
-    const count = store.field("count");
-    const slot = ref(0);
     const kind = ref<ActionKind>("item");
     const selectedId = ref(0);
     const results = ref<SearchResult[]>([]);
@@ -48,7 +46,7 @@ export function useActionEditor(context: EditorContext) {
             focus?.blur?.();
             form.reset();
             kind.value = "item";
-            slot.value = 0;
+            store.selectedSlot = 0;
             selectedId.value = 0;
             if (results.value.length > 0) results.value = [];
             message.value = "";
@@ -56,11 +54,11 @@ export function useActionEditor(context: EditorContext) {
     });
 
     function activeSlot() {
-        return Math.min(slot.value, count.value - 1);
+        return Math.min(store.selectedSlot, store.count - 1);
     }
 
     function pickSlot(index: number) {
-        slot.value = index;
+        store.selectedSlot = index;
         const dropped = store.drop(index);
         if (!dropped.ok) message.value = dropped.reason;
         else if (dropped.value) message.value = "Assigned to slot " + String(index + 1);
