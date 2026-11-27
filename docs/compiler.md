@@ -5,7 +5,7 @@ This page is for people working on Kumi itself.
 Kumi compiles TypeScript to Lua 5.1 in two steps:
 
 1. **Frontend** (`builder/src/project-front.mjs`, Node): type-checks the program with TypeScript, lowers decorators, JSX lists and secure snippets, and writes a stream of simple records.
-2. **Backend** (`builder/src/compiler.rs`, Rust): reads the records and writes Lua.
+2. **Backend** (`builder/src/compiler.rs`, Rust): reads the records, writes Lua and checks the Lua 5.1 limit of 60 upvalues per function. The check includes references captured through nested closures and runs for both standalone and shared addon code before publication.
 
 `kumi-pack` is the Rust binary. `kumi build` builds it with Cargo the first time and calls it once per addon part.
 
