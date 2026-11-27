@@ -16,7 +16,7 @@ const testMode = mode === "test";
 const addon = mode === "addon" || testMode;
 const rootSources = resolve(workspaceRoot, "src");
 const rootEntry = relative(resolve(rootSources, "app"), entryPath);
-const generatedLazyEntry = relative(resolve(workspaceRoot, "build/lazy-modules"), entryPath);
+const generatedLazyEntry = relative(resolve(workspaceRoot, "build/kumi/plugins"), entryPath);
 const usesRootSources = [rootEntry, generatedLazyEntry].some(path => path !== "" && !isAbsolute(path)
     && path.split(/[\\/]/)[0] !== "..");
 const addonSources = usesRootSources ? rootSources : resolve(workspaceRoot, "dev/uikit/src");
@@ -227,7 +227,7 @@ function addonBinding(symbol) {
     const declaration = symbol?.valueDeclaration;
     if (!ambientVariable(declaration)) return;
     const path = realpathSync(declaration.getSourceFile().fileName);
-    if (symbol.name === "lazyAddonOwner" && relative(sdkRoot, path).replaceAll("\\", "/") === "wow/lazy-modules.ts") {
+    if (symbol.name === "kumiAddonTable" && relative(sdkRoot, path).replaceAll("\\", "/") === "wow/addon-manifest.ts") {
         return addon ? "addonApp" : "nil";
     }
     if (!addon) return;

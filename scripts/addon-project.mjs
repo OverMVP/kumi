@@ -1,11 +1,11 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import postcss from "postcss";
 import { compile } from "sass";
 import { compileLocalStyleModule, readStyleBreakpoints } from "../builder/style-modules.mjs";
-import { buildLazyAddons, cleanLazyOutputs, readLazyModules } from "./addon-lazy-build.mjs";
+import { buildProject, interfaceFor, readProject, writePluginSources } from "./addon-build.mjs";
 
 function readCss(file) {
     return postcss.parse(compile(file).css, { from: file });
@@ -56,20 +56,13 @@ function projectTool(workspace, packageName, command) {
 
 export async function checkAddon(workspace, args, pack, run) {
     const { values } = parseArgs({ args, options: { "types-only": { type: "boolean" } } });
-    await readLazyModules(workspace, "");
+    const project = await readProject(workspace);
     prepareProject(workspace, pack);
+    await writePluginSources(workspace, project);
     run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "typescript", "tsc"), "-p", "tsconfig.json"]);
     if (!values["types-only"]) {
         run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "eslint", "eslint"), "src"]);
     }
-}
-
-function addonToc(workspace) {
-    const files = readdirSync(workspace, { withFileTypes: true }).filter(entry => entry.isFile() && entry.name.endsWith(".toc"));
-    if (files.length !== 1) throw new Error("Keep one addon's .toc file in the project root");
-    const name = basename(files[0].name, ".toc");
-    if (!/^[A-Za-z][A-Za-z0-9_-]{0,62}$/u.test(name)) throw new Error("Use an addon TOC name such as MyAddon.toc");
-    return { name, source: join(workspace, files[0].name) };
 }
 
 export async function buildAddon(workspace, args, pack) {
@@ -79,29 +72,7 @@ export async function buildAddon(workspace, args, pack) {
     if (values.toc !== undefined && (!/^[1-9][0-9]*$/u.test(values.toc) || !Number.isSafeInteger(Number(values.toc)))) {
         throw new Error("Expected a positive interface number after --toc");
     }
-    const interfaceVersion = values.toc ?? (target === "forever" ? "16001" : undefined);
-    const { name, source } = addonToc(workspace);
-    const toc = readFileSync(source, "utf8");
-    const header = /^## Interface:[^\r\n]*/mu;
-    if (!header.test(toc)) throw new Error("The TOC is missing its Interface header");
-    const lazy = await readLazyModules(workspace, name);
-
+    const project = await readProject(workspace);
     prepareProject(workspace, pack);
-    if (lazy.length !== 0) {
-        const selected = interfaceVersion ?? header.exec(toc)[0].slice("## Interface:".length).trim();
-        const stagedToc = interfaceVersion === undefined ? toc : toc.replace(header, "## Interface: " + interfaceVersion);
-        return buildLazyAddons(workspace, name, stagedToc, selected, lazy, pack);
-    }
-    const output = join("build", "addons", name);
-    const addon = join(workspace, output);
-    mkdirSync(addon, { recursive: true });
-    pack(["compile", "src/app/main.ts", "--tsconfig", "tsconfig.json", "--addon-entry",
-        "--addon-assets-dir", output, "--compile-output", join(output, name + ".lua")]);
-    const assets = join(workspace, "Assets");
-    if (existsSync(assets)) cpSync(assets, join(addon, "Assets"), { recursive: true });
-    const outputToc = join(addon, name + ".toc");
-    if (interfaceVersion === undefined) copyFileSync(source, outputToc);
-    else writeGenerated(outputToc, toc.replace(header, "## Interface: " + interfaceVersion));
-    await cleanLazyOutputs(workspace, name);
-    console.log("Addon available at " + output);
+    await buildProject(workspace, project, interfaceFor(project, target, values.toc), pack);
 }
