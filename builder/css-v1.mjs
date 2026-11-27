@@ -15,8 +15,8 @@ const ordered = new Set(["margin", "border", "inset", "border-style", ...borderP
 const decimal = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const unitlessNumber = new RegExp(`^[+-]?${decimal}$`);
 const pixels = new RegExp(`^[+-]?${decimal}px$`);
-const variable = String.raw`var\(\s*(--[a-z][\w-]*)\s*\)`;
-const reference = new RegExp(`^${variable}$`);
+const variable = String.raw`var\(\s*(--[\w-]+)\s*\)`;
+const reference = /^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]+))?\)$/u;
 const arithmetic = new RegExp(`^calc\\(\\s*${variable}\\s+([+-])\\s+(${decimal})(px)?\\s*\\)$`);
 
 function numberIn(value, unit) {
@@ -117,13 +117,29 @@ function pieces(source) {
     return words;
 }
 
-function tokenValue(tokens, name) {
-    if (!tokens.has(name)) throw new Error(`Unknown token ${name}`);
-    return tokens.get(name).trim();
+function resolveToken(tokens, name, fallback, chain) {
+    const raw = chain.has(name) ? undefined : tokens.get(name)?.trim();
+    if (raw !== undefined) {
+        const alias = reference.exec(raw);
+        if (!alias) return raw;
+        chain.add(name);
+        const value = resolveToken(tokens, alias[1], alias[2], chain);
+        chain.delete(name);
+        if (value !== undefined) return value;
+    }
+    if (fallback === undefined) return;
+    const alias = reference.exec(fallback.trim());
+    return alias ? resolveToken(tokens, alias[1], alias[2], chain) : fallback.trim();
+}
+
+function tokenValue(tokens, name, fallback) {
+    const value = resolveToken(tokens, name, fallback, new Set());
+    if (value === undefined) throw new Error(`Unknown token ${name} or unresolved reference`);
+    return value;
 }
 
 function bind(input, spec, tokens) {
-    const token = reference.exec(input)?.[1];
+    const [, token, fallback] = reference.exec(input) ?? [];
     const calc = arithmetic.exec(input);
     if (calc) {
         const [, name, operation, amount, unit = ""] = calc;
@@ -134,11 +150,13 @@ function bind(input, spec, tokens) {
         const add = Number(amount) * (operation === "+" ? 1 : -1);
         const value = base + add;
         if (!Number.isFinite(value) || !spec.accepts(value)) return;
-        return { value, token: name, kind: spec.kind, add, values: spec.values };
+        return { value, token: name, source: raw, kind: spec.kind, add, values: spec.values };
     }
-    const value = spec.parse(token === undefined ? input : tokenValue(tokens, token));
+    const source = token === undefined ? input : tokenValue(tokens, token, fallback);
+    const value = spec.parse(source);
     if (value === undefined) return;
-    return token === undefined || spec.kind === undefined ? { value } : { value, token, kind: spec.kind, values: spec.values };
+    return token === undefined || spec.kind === undefined ? { value }
+        : { value, token, source, fallbackExpression: fallback?.trim(), kind: spec.kind, values: spec.values };
 }
 
 function rectangle(values) {
@@ -181,20 +199,25 @@ function readShadow(source, read) {
 }
 
 function compound(source, kind, parse, keys, tokens) {
-    const token = reference.exec(source)?.[1];
+    const [, token, fallback] = reference.exec(source) ?? [];
     if (token === undefined) return parse(source, (input, spec) => bind(input, spec, tokens));
-    const value = parse(tokenValue(tokens, token), (input, spec) => spec.parse(input));
+    const resolved = tokenValue(tokens, token, fallback);
+    const value = parse(resolved, (input, spec) => spec.parse(input));
     if (value === undefined) return;
-    return Object.fromEntries(keys.map(part => [part, { value: value[part], token, kind, part }]));
+    return Object.fromEntries(keys.map(part => [part, {
+        value: value[part], token, source: resolved, fallbackExpression: fallback?.trim(), kind, part,
+    }]));
 }
 
 function compileInsets(source, property, spec, tokens) {
-    const token = reference.exec(source)?.[1];
+    const [, token, fallback] = reference.exec(source) ?? [];
     if (token === undefined) return readInsets(source, input => bind(input, spec, tokens));
-    const values = readInsets(tokenValue(tokens, token), input => spec.parse(input));
+    const resolved = tokenValue(tokens, token, fallback);
+    const values = readInsets(resolved, input => spec.parse(input));
     if (values === undefined) return;
-    if (property === "padding" && values.length === 1) return [{ value: values[0], token, kind: "padding" }];
-    return rectangle(values).map((value, part) => ({ value, token, kind: property === "padding" ? "padding" : "margin", part }));
+    const binding = { token, source: resolved, fallbackExpression: fallback?.trim(), kind: property === "padding" ? "padding" : "margin" };
+    if (property === "padding" && values.length === 1) return [{ ...binding, value: values[0] }];
+    return rectangle(values).map((value, part) => ({ ...binding, value, part }));
 }
 
 function declarationError(declaration, message) {
@@ -220,11 +243,12 @@ export function compileCssDeclarations(declarations, {
             const key = path[index];
             parent = parent[key] ??= typeof path[index + 1] === "number" ? [] : {};
         }
-        const { value, token, kind, add, part, values } = resolved;
+        const { value, token, source, fallbackExpression, kind, add, part, values } = resolved;
         parent[path.at(-1)] = value;
         const key = JSON.stringify(path);
         if (live && token !== undefined) {
-            recipes.set(key, { path, token, kind, fallback: value, source: tokenValue(tokens, token),
+            recipes.set(key, { path, token, kind, fallback: value, source,
+                ...(fallbackExpression === undefined ? {} : { fallbackExpression }),
                 ...(add === undefined ? {} : { add }), ...(part === undefined ? {} : { part }),
                 ...(values === undefined ? {} : { values }) });
         } else recipes.delete(key);
@@ -328,8 +352,10 @@ export function compileCssDeclarations(declarations, {
         const [key, spec] = entry;
         const resolved = bind(source, spec, tokens);
         if (resolved === undefined) return false;
-        const { value, token } = resolved;
-        if ((key === "color" || key === "backgroundColor") && token !== undefined) write([key], { value: `var(${token}, ${value})` });
+        const { value, token, fallbackExpression } = resolved;
+        if ((key === "color" || key === "backgroundColor") && token !== undefined) {
+            write([key], { value: `var(${token}, ${fallbackExpression ?? value})` });
+        }
         else write([key], resolved, key !== "overflow");
         return true;
     }

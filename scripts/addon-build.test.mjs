@@ -62,3 +62,12 @@ test("publishes settings and plugins in the manifest", () => {
     const single = manifestLua({ ...project, plugins: [] });
     assert.doesNotMatch(single, /KumiAddonHosts/u);
 });
+
+test("writes root CSS variables into the private addon manifest", () => {
+    const lua = manifestLua({ ...project, styleVariables: new Map([
+        ["--accent", "#ee5555"], ["--edge", "var(--accent)"], ["--quoted", "'a\\b'"],
+    ]) });
+    assert.match(lua, /\["--accent"\] = "#ee5555",/u);
+    assert.match(lua, /\["--edge"\] = "var\(--accent\)",/u);
+    assert.ok(lua.includes(String.raw`["--quoted"] = "'a\\b'",`));
+});

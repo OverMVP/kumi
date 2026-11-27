@@ -1,12 +1,10 @@
-@use "../../shared/styles/tokens" as *;
-
 .window {
     display: flex;
     flex-direction: column;
     width: 460px;
     height: 360px;
-    background-color: $panel;
-    border: 1px solid $line;
+    background-color: var(--color-panel);
+    border: 1px solid var(--color-line);
     border-radius: 8px;
 }
 
@@ -17,7 +15,7 @@
     height: 36px;
     padding: 0 12px 0 16px;
     margin: 1px 1px 0;
-    background-color: $header;
+    background-color: var(--color-header);
     border-radius: 6px;
 }
 
@@ -25,7 +23,7 @@
     flex-grow: 1;
     font-size: 15px;
     text-align: left;
-    color: $gold;
+    color: var(--color-gold);
 }
 
 .close {
@@ -33,16 +31,16 @@
     min-width: 26px;
     height: 26px;
     border-radius: 4px;
-    background-color: $header;
+    background-color: var(--color-header);
 }
 
-.close:hover { background-color: $raised; }
+.close:hover { background-color: var(--color-raised); }
 
 .tabs {
     display: flex;
     gap: 6px;
     padding: 8px 16px 0;
-    border-bottom: 1px solid $line;
+    border-bottom: 1px solid var(--color-line);
 }
 
 .content {
@@ -69,7 +67,7 @@
     align-items: center;
     gap: 12px;
     height: 44px;
-    border-bottom: 1px solid $line;
+    border-bottom: 1px solid var(--color-line);
 }
 
 .listText {
@@ -82,11 +80,11 @@
 .listTitle {
     font-size: 14px;
     text-align: left;
-    color: $text;
+    color: var(--color-text);
 }
 
 .listNote {
     font-size: 12px;
     text-align: left;
-    color: $muted;
+    color: var(--color-muted);
 }
