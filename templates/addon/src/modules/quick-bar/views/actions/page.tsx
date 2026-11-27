@@ -5,11 +5,11 @@ import { ActionSearch } from "../../ui/actions/ActionSearch";
 import { SearchResults } from "../../ui/actions/SearchResults";
 import { SlotPicker } from "../../ui/actions/SlotPicker";
 import type { EditorContext } from "../../ui/editor-context";
-import { EditorShell } from "../../ui/editor-shell";
+import { EditorFooter } from "../../ui/EditorFooter";
 import { useActionEditor } from "./use-action-editor";
 
 export function ActionsPage(props: EditorContext) {
-    const editor = useActionEditor(props.store, props.scope, props.events);
+    const editor = useActionEditor(props);
     const feedback = computed(() => props.locked.value ? "Editing resumes after combat."
         : editor.message.value || "Drag an action onto any slot");
     const assignDisabled = computed(() => props.locked.value || editor.selectedId.value === 0);
@@ -17,7 +17,7 @@ export function ActionsPage(props: EditorContext) {
         onAssign={editor.assign} onClear={editor.clear} />;
 
     return (
-        <EditorShell context={props} feedback={feedback} footerActions={buttons} ref={props.ref}>
+        <div directKeyedLayout className={styles.page} shown={props.shown} nodeRef={props.ref}>
             <div className={styles.body}>
                 <SlotPicker store={props.store} activeSlot={editor.activeSlot} onPick={editor.pickSlot} />
                 <div className={styles.rule} />
@@ -26,10 +26,11 @@ export function ActionsPage(props: EditorContext) {
                 <SearchResults rows={editor.results} kind={editor.kind} query={editor.query.value}
                     selected={editor.selectedId} onSelect={id => { editor.selectedId.value = id; }} />
             </div>
-        </EditorShell>
+            <EditorFooter feedback={feedback}>{buttons}</EditorFooter>
+        </div>
     );
 }
 
 export default function renderActions(this: void, props: EditorContext) {
-    return <ActionsPage {...props} />;
+    return <ActionsPage {...props} key={props.path} />;
 }

@@ -5,7 +5,7 @@ Use the router when several screens share one mounted editor or window. A route 
 
 ## Start with a small registry
 
-Kumi Demo discovers its two [route pages](../templates/addon/src/modules/quick-bar/views/) at build time and uses the generated registry in [its editor service](../templates/addon/src/modules/quick-bar/services/mount-quick-bar-editor.ts). Use `createRouter` from `@kumi/router` to define a small registry by hand.
+Kumi Demo discovers its two [route pages](../templates/addon/src/modules/quick-bar/views/) at build time and uses the generated registry in [its editor service](../templates/addon/src/modules/quick-bar/services/mount-quick-bar-editor.tsx). Use `createRouter` from `@kumi/router` to define a small registry by hand.
 
 ```ts
 import { createRouter } from "@kumi/router"
@@ -21,7 +21,7 @@ const routes = createRouter({
 })
 ```
 
-Check the returned `Result` before using `routes.value.render(path, context)`. Mount the returned tree under a scope the host can dispose when the route changes.
+Check the returned `Result` before using `routes.value.render(path, context)`. Use a view scope to own the mounted controls and a separate activity scope for work that should pause when the user leaves the page. Kumi Demo creates each route the first time it is opened and reuses its native controls on later visits.
 
 ## Page and layout
 

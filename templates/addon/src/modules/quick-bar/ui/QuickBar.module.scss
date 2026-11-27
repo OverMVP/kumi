@@ -54,6 +54,13 @@
 
 .tabs { padding: 9px 16px 0; }
 
+.page {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-height: 0;
+}
+
 .body, .appearance {
     display: flex;
     flex-direction: column;

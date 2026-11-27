@@ -1525,8 +1525,8 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
     return node.props.mount(scope, {
         mount: (tree, rowScope): Result<{ item?: NativeLayoutItem; logical: LogicalGroup }> => {
             const row = mountLogicalGroup(rowScope, logical, false);
-            if (tree.kind === "button" && tree.props.directKeyedLayout === true && tree.props.anchor === undefined
-                && tree.props.secureAction === undefined && tree.props.style?.position !== "absolute"
+            if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined)
+                && tree.props.directKeyedLayout === true && tree.props.anchor === undefined && tree.props.style?.position !== "absolute"
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
                 // Keep the item detached until the keyed reconciler publishes its order.
                 const detached: NativeLayoutGroup = {
@@ -1535,7 +1535,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
                 const failure = mountChild(parent, tree, rowScope, options, row, motion, environment, detached, typography);
                 if (failure !== undefined) return failure;
                 const item = detached.children[0];
-                return item instanceof NativeLayoutItem ? ok({ item, logical: row }) : fail("Direct keyed button did not attach to its layout");
+                return item instanceof NativeLayoutItem ? ok({ item, logical: row }) : fail("Direct keyed row did not attach to its layout");
             }
             const frame = createFrame("Frame", undefined, parent);
             const style = "style" in tree.props ? tree.props.style : undefined;

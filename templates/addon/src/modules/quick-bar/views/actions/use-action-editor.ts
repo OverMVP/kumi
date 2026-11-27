@@ -1,13 +1,13 @@
-import type { RuntimeScope } from "@kumi/core";
+import type { FocusTarget, RuntimeScope } from "@kumi/core";
 import { useForm } from "@kumi/form";
 import { ref } from "@kumi/state";
-import type { EventApi } from "@kumi/wow";
 import { observeSearchCatalog } from "../../api/search";
 import type { ActionKind } from "../../domain/actions";
-import type { BarStore } from "../../model/quick-bar.store";
 import { searchActions, type SearchResult } from "../../model/search";
+import type { EditorContext } from "../../ui/editor-context";
 
-export function useActionEditor(store: BarStore, scope: RuntimeScope, events: EventApi) {
+export function useActionEditor(context: EditorContext) {
+    const { store, events } = context;
     const count = store.field("count");
     const slot = ref(0);
     const kind = ref<ActionKind>("item");
@@ -15,7 +15,16 @@ export function useActionEditor(store: BarStore, scope: RuntimeScope, events: Ev
     const results = ref<SearchResult[]>([]);
     const message = ref("");
     const form = useForm({ defaultValues: { query: "" } });
-    const query = form.register("query");
+    const binding = form.register("query");
+    let focus: FocusTarget | undefined;
+    let activeScope: RuntimeScope | undefined;
+    const query = {
+        ...binding,
+        ref(this: void, target?: FocusTarget) {
+            focus = target;
+            binding.ref(target);
+        },
+    };
     const job = {};
 
     function refresh() {
@@ -27,11 +36,24 @@ export function useActionEditor(store: BarStore, scope: RuntimeScope, events: Ev
     }
 
     function queueSearch() {
-        scope.frameJobs.queue(job, refresh, { lane: "user", label: "Kumi Demo action search" });
+        activeScope?.frameJobs.queue(job, refresh, { lane: "user", label: "Kumi Demo action search" });
     }
 
-    scope.onDispose(() => { scope.frameJobs.cancel(job); });
-    observeSearchCatalog(events, scope, queueSearch);
+    context.onActivate(scope => {
+        activeScope = scope;
+        observeSearchCatalog(events, scope, queueSearch);
+        scope.onDispose(() => {
+            activeScope = undefined;
+            scope.frameJobs.cancel(job);
+            focus?.blur?.();
+            form.reset();
+            kind.value = "item";
+            slot.value = 0;
+            selectedId.value = 0;
+            if (results.value.length > 0) results.value = [];
+            message.value = "";
+        });
+    });
 
     function activeSlot() {
         return Math.min(slot.value, count.value - 1);
@@ -59,7 +81,7 @@ export function useActionEditor(store: BarStore, scope: RuntimeScope, events: Ev
 
     function changeSource(next: ActionKind) {
         if (kind.value === next) return;
-        scope.frameJobs.cancel(job);
+        activeScope?.frameJobs.cancel(job);
         kind.value = next;
         query.onChange("");
         message.value = "";

@@ -8,7 +8,7 @@ import { OrientationPicker } from "../../ui/appearance/OrientationPicker";
 import { RangeSlider } from "../../ui/appearance/RangeSlider";
 import { SwitchRow } from "../../ui/appearance/SwitchRow";
 import type { EditorContext } from "../../ui/editor-context";
-import { EditorShell } from "../../ui/editor-shell";
+import { EditorFooter } from "../../ui/EditorFooter";
 
 export function AppearancePage(props: EditorContext) {
     const form = useForm<Appearance>({ defaultValues: DEFAULT_APPEARANCE, values: props.store });
@@ -20,7 +20,7 @@ export function AppearancePage(props: EditorContext) {
         onClick={() => { form.reset(); }} />;
 
     return (
-        <EditorShell context={props} feedback={feedback} footerActions={reset} ref={props.ref}>
+        <div directKeyedLayout className={styles.page} shown={props.shown} nodeRef={props.ref}>
             <div className={styles.appearance}>
                 <RangeSlider {...register("count")} {...APPEARANCE_FIELDS.count} disabled={locked} />
                 <RangeSlider {...register("size")} {...APPEARANCE_FIELDS.size} disabled={locked} />
@@ -28,10 +28,11 @@ export function AppearancePage(props: EditorContext) {
                 <OrientationPicker {...register("vertical")} {...APPEARANCE_FIELDS.vertical} disabled={locked} />
                 <SwitchRow {...register("reducedMotion")} {...APPEARANCE_FIELDS.reducedMotion} disabled={locked} />
             </div>
-        </EditorShell>
+            <EditorFooter feedback={feedback}>{reset}</EditorFooter>
+        </div>
     );
 }
 
 export default function renderAppearance(this: void, props: EditorContext) {
-    return <AppearancePage {...props} />;
+    return <AppearancePage {...props} key={props.path} />;
 }

@@ -156,6 +156,8 @@ interface NativeProps {
         ref?: ElementRef<"frame">;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
+        /** Lay out this keyed frame directly in its parent CSS container. */
+        directKeyedLayout?: true;
         /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
         nativeImageLayers?: Binding<readonly NativeImageLayer[]>;
         /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
