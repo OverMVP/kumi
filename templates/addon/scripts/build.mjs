@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import postcss from "postcss";
 import { compile } from "sass";
-import { compileCssDeclarations } from "__KUMI_PACKAGE__/builder/css-v1.mjs";
-import { compareStyleStates, parseLocalStyleSelector } from "__KUMI_PACKAGE__/builder/style-states.mjs";
+import { compileLocalStyleModule, readStyleBreakpoints } from "__KUMI_PACKAGE__/builder/style-modules.mjs";
 import { writeArt } from "./art.mjs";
 
 const cli = fileURLToPath(import.meta.resolve("__KUMI_PACKAGE__/scripts/kumi-cli.mjs"));
@@ -36,37 +35,19 @@ function pack(...args) {
     if (child.status !== 0) process.exit(child.status ?? 1);
 }
 
+function readCss(source) {
+    return postcss.parse(compile(source).css, { from: source });
+}
+
+const breakpointsSource = join("src", "shared", "styles", "breakpoints.tokens.scss");
+const breakpoints = readStyleBreakpoints(readCss(breakpointsSource));
+const breakpointValues = Object.fromEntries([...breakpoints].map(([width, name]) => [name, width]));
+const breakpointOutput = join("build", "styles", "shared", "styles", "breakpoints.ts");
+mkdirSync(dirname(breakpointOutput), { recursive: true });
+writeFileSync(breakpointOutput, "export default " + JSON.stringify(breakpointValues) + " as const;\n");
+
 function compileStyleModule(source) {
-    const classes = {};
-    const css = postcss.parse(compile(source).css, { from: source });
-    const rules = new Map();
-    const states = new Map();
-    css.walkRules(rule => {
-        for (const selector of rule.selectors) {
-            const { name, when } = parseLocalStyleSelector(selector);
-            const key = name + ":" + when.join(":");
-            if (!rules.has(key)) rules.set(key, { name, when, declarations: new Map() });
-            const { declarations } = rules.get(key);
-            for (const node of rule.nodes) {
-                if (node.type !== "decl") continue;
-                // A later declaration wins and retains its order relative to shorthands.
-                declarations.delete(node.prop);
-                declarations.set(node.prop, node);
-            }
-        }
-    });
-    for (const { name, when, declarations } of rules.values()) {
-        const style = compileCssDeclarations([...declarations.values()], { state: when.length !== 0 });
-        if (when.length === 0) classes[name] = { className: name, ...style };
-        else {
-            if (!states.has(name)) states.set(name, []);
-            states.get(name).push({ when, paint: style });
-        }
-    }
-    for (const [name, variants] of states) {
-        const base = classes[name] ??= { className: name };
-        base.stateStyles = variants.sort(compareStyleStates);
-    }
+    const classes = compileLocalStyleModule(readCss(source), breakpoints);
     const name = relative("src", source).replace(/\.module\.scss$/u, ".ts");
     const output = join("build", "styles", name);
     mkdirSync(dirname(output), { recursive: true });

@@ -2,6 +2,8 @@ import { fail, ok, withReactiveScope, type Result, type Runtime, type RuntimeSco
 import { router } from "@kumi/routes";
 import type { RoutePath } from "@kumi/routes/paths";
 import { ref } from "@kumi/state";
+import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
+import breakpoints from "@kumi/styles/shared/styles/breakpoints";
 import type { EventApi } from "@kumi/wow";
 import { reportNativeError } from "../../../shared/api/errors";
 import { rounded, uiFont } from "../../../shared/api/native-art";
@@ -19,9 +21,10 @@ interface Editor {
 export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, events: EventApi, store: BarStore): Result<Editor> {
     if (!router.ok) return router;
     const routes = router.value;
-    const nativeHost = createEditorHost(scope, events, 520, 464);
+    const nativeHost = createEditorHost(scope, events, styles.editorWidth.width, styles.editor.height);
     if (!nativeHost.ok) return nativeHost;
     const host = nativeHost.value;
+    const reducedMotion = store.field("reducedMotion");
     const activePath = ref<RoutePath | undefined>(undefined);
     const pages = ref<readonly UIElement[]>([]);
     const visited = new Map<RoutePath, { readonly owner: RuntimeScope; readonly activate: readonly PageActivation[] }>();
@@ -93,7 +96,8 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
             cssFlow: true, initialLayout: "sync", rounded, rangeSkin: RANGE_SKIN, fontSize: uiFont,
             input: styleSearchInput,
             inputSkin: searchSkin,
-            reduceMotion: () => store.field("reducedMotion").value,
+            media: { breakpoints, events, reducedMotion },
+            reduceMotion: () => reducedMotion.value,
         });
         if (!mounted.ok) {
             viewScope = undefined;

@@ -3,7 +3,7 @@ import type { Binding, ClassNames, NodeRef, UINode } from "@kumi/core";
 import styles from "@kumi/styles/shared/ui/Controls";
 
 interface ButtonProps {
-    width: number;
+    readonly width?: number;
     height?: number;
     label?: Binding<string>;
     accessibleLabel?: string;
@@ -24,7 +24,7 @@ export function Button(props: ButtonProps) {
         <button unstyled width={width} height={height} ariaLabel={ariaLabel} checked={checked}
             disabled={disabled} onClick={onClick} onReceiveDrag={props.onReceiveDrag} nodeRef={props.ref}
             directKeyedLayout={props.directKeyedLayout} className={classes ?? styles.control}>
-            {label === undefined ? children : <span width={width - 8} height={height} align="CENTER" value={label} />}
+            {label === undefined ? children : <span width={width === undefined ? undefined : width - 8} height={height} align="CENTER" value={label} />}
         </button>
     );
 }

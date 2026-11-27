@@ -15,7 +15,7 @@ interface EditorLayoutProps {
 
 export function EditorLayout(props: EditorLayoutProps) {
     return (
-        <div className={styles.editor} nodeRef={props.ref}>
+        <div fullWidth className={styles.editor} nodeRef={props.ref}>
             <div nativeRoundedArt className={styles.header}>
                 <span className={styles.brand}>KUMI DEMO</span>
                 <span className={styles.title}>Quick bar</span>

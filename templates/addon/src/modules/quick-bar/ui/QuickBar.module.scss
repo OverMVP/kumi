@@ -1,9 +1,11 @@
 @use "../../../shared/styles/tokens" as *;
+@use "../../../shared/styles/breakpoints.tokens" as breakpoints with ($export-breakpoints: false);
+
+.editorWidth { width: 520px; }
 
 .editor {
     display: flex;
     flex-direction: column;
-    width: 520px;
     height: 464px;
     background-color: $panel;
     border: 1px solid $line;
@@ -73,6 +75,7 @@
 
 .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
 }
@@ -122,6 +125,7 @@
 }
 
 .result {
+    width: 100%;
     border: 1px solid $line;
     border-radius: 6px;
     background-color: $raised;
@@ -143,7 +147,8 @@
 .resultCopy {
     display: flex;
     flex-direction: column;
-    width: 420px;
+    flex-grow: 1;
+    min-width: 0;
 }
 
 .resultName, .resultKind {
@@ -206,6 +211,12 @@
     border: 1px solid $line;
     border-radius: 6px;
     background-color: #141d29;
+}
+
+@media (max-width: breakpoints.$compact) {
+    .body, .appearance { padding: 12px 10px 0; }
+    .setting { gap: 8px; }
+    .settingLabel { width: 110px; }
 }
 
 .settingValue {

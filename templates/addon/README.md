@@ -145,6 +145,18 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 
 [The build script](scripts/build.mjs) discovers files ending in `.module.scss` and emits typed style modules under `build/styles`. For example, import `QuickBar.module.scss` from `@kumi/styles/modules/quick-bar/ui/QuickBar`. Edit the hover color and rebuild to see it in the client.
 
+### Adapt the layout
+
+The editor fills its host up to the preferred width in `QuickBar.module.scss`. Slot buttons wrap as the editor narrows. To share a breakpoint between Sass and the native view, add it to [the breakpoint tokens](src/shared/styles/breakpoints.tokens.scss), then use the Sass variable in a media query. The build supplies the same values to `mountNative`. This example changes padding when the editor fits into a smaller space.
+
+```scss
+@media (max-width: breakpoints.$compact) {
+    .body { padding: 12px 10px 0; }
+}
+```
+
+Media rules use plain local classes. The compiler reports unsupported queries and unknown breakpoints with their stylesheet location.
+
 ### Package textures
 
 [The texture generator](scripts/art.mjs) writes TGA icons and rounded surfaces to the addon's `Art/` directory during the build. [The shared art adapter](src/shared/api/native-art.ts) resolves them under `Interface\\AddOns\\__ADDON_NAME__\\Art\\`. Add a glyph by registering its name and shape in `writeArt` and passing that name to `Glyph`. [The feature's ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) displays WoW texture IDs and plays a scoped assignment animation that respects reduced motion.

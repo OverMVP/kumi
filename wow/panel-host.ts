@@ -34,14 +34,20 @@ export function createNativePanel(this: void, scope: RuntimeScope, events: Event
     const host = createFrame("Frame", undefined, parent);
     host.SetFrameStrata(strata);
     host.SetClampedToScreen(true);
-    host.SetSize(width, height);
+    let panelWidth = width;
+    host.SetSize(panelWidth, height);
     function place() {
         const pixel = physicalPixel(host);
         const screenWidth = readFrameWidth(parent);
         const screenHeight = readFrameHeight(parent);
+        const availableWidth = screenWidth === undefined || screenWidth <= 0 ? width : Math.min(width, screenWidth);
+        if (panelWidth !== availableWidth) {
+            panelWidth = availableWidth;
+            host.SetWidth(panelWidth);
+        }
         host.ClearAllPoints();
         if (screenWidth === undefined || screenHeight === undefined) host.SetPoint("CENTER", parent, "CENTER", 0, offsetY);
-        else host.SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", snapPixel((screenWidth - width) / 2, pixel),
+        else host.SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", snapPixel((screenWidth - panelWidth) / 2, pixel),
             snapPixel((screenHeight - height) / 2 + offsetY, pixel));
     }
     place();
