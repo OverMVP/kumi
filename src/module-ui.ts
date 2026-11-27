@@ -1,0 +1,147 @@
+import { createElement, type UIElement } from "./elements";
+import { jsxMap } from "./keyed-list";
+import { ownedArray, ownedMap, type OwnedReadonlyArray } from "./owned-collections";
+import { ref, type ReadonlyRef, type SignalRef } from "./reactivity";
+import { fail, ok, type Result } from "./result";
+import type { RuntimeScope } from "./runtime";
+
+/** A component that takes no props, such as a HUD view or a page. It reads its data from stores. */
+export type ViewComponent = (this: void, props: Record<string, never>) => UIElement;
+/** A component another module renders through `<Extensions name>`. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ExtensionComponent = (this: void, props: any) => UIElement;
+
+/** A view a module shows on screen while it is active. */
+export interface ModuleView {
+    readonly component: ViewComponent;
+    /** The frame strata of the view's root, `"MEDIUM"` by default. */
+    readonly strata?: string;
+}
+
+/** A page a module adds to the addon window while it is active. */
+export interface ModulePage {
+    /** The page's path in the window, such as `"/history"`. */
+    readonly path: string;
+    readonly title: string;
+    readonly component: ViewComponent;
+    /** Position among the window's pages. Lower values come first. */
+    readonly order?: number;
+}
+
+/** The addon's main window, declared once by the app module. */
+export interface ModuleWindow {
+    /** The generated router: `import { router } from "@kumi/routes"`. */
+    readonly routes: unknown;
+    /** The window's frame. Render `<RouterView />` where the active page goes. */
+    readonly layout: ViewComponent;
+    readonly width: number;
+    readonly height: number;
+    /** The page to open first. Defaults to the first file route. */
+    readonly start?: string;
+    /** `"DIALOG"` by default. */
+    readonly strata?: string;
+}
+
+/** UI a module contributes. Kumi mounts and removes it with the module. */
+export interface ModuleUi {
+    readonly views?: readonly (ViewComponent | ModuleView)[];
+    readonly extensions?: Readonly<Record<string, ExtensionComponent | readonly ExtensionComponent[]>>;
+    readonly pages?: readonly ModulePage[];
+    readonly window?: ModuleWindow;
+}
+
+type PlatformUi = (this: void, id: string, ui: ModuleUi, scope: RuntimeScope) => Result<void>;
+
+interface Extension {
+    readonly id: number;
+    readonly component: ExtensionComponent;
+}
+
+let platform: PlatformUi | undefined;
+let lastExtension = 0;
+const points = ownedMap<string, SignalRef<readonly Extension[]>>();
+const pages = ref<readonly ModulePage[]>([]);
+
+// Copy into SDK-owned arrays: the native compiler needs proven sequences for loops and spreads.
+function joined<Item extends object>(first: readonly Item[], second: readonly Item[]): readonly Item[] {
+    const list = ownedArray<Item>();
+    for (const item of first as OwnedReadonlyArray<Item>) list.push(item);
+    for (const item of second as OwnedReadonlyArray<Item>) list.push(item);
+    return list;
+}
+
+function without<Item extends object>(list: readonly Item[], removed: readonly Item[]): readonly Item[] {
+    const kept = ownedArray<Item>();
+    for (const item of list as OwnedReadonlyArray<Item>) if (!(removed as OwnedReadonlyArray<Item>).includes(item)) kept.push(item);
+    return kept;
+}
+
+function point(name: string) {
+    let entries = points.get(name);
+    if (entries === undefined) {
+        entries = ref<readonly Extension[]>([]);
+        points.set(name, entries);
+    }
+    return entries;
+}
+
+/** @internal The platform mounts views and the window. */
+export function installModuleUi(this: void, host: PlatformUi | undefined): void {
+    platform = host;
+}
+
+/** The pages modules added to the window, in order. */
+export function modulePages(this: void): ReadonlyRef<readonly ModulePage[]> {
+    return pages;
+}
+
+/** @internal Register a module's extensions and pages, then let the platform mount its views and window. */
+export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
+    const extensions = ui.extensions;
+    if (extensions !== undefined) {
+        for (const name of Object.keys(extensions)) {
+            const value = extensions[name];
+            const components = (typeof value === "function" ? [value] : value) as OwnedReadonlyArray<ExtensionComponent>;
+            const entries = point(name);
+            const added = ownedArray<Extension>();
+            for (const component of components) added.push({ id: ++lastExtension, component });
+            entries.value = joined(entries.value, added);
+            const removed = scope.onDispose(() => {
+                entries.value = without(entries.value, added);
+            });
+            if (!removed.ok) return removed;
+        }
+    }
+    const added = ui.pages as OwnedReadonlyArray<ModulePage> | undefined;
+    if (added !== undefined && added.length > 0) {
+        for (const page of added) {
+            if (!page.path.startsWith("/")) return fail("Module " + id + ": page path " + page.path + " must start with /");
+        }
+        const sorted = ownedArray<ModulePage>();
+        for (const page of joined(pages.value, added) as OwnedReadonlyArray<ModulePage>) sorted.push(page);
+        sorted.sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
+        pages.value = sorted;
+        const removed = scope.onDispose(() => {
+            pages.value = without(pages.value, added);
+        });
+        if (!removed.ok) return removed;
+    }
+    const views = ui.views as OwnedReadonlyArray<ViewComponent | ModuleView> | undefined;
+    if ((views === undefined || views.length === 0) && ui.window === undefined) return ok(undefined);
+    if (platform === undefined) return fail("Module " + id + " declares views or a window. Start the addon with startAddon.");
+    return platform(id, ui, scope);
+}
+
+/**
+ * Render the components that active modules add to an extension point.
+ * A plugin's extensions appear when it starts and disappear when it stops.
+ *
+ * ```tsx
+ * <Extensions name="hud.sections" />
+ * ```
+ */
+export function Extensions(this: void, props: { readonly name: string; readonly props?: object }): UIElement {
+    const entries = point(props.name);
+    const inputs = props.props ?? {};
+    return jsxMap(() => entries.value, entry => entry.id, entry => createElement(entry.component, inputs));
+}
