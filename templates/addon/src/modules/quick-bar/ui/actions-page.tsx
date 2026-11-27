@@ -1,6 +1,6 @@
-import type { UIElement } from "@kumi/core";
+import type { Binding, NodeRef } from "@kumi/core";
 import { useForm } from "@kumi/form";
-import { computed, ref } from "@kumi/state";
+import { computed, ref, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
 import { SearchField } from "../../../shared/ui/SearchField";
@@ -20,9 +20,29 @@ const sources = [
 
 const sourceNames: Record<ActionKind, string> = { item: "Bag item", spell: "Spell", toy: "Toy" };
 
+interface SlotButtonProps {
+    readonly index: number;
+    readonly stored: ReadonlyRef<string>;
+    readonly checked: Binding<boolean>;
+    readonly reduced: ReadonlyRef<boolean>;
+    readonly ref?: NodeRef<"button">;
+    select(this: void, index: number): void;
+}
+
+function SlotButton(props: SlotButtonProps) {
+    const select = () => props.select(props.index);
+    return (
+        <Button width={42} height={42} classes={styles.slot} checked={props.checked} ref={props.ref}
+            accessibleLabel={"Slot " + String(props.index + 1)} onClick={select} onReceiveDrag={select}>
+            <ActionIcon size={36} reduced={props.reduced} read={() => actionIcon(readSlot(props.stored.value))} />
+        </Button>
+    );
+}
+
 export function ActionsPage(props: EditorContext) {
     const { store, scope } = props;
-    const count = store.appearance.count;
+    const count = store.field("count");
+    const reduced = store.field("reducedMotion");
     const selected = ref(0);
     const kind = ref<ActionKind>("item");
     const actionId = ref(0);
@@ -36,7 +56,11 @@ export function ActionsPage(props: EditorContext) {
         const rows = searchActions(kind.value, searchForm.formState.getValues("query"));
         results.value = rows;
         let selectedId = 0;
-        for (const row of rows) if (row.id === actionId.value) selectedId = row.id;
+        for (const row of rows) {
+            if (row.id !== actionId.value) continue;
+            selectedId = row.id;
+            break;
+        }
         actionId.value = selectedId === 0 ? (rows[0]?.id ?? 0) : selectedId;
     }
 
@@ -54,24 +78,41 @@ export function ActionsPage(props: EditorContext) {
         else if (dropped.value) message.value = "Assigned to slot " + String(slot + 1);
     }
 
+    function activeSlot() {
+        return Math.min(selected.value, count.value - 1);
+    }
+
     function assign() {
         const id = actionId.value;
         if (id === 0) return;
-        const result = store.assign(selected.value, { kind: kind.value, id });
-        message.value = result.ok ? "Assigned to slot " + String(selected.value + 1) : result.reason;
+        const slot = activeSlot();
+        const result = store.assign(slot, { kind: kind.value, id });
+        message.value = result.ok ? "Assigned to slot " + String(slot + 1) : result.reason;
     }
 
-    const slotButtons: UIElement[] = [];
-    for (let index = 0; index < count; index += 1) {
-        const slot = index;
-        const stored = store.field(slotKeys[slot]);
-        slotButtons.push(
-            <Button width={42} height={42} classes={styles.slot} checked={computed(() => selected.value === slot)}
-                accessibleLabel={"Slot " + String(slot + 1)} onClick={() => pick(slot)}
-                onReceiveDrag={() => pick(slot)}>
-                <ActionIcon size={36} reduced={store.field("reducedMotion")} read={() => actionIcon(readSlot(stored.value))} />
-            </Button>,
-        );
+    function clear() {
+        const result = store.assign(activeSlot());
+        message.value = result.ok ? "Slot cleared" : result.reason;
+    }
+
+    function changeSource(next: ActionKind) {
+        if (kind.value === next) return;
+        scope.frameJobs.cancel(searchJob);
+        kind.value = next;
+        query.onChange("");
+        message.value = "";
+        refresh();
+    }
+
+    function changeQuery(value: string) {
+        query.onChange(value);
+        message.value = "";
+        queueSearch();
+    }
+
+    function confirmSearch() {
+        refresh();
+        assign();
     }
 
     const empty = computed(() => results.value.length === 0);
@@ -79,56 +120,50 @@ export function ActionsPage(props: EditorContext) {
     const assignDisabled = computed(() => props.locked.value || actionId.value === 0);
     const footer = computed(() => props.locked.value ? "Editing resumes after combat." : message.value || "Drag an action onto any slot");
 
-    const content = (
-        <div className={styles.body}>
-            <div className={styles.row}>{slotButtons}</div>
-            <div className={styles.rule} />
-            <div className={styles.sourceTabs}>
-                {sources.map(source => (
-                    <Button key={source.kind} width={81} label={source.tab} checked={computed(() => kind.value === source.kind)}
-                        onClick={() => {
-                            if (kind.value === source.kind) return;
-                            scope.frameJobs.cancel(searchJob);
-                            kind.value = source.kind;
-                            query.onChange("");
-                            message.value = "";
-                            refresh();
-                        }} />
-                ))}
-            </div>
-            <div className={styles.searchRow}>
-                <SearchField label="Action name or ID" placeholder="Search by name or ID" maxLetters={160} value={query.value} onChange={value => {
-                        query.onChange(value);
-                        message.value = "";
-                        queueSearch();
-                    }} onEnter={() => { refresh(); assign(); }} onEscape={props.close} />
-            </div>
-            <div className={styles.results}>
-                <span className={styles.copy} shown={empty} value={emptyText} />
-                {results.value.map(row => (
-                    <Button key={row.id} width={486} height={42} classes={styles.result}
-                        checked={computed(() => row.id === actionId.value)} accessibleLabel={row.name}
-                        onClick={() => { actionId.value = row.id; }}>
-                        <div className={styles.resultBody}>
-                            <ActionIcon size={32} read={() => row.icon} />
-                            <div className={styles.resultCopy}>
-                                <span className={styles.resultName} value={row.name} />
-                                <span className={styles.resultKind} value={computed(() => sourceNames[kind.value])} />
-                            </div>
-                        </div>
-                    </Button>
-                ))}
-            </div>
-        </div>
-    );
     const footerActions = (
         <>
             <Button width={96} label="Assign" disabled={assignDisabled} classes={styles.primary} onClick={assign} />
-            <Button width={78} label="Clear" disabled={props.locked} onClick={() => {
-                const result = store.assign(selected.value);
-                message.value = result.ok ? "Slot cleared" : result.reason;
-            }} />
+            <Button width={78} label="Clear" disabled={props.locked} onClick={clear} />
         </>
     );
-    return <EditorShell context={props} content={content} feedback={footer} footerActions={footerActions} ref={props.ref} />;
+
+    return (
+        <EditorShell context={props} feedback={footer} footerActions={footerActions} ref={props.ref}>
+            <div className={styles.body}>
+                <div className={styles.row}>
+                    {slotKeys.slice(0, count.value).map((key, index) => (
+                        <SlotButton key={key} index={index} stored={store.field(key)} reduced={reduced}
+                            checked={computed(() => activeSlot() === index)} select={pick} />
+                    ))}
+                </div>
+                <div className={styles.rule} />
+                <div className={styles.sourceTabs}>
+                    {sources.map(source => (
+                        <Button key={source.kind} width={81} label={source.tab} checked={computed(() => kind.value === source.kind)}
+                            onClick={() => changeSource(source.kind)} />
+                    ))}
+                </div>
+                <div className={styles.searchRow}>
+                    <SearchField label="Action name or ID" placeholder="Search by name or ID" maxLetters={160} value={query.value}
+                        onChange={changeQuery} onEnter={confirmSearch} onEscape={props.close} />
+                </div>
+                <div className={styles.results}>
+                    <span className={styles.copy} shown={empty} value={emptyText} />
+                    {results.value.map(row => (
+                        <Button key={row.id} width={486} height={42} classes={styles.result}
+                            checked={computed(() => row.id === actionId.value)} accessibleLabel={row.name}
+                            onClick={() => { actionId.value = row.id; }}>
+                            <div className={styles.resultBody}>
+                                <ActionIcon size={32} read={() => row.icon} />
+                                <div className={styles.resultCopy}>
+                                    <span className={styles.resultName} value={row.name} />
+                                    <span className={styles.resultKind} value={computed(() => sourceNames[kind.value])} />
+                                </div>
+                            </div>
+                        </Button>
+                    ))}
+                </div>
+            </div>
+        </EditorShell>
+    );
 }

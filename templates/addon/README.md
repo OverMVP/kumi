@@ -170,7 +170,7 @@ const slots = form.register("count");
 
 ```tsx
 const pages = createRouter({
-    pages: { "./actions/page.tsx": { default: actionsPage }, "./appearance/page.tsx": { default: appearancePage } },
+    pages: { "./actions/page.tsx": { default: renderActions }, "./appearance/page.tsx": { default: renderAppearance } },
     layouts: {},
     paths: ["/actions", "/appearance"] as const,
 });

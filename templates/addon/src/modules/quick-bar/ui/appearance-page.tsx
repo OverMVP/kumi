@@ -44,30 +44,28 @@ export function AppearancePage(props: EditorContext) {
     const vertical = form.register("vertical");
     const reduceMotion = form.register("reducedMotion");
 
-    const content = (
-        <div className={styles.appearance}>
-            <RangeSetting label="Slots" value={slots.value} min={1} max={10} locked={props.locked} onChange={slots.onChange} />
-            <RangeSetting label="Icon size" value={size.value} min={26} max={54} locked={props.locked} onChange={size.onChange} />
-            <RangeSetting label="Opacity" value={opacity.value} min={30} max={100} suffix="%" locked={props.locked} onChange={opacity.onChange} />
-            <div className={styles.setting}>
-                <span className={styles.settingLabel}>Orientation</span>
-                <Button width={123} label="Horizontal" checked={computed(() => !vertical.value.value)}
-                    disabled={props.locked} onClick={() => vertical.onChange(false)} />
-                <Button width={123} label="Vertical" checked={vertical.value}
-                    disabled={props.locked} onClick={() => vertical.onChange(true)} />
+    const reset = <Button width={72} label="Reset" disabled={props.locked} onClick={() => { form.reset(); }} />;
+
+    return (
+        <EditorShell context={props} feedback={message} footerActions={reset} ref={props.ref}>
+            <div className={styles.appearance}>
+                <RangeSetting label="Slots" value={slots.value} min={1} max={10} locked={props.locked} onChange={slots.onChange} />
+                <RangeSetting label="Icon size" value={size.value} min={26} max={54} locked={props.locked} onChange={size.onChange} />
+                <RangeSetting label="Opacity" value={opacity.value} min={30} max={100} suffix="%" locked={props.locked} onChange={opacity.onChange} />
+                <div className={styles.setting}>
+                    <span className={styles.settingLabel}>Orientation</span>
+                    <Button width={123} label="Horizontal" checked={computed(() => !vertical.value.value)}
+                        disabled={props.locked} onClick={() => vertical.onChange(false)} />
+                    <Button width={123} label="Vertical" checked={vertical.value}
+                        disabled={props.locked} onClick={() => vertical.onChange(true)} />
+                </div>
+                <div className={styles.setting}>
+                    <span className={styles.settingLabel}>Reduce motion</span>
+                    <div className={styles.spacer} />
+                    <Toggle label="Reduce motion" checked={reduceMotion.value} disabled={props.locked}
+                        onChange={reduceMotion.onChange} />
+                </div>
             </div>
-            <div className={styles.setting}>
-                <span className={styles.settingLabel}>Reduce motion</span>
-                <div className={styles.spacer} />
-                <Toggle label="Reduce motion" checked={reduceMotion.value} disabled={props.locked}
-                    onChange={reduceMotion.onChange} />
-            </div>
-        </div>
+        </EditorShell>
     );
-    const footerActions = (
-        <>
-            <Button width={72} label="Reset" disabled={props.locked} onClick={() => { form.reset(); }} />
-        </>
-    );
-    return <EditorShell context={props} content={content} feedback={message} footerActions={footerActions} ref={props.ref} />;
 }
