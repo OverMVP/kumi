@@ -9,7 +9,7 @@ import type { RGBA } from "../utils/colors";
 import { readCssColor } from "./css-color";
 import type { Frame, MaskTexture, Texture } from "./frames";
 import { isSecret, reveal } from "./native";
-import { snapPixel } from "./pixel";
+import { physicalPixelScale, snapPixel } from "./pixel";
 import type { RoundedBorderCorner, RoundedTextures } from "./rounded-texture";
 
 type Insets = readonly [top: number, right: number, bottom: number, left: number];
@@ -33,7 +33,7 @@ interface NativeBorder {
 }
 
 export interface CssSurfaceOptions {
-    readonly rounded?: Pick<RoundedTextures, "applyMask"> & Partial<Pick<RoundedTextures, "apply" | "applyExactFill" | "resolveBorderCorner">>;
+    readonly rounded?: Pick<RoundedTextures, "applyMask"> & Partial<Pick<RoundedTextures, "apply" | "applyExactFill" | "resolveBorderCorner" | "borderOutline">>;
     readonly nativeRoundedArt?: boolean;
     readonly environment?: StyleEnvironment;
     readonly color?: boolean;
@@ -43,11 +43,16 @@ export interface CssSurfaceOptions {
     readonly fixedBorder?: CssBorder;
     /** Immutable solid fill, without an image or a border to clip. */
     readonly fixedFillRadius?: number;
+    readonly fixedBorderRadius?: number;
     readonly borderPaint?: CssBorderPaintPlan;
     readonly pixelSize?: (this: void) => number;
 }
 
 export interface CssSurface {
+    readonly responsiveBorder?: {
+        resize(this: void, width: number, height: number): boolean;
+        useFallback(this: void): void;
+    };
     setBorder(this: void, border?: CssBorder, radius?: number): Result<void>;
     readonly borderPaint?: {
         readonly sides?: readonly CssSide[];
@@ -61,6 +66,7 @@ export interface CssSurface {
 export const borderSides = ["top", "right", "bottom", "left"] as const;
 const singlePaintSide: readonly CssSide[] = ["top"];
 const zeroInsets: Insets = [0, 0, 0, 0];
+const onePixelInsets: Insets = [1, 1, 1, 1];
 const white = "Interface\\Buttons\\WHITE8X8";
 const maskWrap = "CLAMPTOBLACKADDITIVE";
 
@@ -148,6 +154,36 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     let previousRadius = 0;
     let artworkRadius: number | undefined;
     let slicedFill = false;
+    const nativeOutline = combined && options.image !== true && options.pixelSize !== undefined && options.fixedBorderRadius !== undefined
+        && uniformBorder.ok && sameInsets(uniformBorder.value.insets, onePixelInsets) ? options.rounded?.borderOutline : undefined;
+    let canSlice = nativeOutline !== undefined && canPlaceOutline() && typeof frame.GetSize === "function"
+        && typeof frame.HasScript === "function" && typeof frame.HookScript === "function"
+        && reveal(frame.HasScript("OnSizeChanged")) === true;
+    let sliceUnavailable = false;
+    let sliceActive = false;
+    let sliceRadius: number | undefined, sliceScale: number | undefined;
+    let lastSizeWidth: number | undefined, lastSizeHeight: number | undefined;
+    let minOutlineSize: number | undefined;
+
+    function outlineFits() {
+        if (minOutlineSize === undefined || lastSizeWidth === undefined || lastSizeHeight === undefined) return "fallback";
+        if (lastSizeWidth <= 0 || lastSizeHeight <= 0) return "pending";
+        return lastSizeWidth >= minOutlineSize && lastSizeHeight >= minOutlineSize ? "ready" : "fallback";
+    }
+
+    function borderSizeChanged(this: void, width: number, height: number) {
+        const previous = outlineFits();
+        lastSizeWidth = reveal(width);
+        lastSizeHeight = reveal(height);
+        return !sliceUnavailable && minOutlineSize !== undefined && outlineFits() !== previous;
+    }
+
+    function canPlaceOutline() {
+        if (typeof frame.IsProtected !== "function" || typeof frame.IsForbidden !== "function"
+            || reveal(frame.IsForbidden()) !== false) return false;
+        const [protectedState, explicit] = frame.IsProtected();
+        return reveal(protectedState) === false && reveal(explicit) === false;
+    }
 
     function shown(layer: SurfaceTexture, visible: boolean) {
         if (layer.shown === visible) return;
@@ -178,13 +214,13 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         }
     }
 
-    function makeLayer(layer: "BACKGROUND" | "BORDER", level: number, solid: boolean) {
+    function makeLayer(layer: "BACKGROUND" | "BORDER", level: number, solid: boolean, maskable = true) {
         const texture = frame.CreateTexture(undefined, layer, undefined, level);
         const entry: SurfaceTexture = { texture, shown: true, masked: false };
         layers.push(entry);
         shown(entry, false);
         if (solid) texture.SetColorTexture(1, 1, 1, 1);
-        if (mask !== undefined && maskRadius !== undefined) attach(entry, mask);
+        if (maskable && mask !== undefined && maskRadius !== undefined) attach(entry, mask);
         return entry;
     }
 
@@ -217,7 +253,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             target.SetAllPoints(frame);
             hasMaskAnchor = true;
         }
-        for (const layer of layers) attach(layer, target);
+        for (const layer of layers) if (layer !== outline) attach(layer, target);
         maskRadius = radius;
         return ok(undefined);
     }
@@ -332,6 +368,57 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         corner("BOTTOMRIGHT", "bottom", "right", bottom, right, radius);
     }
 
+    function supportsPixelOutline(texture: Texture) {
+        return typeof texture.SetTextureSliceMargins === "function" && typeof texture.SetTextureSliceMode === "function"
+            && typeof texture.SetIgnoreParentScale === "function" && typeof texture.SetScale === "function"
+            && typeof texture.SetSnapToPixelGrid === "function" && typeof texture.SetTexelSnappingBias === "function";
+    }
+
+    function setPixelOutline(pixel: number, radius: number) {
+        minOutlineSize = undefined;
+        if (nativeOutline === undefined || sliceUnavailable || radius <= pixel || !canPlaceOutline()) return false;
+        const scale = physicalPixelScale();
+        if (scale === undefined) return false;
+        const deviceRadius = Math.round(radius / pixel);
+        const asset = nativeOutline.resolve(deviceRadius);
+        if (asset === undefined) return false;
+        if (lastSizeWidth === undefined || lastSizeHeight === undefined) {
+            const [width, height] = frame.GetSize();
+            lastSizeWidth = reveal(width);
+            lastSizeHeight = reveal(height);
+        }
+        // Both caps must fit even after the client rounds the vertices to display pixels.
+        minOutlineSize = (2 * deviceRadius + 1) * pixel;
+        const fit = outlineFits();
+        if (fit !== "ready") return fit === "pending";
+
+        if (outline === undefined) {
+            outline = makeLayer("BORDER", -8, false, false);
+            const texture = outline.texture;
+            if (color === undefined && !supportsPixelOutline(texture)) {
+                sliceUnavailable = true;
+                return false;
+            }
+            texture.SetIgnoreParentScale(true);
+            texture.SetTexelSnappingBias(0);
+            texture.SetSnapToPixelGrid(true);
+            texture.SetAllPoints(frame);
+        }
+        const texture = outline.texture;
+        if (sliceRadius !== deviceRadius) {
+            sliceRadius = undefined;
+            if (texture.SetTexture(asset) === false) return false;
+            texture.SetTextureSliceMargins(deviceRadius, deviceRadius, deviceRadius, deviceRadius);
+            texture.SetTextureSliceMode(nativeOutline.stretched);
+            sliceRadius = deviceRadius;
+        }
+        if (sliceScale !== scale) {
+            texture.SetScale(scale);
+            sliceScale = scale;
+        }
+        return true;
+    }
+
     function setBorder(border?: CssBorder, radius = 0): Result<void> {
         if (!scope.isActive()) return fail("CSS surface scope is disposed");
         if (isSecret(radius) || !Number.isFinite(radius) || radius < 0) return fail("Invalid CSS border radius");
@@ -374,7 +461,28 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             : value === 1 ? pixel : Math.max(pixel, snapPixel(value, pixel));
         const insets: Insets = pixel === undefined ? logical : [snap(logical[0]), snap(logical[1]), snap(logical[2]), snap(logical[3])];
         const configured = scope.protect(() => {
-            if (radius !== previousRadius || !sameInsets(previousInsets, insets)) {
+            const edge = colors.top;
+            if (canSlice && pixel !== undefined && edge !== undefined) {
+                const sliced = scope.protect(() => setPixelOutline(pixel, radius));
+                if (!sliced.ok) sliceUnavailable = true;
+                if (sliced.ok && sliced.value) {
+                    const masked = setMask(color === undefined ? undefined : radius);
+                    if (!masked.ok) return masked;
+                    if (!sliceActive) for (const part of edges.top as OwnedArray<SurfaceTexture>) shown(part, false);
+                    sliceActive = true;
+                    if (outline !== undefined) {
+                        const [r, g, b, a] = borderState?.drawn.top ?? edge.rgba;
+                        tint(outline, r, g, b, a);
+                        shown(outline, true);
+                    }
+                    if (borderState !== undefined) borderState.base.value = colors;
+                    return ok(undefined);
+                }
+            }
+            const switching = sliceActive;
+            if (switching && outline !== undefined) shown(outline, false);
+            sliceActive = false;
+            if (switching || radius !== previousRadius || !sameInsets(previousInsets, insets)) {
                 const masked = setMask(radius > 0 ? radius : insets.some(value => value > 0) ? 0 : undefined);
                 if (!masked.ok) return masked;
                 // Keep the side bands and outer mask. The corner texture provides only the inner cutout.
@@ -416,8 +524,8 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             drawn[1] = green;
             drawn[2] = blue;
             drawn[3] = alpha;
-            if (outline !== undefined) {
-                tint(outline, red, green, blue, alpha);
+            if (sliceActive || artwork !== undefined) {
+                if (outline !== undefined) tint(outline, red, green, blue, alpha);
                 return;
             }
             const parts = edges[side] as OwnedArray<SurfaceTexture>;
@@ -467,6 +575,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             const fill = options.fixedFillRadius;
             color = makeLayer("BACKGROUND", -8, artwork === undefined && fill === undefined);
             color.texture.SetAllPoints(frame);
+            if (canSlice && !supportsPixelOutline(color.texture)) canSlice = false;
             if (fill !== undefined) {
                 slicedFill = options.rounded?.applyExactFill?.(color.texture, fill) === true;
                 if (!slicedFill) color.texture.SetColorTexture(1, 1, 1, 1);
@@ -486,5 +595,9 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         scope.protect(release);
         return cleanup;
     }
-    return ok({ setBorder, borderPaint, setBackgroundColor, setBackgroundImage });
+    const responsiveBorder = canSlice ? {
+        resize: borderSizeChanged,
+        useFallback: () => { canSlice = false; },
+    } : undefined;
+    return ok({ responsiveBorder, setBorder, borderPaint, setBackgroundColor, setBackgroundImage });
 }

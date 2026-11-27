@@ -19,6 +19,8 @@ export interface RoundedTextureOptions {
     fallback(this: void): string;
     readonly radii: readonly number[];
     readonly stretched?: number;
+    /** Resolve a sliced outline with a one-texel stroke at the requested physical radius. */
+    resolveBorderOutline?(this: void, radius: number): TextureAsset | undefined;
     /** Resolve the inner cutout for a one-texel stroke at an integer display radius. */
     resolveBorderCorner?(this: void, radius: number): RoundedBorderCorner | undefined;
 }
@@ -41,6 +43,10 @@ export interface RoundedTextures {
     applyMask(this: void, mask: FillMask, radius: number): boolean;
     /** Paint an exact solid fill when the client supports native slicing. */
     applyExactFill?(this: void, texture: Texture, radius: number): boolean;
+    readonly borderOutline?: {
+        readonly stretched: number;
+        resolve(this: void, radius: number): TextureAsset | undefined;
+    };
     resolveBorderCorner?(this: void, radius: number): RoundedBorderCorner | undefined;
     bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill;
 }
@@ -48,7 +54,7 @@ export interface RoundedTextures {
 const maskWrap = "CLAMPTOBLACKADDITIVE";
 
 /** Apply host-supplied Round textures with native nine-slice margins. */
-export function createRoundedTextures(this: void, { directory, resolveArt, fallback, radii, stretched, resolveBorderCorner }:
+export function createRoundedTextures(this: void, { directory, resolveArt, fallback, radii, stretched, resolveBorderCorner, resolveBorderOutline }:
     RoundedTextureOptions | RoundedTextureResolverOptions): RoundedTextures {
     const rounded = (radii as OwnedReadonlyArray<number>).filter(radius => radius > 0).sort((left, right) => right - left);
     const square = [0];
@@ -171,5 +177,7 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
         return { setRadius };
     }
 
-    return { create, apply, applyMask, applyExactFill, bindStatusBarFill, resolveBorderCorner };
+    const borderOutline = stretched === undefined || resolveBorderOutline === undefined
+        ? undefined : { stretched, resolve: resolveBorderOutline };
+    return { create, apply, applyMask, applyExactFill, bindStatusBarFill, resolveBorderCorner, borderOutline };
 }

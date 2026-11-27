@@ -149,7 +149,7 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 }
 ```
 
-Kumi makes every `.module.scss` under `src/` available under `@kumi/styles`. For example, import `QuickBar.module.scss` from `@kumi/styles/modules/quick-bar/ui/QuickBar`. Edit the hover color and rebuild to see it in the client. The header uses a solid fill and a border radius from SCSS. Kumi selects the native sliced texture for that shape.
+Kumi makes every `.module.scss` under `src/` available under `@kumi/styles`. For example, import `QuickBar.module.scss` from `@kumi/styles/modules/quick-bar/ui/QuickBar`. Edit the hover color and rebuild to see it in the client. The header uses a solid fill and a border radius from SCSS. The editor uses a uniform one-pixel border. Kumi selects native sliced textures when the artwork, geometry and client support them, then updates colors on the existing regions.
 
 ### Adapt the layout
 

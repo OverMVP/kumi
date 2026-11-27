@@ -3,9 +3,13 @@ import { fail, ok, type Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
 import { borderInsets, createCssSurface } from "../../wow/css-surfaces";
 import type { Frame } from "../../wow/frames";
+import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { createRoundedTextures } from "../../wow/rounded-texture";
 
+declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
+    readonly __tstlExtension: "MultiFunction";
+};
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 
@@ -35,6 +39,10 @@ class NativeTexture {
     stretched?: number;
     resetCoords = 0;
     coords?: number[];
+    scale?: number;
+    independent = false;
+    snapped = false;
+    bias?: number;
 
     constructor(readonly frame: NativeFrame, readonly layer: string, readonly sublevel?: number) {}
 
@@ -78,6 +86,10 @@ class NativeTexture {
     }
     SetTextureSliceMargins(margin: number) { this.frame.layout(); this.margin = margin; }
     SetTextureSliceMode(mode: number) { this.frame.layout(); this.stretched = mode; }
+    SetIgnoreParentScale(ignore: boolean) { this.frame.layout(); this.independent = ignore; }
+    SetScale(scale: number) { this.frame.layout(); this.scale = scale; }
+    SetSnapToPixelGrid(snap: boolean) { this.frame.layout(); this.snapped = snap; }
+    SetTexelSnappingBias(bias: number) { this.frame.layout(); this.bias = bias; }
     AddMaskTexture(mask: NativeTexture) {
         if (this.mask !== undefined) error("A layer must never receive a second mask");
         this.frame.paints++;
@@ -96,6 +108,19 @@ class NativeFrame {
     geometry = 0;
     paints = 0;
     locked = false;
+    protectedFrame = false;
+    width = 0;
+    height = 0;
+
+    IsForbidden() { return false; }
+    IsProtected(): LuaMultiReturn<[boolean, boolean]> {
+        return $multi(this.protectedFrame, this.protectedFrame);
+    }
+    HasScript(script: string) { return script === "OnSizeChanged"; }
+    HookScript() {}
+    GetSize(): LuaMultiReturn<[number, number]> {
+        return $multi(this.width, this.height);
+    }
 
     layout() {
         if (this.locked) error("Protected fixture performed a geometry write in combat");
@@ -350,5 +375,74 @@ function checkBakedCorners() {
     check(frame.textures.every(piece => !piece.shown && piece.mask === undefined), "Disposal hides both modes and releases their masks");
 }
 checkBakedCorners();
+
+function checkSlicedOutline() {
+    const host = api as unknown as { GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]> };
+    const screenSize = host.GetPhysicalScreenSize;
+    let screen = 960;
+    host.GetPhysicalScreenSize = () => $multi(1920, screen);
+    const frame = new NativeFrame();
+    const owner = runtime.scope();
+    const edge = { width: 1, color: "#4477aa" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const rounded = createRoundedTextures({
+        radii: [4], fallback: () => "fallback", stretched: 1,
+        resolveArt: () => "Fill4",
+        resolveBorderOutline: radius => radius === 5 || radius === 8 ? "Outline" + String(radius) : undefined,
+    });
+    let pixel = 0.8;
+    let surface = get(createCssSurface(owner, frame.native(), {
+        rounded, fixedBorder: border, fixedBorderRadius: 4, pixelSize: () => pixel, borderState: true,
+    }));
+    get(surface.setBorder(border, 4));
+    check(surface.responsiveBorder !== undefined && frame.textures.length === 0, "A pending native outline waits for a usable size");
+    frame.width = 100;
+    frame.height = 60;
+    check(surface.responsiveBorder?.resize(100, 60), "The first usable size activates the native outline");
+    get(surface.setBorder(border, 4));
+    const outline = frame.textures[0];
+    check(frame.textures.length === 1 && frame.masks.length === 0 && outline.path === "Outline5"
+        && outline.scale === 0.8 && outline.margin === 5 && outline.independent && outline.snapped
+        && outline.bias === 0 && outline.all === frame && outline.shown,
+    "The one-texel outline covers all four snapped edges at a display-pixel scale");
+    let geometry = frame.geometry;
+    const paints = frame.paints;
+    frame.width = 111;
+    frame.height = 71;
+    check(surface.responsiveBorder?.resize(111, 71) === false, "A still-fitting border skips the layout refresh");
+    get(surface.setBorder(border, 4));
+    check(frame.geometry === geometry && frame.paints === paints, "Native anchors follow a resize without extra border writes");
+    surface.borderPaint?.write("top", 1, 0, 0, 1);
+    check(frame.geometry === geometry && outline.tint?.join(",") === "1,0,0,1", "Tint only touches the outline color");
+    screen = 1536;
+    pixel = 0.5;
+    get(surface.setBorder(border, 4));
+    check(frame.textures.length === 1 && outline.path === "Outline8" && outline.scale === 0.5 && outline.margin === 8,
+        "Display changes reuse the same region and load the exact physical-radius asset");
+    frame.width = 5;
+    check(surface.responsiveBorder?.resize(5, 71), "Crossing the cap size requests a layout refresh");
+    get(surface.setBorder(border, 4));
+    check(!outline.shown && frame.textures.filter(layer => layer.shown).length > 1, "Short edges keep native strips");
+    frame.width = 111;
+    check(surface.responsiveBorder?.resize(111, 71), "Growing past the caps requests a layout refresh");
+    get(surface.setBorder(border, 4));
+    check(frame.textures.filter(layer => layer.shown).length === 1 && outline.shown, "Resizing back reuses the sliced outline");
+    pixel = 0.25;
+    get(surface.setBorder(border, 4));
+    check(!outline.shown && frame.textures.filter(layer => layer.shown).length > 1, "Missing art keeps native strips");
+    get(owner.dispose());
+    check(frame.textures.every(layer => !layer.shown), "Disposal hides the sliced outline and fallback strips");
+
+    const secure = new NativeFrame();
+    secure.protectedFrame = true;
+    surface = get(createCssSurface(runtime.scope(), secure.native(), {
+        rounded, fixedBorder: border, fixedBorderRadius: 4, pixelSize: () => 0.8,
+    }));
+    get(surface.setBorder(border, 4));
+    check(surface.responsiveBorder === undefined && secure.textures.every(layer => !layer.independent),
+        "Protected owners keep their former geometry path");
+    host.GetPhysicalScreenSize = screenSize;
+}
+checkSlicedOutline();
 
 print("CSS surfaces: " + String(checks) + " checks passed");
