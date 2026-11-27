@@ -14,13 +14,11 @@ import { savedVariablesStorage, type SavedValue } from "./saved-variables";
 import { activateStoreHost } from "../state/setup-store";
 import { addonManifest } from "./addon-manifest";
 import { startPlugins } from "./plugins";
+import { installAppUi, type AppTheme } from "./app-ui";
 
-const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
-export const frameTiming = {
-    nowMs: () => profileClock?.() ?? api.GetTime() * 1000,
-    inCombat: () => api.InCombatLockdown() === true,
-};
-export const frameDriver = createFrameDriver(clock, frameTiming);
+import { frameDriver, frameTiming } from "./frame-timing";
+
+export { frameDriver, frameTiming };
 
 /** The runtime of the addon that resolved a provider. */
 export const addonRuntime = moduleInput<Runtime>("kumi/wow/addon-runtime");
@@ -44,6 +42,8 @@ export interface AddonStartOptions {
      * Defaults to `addon.savedVariables` and `addon.savedVariablesPerCharacter` from kumi.config.ts.
      */
     readonly savedVariables?: { readonly account?: string; readonly character?: string };
+    /** Textures, fonts, control skins and breakpoints for every view and window Kumi mounts. */
+    readonly theme?: AppTheme;
 }
 
 export interface AddonStart<Exports extends object> extends AddonContext {
@@ -77,6 +77,7 @@ export function startAddon<Exports extends object>(this: void,
     const registered = modules.resolve(moduleEvents);
     const events = registered.ok ? registered.value : createEventDispatcher();
     const context = { runtime, scope, modules, events };
+    installAppUi(runtime, scope, events, options.theme ?? {});
     const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
 
     function release(failure: Failure): Failure {

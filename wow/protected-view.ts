@@ -11,7 +11,7 @@ import { api } from "./native";
 import { physicalPixel } from "./pixel";
 import { protect } from "./protect";
 import { createProtectedLayoutUpdate } from "./protected-layout";
-import { frameTiming } from "./start-addon";
+import { frameTiming } from "./frame-timing";
 import { mountNative, type NativeViewOptions } from "./view";
 
 interface ProtectedView {

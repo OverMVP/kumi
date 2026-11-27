@@ -2,7 +2,6 @@ import type { Binding, FocusRef } from "@kumi/core";
 import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/shared/ui/Controls";
 import { artwork } from "../api/native-art";
-import { Button } from "./Button";
 import { focusNodeRef } from "./focus-ref";
 
 interface ToggleProps {
@@ -14,17 +13,17 @@ interface ToggleProps {
     onBlur?(this: void): void;
 }
 
+/** An on/off switch. Spread a form field into it: `<Toggle {...register("enabled")} label="Enabled" />`. */
 export function Toggle(props: ToggleProps) {
     function toggle() {
         props.onChange(!props.value.value);
         props.onBlur?.();
     }
     return (
-        <Button checked={props.value} disabled={props.disabled} accessibleLabel={props.label}
-            ref={focusNodeRef<"button">(props.ref)} className={styles.switch} onClick={toggle}>
-            <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOff}
-                shown={computed(() => !props.value.value)} />
-            <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOn} shown={props.value} />
-        </Button>
+        <button unstyled ariaLabel={props.label} checked={props.value} disabled={props.disabled}
+            nodeRef={focusNodeRef<"button">(props.ref)} className={styles.switch} onClick={toggle}>
+            <image src={artwork("Dot")} className={styles.knobOff} nativePixelSnap={false} shown={computed(() => !props.value.value)} />
+            <image src={artwork("Dot")} className={styles.knobOn} nativePixelSnap={false} shown={props.value} />
+        </button>
     );
 }

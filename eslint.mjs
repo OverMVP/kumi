@@ -1,0 +1,74 @@
+// Kumi's project rules: the layer order inside a feature, public module APIs and the WoW boundary.
+//
+//   import ts from "@typescript-eslint/eslint-plugin";
+//   import parser from "@typescript-eslint/parser";
+//   import { kumiRules } from "<kumi package>/eslint.mjs";
+//   export default kumiRules({ parser, plugin: ts });
+import { readFileSync } from "node:fs";
+
+const sdkPackage = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).name;
+
+const NATIVE_NAMES = ["api", "readableApi", "rawField", "setRawField", "createFrame", "reveal", "isSecret", "savedVariablesStorage"];
+const GAME_GLOBALS = ["_G", "CreateFrame", "UIParent", "GameTooltip", "InCombatLockdown", "GetTime", "GetMoney", "GetCursorInfo",
+    "ClearCursor", "C_Container", "C_Item", "C_Spell", "C_SpellBook", "C_ToyBox", "C_AddOns", "C_Timer", "SlashCmdList", "geterrorhandler"];
+
+const messages = {
+    deep: "Import Kumi through its @kumi/* paths. Deep package imports skip the project's rules.",
+    native: "Call WoW in the feature's api/ layer. Other layers use the api functions, services or hooks.",
+    module: "Use another feature through its <feature>.module.ts file, its public API.",
+    decorators: "Declare modules with @Module and services with @Injectable.",
+    shared: "Shared code is reusable: it does not import app or feature code.",
+    api: "api/ wraps WoW calls. It takes plain values and returns plain values; it does not import services, stores or UI.",
+    services: "services/ hold logic. They use the feature's api/ and never stores or UI.",
+    model: "Stores call services, never api/ directly, and do not import UI.",
+    ui: "Components read stores and render. Call services and WoW through stores.",
+};
+
+const deepImports = { group: [sdkPackage + "/*", "**/node_modules/**"], message: messages.deep };
+const nativeImport = { name: "@kumi/wow", importNames: NATIVE_NAMES, message: messages.native };
+const generated = { name: "@kumi/wow-generated", message: messages.native };
+const legacyModule = { name: "@kumi/core", importNames: ["defineModule"], message: messages.decorators };
+// `../other/model/x` from a module file or `../../other/ui/x` from a layer. `shared/` and the own layers stay allowed.
+const otherFeatureDeep = { regex: "^(?:\\.\\./)+(?!shared/|app/)[^/.][^/]*/(?:api|services|model|ui|widgets)(?:/|$)", message: messages.module };
+
+function restrict(patterns, native) {
+    const paths = [legacyModule];
+    if (!native) paths.push(nativeImport, generated);
+    return ["error", { paths, patterns: [deepImports, ...patterns] }];
+}
+
+/** Flat ESLint config for a Kumi project. Pass the project's TypeScript ESLint parser and plugin. */
+export function kumiRules({ parser, plugin, files = ["src/**/*.{ts,tsx}"] }) {
+    const layer = (folder, patterns, native = false) => ({
+        files: ["src/modules/*/" + folder + "/**/*.{ts,tsx}"],
+        rules: { "no-restricted-imports": restrict(patterns, native) },
+    });
+    return [{
+        files,
+        languageOptions: { parser },
+        plugins: { "@typescript-eslint": plugin },
+        rules: {
+            "no-debugger": "error",
+            "no-restricted-globals": ["error", ...GAME_GLOBALS.map(name => ({ name, message: messages.native }))],
+            "no-restricted-imports": restrict([otherFeatureDeep], false),
+            "no-restricted-syntax": ["error", {
+                selector: "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(CreateFrame|CreateTexture|SetTexture|SetAttribute|SetVertexColor|SetPoint|SetScript)$/]",
+                message: "Declare frames, textures and scripts in JSX, or use a typed SDK helper.",
+            }],
+            "@typescript-eslint/consistent-type-imports": "error",
+        },
+    },
+    layer("api", [{ regex: "^(?:\\.\\./)+(?:services|model|ui|widgets)(?:/|$)", message: messages.api }, otherFeatureDeep], true),
+    layer("services", [{ regex: "^(?:\\.\\./)+(?:model|ui|widgets)(?:/|$)", message: messages.services }, otherFeatureDeep]),
+    layer("model", [{ regex: "^(?:\\.\\./)+(?:api|ui|widgets)(?:/|$)", message: messages.model }, otherFeatureDeep]),
+    layer("ui", [{ regex: "^(?:\\.\\./)+(?:api|services|widgets)(?:/|$)", message: messages.ui }, otherFeatureDeep]),
+    layer("widgets", [{ regex: "^(?:\\.\\./)+(?:api|services)(?:/|$)", message: messages.ui }, otherFeatureDeep]),
+    {
+        files: ["src/shared/**/*.{ts,tsx}"],
+        rules: { "no-restricted-imports": restrict([{ regex: "^(?:\\.\\./)+(?:app|modules)(?:/|$)", message: messages.shared }], false) },
+    },
+    {
+        files: ["src/shared/api/**/*.{ts,tsx}"],
+        rules: { "no-restricted-imports": restrict([{ regex: "^(?:\\.\\./)+(?:app|modules)(?:/|$)", message: messages.shared }], true) },
+    }];
+}
