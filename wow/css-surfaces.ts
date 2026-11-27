@@ -10,7 +10,7 @@ import { readCssColor } from "./css-color";
 import type { Frame, MaskTexture, Texture } from "./frames";
 import { isSecret, reveal } from "./native";
 import { snapPixel } from "./pixel";
-import type { RoundedTextures } from "./rounded-texture";
+import type { RoundedBorderCorner, RoundedTextures } from "./rounded-texture";
 
 type Insets = readonly [top: number, right: number, bottom: number, left: number];
 type BackgroundImage = StatePaint["backgroundImage"];
@@ -20,6 +20,7 @@ interface SurfaceTexture {
     texture: Texture;
     shown: boolean;
     masked: boolean;
+    cutout?: RoundedBorderCorner["asset"];
     red?: number;
     green?: number;
     blue?: number;
@@ -32,7 +33,7 @@ interface NativeBorder {
 }
 
 export interface CssSurfaceOptions {
-    readonly rounded?: Pick<RoundedTextures, "applyMask"> & Partial<Pick<RoundedTextures, "apply">>;
+    readonly rounded?: Pick<RoundedTextures, "applyMask"> & Partial<Pick<RoundedTextures, "apply" | "resolveBorderCorner">>;
     readonly nativeRoundedArt?: boolean;
     readonly environment?: StyleEnvironment;
     readonly color?: boolean;
@@ -218,18 +219,25 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         return ok(undefined);
     }
 
-    function nextPart(side: CssSide): SurfaceTexture {
+    function nextPart(side: CssSide, solid = true): SurfaceTexture {
         const index = used[side]++;
         const parts = edges[side] as OwnedArray<SurfaceTexture>;
         let part = parts[index];
         if (part === undefined) {
-            part = makeLayer("BORDER", -8, true);
+            part = makeLayer("BORDER", -8, solid);
             if (options.pixelSize !== undefined) {
                 part.texture.SetSnapToPixelGrid?.(false);
                 part.texture.SetTexelSnappingBias?.(0);
             }
             parts.push(part);
-        } else part.texture.ClearAllPoints();
+        } else {
+            part.texture.ClearAllPoints();
+            if (solid && part.cutout !== undefined) {
+                part.texture.SetColorTexture(1, 1, 1, 1);
+                part.cutout = undefined;
+                part.red = undefined;
+            }
+        }
         return part;
     }
 
@@ -281,7 +289,24 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         }
     }
 
-    function geometry(insets: Insets, radius: number) {
+    function bakedCorner(point: Point, radius: number, art: RoundedBorderCorner): boolean {
+        const part = nextPart("top", false);
+        const texture = part.texture;
+        if (part.cutout !== art.asset) {
+            part.cutout = art.asset;
+            part.red = undefined;
+            if (texture.SetTexture(art.asset) === false) return false;
+        }
+        const { extent } = art;
+        const right = point === "TOPRIGHT" || point === "BOTTOMRIGHT";
+        const bottom = point === "BOTTOMLEFT" || point === "BOTTOMRIGHT";
+        texture.SetTexCoord(right ? extent : 0, right ? 0 : extent, bottom ? extent : 0, bottom ? 0 : extent);
+        texture.SetPoint(point, frame, point, 0, 0);
+        texture.SetSize(radius, radius);
+        return true;
+    }
+
+    function geometry(insets: Insets, radius: number, art?: RoundedBorderCorner) {
         const [top, right, bottom, left] = insets;
         const startX = radius > 0 ? Math.max(radius, left) : 0;
         const endX = radius > 0 ? Math.max(radius, right) : 0;
@@ -292,6 +317,12 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         band("bottom", bottom, "BOTTOMLEFT", "BOTTOMRIGHT", startX, endX, true);
         band("left", left, "TOPLEFT", "BOTTOMLEFT", startY, endY, false);
         band("right", right, "TOPRIGHT", "BOTTOMRIGHT", startY, endY, false);
+        if (art !== undefined) {
+            const bands = used.top;
+            if (bakedCorner("TOPLEFT", radius, art) && bakedCorner("TOPRIGHT", radius, art)
+                && bakedCorner("BOTTOMLEFT", radius, art) && bakedCorner("BOTTOMRIGHT", radius, art)) return;
+            used.top = bands;
+        }
         corner("TOPLEFT", "top", "left", top, left, radius);
         corner("TOPRIGHT", "top", "right", top, right, radius);
         corner("BOTTOMLEFT", "bottom", "left", bottom, left, radius);
@@ -340,7 +371,11 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             if (radius !== previousRadius || !sameInsets(previousInsets, insets)) {
                 const masked = setMask(radius > 0 ? radius : insets.some(value => value > 0) ? 0 : undefined);
                 if (!masked.ok) return masked;
-                geometry(insets, radius);
+                // Keep the side bands and outer mask. The corner texture provides only the inner cutout.
+                const onePixel = pixel !== undefined && pixel > 0 && radius > pixel && combined && options.borderPaint?.width === 1
+                    && logical[0] === 1 && logical[1] === 1 && logical[2] === 1 && logical[3] === 1;
+                const art = onePixel ? options.rounded?.resolveBorderCorner?.(Math.round(radius / pixel)) : undefined;
+                geometry(insets, radius, art);
                 previousRadius = radius;
                 previousInsets = insets;
             }

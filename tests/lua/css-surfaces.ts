@@ -34,6 +34,7 @@ class NativeTexture {
     margin?: number;
     stretched?: number;
     resetCoords = 0;
+    coords?: number[];
 
     constructor(readonly frame: NativeFrame, readonly layer: string, readonly sublevel?: number) {}
 
@@ -48,7 +49,10 @@ class NativeTexture {
     SetHeight(height: number) { this.frame.layout(); this.height = height; }
     SetShown(shown: boolean) { this.frame.paints++; this.shown = shown; }
     Hide() { this.SetShown(false); }
-    SetColorTexture(r: number, g: number, b: number, a: number) { this.SetVertexColor(r, g, b, a); }
+    SetColorTexture(r: number, g: number, b: number, a: number) {
+        this.path = this.atlas = undefined;
+        this.SetVertexColor(r, g, b, a);
+    }
     SetVertexColor(r: number, g: number, b: number, a: number) { this.frame.paints++; this.tint = [r, g, b, a]; }
     SetTexture(path: string | number, wrap?: string) {
         this.frame.paints++;
@@ -67,7 +71,11 @@ class NativeTexture {
         this.path = undefined;
         this.atlas = atlas;
     }
-    SetTexCoord() { this.frame.paints++; this.resetCoords++; }
+    SetTexCoord(left: number, right: number, top: number, bottom: number) {
+        this.frame.paints++;
+        this.resetCoords++;
+        this.coords = [left, right, top, bottom];
+    }
     SetTextureSliceMargins(margin: number) { this.frame.layout(); this.margin = margin; }
     SetTextureSliceMode(mode: number) { this.frame.layout(); this.stretched = mode; }
     AddMaskTexture(mask: NativeTexture) {
@@ -289,5 +297,58 @@ get(overridden.setBorder(undefined, 4));
 check(overriddenFrame.textures.length > 4
     && overriddenFrame.textures.every(piece => piece.tint?.join(",") === "0,0,1,1"),
     "A later border color overrides stale compiled paint on every rounded strip");
+
+function checkBakedCorners() {
+    const frame = new NativeFrame();
+    const edge = { width: 1, color: "#4477aa" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const owner = runtime.scope();
+    let pixel = 0.8;
+    const rounded = {
+        applyMask: registry.applyMask,
+        resolveBorderCorner: (radius: number) => ({
+            asset: radius <= 16 ? "Fixture/Corner" + String(radius) + ".tga" : "missing",
+            extent: radius / 32,
+        }),
+    };
+    const surface = get(createCssSurface(owner, frame.native(), {
+        rounded, fixedBorder: border, pixelSize: () => pixel, borderState: true,
+        borderPaint: { literal: edge.color, width: 1, rgba: [68 / 255, 119 / 255, 170 / 255, 1] },
+    }));
+
+    for (const scale of [0.8, 0.65]) {
+        pixel = scale;
+        get(surface.setBorder(border, 4));
+        const active = frame.textures.filter(piece => piece.shown);
+        const radius = Math.round(4 / pixel);
+        const extent = radius / 32;
+        const cutouts = active.slice(4);
+        const asset = "Fixture/Corner" + String(radius) + ".tga";
+        check(frame.textures.length === 8 && cutouts.length === 4 && cutouts.every(part =>
+            part.path === asset && part.width === 4 && part.height === 4 && part.mask === frame.masks[0]),
+        "One shared sprite draws four corners at the new scale on the same regions");
+        check(active[0].height === pixel && active[1].height === pixel && active[2].width === pixel && active[3].width === pixel,
+            "The four straight bands each occupy one physical pixel");
+        check(cutouts[0].coords?.join(",") === [0, extent, 0, extent].join(",")
+            && cutouts[3].coords?.join(",") === [extent, 0, extent, 0].join(","),
+        "Opposite corners mirror the same cutout");
+    }
+    const geometry = frame.geometry;
+    frame.locked = true;
+    surface.borderPaint?.write("top", 1, 0, 0, 1);
+    check(frame.geometry === geometry && frame.textures.every(piece => piece.tint?.join(",") === "1,0,0,1"),
+        "Hover repaints all eight parts during combat without touching anchors or sizes");
+    frame.locked = false;
+    pixel = 0.125;
+    get(surface.setBorder(border, 4));
+    check(frame.textures.filter(piece => piece.shown).length > 8 && frame.textures.every(piece => piece.path === undefined),
+        "Missing cutout art restores the solid strip renderer on reusable regions");
+    pixel = 0.8;
+    get(surface.setBorder(border, 4));
+    check(frame.textures.filter(piece => piece.shown).length === 8, "Returning to a supported scale retires spare strips");
+    get(owner.dispose());
+    check(frame.textures.every(piece => !piece.shown && piece.mask === undefined), "Disposal hides both modes and releases their masks");
+}
+checkBakedCorners();
 
 print("CSS surfaces: " + String(checks) + " checks passed");

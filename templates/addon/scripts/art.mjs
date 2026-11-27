@@ -50,6 +50,11 @@ export function writeArt(addon) {
         write("Round" + radius, (x, y) => rounded(x, y, radius));
         write("Round" + radius + "Border", (x, y) => rounded(x, y, radius) && !rounded(x, y, radius - 1, 1));
     }
+    // The mask supplies the outer curve. Bake one mirrored inner cutout per supported display radius.
+    for (let radius = 2; radius <= 16; radius++) {
+        const center = radius - size / 2;
+        write("Corner" + radius, (x, y) => !disk(x - center, y - center, radius - 1));
+    }
     write("Dot", (x, y) => disk(x, y, 15));
     write("Close", (x, y) => line(x, y, -9, -9, 9, 9, 1.65) || line(x, y, -9, 9, 9, -9, 1.65));
     write("Search", (x, y) => (disk(x + 2.8, y + 2.8, 9) && !disk(x + 2.8, y + 2.8, 6.4))

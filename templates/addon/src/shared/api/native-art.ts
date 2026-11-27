@@ -11,6 +11,8 @@ export function artwork(name: string) {
 export const rounded = createRoundedTextures({
     resolveArt: (radius, border) => radius === 0 ? (border ? undefined : white)
         : artwork("Round" + String(radius) + (border ? "Border" : "")).path,
+    resolveBorderCorner: radius => radius >= 2 && radius <= 16
+        ? { asset: artwork("Corner" + String(radius)).path, extent: radius / 32 } : undefined,
     fallback: () => white,
     radii: [4, 6, 8, 11],
     stretched: api.Enum.UITextureSliceMode.Stretched,

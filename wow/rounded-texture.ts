@@ -7,12 +7,20 @@ type SliceTexture = Pick<FillMask, "SetTexture" | "SetTextureSliceMargins" | "Se
 type TextureAsset = NonNullable<Parameters<SliceTexture["SetTexture"]>[0]>;
 export type RoundedTextureSide = "left" | "right";
 
+export interface RoundedBorderCorner {
+    readonly asset: string | number;
+    /** UV extent of the upper-left cutout. The renderer mirrors it for other corners. */
+    readonly extent: number;
+}
+
 export interface RoundedTextureOptions {
     directory(this: void): string;
     readonly resolveArt?: never;
     fallback(this: void): string;
     readonly radii: readonly number[];
     readonly stretched?: number;
+    /** Resolve the inner cutout for a one-texel stroke at an integer display radius. */
+    resolveBorderCorner?(this: void, radius: number): RoundedBorderCorner | undefined;
 }
 
 export interface RoundedTextureResolverOptions extends Omit<RoundedTextureOptions, "directory" | "resolveArt"> {
@@ -31,13 +39,14 @@ export interface RoundedTextures {
     apply(this: void, texture: Texture, radius: number, outline?: boolean, side?: RoundedTextureSide): void;
     /** Install an exact registered radius on a caller-owned mask. */
     applyMask(this: void, mask: FillMask, radius: number): boolean;
+    resolveBorderCorner?(this: void, radius: number): RoundedBorderCorner | undefined;
     bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill;
 }
 
 const maskWrap = "CLAMPTOBLACKADDITIVE";
 
 /** Apply host-supplied Round textures with native nine-slice margins. */
-export function createRoundedTextures(this: void, { directory, resolveArt, fallback, radii, stretched }:
+export function createRoundedTextures(this: void, { directory, resolveArt, fallback, radii, stretched, resolveBorderCorner }:
     RoundedTextureOptions | RoundedTextureResolverOptions): RoundedTextures {
     const rounded = (radii as OwnedReadonlyArray<number>).filter(radius => radius > 0).sort((left, right) => right - left);
     const square = [0];
@@ -152,5 +161,5 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
         return { setRadius };
     }
 
-    return { create, apply, applyMask, bindStatusBarFill };
+    return { create, apply, applyMask, bindStatusBarFill, resolveBorderCorner };
 }

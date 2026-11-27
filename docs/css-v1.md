@@ -32,6 +32,8 @@ Borders use pixel widths and colors for the entire box or individual sides. Bord
 
 For native CSS border paint, `1px` draws one physical display pixel; wider strokes round to a whole number of physical pixels. The authored widths still define content insets in layout units. The renderer measures the current display and effective frame scale, and recalculates border paint on `UI_SCALE_CHANGED` and `DISPLAY_SIZE_CHANGED`. When you supply pre-painted borders through `nativeRoundedArt` or hand-position a protected frame, the addon owns its art thickness and pixel alignment.
 
+Compiled fixed borders with the same color and a width of `1px` on all sides can use a baked inner corner cutout. The host can provide it with `resolveBorderCorner` on its rounded-texture registry. The renderer reuses four straight physical-pixel bands and four mirrored corner regions. It keeps the registered outer mask and falls back to native strips if the art is unavailable.
+
 `display: none` hides the node and excludes it from flow. A live display token updates the existing node. `overflow: hidden` clips native descendants. A scrolling box mounts a native scroll area with independently measured content. Overflow is fixed at mount. A keyed update that changes it returns a failure and preserves the current branch.
 
 ## Typography
