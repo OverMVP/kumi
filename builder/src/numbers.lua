@@ -41,6 +41,20 @@ local function numberValue(value)
     return 0 / 0
 end
 
+local function numberMin2(left, right)
+    if left ~= left then return left end
+    if right ~= right then return right end
+    if right < left or right == 0 and left == 0 and 1 / right < 0 then return right end
+    return left
+end
+
+local function numberMax2(left, right)
+    if left ~= left then return left end
+    if right ~= right then return right end
+    if right > left or right == 0 and left == 0 and 1 / right > 0 then return right end
+    return left
+end
+
 local function numberMin(...)
     local best = math.huge
     for index = 1, select("#", ...) do

@@ -1690,8 +1690,10 @@ function call(node, mode = "scalar") {
     }
     const number = numericIntrinsic(node.expression);
     if (number) {
+        const numericPair = (number === "numberMin" || number === "numberMax") && node.arguments.length === 2
+            && node.arguments.every(argument => !ts.isSpreadElement(argument) && knownNumber(checker.getTypeAtLocation(argument)));
         emit("call", node.arguments.length);
-        emit("global", number);
+        emit("global", numericPair ? number + "2" : number);
         callArguments(node.arguments);
         return;
     }

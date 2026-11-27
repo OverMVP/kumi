@@ -167,7 +167,7 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("numberFinite" | "numberNaN" | "numberInteger" | "numberMin" | "numberMax"
-                | "numberValue" | "numberRound" | "numberFixed")],
+                | "numberMin2" | "numberMax2" | "numberValue" | "numberRound" | "numberFixed")],
             ) => {
                 self.numbers = true;
                 Ok((*name).into())
