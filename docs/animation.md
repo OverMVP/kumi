@@ -36,6 +36,18 @@ function SwitchThumb(props: ThumbProps) {
 
 Durations are in seconds. A zero duration applies the target immediately. Slides stop when the component is disposed.
 
+## Spring motion
+
+Use `useSpring` when a coordinate needs to retain its velocity as the target changes, for example when a dragged element returns to a snap point.
+
+```ts
+import { useSpring } from "@kumi/animation";
+
+const x = useSpring(() => snapTarget.value, { frequency: 4 });
+```
+
+The spring uses critical damping and settles once it reaches the target. It uses the same motion preference as `useSlide`.
+
 ## Presets
 
 `fadeIn`, `fadeOut`, `popIn`, `popOut`, `slideIn`, `slideOut`, `pulse`, `blink`, `breathe`, `heartbeat`, `float`, `shake`, `hop`, `flash`, `burst`, `ripple`, `glimmer`, `attention`, `drift`, `beacon`, `enter`, `exit`, `spin`, `sway`, `flipbook`.
@@ -55,7 +67,7 @@ Set an application-wide motion preference with `configureAnimations` from `@kumi
 configureAnimations({ motion: () => settings.reduceMotion ? "reduced" : "full" });
 ```
 
-In reduced mode `useSlide` applies the target immediately, including when the preference changes during a slide. Native one-shot animations finish immediately when played, and native loops freeze on their first pose. Pass a `motion` callback to override the app default for a specific animation:
+In reduced mode `useSlide` and `useSpring` apply the target immediately, including when the preference changes during motion. Native one-shot animations finish immediately when played, and native loops freeze on their first pose. Pass a `motion` callback to override the app default for a specific animation:
 
 ```ts
 const pop = useAnimation(presets.popIn(), { motion: () => settings.reducedMotion ? "reduced" : "full" });
