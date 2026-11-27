@@ -48,6 +48,26 @@ const x = useSpring(() => snapTarget.value, { frequency: 4 });
 
 The spring uses critical damping and settles once it reaches the target. It uses the same motion preference as `useSlide`.
 
+## Staggered reveal
+
+Use `useStaggeredReveal` to move or fade a fixed group along a shared timeline. The group opens in order and closes in reverse. Changing direction continues from the current positions. Keep the container visible while the animation closes, and gate user actions from the requested open state.
+
+```tsx
+import { useStaggeredReveal } from "@kumi/animation";
+import type { Anchor } from "@kumi/core";
+import { computed } from "@kumi/state";
+
+const reveal = useStaggeredReveal(() => expanded.value, 6, { duration: 0.2, stagger: 0.024 });
+const firstOpacity = computed(() => reveal.progress(0));
+const firstAnchor = computed<Anchor>(() => ({ point: "CENTER", y: 90 * firstOpacity.value }));
+
+<div shown={computed(reveal.visible)}>
+    <image src={art} anchor={firstAnchor} opacity={firstOpacity} />
+</div>
+```
+
+`duration` is the travel time of one item. `stagger` adds a delay for each successive item. Both values are in seconds.
+
 ## Presets
 
 `fadeIn`, `fadeOut`, `popIn`, `popOut`, `slideIn`, `slideOut`, `pulse`, `blink`, `breathe`, `heartbeat`, `float`, `shake`, `hop`, `flash`, `burst`, `ripple`, `glimmer`, `attention`, `drift`, `beacon`, `enter`, `exit`, `spin`, `sway`, `flipbook`.
@@ -67,7 +87,7 @@ Set an application-wide motion preference with `configureAnimations` from `@kumi
 configureAnimations({ motion: () => settings.reduceMotion ? "reduced" : "full" });
 ```
 
-In reduced mode `useSlide` and `useSpring` apply the target immediately, including when the preference changes during motion. Native one-shot animations finish immediately when played, and native loops freeze on their first pose. Pass a `motion` callback to override the app default for a specific animation:
+In reduced mode `useSlide`, `useSpring` and `useStaggeredReveal` apply the target immediately, including when the preference changes during motion. Native one-shot animations finish immediately when played, and native loops freeze on their first pose. Pass a `motion` callback to override the app default for a specific animation:
 
 ```ts
 const pop = useAnimation(presets.popIn(), { motion: () => settings.reducedMotion ? "reduced" : "full" });
