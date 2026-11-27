@@ -240,6 +240,7 @@ function checkUniformRoundedBorder() {
     const split = get(createCssSurface(runtime.scope(), original.native(), { rounded: registry, pixelSize: () => physical }));
     const grouped = get(createCssSurface(runtime.scope(), combined.native(), {
         rounded: registry, pixelSize: () => physical, fixedBorder: border, borderState: true,
+        borderPaint: { literal: edge.color, width: 1, rgba: [68 / 255, 119 / 255, 170 / 255, 1] },
     }));
 
     function coversTopLeft(pieces: NativeTexture[], x: number, y: number) {
@@ -277,5 +278,16 @@ function checkUniformRoundedBorder() {
         "One state write repaints every corner and side during combat without touching geometry");
 }
 checkUniformRoundedBorder();
+
+const overriddenFrame = new NativeFrame();
+const blue = { width: 1, color: "#0000ff" };
+const overridden = get(createCssSurface(runtime.scope(), overriddenFrame.native(), {
+    rounded: registry, fixedBorder: { top: blue, right: blue, bottom: blue, left: blue },
+    borderPaint: { literal: "#ff0000", width: 1, rgba: [1, 0, 0, 1] },
+}));
+get(overridden.setBorder(undefined, 4));
+check(overriddenFrame.textures.length > 4
+    && overriddenFrame.textures.every(piece => piece.tint?.join(",") === "0,0,1,1"),
+    "A later border color overrides stale compiled paint on every rounded strip");
 
 print("CSS surfaces: " + String(checks) + " checks passed");

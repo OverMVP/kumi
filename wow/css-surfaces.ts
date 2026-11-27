@@ -1,4 +1,4 @@
-import type { CssBorder, CssSide } from "../src/css-v1";
+import type { CssBorder, CssBorderPaintPlan, CssSide } from "../src/css-v1";
 import type { OwnedArray, OwnedReadonlyArray } from "../src/owned-collections";
 import { ref } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
@@ -40,6 +40,7 @@ export interface CssSurfaceOptions {
     readonly borderState?: boolean;
     /** Fixed authored border. Its widths still follow the physical display scale. */
     readonly fixedBorder?: CssBorder;
+    readonly borderPaint?: CssBorderPaintPlan;
     readonly pixelSize?: (this: void) => number;
 }
 
@@ -69,7 +70,7 @@ export function borderInsets(this: void, border?: CssBorder): Insets {
     return [width(border.top?.width), width(border.right?.width), width(border.bottom?.width), width(border.left?.width)];
 }
 
-function readUniformBorder(border: CssBorder | undefined): Result<NativeBorder> | undefined {
+function readUniformBorder(border: CssBorder | undefined, plan: CssBorderPaintPlan | undefined): Result<NativeBorder> | undefined {
     if (border === undefined) return;
     const literal = reveal(border.top?.color);
     if (typeof literal !== "string") return;
@@ -79,7 +80,10 @@ function readUniformBorder(border: CssBorder | undefined): Result<NativeBorder> 
     }
     const insets = borderInsets(border);
     if (insets[0] === 0 || insets[1] === 0 || insets[2] === 0 || insets[3] === 0) return;
-    const rgba = readCssColor(literal);
+    // The final style can override the compiled border. Reuse its decoded color only when it still matches.
+    const matches = plan !== undefined && plan.literal === literal && insets[0] === plan.width
+        && insets[1] === plan.width && insets[2] === plan.width && insets[3] === plan.width;
+    const rgba = matches ? plan.rgba : readCssColor(literal);
     if (rgba === undefined) return;
     return ok({ insets, colors: { top: { literal, rgba } } });
 }
@@ -121,7 +125,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     if (options.nativeRoundedArt === true && (artwork === undefined || options.color !== true || options.image === true)) {
         return fail("Native rounded art requires a host texture port and a CSS color fill");
     }
-    const uniformBorder = artwork === undefined ? readUniformBorder(options.fixedBorder) : undefined;
+    const uniformBorder = artwork === undefined ? readUniformBorder(options.fixedBorder, options.borderPaint) : undefined;
     const combined = uniformBorder !== undefined;
     const paintSides = combined || artwork !== undefined ? singlePaintSide : undefined;
     const painted = (paintSides ?? borderSides) as OwnedReadonlyArray<CssSide>;
