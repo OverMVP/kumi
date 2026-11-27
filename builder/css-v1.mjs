@@ -1,4 +1,5 @@
-import { parseStateDeclaration, parseStyleColor, supportsStateProperty } from "./style-states.mjs";
+import { parseLinearGradient, parseMaskGradient } from "./css-gradients.mjs";
+import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
 // These are the radii with shipped fill and outline textures.
 export const cssRadii = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
@@ -49,6 +50,12 @@ const opacity = numeric("opacity", "", value => value >= 0 && value <= 1);
 const columns = Array.from({ length: 10 }, (_, index) => index + 1);
 const columnCount = numeric("integer", "", value => columns.includes(value), columns);
 const color = { kind: "color", parse: parseStyleColor };
+const gradientColor = { kind: "color", parse: value => {
+    if (value === "transparent") return "#00000000";
+    if (value === "black") return "#000000";
+    if (value === "white") return "#ffffff";
+    return parseStyleColor(value);
+} };
 const image = {
     kind: "backgroundImage",
     parse(value) {
@@ -256,6 +263,23 @@ export function compileCssDeclarations(declarations, {
     }
 
     function declare(property, source) {
+        if (property === "mask-image") {
+            const value = parseTexturePath(source) ?? parseMaskGradient(source, input => gradientColor.parse(input));
+            if (value === undefined) return false;
+            write(["maskImage"], { value });
+            return true;
+        }
+        if (property === "background-image" && source.startsWith("linear-gradient(")) {
+            const value = parseLinearGradient(source, input => {
+                const stop = bind(input, gradientColor, tokens);
+                if (stop === undefined) return;
+                if (stop.token === undefined) return stop.value;
+                return `var(${stop.token}, ${stop.fallbackExpression ?? stop.value})`;
+            });
+            if (value === undefined) return false;
+            write(["backgroundImage"], { value });
+            return true;
+        }
         if (state && property === "border-color") {
             const resolved = bind(source, color, tokens);
             if (resolved === undefined) return false;

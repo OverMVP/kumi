@@ -16,6 +16,7 @@ import { bindAbsolutePosition, type NativeEndTarget, type NativeStartTarget, typ
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
+import { mountImageMask } from "./css-image-mask";
 import { bindEditTextAlign, bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
 import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurface } from "./css-box";
 import type { CssSurfaceOptions } from "./css-surfaces";
@@ -926,6 +927,10 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         } : undefined, undefined, paint);
     if (placed) return placed;
     const logical = mountViewNode(scope, group, "image", texture, node.props);
+    if (style?.maskImage !== undefined) {
+        const applied = mountImageMask(scope, parent, texture, style.maskImage);
+        if (!applied.ok) return applied;
+    }
     if (nativeDesaturated !== undefined) {
         const desaturated = bind(scope, nativeDesaturated, value => texture.SetDesaturated(value));
         if (desaturated !== undefined) return desaturated;

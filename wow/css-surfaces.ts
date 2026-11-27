@@ -1,4 +1,4 @@
-import type { CssBorder, CssBorderPaintPlan, CssSide } from "../src/css-v1";
+import type { CssBorder, CssBorderPaintPlan, CssSide, CssV1Style } from "../src/css-v1";
 import type { OwnedArray, OwnedReadonlyArray } from "../src/owned-collections";
 import { ref } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
@@ -6,7 +6,9 @@ import type { RuntimeScope } from "../src/runtime";
 import type { StatePaint } from "../src/style-states";
 import { resolveStyleValue, type StyleEnvironment } from "../src/style-variables";
 import type { RGBA } from "../utils/colors";
+import { createBackgroundPainter } from "./css-background-image";
 import { readCssColor } from "./css-color";
+import { mountImageMask } from "./css-image-mask";
 import type { Frame, MaskTexture, Texture } from "./frames";
 import { isSecret, reveal } from "./native";
 import { physicalPixelScale, snapPixel } from "./pixel";
@@ -38,6 +40,7 @@ export interface CssSurfaceOptions {
     readonly environment?: StyleEnvironment;
     readonly color?: boolean;
     readonly image?: boolean;
+    readonly maskImage?: CssV1Style["maskImage"];
     readonly borderState?: boolean;
     /** Fixed authored border. Its widths still follow the physical display scale. */
     readonly fixedBorder?: CssBorder;
@@ -62,7 +65,7 @@ export interface CssSurface {
         write(this: void, side: CssSide, red: number, green: number, blue: number, alpha: number): void;
     };
     setBackgroundColor(this: void, r: number, g: number, b: number, a: number): void;
-    setBackgroundImage(this: void, image?: BackgroundImage): void;
+    setBackgroundImage(this: void, image?: BackgroundImage): Result<void>;
 }
 
 export const borderSides = ["top", "right", "bottom", "left"] as const;
@@ -596,24 +599,6 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         colorA = a;
     }
 
-    let path: string | undefined, atlas: string | undefined;
-    function setBackgroundImage(next?: BackgroundImage) {
-        if (!scope.isActive() || image === undefined) return;
-        const nextPath = next !== undefined && "path" in next ? next.path : undefined;
-        const nextAtlas = next !== undefined && "atlas" in next ? next.atlas : undefined;
-        if (path === nextPath && atlas === nextAtlas) return;
-        if (nextPath !== undefined) {
-            const local = nextPath.startsWith("./") ? nextPath.slice(2) : nextPath;
-            if (atlas !== undefined) image.texture.SetTexCoord(0, 1, 0, 1);
-            shown(image, image.texture.SetTexture(local.split("/").join("\\")) !== false);
-        } else if (nextAtlas !== undefined) {
-            image.texture.SetAtlas(nextAtlas, false);
-            shown(image, true);
-        } else shown(image, false);
-        path = nextPath;
-        atlas = nextAtlas;
-    }
-
     function release() {
         for (const layer of layers) {
             shown(layer, false);
@@ -646,6 +631,16 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     if (!cleanup.ok) {
         scope.protect(release);
         return cleanup;
+    }
+    const background = image;
+    const paintImage = background === undefined ? undefined
+        : createBackgroundPainter(background.texture, visible => shown(background, visible), options.environment);
+    if (background !== undefined && options.maskImage !== undefined) {
+        const applied = mountImageMask(scope, frame, background.texture, options.maskImage);
+        if (!applied.ok) return applied;
+    }
+    function setBackgroundImage(next?: BackgroundImage): Result<void> {
+        return scope.isActive() && paintImage !== undefined ? paintImage(next) : ok(undefined);
     }
     const responsiveBorder = canSlice ? {
         resize: borderSizeChanged,

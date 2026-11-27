@@ -1,0 +1,32 @@
+import type { CssV1Style } from "../src/css-v1";
+import { fail, ok, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import { cssTexturePath } from "./css-background-image";
+import type { Frame, MaskTexture, Texture } from "./frames";
+
+export function mountImageMask(scope: RuntimeScope, parent: Frame, texture: Texture, source: NonNullable<CssV1Style["maskImage"]>): Result<void> {
+    if (typeof parent.CreateMaskTexture !== "function" || typeof texture.AddMaskTexture !== "function"
+        || typeof texture.RemoveMaskTexture !== "function") return fail("CSS mask-image requires native texture masks");
+
+    let mask: MaskTexture | undefined;
+    let attached = false;
+    const cleanup = scope.onDispose(() => {
+        if (mask === undefined) return;
+        if (attached) texture.RemoveMaskTexture(mask);
+        mask.Hide();
+    });
+    if (!cleanup.ok) return cleanup;
+    const applied = scope.protect(() => {
+        const target = parent.CreateMaskTexture();
+        mask = target;
+        const path = cssTexturePath(source.path);
+        if (target.SetTexture(path, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") === false) {
+            return fail(`Could not load CSS mask image ${source.path}`);
+        }
+        target.SetAllPoints(texture);
+        texture.AddMaskTexture(target);
+        attached = true;
+        return ok(undefined);
+    });
+    return applied.ok ? applied.value : applied;
+}

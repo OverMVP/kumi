@@ -57,6 +57,7 @@ export interface CssV1Style {
     borderPaint?: CssBorderPaintPlan;
     borderRadius?: number;
     backgroundImage?: StatePaint["backgroundImage"];
+    maskImage?: Readonly<{ path: string }>;
     fontWeight?: CssFontWeight;
     textAlign?: CssTextAlign;
     textShadow?: CssTextShadow;

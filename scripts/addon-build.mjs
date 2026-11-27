@@ -1,7 +1,7 @@
 // Build a Kumi addon and its plugins from kumi.config.ts.
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { linkAddonPackage } from "../builder/link-addon-package.mjs";
 import { writeGeneratedText } from "../builder/generated-output.mjs";
@@ -351,6 +351,11 @@ export async function buildProject(workspace, project, interfaceVersion, pack) {
         }
         const assets = join(workspace, "Assets");
         if (existsSync(assets)) cpSync(assets, join(main, "Assets"), { recursive: true });
+        for (const [path, data] of project.styleMaskAssets ?? []) {
+            const destination = join(main, path);
+            mkdirSync(dirname(destination), { recursive: true });
+            writeFileSync(destination, data);
+        }
 
         // Replace whole folders so files from an older build cannot linger, then drop folders of removed plugins.
         const folders = [project.name, ...project.plugins.map(plugin => plugin.addon)];
