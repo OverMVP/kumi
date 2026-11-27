@@ -111,7 +111,8 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
     providers: readonly ServiceProvider[], publicTokens: Exports,
     imported: ReadonlyMap<ServiceToken<object>, object> = new Map(),
     resolveInput?: (this: void, token: ServiceToken<object>) => Result<object> | undefined,
-    resolveScope?: (this: void) => Result<RuntimeScope>, feature?: FeatureLifecycle): Result<PublicServices<Exports>> {
+    resolveScope?: (this: void) => Result<RuntimeScope>, feature?: FeatureLifecycle,
+    ready?: (this: void, resolve: (this: void, token: ServiceToken<object>) => Result<object>) => Result<void>): Result<PublicServices<Exports>> {
     const definitions = new Map<ServiceToken<object>, ServiceProvider>();
     const inherited = imported as OwnedMap<ServiceToken<object>, object>;
     const values = new Map(inherited);
@@ -225,6 +226,11 @@ export function resolveProviders<Exports extends ServiceExports>(moduleId: strin
         }
     }
 
+    // Stores open after every provider and its lifecycle, so their setup can inject initialized services.
+    if (ready !== undefined) {
+        const injected = ready(token => resolve(token));
+        if (!injected.ok) return injected;
+    }
     const exports: Record<string, object> = {};
     for (const [name, token] of Object.entries(publicTokens)) {
         const result = resolve(token);
