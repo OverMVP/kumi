@@ -1,5 +1,5 @@
 import { ref, type ReadonlyRef } from "../src/reactivity";
-import { ok, type Result } from "../src/result";
+import { fail, ok, type Result } from "../src/result";
 import type { Runtime, RuntimeScope } from "../src/runtime";
 import type { UIElement } from "../src/elements";
 import type { EventApi } from "./contract";
@@ -20,7 +20,7 @@ interface NativePanel {
         options: NativeViewOptions): ReturnType<typeof mountNative>;
 }
 
-/** Own a hidden native parent for JSX pages and center it whenever display metrics change. */
+/** Own a native parent from the first mount and center it on display metric changes. */
 export function createNativePanel(this: void, scope: RuntimeScope, events: EventApi, width: number, height: number,
     strata: FrameStrata, offsetY: number): Result<NativePanel> {
     const locked = ref(!unlockedActionSlot());
@@ -31,36 +31,67 @@ export function createNativePanel(this: void, scope: RuntimeScope, events: Event
     if (!unlockedEvent.ok) return unlockedEvent;
 
     const parent = api.UIParent as Frame;
-    const host = createFrame("Frame", undefined, parent);
-    host.SetFrameStrata(strata);
-    host.SetClampedToScreen(true);
+    let host: Frame | undefined;
     let panelWidth = width;
-    host.SetSize(panelWidth, height);
-    function place() {
-        const pixel = physicalPixel(host);
+    let anchorX: number | undefined, anchorY: number | undefined;
+    let centered: boolean | undefined;
+    function place(panel: Frame) {
+        const pixel = physicalPixel(panel);
         const screenWidth = readFrameWidth(parent);
         const screenHeight = readFrameHeight(parent);
         const availableWidth = screenWidth === undefined || screenWidth <= 0 ? width : Math.min(width, screenWidth);
         if (panelWidth !== availableWidth) {
             panelWidth = availableWidth;
-            host.SetWidth(panelWidth);
+            panel.SetWidth(panelWidth);
         }
-        host.ClearAllPoints();
-        if (screenWidth === undefined || screenHeight === undefined) host.SetPoint("CENTER", parent, "CENTER", 0, offsetY);
-        else host.SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", snapPixel((screenWidth - panelWidth) / 2, pixel),
-            snapPixel((screenHeight - height) / 2 + offsetY, pixel));
+        const center = screenWidth === undefined || screenHeight === undefined;
+        const x = center ? 0 : snapPixel((screenWidth - panelWidth) / 2, pixel);
+        const y = center ? offsetY : snapPixel((screenHeight - height) / 2 + offsetY, pixel);
+        if (center === centered && x === anchorX && y === anchorY) return;
+        const point = center ? "CENTER" : "BOTTOMLEFT";
+        panel.ClearAllPoints();
+        panel.SetPoint(point, parent, point, x, y);
+        centered = center;
+        anchorX = x;
+        anchorY = y;
     }
-    place();
-    const zoom = events.on(scope, "UI_SCALE_CHANGED", place);
+    function ensureHost(): Result<Frame> {
+        if (host !== undefined) return ok(host);
+        return scope.protect(() => {
+            const panel = createFrame("Frame", undefined, parent);
+            panel.Hide();
+            panel.SetFrameStrata(strata);
+            panel.SetClampedToScreen(true);
+            panel.SetSize(width, height);
+            panelWidth = width;
+            place(panel);
+            host = panel;
+            return panel;
+        });
+    }
+    function refreshPosition() {
+        if (host !== undefined) place(host);
+    }
+    const zoom = events.on(scope, "UI_SCALE_CHANGED", refreshPosition);
     if (!zoom.ok) return zoom;
-    const screen = events.on(scope, "DISPLAY_SIZE_CHANGED", place);
+    const screen = events.on(scope, "DISPLAY_SIZE_CHANGED", refreshPosition);
     if (!screen.ok) return screen;
-    host.Hide();
+    const cleanup = scope.onDispose(() => { host?.Hide(); });
+    if (!cleanup.ok) return cleanup;
     return ok({
         locked,
-        show: () => { host.Show(); },
-        hide: () => { host.Hide(); },
-        isShown: () => readFrameShown(host) === true,
-        mount: (runtime, render, options) => mountNative(host, runtime, render, options),
+        show: () => {
+            if (!scope.isActive()) return;
+            const ready = ensureHost();
+            if (ready.ok) ready.value.Show();
+            else api.geterrorhandler()(ready.reason);
+        },
+        hide: () => { host?.Hide(); },
+        isShown: () => host !== undefined && readFrameShown(host) === true,
+        mount: (runtime, render, options) => {
+            if (!scope.isActive()) return fail("Cannot mount a disposed panel");
+            const ready = ensureHost();
+            return ready.ok ? mountNative(ready.value, runtime, render, options) : ready;
+        },
     });
 }
