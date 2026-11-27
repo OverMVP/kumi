@@ -5,6 +5,7 @@ import type { RuntimeScope } from "./runtime";
 import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
 import type { OwnedReadonlyArray } from "./owned-collections";
 import { createStoreHost, openModuleStores, type AnyStoreFactory, type StoreHost } from "../state/setup-store";
+import { mountModuleUi, type ModuleUi } from "./module-ui";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
@@ -74,7 +75,7 @@ export interface Module<Exports extends object> {
 }
 
 interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports,
-    InferConstructor extends boolean = false> {
+    InferConstructor extends boolean = false> extends ModuleUi {
     readonly id: string;
     readonly imports?: readonly ModuleDependency<object>[];
     readonly feature?: boolean;
@@ -121,7 +122,7 @@ export function defineModule<
     if (!("providers" in definition)) return { exports: definition.exports({ services: definition.imports }) };
     if (typeof definition.providers !== "function") {
         const module = definition as DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>;
-        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports, module.feature, module.stores);
+        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports, module.feature, module.stores, module);
     }
     const legacy = definition as ModuleOptions<Dependencies, Providers, Exports> | ServiceModuleOptions<Dependencies, ServiceTokens>;
     return {
@@ -158,7 +159,7 @@ function hostInputs(resolve: ResolveModule, scope?: ResolveModuleScope) {
 
 function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
     providers: readonly ProviderDeclaration[], exports: Exports, feature?: boolean,
-    stores?: readonly AnyStoreFactory[]): ModuleDeclaration<PublicServices<Exports>> {
+    stores?: readonly AnyStoreFactory[], ui?: ModuleUi): ModuleDeclaration<PublicServices<Exports>> {
     return {
         kind: "module",
         id,
@@ -194,11 +195,18 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
             }
             const declarations = providers as OwnedReadonlyArray<ProviderDeclaration>;
             const owned = stores as OwnedReadonlyArray<AnyStoreFactory> | undefined;
-            const ready = owned === undefined || owned.length === 0 ? undefined : (inject: (this: void, token: ServiceToken<object>) => Result<object>) => {
-                if (storeHost === undefined || scope === undefined) return fail("Module " + id + " declares stores and needs a module container");
+            const hasStores = owned !== undefined && owned.length > 0;
+            const hasUi = ui !== undefined && (ui.views !== undefined || ui.extensions !== undefined || ui.pages !== undefined || ui.window !== undefined);
+            // Stores open after the providers, and UI mounts after the stores it reads.
+            const ready = !hasStores && !hasUi ? undefined : (inject: (this: void, token: ServiceToken<object>) => Result<object>) => {
+                if (scope === undefined || hasStores && storeHost === undefined) return fail("Module " + id + " needs a module container");
                 const owning = scope();
                 if (!owning.ok) return owning;
-                return openModuleStores(storeHost, id, owned, owning.value, inject);
+                if (hasStores && storeHost !== undefined) {
+                    const opened = openModuleStores(storeHost, id, owned, owning.value, inject);
+                    if (!opened.ok) return opened;
+                }
+                return ui === undefined ? ok(undefined) : mountModuleUi(id, ui, owning.value);
             };
             const services = resolveProviders(id, declarations.map(provider => createServiceProvider(provider)), exports, imported,
                 hostInputs(resolve, scope), scope, lifecycle, ready);
