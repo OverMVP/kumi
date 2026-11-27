@@ -101,6 +101,6 @@ try {
 } finally {
     collectgarbage("restart");
 }
-check(reused === 2048 && allocation === 0, "Warmed flag transitions reuse paint without Lua allocations");
+check(reused === 2048 && allocation === 0, "Warmed flag transitions reuse paint without Lua allocations: reused=" + reused + " kb=" + allocation);
 
 print("style states: " + String(checks) + " checks passed");
