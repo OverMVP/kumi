@@ -1,6 +1,6 @@
 # Animation
 
-Animations play on the game's native animation system, so they cost nothing between frames.
+Native animation presets play on the game's animation system. Use `useSlide` to tween a reactive coordinate on Kumi's frame scheduler.
 
 ```tsx
 import { presets } from "@kumi/animation";
@@ -18,6 +18,24 @@ Animate text with alpha: `fadeIn`, `flash`, `pulse`, `glimmer`. Scale presets su
 
 `useAnimation(spec)` returns a `ref` for the element and `play()`. Pass `{ autoplay: true }` to play when the element mounts.
 
+## Sliding between positions
+
+Call `useSlide` in component setup with a function that reads the current target. Its returned ref starts at the initial target and animates to later targets from its current position.
+
+```tsx
+import type { Anchor } from "@kumi/core";
+import { useSlide } from "@kumi/animation";
+import { computed } from "@kumi/state";
+
+function SwitchThumb(props: ThumbProps) {
+    const x = useSlide(() => props.checked.value ? 27 : 3, { duration: 0.14, ease: "out" });
+    const anchor = computed<Anchor>(() => ({ point: "LEFT", x: x.value }));
+    return <image src={props.art} anchor={anchor} nativePixelSnap={false} />;
+}
+```
+
+Durations are in seconds. A zero duration applies the target immediately. Slides stop when the component is disposed.
+
 ## Presets
 
 `fadeIn`, `fadeOut`, `popIn`, `popOut`, `slideIn`, `slideOut`, `pulse`, `blink`, `breathe`, `heartbeat`, `float`, `shake`, `hop`, `flash`, `burst`, `ripple`, `glimmer`, `attention`, `drift`, `beacon`, `enter`, `exit`, `spin`, `sway`, `flipbook`.
@@ -31,7 +49,13 @@ presets.shake({ times: 2 })
 
 ## Reduced motion
 
-Pass `motion` to follow a player setting:
+Set an application-wide motion preference with `configureAnimations` from `@kumi/animation`:
+
+```ts
+configureAnimations({ motion: () => settings.reduceMotion ? "reduced" : "full" });
+```
+
+In reduced mode `useSlide` applies the target immediately, including when the preference changes during a slide. Native one-shot animations finish immediately when played, and native loops freeze on their first pose. Pass a `motion` callback to override the app default for a specific animation:
 
 ```ts
 const pop = useAnimation(presets.popIn(), { motion: () => settings.reducedMotion ? "reduced" : "full" });

@@ -11,3 +11,5 @@ export type { AttentionOptions, BeaconOptions, BreatheOptions, BurstOptions, Dri
     FloatOptions, GlimmerOptions, HeartbeatOptions, HopOptions, PopOptions, PulseOptions, RippleOptions, ShakeOptions, Side, SlideOptions,
     SpinOptions } from "./presets";
 export { createColorTransitions, type ColorTransitionOptions, type ColorTransitions } from "./color-transition";
+export { configureAnimations, type AnimationDefaults, type MotionMode } from "./motion-policy";
+export { useSlide, type SlideValueOptions } from "./slide";

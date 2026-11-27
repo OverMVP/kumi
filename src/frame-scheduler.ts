@@ -31,6 +31,8 @@ export interface FrameLimits {
 }
 
 export interface FrameScheduler {
+    /** @internal Frame clock for animations, when supplied by the driver. */
+    readonly nowMs?: FrameTiming["nowMs"];
     queue(this: void, key: FrameKey, run: FrameJob, options?: FrameJobOptions): void;
     cancel(this: void, key: FrameKey): void;
     queued(this: void, key: FrameKey): FrameLane | undefined;
@@ -332,5 +334,5 @@ export function createFrameScheduler(
         wake();
     }
 
-    return { queue, cancel, remainingMs, queued: key => byKey.get(key)?.lane, combatChanged: wake, step, inspect };
+    return { nowMs: driver.nowMs, queue, cancel, remainingMs, queued: key => byKey.get(key)?.lane, combatChanged: wake, step, inspect };
 }
