@@ -154,6 +154,8 @@ type ElementLayout<Kind extends MountedElementKind> = NativeLayout & { nodeRef?:
 interface NativeProps {
     frame: ElementLayout<"frame"> & ElementEvents & {
         ref?: ElementRef<"frame">;
+        /** Allow the frame to run snippets installed with secureStateSnippet. */
+        secureStateHandler?: true;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
         /** Lay out this keyed frame directly in its parent CSS container. */
@@ -183,6 +185,9 @@ interface NativeProps {
     };
     cooldown: NativeLayout & {
         value: Binding<CooldownValue | undefined>;
+        /** Custom texture for the swipe. With this option the swipe is the sole timer visual. */
+        swipeTexture?: string;
+        reverse?: boolean;
     };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
@@ -221,6 +226,8 @@ interface NativeProps {
         checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
         secureAction?: Binding<ActionSlot | undefined>;
+        /** Macro text run by a hardware click. Use this in place of `secureAction`. */
+        secureMacro?: Binding<string | undefined>;
         /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
         deferContentUntilShown?: true;
         /** Lay out this keyed button directly in its parent CSS container. */

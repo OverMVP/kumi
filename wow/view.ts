@@ -25,7 +25,7 @@ import { addonManifest } from "./addon-manifest";
 import { mountImageLayers } from "./image-layers";
 import { mountScrollView, type CreateScrollArea, type ScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
-import { bindActionVisibility, bindButtonMove, bindSecureAction, listenForDrop, unlockedActionSlot } from "./action-button";
+import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
 import { hookScript, hookSecureMethod } from "./native-hooks";
@@ -970,8 +970,9 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
-    const { secureAction, onReceiveDrag } = node.props;
-    const secure = secureAction !== undefined;
+    const { secureAction, secureMacro, onReceiveDrag } = node.props;
+    if (secureAction !== undefined && secureMacro !== undefined) return fail("A button can have only one secure action");
+    const secure = secureAction !== undefined || secureMacro !== undefined;
     if (secure && !unlockedActionSlot()) return fail("Secure action buttons must mount outside combat");
     const plain = unstyled === true || secure;
     const factory = plain ? undefined : options?.createButton;
@@ -1011,8 +1012,9 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     if (failure) return failure;
     if (disabled === undefined && paint?.needs("disabled") === true) paint.set("disabled", reveal(button.IsEnabled()) === false);
     const logical = mountViewNode(scope, group, "button", button, node.props);
-    const action = secureAction === undefined ? listenForDrop(button, scope, onReceiveDrag)
-        : bindSecureAction(button, scope, secureAction, onReceiveDrag);
+    const action = secureAction !== undefined ? bindSecureAction(button, scope, secureAction, onReceiveDrag)
+        : secureMacro !== undefined ? bindSecureMacro(button, scope, secureMacro) ?? listenForDrop(button, scope, onReceiveDrag)
+        : listenForDrop(button, scope, onReceiveDrag);
     if (action !== undefined) return action;
     const move = bindButtonMove(button, scope, node.props);
     if (move !== undefined) return move;
@@ -1126,7 +1128,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "portal":
             return mountPortal(parent, node, scope, options, group, environment, typography);
         case "frame": {
-            const frame = createFrame("Frame", undefined, parent);
+            const frame = createFrame("Frame", undefined, parent, node.props.secureStateHandler === true ? "SecureHandlerStateTemplate" : undefined);
             rootControl?.attach(frame);
             return bindFrameScale(frame, scope, node.props.nativeScale)
                 ?? mountFrame(frame, parent, node, scope, options, group, motion, environment, false, flow, typography, liveStyle);
@@ -1170,6 +1172,19 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             const cooldown = createFrame("Cooldown", undefined, parent, "CooldownFrameTemplate");
             scope.onDispose(() => cooldown.Hide());
             cooldown.EnableMouse(false);
+            if (node.props.reverse !== undefined) cooldown.SetReverse(node.props.reverse);
+            if (node.props.swipeTexture !== undefined) {
+                cooldown.SetSwipeTexture(node.props.swipeTexture, 1, 1, 1, 1);
+                cooldown.SetDrawEdge(false);
+                cooldown.SetDrawBling(false);
+                cooldown.SetHideCountdownNumbers(true);
+                const color = node.props.style?.color;
+                const tinted = color === undefined ? undefined : bindColor(scope, color, environment, literal => {
+                    const rgba = readCssColor(literal);
+                    if (rgba !== undefined) cooldown.SetSwipeColor(...rgba);
+                });
+                if (tinted !== undefined) return tinted;
+            }
             const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow);
             if (placed !== undefined) return placed;
             return bindValue(scope, node.props.value, timing => {
@@ -1544,7 +1559,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
                 });
                 return failure ?? ok({ logical: row });
             }
-            if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined)
+            if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined && tree.props.secureMacro === undefined)
                 && tree.props.directKeyedLayout === true && tree.props.anchor === undefined && tree.props.style?.position !== "absolute"
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
                 // Keep the item detached until the keyed reconciler publishes its order.
@@ -1699,22 +1714,24 @@ function unprotected(region: LayerRegion): boolean {
     return reveal(state) === false;
 }
 
-function createRootFrame(parent: FrameParent, scope: RuntimeScope, backdrop?: NativeViewOptions["rootBackdrop"]): Frame {
-    const frame = backdrop === undefined ? createFrame("Frame", undefined, parent)
-        : createFrame("Frame", backdrop.name, parent, "BackdropTemplate");
+function createRootFrame(parent: FrameParent, scope: RuntimeScope, backdrop?: NativeViewOptions["rootBackdrop"],
+    secureStateHandler = false): Frame {
+    const template = secureStateHandler ? backdrop === undefined ? "SecureHandlerStateTemplate" : "BackdropTemplate,SecureHandlerStateTemplate"
+        : backdrop === undefined ? undefined : "BackdropTemplate";
+    const frame = createFrame("Frame", backdrop?.name, parent, template);
     scope.onDispose(() => frame.Hide());
     return frame;
 }
 
 function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, level }: NativeRootLayer,
-    backdrop?: NativeViewOptions["rootBackdrop"]): Result<Frame> {
+    backdrop?: NativeViewOptions["rootBackdrop"], secureStateHandler = false): Result<Frame> {
     const created = protect(() => {
         if (!accessibleLayerRegion(parent)) return fail("Native root parent is inaccessible");
         const inCombat = reveal(api.InCombatLockdown());
         if (typeof inCombat !== "boolean") return fail("Combat lockdown is unreadable");
         if (inCombat && !unprotected(parent)) return fail("Cannot layer a native root under a protected parent in combat");
 
-        const frame = createRootFrame(parent, scope, backdrop);
+        const frame = createRootFrame(parent, scope, backdrop, secureStateHandler);
         if (!accessibleLayerRegion(frame)) return fail("Native root frame is inaccessible");
         if (inCombat && !unprotected(frame)) return fail("Cannot layer a protected native root in combat");
 
@@ -1839,9 +1856,9 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         if (tree.kind !== "frame") return fail("A native view must return a frame");
         let frame: Frame;
         if (layer === undefined) {
-            frame = createRootFrame(parent, scope, options?.rootBackdrop);
+            frame = createRootFrame(parent, scope, options?.rootBackdrop, tree.props.secureStateHandler);
         } else {
-            const created = createLayeredRoot(parent, scope, layer, options?.rootBackdrop);
+            const created = createLayeredRoot(parent, scope, layer, options?.rootBackdrop, tree.props.secureStateHandler);
             if (!created.ok) return created;
             frame = created.value;
         }
