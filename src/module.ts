@@ -4,6 +4,7 @@ import { createServiceProvider, resolveProviders, serviceToken, type CheckedProv
 import type { RuntimeScope } from "./runtime";
 import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
 import type { OwnedReadonlyArray } from "./owned-collections";
+import { createStoreHost, openModuleStores, type AnyStoreFactory, type StoreHost } from "../state/setup-store";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
@@ -20,7 +21,7 @@ export interface ModuleDeclaration<Exports extends object> {
     readonly serviceExports?: ServiceExports;
     readonly feature?: boolean;
     readonly initialize: (this: void, resolve: ResolveModule, scope?: ResolveModuleScope,
-        attachFeature?: (this: void, controller: FeatureLifecycle) => void) => Result<Readonly<Exports>>;
+        attachFeature?: (this: void, controller: FeatureLifecycle) => void, stores?: StoreHost) => Result<Readonly<Exports>>;
 }
 
 declare const moduleExports: unique symbol;
@@ -78,6 +79,8 @@ interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaratio
     readonly imports?: readonly ModuleDependency<object>[];
     readonly feature?: boolean;
     readonly providers: Providers & NoInfer<CheckedProviders<Providers, InferConstructor>>;
+    /** Stores this module owns. They open when the module activates, and their setup can inject the module's services. */
+    readonly stores?: readonly AnyStoreFactory[];
     readonly exports: Exports;
 }
 
@@ -118,7 +121,7 @@ export function defineModule<
     if (!("providers" in definition)) return { exports: definition.exports({ services: definition.imports }) };
     if (typeof definition.providers !== "function") {
         const module = definition as DeclarativeModuleOptions<readonly ProviderDeclaration[], ServiceTokens>;
-        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports, module.feature);
+        return createServiceModule(module.id, module.imports ?? [], module.providers, module.exports, module.feature, module.stores);
     }
     const legacy = definition as ModuleOptions<Dependencies, Providers, Exports> | ServiceModuleOptions<Dependencies, ServiceTokens>;
     return {
@@ -154,13 +157,14 @@ function hostInputs(resolve: ResolveModule, scope?: ResolveModuleScope) {
 }
 
 function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
-    providers: readonly ProviderDeclaration[], exports: Exports, feature?: boolean): ModuleDeclaration<PublicServices<Exports>> {
+    providers: readonly ProviderDeclaration[], exports: Exports, feature?: boolean,
+    stores?: readonly AnyStoreFactory[]): ModuleDeclaration<PublicServices<Exports>> {
     return {
         kind: "module",
         id,
         serviceExports: exports,
         feature,
-        initialize(this: void, resolve, scope, attachFeature) {
+        initialize(this: void, resolve, scope, attachFeature, storeHost) {
             const imported = new Map<ServiceToken<object>, object>();
             const seen = new Set<string>();
             for (const reference of imports as OwnedReadonlyArray<ModuleDependency<object>>) {
@@ -189,8 +193,15 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                 lifecycle = created.value;
             }
             const declarations = providers as OwnedReadonlyArray<ProviderDeclaration>;
+            const owned = stores as OwnedReadonlyArray<AnyStoreFactory> | undefined;
+            const ready = owned === undefined || owned.length === 0 ? undefined : (inject: (this: void, token: ServiceToken<object>) => Result<object>) => {
+                if (storeHost === undefined || scope === undefined) return fail("Module " + id + " declares stores and needs a module container");
+                const owning = scope();
+                if (!owning.ok) return owning;
+                return openModuleStores(storeHost, id, owned, owning.value, inject);
+            };
             const services = resolveProviders(id, declarations.map(provider => createServiceProvider(provider)), exports, imported,
-                hostInputs(resolve, scope), scope, lifecycle);
+                hostInputs(resolve, scope), scope, lifecycle, ready);
             if (services.ok && lifecycle !== undefined) attachFeature?.(lifecycle);
             return services;
         },
@@ -198,6 +209,8 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
 }
 
 export interface ModuleContainer {
+    /** @internal The addon's stores. One instance per store ID across every module of the container. */
+    readonly stores: StoreHost;
     readonly bind: <Value extends object>(this: void, input: ModuleInput<Value>, value: NoInfer<Value>) => void;
     readonly resolve: ResolveModule;
     readonly setFeatureEnabled: <Value extends object>(this: void, module: ModuleDependency<Value>, enabled: boolean) => Result<void>;
@@ -211,6 +224,12 @@ export interface ModuleContainerOptions {
 export function createModuleContainer(protect: Protect = direct, options?: ModuleContainerOptions): ModuleContainer {
     const bindings = new Map<string, object>();
     const instances = new Map<string, object>();
+    const declared = new Map<string, object>();
+    let storeRoot: RuntimeScope | undefined;
+    const stores = createStoreHost(() => {
+        if (storeRoot === undefined || !storeRoot.isActive()) storeRoot = options?.forkScope();
+        return storeRoot;
+    });
     const features = new Map<string, FeatureLifecycle>();
     const path: string[] = [];
 
@@ -223,6 +242,8 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
                 ? fail(`Missing module input: ${[...path, id].join(" -> ")}`)
                 : ok(value as Readonly<Value>);
         }
+        const known = declared.get(id);
+        if (known !== undefined && known !== reference) return fail(`Duplicate module ID: ${id}. Each module needs its own ID.`);
         const existing = instances.get(id);
         if (existing !== undefined) return ok(existing as Readonly<Value>);
         const cycle = path.indexOf(id);
@@ -239,8 +260,9 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
         }
 
         path.push(id);
+        declared.set(id, reference);
         const initialized = protect(() => reference.initialize(resolve, getScope,
-            reference.feature === true ? feature => { features.set(id, feature); } : undefined));
+            reference.feature === true ? feature => { features.set(id, feature); } : undefined, stores));
         let result = initialized.ok ? initialized.value : fail(`Module ${id}: ${initialized.reason}`);
         if (result.ok && reference.feature === true && scope !== undefined) {
             const cleanup = scope.onDispose(() => { features.delete(id); });
@@ -248,7 +270,10 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
         }
         if (result.ok) {
             instances.set(id, result.value);
-        } else if (scope !== undefined) {
+        } else {
+            declared.delete(id);
+        }
+        if (!result.ok && scope !== undefined) {
             if (reference.feature === true) features.delete(id);
             const stopped = protect(scope.dispose);
             const cleanup = stopped.ok ? stopped.value : stopped;
@@ -259,6 +284,7 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
     };
 
     return {
+        stores,
         bind: (input, value) => { bindings.set(input.id, value); },
         resolve,
         setFeatureEnabled: (module, enabled) => {
