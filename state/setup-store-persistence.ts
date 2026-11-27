@@ -1,6 +1,6 @@
-import { ownedArray, ownedSet, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
+import { ownedArray, ownedSet, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { guardSetupSignal, setupRefKind, type Ref } from "../src/reactivity";
-import { formatFailure, ok, type Result } from "../src/result";
+import { fail, formatFailure, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import type { StoreStorage } from "./store";
@@ -8,12 +8,60 @@ import type { StoreStorage } from "./store";
 type Snapshot = Record<string, unknown>;
 export interface StorePersistence {
     readonly pick: OwnedReadonlyArray<string>;
-    readonly storage: StoreStorage<Snapshot>;
+    readonly storage?: StoreStorage<Snapshot>;
 }
+
+/** Saves one store's batched field writes, or puts the fields back when storage rejects them. */
+interface PendingSave {
+    flush(this: void): Result<void>;
+    rollback(this: void): void;
+}
+
+let batchDepth = 0;
+let pendingSaves: OwnedArray<PendingSave> | undefined;
 
 function requireSuccess<T>(result: Result<T>): T {
     if (!result.ok) throw new Error(formatFailure(result));
     return result.value;
+}
+
+function settle(failure?: Result<never>) {
+    const saves = pendingSaves;
+    pendingSaves = undefined;
+    if (saves === undefined) return failure;
+    if (failure !== undefined) {
+        for (const save of saves) save.rollback();
+        return failure;
+    }
+    let result: Result<never> | undefined;
+    for (const save of saves) {
+        if (result !== undefined) {
+            save.rollback();
+            continue;
+        }
+        const saved = save.flush();
+        if (!saved.ok) result = saved;
+    }
+    return result;
+}
+
+/**
+ * Run several store writes as one change. Each store saves its persisted fields once at the end.
+ * If the callback throws or storage rejects a save, that store's fields return to their previous values.
+ */
+export function batch<T>(this: void, run: (this: void) => T): Result<T> {
+    batchDepth++;
+    let value: T;
+    try {
+        value = run();
+    } catch (problem) {
+        batchDepth--;
+        const failure = fail(String(problem));
+        return batchDepth === 0 ? settle(failure) ?? failure : failure;
+    }
+    batchDepth--;
+    if (batchDepth > 0) return ok(value);
+    return settle() ?? ok(value);
 }
 
 export function deferStoreWatches(scope: RuntimeScope) {
@@ -50,38 +98,98 @@ export function deferStoreWatches(scope: RuntimeScope) {
     };
 }
 
-export function hydrateSetupStore(id: string, scope: RuntimeScope, { pick, storage }: StorePersistence, source: Snapshot) {
+export function hydrateSetupStore(id: string, scope: RuntimeScope, pick: OwnedReadonlyArray<string>, storage: StoreStorage<Snapshot>,
+    cells: Readonly<Record<string, Ref<unknown>>>) {
     const selected = ownedArray<{ key: string; cell: Ref<unknown> }>();
     const peek = ownedArray<(this: void) => unknown>();
-    const cells = ownedSet<Ref<unknown>>();
+    const seen = ownedSet<Ref<unknown>>();
     for (const key of pick) {
-        const value = source[key];
-        if (setupRefKind(value) !== "signal") throw new Error("Persisted field " + key + " needs a writable Kumi ref");
-        const cell = value as Ref<unknown>;
-        if (cells.has(cell)) throw new Error("Persisted field " + key + " repeats a writable ref");
-        cells.add(cell);
+        const cell = cells[key];
+        if (cell === undefined || setupRefKind(cell) !== "signal") throw new Error("Persisted field " + key + " needs a Kumi ref");
+        if (seen.has(cell)) throw new Error("Persisted field " + key + " repeats a ref");
+        seen.add(cell);
         selected.push({ key, cell });
     }
 
+    if (storage.claim !== undefined) requireSuccess(scope.onDispose(requireSuccess(storage.claim(id))));
     const restored = requireSuccess(storage.read());
     let committed: Snapshot = {};
     let writing = false;
     let hydrated = false;
+    let restoring = false;
+    // Lua tables drop nil values, so the changed keys are tracked separately from their previous values.
+    let changed: OwnedSet<string> | undefined;
+    let previous: Snapshot = {};
+
+    function snapshot(): Snapshot {
+        const next: Snapshot = {};
+        for (let index = 0; index < selected.length; index++) next[selected[index].key] = peek[index]();
+        return next;
+    }
+
+    function write(next: Snapshot, name: string) {
+        writing = true;
+        try {
+            const written = storage.write(next);
+            if (!written.ok) return fail("Could not save " + name + ": " + formatFailure(written));
+            committed = next;
+            return ok(undefined);
+        } finally {
+            writing = false;
+        }
+    }
+
+    const save: PendingSave = {
+        flush: () => {
+            if (changed === undefined) return ok(undefined);
+            const saved = write(snapshot(), "store " + id);
+            if (!saved.ok) {
+                save.rollback();
+                return saved;
+            }
+            changed = undefined;
+            previous = {};
+            return saved;
+        },
+        rollback: () => {
+            const keys = changed;
+            const values = previous;
+            changed = undefined;
+            previous = {};
+            if (keys === undefined) return;
+            restoring = true;
+            try {
+                for (const { key, cell } of selected) {
+                    if (keys.has(key)) cell.value = values[key];
+                }
+            } finally {
+                restoring = false;
+            }
+        },
+    };
+
     for (const field of selected) {
         const { key, cell } = field;
         const name = id + "." + key;
         const guard = guardSetupSignal(cell, next => {
-            if (!hydrated) return;
+            if (!hydrated || restoring) return;
             if (writing) throw new Error("Reentrant write to persisted field " + name);
-            const snapshot = { ...(committed as OwnedRecord<Snapshot>), [key]: next };
-            writing = true;
-            try {
-                const written = storage.write(snapshot);
-                if (!written.ok) throw new Error("Could not save field " + name + ": " + formatFailure(written));
-                committed = snapshot;
-            } finally {
-                writing = false;
+            if (batchDepth > 0) {
+                let keys = changed;
+                if (keys === undefined) {
+                    keys = ownedSet<string>();
+                    changed = keys;
+                    const saves = pendingSaves ??= ownedArray<PendingSave>();
+                    saves.push(save);
+                }
+                if (!keys.has(key)) {
+                    keys.add(key);
+                    previous[key] = committed[key];
+                }
+                return;
             }
+            const result = write({ ...(committed as OwnedRecord<Snapshot>), [key]: next }, "field " + name);
+            if (!result.ok) throw new Error(result.reason);
         });
         if (guard === undefined) throw new Error("Persisted field " + key + " already has a storage owner");
         requireSuccess(scope.onDispose(guard.detach));
