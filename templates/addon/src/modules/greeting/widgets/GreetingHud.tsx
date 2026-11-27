@@ -14,7 +14,7 @@ import { GreetingCard } from "../ui/GreetingCard";
 export function GreetingHud() {
     const greeting = useGreetingStore();
     const window = useWindow();
-    const { message, money, opacity, showHud, waves, x, y } = storeToRefs(greeting);
+    const { message, money, notice, opacity, showHud, waves, x, y } = storeToRefs(greeting);
     const dragging = ref<{ x: number; y: number } | undefined>(undefined);
 
     function move(dx: number, dy: number) {
@@ -43,7 +43,7 @@ export function GreetingHud() {
                     <Glyph name="Gear" />
                 </Button>
             </div>
-            <GreetingCard message={message} money={money} waves={waves} />
+            <GreetingCard message={message} money={money} waves={waves} notice={notice} />
             <div className={styles.footer}>
                 <Button primary label="Wave" onClick={greeting.wave} />
                 <div className={styles.spacer} />
