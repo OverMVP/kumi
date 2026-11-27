@@ -1,4 +1,4 @@
-import { fail, type Result } from "@kumi/core";
+import { fail, ok, type Result } from "@kumi/core";
 import { batch, computed, defineStore, inject, readonly, ref } from "@kumi/state";
 import { useEvent } from "@kumi/wow";
 import { formatMoney } from "../../../shared/lib/format";
@@ -29,6 +29,7 @@ export const useGreetingStore = defineStore("greeting", () => {
     const y = ref(-160);
     const player = ref(greetings.player());
     const copper = ref(greetings.money());
+    const notice = ref("");
 
     // WoW events update the store while it is alive.
     useEvent("PLAYER_MONEY", () => { copper.value = greetings.money(); });
@@ -37,8 +38,15 @@ export const useGreetingStore = defineStore("greeting", () => {
     const message = computed(() => greetings.message(style.value, player.value, waves.value));
     const money = computed(() => formatMoney(copper.value));
 
-    function wave(this: void) {
+    /** Play the /wave emote and count it. */
+    function wave(this: void): Result<void> {
+        if (!greetings.wave()) {
+            notice.value = "You can't wave right now.";
+            return fail(notice.value);
+        }
+        notice.value = "";
         waves.value += 1;
+        return ok(undefined);
     }
 
     function updateSettings(this: void, values: Partial<GreetingSettings>): Result<void> {
@@ -66,7 +74,7 @@ export const useGreetingStore = defineStore("greeting", () => {
 
     return {
         style: readonly(style), showHud: readonly(showHud), opacity: readonly(opacity), waves: readonly(waves),
-        x: readonly(x), y: readonly(y), player: readonly(player),
+        x: readonly(x), y: readonly(y), player: readonly(player), notice: readonly(notice),
         message, money, wave, updateSettings, moveHud, resetHud,
     };
 }, { persist: { pick: ["style", "showHud", "opacity", "waves", "x", "y"] } });
