@@ -1,6 +1,0 @@
-{
-  "AGENTS.md": "The vendored and standalone repositories have distinct contribution and build instructions.",
-  "CHANGELOG.md": "The standalone repository records its own releases.",
-  "docs/history/2026-11-15-retired-branches.md": "The archived branch audit refers to standalone repository refs.",
-  "docs/releasing.md": "The standalone repository has its own release workflow."
-}

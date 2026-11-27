@@ -1,5 +1,5 @@
-import { lstatSync, realpathSync, readdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
-import { basename, join } from "node:path";
+import { lstatSync, readlinkSync, realpathSync, readdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { basename, join, resolve, sep } from "node:path";
 
 function inspect(path) {
     return lstatSync(path, { throwIfNoEntry: false });
@@ -10,6 +10,16 @@ export function linkAddons(buildDirectory, addonsDirectory, dryRun) {
     const addons = realpathSync(addonsDirectory);
     if (!statSync(build).isDirectory() || !statSync(addons).isDirectory() || build === addons) {
         throw new Error("Specify a build folder and a different existing AddOns folder");
+    }
+    // Remove links into this build whose folder no longer exists, such as a plugin removed from kumi.config.ts.
+    for (const entry of readdirSync(addons, { withFileTypes: true })) {
+        const destination = join(addons, entry.name);
+        const link = inspect(destination);
+        if (!link?.isSymbolicLink() || statSync(destination, { throwIfNoEntry: false }) !== undefined) continue;
+        const target = resolve(addons, readlinkSync(destination));
+        if (!target.toLowerCase().startsWith(build.toLowerCase() + sep)) continue;
+        if (!dryRun) unlinkSync(destination);
+        console.log(`Removed stale link ${destination}`);
     }
     const plan = [];
     let found = 0;

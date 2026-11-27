@@ -57,7 +57,7 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
     const candidates = new Map();
     let prelude;
     const digest = autoStamp === undefined ? undefined : createHash("sha256");
-    for (const { fragment, lua, lazyModule } of entries) {
+    for (const { fragment, lua, lazyModule, ownedFolder, name, pluginId } of entries) {
         const packet = await readFile(fragment);
         digest?.update(packet);
         const chunk = readFragment(fragment, packet);
@@ -76,18 +76,24 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
             }
             module.shared = other;
         }
-        chunks.push({ lua, lazyModule, ...chunk });
+        chunks.push({ lua, lazyModule, ownedFolder, name, pluginId, ...chunk });
     }
     for (const owner of chunks) {
         if (owner.lazyModule === undefined) continue;
         const key = moduleKeyLiteral(owner.lazyModule);
         if (!owner.modules.some(module => module.key === key)) {
-            throw new Error("Missing lazy module " + owner.lazyModule + " in " + owner.lua);
+            throw new Error("Missing plugin module " + owner.lazyModule + " in " + (owner.name ?? owner.lua));
         }
+        // Every file in a plugin's folder belongs to that plugin. Another chunk must not bundle any of them.
+        const folder = owner.ownedFolder === undefined ? undefined : moduleKeyLiteral(owner.ownedFolder).slice(0, -1);
         for (const other of chunks) {
-            if (other !== owner && other.modules.some(module => module.key === key)) {
-                throw new Error(owner.lazyModule + " is imported eagerly by " + other.lua + ". Use an import type and the lazy-module loader.");
-            }
+            if (other === owner) continue;
+            const leaked = other.modules.find(module => module.key === key || folder !== undefined && module.key.startsWith(folder));
+            if (leaked === undefined) continue;
+            const file = leaked.key.slice(1, -1).replace(/^addon\//u, "");
+            const plugin = owner.pluginId === undefined ? owner.lazyModule : "plugin " + owner.pluginId;
+            throw new Error(file + " belongs to " + plugin + ", but " + (other.name ?? other.lua) + " imports it. "
+                + "Use `import type` for the plugin's types, or move shared code into a core module.");
         }
     }
     const stamp = digest?.digest("hex");

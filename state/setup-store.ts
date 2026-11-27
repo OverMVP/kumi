@@ -53,6 +53,8 @@ export interface SetupStoreOptions<Source extends object, Key extends PersistedS
     readonly persist?: {
         /** Refs to save. A field exposed through readonly() can be saved too. */
         readonly pick: readonly Key[];
+        /** Save in the addon's per-character SavedVariables instead of the account-wide one. */
+        readonly perCharacter?: boolean;
         /** Defaults to the addon's SavedVariables, under this store's ID. */
         readonly storage?: StoreStorage<{ [Field in NoInfer<Key>]: StoreField<Source[Field]> }>;
     };
@@ -64,7 +66,7 @@ export type StoreFactory<Source extends object> = (this: void, owner?: RuntimeSc
 export type AnyStoreFactory = (this: void, owner?: RuntimeScope) => object;
 
 type Inject = (this: void, token: ServiceToken<object>) => Result<object>;
-type DefaultStorage = (this: void, id: string, defaults: Readonly<Record<string, unknown>>) =>
+type DefaultStorage = (this: void, id: string, defaults: Readonly<Record<string, unknown>>, perCharacter: boolean) =>
     StoreStorage<Record<string, unknown>> | undefined;
 
 interface StoreDefinition {
@@ -220,10 +222,11 @@ function openStore(definition: StoreDefinition, owner: RuntimeScope, registry: O
             }
             const startWatches = deferStoreWatches(scope);
             const fields = createStoreFields(id, setup() as Record<string, unknown>);
-            const chosen = persistence.storage ?? storage?.(id, defaultsOf(persistence.pick, fields.cells));
+            const perCharacter = persistence.perCharacter === true;
+            const chosen = persistence.storage ?? storage?.(id, defaultsOf(persistence.pick, fields.cells), perCharacter);
             if (chosen === undefined) {
-                throw new Error("Store " + id + " persists fields but has no storage. "
-                    + "Pass persist.storage or start the addon with savedVariables.");
+                throw new Error("Store " + id + " persists fields but has no storage. Set addon."
+                    + (perCharacter ? "savedVariablesPerCharacter" : "savedVariables") + " in kumi.config.ts or pass persist.storage.");
             }
             hydrateSetupStore(id, scope, persistence.pick, chosen, fields.cells);
             startWatches();
@@ -281,6 +284,7 @@ export function defineStore<Source extends object, Key extends PersistedStoreKey
         setup: setup as (this: void) => object,
         persistence: persist === undefined ? undefined : {
             pick: persist.pick as unknown as OwnedReadonlyArray<string>,
+            perCharacter: persist.perCharacter,
             storage: persist.storage as unknown as StoreStorage<Record<string, unknown>> | undefined,
         },
     };
