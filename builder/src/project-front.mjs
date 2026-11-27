@@ -179,6 +179,7 @@ const hostGlobals = new Map([
     ["string", ["wow/lua-string.ts"]],
     ["CreateFrame", ["wow/frames.ts"]],
     ["GameFontNormal", ["wow/view.ts"]],
+    ["rawequal", ["wow/view.ts"]],
     ["DoReadyCheck", ["wow/index.ts"]],
     ["pairs", ["wow/special-window.ts"]],
     ["table", ["wow/special-window.ts"]],

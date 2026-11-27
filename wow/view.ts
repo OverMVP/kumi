@@ -41,6 +41,7 @@ import type { FlexNode } from "../src/flex-layout";
 
 type Frame = FrameMap["Frame"];
 declare const GameFontNormal: Parameters<FrameMap["EditBox"]["SetFontObject"]>[0];
+declare function rawequal(this: void, left: unknown, right: unknown): boolean;
 type Region = Pick<FontString, "ClearAllPoints" | "SetWidth" | "SetHeight" | "SetSize" | "SetPoint" | "SetShown" | "IsShown"
     | "SetAlpha" | "GetSize" | "IsForbidden" | "GetObjectType">;
 type LayoutParent = NativeLayoutGroup | NativeLayoutItem;
@@ -296,6 +297,36 @@ function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameP
     return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore);
 }
 
+function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle["width"], height: NativeStyle["height"],
+    combine: boolean, afterWidth?: (this: void, width: number) => void): Failure | undefined {
+    if (combine && afterWidth === undefined && typeof region.SetSize === "function") {
+        if (typeof width === "number" && typeof height === "number" && !isSecret(width) && !isSecret(height)
+            && Number.isFinite(width) && Number.isFinite(height) && width >= 0 && height >= 0) {
+            region.SetSize(width, height);
+            return;
+        }
+        if (typeof width === "object" && !isSecret(width) && !isSecret(height) && rawequal(width, height)) {
+            return bind(scope, width, value => {
+                if (typeof value !== "number") return;
+                if (!isSecret(value) && Number.isFinite(value) && value >= 0) region.SetSize(value, value);
+                else {
+                    region.SetWidth(value);
+                    region.SetHeight(value);
+                }
+            });
+        }
+    }
+    // A percent size needs a flow to resolve against; out of flow it is an auto size.
+    return (width === undefined ? undefined : bind(scope, width, value => {
+        if (typeof value !== "number") return;
+        region.SetWidth(value);
+        const plain = reveal(value);
+        if (plain !== undefined) afterWidth?.(plain);
+    })) ?? (height === undefined ? undefined : bind(scope, height, value => {
+        if (typeof value === "number") region.SetHeight(value);
+    }));
+}
+
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
     afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget) {
@@ -343,17 +374,7 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         anchor(point, x, y + motionOffset);
     });
     const layoutFailure = anchored
-        // A percent size needs a flow to resolve against; out of flow it is ignored, as an auto size is.
-        ?? (item === undefined && !props.fullWidth && width !== undefined ? bind(scope, width, value => {
-            if (typeof value === "number") {
-                region.SetWidth(value);
-                const plain = reveal(value);
-                if (plain !== undefined) afterWidth?.(plain);
-            }
-        }) : undefined)
-        ?? (item === undefined && height !== undefined ? bind(scope, height, value => {
-            if (typeof value === "number") region.SetHeight(value);
-        }) : undefined)
+        ?? (item === undefined ? bindNativeSize(region, scope, props.fullWidth ? undefined : width, height, !absolute, afterWidth) : undefined)
         ?? (baseOpacity !== undefined ? bind(scope, baseOpacity, value => {
             const next = reveal(value);
             if (next === undefined) return;

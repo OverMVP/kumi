@@ -9,6 +9,7 @@ import { protect } from "../../wow/protect";
 import { mountNative } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
+declare function setmetatable<T extends object>(this: void, value: T, meta: { __eq(this: void): boolean }): T;
 declare function print(this: void, message: string): void;
 declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
     readonly __tstlExtension: "MultiFunction";
@@ -452,8 +453,40 @@ function absoluteImagesWithOneStretchedAxis() {
     check(!vertical.IsVisible() && !horizontal.IsVisible(), "Disposing the parent hides its stretched images");
 }
 
+function nativeSizePairs() {
+    const test = fixture();
+    const square = ref(18);
+    const independentWidth = ref(11);
+    const independentHeight = ref(15);
+    const equal = { __eq: () => true };
+    const customWidth = setmetatable({ value: 14 }, equal);
+    const customHeight = setmetatable({ value: 22 }, equal);
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", { ref: test.capture("root") },
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: square, height: square, ref: test.capture("square") }),
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: 23, height: 9, ref: test.capture("fixed") }),
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: independentWidth, height: independentHeight, ref: test.capture("independent") }),
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: customWidth, height: customHeight, ref: test.capture("custom") }),
+    )));
+    test.drain();
+    const frame = test.get("square");
+    const root = test.get("root");
+    rect(frame, root, 0, 0, 18, 18, "The same dimension binding sizes both axes at mount");
+    rect(test.get("fixed"), root, 0, 0, 23, 9, "Two authored static dimensions preserve a non-square size");
+    rect(test.get("custom"), root, 0, 0, 14, 22, "Lua equality metamethods cannot merge distinct dimension bindings");
+    const observed: string[] = [];
+    frame.HookScript("OnSizeChanged", (_, width, height) => { observed.push([width, height].join(",")); });
+    square.value = 25;
+    independentHeight.value = 20;
+    test.drain();
+    check(observed.join(";") === "25,25", "A shared binding publishes both axes in one native size change");
+    rect(test.get("independent"), root, 0, 0, 11, 20, "Independent dimension bindings keep the unchanged axis");
+    test.idle();
+    value(mounted.dispose());
+}
+
 flexAndBorderBox();
 gridAndPosition();
+nativeSizePairs();
 clippingAndManualContent();
 scrolling();
 reactiveDisplay();
