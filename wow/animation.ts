@@ -3,6 +3,7 @@ import type { RuntimeScope } from "../src/runtime";
 import { fail, ok, type Result } from "../src/result";
 import { currentScope } from "../src/reactive-scope";
 import { nativeSmoothing } from "../animation/ease";
+import { isReducedMotion, type MotionMode } from "../animation/motion-policy";
 import { finalAlpha, planAnimation, type AlphaStep, type AnimationPlan, type AnimationSpec, type AnimationStep, type FlipBookStep,
     type MoveStep, type PlannedStep, type RegionAnimation, type RegionStep, type RotateStep, type ScaleStep } from "../animation/spec";
 import { scaleFactors } from "../animation/cycle";
@@ -24,13 +25,7 @@ export interface AnimationTarget {
 /** The region type a spec needs: rotation and flipbooks work on textures only. */
 export type TargetOf<Step extends AnimationStep> = [Exclude<Step, RegionStep>] extends [never] ? AnimationTarget : Texture;
 
-/** "reduced" freezes loops on their first pose and finishes one-shots at once. */
-export type MotionMode = "full" | "reduced";
-
-export interface AnimationDefaults {
-    /** Read on every play of an animation that has no `motion` option of its own. */
-    motion?: (this: void) => MotionMode;
-}
+export { configureAnimations, type AnimationDefaults, type MotionMode } from "../animation/motion-policy";
 
 export interface NativeAnimationOptions {
     /**
@@ -89,12 +84,6 @@ export interface AnimationControl extends AnimationPlayback {
 }
 
 const looping = { repeat: "REPEAT", bounce: "BOUNCE" } as const;
-let defaults: AnimationDefaults = {};
-
-/** Set application-wide defaults, such as the reduced motion setting of the player's profile. */
-export function configureAnimations(this: void, options: AnimationDefaults): void {
-    defaults = { ...options as OwnedRecord<AnimationDefaults> };
-}
 
 function applyTiming(animation: NativeAnimation, step: PlannedStep) {
     animation.SetOrder(1);
@@ -205,7 +194,7 @@ function build(target: AnimationTarget, spec: AnimationSpec, options: Omit<Nativ
     if (options.speed !== undefined) group.SetAnimationSpeedMultiplier(options.speed);
 
     function reduced() {
-        return (options.motion ?? defaults.motion)?.() === "reduced";
+        return isReducedMotion(options.motion);
     }
 
     function skipToEnd() {
