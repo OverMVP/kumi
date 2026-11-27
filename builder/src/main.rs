@@ -10,6 +10,7 @@ mod compiler;
 mod config;
 mod entries;
 mod lua_data;
+mod lua_upvalues;
 mod native_ir;
 mod native_signal;
 mod routes;
