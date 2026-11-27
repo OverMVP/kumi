@@ -44,6 +44,8 @@ export interface CssSurfaceOptions {
     /** Immutable solid fill, without an image or a border to clip. */
     readonly fixedFillRadius?: number;
     readonly fixedBorderRadius?: number;
+    /** A live style can select sliced art whenever its current border is uniform. */
+    readonly liveOutline?: boolean;
     readonly borderPaint?: CssBorderPaintPlan;
     readonly pixelSize?: (this: void) => number;
 }
@@ -154,14 +156,17 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     let previousRadius = 0;
     let artworkRadius: number | undefined;
     let slicedFill = false;
-    const nativeOutline = combined && options.image !== true && options.pixelSize !== undefined && options.fixedBorderRadius !== undefined
-        && uniformBorder.ok && sameInsets(uniformBorder.value.insets, onePixelInsets) ? options.rounded?.borderOutline : undefined;
+    const fixedOutline = options.fixedBorderRadius !== undefined && uniformBorder?.ok === true
+        && sameInsets(uniformBorder.value.insets, onePixelInsets);
+    const nativeOutline = artwork === undefined && options.image !== true && options.pixelSize !== undefined
+        && (fixedOutline || options.liveOutline === true) ? options.rounded?.borderOutline : undefined;
     let canSlice = nativeOutline !== undefined && canPlaceOutline() && typeof frame.GetSize === "function"
         && typeof frame.HasScript === "function" && typeof frame.HookScript === "function"
         && reveal(frame.HasScript("OnSizeChanged")) === true;
     let sliceUnavailable = false;
     let sliceActive = false;
     let sliceRadius: number | undefined, sliceScale: number | undefined;
+    let sliceFillRadius: number | undefined;
     let lastSizeWidth: number | undefined, lastSizeHeight: number | undefined;
     let minOutlineSize: number | undefined;
 
@@ -173,9 +178,12 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
 
     function borderSizeChanged(this: void, width: number, height: number) {
         const previous = outlineFits();
+        const shortSide = lastSizeWidth === undefined || lastSizeHeight === undefined ? undefined : Math.min(lastSizeWidth, lastSizeHeight);
         lastSizeWidth = reveal(width);
         lastSizeHeight = reveal(height);
-        return !sliceUnavailable && minOutlineSize !== undefined && outlineFits() !== previous;
+        return !sliceUnavailable && minOutlineSize !== undefined && (outlineFits() !== previous
+            || nativeOutline?.resolveFill !== undefined && lastSizeWidth !== undefined && lastSizeHeight !== undefined
+                && Math.min(lastSizeWidth, lastSizeHeight) !== shortSide);
     }
 
     function canPlaceOutline() {
@@ -374,23 +382,61 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             && typeof texture.SetSnapToPixelGrid === "function" && typeof texture.SetTexelSnappingBias === "function";
     }
 
+    function restoreFill() {
+        if (color === undefined || sliceFillRadius === undefined) return;
+        const texture = color.texture;
+        texture.SetIgnoreParentScale(false);
+        texture.SetScale(1);
+        texture.SetTextureSliceMargins(0, 0, 0, 0);
+        texture.SetColorTexture(1, 1, 1, 1);
+        if (colorR !== undefined && colorG !== undefined && colorB !== undefined && colorA !== undefined) {
+            texture.SetVertexColor(colorR, colorG, colorB, colorA);
+        }
+        sliceFillRadius = undefined;
+    }
+
+    function setPixelFill(deviceRadius: number, scale: number) {
+        if (color === undefined || nativeOutline === undefined) return;
+        const texture = color.texture;
+        if (sliceFillRadius !== deviceRadius) {
+            const asset = nativeOutline.resolveFill?.(deviceRadius);
+            if (asset === undefined || texture.SetTexture(asset) === false) return restoreFill();
+            texture.SetIgnoreParentScale(true);
+            texture.SetTexelSnappingBias(0);
+            texture.SetSnapToPixelGrid(true);
+            texture.SetTextureSliceMargins(deviceRadius, deviceRadius, deviceRadius, deviceRadius);
+            texture.SetTextureSliceMode(nativeOutline.stretched);
+            if (colorR !== undefined && colorG !== undefined && colorB !== undefined && colorA !== undefined) {
+                texture.SetVertexColor(colorR, colorG, colorB, colorA);
+            }
+        }
+        if (sliceFillRadius !== deviceRadius || sliceScale !== scale) texture.SetScale(scale);
+        sliceFillRadius = deviceRadius;
+    }
+
     function setPixelOutline(pixel: number, radius: number) {
         minOutlineSize = undefined;
         if (nativeOutline === undefined || sliceUnavailable || radius <= pixel || !canPlaceOutline()) return false;
         const scale = physicalPixelScale();
         if (scale === undefined) return false;
-        const deviceRadius = Math.round(radius / pixel);
-        const asset = nativeOutline.resolve(deviceRadius);
-        if (asset === undefined) return false;
+        let deviceRadius = Math.round(radius / pixel);
         if (lastSizeWidth === undefined || lastSizeHeight === undefined) {
             const [width, height] = frame.GetSize();
             lastSizeWidth = reveal(width);
             lastSizeHeight = reveal(height);
         }
+        // A small surface can share a slightly smaller radius between fill and outline.
+        if (nativeOutline.resolveFill !== undefined && lastSizeWidth !== undefined && lastSizeHeight !== undefined
+            && lastSizeWidth > 0 && lastSizeHeight > 0) {
+            const shortSide = Math.min(lastSizeWidth, lastSizeHeight);
+            deviceRadius = Math.min(deviceRadius, Math.floor((shortSide / pixel - 1) / 2));
+        }
         // Both caps must fit even after the client rounds the vertices to display pixels.
-        minOutlineSize = (2 * deviceRadius + 1) * pixel;
+        minOutlineSize = (2 * Math.max(2, deviceRadius) + 1) * pixel;
         const fit = outlineFits();
         if (fit !== "ready") return fit === "pending";
+        const asset = nativeOutline.resolve(deviceRadius);
+        if (asset === undefined) return false;
 
         if (outline === undefined) {
             outline = makeLayer("BORDER", -8, false, false);
@@ -412,6 +458,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             texture.SetTextureSliceMode(nativeOutline.stretched);
             sliceRadius = deviceRadius;
         }
+        setPixelFill(deviceRadius, scale);
         if (sliceScale !== scale) {
             texture.SetScale(scale);
             sliceScale = scale;
@@ -462,13 +509,17 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         const insets: Insets = pixel === undefined ? logical : [snap(logical[0]), snap(logical[1]), snap(logical[2]), snap(logical[3])];
         const configured = scope.protect(() => {
             const edge = colors.top;
-            if (canSlice && pixel !== undefined && edge !== undefined) {
+            const uniform = edge !== undefined && (combined
+                || borderSides.every(side => colors[side]?.literal === edge.literal));
+            if (canSlice && pixel !== undefined && edge !== undefined && uniform && sameInsets(logical, onePixelInsets)) {
                 const sliced = scope.protect(() => setPixelOutline(pixel, radius));
                 if (!sliced.ok) sliceUnavailable = true;
                 if (sliced.ok && sliced.value) {
-                    const masked = setMask(color === undefined ? undefined : radius);
+                    const masked = setMask(color === undefined || sliceFillRadius !== undefined ? undefined : radius);
                     if (!masked.ok) return masked;
-                    if (!sliceActive) for (const part of edges.top as OwnedArray<SurfaceTexture>) shown(part, false);
+                    if (!sliceActive) {
+                        for (const side of borderSides) for (const part of edges[side] as OwnedArray<SurfaceTexture>) shown(part, false);
+                    }
                     sliceActive = true;
                     if (outline !== undefined) {
                         const [r, g, b, a] = borderState?.drawn.top ?? edge.rgba;
@@ -481,6 +532,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             }
             const switching = sliceActive;
             if (switching && outline !== undefined) shown(outline, false);
+            restoreFill();
             sliceActive = false;
             if (switching || radius !== previousRadius || !sameInsets(previousInsets, insets)) {
                 const masked = setMask(radius > 0 ? radius : insets.some(value => value > 0) ? 0 : undefined);
@@ -525,7 +577,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             drawn[2] = blue;
             drawn[3] = alpha;
             if (sliceActive || artwork !== undefined) {
-                if (outline !== undefined) tint(outline, red, green, blue, alpha);
+                if (outline !== undefined && side === "top") tint(outline, red, green, blue, alpha);
                 return;
             }
             const parts = edges[side] as OwnedArray<SurfaceTexture>;

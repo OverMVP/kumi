@@ -442,4 +442,44 @@ function checkSlicedOutline() {
 }
 checkSlicedOutline();
 
+function checkLiveOutline() {
+    const host = api as unknown as { GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]> };
+    const screenSize = host.GetPhysicalScreenSize;
+    host.GetPhysicalScreenSize = () => $multi(1920, 768);
+    const frame = new NativeFrame();
+    frame.width = 46;
+    frame.height = 22;
+    let color = "#4477aa";
+    const edge = { width: 1, color: "var(--ink)" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const rounded = createRoundedTextures({
+        radii: [11], fallback: () => "fallback", stretched: 1,
+        resolveArt: () => "Fill11",
+        resolveBorderOutline: radius => "Outline" + String(radius),
+        resolveBorderFill: radius => "Fill" + String(radius),
+    });
+    const owner = runtime.scope();
+    const surface = get(createCssSurface(owner, frame.native(), {
+        rounded, liveOutline: true, color: true, borderState: true, pixelSize: () => 1,
+        environment: () => ok(color),
+    }));
+    get(surface.setBorder(border, 11));
+    surface.setBackgroundColor(0.3, 0.2, 0.1, 1);
+    const fill = frame.textures[0];
+    const outline = frame.textures[1];
+    check(frame.textures.length === 2 && fill.path === "Fill10" && outline.path === "Outline10"
+        && fill.snapped && outline.snapped && fill.independent && outline.independent
+        && fill.scale === 1 && outline.scale === 1 && frame.masks.length === 0,
+        "A live capsule shares the cap radius and physical grid between fill and outline");
+    const geometry = frame.geometry;
+    color = "#cc3322";
+    get(surface.setBorder(border, 11));
+    check(frame.geometry === geometry && outline.tint?.[0] === 0.8, "Live token colors repaint the same native outline");
+    get(surface.setBorder({ ...border, left: { width: 1, color: "#334455" } }, 11));
+    check(!outline.shown && !fill.independent && fill.mask !== undefined, "Mixed colors restore masked strips and the ordinary fill");
+    get(owner.dispose());
+    host.GetPhysicalScreenSize = screenSize;
+}
+checkLiveOutline();
+
 print("CSS surfaces: " + String(checks) + " checks passed");
