@@ -52,7 +52,6 @@
     "experimentalDecorators": true
   },
   "files": [
-    "node_modules/__KUMI_PACKAGE__/src/jsx.d.ts",
     "node_modules/__KUMI_PACKAGE__/builder/native-lua.d.ts"
   ],
   "include": [

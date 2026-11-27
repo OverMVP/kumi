@@ -15,9 +15,6 @@ declare function print(this: void, message: string): void;
 declare function rawequal(this: void, lhs: unknown, rhs: unknown): boolean;
 declare function setmetatable<T extends object>(this: void, value: T, metatable: Record<string, unknown>): T;
 declare const _G: { issecretvalue?: (this: void, value: unknown) => boolean };
-declare const $multi: (<Values extends unknown[]>(this: void, ...values: Values) => LuaMultiReturn<Values>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 let checks = 0;
 function check(condition: unknown, message: string) {
