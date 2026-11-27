@@ -1,5 +1,5 @@
 import type { NodeRef } from "@kumi/core";
-import { useForm } from "@kumi/form";
+import { useForm, type FormBinding } from "@kumi/form";
 import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
@@ -11,23 +11,23 @@ import { EditorShell } from "./editor-shell";
 
 interface RangeSettingProps {
     readonly label: string;
-    readonly value: ReadonlyRef<number>;
+    readonly field: FormBinding<number>;
     readonly min: number;
     readonly max: number;
     readonly suffix?: string;
     readonly locked: ReadonlyRef<boolean>;
     readonly ref?: NodeRef<"frame">;
-    onChange(this: void, value: number): void;
 }
 
 function RangeSetting(props: RangeSettingProps) {
+    const { field } = props;
     return (
         <div className={styles.setting} nodeRef={props.ref}>
             <span className={styles.settingLabel} value={props.label} />
             <RangeInput width={254} min={props.min} max={props.max} label={props.label}
-                value={props.value} disabled={props.locked} onChange={props.onChange} />
+                value={field.value} disabled={props.locked} onChange={field.onChange} />
             <div className={styles.chip}>
-                <span className={styles.settingValue} value={computed(() => String(props.value.value) + (props.suffix ?? ""))} />
+                <span className={styles.settingValue} value={computed(() => String(field.value.value) + (props.suffix ?? ""))} />
             </div>
         </div>
     );
@@ -38,20 +38,17 @@ export function AppearancePage(props: EditorContext) {
     const message = computed(() => props.locked.value ? "Editing resumes after combat."
         : form.issues.value[0]?.message ?? "Changes saved");
 
-    const slots = form.register("count");
-    const size = form.register("size");
-    const opacity = form.register("opacity");
-    const vertical = form.register("vertical");
-    const reduceMotion = form.register("reducedMotion");
+    const { register } = form;
+    const vertical = register("vertical");
 
     const reset = <Button width={72} label="Reset" disabled={props.locked} onClick={() => { form.reset(); }} />;
 
     return (
         <EditorShell context={props} feedback={message} footerActions={reset} ref={props.ref}>
             <div className={styles.appearance}>
-                <RangeSetting label="Slots" value={slots.value} min={1} max={10} locked={props.locked} onChange={slots.onChange} />
-                <RangeSetting label="Icon size" value={size.value} min={26} max={54} locked={props.locked} onChange={size.onChange} />
-                <RangeSetting label="Opacity" value={opacity.value} min={30} max={100} suffix="%" locked={props.locked} onChange={opacity.onChange} />
+                <RangeSetting field={register("count")} label="Slots" min={1} max={10} locked={props.locked} />
+                <RangeSetting field={register("size")} label="Icon size" min={26} max={54} locked={props.locked} />
+                <RangeSetting field={register("opacity")} label="Opacity" min={30} max={100} suffix="%" locked={props.locked} />
                 <div className={styles.setting}>
                     <span className={styles.settingLabel}>Orientation</span>
                     <Button width={123} label="Horizontal" checked={computed(() => !vertical.value.value)}
@@ -62,8 +59,7 @@ export function AppearancePage(props: EditorContext) {
                 <div className={styles.setting}>
                     <span className={styles.settingLabel}>Reduce motion</span>
                     <div className={styles.spacer} />
-                    <Toggle label="Reduce motion" checked={reduceMotion.value} disabled={props.locked}
-                        onChange={reduceMotion.onChange} />
+                    <Toggle field={register("reducedMotion")} label="Reduce motion" disabled={props.locked} />
                 </div>
             </div>
         </EditorShell>

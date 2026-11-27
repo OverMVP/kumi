@@ -12,14 +12,21 @@ interface SearchFieldProps {
     value: Binding<string>;
     ref?: FocusRef;
     onChange(this: void, value: string): void;
+    onBlur?(this: void): void;
+    onEdit?(this: void): void;
     onEnter?(this: void): void;
     onEscape?(this: void): void;
 }
 
 export function SearchField(props: SearchFieldProps) {
+    function change(value: string) {
+        props.onChange(value);
+        props.onEdit?.();
+    }
+
     return <input unstyled type="search" label={props.label} placeholder={props.placeholder} maxLetters={props.maxLetters}
         className={styles.search} value={props.value} ref={props.ref} nativeImageLayers={searchIcon}
-        onChange={props.onChange} onEnter={props.onEnter} onEscape={props.onEscape} />;
+        onChange={change} onBlur={props.onBlur} onEnter={props.onEnter} onEscape={props.onEscape} />;
 }
 
 export const searchSkin: NonNullable<NativeViewOptions["inputSkin"]> = {

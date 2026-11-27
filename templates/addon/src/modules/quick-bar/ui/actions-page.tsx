@@ -104,8 +104,7 @@ export function ActionsPage(props: EditorContext) {
         refresh();
     }
 
-    function changeQuery(value: string) {
-        query.onChange(value);
+    function onQueryEdit() {
         message.value = "";
         queueSearch();
     }
@@ -144,8 +143,8 @@ export function ActionsPage(props: EditorContext) {
                     ))}
                 </div>
                 <div className={styles.searchRow}>
-                    <SearchField label="Action name or ID" placeholder="Search by name or ID" maxLetters={160} value={query.value}
-                        onChange={changeQuery} onEnter={confirmSearch} onEscape={props.close} />
+                    <SearchField {...query} label="Action name or ID" placeholder="Search by name or ID" maxLetters={160}
+                        onEdit={onQueryEdit} onEnter={confirmSearch} onEscape={props.close} />
                 </div>
                 <div className={styles.results}>
                     <span className={styles.copy} shown={empty} value={emptyText} />

@@ -1,10 +1,10 @@
 # __ADDON_NAME__ · Build the Kumi Demo quick bar
 
-Build a World of Warcraft Retail bar that starts with six slots. Drag in a bag item, a collected toy, or a learned spell such as a Mythic+ dungeon portal. Build the starter first, then follow one assignment and one settings change through the source.
+Build a World of Warcraft bar for Forever or Retail. It starts with six slots and supports one to ten. Drag in a bag item, a collected toy, or a learned spell such as a Mythic+ dungeon portal. Build the starter first, then follow one assignment and one settings change through the source.
 
 ## 1. Create the project with npx
 
-Install Node.js 24 or newer and Rust with Cargo. Get a complete Blizzard UI documentation export for the Retail build you want to target. In PowerShell, point `KUMI_WOW_DOCS` to that export in the same terminal you use to build.
+Install Node.js 24 or newer and Rust with Cargo. Get a complete Blizzard UI documentation export for the API your addon uses. In PowerShell, point `KUMI_WOW_DOCS` to that export in the same terminal you use to build.
 
 ```powershell
 node --version
@@ -22,7 +22,7 @@ npx --yes @overmvp/kumi init __ADDON_NAME__
 Set-Location __ADDON_NAME__
 npm install
 npm run check
-npm run build
+npm run build -- --target forever
 ```
 
 `init` creates the project folder, pins the SDK in `package.json`, and writes a matching TOC and SavedVariables name. `check` generates any missing WoW declarations and the typed style classes, then runs TypeScript and ESLint. `build` runs Kumi's compiler on `src/app/main.ts` and stages the Lua 5.1 bundle, TOC, and textures together.
@@ -151,18 +151,27 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 
 [The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The store publishes changed field refs after that write succeeds.
 
-[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) passes the setup store directly to `useForm`. The form reads reactive fields and persists edits through `store.patch`. The registered count field supplies the value and callback to the shared [RangeInput](src/shared/ui/RangeInput.tsx).
+[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) passes the setup store directly to `useForm`. Pass the result of `register` as a single `field` prop when a component owns the label and the control. `RangeSetting` adapts the field once for the shared [RangeInput](src/shared/ui/RangeInput.tsx).
 
 ```tsx
 const form = useForm<Appearance>({ defaultValues: appearanceDefaults(), values: props.store });
-const slots = form.register("count");
-```
+const { register } = form;
 
-```tsx
-<RangeSetting label="Slots" value={slots.value} min={1} max={10} locked={props.locked} onChange={slots.onChange} />
+<RangeSetting field={register("count")} label="Slots" min={1} max={10} locked={props.locked} />
 ```
 
 `useForm` uses `store.field` as its read source and guarded `store.patch` as its write source. The HUD reacts to store changes even when they come from a different caller. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
+
+For an input whose props match the registered field, spread the binding. The search box receives the reactive value, change and blur handlers, and focus ref together. Its `onEdit` callback schedules the catalog lookup after the form receives the text.
+
+```tsx
+const searchForm = useForm({ defaultValues: { query: "" } });
+const query = searchForm.register("query");
+
+<SearchField {...query} label="Action name or ID" placeholder="Search by name or ID" onEdit={queueSearch} />
+```
+
+Use `<Form form={form}>` to share a controller with nested components. `useFormContext<State>()` returns a `Result` containing that controller. Use `useFormField` when a custom control also needs reactive `error`, `dirty`, or `touched` state. Pass the controller explicitly as the second argument, or read the field through the nearest `Form` when it is omitted.
 
 ## 7. Route between Actions and Appearance
 
@@ -176,11 +185,26 @@ const pages = createRouter({
 });
 ```
 
-When a main tab changes, `navigate` disposes the old native view and renders the new route with the shared store. The [Actions page](src/modules/quick-bar/ui/actions-page.tsx) uses a local ref for the active Bags, Spells or Toys source. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts).
+When a main tab changes, `navigate` disposes the old native view and renders the new route with the shared store. The [Actions page](src/modules/quick-bar/ui/actions-page.tsx) uses a local ref for the active Bags, Spells or Toys source. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts). The slot picker has stable `key` props and renders only the current count. A slot button opts into `directKeyedLayout` so it participates directly in the CSS flow of the picker row.
 
 ## 8. Follow a drop into a secure slot
 
-[The JSX HUD](src/modules/quick-bar/ui/hud.tsx) declares ten secure action buttons and binds their visibility to the configured count. A drop calls the same store that handles **Assign** in the editor. The store validates the payload, saves the new slot, and clears the cursor on success. Declare FileID art with `<texture>`, countdowns with `<cooldown>`, and secure activation with a button's `secureAction` binding. [The host adapter](src/modules/quick-bar/api/hud.ts) exposes the SDK's protected mount. The renderer owns native button identity, writes and combat deferral. `deferContentUntilShown` keeps each anchored secure button and mounts its icon, cooldown and CSS paint only on its first show. CSS owns the slot, tray and control paint.
+[The JSX HUD](src/modules/quick-bar/ui/hud.tsx) declares ten secure action buttons and binds their visibility to the configured count. A drop calls the same store that handles **Assign** in the editor. The store validates the payload, saves the new slot, and clears the cursor on success. Declare FileID art with `<texture>`, countdowns with `<cooldown>`, and secure activation with a button's `secureAction` binding. [The host adapter](src/modules/quick-bar/api/hud.ts) exposes the SDK's protected mount. The renderer owns native button identity, writes and combat deferral. `useActionBarLayout` binds the HUD to the saved count, size, orientation and position. It reads spacing from the compiled SCSS and snaps geometry using the current UI scale. `deferContentUntilShown` keeps each native slot ready and mounts its icon, cooldown and CSS paint on first show.
+
+```tsx
+<button
+    {...layout.slot(slot)}
+    key={slot}
+    unstyled
+    className={styles.hudSlot}
+    secureAction={action}
+    onReceiveDrag={drop}
+    deferContentUntilShown
+>
+    <ActionIcon size={layout.iconSize} read={readIcon} />
+    <cooldown anchor={corner} width={layout.cellSize} height={layout.cellSize} value={timing} />
+</button>
+```
 
 To test the whole path, drop a learned spell on a slot, switch to a vertical bar, and run `/reload`. The spell and the layout should both return. Then open the editor and clear the slot through **Actions**.
 
@@ -200,7 +224,7 @@ npx --yes --package "$sdk" kumi init __ADDON_NAME__
 Set-Location __ADDON_NAME__
 npm install --save-dev "$sdk"
 npm run check
-npm run build
+npm run build -- --target forever
 ```
 
 The generated project uses the same SDK archive for scaffolding and compilation. Pick up at [Load it in WoW](#2-load-it-in-wow).
