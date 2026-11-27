@@ -84,6 +84,32 @@ test("compiles width and color for each border without losing declaration order"
     ]) assert.throws(() => single("border", value), /Invalid value for border/, value);
 });
 
+test("compiles border-width, border-color and their per-side forms", () => {
+    const line = { width: 1, color: "#405168" };
+    assert.deepEqual(compile([["border", "1px solid #405168"], ["border-width", "0 0 2px"]]), {
+        border: { top: { width: 0, color: "#405168" }, right: { width: 0, color: "#405168" },
+            bottom: { width: 2, color: "#405168" }, left: { width: 0, color: "#405168" } },
+    });
+    assert.deepEqual(compile([["border-width", "1px"], ["border-color", "#405168"]]).border, { top: line, right: line, bottom: line, left: line });
+    assert.deepEqual(compile([["border", "1px solid #405168"], ["border-top-width", "3px"], ["border-left-color", "#efbf68"]]).border, {
+        top: { width: 3, color: "#405168" }, right: line, bottom: line, left: { width: 1, color: "#efbf68" },
+    });
+    assert.deepEqual(compile([["border-width", "1px 2px"], ["border-color", "#111111 #222222 #333333 #444444"]]).border, {
+        top: { width: 1, color: "#111111" }, right: { width: 2, color: "#222222" },
+        bottom: { width: 1, color: "#333333" }, left: { width: 2, color: "#444444" },
+    });
+    const none = { top: { width: 0 }, right: { width: 0 }, bottom: { width: 0 }, left: { width: 0 } };
+    for (const [property, value] of [["border", "none"], ["border", "0"], ["border-width", "0"], ["border-style", "none"]]) {
+        assert.deepEqual(single(property, value).border, none, property + ": " + value);
+    }
+    assert.deepEqual(compile([["border", "1px solid #405168"], ["border", "none"]]).border, none);
+    assert.equal(single("border-style", "solid").border, undefined);
+    assert.throws(() => single("border-width", "2px"), /border-top-width needs a color/);
+    assert.throws(() => single("border-color", "#405168"), /border-top-color needs a width/);
+    assert.throws(() => single("border-width", "1px 2px 3px 4px 5px"), /Invalid value for border-width/);
+    assert.throws(() => single("border-style", "dashed"), /Invalid value for border-style/);
+});
+
 test("prepares uniform literal border paint from the final ordered declarations", () => {
     const border = ["border", "1px solid rgba(64, 128, 255, 0.5)"];
     const dynamic = ["border-left", "var(--edge)"];
