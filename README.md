@@ -1,35 +1,68 @@
 # Kumi
 
-Build World of Warcraft Retail addons with TypeScript, TSX, and SCSS. Use decorators for modules and services. Kumi compiles to Lua 5.1 and includes native UI, reactive state, forms, routing, and animations.
+Kumi lets you write World of Warcraft addons in TypeScript and TSX, the way you would write a web app with Vue or React. Kumi's own compiler turns your code into plain Lua 5.1 that the game runs. There is no runtime interpreter and no JavaScript engine in the game.
 
-Follow the [Quick Bar tutorial](templates/addon/README.md) to create the demo, load it in WoW, and work through its components, SCSS, textures, store, forms, and router. The tutorial uses the starter from Kumi 0.2.0 and includes local archive commands for releases that are still ahead of npm.
+You get:
 
-With a release containing the Quick Bar starter available on npm, run the following from the directory where you want to create your addon.
+- **Components in TSX** that update themselves when data changes.
+- **Stores** for state, with saving to SavedVariables built in.
+- **Modules and services** with dependency injection, so a big addon stays organized.
+- **A window with pages** from files in `src/app/routes`.
+- **Plugins** that players turn on or off in the addon list, and parts that load only when needed.
+- **Forms, animations, SCSS styles** and a typed WoW API.
+- **Clear rules**: ESLint and the compiler tell you when code is in the wrong place.
 
-```sh
-npx @overmvp/kumi init MyAddon
+```tsx
+export const useCounter = defineStore("counter", () => {
+    const clicks = ref(0);
+    function click() { clicks.value += 1; }
+    return { clicks: readonly(clicks), click };
+}, { persist: { pick: ["clicks"] } });
+
+export function CounterButton() {
+    const counter = useCounter();
+    const { clicks } = storeToRefs(counter);
+    return <Button label={computed(() => "Clicked " + String(clicks.value) + " times")} onClick={counter.click} />;
+}
+```
+
+## Start a project
+
+You need Node.js 24 or newer and Rust with Cargo. Kumi also needs Blizzard's UI documentation export to know the WoW API; point `KUMI_WOW_DOCS` at it.
+
+```powershell
+npx --yes @overmvp/kumi init MyAddon
 cd MyAddon
 npm install
 npm run check
-npm run build
+npm run build -- --target forever
+npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
 ```
 
-The starter creates Kumi Demo, a configurable bar for items, toys, and spells. Building requires Node.js 24 or newer, Rust with Cargo, and `KUMI_WOW_DOCS` pointing to a complete Blizzard UI documentation export for the targeted Retail client.
+Log in, type `/myaddon`, and the addon's window opens. Change some code, run `npm run build` again and `/reload` in the game.
 
-[npm package](https://www.npmjs.com/package/@overmvp/kumi) · [Install and build](docs/getting-started.md) · [Kumi by example](docs/examples.md) · [Compiler](docs/compiler.md) · [MIT license](LICENSE)
+## Learn Kumi
 
-[Working from a source checkout](docs/source-checkout.md)
+Read the guides in order the first time:
 
-## Styled native UI
+1. [Getting started](docs/getting-started.md): create, build and run an addon.
+2. [Project structure](docs/project-structure.md): where each kind of code goes.
+3. [Modules and services](docs/modules-and-services.md)
+4. [Stores](docs/stores.md): state, saving, sharing between modules.
+5. [Components](docs/components.md)
+6. [Reactivity and hooks](docs/reactivity-and-hooks.md)
+7. [Styling](docs/styling.md)
+8. [Forms](docs/forms.md)
+9. [Animation](docs/animation.md)
+10. [Windows and pages](docs/windows-and-pages.md)
+11. [Plugins](docs/plugins.md)
+12. [The WoW API](docs/wow-api.md): calling the game, secret values, secure buttons.
+13. [Configuration and CLI](docs/configuration.md)
+14. [Rules](docs/rules.md): what ESLint and the compiler enforce, and why.
+15. [Advanced](docs/advanced.md): low-level views, secure builders, native hooks.
 
-Author layout in SCSS and bind a compiled class in TSX.
+Working on Kumi itself? See [Contributing](CONTRIBUTING.md) and [the compiler notes](docs/compiler.md).
 
-```scss
-.panel { display: flex; padding: 8px; width: 220px; }
-```
+## License
 
-```tsx
-<div className={styles.panel}><span>Raid checklist</span></div>
-```
-
-[Build the stylesheet and mount the component](docs/examples.md#create-a-reactive-ui-component).
+MIT

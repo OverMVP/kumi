@@ -1,0 +1,36 @@
+---
+name: kumi-build-debug
+description: Run, build and debug a Kumi addon - check, build, link to the game, and fix TypeScript, ESLint, style and native compiler errors. Use when npm run check or npm run build fails, or to test a change in the game.
+---
+
+# Build and fix
+
+```powershell
+npm run check
+npm run build -- --target forever
+npm run link -- "<game>/_forever_/Interface/AddOns"   # once
+```
+
+Then `/reload` in the game. Lua errors appear in BugSack or the default error frame.
+
+## Reading errors
+
+Errors name `file:line:column`. Fix the first one and rerun.
+
+| Message | Fix |
+| --- | --- |
+| `... import is restricted ...` | The code is in the wrong layer. Move the call down a layer (component → store action → service → api). |
+| `Unsupported property X` | That CSS property is not supported. Use a supported one (see the kumi-ui skill). |
+| `Iteration currently requires a native collection` | Loop over an array you created, or a store/ref value. For data from Lua tables, copy it into an array first. |
+| `Array length requires a proven dense representation` | The array comes from outside; build your own array, or use a typed list from the SDK. |
+| `Destructure native multiple results from calls` | Write `const [a, b] = api.F()` in one statement. |
+| `Circular runtime import` | Two files import each other. Move the shared part into a third file. |
+| `Method signatures require an explicit this type` | Often a RegExp or a library method. Use string methods instead of regular expressions. |
+| `inject(X) works only inside the setup of a store listed in a module's stores` | List the store in its module's `stores`, and call `inject` at the top of setup. |
+| `Store X persists fields but has no storage` | Set `addon.savedVariables` in `kumi.config.ts`. |
+| `X belongs to plugin Y, but Z imports it` | Core code imports a plugin file. Use `import type` or move the code into a core module. |
+
+## In the game
+
+- Nothing appears: check that the addon and its plugins are enabled in the addon list, and that the build was linked.
+- A plugin shows "Failed" in the Plugins page: its error text says why; fix it, rebuild, `/reload`.

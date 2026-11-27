@@ -1,11 +1,33 @@
 # Working on Kumi
 
-- Read the relevant [implementation notes](docs/agents/implementation.md) before changing an SDK or compiler contract. Use the [TSTL compatibility notes](docs/agents/tstl-compatibility.md) for comparison fixtures.
-- Keep portable JSX, reactivity, and layout in `src/`. Keep WoW native calls, receiver types, secret values, and protected writes in `wow/`. The TypeScript checker frontend and Rust backend live in `builder/`.
-- Use the default npm demo to check changes across generated projects. Keep user-facing examples on the shipped native compiler path, with automatic JSX and stylesheet layout where applicable.
-- Run the relevant typecheck and lint checks. Verify generated WoW declarations against a complete client export. Open the browser or game only when asked by the maintainer.
-- Use the installed codebase-memory skill for structural exploration. Check graph coverage and read the actual source for incomplete or stale results.
-- Follow the [contribution guide](CONTRIBUTING.md) and normal Git Flow. Keep generated output, credentials, client files, installed dependencies, and workspace paths out of commits.
-- Follow the [setup store contract](docs/agents/setup-store.md) when wiring a store through a decorated module provider.
-- Follow the [component contract](docs/agents/components.md). Declare PascalCase JSX components with one typed reactive props object and a forwarded ref. Keep native frame work inside WoW adapters.
-- Keep the npm starter aligned with KumiUI. Use decorator-based modules and services, keep feature code in explicit `model/`, `api/`, `services/`, and `ui/` slices, and put reusable controls in `shared/ui`. The [starter instructions](templates/addon/AGENTS.md) apply to the generated project.
+Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own TypeScript-to-Lua 5.1 compiler. This repository is the SDK: runtime packages, the compiler, the CLI and the starter template.
+
+## Where things are
+
+| Folder | Contents |
+| --- | --- |
+| `src/` | `@kumi/core`: elements, JSX runtime, reactivity, scheduler, modules and DI, module UI (`module-ui.ts`) |
+| `state/` | `@kumi/state`: `defineStore`, persistence, `batch`, `inject` |
+| `form/`, `router/`, `animation/` | `@kumi/form`, `@kumi/router` (file routes, `RouterView`), `@kumi/animation` |
+| `wow/` | `@kumi/wow`: everything that touches the game: views, secure frames, events, SavedVariables, plugins, hooks |
+| `builder/` | The compiler: `src/project-front.mjs` (TypeScript frontend), `src/compiler.rs` (Rust backend), CSS and style modules, the linker |
+| `scripts/` | The `kumi` CLI and the build (`addon-build.mjs`) |
+| `templates/addon/` | What `kumi init` creates |
+| `tests/lua/` | Lua 5.1 fixtures compiled by the native compiler |
+| `docs/` | User guides |
+
+## Rules
+
+- Portable code stays out of `wow/`; WoW calls, secret values and protected writes stay in `wow/`.
+- SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
+- The starter is the reference app. Keep it on public APIs only, following its layers: `api → services → model → ui/widgets`.
+- After changing an API, update the guide in `docs/` and the starter if it uses it.
+- Do not commit `build/`, `node_modules/`, credentials or game files.
+
+## Checks
+
+Run `npm run check`, `npm run test:unit` and `npm run test:lua -- --require-lua`. For Rust: `cargo fmt` and `cargo clippy`. For template or compiler changes, build a fresh project (see CONTRIBUTING.md). Open the game only when the maintainer asks.
+
+## Skills
+
+Task guides for agents are in `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex): adding a WoW adapter, changing the compiler, testing, checking the starter, releasing.

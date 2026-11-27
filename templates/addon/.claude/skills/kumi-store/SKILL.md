@@ -1,0 +1,47 @@
+---
+name: kumi-store
+description: Create or change a Kumi store (defineStore) - state, computed values, actions that call services, saving to SavedVariables, batch updates, events and timers. Use when adding state, settings or saved data to a Kumi addon.
+---
+
+# Write a store
+
+```ts
+// src/modules/loot/model/loot.store.ts
+import { batch, computed, defineStore, inject, readonly, ref } from "@kumi/state";
+import { useEvent } from "@kumi/wow";
+import { LootService } from "../services/loot.service";
+
+export const useLootStore = defineStore("loot", () => {
+    const loot = inject(LootService);          // only in a store listed in a module's `stores`
+    const start = ref(loot.money());
+    const copper = ref(loot.money());
+    const best = ref(0);
+
+    useEvent("PLAYER_MONEY", () => { copper.value = loot.money(); });
+
+    const gained = computed(() => loot.gained(start.value, copper.value));
+
+    function reset(this: void) {
+        return batch(() => {                   // one save, rolled back together on failure
+            start.value = copper.value;
+            best.value = 0;
+        });
+    }
+
+    return { gained, best: readonly(best), start: readonly(start), reset };
+}, { persist: { pick: ["best", "start"] } });
+```
+
+Steps:
+
+1. Put the store in the owning feature's `model/` and list it in that module's `stores`.
+2. Return refs for state, `readonly(ref)` for state with rules, `computed` for derived state, functions for actions.
+3. Save fields with `persist: { pick: [...] }`; add `perCharacter: true` for per-character data. The addon's `savedVariables` in `kumi.config.ts` holds them.
+4. Actions call services. Never call WoW from a store; add an `api/` function and a service method.
+5. Read it anywhere with `useLootStore()`. In JSX use `const { gained } = storeToRefs(useLootStore())`.
+
+Notes:
+
+- Inside setup, `computed(...).value` is a `Result`. Share a plain function between computed values instead of reading one from another.
+- A store used by several features stays in the feature that owns the data; others import that feature's module.
+- `store.$patch({ ... })` writes several writable fields from outside.
