@@ -1,4 +1,5 @@
 import type { Binding, Element, RuntimeScope } from "../src";
+import { isBindingRef } from "../src/bindings";
 import { isIntrinsicWidth, layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
 import type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
@@ -55,7 +56,7 @@ export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined):
     if (isSecret(binding)) return fail("Layout properties require readable values");
     if (binding === undefined) return missingLayoutValue;
     if (binding === null) return fail("Invalid layout binding");
-    if (typeof binding !== "object" || !("value" in binding)) return ok(binding as T);
+    if (!isBindingRef(binding)) return ok(binding as T);
     const value = binding.value;
     if (isSecret(value)) return fail("Layout properties require readable values");
     if (typeof value === "object" && value !== null && "ok" in value) {
