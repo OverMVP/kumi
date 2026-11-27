@@ -50,18 +50,19 @@ const metadata = {
 The layout is the window's frame. Put `<RouterView />` where the active page goes:
 
 ```tsx
-import { RouterView } from "@kumi/router";
+import { Link, RouterView } from "@kumi/router";
 import { useWindow } from "@kumi/wow";
 
 export function AppWindow() {
     const window = useWindow();
-    const { pages, path } = storeToRefs(window);
+    const { pages } = storeToRefs(window);
     return (
         <div className={styles.window}>
             <div className={styles.tabs}>
                 {pages.value.map(page => (
-                    <Button key={page.path} label={page.title} checked={computed(() => path.value === page.path)}
-                        onClick={() => { window.navigate(page.path); }} />
+                    <Link key={page.path} to={page.path} className={styles.tab}>
+                        <span value={page.title} />
+                    </Link>
                 ))}
             </div>
             <RouterView className={styles.page} />
@@ -71,6 +72,14 @@ export function AppWindow() {
 ```
 
 `RouterView` keeps visited pages mounted and hidden, so a page keeps its state when you switch away and back.
+
+`Link` navigates within the window and sets `:checked` when its destination exactly matches the current path. A fixed class with a `:checked` rule keeps the same native button as the route changes. A callback can select a different class for the active route, including a different layout.
+
+```tsx
+<Link to="/settings" className={isActive => isActive ? [styles.tab, styles.selected] : styles.tab}>
+    <span value="Settings" />
+</Link>
+```
 
 ## Open the window
 
