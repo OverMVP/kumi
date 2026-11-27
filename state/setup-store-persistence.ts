@@ -8,6 +8,7 @@ import type { StoreStorage } from "./store";
 type Snapshot = Record<string, unknown>;
 export interface StorePersistence {
     readonly pick: OwnedReadonlyArray<string>;
+    readonly perCharacter?: boolean;
     readonly storage?: StoreStorage<Snapshot>;
 }
 

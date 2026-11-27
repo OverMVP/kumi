@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { interfaceFor, mainToc, manifestLua, pluginToc } from "./addon-build.mjs";
+
+const project = {
+    name: "Sessions",
+    pluginState: "character",
+    icon: "Assets/Art/Icon.tga",
+    addon: {
+        title: "Dungeon Sessions", notes: "Runs, bosses and loot", author: "Kumi", version: "1.0.0",
+        interface: { forever: [16001, 16002] }, savedVariables: "SessionsDB", savedVariablesPerCharacter: "SessionsCharDB",
+        optionalDependencies: ["BugSack"],
+    },
+    plugins: [
+        { id: "timer", addon: "Sessions_timer", title: "Timer", notes: "Run timer", load: "startup", enabled: true },
+        { id: "history", addon: "Sessions_history", title: "History", load: "demand", enabled: false },
+    ],
+};
+
+test("writes the main TOC from kumi.config.ts", () => {
+    const toc = mainToc(project, interfaceFor(project, "forever"), ["KumiShared.lua", "KumiAddon.lua", "Sessions.lua"]);
+    assert.equal(toc, [
+        "## Interface: 16001, 16002",
+        "## Title: Dungeon Sessions",
+        "## Notes: Runs, bosses and loot",
+        "## Author: Kumi",
+        "## Version: 1.0.0",
+        "## IconTexture: Interface\\AddOns\\Sessions\\Assets\\Art\\Icon",
+        "## SavedVariables: SessionsDB",
+        "## SavedVariablesPerCharacter: SessionsCharDB",
+        "## OptionalDeps: BugSack",
+        "",
+        "KumiShared.lua",
+        "KumiAddon.lua",
+        "Sessions.lua",
+        "",
+    ].join("\n"));
+    assert.equal(interfaceFor(project, "retail"), "120105");
+    assert.equal(interfaceFor(project, "forever", "16003"), "16003");
+});
+
+test("groups each plugin under the main addon", () => {
+    const timer = pluginToc(project, project.plugins[0], "16001");
+    assert.match(timer, /^## Title: Dungeon Sessions: Timer$/mu);
+    assert.match(timer, /^## Dependencies: Sessions$/mu);
+    assert.match(timer, /^## Group: Sessions$/mu);
+    assert.match(timer, /^## X-Kumi-Plugin: timer$/mu);
+    assert.doesNotMatch(timer, /LoadOnDemand|DefaultState/u);
+    const history = pluginToc(project, project.plugins[1], "16001");
+    assert.match(history, /^## LoadOnDemand: 1$/mu);
+    assert.match(history, /^## DefaultState: disabled$/mu);
+    assert.match(history, /\nSessions_history\.lua\n$/u);
+});
+
+test("publishes settings and plugins in the manifest", () => {
+    const lua = manifestLua(project);
+    assert.match(lua, /savedVariables = "SessionsDB"/u);
+    assert.match(lua, /savedVariablesPerCharacter = "SessionsCharDB"/u);
+    assert.match(lua, /pluginState = "character"/u);
+    assert.match(lua, /\{ id = "history", addon = "Sessions_history", title = "History", notes = "", load = "demand" \}/u);
+    assert.match(lua, /if manifest\.loading ~= addon then return nil end/u);
+    const single = manifestLua({ ...project, plugins: [] });
+    assert.doesNotMatch(single, /KumiAddonHosts/u);
+});
