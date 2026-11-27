@@ -39,7 +39,7 @@ fn identifier(name: &str) -> Compile<String> {
     if !matches!(bytes.next(), Some(b'A'..=b'Z' | b'a'..=b'z' | b'_'))
         || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
-        return Err("Invalid identifier in compiler input".into());
+        return Err(format!("Invalid identifier in compiler input: {name:?}").into());
     }
     Ok(format!("v_{name}"))
 }
@@ -121,6 +121,8 @@ impl<'a> Emitter<'a> {
         let pad = "    ".repeat(indent);
         match (tag, args.as_slice()) {
             ("literal", [value @ ("true" | "false" | "nil")]) => Ok((*value).into()),
+            ("literal", ["nan"]) => Ok("(0/0)".into()),
+            ("literal", ["-inf"]) => Ok("(-math.huge)".into()),
             ("error-value", []) => {
                 self.errors = true;
                 Ok(format!("createError({})", self.expression(indent)?))
@@ -493,6 +495,13 @@ impl<'a> Emitter<'a> {
                 let else_value = self.expression(indent)?;
                 Ok(format!("(function() if {condition} then return {then_value} else return {else_value} end end)()"))
             }
+            // The frontend proved the first branch is never nil or false, so `and`/`or` keeps lazy evaluation.
+            ("select-truthy", []) => {
+                let condition = self.expression(indent)?;
+                let then_value = self.expression(indent)?;
+                let else_value = self.expression(indent)?;
+                Ok(format!("(({condition}) and ({then_value}) or ({else_value}))"))
+            }
             ("nullish", []) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
@@ -628,6 +637,88 @@ impl<'a> Emitter<'a> {
         }
         out.push_str("return object end)()");
         Ok(out)
+    }
+
+    /// Lower an assignment or `++`/`--` whose value is discarded into a plain Lua statement.
+    fn effect_statement(&mut self, indent: usize) -> Compile<String> {
+        let (tag, args) = self.record()?;
+        match (tag, args.as_slice()) {
+            ("update-local", [operator @ ("+" | "-"), "old" | "new", name]) => {
+                let name = identifier(name)?;
+                Ok(format!("{name} = {name} {operator} 1"))
+            }
+            ("update-property", [operator @ ("+" | "-"), "old" | "new", key]) => {
+                let target = self.expression(indent)?;
+                let key = quote(&decode(key)?);
+                Ok(format!(
+                    "do local target = {target}; target[{key}] = target[{key}] {operator} 1 end"
+                ))
+            }
+            ("update-index", [operator @ ("+" | "-"), "old" | "new"]) => {
+                let target = self.expression(indent)?;
+                let key = self.expression(indent)?;
+                Ok(format!("do local target = {target}; local key = {key}; target[key] = target[key] {operator} 1 end"))
+            }
+            ("assignment", []) => self.assignment_statement(indent, None),
+            ("nullish-assignment", []) => self.assignment_statement(indent, Some("??")),
+            ("logical-assignment", [mode @ ("or" | "and")]) => {
+                self.assignment_statement(indent, Some(mode))
+            }
+            ("compound", [operator @ ("+" | "-" | "*" | "/" | "^" | "..")]) => {
+                self.assignment_statement(indent, Some(operator))
+            }
+            _ => Err(format!("Unexpected discarded assignment: {tag}").into()),
+        }
+    }
+
+    fn assignment_target(&mut self, indent: usize) -> Compile<(String, String)> {
+        let (kind, fields) = self.record()?;
+        let mut setup = String::new();
+        let target = match (kind, fields.as_slice()) {
+            ("target-local", [name]) => identifier(name)?,
+            ("target-property", [key]) => {
+                write!(setup, "local target = {}; ", self.expression(indent)?)?;
+                format!("target[{}]", quote(&decode(key)?))
+            }
+            ("target-index" | "target-array-index", []) => {
+                let target = self.expression(indent)?;
+                let key = self.expression(indent)?;
+                let key = if kind == "target-array-index" {
+                    format!("({key}) + 1")
+                } else {
+                    key
+                };
+                write!(setup, "local target = {target}; local key = {key}; ")?;
+                "target[key]".into()
+            }
+            _ => return Err("Invalid assignment target".into()),
+        };
+        Ok((setup, target))
+    }
+
+    fn assignment_statement(&mut self, indent: usize, compound: Option<&str>) -> Compile<String> {
+        let (setup, target) = self.assignment_target(indent)?;
+        let value = self.expression(indent)?;
+        let assign = match compound {
+            None => format!("{target} = {value}"),
+            Some("??") => {
+                format!("local current = {target}; if current == nil then {target} = {value} end")
+            }
+            Some("or") => {
+                format!("local current = {target}; if not current then {target} = {value} end")
+            }
+            Some("and") => {
+                format!("local current = {target}; if current then {target} = {value} end")
+            }
+            Some(operator) => {
+                format!("local current = {target}; {target} = current {operator} ({value})")
+            }
+        };
+        Ok(if setup.is_empty() && compound.is_none() {
+            assign
+        } else {
+            format!("do {setup}{assign} end")
+        })
     }
 
     fn assignment(&mut self, indent: usize, compound: Option<&str>) -> Compile<String> {
@@ -1272,11 +1363,20 @@ impl<'a> Emitter<'a> {
                     )?;
                 }
                 ("effect-value", []) => {
-                    writeln!(
-                        out,
-                        "{pad}do local ignored = {} end",
-                        self.expression(indent + 1)?
-                    )?;
+                    // An assignment or update used as a statement needs no closure for its result.
+                    let next = self
+                        .records
+                        .clone()
+                        .next()
+                        .and_then(|line| line.split('\t').next());
+                    let statement = match next {
+                        Some(
+                            "assignment" | "compound" | "nullish-assignment" | "logical-assignment"
+                            | "update-local" | "update-property" | "update-index",
+                        ) => self.effect_statement(indent + 1)?,
+                        _ => format!("do local ignored = {} end", self.expression(indent + 1)?),
+                    };
+                    writeln!(out, "{pad}{statement}")?;
                 }
                 ("array-write" | "array-trim", []) => {
                     self.arrays = true;
@@ -2127,6 +2227,8 @@ pub struct ProjectCompile<'a> {
     pub output: &'a Path,
     pub check: bool,
     pub addon: bool,
+    /// Compile an SDK test fixture: addon semantics plus its declared mock globals.
+    pub test: bool,
     pub link: Option<&'a str>,
     pub assets: Option<&'a Path>,
     pub plugin: Option<AddonPlugin>,
@@ -2142,6 +2244,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         output,
         check,
         addon,
+        test,
         link,
         assets,
         plugin,
@@ -2155,7 +2258,11 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         .arg(workspace)
         .arg(sdk)
         .arg(config.unwrap_or_else(|| Path::new("")))
-        .arg(if addon { "addon" } else { "standalone" })
+        .arg(match (addon, test) {
+            (_, true) => "test",
+            (true, false) => "addon",
+            (false, false) => "standalone",
+        })
         .arg(link.unwrap_or(""))
         .arg(assets.unwrap_or_else(|| Path::new("")))
         .arg(if assets.is_some() {

@@ -54,6 +54,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut compile_config = None;
     let mut compile_sdk = None;
     let mut compile_addon = false;
+    let mut compile_test = false;
     let mut compile_link = None;
     let mut compile_assets = None;
     let mut compile_output = None;
@@ -86,6 +87,10 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--tsconfig" => compile_config = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--addon-entry" => compile_addon = true,
+            "--test-entry" => {
+                compile_addon = true;
+                compile_test = true;
+            }
             "--addon-link" => compile_link = Some(args.next().ok_or_else(value)?),
             "--addon-fragments" => compile_fragments = true,
             "--compile-output" => {
@@ -223,6 +228,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                 output: &output,
                 check,
                 addon: compile_addon,
+                test: compile_test,
                 link: compile_link.as_deref(),
                 assets: assets.as_deref(),
                 plugin: compile_plugin,

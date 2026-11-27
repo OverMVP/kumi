@@ -11,7 +11,9 @@ const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets, f
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const entryPath = realpathSync(entry);
-const addon = mode === "addon";
+// SDK fixtures compile like an addon. Their ambient `declare` mocks bind to Lua globals.
+const testMode = mode === "test";
+const addon = mode === "addon" || testMode;
 const rootSources = resolve(workspaceRoot, "src");
 const rootEntry = relative(resolve(rootSources, "app"), entryPath);
 const generatedLazyEntry = relative(resolve(workspaceRoot, "build/lazy-modules"), entryPath);
@@ -201,7 +203,7 @@ const addonHostGlobals = new Set([
 
 function hostGlobal(symbol) {
     const sources = hostGlobals.get(symbol?.name);
-    const addonHost = addon && addonHostGlobals.has(symbol?.name);
+    const addonHost = addon && (addonHostGlobals.has(symbol?.name) || testMode && symbol?.name !== undefined);
     if (!sources && !addonHost) return false;
     const declarations = symbol.declarations?.filter(declaration => !ts.isTypeAliasDeclaration(declaration) && !ts.isInterfaceDeclaration(declaration));
     return declarations?.length && declarations.every(declaration => {
@@ -285,6 +287,8 @@ function rememberCapturedVariables(file) {
 function reference(symbol, node) {
     if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
+    if (symbol?.name === "NaN" && symbol.declarations?.some(declaration =>
+        program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("literal", "nan");
     if (symbol?.name === "String" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
         return emit("global", "tostring");
@@ -314,6 +318,16 @@ function reference(symbol, node) {
         unsupported(node, "Local binding must be declared before it is referenced");
     }
     emit("ref", binding(symbol, node));
+}
+
+// True when every value of the type is truthy in Lua: never nil or false. Lua treats 0 and "" as true.
+function luaAlwaysTruthy(input) {
+    const type = nativeBase(input);
+    if (type.isUnion()) return type.types.every(luaAlwaysTruthy);
+    if (type.isIntersection()) return type.types.some(luaAlwaysTruthy);
+    if (type.flags & (T.Any | T.Unknown | T.Null | T.Undefined | T.Void | T.Never | T.BooleanLike | T.TypeParameter)) return false;
+    return Boolean(type.flags & (T.NumberLike | T.StringLike | T.BigIntLike | T.ESSymbolLike | T.Object | T.NonPrimitive))
+        || type.getCallSignatures().length > 0;
 }
 
 function luaTruthValue(input) {
@@ -1260,6 +1274,14 @@ function arrayChainTarget(node, declaration) {
     return arrayCallbackTarget(node, method);
 }
 
+// A namespace holding only types, such as the JSX namespace, has no runtime value.
+function typeOnlyNamespace(node) {
+    if (!ts.isModuleDeclaration(node) || !node.body) return false;
+    if (ts.isModuleDeclaration(node.body)) return typeOnlyNamespace(node.body);
+    return ts.isModuleBlock(node.body) && node.body.statements.every(statement => ts.isInterfaceDeclaration(statement)
+        || ts.isTypeAliasDeclaration(statement) || typeOnlyNamespace(statement));
+}
+
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
     const owner = checker.getSymbolAtLocation(node.expression);
@@ -2187,6 +2209,12 @@ function expression(node) {
     }
     if (ts.isPropertyAccessExpression(node)) {
         if (standardMember(node, "Math", "PI")) return emit("global", "math.pi");
+        if (standardMember(node, "Number", "NaN")) return emit("literal", "nan");
+        if (standardMember(node, "Number", "POSITIVE_INFINITY")) return emit("global", "math.huge");
+        if (standardMember(node, "Number", "NEGATIVE_INFINITY")) return emit("literal", "-inf");
+        for (const name of ["MAX_SAFE_INTEGER", "MIN_SAFE_INTEGER", "EPSILON", "MAX_VALUE", "MIN_VALUE"]) {
+            if (standardMember(node, "Number", name)) return emit("number", String(Number[name]));
+        }
         if (node.flags & ts.NodeFlags.OptionalChain && (!node.questionDotToken || node.expression.flags & ts.NodeFlags.OptionalChain)) {
             return optionalChain(node);
         }
@@ -2444,7 +2472,7 @@ function expression(node) {
         return expression(node.expression);
     }
     if (ts.isConditionalExpression(node)) {
-        emit("select");
+        emit(luaAlwaysTruthy(checker.getTypeAtLocation(node.whenTrue)) ? "select-truthy" : "select");
         booleanCondition(node.condition);
         expression(node.whenTrue);
         expression(node.whenFalse);
@@ -3555,6 +3583,7 @@ async function visit(file, origin) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
             if (ts.isClassDeclaration(node) && node.name && moduleMarker(checker.getSymbolAtLocation(node.name))) continue;
             if (ts.isModuleDeclaration(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) continue;
+            if (typeOnlyNamespace(node)) continue;
             if (ts.isExportDeclaration(node)) {
                 if (node.isTypeOnly || node.moduleSpecifier) continue;
                 if (!node.exportClause || !ts.isNamedExports(node.exportClause)) unsupported(node);
