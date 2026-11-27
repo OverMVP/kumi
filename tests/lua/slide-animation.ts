@@ -1,5 +1,6 @@
 import { configureAnimations } from "../../animation/motion-policy";
 import { useSlide } from "../../animation/slide";
+import { useStaggeredReveal } from "../../animation/staggered-reveal";
 import { withReactiveScope } from "../../src/reactive-scope";
 import { ref } from "../../src/reactivity";
 import { createRuntime } from "../../src/runtime";
@@ -53,5 +54,36 @@ scope.dispose();
 at(200);
 check(x.value === 40 && runtime.frameJobs.inspect().jobs.length === 0, "disposing the scope retires a running slide");
 
+function checkStaggeredReveal() {
+    const owner = runtime.scope();
+    const open = ref(false);
+    const result = withReactiveScope(owner, () => useStaggeredReveal(() => open.value, 3, {
+        duration: 0.1, stagger: 0.05, ease: "linear",
+    }));
+    if (!result.ok) error(result.reason);
+    const reveal = result.value;
+    check(!reveal.visible() && reveal.progress(0) === 0, "the group starts settled at its initial state");
+    open.value = true;
+    at(200);
+    at(225);
+    check(reveal.visible() && reveal.progress(0) === 0.25 && reveal.progress(1) === 0, "items start in order");
+    at(350);
+    check(reveal.progress(0) === 1 && Math.abs(reveal.progress(2) - 0.5) < 0.000001, "each item travels for the configured duration");
+    const position = reveal.progress(2);
+    open.value = false;
+    at(350);
+    check(reveal.visible() && reveal.progress(2) === position, "closing mid-flight keeps the current positions");
+    at(375);
+    check(reveal.progress(0) === 1 && reveal.progress(2) < 0.5, "the last item closes first");
+    reduced.value = true;
+    at(375);
+    check(!reveal.visible() && reveal.progress(0) === 0, "reduced motion settles a closing reveal");
+    open.value = true;
+    at(375);
+    check(reveal.visible() && reveal.progress(2) === 1, "reduced motion opens the whole group immediately");
+    owner.dispose();
+}
+checkStaggeredReveal();
+
 configureAnimations({});
-print("slide animation: 7 checks passed");
+print("slide and staggered reveal: 14 checks passed");

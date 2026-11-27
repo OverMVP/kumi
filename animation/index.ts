@@ -13,4 +13,5 @@ export type { AttentionOptions, BeaconOptions, BreatheOptions, BurstOptions, Dri
 export { createColorTransitions, type ColorTransitionOptions, type ColorTransitions } from "./color-transition";
 export { configureAnimations, type AnimationDefaults, type MotionMode } from "./motion-policy";
 export { useSlide, type SlideValueOptions } from "./slide";
+export { useStaggeredReveal, type StaggeredReveal, type StaggeredRevealOptions } from "./staggered-reveal";
 export { useSpring, type SpringOptions } from "./spring";
