@@ -1,0 +1,133 @@
+import { currentScope } from "../src/reactive-scope";
+import { ref, type ReadonlyRef, type SignalRef } from "../src/reactivity";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
+import type { RuntimeScope } from "../src/runtime";
+import { appContext } from "./app-ui";
+import type { EventOptions, WoWEvent, WoWEventMap } from "./contract";
+import { setRawField } from "./lua-table";
+import { api, reveal } from "./native";
+
+function owner(name: string): RuntimeScope {
+    const scope = currentScope();
+    if (scope === undefined) throw new Error(name + " works during the setup of a component or store");
+    return scope;
+}
+
+/**
+ * Run `handler` for a WoW event while the calling component or store is alive.
+ *
+ * ```ts
+ * useEvent("PLAYER_MONEY", () => { money.value = readMoney(); });
+ * ```
+ */
+export function useEvent<Event extends WoWEvent>(this: void, event: Event,
+    handler: (this: void, ...payload: WoWEventMap[Event]) => void, options?: EventOptions): void {
+    const scope = owner("useEvent");
+    const context = appContext();
+    if (context === undefined) throw new Error("useEvent needs a running addon");
+    const subscribed = context.events.on(scope, event, handler, options);
+    if (!subscribed.ok) throw new Error(subscribed.reason);
+}
+
+/** Run `cleanup` when the calling component or store goes away. */
+export function onCleanup(this: void, cleanup: (this: void) => void): void {
+    const registered = owner("onCleanup").onDispose(cleanup);
+    if (!registered.ok) throw new Error(registered.reason);
+}
+
+interface Clock {
+    readonly time: SignalRef<number>;
+    users: number;
+    cancel?: (this: void) => void;
+}
+
+const clocks: Record<number, Clock | undefined> = {};
+
+function gameTime() {
+    const time = reveal(api.GetTime());
+    return typeof time === "number" ? time : 0;
+}
+
+/**
+ * The game time in seconds, updated every `interval` seconds while the caller is alive.
+ * Components that use the same interval share one timer.
+ */
+export function useNow(this: void, interval = 1): ReadonlyRef<number> {
+    const scope = owner("useNow");
+    if (!(interval > 0)) throw new Error("useNow needs a positive interval");
+    let clock = clocks[interval];
+    if (clock === undefined) {
+        clock = { time: ref(gameTime()), users: 0 };
+        clocks[interval] = clock;
+    }
+    const shared = clock;
+    if (shared.users === 0) {
+        shared.time.value = gameTime();
+        const ticker = api.C_Timer.NewTicker(interval, () => { shared.time.value = gameTime(); });
+        shared.cancel = () => { (ticker as unknown as { Cancel(this: object): void }).Cancel(); };
+    }
+    shared.users++;
+    scope.onDispose(() => {
+        shared.users--;
+        if (shared.users > 0) return;
+        shared.cancel?.();
+        shared.cancel = undefined;
+    });
+    return shared.time;
+}
+
+let combat: SignalRef<boolean> | undefined;
+let combatUsers = 0;
+
+/** Whether the player is in combat. Protected changes, such as secure buttons or loading plugins, wait for false. */
+export function useCombat(this: void): ReadonlyRef<boolean> {
+    const scope = owner("useCombat");
+    const context = appContext();
+    if (context === undefined) throw new Error("useCombat needs a running addon");
+    const state = combat ??= ref(reveal(api.InCombatLockdown()) === true);
+    if (combatUsers === 0) state.value = reveal(api.InCombatLockdown()) === true;
+    combatUsers++;
+    const started = context.events.on(scope, "PLAYER_REGEN_DISABLED", () => { state.value = true; });
+    if (!started.ok) throw new Error(started.reason);
+    const ended = context.events.on(scope, "PLAYER_REGEN_ENABLED", () => { state.value = false; });
+    if (!ended.ok) throw new Error(ended.reason);
+    scope.onDispose(() => { combatUsers--; });
+    return state;
+}
+
+function commandName(name: string): boolean {
+    if (name.length < 2 || name.charCodeAt(0) !== 47) return false;
+    for (let index = 1; index < name.length; index++) {
+        const code = name.charCodeAt(index);
+        const letter = code >= 65 && code <= 90 || code >= 97 && code <= 122;
+        const digit = code >= 48 && code <= 57;
+        if (!letter && !digit && code !== 95 && code !== 45) return false;
+    }
+    return true;
+}
+
+/**
+ * Register a slash command while the caller is alive. The first name is the command's ID.
+ *
+ * ```ts
+ * useSlashCommand(["/sessions", "/st"], input => { useWindow().toggle(); });
+ * ```
+ */
+export function useSlashCommand(this: void, commands: readonly string[], handler: (this: void, input: string) => void): void {
+    const scope = owner("useSlashCommand");
+    const names = commands as OwnedReadonlyArray<string>;
+    if (names.length === 0 || names.some(name => !commandName(name))) {
+        throw new Error("useSlashCommand needs names such as /myaddon: a slash, then letters, digits, _ or -");
+    }
+    const key = "KUMI_" + names[0].slice(1).toUpperCase().split("-").join("_");
+    const globals = api as unknown as object;
+    const list = api.SlashCmdList;
+    if (list === undefined) throw new Error("This client has no slash commands");
+    if (list[key] !== undefined) throw new Error("Slash command " + names[0] + " is already registered");
+    for (let index = 0; index < names.length; index++) setRawField(globals, "SLASH_" + key + String(index + 1), names[index]);
+    list[key] = input => { handler(input.trim()); };
+    scope.onDispose(() => {
+        list[key] = undefined as never;
+        for (let index = 0; index < names.length; index++) setRawField(globals, "SLASH_" + key + String(index + 1), undefined);
+    });
+}

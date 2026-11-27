@@ -6,9 +6,6 @@ import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
 
 declare function error(this: void, message: string): never;
-declare const $multi: (<Values extends unknown[]>(this: void, ...values: Values) => LuaMultiReturn<Values>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 function check(condition: unknown, message: string) {
     if (!condition) error(message);
@@ -51,9 +48,14 @@ const native = api as unknown as {
     InCombatLockdown(this: void): boolean;
     issecretvalue(this: void, value: unknown): boolean;
     GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]>;
-    CreateFrame(this: void): { SetScript(this: object, script: string, handler: (this: void) => void): void;
-        RegisterEvent(this: object, name: string): void; UnregisterEvent(this: object, name: string): void };
+    CreateFrame(this: void): EventFrame;
 };
+interface EventFrame {
+    SetScript(this: object, script: string, handler: (this: void) => void): void;
+    RegisterEvent(this: object, name: string): boolean;
+    UnregisterEvent(this: object, name: string): boolean;
+    IsEventRegistered(this: object, name: string): boolean;
+}
 let combat = false;
 let wake: ((this: void) => void) | undefined;
 let registrations = 0;
@@ -61,11 +63,28 @@ const secret = {};
 native.InCombatLockdown = () => combat;
 native.issecretvalue = value => value === secret;
 native.GetPhysicalScreenSize = () => $multi(1920, 768);
-native.CreateFrame = () => ({
-    SetScript(this: object, _script, handler) { wake = handler; },
-    RegisterEvent(this: object, name) { if (name === "PLAYER_REGEN_ENABLED") registrations++; },
-    UnregisterEvent(this: object) {},
-});
+// Each event frame keeps its own registrations. Only the combat-end frame drives `wake`.
+native.CreateFrame = () => {
+    const events = new Set<string>();
+    let handler: ((this: void) => void) | undefined;
+    const frame: EventFrame = {
+        SetScript(this: object, _script, next) {
+            handler = next;
+            if (events.has("PLAYER_REGEN_ENABLED")) wake = next;
+        },
+        RegisterEvent(this: object, name) {
+            events.add(name);
+            if (name === "PLAYER_REGEN_ENABLED") {
+                registrations++;
+                if (handler !== undefined) wake = handler;
+            }
+            return true;
+        },
+        UnregisterEvent(this: object, name) { return events.delete(name); },
+        IsEventRegistered(this: object, name) { return events.has(name); },
+    };
+    return frame;
+};
 
 const world = new Region("WorldFrame");
 const top = new Region("UIParent", world);
@@ -109,7 +128,7 @@ const height = ref(28);
 const shown = ref(true);
 const directScope = runtime.scope();
 const direct = mountLayoutRoot(asFrame(new Region("HudRoot", top)), asParent(top), {}, directScope);
-check(direct.ok, "A layout root parented to the explicitly protected UIParent only reads it and mounts");
+check(direct.ok, "A layout root parented to the explicitly protected UIParent only reads it and mounts: " + (direct.ok ? "" : direct.reason));
 directScope.dispose();
 const mounted = mountLayoutRoot(asFrame(root), asParent(host), { fullWidth: true }, scope);
 if (!mounted.ok) error(mounted.reason);

@@ -34,6 +34,10 @@ export interface Anchor {
 }
 
 export type Binding<T> = T | ReadonlyRef<T> | ReadonlyRef<Result<T>>;
+export type TextureSource = string | number | undefined;
+export type TextureCoordinates = readonly [left: number, right: number, bottom: number, top: number];
+export type ActionSlot = Readonly<{ kind: "item" | "spell" | "toy"; id: number }>;
+export type CooldownValue = Readonly<{ start: number; duration: number; rate: number }>;
 
 declare const nativeStatusBarValue: unique symbol;
 
@@ -152,6 +156,8 @@ interface NativeProps {
         ref?: ElementRef<"frame">;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
+        /** Lay out this keyed frame directly in its parent CSS container. */
+        directKeyedLayout?: true;
         /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
         nativeImageLayers?: Binding<readonly NativeImageLayer[]>;
         /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
@@ -169,6 +175,14 @@ interface NativeProps {
         /** Bind the texture's native desaturated state. */
         nativeDesaturated?: Binding<boolean>;
         ref?: ElementRef<"image">;
+    };
+    texture: Omit<NativeProps["image"], "src"> & {
+        src: Binding<TextureSource>;
+        texCoords?: TextureCoordinates;
+        onSourceChange?(this: void, source: TextureSource): void;
+    };
+    cooldown: NativeLayout & {
+        value: Binding<CooldownValue | undefined>;
     };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
@@ -206,6 +220,15 @@ interface NativeProps {
         disabled?: Binding<boolean>;
         checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
+        secureAction?: Binding<ActionSlot | undefined>;
+        /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
+        deferContentUntilShown?: true;
+        /** Lay out this keyed button directly in its parent CSS container. */
+        directKeyedLayout?: true;
+        onReceiveDrag?(this: void): Result<boolean> | void;
+        onMove?(this: void, x: number, y: number): void;
+        onMoveEnd?(this: void, x: number, y: number): void;
+        onMoveCancel?(this: void): void;
         onDrag?(this: void, offsetY: number): void;
         onDragEnd?(this: void, offsetY: number): void;
         onDragCancel?(this: void): void;
@@ -216,6 +239,7 @@ interface NativeProps {
         label?: string;
         placeholder?: string;
         unstyled?: boolean;
+        nativeImageLayers?: Binding<readonly NativeImageLayer[]>;
         nativeRoundedArt?: true;
         disabled?: Binding<boolean>;
         maxLetters?: number;
@@ -243,6 +267,8 @@ interface NativeProps {
         max: number;
         step?: number;
         onChange?(this: void, value: number): void;
+        /** Runs after a pointer adjustment that changed the value. */
+        onCommit?(this: void): void;
     };
     listbox: ElementLayout<"listbox"> & {
         value: Binding<string>;

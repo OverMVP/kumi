@@ -1,5 +1,5 @@
 import { createContext } from "./context";
-import { ref } from "./reactivity";
+import { ref, type ComputedRef } from "./reactivity";
 import { fail, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 
@@ -20,11 +20,11 @@ function missingComputationScope(operation: "computed" | "computedResult", name?
 }
 
 export function computed<Value>(read: (this: void) => Value, name?: string) {
-    return context.use()?.computed(read, name) ?? ref<Result<Value>>(missingComputationScope("computed", name));
+    return context.use()?.computed(read, name) ?? ref<Result<Value>>(missingComputationScope("computed", name)) as unknown as ComputedRef<Value>;
 }
 
 export function computedResult<Value>(read: (this: void) => Result<Value>, name?: string) {
-    return context.use()?.computedResult(read, name) ?? ref<Result<Value>>(missingComputationScope("computedResult", name));
+    return context.use()?.computedResult(read, name) ?? ref<Result<Value>>(missingComputationScope("computedResult", name)) as unknown as ComputedRef<Value>;
 }
 
 export const watch: RuntimeScope["watch"] = (read, change, options) =>

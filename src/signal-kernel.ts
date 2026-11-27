@@ -5,7 +5,12 @@ export function createSignalFactory<Dependency>(
     track: (this: void, dependency: Dependency) => void,
     notify: (this: void, dependency: Dependency) => void,
     makeDependency: (this: void) => Dependency,
-): <Value>(this: void, initial: Value, equals?: Equality<Value>) => Ref<Value> {
+): {
+    create<Value>(this: void, initial: Value, equals?: Equality<Value>): Ref<Value>;
+    owns(this: void, value: unknown): boolean;
+    guard<Value>(this: void, signal: Ref<Value>, before: (this: void, next: Value) => void):
+        { peek(this: void): Value; detach(this: void): void } | undefined;
+} {
     class Signal<Value> implements Ref<Value> {
         private readonly observers = makeDependency();
 
@@ -24,7 +29,35 @@ export function createSignalFactory<Dependency>(
             this.current = next;
             notify(this.observers);
         }
+
+        guard(before: (this: void, next: Value) => void) {
+            if (Object.getOwnPropertyDescriptor(this, "value") !== undefined) return undefined;
+            Object.defineProperty(this, "value", {
+                configurable: true,
+                get: () => {
+                    track(this.observers);
+                    return this.current;
+                },
+                set: (next: Value) => {
+                    const { current, equals } = this;
+                    if (equals === true) {
+                        if (next === current) return;
+                    } else if (equals !== false && equals(current, next)) return;
+                    before(next);
+                    this.current = next;
+                    notify(this.observers);
+                },
+            });
+            return {
+                peek: () => this.current,
+                detach: () => { delete (this as { value?: Value }).value; },
+            };
+        }
     }
 
-    return (initial, equals) => new Signal(initial, equals);
+    return {
+        create: (initial, equals) => new Signal(initial, equals),
+        owns: value => value instanceof Signal,
+        guard: (signal, before) => signal instanceof Signal ? signal.guard(before) : undefined,
+    };
 }

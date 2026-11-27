@@ -202,7 +202,9 @@ export function createFrameScheduler(
 
     function remainingMs() {
         const own = deadline === undefined ? budget() : deadline - now();
-        return Math.max(0, Math.min(own, driver.remainingMs?.() ?? own));
+        const parent = driver.remainingMs?.();
+        const available = parent !== undefined && (parent < own || Number.isNaN(parent)) ? parent : own;
+        return available <= 0 ? 0 : available;
     }
 
     function roll(time: number) {

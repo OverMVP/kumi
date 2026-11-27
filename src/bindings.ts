@@ -1,11 +1,11 @@
-import type { Anchor, Binding } from "./elements";
+import type { ActionSlot, Anchor, Binding, CooldownValue } from "./elements";
 import type { ImageVerticalGradient } from "./images";
 import type { ReadonlyRef } from "./reactivity";
 import type { RuntimeScope } from "./runtime";
 import type { Failure, Result } from "./result";
 import { TextBinding } from "./text-children";
 
-type BoundValue = string | boolean | number | Anchor | ImageVerticalGradient;
+type BoundValue = string | boolean | number | ActionSlot | Anchor | CooldownValue | ImageVerticalGradient | undefined;
 
 /** Apply a static property once or subscribe to one reactive property for the mount's lifetime. */
 export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Binding<T>,

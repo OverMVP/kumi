@@ -8,9 +8,6 @@ import { mountNative } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
-declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 type Script = (this: void, region: FixtureRegion, width: number, height: number) => void;
 type Point = { point: string; parent: FixtureRegion; relative: string; x: number; y: number };
@@ -49,6 +46,16 @@ class FixtureRegion {
     }
     HasScript() { return true; }
     HookScript(name: string, callback: Script) { this.hooks.set(name, callback); }
+    // Mounted views subscribe to display metrics through a shared event frame.
+    private readonly events = new Set<string>();
+    IsEventRegistered(event: string) { return this.events.has(event); }
+    RegisterEvent(event: string) { this.events.add(event); return true; }
+    RegisterUnitEvent(event: string) { this.events.add(event); return true; }
+    UnregisterEvent(event: string) { return this.events.delete(event); }
+    SetScript(name: string, callback?: Script) {
+        if (callback === undefined) this.hooks.delete(name);
+        else this.hooks.set(name, callback);
+    }
     GetEffectiveScale() { return 1; }
     GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.width, this.height); }
     ClearAllPoints() {

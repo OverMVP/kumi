@@ -11,6 +11,17 @@ export interface Ref<T> extends ReadonlyRef<T> {
     value: T;
 }
 
+declare const signalSource: unique symbol;
+declare const computedSource: unique symbol;
+
+export interface SignalRef<T> extends Ref<T> {
+    readonly [signalSource]: true;
+}
+
+export interface ComputedRef<T> extends ReadonlyRef<Result<T>> {
+    readonly [computedSource]: true;
+}
+
 /** A pure comparison, or false to invalidate on every write or tracked read. */
 export type Equality<T> = false | ((this: void, previous: T, next: T) => boolean);
 
@@ -104,10 +115,13 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
     return result;
 }
 
-const newSignal = createSignalFactory(track, notify, createDependency);
+const signalFactory = createSignalFactory(track, notify, createDependency);
+const newSignal = signalFactory.create;
+/** @internal Used only by setup-store persistence. Ordinary signals keep their original setter. */
+export const guardSetupSignal = signalFactory.guard;
 
-export function ref<T>(value: T, options?: RefOptions<T>): Ref<T> {
-    return newSignal(value, options?.equals);
+export function ref<T>(value: T, options?: RefOptions<T>): SignalRef<T> {
+    return newSignal(value, options?.equals) as SignalRef<T>;
 }
 
 class Computed<T> implements ReadonlyRef<Result<T>> {
@@ -154,6 +168,13 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
     }
 }
 
+export function setupRefKind(value: unknown): "signal" | "computed" | undefined {
+    if (value == null || typeof value !== "object") return undefined;
+    if (signalFactory.owns(value)) return "signal";
+    if (value instanceof Computed) return "computed";
+    return undefined;
+}
+
 function cleanupFailure(value: unknown): Failure | undefined {
     if (value == null || typeof value !== "object") return;
     const candidate = value as Partial<Failure>;
@@ -172,14 +193,14 @@ export function createScope(scheduler: Scheduler) {
         return ok(() => cleanup.delete(stop));
     }
 
-    function computedResult<T>(read: (this: void) => Result<T>, name?: string): ReadonlyRef<Result<T>> {
-        if (disposed) return ref<Result<T>>(closed);
+    function computedResult<T>(read: (this: void) => Result<T>, name?: string): ComputedRef<T> {
+        if (disposed) return ref<Result<T>>(closed) as unknown as ComputedRef<T>;
         const value = new Computed(read, protect, name);
         cleanup.add(() => value.stop());
-        return value;
+        return value as unknown as ComputedRef<T>;
     }
 
-    function computed<T>(read: (this: void) => T, name?: string): ReadonlyRef<Result<T>> {
+    function computed<T>(read: (this: void) => T, name?: string): ComputedRef<T> {
         return computedResult(() => ok(read()), name);
     }
 

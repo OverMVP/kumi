@@ -20,7 +20,7 @@ export async function prepareSignalKernel({ ts, program, sdkRoot, output, pack }
         await rm(join(scratch, "signal.lua"), { force: true });
         await rmdir(scratch);
     }
-    if (!lua.startsWith(`-- kumi-native-1 / SignalFactoryV1 / ${lowered.source}\n`)) {
+    if (!lua.startsWith(`-- kumi-native-1 / SignalFactoryV3 / ${lowered.source}\n`)) {
         throw new Error("Signal emitter returned a mismatched native module");
     }
     let replaced = false;

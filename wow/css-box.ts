@@ -25,10 +25,17 @@ export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePain
 
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
     rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle, nativeRoundedArt?: true): Result<CssSurface> {
+    const image = style.backgroundImage !== undefined || paint?.usesBackgroundImage === true;
+    const radius = nativeRoundedArt !== true && live === undefined && !image ? reveal(style.borderRadius) : undefined;
+    const fixedRadius = typeof radius === "number" && Number.isFinite(radius) && radius > 0 ? radius : undefined;
+    const fixedFillRadius = rounded?.applyExactFill !== undefined && style.border === undefined ? fixedRadius : undefined;
+    const fixedBorderRadius = rounded?.borderOutline !== undefined && style.border !== undefined ? fixedRadius : undefined;
     const created = createCssSurface(scope, frame, {
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
-        image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
+        image, fixedFillRadius, fixedBorderRadius,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
+        fixedBorder: live === undefined ? style.border : undefined,
+        borderPaint: style.borderPaint,
         pixelSize: style.border !== undefined && nativeRoundedArt !== true ? () => physicalPixel(frame) : undefined,
     });
     if (!created.ok) return created;
@@ -43,11 +50,23 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     if (style.border !== undefined && nativeRoundedArt !== true) {
         const redraw = createProtectedLayoutUpdate(refresh, { scope, label: "CSS border pixels" });
         if (!redraw.ok) return redraw;
-        const watched = watchDisplayMetrics(scope, () => {
+        const refreshPixels = () => {
             const refreshed = redraw.value.request();
             if (!refreshed.ok) api.geterrorhandler()(refreshed.reason);
-        });
+        };
+        const watched = watchDisplayMetrics(scope, refreshPixels);
         if (!watched.ok) return watched;
+        const border = surface.responsiveBorder;
+        if (border !== undefined) {
+            const size = hookScript(frame, "OnSizeChanged", (_, width, height) => {
+                if (border.resize(width, height)) refreshPixels();
+            }, scope);
+            if (!size.ok) {
+                border.useFallback();
+                const restored = refresh();
+                if (restored !== undefined) return restored;
+            }
+        }
     }
     return created;
 }

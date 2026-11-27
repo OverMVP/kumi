@@ -1,81 +1,78 @@
 @use "../styles/tokens" as *;
 
-.glyph { color: $muted; }
-
-.control {
+.button {
+    height: 28px;
+    min-width: 72px;
     border: 1px solid $line;
     border-radius: 4px;
-    font-size: 14px;
-    color: $text;
-}
-
-.control { background-color: $control; }
-
-.control:hover { background-color: $raised; }
-
-.control:checked {
-    background-color: #483921;
-    border-color: $gold;
-}
-
-.control:disabled, .switch:disabled { opacity: 0.55; }
-
-.search {
-    width: 100%;
-    height: 32px;
-    padding: 0 11px 0 37px;
     background-color: $control;
-    border: 1px solid $edge;
-    border-radius: 6px;
+    font-size: 14px;
     color: $text;
 }
 
-.search:focus { border-color: $gold; }
+.button:hover { background-color: $raised; }
+.button:checked { background-color: $selected; border-color: $gold; }
+.button:disabled { opacity: 0.55; }
 
-.searchHint {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 37px;
-    right: 11px;
+.primary {
+    height: 28px;
+    min-width: 96px;
+    border: 1px solid $gold;
+    border-radius: 4px;
+    background-color: $gold-dark;
     font-size: 14px;
-    text-align: left;
+    color: $text;
+}
+
+.primary:hover { background-color: #ad7528; }
+.primary:disabled { opacity: 0.55; }
+
+.label {
+    position: absolute;
+    inset: 0 6px;
+    text-align: center;
+}
+
+.glyph {
+    width: 16px;
+    height: 16px;
     color: $muted;
 }
 
 .switch {
+    width: 46px;
+    height: 22px;
     border: 1px solid $edge;
     border-radius: 11px;
     background-color: $control;
 }
 
-.switch:hover { border-color: $muted; }
+.switch:checked { border-color: $gold; background-color: $selected; }
+.switch:disabled { opacity: 0.55; }
 
-.switch:checked {
-    border-color: $gold;
-    background-color: #483921;
-}
-
-.switchOn, .switchOff {
+.knobOff, .knobOn {
     position: absolute;
     top: 3px;
+    width: 16px;
+    height: 16px;
 }
 
-.switchOff {
-    left: 3px;
-    color: $muted;
+.knobOff { left: 3px; color: $muted; }
+.knobOn { right: 3px; color: $gold; }
+
+.choice {
+    display: flex;
+    gap: 6px;
 }
 
-.switchOn {
-    right: 3px;
-    color: $gold;
+.slider {
+    width: 220px;
+    height: 24px;
 }
-
-.slider { height: 24px; }
 
 .track {
     height: 6px;
-    background-color: #3a485a;
+    background-color: $line;
 }
 
 .fill {
@@ -83,9 +80,13 @@
     background-color: $gold;
 }
 
-.thumb { color: $gold; }
+.thumb {
+    width: 16px;
+    height: 16px;
+    color: $gold;
+}
 
-.rangeCaption {
+.sliderCaption {
     text-align: left;
     font-size: 13px;
     color: $muted;

@@ -48,6 +48,7 @@
   },
   "include": [
     "config.ts",
+    "builder/native-lua.d.ts",
     "src/**/*.ts",
     "state/**/*.ts",
     "form/**/*.ts",

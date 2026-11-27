@@ -9,6 +9,10 @@ export interface OwnedReadonlyMap<Key, Value> extends ReadonlyMap<Key, Value> {
     readonly [collectionOwner]: "map";
 }
 
+export interface OwnedWeakMap<Key extends object, Value> extends WeakMap<Key, Value> {
+    readonly [collectionOwner]: "weakmap";
+}
+
 export interface OwnedSet<Value> extends Set<Value> {
     readonly [collectionOwner]: "set";
 }
@@ -32,6 +36,10 @@ export type OwnedRecord<Value extends object> = Value & { readonly [collectionOw
 
 export function ownedMap<Key, Value>(): OwnedMap<Key, Value> {
     return new Map<Key, Value>() as OwnedMap<Key, Value>;
+}
+
+export function ownedWeakMap<Key extends object, Value>(): OwnedWeakMap<Key, Value> {
+    return new WeakMap<Key, Value>() as OwnedWeakMap<Key, Value>;
 }
 
 export function ownedSet<Value>(): OwnedSet<Value> {

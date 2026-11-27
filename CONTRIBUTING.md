@@ -1,36 +1,58 @@
-# Contributing to kumi
+# Contributing to Kumi
 
-Use the [source checkout guide](docs/source-checkout.md) to set up the SDK. Keep changes focused and update the relevant [developer guide](docs/examples.md) or [implementation note](docs/agents/implementation.md) when a contract changes.
+## Set up
 
-## Verify your change
+```powershell
+git clone git@github.com:OverMVP/kumi.git
+cd kumi
+npm ci
+$env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"   # the WoW API export
+```
 
-Generate declarations from an installed client or its complete API export. Run `npm ci`, `npm run check`, and `cargo fmt --manifest-path builder/Cargo.toml -- --check`. Run Clippy for Rust changes. Use the same WoW flavor when comparing API changes. Validate compiler and template changes against a [fresh generated addon](docs/releasing.md#verify-the-exact-archive).
+You need Node.js 24, Rust with Cargo, and Lua 5.1 for the tests: `lua5.1`, `luajit`, or Python with `lupa` (set `KUMI_PYLIBS` to its folder).
+
+## Check a change
+
+```powershell
+npm run check                                   # TypeScript
+npm run test:unit                               # builder and build-script tests
+npm run test:lua -- --require-lua               # Lua 5.1 fixtures through the native compiler
+cargo fmt --manifest-path builder/Cargo.toml -- --check
+cargo clippy --manifest-path builder/Cargo.toml
+```
+
+For changes to the starter, the CLI or the compiler, also try a fresh project. The fastest way links the SDK checkout:
+
+```powershell
+node scripts/kumi-cli.mjs init ../KumiStand
+cd ../KumiStand
+npm pkg set devDependencies.@overmvp/kumi=file:../kumi
+npm install
+npm run check
+npm run build -- --target forever
+```
+
+## Code rules
+
+- Keep portable code (JSX, reactivity, layout, DI, stores) in `src/`, `state/`, `form/`, `router/` and `animation/`. WoW calls, secret values and protected writes belong in `wow/`.
+- The compiler accepts a subset of TypeScript. Write SDK code the same way addon code is written: see [Rules](docs/rules.md).
+- Public APIs get a short documentation comment and an entry in the guides.
 
 ## Commits
 
-Use `type(scope): imperative summary`. Common types are `feat`, `fix`, `docs`, `refactor`, `test`, `build`, and `chore`. Name the affected area, such as `wow`, `core`, or `pack`. Explain why a change is needed in the body when the subject alone is insufficient.
-
-Maintainer commits start with one 💎 before the subject. Contributors use the same format without the marker.
-
-```text
-fix(wow): preserve nilable event arguments
-💎 feat(pack): generate declarations from the installed client
-💎 chore(wow): sync API with 12.1.5.70783
-```
-
-Review the staged diff before committing. Keep extracts, generated declarations, build output, game binaries, credentials, and unrelated assets out of the index. If a secret is ever committed, rotate it immediately and coordinate removal with the maintainer.
+Use `type(scope): imperative summary`, for example `feat(wow): add useCombat`. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `chore`. Explain in the body why the change is needed when the subject is not enough.
 
 ## Branches and releases
 
-`develop` is the integration branch. Start feature, fix, chore, and release branches from its current tip. Open development pull requests against `develop`.
+`develop` is the integration branch. Start feature, fix and chore branches from it and merge them back with `--no-ff`.
 
-`main` holds the released history. To ship a version:
+To release a version:
 
 1. Create `release/<version>` from `develop`.
-2. Prepare the version, run checks, and build the release from that branch.
-3. Merge the release branch into `main` with its commit history and tag the merge on `main`.
-4. Merge `main` back into `develop` so release fixes and version changes are part of the next development cycle.
+2. Set the version in `package.json`, update `CHANGELOG.md`, run every check and build a fresh project from `npm pack`.
+3. Merge the release branch into `main`, tag the merge `v<version>` and publish with `npm publish`.
+4. Merge `main` back into `develop`.
 
-## Updating WoW API support
+## Updating the WoW API
 
-Keep the previous declarations in `build/types` and run `kumi-pack wow-api --diff` after the client updates. Review removed signatures, changed payload positions, and new restrictions first. Typecheck against the new build. If the generator and adapter already support it, downstream addons can rebuild directly. Start a branch from `develop` for a small `chore(wow)` compatibility update or a `fix(wow)` change to the generator or runtime. Record the client build and the relevant changes in the commit body.
+Keep the previous declarations, run `kumi-pack wow-api --diff` against the new export, review removed and changed signatures, and record the client build in the commit body.
