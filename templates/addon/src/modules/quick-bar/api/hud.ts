@@ -1,1 +1,1 @@
-export { mountProtectedView, readCooldownTiming, snapPixel } from "@kumi/wow";
+export { mountProtectedView, readCooldownTiming, useActionBarLayout, type ActionBarPosition } from "@kumi/wow";

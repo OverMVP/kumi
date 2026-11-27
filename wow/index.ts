@@ -30,6 +30,7 @@ export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippe
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
 export { mountProtectedView } from "./protected-view";
+export { useActionBarLayout, type ActionBarLayoutOptions, type ActionBarPosition } from "./action-bar-layout";
 export { createNativePanel } from "./panel-host";
 export { scheduleVisibleFrameUpdate } from "./visible-frame-job";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";

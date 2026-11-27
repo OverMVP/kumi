@@ -205,6 +205,12 @@
     color: $text;
 }
 
+.hudLayout {
+    column-gap: 5px;
+    row-gap: 8px;
+    padding: 6px;
+}
+
 .hudTray {
     background-color: $panel;
     border: 1px solid $line;
@@ -212,6 +218,7 @@
 }
 
 .hudControl {
+    width: 28px;
     background-color: $raised;
     border: 1px solid $line;
     border-radius: 6px;
