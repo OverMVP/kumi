@@ -1,13 +1,14 @@
 import { api, createLocaleFont, createRoundedTextures } from "@kumi/wow";
 
+// Textures shipped in Assets/Art. The build copies the folder next to the addon's Lua.
 const base = "Interface\\AddOns\\__ADDON_NAME__\\Assets\\Art\\";
 const white = "Interface\\Buttons\\WHITE8X8";
-const sans = "Fonts\\ARIALN.TTF";
 
 export function artwork(name: string) {
     return { path: base + name + ".tga" };
 }
 
+/** Rounded corners and borders drawn from the art in Assets/Art. */
 export const rounded = createRoundedTextures({
     resolveArt: (radius, border) => radius === 0 ? (border ? undefined : white)
         : artwork("Round" + String(radius) + (border ? "Border" : "")).path,
@@ -23,4 +24,5 @@ export const rounded = createRoundedTextures({
     stretched: api.Enum.UITextureSliceMode.Stretched,
 });
 
-export const uiFont = createLocaleFont(sans);
+/** The UI font, with the right glyphs for the client's locale. */
+export const uiFont = createLocaleFont("Fonts\\ARIALN.TTF");

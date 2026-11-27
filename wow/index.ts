@@ -1,7 +1,7 @@
 import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
-import { frameTiming } from "./start-addon";
+import { frameTiming } from "./frame-timing";
 export { api, isSecret, reveal } from "./native";
 export { readableApi } from "./readable-api";
 export { hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
@@ -84,6 +84,8 @@ export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
 export { rawField, setRawField, weakKeys } from "./lua-table";
 export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions } from "./saved-variables";
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
+export { useViewHost, useWindow, type AppTheme } from "./app-ui";
+export { onCleanup, useCombat, useEvent, useNow, useSlashCommand } from "./hooks";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;

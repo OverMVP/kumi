@@ -8,7 +8,7 @@
   "engines": { "node": ">=24" },
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [
-    "animation", "builder", "config.ts", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
+    "animation", "builder", "config.ts", "eslint.mjs", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
     "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/addon-build.mjs", "scripts/link-addons.mjs", "templates/addon"
   ],
   "publishConfig": { "access": "public" },
