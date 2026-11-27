@@ -42,6 +42,8 @@ Import the compiled module from `@kumi/styles/<path under src>` without the modu
 
 Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 11 and 12 pixels. The compiler reports any other property, and any value it cannot draw, with the file and line.
 
+On an unprotected frame, a uniform rounded `1px` border can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat both fill and outline on the same pixel grid.
+
 ## States
 
 `:hover`, `:active`, `:focus`, `:disabled` and `:checked` change `color`, `background-color`, `border-color`, `opacity` and `background-image`:
