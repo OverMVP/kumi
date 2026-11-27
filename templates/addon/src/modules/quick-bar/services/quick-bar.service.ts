@@ -1,7 +1,7 @@
 import { Inject, Injectable, moduleScope, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
 import { addonRuntime, moduleEvents, type EventApi } from "@kumi/wow";
 import { createQuickBarHud } from "../ui/hud";
-import { QuickBarStore, type BarStoreFactory } from "../model/state";
+import { QuickBarStore, type BarStoreFactory } from "../model/quick-bar.store";
 import { createEditor } from "../ui/editor";
 
 @Injectable()

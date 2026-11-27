@@ -1,6 +1,6 @@
 import { actionAvailable, actionIcon, actionName } from "../api/actions";
 import { readItemId, readSpellId, visitBagNames, visitCollectedToys, visitPlayerSpells } from "../api/search";
-import { actionId, parseActionId, type Action, type ActionKind } from "./state";
+import { actionId, parseActionId, type Action, type ActionKind } from "../domain/actions";
 
 export interface SearchResult extends Action {
     readonly name: string;

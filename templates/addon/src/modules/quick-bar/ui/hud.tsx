@@ -9,7 +9,8 @@ import { rounded } from "../../../shared/api/native-art";
 import { Glyph } from "../../../shared/ui/Glyph";
 import { actionIcon } from "../api/actions";
 import { mountProtectedView, readCooldownTiming, useActionBarLayout, type ActionBarPosition } from "../api/hud";
-import { readSlot, slotKeys, type BarStore } from "../model/state";
+import { readSlot, slotKeys } from "../domain/slots";
+import type { BarStore } from "../model/quick-bar.store";
 import { ActionIcon } from "./ActionIcon";
 
 interface QuickBarHudProps {

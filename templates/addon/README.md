@@ -69,7 +69,8 @@ src/
 │   └── app.module.ts            Root module, imports QuickBarModule
 ├── modules/quick-bar/
 │   ├── quick-bar.module.ts      Feature dependencies and public service
-│   ├── model/                   Slot IDs, saved values, and defaults
+│   ├── domain/                  Action IDs, slot rules, and appearance limits
+│   ├── model/                   Persisted setup store and catalog search
 │   ├── services/                Feature activation and scoped mounts
 │   ├── api/                     Thin WoW catalog, persistence and host adapters
 │   └── ui/                      Actions and Appearance pages, router, and feature SCSS
@@ -147,7 +148,7 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 
 ## 6. Bind the form to saved state
 
-[The model](src/modules/quick-bar/model/state.ts) uses `defineStore("quick-bar", setup, { persist: { pick: ["state"], storage } })`. The setup function collects the saved settings in one `ref`, derives the sanitized appearance with `computed`, and returns actions alongside the reactive values. The named module provider supplies the storage adapter. Opening the store under the module scope restores saved state before the editor or HUD reads it.
+[The setup store](src/modules/quick-bar/model/quick-bar.store.ts) uses `defineStore("quick-bar", setup, { persist: { pick: ["state"], storage } })`. The setup function collects the saved settings in one `ref`, derives the sanitized appearance with `computed`, and returns actions alongside the reactive values. The named module provider supplies the storage adapter. Opening the store under the module scope restores saved state before the editor or HUD reads it. [Slot rules](src/modules/quick-bar/domain/slots.ts) handle visible slot selection and the saved action format. [Appearance rules](src/modules/quick-bar/domain/appearance.ts) provide the defaults and ranges used by the store and the form. Both operate on plain values.
 
 [The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The store publishes changed field refs after that write succeeds.
 
@@ -157,7 +158,7 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 const form = useForm<Appearance>({ defaultValues: appearanceDefaults(), values: props.store });
 const { register } = form;
 
-<RangeSetting field={register("count")} label="Slots" min={1} max={10} locked={props.locked} />
+<RangeSetting field={register("count")} label="Slots" {...appearanceRanges.count} locked={props.locked} />
 ```
 
 `useForm` uses `store.field` as its read source and guarded `store.patch` as its write source. The HUD reacts to store changes even when they come from a different caller. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.

@@ -17,7 +17,9 @@ const gameGlobals = ["_G", "CreateFrame", "UIParent", "GameTooltip", "InCombatLo
 const appOrModule = "^(?:@/|(?:\\.\\./)+)(?:app|modules)(?:/|$)";
 const higherLayers = "^(?:\\.\\./)+(?:services|ui)(?:/|$)";
 const modelDependencies = "^(?:@kumi/wow(?:-generated)?(?:/|$)|@/modules/[^/]+/(?:services|ui)(?:/|$))";
-const implementationLayers = "^(?:(?:\\.\\./)+(?:model|services|ui)(?:/|$)|@/modules/[^/]+/(?:model|services|ui)(?:/|$))";
+const implementationLayers = "^(?:(?:\\.\\./)+(?:domain|model|services|ui)(?:/|$)|@/modules/[^/]+/(?:domain|model|services|ui)(?:/|$))";
+
+const domainDependencies = "^(?:@kumi(?:/|$)|@/|(?:\\.\\./)+(?:api|app|model|modules|services|shared|ui)(?:/|$))";
 
 function restrict(patterns = [], native = false) {
     const paths = [...moduleApi, secretGuards, viewFactory];
@@ -45,6 +47,10 @@ export default [{
 }, {
     files: ["src/shared/**/*.{ts,tsx}"],
     rules: { "no-restricted-imports": restrict([{ regex: appOrModule, message: "Shared code is reusable across modules." }]) },
+}, {
+    files: ["src/modules/*/domain/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": restrict([{ regex: domainDependencies,
+        message: "Domain rules use plain data and stay independent of framework and application layers." }]) },
 }, {
     files: ["src/modules/*/model/**/*.{ts,tsx}"],
     rules: { "no-restricted-imports": restrict([{ regex: higherLayers + "|" + modelDependencies,

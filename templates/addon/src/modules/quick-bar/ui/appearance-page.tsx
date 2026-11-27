@@ -5,7 +5,7 @@ import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../shared/ui/Button";
 import { RangeInput } from "../../../shared/ui/RangeInput";
 import { Toggle } from "../../../shared/ui/Toggle";
-import { appearanceDefaults, type Appearance } from "../model/state";
+import { appearanceDefaults, appearanceRanges, type Appearance } from "../domain/appearance";
 import type { EditorContext } from "./editor-context";
 import { EditorShell } from "./editor-shell";
 
@@ -46,9 +46,9 @@ export function AppearancePage(props: EditorContext) {
     return (
         <EditorShell context={props} feedback={message} footerActions={reset} ref={props.ref}>
             <div className={styles.appearance}>
-                <RangeSetting field={register("count")} label="Slots" min={1} max={10} locked={props.locked} />
-                <RangeSetting field={register("size")} label="Icon size" min={26} max={54} locked={props.locked} />
-                <RangeSetting field={register("opacity")} label="Opacity" min={30} max={100} suffix="%" locked={props.locked} />
+                <RangeSetting field={register("count")} label="Slots" {...appearanceRanges.count} locked={props.locked} />
+                <RangeSetting field={register("size")} label="Icon size" {...appearanceRanges.size} locked={props.locked} />
+                <RangeSetting field={register("opacity")} label="Opacity" {...appearanceRanges.opacity} suffix="%" locked={props.locked} />
                 <div className={styles.setting}>
                     <span className={styles.settingLabel}>Orientation</span>
                     <Button width={123} label="Horizontal" checked={computed(() => !vertical.value.value)}

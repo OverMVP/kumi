@@ -2,7 +2,8 @@
 import { Module, ModuleType, moduleScope, ok } from "@kumi/core";
 import { addonRuntime, moduleEvents } from "@kumi/wow";
 import { createQuickBarStorage } from "./api/storage";
-import { defineQuickBarStore, quickBarDefaults, QuickBarStore, readAppearance } from "./model/state";
+import { readAppearance } from "./domain/appearance";
+import { defineQuickBarStore, quickBarDefaults, QuickBarStore } from "./model/quick-bar.store";
 import { QuickBarService } from "./services/quick-bar.service";
 
 function createQuickBarStoreFactory(this: void) {

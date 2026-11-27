@@ -6,7 +6,7 @@ import { rounded, uiFont } from "../../../shared/api/native-art";
 import { rangeSkin } from "../../../shared/ui/RangeInput";
 import { searchSkin, styleSearchInput } from "../../../shared/ui/SearchField";
 import { createEditorHost } from "../api/editor-host";
-import type { BarStore } from "../model/state";
+import type { BarStore } from "../model/quick-bar.store";
 
 import { ActionsPage } from "./actions-page";
 import { AppearancePage } from "./appearance-page";

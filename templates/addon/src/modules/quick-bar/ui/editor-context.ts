@@ -1,7 +1,7 @@
 import type { NodeRef, RuntimeScope } from "@kumi/core";
 import type { ReadonlyRef } from "@kumi/state";
 import type { EventApi } from "@kumi/wow";
-import type { BarStore } from "../model/state";
+import type { BarStore } from "../model/quick-bar.store";
 
 
 export type EditorPage = "/actions" | "/appearance";
