@@ -484,9 +484,41 @@ function nativeSizePairs() {
     value(mounted.dispose());
 }
 
+function directKeyedButtons() {
+    const test = fixture();
+    const keys = ref(["a", "b"]);
+    const firstRef = test.capture("a");
+    const secondRef = test.capture("b");
+    const allocated = test.metrics.created;
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+        width: 60, height: 20, style: { display: "flex", gap: 3 }, ref: test.capture("root"),
+    }, jsxList(() => keys.value.map(key => createElement("button", {
+        key, value: "", unstyled: true, directKeyedLayout: true, width: 10, height: 8, ref: key === "a" ? firstRef : secondRef,
+    }))))));
+    test.drain();
+    const root = test.get("root");
+    const first = test.get("a");
+    const second = test.get("b");
+    check(test.metrics.created === allocated + 3 && first.parent === root && second.parent === root,
+        "Two direct keyed buttons allocate only their two frames and the root");
+    rect(first, root, 0, 0, 10, 8, "The first button is an immediate flex item");
+    rect(second, root, 13, 0, 10, 8, "The flex gap is applied once between direct buttons");
+    keys.value = ["b", "a"];
+    test.drain();
+    check(test.get("a") === first && test.get("b") === second && test.metrics.created === allocated + 3,
+        "Reordering retains both buttons and refs");
+    rect(first, root, 13, 0, 10, 8, "The kept button moves to its new position");
+    keys.value = ["a"];
+    test.drain();
+    check(!second.IsShown() && test.get("a") === first, "A removed direct row hides and the retained sibling keeps its native frame");
+    value(mounted.dispose());
+    check(!first.IsShown(), "A disposed direct row hides its native frame");
+}
+
 flexAndBorderBox();
 gridAndPosition();
 nativeSizePairs();
+directKeyedButtons();
 clippingAndManualContent();
 scrolling();
 reactiveDisplay();

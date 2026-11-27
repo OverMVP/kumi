@@ -9,6 +9,7 @@ interface ButtonProps {
     accessibleLabel?: string;
     checked?: Binding<boolean>;
     disabled?: Binding<boolean>;
+    directKeyedLayout?: true;
     classes?: ClassNames;
     onClick(this: void): void;
     onReceiveDrag?(this: void): void;
@@ -21,7 +22,8 @@ export function Button(props: ButtonProps) {
     const ariaLabel = accessibleLabel ?? (typeof label === "string" ? label : undefined);
     return (
         <button unstyled width={width} height={height} ariaLabel={ariaLabel} checked={checked}
-            disabled={disabled} onClick={onClick} onReceiveDrag={props.onReceiveDrag} nodeRef={props.ref} className={classes ?? styles.control}>
+            disabled={disabled} onClick={onClick} onReceiveDrag={props.onReceiveDrag} nodeRef={props.ref}
+            directKeyedLayout={props.directKeyedLayout} className={classes ?? styles.control}>
             {label === undefined ? children : <span width={width - 8} height={height} align="CENTER" value={label} />}
         </button>
     );

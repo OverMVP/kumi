@@ -221,6 +221,8 @@ interface NativeProps {
         secureAction?: Binding<ActionSlot | undefined>;
         /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
         deferContentUntilShown?: true;
+        /** Lay out this keyed button directly in its parent CSS container. */
+        directKeyedLayout?: true;
         onReceiveDrag?(this: void): Result<boolean> | void;
         onMove?(this: void, x: number, y: number): void;
         onMoveEnd?(this: void, x: number, y: number): void;

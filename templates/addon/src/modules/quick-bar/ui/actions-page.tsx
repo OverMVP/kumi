@@ -32,7 +32,7 @@ interface SlotButtonProps {
 function SlotButton(props: SlotButtonProps) {
     const select = () => props.select(props.index);
     return (
-        <Button width={42} height={42} classes={styles.slot} checked={props.checked} ref={props.ref}
+        <Button directKeyedLayout width={42} height={42} classes={styles.slot} checked={props.checked} ref={props.ref}
             accessibleLabel={"Slot " + String(props.index + 1)} onClick={select} onReceiveDrag={select}>
             <ActionIcon size={36} reduced={props.reduced} read={() => actionIcon(readSlot(props.stored.value))} />
         </Button>
@@ -150,7 +150,7 @@ export function ActionsPage(props: EditorContext) {
                 <div className={styles.results}>
                     <span className={styles.copy} shown={empty} value={emptyText} />
                     {results.value.map(row => (
-                        <Button key={row.id} width={486} height={42} classes={styles.result}
+                        <Button key={row.id} directKeyedLayout width={486} height={42} classes={styles.result}
                             checked={computed(() => row.id === actionId.value)} accessibleLabel={row.name}
                             onClick={() => { actionId.value = row.id; }}>
                             <div className={styles.resultBody}>

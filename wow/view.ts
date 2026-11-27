@@ -3,7 +3,7 @@ import { bindValue } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
 import { attachMediaReads, markMediaReads, type MediaRead } from "../src/media-query";
-import { ownedMap, ownedSet, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
+import { ownedArray, ownedMap, ownedSet, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { ref } from "../src/reactivity";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -1524,9 +1524,21 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
     });
     return node.props.mount(scope, {
         mount: (tree, rowScope): Result<{ item?: NativeLayoutItem; logical: LogicalGroup }> => {
+            const row = mountLogicalGroup(rowScope, logical, false);
+            if (tree.kind === "button" && tree.props.directKeyedLayout === true && tree.props.anchor === undefined
+                && tree.props.secureAction === undefined && tree.props.style?.position !== "absolute"
+                && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
+                // Keep the item detached until the keyed reconciler publishes its order.
+                const detached: NativeLayoutGroup = {
+                    children: ownedArray(), enqueue: flow.enqueue, visibility: flow.visibility, textMeasure: flow.textMeasure,
+                };
+                const failure = mountChild(parent, tree, rowScope, options, row, motion, environment, detached, typography);
+                if (failure !== undefined) return failure;
+                const item = detached.children[0];
+                return item instanceof NativeLayoutItem ? ok({ item, logical: row }) : fail("Direct keyed button did not attach to its layout");
+            }
             const frame = createFrame("Frame", undefined, parent);
             const style = "style" in tree.props ? tree.props.style : undefined;
-            const row = mountLogicalGroup(rowScope, logical, false);
             if (style && "position" in style && style.position === "absolute") {
                 frame.SetAllPoints(parent);
                 rowScope.onDispose(() => frame.Hide());

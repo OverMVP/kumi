@@ -28,6 +28,8 @@ Pass `cssFlow: true` in the native mount options to enable normal flow and CSS p
 
 Without `cssFlow`, only flex and grid lay children out, and an element without `anchor` is centered on its parent.
 
+A plain keyed `button` inside a CSS container can use `directKeyedLayout` to participate in the parent flow directly. Its keyed scope still owns the button and its children. The renderer uses the standard row host for protected buttons, explicit anchors, absolute positioning and styles with live layout variants.
+
 Borders use pixel widths and colors for the entire box or individual sides. Border widths are part of the content inset alongside padding. The outer frame retains its selected size. The client paints each edge inside the box and applies the host's registered rounded mask. Background images take a local client texture path or a Blizzard atlas. Pass the existing rounded-texture registry as `rounded` in the native mount options. A radius on its own can be read by a custom native paint factory. CSS creates a mask when it owns a border or background on that element, including a background that appears in a state.
 
 For native CSS border paint, `1px` draws one physical display pixel; wider strokes round to a whole number of physical pixels. The authored widths still define content insets in layout units. The renderer measures the current display and effective frame scale, and recalculates border paint on `UI_SCALE_CHANGED` and `DISPLAY_SIZE_CHANGED`. When you supply pre-painted borders through `nativeRoundedArt` or hand-position a protected frame, the addon owns its art thickness and pixel alignment.
