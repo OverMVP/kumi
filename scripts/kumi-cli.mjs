@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { constants, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { linkAddons } from "./link-addons.mjs";
 
@@ -9,6 +9,8 @@ const sdk = fileURLToPath(new URL("../", import.meta.url));
 const { name, version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 const template = join(sdk, "templates", "addon");
 const usage = "Usage: kumi init <AddonName> | kumi pack <kumi-pack arguments> | kumi link <build-dir> <AddOns-dir> [--dry-run] | kumi --version";
+
+const TEMPLATE_TEXT_EXTENSIONS = new Set([".css", ".json", ".md", ".mjs", ".scss", ".toc", ".ts", ".tsx"]);
 
 function init(destination) {
     const target = resolve(destination);
@@ -29,7 +31,13 @@ function init(destination) {
             if (entry.isDirectory()) {
                 mkdirSync(output);
                 copy(source, output);
-            } else if (entry.isFile()) writeFileSync(output, fill(readFileSync(source, "utf8")), { flag: "wx" });
+            } else if (entry.isFile()) {
+                if (entry.name === "gitignore" || TEMPLATE_TEXT_EXTENSIONS.has(extname(entry.name))) {
+                    writeFileSync(output, fill(readFileSync(source, "utf8")), { flag: "wx" });
+                } else {
+                    copyFileSync(source, output, constants.COPYFILE_EXCL);
+                }
+            }
         }
     }
     mkdirSync(target);

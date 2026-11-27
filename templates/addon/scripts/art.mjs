@@ -56,7 +56,6 @@ export function writeArt(addon) {
         write("Corner" + radius, (x, y) => !disk(x - center, y - center, radius - 1));
     }
     write("Dot", (x, y) => disk(x, y, 15));
-    write("Close", (x, y) => line(x, y, -9, -9, 9, 9, 1.65) || line(x, y, -9, 9, 9, -9, 1.65));
     write("Search", (x, y) => (disk(x + 2.8, y + 2.8, 9) && !disk(x + 2.8, y + 2.8, 6.4))
         || line(x, y, 3.2, 3.2, 12, 12, 1.5));
     write("Grip", (x, y) => [-7, 0, 7].some(row => disk(Math.abs(x) - 4, y - row, 2)));

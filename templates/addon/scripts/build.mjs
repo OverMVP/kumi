@@ -1,6 +1,6 @@
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -67,7 +67,8 @@ if (mode === "build") {
     const addon = "build/addons/__ADDON_NAME__";
     mkdirSync(addon, { recursive: true });
     pack("compile", "src/app/main.ts", "--tsconfig", "tsconfig.json", "--addon-entry",
-        "--compile-output", addon + "/__ADDON_NAME__.lua");
+        "--addon-assets-dir", addon, "--compile-output", addon + "/__ADDON_NAME__.lua");
+    if (existsSync("Assets")) cpSync("Assets", join(addon, "Assets"), { recursive: true });
     writeArt(addon);
     const sourceToc = "__ADDON_NAME__.toc";
     const outputToc = addon + "/__ADDON_NAME__.toc";

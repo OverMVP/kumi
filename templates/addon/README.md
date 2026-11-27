@@ -39,15 +39,16 @@ npm run build -- --toc 16001
 
 The Forever target writes `## Interface: 16001` to the built TOC. An explicit `--toc` number takes priority over either target. Both options leave the source TOC in place. Build with one target at a time per project. Use `_forever_/Interface/AddOns` in the link command when testing on Forever.
 
-The build produces this folder. Keep the Lua file, TOC, and `Art/` together.
+The build produces this folder. Keep the whole addon folder together so the Lua can find its textures.
 
 ```text
 build/addons/__ADDON_NAME__/
 ├── __ADDON_NAME__.toc
 ├── __ADDON_NAME__.lua
-└── Art/
-    ├── Search.tga
-    └── …
+├── Art/
+│   ├── Search.tga
+│   └── …
+└── KumiGenerated/Assets/     Converted image imports
 ```
 
 For a development install on Windows, create a junction in your client’s `Interface/AddOns` directory. Subsequent builds update the linked addon. For a standalone install, copy the built folder into the same directory. The link command checks for a built folder with a matching TOC and refuses to replace an existing addon folder.
@@ -159,7 +160,15 @@ Media rules use plain local classes. The compiler reports unsupported queries an
 
 ### Package textures
 
-[The texture generator](scripts/art.mjs) writes TGA icons and rounded surfaces to the addon's `Art/` directory during the build. [The shared art adapter](src/shared/api/native-art.ts) resolves them under `Interface\\AddOns\\__ADDON_NAME__\\Art\\`. Add a glyph by registering its name and shape in `writeArt` and passing that name to `Glyph`. [The feature's ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) displays WoW texture IDs and plays a scoped assignment animation that respects reduced motion.
+[Glyph](src/shared/ui/Glyph.tsx) imports [the close icon PNG](src/shared/assets/close.png) and passes the image to JSX. To add your own image, put the file in `src/shared/assets`, import it relative to its component, and use it as the `src` of an `<image>`. The native compiler converts it to a WoW texture in `KumiGenerated/Assets` during `npm run build`.
+
+```tsx
+import closeIcon from "../assets/close.png";
+
+<image src={closeIcon} width={17} height={17} />;
+```
+
+[The texture generator](scripts/art.mjs) still builds variants for the rounded surfaces in `Art/`. [ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) shows the other common case, a texture that comes from the game as a FileID.
 
 ## 6. Bind the form to saved state
 

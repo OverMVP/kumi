@@ -51,14 +51,14 @@ Addons that already ship textures under the `Round` naming convention can keep p
 
 ## Build native image assets
 
-The starter shows a texture supplied by the game. To import artwork in an addon you own, add `node_modules/@overmvp/kumi/src/image-imports.d.ts` to the project's `tsconfig.json` `files` list. Keep the image under the project root and use a relative default import in TSX.
+The npm starter already compiles and packages local images. Its [Glyph component](../templates/addon/src/shared/ui/Glyph.tsx) imports a PNG from the shared assets folder. Add a file under the project root and import it by relative path.
 
-For converted artwork, pass the final addon output folder with `--addon-assets-dir`. Add these arguments to the starter's `pack("compile", ...)` call in `scripts/build.mjs`.
+If you drive the compiler yourself, pass the final addon output folder with `--addon-assets-dir`.
 
 ```sh
 npm exec -- kumi pack compile src/app/main.ts --tsconfig tsconfig.json --addon-entry --addon-assets-dir build/addons/MyAddon --compile-output build/addons/MyAddon/MyAddon.lua
 ```
 
-The compiler places converted images in `KumiGenerated/Assets` under that folder. Ship those generated textures alongside the Lua and TOC. Identical source bytes resolve to one generated texture. A ready-to-use uncompressed, power-of-two TGA imported from the project-level `Assets` directory keeps its relative path. Copy that `Assets` directory to the addon output when using direct textures.
+The compiler places converted images in `KumiGenerated/Assets` under that folder. Ship those generated textures alongside the Lua and TOC. Identical source bytes resolve to one generated texture. A ready-to-use uncompressed, power-of-two TGA imported from the project-level `Assets` directory keeps its relative path. The starter copies that directory to the addon output. A custom build needs to copy it as well.
 
 For one manual conversion, run `npm exec -- kumi pack image ./portrait.webp --image-output ./build/portrait.tga`. Add `--check` to verify an existing output.
