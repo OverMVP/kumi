@@ -45,7 +45,7 @@ The build produces this folder. Keep the whole addon folder together so the Lua 
 build/addons/__ADDON_NAME__/
 ├── __ADDON_NAME__.toc
 ├── __ADDON_NAME__.lua
-├── Art/
+├── Assets/Art/
 │   ├── Search.tga
 │   └── …
 └── KumiGenerated/Assets/     Converted image imports
@@ -149,7 +149,7 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 }
 ```
 
-[The build script](scripts/build.mjs) discovers files ending in `.module.scss` and emits typed style modules under `build/styles`. For example, import `QuickBar.module.scss` from `@kumi/styles/modules/quick-bar/ui/QuickBar`. Edit the hover color and rebuild to see it in the client.
+Kumi makes every `.module.scss` under `src/` available under `@kumi/styles`. For example, import `QuickBar.module.scss` from `@kumi/styles/modules/quick-bar/ui/QuickBar`. Edit the hover color and rebuild to see it in the client.
 
 ### Adapt the layout
 
@@ -173,7 +173,7 @@ import closeIcon from "../assets/close.png";
 <image src={closeIcon} width={17} height={17} />;
 ```
 
-[The texture generator](scripts/art.mjs) still builds variants for the rounded surfaces in `Art/`. [ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) shows the other common case, a texture that comes from the game as a FileID.
+The demo includes ready-to-use artwork in `Assets/Art/`. Kumi ships `Assets/` along with the addon. [ActionIcon](src/modules/quick-bar/ui/ActionIcon.tsx) shows the other common case, a texture that comes from the game as a FileID.
 
 ## 6. Bind the form to saved state
 

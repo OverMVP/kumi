@@ -1,6 +1,6 @@
 import { api, createLocaleFont, createRoundedTextures } from "@kumi/wow";
 
-const base = "Interface\\AddOns\\__ADDON_NAME__\\Art\\";
+const base = "Interface\\AddOns\\__ADDON_NAME__\\Assets\\Art\\";
 const white = "Interface\\Buttons\\WHITE8X8";
 const sans = "Fonts\\ARIALN.TTF";
 

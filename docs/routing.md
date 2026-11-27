@@ -79,14 +79,6 @@ A layout receives `{ context, children }`. The router renders the page, then app
 
 ## Discover routes
 
-From the generated project, run:
-
-```sh
-npm exec -- kumi pack routes
-```
-
-The generator and the native addon's app route integration both read `src/app/routes`.
-
-The generated `build/routes/index.ts` exports the initialized router, and `build/routes/paths.ts` exports `RoutePath`. Kumi Demo already runs this command during `npm run check` and `npm run build`. Import `RoutePath` as a type in route modules. Call `router.value.has(path)` before using a string received from outside the application. Use `--dev` for `.kumi/routes` or `--check` to verify the generated registry.
+After adding or moving a route under `src/app/routes`, run `npm run check`. Kumi updates the router during check and build. Import the router from `@kumi/routes` and `RoutePath` from `@kumi/routes/paths`. Call `router.value.has(path)` before using a string received from outside the application.
 
 If a feature needs its own Lua file or on-demand loading, configure [bundle placement](shared-lua-runtime.md) in addition to routes.

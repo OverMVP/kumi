@@ -3,12 +3,18 @@ import { spawnSync } from "node:child_process";
 import { constants, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { linkAddons } from "./link-addons.mjs";
 
 const sdk = fileURLToPath(new URL("../", import.meta.url));
 const { name, version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 const template = join(sdk, "templates", "addon");
-const usage = "Usage: kumi init <AddonName> | kumi pack <kumi-pack arguments> | kumi link <build-dir> <AddOns-dir> [--dry-run] | kumi --version";
+const usage = `Usage:
+  kumi init <AddonName>
+  kumi check [--types-only]
+  kumi build [--target retail|forever] [--toc number]
+  kumi link <AddOns-dir> [--dry-run]
+  kumi --version`;
 
 const TEMPLATE_TEXT_EXTENSIONS = new Set([".css", ".json", ".md", ".mjs", ".scss", ".toc", ".ts", ".tsx"]);
 
@@ -54,13 +60,26 @@ function run(command, args, env) {
     if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-function pack(args) {
-    const target = resolve("build", "toolchain");
+function createPackRunner(workspace) {
+    const target = join(workspace, "build", "toolchain");
     const env = { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: "1", UV_THREADPOOL_SIZE: "1" };
-    run("cargo", ["build", "--locked", "--jobs", "1", "--manifest-path", join(sdk, "builder", "Cargo.toml")], env);
     const packer = join(target, "debug", process.platform === "win32" ? "kumi-pack.exe" : "kumi-pack");
-    run(packer, [ ...(args.includes("--workspace") ? [] : ["--workspace", process.cwd()]),
-        ...(args.includes("compile") && !args.includes("--sdk-root") ? ["--sdk-root", sdk] : []), ...args], env);
+    let ready = false;
+    return args => {
+        if (!ready) {
+            run("cargo", ["build", "--locked", "--jobs", "1", "--manifest-path", join(sdk, "builder", "Cargo.toml")], env);
+            ready = true;
+        }
+        run(packer, [ ...(args.includes("--workspace") ? [] : ["--workspace", workspace]),
+            ...(args.includes("compile") && !args.includes("--sdk-root") ? ["--sdk-root", sdk] : []), ...args], env);
+    };
+}
+
+function link(args) {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { "dry-run": { type: "boolean" } } });
+    if (positionals.length === 1) linkAddons(join("build", "addons"), positionals[0], values["dry-run"]);
+    else if (positionals.length === 2) linkAddons(positionals[0], positionals[1], values["dry-run"]);
+    else throw new Error(usage);
 }
 
 const [command, ...args] = process.argv.slice(2);
@@ -68,10 +87,14 @@ try {
     if (command === "--version") console.log(version);
     else if (command === undefined || command === "--help" || command === "-h") console.log(usage);
     else if (command === "init" && args.length === 1 && !args[0].startsWith("-")) init(args[0]);
-    else if (command === "pack" && args.length > 0) pack(args);
-    else if (command === "link" && (args.length === 2 || args.length === 3 && args[2] === "--dry-run")) {
-        linkAddons(args[0], args[1], args[2] === "--dry-run");
-    }
+    else if (command === "check" || command === "build") {
+        const { checkAddon, buildAddon } = await import("./addon-project.mjs");
+        const workspace = process.cwd();
+        const pack = createPackRunner(workspace);
+        if (command === "check") checkAddon(workspace, args, pack, run);
+        else buildAddon(workspace, args, pack);
+    } else if (command === "pack" && args.length > 0) createPackRunner(process.cwd())(args);
+    else if (command === "link") link(args);
     else throw new Error(usage);
 } catch (error) {
     console.error(`kumi: ${error.code === "EEXIST" ? "The destination already exists. Choose a new directory." : error.message}`);
