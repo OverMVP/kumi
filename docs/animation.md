@@ -8,11 +8,13 @@ import { watch } from "@kumi/state";
 import { useAnimation } from "@kumi/wow";
 
 export function GreetingCard(props: GreetingCardProps) {
-    const pop = useAnimation(presets.popIn({ scale: 1.08 }));
-    watch(() => props.waves.value, () => { pop.play(); });
-    return <span value={props.message} ref={pop.ref} />;
+    const refresh = useAnimation(presets.fadeIn({ from: 0.25, duration: 0.3 }));
+    watch(() => props.waves.value, () => { refresh.play(); });
+    return <span value={props.message} ref={refresh.ref} />;
 }
 ```
+
+Animate text with alpha: `fadeIn`, `flash`, `pulse`, `glimmer`. Scale presets such as `popIn` stretch a font string's glyphs; use them on icons and frames.
 
 `useAnimation(spec)` returns a `ref` for the element and `play()`. Pass `{ autoplay: true }` to play when the element mounts.
 

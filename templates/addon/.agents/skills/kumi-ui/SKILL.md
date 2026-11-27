@@ -63,9 +63,11 @@ const form = useForm<Settings>({ defaultValues: DEFAULTS, values: store, commit:
 ## Animation
 
 ```tsx
-const pop = useAnimation(presets.popIn());
-watch(() => count.value, () => { pop.play(); });
-<span ref={pop.ref} value={label} />
+const refresh = useAnimation(presets.fadeIn({ from: 0.25 }));
+watch(() => count.value, () => { refresh.play(); });
+<span ref={refresh.ref} value={label} />
 ```
+
+Text: alpha presets (`fadeIn`, `flash`, `pulse`). Scale presets (`popIn`, `hop`) on icons and frames only: scaling text stretches it.
 
 Reusable controls go in `src/shared/ui` and take everything through props.
