@@ -51,6 +51,10 @@ Some actions, such as using an item or casting a spell, need a protected button 
 
 `secureAction` takes `{ kind: "item" | "spell" | "toy", id }`, or a binding of one. Put such buttons in a module view: Kumi mounts views as protected views and delays changes during combat until combat ends. Use `readCooldownTiming(kind, id)` and `<cooldown value={timing} />` for the cooldown swipe.
 
+Use `secureMacro` on a button for text that must run from its hardware click, such as an item followed by the inventory slot it targets. Each button takes one of `secureMacro` and `secureAction`. Macro changes wait for the end of combat. A `cooldown` can take a `swipeTexture` for a custom dial, with CSS `color` as its tint.
+
+Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
+
 ## Combat
 
 During combat the game blocks changes to protected frames. `useCombat()` tells you when combat is on, so you can disable buttons. Loading a demand plugin waits for the end of combat.
