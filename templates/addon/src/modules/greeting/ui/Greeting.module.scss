@@ -6,7 +6,9 @@
     gap: 6px;
 }
 
+// Room for two lines, so the panel keeps its height when the text gets shorter.
 .message {
+    height: 36px;
     font-size: 15px;
     text-align: left;
     color: $text;
@@ -16,6 +18,12 @@
     font-size: 13px;
     text-align: left;
     color: $gold;
+}
+
+.notice {
+    font-size: 12px;
+    text-align: left;
+    color: $muted;
 }
 
 .hud {

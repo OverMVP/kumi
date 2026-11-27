@@ -1,25 +1,29 @@
 import type { Binding, NodeRef } from "@kumi/core";
 import { presets } from "@kumi/animation";
-import { watch, type ReadonlyRef } from "@kumi/state";
+import { computed, watch, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/greeting/ui/Greeting";
 import { useAnimation } from "@kumi/wow";
 
 interface GreetingCardProps {
     readonly message: Binding<string>;
     readonly money: Binding<string>;
-    /** Changes of this value play a short pop on the message. */
+    /** A short note under the money, such as why an action did not work. Hidden while empty. */
+    readonly notice: ReadonlyRef<string>;
+    /** Each change fades the message in again. */
     readonly waves: ReadonlyRef<number>;
     readonly ref?: NodeRef<"frame">;
 }
 
 /** The greeting text and the player's money. */
 export function GreetingCard(props: GreetingCardProps) {
-    const pop = useAnimation(presets.popIn({ scale: 1.08 }));
-    watch(() => props.waves.value, () => { pop.play(); });
+    // Fade the new text in. Text uses alpha, not scale: scaling a font string stretches its glyphs.
+    const refresh = useAnimation(presets.fadeIn({ from: 0.25, duration: 0.3 }));
+    watch(() => props.waves.value, () => { refresh.play(); });
     return (
         <div className={styles.card} nodeRef={props.ref}>
-            <span className={styles.message} value={props.message} ref={pop.ref} />
+            <span className={styles.message} value={props.message} ref={refresh.ref} />
             <span className={styles.money} value={props.money} />
+            <span className={styles.notice} value={props.notice} shown={computed(() => props.notice.value !== "")} />
         </div>
     );
 }
