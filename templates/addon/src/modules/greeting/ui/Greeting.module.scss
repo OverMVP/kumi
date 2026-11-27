@@ -1,0 +1,97 @@
+@use "../../../shared/styles/tokens" as *;
+
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.message {
+    font-size: 15px;
+    text-align: left;
+    color: $text;
+}
+
+.money {
+    font-size: 13px;
+    text-align: left;
+    color: $gold;
+}
+
+.hud {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 280px;
+    padding: 10px 12px 12px;
+    background-color: $panel;
+    border: 1px solid $line;
+    border-radius: 8px;
+}
+
+.hudHeader {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 24px;
+}
+
+.hudTitle {
+    flex-grow: 1;
+    font-size: 14px;
+    text-align: left;
+    color: $muted;
+}
+
+.iconButton {
+    width: 26px;
+    min-width: 26px;
+    height: 24px;
+}
+
+.grip {
+    width: 20px;
+    height: 20px;
+}
+
+.footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.spacer { flex-grow: 1; }
+
+.settings {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 32px;
+}
+
+.rowLabel {
+    width: 120px;
+    font-size: 14px;
+    text-align: left;
+    color: $text;
+}
+
+.hint {
+    font-size: 13px;
+    text-align: left;
+    color: $muted;
+}
+
+.overview {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+}

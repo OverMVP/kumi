@@ -1,0 +1,93 @@
+@use "../styles/tokens" as *;
+
+.button {
+    height: 28px;
+    min-width: 72px;
+    border: 1px solid $line;
+    border-radius: 4px;
+    background-color: $control;
+    font-size: 14px;
+    color: $text;
+}
+
+.button:hover { background-color: $raised; }
+.button:checked { background-color: $selected; border-color: $gold; }
+.button:disabled { opacity: 0.55; }
+
+.primary {
+    height: 28px;
+    min-width: 96px;
+    border: 1px solid $gold;
+    border-radius: 4px;
+    background-color: $gold-dark;
+    font-size: 14px;
+    color: $text;
+}
+
+.primary:hover { background-color: #ad7528; }
+.primary:disabled { opacity: 0.55; }
+
+.label {
+    position: absolute;
+    inset: 0 6px;
+    text-align: center;
+}
+
+.glyph {
+    width: 16px;
+    height: 16px;
+    color: $muted;
+}
+
+.switch {
+    width: 46px;
+    height: 22px;
+    border: 1px solid $edge;
+    border-radius: 11px;
+    background-color: $control;
+}
+
+.switch:checked { border-color: $gold; background-color: $selected; }
+.switch:disabled { opacity: 0.55; }
+
+.knobOff, .knobOn {
+    position: absolute;
+    top: 3px;
+    width: 16px;
+    height: 16px;
+}
+
+.knobOff { left: 3px; color: $muted; }
+.knobOn { right: 3px; color: $gold; }
+
+.choice {
+    display: flex;
+    gap: 6px;
+}
+
+.slider {
+    width: 220px;
+    height: 24px;
+}
+
+.track {
+    height: 6px;
+    background-color: $line;
+}
+
+.fill {
+    height: 6px;
+    background-color: $gold;
+}
+
+.thumb {
+    width: 16px;
+    height: 16px;
+    color: $gold;
+}
+
+.sliderCaption {
+    text-align: left;
+    font-size: 13px;
+    color: $muted;
+}
