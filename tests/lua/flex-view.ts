@@ -1,4 +1,5 @@
-import { Fragment, createElement, jsxMap, ref, type CooldownValue, type Result } from "../../src";
+import { Fragment, createElement, jsxMap, ref, type CooldownValue, type Result, type StyleClass } from "../../src";
+import { Link, withNavigation } from "../../router";
 import { computed, defineStore, readonly, storeToRefs } from "../../state";
 import type { FrameDriver, FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
@@ -10,7 +11,7 @@ import { mountNative } from "../../wow/view";
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 
-type Script = (this: void, region: FixtureRegion, width: number, height: number) => void;
+type Script = (this: void, region: FixtureRegion, first: number | string, second: number | boolean) => void;
 type Point = { point: string; parent: FixtureRegion; relative: string; x: number; y: number };
 
 interface Metrics {
@@ -60,6 +61,7 @@ class FixtureRegion {
         if (callback === undefined) this.hooks.delete(name);
         else this.hooks.set(name, callback);
     }
+    Click() { this.hooks.get("OnClick")?.(this, "LeftButton", false); }
     GetEffectiveScale() { return 1; }
     GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.width, this.height); }
     ClearAllPoints() {
@@ -450,11 +452,50 @@ function optionalCooldowns() {
     check(mounted.dispose().ok && owner.dispose().ok && test.failures.length === 0, "Dispose cooldown bindings");
 }
 
+function sidebarLinks() {
+    const test = scene();
+    const refs = handles();
+    const path = ref("/settings");
+    const pages = ref(["/settings", "/profiles"]);
+    const button: StyleClass = { className: "button", display: "flex", width: "fit-content", height: 20 };
+    const row: StyleClass = { className: "row", width: "100%", padding: [0, 8] };
+    const selected: StyleClass = { className: "selected", height: 24 };
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () => value(withNavigation({
+        path,
+        navigate: next => { path.value = next; },
+    }, () => createElement("div", { width: 120, style: { display: "flex", flexDirection: "column" } },
+        jsxMap(() => pages.value, page => page, page => createElement(Link, {
+            to: page,
+            className: page === "/settings" ? [button, row] : active => active ? [button, row, selected] : [button, row],
+        }, createElement("span", { value: "Profiles and presets", ref: page === "/settings" ? refs.capture("label") : undefined }))),
+    ), protect))));
+    const visibleButtons = () => test.metrics.created.filter(frame => frame.GetObjectType() === "Button" && frame.shown);
+    test.drain();
+    const before = visibleButtons();
+    check(before.length === 2 && before.every(frame => frame.width === 120), "Navigation rows stretch over a fit-content base class");
+    check(refs.read("label").width === 80 && refs.read("label").point?.x === 8,
+        "The sidebar label stays in flow at its natural width");
+
+    before[1].Click();
+    test.drain();
+    const after = visibleButtons();
+    check(path.value === "/profiles", "A link in a keyed row navigates on click");
+    check(after.length === 2 && after[0] === before[0],
+        `Changing a link class preserves the other row (visible ${after.length}, old shown ${before[1].shown}, failures ${test.failures.join(", ")})`);
+    check(after[1].height === 24, "The active link class updates native layout");
+    pages.value = [...pages.value, "/help"];
+    test.drain();
+    check(visibleButtons().length === 3 && visibleButtons().every(frame => frame.width === 120) && test.failures.length === 0,
+        "Dynamically added links inherit the router context and row width");
+    check(mounted.dispose().ok, "Dispose the navigation rows");
+}
+
 mixedChildren();
 keyedChildren();
 gridChildren();
 fontRetry();
 protectedBoundaries();
 optionalCooldowns();
+sidebarLinks();
 
 print("Native flex and grid geometry, reactive rows, protection and disposal passed");

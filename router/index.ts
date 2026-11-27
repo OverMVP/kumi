@@ -5,6 +5,7 @@ import { collectRoutes, renderRoute, type RouteLayoutProps } from "./routes";
 
 export type { RouteContext, RouteLayoutProps } from "./routes";
 export { useNavigation, withNavigation, type Navigation } from "./navigation";
+export { Link, type LinkProps } from "./link";
 export { RouterView, onActivated, onDeactivated, withRouterHost, type RoutePage, type RouterHost } from "./router-view";
 
 type PageFactory<Context> = (this: void, context: Context) => UIElement;
