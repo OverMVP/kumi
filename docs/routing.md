@@ -23,6 +23,8 @@ const routes = createRouter({
 
 Check the returned `Result` before using `routes.value.render(path, context)`. Use a view scope to own the mounted controls and a separate activity scope for work that should pause when the user leaves the page. Kumi Demo creates each route the first time it is opened and reuses its native controls on later visits.
 
+Views that need the current route or a navigation action can call `useNavigation<RoutePath>()` from `@kumi/router`. The host supplies the state with `withNavigation` during view setup. The hook returns a `Result` and the successful value contains a reactive `path` and typed `navigate`. Each editor supplies its own state.
+
 ## Page and layout
 
 For file-based routes add `page.tsx` to each directory, and `layout.tsx` where descendants should share a shell. The build drops parenthesized group names from the public URL.
@@ -82,6 +84,8 @@ From the generated project, run:
 ```sh
 npm exec -- kumi pack routes --routes-dir src/routes
 ```
+
+The route generation command accepts a workspace-relative `--routes-dir` and defaults to `routes/`. The native addon's app route integration looks under `src/app/routes`. Kumi Demo sets its route directory explicitly because it keeps its two pages inside the Quick Bar feature.
 
 The generated `build/routes/index.ts` exports the initialized router, and `build/routes/paths.ts` exports `RoutePath`. Kumi Demo already runs this command for its feature `views/` during `npm run check` and `npm run build`. Import `RoutePath` as a type in route modules. Call `router.value.has(path)` before using a string received from outside the application. Use `--dev` for `.kumi/routes` or `--check` to verify the generated registry.
 

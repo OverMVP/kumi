@@ -1,4 +1,5 @@
-import { fail, ok, withReactiveScope, type Result, type Runtime, type RuntimeScope, type UIElement } from "@kumi/core";
+import { fail, formatFailure, ok, withReactiveScope, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
+import { withNavigation } from "@kumi/router";
 import { router } from "@kumi/routes";
 import type { RoutePath } from "@kumi/routes/paths";
 import { ref, storeToRefs } from "@kumi/state";
@@ -12,7 +13,7 @@ import { searchSkin, styleSearchInput } from "../../../shared/ui/SearchField";
 import { createEditorHost } from "../api/editor-host";
 import type { BarStore } from "../model/quick-bar.store";
 import type { PageActivation } from "../ui/editor-context";
-import { EditorLayout } from "../views/EditorLayout";
+import { EditorLayout, type EditorPage } from "../views/EditorLayout";
 
 interface Editor {
     toggle(this: void): void;
@@ -26,7 +27,8 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
     const host = nativeHost.value;
     const { reducedMotion } = storeToRefs(store);
     const activePath = ref<RoutePath | undefined>(undefined);
-    const pages = ref<readonly UIElement[]>([]);
+    const navigation = { path: activePath, navigate };
+    const pages = ref<readonly EditorPage[]>([]);
     const visited = new Map<RoutePath, { readonly owner: RuntimeScope; readonly activate: readonly PageActivation[] }>();
     let lastPath: RoutePath = "/actions";
     let viewScope: RuntimeScope | undefined;
@@ -50,20 +52,22 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
         if (page === undefined) {
             const pageScope = owner.fork();
             const activate: PageActivation[] = [];
-            const prepared = withReactiveScope(pageScope, () => {
-                const shown = pageScope.computed(() => activePath.value === path);
-                return routes.render(path, {
-                    scope: pageScope, store, events, locked: host.locked, path, shown, close,
-                    onActivate: run => { activate.push(run); },
-                });
-            });
-            if (!prepared.ok || prepared.value === undefined) {
+            const prepared = withNavigation(navigation, () => withReactiveScope(pageScope, () => routes.render(path, {
+                scope: pageScope, store, events, locked: host.locked, close,
+                onActivate: run => { activate.push(run); },
+            })), pageScope.protect);
+            const rendered = prepared.ok ? prepared.value : prepared;
+            if (!rendered.ok || rendered.value === undefined) {
                 pageScope.dispose();
-                return prepared.ok ? fail("Missing Quick Bar view " + path) : prepared;
+                return rendered.ok ? fail("Missing Quick Bar view " + path) : rendered;
             }
             page = { owner: pageScope, activate };
             visited.set(path, page);
-            pages.value = [...pages.value, prepared.value];
+            pages.value = [...pages.value, {
+                path,
+                shown: pageScope.computed(() => activePath.value === path),
+                content: rendered.value,
+            }];
         }
         deactivate();
         const activeScope = page.owner.fork();
@@ -74,7 +78,7 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
         return ok(undefined);
     }
 
-    function navigate(path: RoutePath) {
+    function navigate(this: void, path: RoutePath) {
         const owner = viewScope;
         if (owner === undefined || !owner.isActive() || activePath.value === path) return;
         const selected = select(owner, path);
@@ -90,8 +94,10 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
         const mounted = host.mount(runtime, owner => {
             viewScope = owner;
             const selected = select(owner, lastPath);
-            if (!selected.ok) throw new Error(selected.reason);
-            return <EditorLayout path={activePath} pages={pages} navigate={navigate} close={close} />;
+            if (!selected.ok) throw new Error(formatFailure(selected));
+            const layout = withNavigation(navigation, () => <EditorLayout pages={pages} close={close} />, owner.protect);
+            if (!layout.ok) throw new Error(formatFailure(layout));
+            return layout.value;
         }, {
             cssFlow: true, initialLayout: "sync", rounded, rangeSkin: RANGE_SKIN, fontSize: uiFont,
             input: styleSearchInput,

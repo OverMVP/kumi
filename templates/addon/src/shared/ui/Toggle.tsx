@@ -20,8 +20,8 @@ export function Toggle(props: ToggleProps) {
         props.onBlur?.();
     }
     return (
-        <Button width={46} height={22} checked={props.value} disabled={props.disabled} accessibleLabel={props.label}
-            ref={focusNodeRef<"button">(props.ref)} classes={styles.switch} onClick={toggle}>
+        <Button checked={props.value} disabled={props.disabled} accessibleLabel={props.label}
+            ref={focusNodeRef<"button">(props.ref)} className={styles.switch} onClick={toggle}>
             <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOff}
                 shown={computed(() => !props.value.value)} />
             <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOn} shown={props.value} />

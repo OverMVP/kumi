@@ -126,7 +126,7 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 [The editor shell](src/modules/quick-bar/views/EditorLayout.tsx) supplies the close callback and the context-specific style to [Button](src/shared/ui/Button.tsx). [Glyph](src/shared/ui/Glyph.tsx) renders a reusable texture. TSX uses Kumi's automatic JSX configuration.
 
 ```tsx
-<Button width={26} height={26} accessibleLabel="Close" onClick={props.close} classes={styles.close}>
+<Button className={styles.close} accessibleLabel="Close" onClick={props.close}>
     <Glyph name="Close" size={17} />
 </Button>
 ```
@@ -135,6 +135,8 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 
 ```scss
 .close {
+    width: 26px;
+    height: 26px;
     background-color: $header;
     border-radius: 4px;
 }
@@ -203,17 +205,17 @@ Use `<Form form={form}>` to share a controller with nested components. `useFormC
 
 ## 7. Route between Actions and Appearance
 
-The build discovers `views/<route>/page.tsx` and generates `build/routes/index.ts` and `build/routes/paths.ts`. The page file exports a renderer that composes its PascalCase component through JSX.
+The demo's build passes `--routes-dir src/modules/quick-bar/views` to the file router. It discovers `views/<route>/page.tsx` and generates `build/routes/index.ts` and `build/routes/paths.ts`. The page file exports a renderer that composes its PascalCase component through JSX.
 
 ```tsx
 export default function renderActions(this: void, props: EditorContext) {
-    return <ActionsPage {...props} key={props.path} />;
+    return <ActionsPage {...props} />;
 }
 ```
 
-[The editor service](src/modules/quick-bar/services/mount-quick-bar-editor.tsx) uses the generated router and `RoutePath`. To add a screen, create its page under `views/`, run `npm run check` to regenerate the paths, and add its navigation button in `EditorLayout`.
+[The editor service](src/modules/quick-bar/services/mount-quick-bar-editor.tsx) uses the generated router and `RoutePath`. The layout reads the active path and calls `navigate` through `useNavigation<RoutePath>()`. To add a screen, create its page under `views/`, run `npm run check` to regenerate the paths, and add its navigation button in `EditorLayout`.
 
-The editor mounts its layout once and renders each route on its first visit with the shared store. Each visit opens an activity scope. Leaving Actions cancels outstanding search work and releases catalog subscriptions. Returning reuses the controls with a cleared search. Clicking the active tab preserves the current search. The [Actions editor](src/modules/quick-bar/views/actions/use-action-editor.ts) uses a local ref for the active Bags, Spells or Toys source. The page composes `SlotPicker`, `ActionSearch` and `SearchResults` inside the shared editor layout. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts). The slot picker has stable `key` props and renders only the current count. A slot button opts into `directKeyedLayout` so it participates directly in the CSS flow of the picker row.
+The editor mounts its layout once and renders each route on its first visit with the shared store. The layout maps the visited pages to JSX and uses the route path as each page's key. Each visit opens an activity scope. Leaving Actions cancels outstanding search work and releases catalog subscriptions. Returning reuses the controls with a cleared search. Clicking the active tab preserves the current search. The [Actions editor](src/modules/quick-bar/views/actions/use-action-editor.ts) uses a local ref for the active Bags, Spells or Toys source. The page composes `SlotPicker`, `ActionSearch` and `SearchResults` inside the shared editor layout. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts). The slot picker has stable `key` props and renders only the current count. A slot button opts into `directKeyedLayout` so it participates directly in the CSS flow of the picker row.
 
 ## 8. Follow a drop into a secure slot
 

@@ -1,5 +1,6 @@
 import type { Binding, NodeRef } from "@kumi/core";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
+import controls from "@kumi/styles/shared/ui/Controls";
 import { Button } from "../../../../shared/ui/Button";
 
 interface ActionButtonsProps {
@@ -13,9 +14,9 @@ interface ActionButtonsProps {
 export function ActionButtons(props: ActionButtonsProps) {
     return (
         <>
-            <Button width={96} label="Assign" disabled={props.assignDisabled} classes={styles.primary}
+            <Button className={styles.primary} label="Assign" disabled={props.assignDisabled}
                 onClick={props.onAssign} ref={props.ref} />
-            <Button width={78} label="Clear" disabled={props.locked} onClick={props.onClear} />
+            <Button className={[controls.control, styles.clearButton]} label="Clear" disabled={props.locked} onClick={props.onClear} />
         </>
     );
 }

@@ -1,6 +1,7 @@
 import { Form, useForm } from "@kumi/form";
 import { computed } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
+import controls from "@kumi/styles/shared/ui/Controls";
 import { Button } from "../../../../shared/ui/Button";
 import { DEFAULT_APPEARANCE, type Appearance } from "../../domain/appearance";
 import { APPEARANCE_TEXT, validateAppearance } from "../../model/appearance-controls";
@@ -24,16 +25,16 @@ export function AppearancePage(props: EditorContext) {
         : form.issues.value[0]?.message ?? APPEARANCE_TEXT.saved);
 
     return (
-        <div directKeyedLayout className={styles.page} shown={props.shown} nodeRef={props.ref}>
-            <Form form={form}>{() => <AppearanceFields disabled={locked} />}</Form>
+        <>
+            <Form form={form}>{() => <AppearanceFields disabled={locked} ref={props.ref} />}</Form>
             <EditorFooter feedback={feedback}>
-                <Button width={styles.resetButton.width} label={APPEARANCE_TEXT.reset} disabled={locked}
+                <Button className={[controls.control, styles.resetButton]} label={APPEARANCE_TEXT.reset} disabled={locked}
                     onClick={() => { form.reset(); }} />
             </EditorFooter>
-        </div>
+        </>
     );
 }
 
 export default function renderAppearance(this: void, props: EditorContext) {
-    return <AppearancePage {...props} key={props.path} />;
+    return <AppearancePage {...props} />;
 }

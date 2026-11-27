@@ -1,6 +1,7 @@
 import type { FocusRef } from "@kumi/core";
 import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
+import controls from "@kumi/styles/shared/ui/Controls";
 import { Button } from "../../../../shared/ui/Button";
 import { SearchField } from "../../../../shared/ui/SearchField";
 import type { ActionKind } from "../../domain/actions";
@@ -23,7 +24,7 @@ export function ActionSearch(props: ActionSearchProps) {
         <>
             <div className={styles.sourceTabs}>
                 {ACTION_SOURCE_ORDER.map(kind => (
-                    <Button key={kind} width={81} label={ACTION_SOURCES[kind].tab}
+                    <Button key={kind} className={[controls.control, styles.sourceTab]} label={ACTION_SOURCES[kind].tab}
                         checked={computed(() => props.kind.value === kind)} onClick={() => props.onSourceChange(kind)} />
                 ))}
             </div>

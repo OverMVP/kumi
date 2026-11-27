@@ -19,7 +19,7 @@ interface SlotButtonProps {
 function SlotButton(props: SlotButtonProps) {
     const pick = () => props.onPick(props.index);
     return (
-        <Button directKeyedLayout width={42} height={42} classes={styles.slot} checked={props.checked} ref={props.ref}
+        <Button directKeyedLayout className={styles.slot} checked={props.checked} ref={props.ref}
             accessibleLabel={"Slot " + String(props.index + 1)} onClick={pick} onReceiveDrag={pick}>
             <ActionIcon size={36} reduced={props.reduced} read={() => actionIcon(readSlot(props.stored.value))} />
         </Button>

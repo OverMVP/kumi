@@ -20,6 +20,8 @@ Put these styles in `src/shared/ui/Counter.module.scss`. `npm run check` and `np
   color: #e5ecf7;
   font-size: 13px;
 }
+
+.add { width: 96px; }
 ```
 
 Create `src/shared/ui/Counter.tsx` next to it and import the compiled style by its path under `src`.
@@ -28,6 +30,7 @@ Create `src/shared/ui/Counter.tsx` next to it and import the compiled style by i
 import { computed, ref } from "@kumi/state"
 import styles from "@kumi/styles/shared/ui/Counter"
 import { Button } from "./Button"
+import controls from "@kumi/styles/shared/ui/Controls"
 
 export function Counter() {
   const count = ref(0)
@@ -36,7 +39,7 @@ export function Counter() {
   return (
     <div className={styles.counter}>
       <span className={styles.label} value={label} />
-      <Button width={96} label="Add" onClick={() => { count.value += 1 }} />
+      <Button className={[controls.control, styles.add]} label="Add" onClick={() => { count.value += 1 }} />
     </div>
   )
 }

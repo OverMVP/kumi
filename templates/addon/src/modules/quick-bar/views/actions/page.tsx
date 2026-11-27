@@ -17,8 +17,8 @@ export function ActionsPage(props: EditorContext) {
         onAssign={editor.assign} onClear={editor.clear} />;
 
     return (
-        <div directKeyedLayout className={styles.page} shown={props.shown} nodeRef={props.ref}>
-            <div className={styles.body}>
+        <>
+            <div className={styles.body} nodeRef={props.ref}>
                 <SlotPicker store={props.store} activeSlot={editor.activeSlot} onPick={editor.pickSlot} />
                 <div className={styles.rule} />
                 <ActionSearch {...editor.query} kind={editor.kind} onSourceChange={editor.changeSource}
@@ -27,10 +27,10 @@ export function ActionsPage(props: EditorContext) {
                     selected={editor.selectedId} onSelect={id => { editor.selectedId.value = id; }} />
             </div>
             <EditorFooter feedback={feedback}>{buttons}</EditorFooter>
-        </div>
+        </>
     );
 }
 
 export default function renderActions(this: void, props: EditorContext) {
-    return <ActionsPage {...props} key={props.path} />;
+    return <ActionsPage {...props} />;
 }

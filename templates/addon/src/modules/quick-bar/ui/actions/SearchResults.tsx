@@ -17,7 +17,7 @@ interface SearchResultButtonProps {
 
 function SearchResultButton(props: SearchResultButtonProps) {
     return (
-        <Button directKeyedLayout height={42} classes={styles.result} ref={props.ref}
+        <Button directKeyedLayout className={styles.result} ref={props.ref}
             checked={computed(() => props.row.id === props.selected.value)} accessibleLabel={props.row.name}
             onClick={() => props.onSelect(props.row.id)}>
             <div className={styles.resultBody}>

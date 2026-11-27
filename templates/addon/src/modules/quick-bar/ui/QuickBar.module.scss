@@ -39,6 +39,8 @@
 }
 
 .close {
+    width: 26px;
+    height: 26px;
     background-color: $header;
     border-radius: 4px;
 }
@@ -55,6 +57,10 @@
 }
 
 .tabs { padding: 9px 16px 0; }
+
+.actionsTab { width: 86px; }
+.appearanceTab { width: 108px; }
+.sourceTab { width: 81px; }
 
 .page {
     display: flex;
@@ -87,22 +93,24 @@
 }
 
 .primary {
-    border: 1px solid $line;
+    width: 96px;
+    height: 28px;
+    border: 1px solid #aa7a36;
     border-radius: 4px;
     font-size: 14px;
     color: $text;
+    background-color: #936222;
 }
 
-.primary {
-    background-color: #936222;
-    border: 1px solid #aa7a36;
-}
+.clearButton { width: 78px; }
 
 .primary:hover { background-color: #ad7528; }
 
 .primary:disabled { opacity: 0.55; }
 
 .slot {
+    width: 42px;
+    height: 42px;
     border: 1px solid $edge;
     border-radius: 6px;
     background-color: #0d1420;
@@ -126,6 +134,7 @@
 
 .result {
     width: 100%;
+    height: 42px;
     border: 1px solid $line;
     border-radius: 6px;
     background-color: $raised;

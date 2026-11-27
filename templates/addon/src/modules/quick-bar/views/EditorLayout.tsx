@@ -1,36 +1,49 @@
-import { jsxList, type NodeRef, type UIElement } from "@kumi/core";
+import type { Binding, NodeRef, UIElement } from "@kumi/core";
+import { useNavigation } from "@kumi/router";
 import type { RoutePath } from "@kumi/routes/paths";
 import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
+import controls from "@kumi/styles/shared/ui/Controls";
 import { Button } from "../../../shared/ui/Button";
 import { Glyph } from "../../../shared/ui/Glyph";
 
+export interface EditorPage {
+    readonly path: RoutePath;
+    readonly shown: Binding<boolean>;
+    readonly content: UIElement;
+}
+
 interface EditorLayoutProps {
-    readonly path: ReadonlyRef<RoutePath | undefined>;
-    readonly pages: ReadonlyRef<readonly UIElement[]>;
+    readonly pages: ReadonlyRef<readonly EditorPage[]>;
     readonly ref?: NodeRef<"frame">;
-    navigate(this: void, path: RoutePath): void;
     close(this: void): void;
 }
 
 export function EditorLayout(props: EditorLayoutProps) {
+    const navigation = useNavigation<RoutePath>();
+    if (!navigation.ok) throw new Error(navigation.reason);
+    const { path, navigate } = navigation.value;
     return (
         <div fullWidth className={styles.editor} nodeRef={props.ref}>
             <div nativeRoundedArt className={styles.header}>
                 <span className={styles.brand}>KUMI DEMO</span>
                 <span className={styles.title}>Quick bar</span>
-                <Button width={26} height={26} accessibleLabel="Close" onClick={props.close} classes={styles.close}>
+                <Button className={styles.close} accessibleLabel="Close" onClick={props.close}>
                     <Glyph name="Close" size={17} />
                 </Button>
             </div>
             <div className={styles.rule} />
             <div className={styles.tabs}>
-                <Button width={86} label="Actions" checked={computed(() => props.path.value === "/actions")}
-                    onClick={() => props.navigate("/actions")} />
-                <Button width={108} label="Appearance" checked={computed(() => props.path.value === "/appearance")}
-                    onClick={() => props.navigate("/appearance")} />
+                <Button className={[controls.control, styles.actionsTab]} label="Actions" checked={computed(() => path.value === "/actions")}
+                    onClick={() => navigate("/actions")} />
+                <Button className={[controls.control, styles.appearanceTab]} label="Appearance" checked={computed(() => path.value === "/appearance")}
+                    onClick={() => navigate("/appearance")} />
             </div>
-            {jsxList(() => props.pages.value)}
+            {props.pages.value.map(page => (
+                <div key={page.path} directKeyedLayout className={styles.page} shown={page.shown}>
+                    {page.content}
+                </div>
+            ))}
         </div>
     );
 }
