@@ -1,4 +1,4 @@
-import { computed } from "@kumi/state";
+import { computed, storeToRefs } from "@kumi/state";
 import { RouterView } from "@kumi/router";
 import styles from "@kumi/styles/app/layout/AppWindow";
 import { useWindow } from "@kumi/wow";
@@ -8,6 +8,8 @@ import { Glyph } from "../../shared/ui/Glyph";
 /** The frame of the addon window: title, page tabs and the active page. */
 export function AppWindow() {
     const window = useWindow();
+    // storeToRefs gives refs, so the tab list follows pages that plugins add later.
+    const { pages, path } = storeToRefs(window);
     return (
         <div fullWidth className={styles.window}>
             <div className={styles.header}>
@@ -17,8 +19,8 @@ export function AppWindow() {
                 </button>
             </div>
             <div className={styles.tabs}>
-                {window.pages.map(page => (
-                    <Button key={page.path} label={page.title} checked={computed(() => window.path === page.path)}
+                {pages.value.map(page => (
+                    <Button key={page.path} label={page.title} checked={computed(() => path.value === page.path)}
                         onClick={() => { window.navigate(page.path); }} />
                 ))}
             </div>
