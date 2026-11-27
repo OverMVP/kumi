@@ -1,5 +1,5 @@
 import { Injectable } from "@kumi/core";
-import { readMoney, readPlayerLevel, readPlayerName } from "../api/player.api";
+import { performEmote, readMoney, readPlayerLevel, readPlayerName } from "../api/player.api";
 
 export type GreetingStyle = "friendly" | "formal" | "pirate";
 
@@ -25,9 +25,14 @@ export class GreetingService {
         return readMoney();
     }
 
+    /** Wave at everyone nearby. False when the game does not allow emotes right now. */
+    wave(): boolean {
+        return performEmote("WAVE");
+    }
+
     message(style: GreetingStyle, player: Player, waves: number): string {
         const greeting = OPENERS[style] + ", " + player.name + "!";
-        if (waves === 0) return greeting + " Press Wave to say hello back.";
+        if (waves === 0) return greeting + " Press Wave to wave at everyone nearby.";
         return greeting + " You waved " + String(waves) + (waves === 1 ? " time." : " times.");
     }
 }
