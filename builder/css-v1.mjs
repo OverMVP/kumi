@@ -42,6 +42,7 @@ const positiveLength = numeric("positiveLength", "px", value => value > 0);
 const percent = new RegExp(`^${decimal}%$`);
 // A size is auto, a length, or a percentage of the parent's content box (kept as "50%" for the layout solver).
 const size = { ...length, kind: "size", parse: value => value === "auto" || percent.test(value) ? value : length.parse(value) };
+const width = { ...size, parse: value => ["fit-content", "min-content", "max-content"].includes(value) ? value : size.parse(value) };
 const number = numeric("number", "", value => value >= 0);
 const integer = numeric("integer", "", Number.isInteger);
 const opacity = numeric("opacity", "", value => value >= 0 && value <= 1);
@@ -64,7 +65,7 @@ const scalarProperties = {
     "background-image": ["backgroundImage", image],
     opacity: ["opacity", opacity],
     position: ["position", keywords("static", "relative", "absolute")],
-    width: ["width", size],
+    width: ["width", width],
     height: ["height", size],
     "min-width": ["minWidth", length],
     "max-width": ["maxWidth", length],

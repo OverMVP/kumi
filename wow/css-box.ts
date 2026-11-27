@@ -82,11 +82,12 @@ function padding(style: NativeStyle | undefined, live?: ReadCssStyle, decorative
     return ok([top + bt, (right ?? top) + br, (bottom ?? top) + bb, (left ?? right ?? top) + bl]);
 }
 
-export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: FrameProps, live?: ReadCssStyle, decorativeBorder = false): FrameProps {
+export function includeCssBorderPadding<Props extends Pick<FrameProps, "style">>(this: void, scope: RuntimeScope, props: Props,
+    live?: ReadCssStyle, decorativeBorder = false): Props {
     const style = props.style;
     if (decorativeBorder || style?.border === undefined) return props;
     const adjusted = scope.computedResult(() => padding(style, live), "CSS border padding");
-    return { ...props as OwnedRecord<FrameProps>, style: { ...style as OwnedRecord<NativeStyle>, padding: adjusted } };
+    return { ...props as OwnedRecord<Props>, style: { ...style as OwnedRecord<NativeStyle>, padding: adjusted } };
 }
 
 function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle, decorativeBorder = false): Result<Frame> {

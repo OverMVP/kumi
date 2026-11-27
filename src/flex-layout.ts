@@ -7,9 +7,10 @@ type Insets = number | readonly [number, number] | readonly [number, number, num
 /** A border-box length; a percentage resolves against the parent's content box when that is known. */
 export type LayoutLength = number | `${number}%`;
 type Size = LayoutLength | "auto";
+type IntrinsicWidth = "fit-content" | "min-content" | "max-content";
 
 export interface FlexStyle {
-    width?: Size;
+    width?: Size | IntrinsicWidth;
     height?: Size;
     minWidth?: number;
     minHeight?: number;
@@ -87,6 +88,7 @@ interface Axis {
     minimum: number;
     maximum: number;
     specified?: number;
+    intrinsic?: IntrinsicWidth;
     /** A percentage size, resolved against the parent's content box during placement. */
     percent?: number;
     preferred: number;
@@ -124,7 +126,11 @@ export function layoutPercent(this: void, size: unknown): number | undefined {
     return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-function axis(size: Size | undefined, minimum: number | undefined, maximum: number | undefined,
+export function isIntrinsicWidth(this: void, value: unknown): value is IntrinsicWidth {
+    return value === "fit-content" || value === "min-content" || value === "max-content";
+}
+
+function axis(size: Size | IntrinsicWidth | undefined, minimum: number | undefined, maximum: number | undefined,
     paddingStart: number, paddingEnd: number, marginStart: number, marginEnd: number): Axis {
     const floor = Math.max(paddingStart + paddingEnd, minimum ?? 0);
     return {
@@ -132,6 +138,7 @@ function axis(size: Size | undefined, minimum: number | undefined, maximum: numb
         minimum: floor,
         maximum: Math.max(floor, maximum ?? Infinity),
         specified: typeof size === "number" ? size : undefined,
+        intrinsic: isIntrinsicWidth(size) ? size : undefined,
         percent: layoutPercent(size),
         preferred: 0,
     };
@@ -238,6 +245,11 @@ function measureLeaf(item: Item, dimension: Dimension) {
 }
 
 function measureAxis(item: Item, dimension: Dimension) {
+    measurePreferred(item, dimension);
+    if (item[dimension].intrinsic === "min-content") item.width.preferred = minContentBox(item);
+}
+
+function measurePreferred(item: Item, dimension: Dimension) {
     const { children } = item;
     const target = item[dimension];
     if (children === undefined) {
@@ -304,6 +316,7 @@ function preferredSize(item: Item, dimension: Dimension, available: number) {
     const box = item[dimension];
     if (dimension === "width" && item.source.fullWidth === true) return Math.max(0, available - margins(box));
     if (box.percent !== undefined) return available * box.percent / 100;
+    if (box.intrinsic === "fit-content") return Math.min(box.preferred, Math.max(minContentBox(item), available - margins(box)));
     return box.preferred;
 }
 
@@ -483,7 +496,7 @@ function positionAligned(child: Item, dimension: Dimension, start: number, inner
     alignment: GridAlignment | FlexAlignment) {
     const box = child[dimension];
     const available = inner - margins(box);
-    const preferred = alignment === "stretch" && box.specified === undefined && box.percent === undefined ? Math.max(0, available)
+    const preferred = alignment === "stretch" && box.specified === undefined && box.percent === undefined && box.intrinsic === undefined ? Math.max(0, available)
         : preferredSize(child, dimension, inner);
     const target = clamp(preferred, box);
     const offset = alignedOffset(alignment, available - target);
@@ -523,8 +536,10 @@ function positionAbsolutes(item: Item, dimension: Dimension, size: number) {
         const style = child.source.style;
         const start = dimension === "width" ? style.left : style.top;
         const end = dimension === "width" ? style.right : style.bottom;
-        let target = box.specified ?? (box.percent !== undefined ? size * box.percent / 100
-            : start !== undefined && end !== undefined ? size - start - end - margins(box) : box.preferred);
+        const available = size - (start ?? 0) - (end ?? 0);
+        let target = box.intrinsic !== undefined ? preferredSize(child, dimension, available)
+            : box.specified ?? (box.percent !== undefined ? size * box.percent / 100
+                : start !== undefined && end !== undefined ? available - margins(box) : box.preferred);
         target = clamp(target, box);
         const at = start !== undefined ? start + box.marginStart
             : end !== undefined ? size - end - box.marginEnd - target : item[dimension].paddingStart + box.marginStart;
@@ -641,6 +656,12 @@ function minContent(item: Item): number {
     let widest = 0;
     for (const child of children) widest = Math.max(widest, outer(child));
     return widest + padding;
+}
+
+function minContentBox(item: Item): number {
+    if (item.children !== undefined) return minContent(item);
+    const own = item.source.minContentWidth?.();
+    return own === undefined ? item.width.preferred : own + item.width.paddingStart + item.width.paddingEnd;
 }
 
 function minimumContribution(item: Item, dimension: Dimension) {
