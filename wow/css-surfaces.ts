@@ -1,5 +1,5 @@
 import type { CssBorder, CssSide } from "../src/css-v1";
-import type { OwnedArray } from "../src/owned-collections";
+import type { OwnedArray, OwnedReadonlyArray } from "../src/owned-collections";
 import { ref } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -38,6 +38,8 @@ export interface CssSurfaceOptions {
     readonly color?: boolean;
     readonly image?: boolean;
     readonly borderState?: boolean;
+    /** Fixed authored border. Its widths still follow the physical display scale. */
+    readonly fixedBorder?: CssBorder;
     readonly pixelSize?: (this: void) => number;
 }
 
@@ -53,6 +55,7 @@ export interface CssSurface {
 }
 
 export const borderSides = ["top", "right", "bottom", "left"] as const;
+const singlePaintSide: readonly CssSide[] = ["top"];
 const zeroInsets: Insets = [0, 0, 0, 0];
 const white = "Interface\\Buttons\\WHITE8X8";
 const maskWrap = "CLAMPTOBLACKADDITIVE";
@@ -64,6 +67,21 @@ function width(value: number | undefined): number {
 export function borderInsets(this: void, border?: CssBorder): Insets {
     if (border === undefined) return zeroInsets;
     return [width(border.top?.width), width(border.right?.width), width(border.bottom?.width), width(border.left?.width)];
+}
+
+function readUniformBorder(border: CssBorder | undefined): Result<NativeBorder> | undefined {
+    if (border === undefined) return;
+    const literal = reveal(border.top?.color);
+    if (typeof literal !== "string") return;
+    for (const side of borderSides) {
+        const edge = border[side];
+        if (edge === undefined || reveal(edge.color) !== literal) return;
+    }
+    const insets = borderInsets(border);
+    if (insets[0] === 0 || insets[1] === 0 || insets[2] === 0 || insets[3] === 0) return;
+    const rgba = readCssColor(literal);
+    if (rgba === undefined) return;
+    return ok({ insets, colors: { top: { literal, rgba } } });
 }
 
 function readBorder(border: CssBorder | undefined, environment: StyleEnvironment | undefined): Result<NativeBorder> {
@@ -103,6 +121,10 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     if (options.nativeRoundedArt === true && (artwork === undefined || options.color !== true || options.image === true)) {
         return fail("Native rounded art requires a host texture port and a CSS color fill");
     }
+    const uniformBorder = artwork === undefined ? readUniformBorder(options.fixedBorder) : undefined;
+    const combined = uniformBorder !== undefined;
+    const paintSides = combined || artwork !== undefined ? singlePaintSide : undefined;
+    const painted = (paintSides ?? borderSides) as OwnedReadonlyArray<CssSide>;
     const layers: SurfaceTexture[] = [];
     const edges: Record<CssSide, SurfaceTexture[]> = { top: [], right: [], bottom: [], left: [] };
     const used: Record<CssSide, number> = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -209,7 +231,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
 
     function band(side: CssSide, inset: number, start: Point, end: Point, first: number, last: number, horizontal: boolean) {
         if (inset === 0) return;
-        const part = nextPart(side).texture;
+        const part = nextPart(combined ? "top" : side).texture;
         part.SetPoint(start, frame, start, horizontal ? first : 0, horizontal ? 0 : -first);
         part.SetPoint(end, frame, end, horizontal ? -last : 0, horizontal ? 0 : last);
         if (horizontal) part.SetHeight(inset);
@@ -233,6 +255,11 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         }
 
         function paint(top: number, bottom: number, limit: number) {
+            // The neighboring spans share a tint and sum to the same masked row.
+            if (combined) {
+                patch("top", 0, top, limit, bottom - top);
+                return;
+            }
             const split = height === 0 ? limit : Math.min(limit, (top + bottom) * width / (2 * height));
             patch(vertical, 0, top, split, bottom - top);
             patch(horizontal, split, top, limit - split, bottom - top);
@@ -270,7 +297,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     function setBorder(border?: CssBorder, radius = 0): Result<void> {
         if (!scope.isActive()) return fail("CSS surface scope is disposed");
         if (isSecret(radius) || !Number.isFinite(radius) || radius < 0) return fail("Invalid CSS border radius");
-        const read = readBorder(border, options.environment);
+        const read = uniformBorder ?? readBorder(border, options.environment);
         if (!read.ok) return read;
         const { insets: logical, colors } = read.value;
         if (artwork !== undefined) {
@@ -301,7 +328,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             });
             return configured;
         }
-        const pixel = border === undefined ? undefined : options.pixelSize?.();
+        const pixel = border === undefined && uniformBorder === undefined ? undefined : options.pixelSize?.();
         const snap = (value: number) => value === 0 || pixel === undefined ? value
             : value === 1 ? pixel : Math.max(pixel, snapPixel(value, pixel));
         const insets: Insets = pixel === undefined ? logical : [snap(logical[0]), snap(logical[1]), snap(logical[2]), snap(logical[3])];
@@ -313,7 +340,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
                 previousRadius = radius;
                 previousInsets = insets;
             }
-            for (const side of borderSides) {
+            for (const side of painted) {
                 const base = colors[side];
                 if (base === undefined && borderState !== undefined) borderState.drawn[side] = undefined;
                 const drawn = base === undefined || borderState === undefined ? undefined : borderState.drawn[side];
@@ -335,7 +362,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     }
 
     const borderPaint: CssSurface["borderPaint"] = borderState === undefined ? undefined : {
-        sides: artwork === undefined ? undefined : ["top"],
+        sides: paintSides,
         read: side => borderState.base.value[side]?.literal,
         write(this: void, side, red, green, blue, alpha) {
             if (!scope.isActive() || borderState.base.value[side] === undefined) return;

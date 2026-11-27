@@ -231,4 +231,51 @@ get(squareOnly.setBorder(square));
 check(squareFrame.textures.length === 4 && !squareOnly.setBorder(square, 4).ok
     && squareFrame.textures.every(texture => texture.shown), "Square borders work without an injected round art registry");
 
+function checkUniformRoundedBorder() {
+    const edge = { width: 1, color: "#4477aa" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    let physical = 1;
+    const original = new NativeFrame();
+    const combined = new NativeFrame();
+    const split = get(createCssSurface(runtime.scope(), original.native(), { rounded: registry, pixelSize: () => physical }));
+    const grouped = get(createCssSurface(runtime.scope(), combined.native(), {
+        rounded: registry, pixelSize: () => physical, fixedBorder: border, borderState: true,
+    }));
+
+    function coversTopLeft(pieces: NativeTexture[], x: number, y: number) {
+        return pieces.some(piece => {
+            const point = piece.points[0];
+            return piece.points.length === 1 && point.point === "TOPLEFT"
+                && x >= point.x && y >= -point.y && x < point.x + (piece.width ?? 0) && y < -point.y + (piece.height ?? 0);
+        });
+    }
+
+    for (const pixel of [1, 0.8]) {
+        physical = pixel;
+        get(split.setBorder(border, 4));
+        get(grouped.setBorder(undefined, 4));
+        const before = original.textures.filter(texture => texture.shown);
+        const after = combined.textures.filter(texture => texture.shown);
+        check(after.length < before.length && after.every(texture => texture.mask === combined.masks[0]),
+            "One color uses fewer corner textures while retaining the rounded mask");
+        check(after[0].height === pixel && after[1].height === pixel && after[2].width === pixel && after[3].width === pixel,
+            "The merged border preserves one physical pixel on all four straight sides");
+        for (let x = 0.125; x < 4; x += 0.25) {
+            for (let y = 0.125; y < 4; y += 0.25) {
+                if (coversTopLeft(before, x, y) !== coversTopLeft(after, x, y)) error("Merged corner changed its covered area");
+            }
+        }
+    }
+
+    const borderPaint = grouped.borderPaint;
+    check(borderPaint?.sides?.join(",") === "top", "A uniform border has one state paint channel");
+    const geometry = combined.geometry;
+    combined.locked = true;
+    borderPaint?.write("top", 1, 0.25, 0, 0.5);
+    check(combined.geometry === geometry
+        && combined.textures.filter(texture => texture.shown).every(texture => texture.tint?.join(",") === "1,0.25,0,0.5"),
+        "One state write repaints every corner and side during combat without touching geometry");
+}
+checkUniformRoundedBorder();
+
 print("CSS surfaces: " + String(checks) + " checks passed");

@@ -29,6 +29,7 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
         image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
+        fixedBorder: live === undefined ? style.border : undefined,
         pixelSize: style.border !== undefined && nativeRoundedArt !== true ? () => physicalPixel(frame) : undefined,
     });
     if (!created.ok) return created;
