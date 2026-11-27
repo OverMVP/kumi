@@ -4,11 +4,12 @@ import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import postcss from "postcss";
 import { compile } from "sass";
-import { compileLocalStyleModule, readStyleBreakpoints } from "../builder/style-modules.mjs";
+import { compileLocalStyleModule, readStyleBreakpoints, readStyleTokens } from "../builder/style-modules.mjs";
 import { buildProject, interfaceFor, readProject, writePluginSources } from "./addon-build.mjs";
 
 function readCss(file) {
-    return postcss.parse(compile(file).css, { from: file });
+    const css = file.endsWith(".scss") ? compile(file).css : readFileSync(file, "utf8");
+    return postcss.parse(css, { from: file });
 }
 
 function writeGenerated(file, text) {
@@ -20,6 +21,8 @@ function writeGenerated(file, text) {
 function prepareStyles(workspace) {
     const source = join(workspace, "src");
     const styles = join(workspace, "build", "styles");
+    const tokensSource = join(source, "shared", "styles", "tokens.css");
+    const tokens = existsSync(tokensSource) ? readStyleTokens(readCss(tokensSource)) : new Map();
     const breakpointsSource = join(source, "shared", "styles", "breakpoints.tokens.scss");
     const breakpoints = existsSync(breakpointsSource)
         ? readStyleBreakpoints(readCss(breakpointsSource))
@@ -28,21 +31,26 @@ function prepareStyles(workspace) {
     writeGenerated(join(styles, "shared", "styles", "breakpoints.ts"),
         "export default " + JSON.stringify(breakpointValues) + " as const;\n");
 
+    const styleOutputs = new Map();
     for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
-        if (!entry.isFile() || !entry.name.endsWith(".module.scss")) continue;
+        if (!entry.isFile() || !/\.module\.(css|scss)$/u.test(entry.name)) continue;
         const path = join(entry.parentPath, entry.name);
-        const classes = compileLocalStyleModule(readCss(path), breakpoints);
-        const output = relative(source, path).replace(/\.module\.scss$/u, ".ts");
+        const output = relative(source, path).replace(/\.module\.(css|scss)$/u, ".ts");
+        if (styleOutputs.has(output)) throw new Error(`Style modules ${styleOutputs.get(output)} and ${path} have the same import name`);
+        styleOutputs.set(output, path);
+        const classes = compileLocalStyleModule(readCss(path), breakpoints, tokens);
         writeGenerated(join(styles, output),
             'import type { StyleClass } from "@kumi/core";\n' +
             "export default " + JSON.stringify(classes, null, 2) + " satisfies Record<string, StyleClass>;\n");
     }
+    return tokens;
 }
 
 function prepareProject(workspace, pack) {
-    prepareStyles(workspace);
+    const tokens = prepareStyles(workspace);
     if (!existsSync(join(workspace, "build", "types", "wow-api.d.ts"))) pack(["wow-api"]);
     if (existsSync(join(workspace, "src", "app", "routes"))) pack(["routes"]);
+    return tokens;
 }
 
 function projectTool(workspace, packageName, command) {
@@ -73,6 +81,6 @@ export async function buildAddon(workspace, args, pack) {
         throw new Error("Expected a positive interface number after --toc");
     }
     const project = await readProject(workspace);
-    prepareProject(workspace, pack);
-    await buildProject(workspace, project, interfaceFor(project, target, values.toc), pack);
+    const styleVariables = prepareProject(workspace, pack);
+    await buildProject(workspace, { ...project, styleVariables }, interfaceFor(project, target, values.toc), pack);
 }

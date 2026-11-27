@@ -1,4 +1,5 @@
 import type { OwnedLuaArray } from "../src/owned-collections";
+import type { StyleVariables } from "../src/style-variables";
 import { rawField } from "./lua-table";
 
 // The compiler binds this to the addon's private table: the second value WoW passes to each addon file.
@@ -18,6 +19,7 @@ export interface AddonManifest {
     readonly name: string;
     readonly savedVariables?: string;
     readonly savedVariablesPerCharacter?: string;
+    readonly styleVariables?: StyleVariables;
     readonly pluginState: "account" | "character";
     /** A Lua list written by KumiAddon.lua. Read it with an index loop. */
     readonly plugins: OwnedLuaArray<PluginManifest>;

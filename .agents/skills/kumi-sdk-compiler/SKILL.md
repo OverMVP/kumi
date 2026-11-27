@@ -9,7 +9,7 @@ description: Change Kumi's TypeScript-to-Lua compiler - the frontend in builder/
 
 - `builder/src/project-front.mjs`: type checks with TypeScript and emits records (`emit(tag, ...args)`). Unsupported code calls `unsupported(node, message)`, which reports `file:line:column`.
 - `builder/src/compiler.rs`: turns records into Lua. `expression()` handles value records, the statement loop handles statement records.
-- `builder/css-v1.mjs`: CSS declarations to native style objects; `builder/style-modules.mjs` compiles `.module.scss`.
+- `builder/css-v1.mjs`: CSS declarations to native style objects; `builder/style-modules.mjs` compiles CSS and Sass modules.
 - `builder/link-addon-package.mjs`: links per-part fragments, shares modules through `KumiShared.lua`.
 
 ## Workflow

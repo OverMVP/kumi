@@ -312,7 +312,7 @@ test("checks typed token defaults and restricted calc operands and results", () 
         ["width", "calc(var(--space) * 2px)"], ["width", "calc(var(--space) + var(--space))"],
         ["width", "calc(var(--space) + 2px - 2px)"], ["width", "calc(var(--space)+2px)"],
         ["width", "calc(2px + var(--space))"], ["width", "calc(calc(var(--space) + 2px) + 2px)"],
-        ["width", "var(--space, 5px)"], ["width", "var(--space)px"], ["color", "calc(var(--ink) + 2)"],
+        ["width", "var(--missing, #123456)"], ["width", "var(--space)px"], ["color", "calc(var(--ink) + 2)"],
         ["border-radius", "calc(var(--round) + 0px)"], ["opacity", "calc(var(--number) + .75)"],
     ]) assert.throws(() => single(prop, value, options), /Invalid value for/, prop + " " + value);
     for (const [prop, value] of [

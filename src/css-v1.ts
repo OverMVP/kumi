@@ -35,6 +35,8 @@ export interface CssTokenRecipe {
     readonly fallback: unknown;
     /** @internal Exact compiler-validated token text whose decoded value is `fallback`. */
     readonly source?: string;
+    /** @internal Optional CSS fallback evaluated when the named variable is missing. */
+    readonly fallbackExpression?: string;
     readonly add?: number;
     readonly part?: string | number;
     readonly values?: readonly (string | number)[];

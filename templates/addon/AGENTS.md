@@ -21,7 +21,7 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 - Lists in JSX: `{items.value.map(item => <Row key={item.id} ... />)}` over a ref, so the list updates.
 - Stores: `ref` for state, `readonly(ref)` for state only actions change, `computed` for derived state, functions for actions. Save fields with `persist: { pick: [...] }`. Change several saved fields with `batch`. Every `useX()` returns the same store.
 - A store used by several features lives in the feature that owns its data. Other features import that feature's module.
-- Styles live in `.module.scss` next to the components, imported from `@kumi/styles/<path>`. Colors and sizes come from `src/shared/styles/_tokens.scss`. No sizes or colors in TSX.
+- Styles live in `.module.css` next to the components, imported from `@kumi/styles/<path>`. Define shared CSS variables in `src/shared/styles/tokens.css` and reference them with `var(--…)`.
 - WoW events: `useEvent` in stores and components, `@OnEvent` in services. Timers: `useNow`. Combat: `useCombat`. Slash commands: `useSlashCommand`.
 - Kumi's compiler: no regular expressions, no circular imports, destructure WoW multiple results in one statement, and write explicit conditions (`count > 0`), because `0` and `""` are true in Lua.
 

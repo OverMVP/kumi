@@ -2,7 +2,7 @@ import type { CssTokenRecipe } from "./css-v1";
 import { parseGridSpan, parseGridTracks } from "./grid-tracks";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import { fail, ok, type Result } from "./result";
-import type { StyleEnvironment } from "./style-variables";
+import { resolveStyleValue, type StyleEnvironment } from "./style-variables";
 
 type WithRecipes = { readonly styleTokens?: readonly CssTokenRecipe[] };
 type Field = string | number;
@@ -205,6 +205,11 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
             if (!authored.ok) return authored;
             token = authored.value ?? false;
             sourced[recipe.token] = token;
+        }
+        if (token === false && recipe.fallbackExpression !== undefined) {
+            const fallback = resolveStyleValue(recipe.fallbackExpression, environment);
+            if (!fallback.ok) return fallback;
+            token = fallback.value ?? false;
         }
         if (token === false || token === recipe.source) continue;
         const parsed = decode(token, recipe);

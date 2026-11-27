@@ -1,24 +1,22 @@
 # Styling
 
-Style components with SCSS modules. Kumi compiles each `.module.scss` file under `src` into typed classes at build time. There is no CSS engine in the game: the compiler turns your rules into frame sizes, anchors, colors and textures.
+Kumi compiles `.module.css` and `.module.scss` files under `src` into typed classes. The compiler turns the supported declarations into frame sizes, anchors, colors and textures.
 
 ## A stylesheet
 
-```scss
-// src/modules/greeting/ui/Greeting.module.scss
-@use "../../../shared/styles/tokens" as *;
-
+```css
+/* src/modules/greeting/ui/Greeting.module.css */
 .card {
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 10px 12px;
-    background-color: $panel;
-    border: 1px solid $line;
+    background-color: var(--color-panel);
+    border: 1px solid var(--color-line);
     border-radius: 8px;
 }
 
-.card:hover { border-color: $gold; }
+.card:hover { border-color: var(--color-gold); }
 ```
 
 ```tsx
@@ -28,7 +26,7 @@ import styles from "@kumi/styles/modules/greeting/ui/Greeting";
 <div className={[styles.card, styles.compact]} />   // several classes, later ones win
 ```
 
-Import the compiled module from `@kumi/styles/<path under src>`, without `.module.scss`. Run `npm run check` once after you add a stylesheet so its types exist.
+Import the compiled module from `@kumi/styles/<path under src>` without the module suffix. Run `npm run check` after adding a stylesheet to generate its types.
 
 ## What you can use
 
@@ -48,9 +46,9 @@ Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 
 
 `:hover`, `:active`, `:focus`, `:disabled` and `:checked` change `color`, `background-color`, `border-color`, `opacity` and `background-image`:
 
-```scss
-.button:hover { background-color: $raised; }
-.button:checked { border-color: $gold; }
+```css
+.button:hover { background-color: var(--color-raised); }
+.button:checked { border-color: var(--color-gold); }
 .button:disabled { opacity: 0.55; }
 ```
 
@@ -58,7 +56,23 @@ Kumi switches between precompiled paints, so a hover costs no layout work.
 
 ## Tokens
 
-Keep colors and shared sizes in `src/shared/styles/_tokens.scss` and `@use` them. They are plain Sass variables.
+Define shared CSS custom properties in `src/shared/styles/tokens.css`.
+
+```css
+:root {
+    --color-gold: #efbf68;
+    --color-focus: var(--color-gold);
+    --space-panel: 12px;
+}
+```
+
+Both module formats can reference these values with `var(--space-panel)` in supported CSS declarations. Kumi loads the defaults automatically for native views. Inline JSX color properties take the same references.
+
+```tsx
+<span style={{ color: "var(--color-focus, #efbf68)" }} value="Ready" />
+```
+
+Use `theme.theme` in the options passed to `startAddon` to override defaults across app views. Use the JSX `cssVars` prop to override variables for an element and its descendants. Sass imports and Sass variables are also supported in `.module.scss`.
 
 ## Breakpoints
 
