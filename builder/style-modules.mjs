@@ -1,0 +1,93 @@
+import { compileCssDeclarations } from "./css-v1.mjs";
+import { assertMediaProperties, compareStyleStates, parseLocalStyleSelector, parseMediaQuery } from "./style-states.mjs";
+
+function declarations(rule) {
+    return rule.nodes.filter(node => {
+        if (node.type === "decl") return true;
+        if (node.type === "comment") return false;
+        throw node.error("Expected a style declaration");
+    });
+}
+
+export function readStyleBreakpoints(root) {
+    const rules = root.nodes.filter(node => node.type !== "comment");
+    if (rules.length !== 1 || rules[0].type !== "rule" || rules[0].selector !== ":export") {
+        throw root.error("Expected one :export rule for style breakpoints");
+    }
+    const names = new Set();
+    const widths = new Map();
+    for (const { prop, value } of declarations(rules[0])) {
+        const width = Number(value);
+        if (!/^[a-z][a-zA-Z0-9]*$/u.test(prop) || !/^\d+$/u.test(value) || !Number.isSafeInteger(width)) {
+            throw rules[0].error("Expected a named breakpoint with a nonnegative integer width", { word: prop });
+        }
+        if (widths.has(width) || names.has(prop)) throw rules[0].error(`Duplicate breakpoint ${prop}`, { word: prop });
+        names.add(prop);
+        widths.set(width, prop);
+    }
+    if (widths.get(0) !== "base") throw rules[0].error("The base breakpoint must be 0");
+    return widths;
+}
+
+export function compileLocalStyleModule(root, breakpoints) {
+    const classes = Object.create(null);
+    const rules = new Map();
+    const states = new Map();
+    const media = new Map();
+
+    function classFor(name) {
+        return classes[name] ??= { className: name };
+    }
+
+    function compileRule(node, query) {
+        if (node.type === "comment") return;
+        if (node.type !== "rule") throw node.error("Expected a local style rule");
+        const contents = declarations(node);
+        for (const selector of node.selectors) {
+            let selected;
+            try { selected = parseLocalStyleSelector(selector); }
+            catch (error) { throw node.error(error.message, { word: selector }); }
+            const { name, when } = selected;
+            if (query !== undefined) {
+                if (when.length !== 0) throw node.error("Media queries require a plain local class");
+                assertMediaProperties(contents);
+                if (!media.has(name)) media.set(name, []);
+                media.get(name).push({ when: query, style: compileCssDeclarations(contents) });
+                continue;
+            }
+
+            const key = name + ":" + when.join(":");
+            if (!rules.has(key)) rules.set(key, { name, when, contents: new Map() });
+            const merged = rules.get(key).contents;
+            for (const declaration of contents) {
+                // Preserve the last declaration's position relative to shorthands.
+                merged.delete(declaration.prop);
+                merged.set(declaration.prop, declaration);
+            }
+        }
+    }
+
+    for (const node of root.nodes) {
+        if (node.type !== "atrule") {
+            compileRule(node);
+            continue;
+        }
+        if (node.name !== "media" || node.nodes === undefined) throw node.error("Expected a local style rule or media block");
+        let query;
+        try { query = parseMediaQuery(node.params, breakpoints); }
+        catch (error) { throw node.error(error.message); }
+        for (const child of node.nodes) compileRule(child, query);
+    }
+
+    for (const { name, when, contents } of rules.values()) {
+        const style = compileCssDeclarations([...contents.values()], { state: when.length !== 0 });
+        if (when.length === 0) Object.assign(classFor(name), style);
+        else {
+            if (!states.has(name)) states.set(name, []);
+            states.get(name).push({ when, paint: style });
+        }
+    }
+    for (const [name, variants] of states) classFor(name).stateStyles = variants.sort(compareStyleStates);
+    for (const [name, variants] of media) classFor(name).mediaStyles = variants;
+    return classes;
+}

@@ -329,6 +329,19 @@ export function compileCssDeclarations(declarations, {
             throw declarationError(bounds.get(`max-${axis}`), `min-${axis} (${min}px) exceeds max-${axis} (${max}px)`);
         }
     }
+    const border = output.border;
+    const top = border?.top;
+    if (top?.width > 0 && sides.every(side => {
+        const edge = border[side];
+        return edge?.width === top.width && edge.color === top.color
+            && !recipes.has(JSON.stringify(["border", side, "width"]))
+            && !recipes.has(JSON.stringify(["border", side, "color"]));
+    })) {
+        const { width, color: literal } = top;
+        const rgba = [1, 3, 5].map(offset => Number.parseInt(literal.slice(offset, offset + 2), 16) / 255);
+        rgba.push(literal.length === 9 ? Number.parseInt(literal.slice(7, 9), 16) / 255 : 1);
+        output.borderPaint = { width, literal, rgba };
+    }
     if (recipes.size > 0) output.styleTokens = [...recipes.values()];
     return output;
 }

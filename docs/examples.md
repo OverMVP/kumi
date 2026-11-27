@@ -1,6 +1,6 @@
 # Kumi by example
 
-Build the [Quick Bar starter](../templates/addon/README.md) first. It puts startup in `src/app`, reusable controls in `src/shared/ui`, and the feature under `src/modules/quick-bar`. The feature separates its model, native API adapters, services, and views. The tutorial traces these slices from the entry point to a protected action slot.
+Build the [Quick Bar starter](../templates/addon/README.md) first. It puts startup in `src/app`, reusable controls in `src/shared/ui`, and the feature under `src/modules/quick-bar`. The feature separates its model, native API adapters, services, and widgets. The tutorial traces these slices from the entry point to a protected action slot.
 
 ## Create a reactive UI component
 
@@ -20,6 +20,8 @@ Put these styles in `src/shared/ui/Counter.module.scss`. `npm run check` and `np
   color: #e5ecf7;
   font-size: 13px;
 }
+
+.add { width: 96px; }
 ```
 
 Create `src/shared/ui/Counter.tsx` next to it and import the compiled style by its path under `src`.
@@ -28,6 +30,7 @@ Create `src/shared/ui/Counter.tsx` next to it and import the compiled style by i
 import { computed, ref } from "@kumi/state"
 import styles from "@kumi/styles/shared/ui/Counter"
 import { Button } from "./Button"
+import controls from "@kumi/styles/shared/ui/Controls"
 
 export function Counter() {
   const count = ref(0)
@@ -36,7 +39,7 @@ export function Counter() {
   return (
     <div className={styles.counter}>
       <span className={styles.label} value={label} />
-      <Button width={96} label="Add" onClick={() => { count.value += 1 }} />
+      <Button className={[controls.control, styles.add]} label="Add" onClick={() => { count.value += 1 }} />
     </div>
   )
 }
@@ -87,9 +90,9 @@ Add an SDK package to `compilerOptions.paths` if the starter has no alias for it
 | To do this | Read or open this |
 | --- | --- |
 | Style and mount a native view | [Native SCSS](css-v1.md) · [State styles](style-states.md) · [Components and keyed lists](components.md) |
-| Hold local or shared state and save it in WoW | [State and SavedVariables](state.md) · [Demo model](../templates/addon/src/modules/quick-bar/model/state.ts) |
-| Edit form values or apply changes on Save | [Validation](components.md#form-state-and-validation) · [Form value boundaries](form-values.md) · [Demo appearance page](../templates/addon/src/modules/quick-bar/ui/appearance-page.tsx) |
-| Switch between pages and share a layout | [Routing](routing.md) · [Demo router](../templates/addon/src/modules/quick-bar/ui/editor.tsx) |
+| Hold local or shared state and save it in WoW | [State and SavedVariables](state.md) · [Demo setup store](../templates/addon/src/modules/quick-bar/model/quick-bar.store.ts) |
+| Edit form values or apply changes on Save | [Validation](components.md#form-state-and-validation) · [Form value boundaries](form-values.md) · [Demo appearance page](../templates/addon/src/modules/quick-bar/widgets/appearance/AppearancePage.tsx) |
+| Switch between pages and share a layout | [Routing](routing.md) · [Demo router](../templates/addon/src/modules/quick-bar/services/mount-quick-bar-editor.tsx) |
 | Show textures, tooltips, and feedback | [Images](assets.md) · [Element events](element-events.md) · [Animation](animation.md) |
 | Work with native frames and protection | [Protected layout](protected-layout.md) · [Secure buttons](secure-builders.md) · [Demo HUD](../templates/addon/src/modules/quick-bar/api/hud.ts) |
 | Read native handles safely | [Element refs and traversal](element-nodes.md) |
