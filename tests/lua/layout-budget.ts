@@ -12,9 +12,6 @@ declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare const os: { clock(this: void): number };
 declare const string: { format(this: void, pattern: string, value: number): string };
-declare const $multi: (<Values extends unknown[]>(this: void, ...values: Values) => LuaMultiReturn<Values>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 const rows = 20;
 const columns = 9;
@@ -73,6 +70,13 @@ class FixtureFrame {
     IsProtected(): LuaMultiReturn<[boolean, boolean]> { return $multi(false, false); }
     HasScript() { return true; }
     HookScript(name: string, handler: Resize) { if (name === "OnSizeChanged") this.resized = handler; }
+    // Mounted views subscribe to display metrics through a shared event frame.
+    private readonly events = new Set<string>();
+    IsEventRegistered(event: string) { return this.events.has(event); }
+    RegisterEvent(event: string) { this.events.add(event); return true; }
+    RegisterUnitEvent(event: string) { this.events.add(event); return true; }
+    UnregisterEvent(event: string) { return this.events.delete(event); }
+    SetScript() {}
     SetShown(shown: boolean) { this.shown = shown; }
     IsShown() { return this.shown; }
     Hide() { this.shown = false; }
@@ -128,7 +132,8 @@ function measureNative(tree: LayoutNode) {
     let width = 480, height = 360;
     parent.SetSize(width, height);
     native.CreateFrame = (_kind, _name, owner) => {
-        counts.nodes++;
+        // Event frames have no parent. Count only the frames of the mounted tree.
+        if (owner !== undefined) counts.nodes++;
         return new FixtureFrame(counts, owner);
     };
     native.InCombatLockdown = () => false;
@@ -225,36 +230,41 @@ function measureNative(tree: LayoutNode) {
     drain();
 }
 
-function measureSolver(tree: LayoutNode) {
-    let solve = 0, prepareVisits = 0, childReads = 0;
-    class CountedNode implements FlexNode {
-        readonly style: FlexStyle;
-        readonly fullWidth?: true;
-        private readonly entries?: FlexNode[];
-        private lastSolve = 0;
+const solverCounters = { solve: 0, prepareVisits: 0, childReads: 0 };
 
-        constructor(node: LayoutNode) {
-            this.style = node.style;
-            this.fullWidth = node.fullWidth;
-            this.entries = node.children?.map(child => new CountedNode(child));
-        }
+class CountedNode implements FlexNode {
+    readonly style: FlexStyle;
+    readonly fullWidth?: true;
+    private readonly entries?: FlexNode[];
+    private lastSolve = 0;
 
-        // Reading children observes prepare, including extra property reads from emitted Lua.
-        get children(): readonly FlexNode[] | undefined {
-            childReads++;
-            if (this.lastSolve !== solve) {
-                this.lastSolve = solve;
-                prepareVisits++;
-            }
-            return this.entries;
-        }
+    constructor(node: LayoutNode) {
+        this.style = node.style;
+        this.fullWidth = node.fullWidth;
+        this.entries = node.children?.map(child => new CountedNode(child));
     }
+
+    // Reading children observes prepare, including extra property reads from emitted Lua.
+    get children(): readonly FlexNode[] | undefined {
+        solverCounters.childReads++;
+        if (this.lastSolve !== solverCounters.solve) {
+            this.lastSolve = solverCounters.solve;
+            solverCounters.prepareVisits++;
+        }
+        return this.entries;
+    }
+}
+
+function measureSolver(tree: LayoutNode) {
     const input = new CountedNode(tree);
     const started = os.clock();
-    for (solve = 1; solve <= rounds; solve++) solveFlex(input, { width: solve % 2 === 0 ? 480 : 520 });
+    for (let solve = 1; solve <= rounds; solve++) {
+        solverCounters.solve = solve;
+        solveFlex(input, { width: solve % 2 === 0 ? 480 : 520 });
+    }
     const ms = (os.clock() - started) * 1000 / rounds;
-    print("layout-budget pure-solver runs=" + rounds + " prepare_node_visits_per_solve=" + (prepareVisits / rounds)
-        + " prepare_child_reads_per_solve=" + (childReads / rounds) + " mock_lua_cpu_ms_per_run=" + format(ms));
+    print("layout-budget pure-solver runs=" + rounds + " prepare_node_visits_per_solve=" + (solverCounters.prepareVisits / rounds)
+        + " prepare_child_reads_per_solve=" + (solverCounters.childReads / rounds) + " mock_lua_cpu_ms_per_run=" + format(ms));
 }
 
 const tree = sampleTree();

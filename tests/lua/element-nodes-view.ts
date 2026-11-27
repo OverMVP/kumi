@@ -11,9 +11,6 @@ import { mountNative } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
-declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 type Script = (this: void, region: NativeRegion, ...args: unknown[]) => void;
 

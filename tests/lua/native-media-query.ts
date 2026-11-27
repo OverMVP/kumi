@@ -9,9 +9,6 @@ import { mountNative } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
-declare const $multi: (<Values extends unknown[]>(this: void, ...values: Values) => LuaMultiReturn<Values>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 function equal(actual: unknown, expected: unknown, message: string) {
     if (actual !== expected) error(message + ": expected " + String(expected) + ", got " + String(actual));
@@ -53,6 +50,13 @@ class Frame {
         this.hookInstalls++;
         this.resized = handler;
     }
+    // Mounted views subscribe to display metrics through a shared event frame.
+    private readonly events = new Set<string>();
+    IsEventRegistered(event: string) { return this.events.has(event); }
+    RegisterEvent(event: string) { this.events.add(event); return true; }
+    RegisterUnitEvent(event: string) { this.events.add(event); return true; }
+    UnregisterEvent(event: string) { return this.events.delete(event); }
+    SetScript() {}
     SetSize(width: number, height: number) {
         if (this.width === width && this.height === height) return;
         this.width = width;

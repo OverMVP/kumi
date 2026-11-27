@@ -8,9 +8,6 @@ import { mountNative } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
-declare const $multi: (<Values extends unknown[]>(this: void, ...values: Values) => LuaMultiReturn<Values>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 type Channels = readonly [number, number, number, number];
 type Script = (this: void, frame: Region, ...args: unknown[]) => void;

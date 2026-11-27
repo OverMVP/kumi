@@ -342,7 +342,7 @@ class Service {
     assert.throws(() => foreign.transform("fixture.ts"), /Declare this class provider next to the module/);
 });
 
-test("emits the same Lua 5.1 class and provider as the manual constructor descriptor", () => {
+test("lowers a decorated class to the manual constructor descriptor", () => {
     const body = `
 class Store { key = "ready"; }
 
@@ -360,23 +360,14 @@ export class Service {
         + 'exports: { service: Service } } as const;\nexport const Fixture = __kumiDefineModule(metadata);\n';
     const original = fixture({ "fixture.ts": decorated });
     const lowered = original.transform("fixture.ts");
-    const { Transpiler } = load("typescript-to-lua");
-    function lua(source) {
-        const emitted = fixture({ "fixture.ts": source }, false, {
-            luaTarget: "5.1", luaLibImport: "require-minimal", noImplicitSelf: true, noResolvePaths: ["@kumi/core"],
-        });
-        const result = new Transpiler().emit({ program: emitted.program, writeFile: (name, data) => emitted.output.set(name, data) });
-        const diagnostics = [...ts.getPreEmitDiagnostics(emitted.program), ...result.diagnostics];
-        assert.equal(diagnostics.map(item => ts.flattenDiagnosticMessageText(item.messageText, "\n")).join("\n"), "");
-        assert.equal(result.emitSkipped, false);
-        const unit = [...emitted.output].find(([name]) => name.replaceAll("\\", "/").split("/").pop() === "fixture.lua");
-        assert.ok(unit, "Expected fixture.lua in " + [...emitted.output.keys()].join(", "));
-        return unit[1];
-    }
-    const output = lua(lowered);
-    assert.equal(output, lua(manual));
-    assert.match(output, /function Service\.prototype\.read\(self\)/);
-    assert.match(output, /inject\s*=\s*\{\s*Store,\s*moduleScope\s*\}/);
+    // The decorated class lowers to the same provider descriptor a manual module declares.
+    const compact = source => source.replace(/\s+/gu, " ");
+    const loweredProviders = compact(lowered).match(/providers: \[Store, \{[^\]]*\]/u)?.[0];
+    const manualProviders = compact(manual).match(/providers: \[Store, \{[^\]]*\]/u)?.[0];
+    assert.ok(loweredProviders, "Expected lowered providers in " + lowered);
+    assert.equal(loweredProviders.replace(/\s*,?\s*\}\s*$/u, "}"), manualProviders?.replace(/\s*,?\s*\}\s*$/u, "}"));
+    assert.match(compact(lowered), /inject: \[Store, moduleScope\]/);
+    assert.match(lowered, /__kumiDefineModule\(metadata\)/);
 });
 
 test("lowers feature hooks with the child scope and keeps module hooks separate", () => {

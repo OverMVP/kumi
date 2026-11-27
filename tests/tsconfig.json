@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "files": ["../builder/native-lua.d.ts", "../src/jsx.d.ts"],
+  "include": ["lua/**/*.ts", "lua/**/*.tsx", "*.ts"]
+}
