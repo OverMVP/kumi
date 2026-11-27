@@ -1,47 +1,55 @@
-# Start a World of Warcraft addon
+# Getting started
 
-Use Kumi's compiler to build TypeScript and TSX into a Lua 5.1 addon for WoW Retail. The default `init` creates Kumi Demo, an action bar with saved slots for items, toys, and spells. The project includes SCSS, automatic JSX, generated WoW API types, and ESLint.
+This guide takes you from an empty folder to an addon running in the game.
 
-The [Quick Bar tutorial](../templates/addon/README.md) walks through the 0.2.0 starter from scaffolding to installation, including the [local archive path](../templates/addon/README.md#try-the-starter-from-a-local-sdk-archive).
+## What you need
 
-## Build the starter
-
-Use Kumi 0.2.0 or a newer release that ships this template. If the registry has an earlier release, follow the local archive steps linked above.
-
-Install Node.js 24 or newer and Rust with Cargo. Point `KUMI_WOW_DOCS` to a complete Blizzard UI documentation export for the Retail client you target.
+- **Node.js 24** or newer.
+- **Rust with Cargo.** Kumi builds its compiler the first time you build.
+- **The WoW API documentation export.** Kumi reads Blizzard's API documentation to type every WoW function and event. Set `KUMI_WOW_DOCS` to the folder in the terminal you build from:
 
 ```powershell
 $env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
-npm view @overmvp/kumi version
-npx @overmvp/kumi init MyAddon
-cd MyAddon
-npm install
-npm run check
-npm run build
 ```
 
-`npm install` installs the SDK version pinned by the starter. `npm run check` generates missing API declarations and typed styles, typechecks the addon, and runs ESLint. `npm run build` compiles `src/app/main.ts` to `build/addons/MyAddon/MyAddon.lua` and stages `MyAddon.toc` and its assets in the same folder. Kumi handles the addon build and packaging from the project conventions.
-
-## Put the build in AddOns
-
-Use `npm run build -- --target forever` for the Forever client. The build writes `Interface: 16001` to the output TOC. Use `--target retail` or the default command for Retail. To set the number directly, run `npm run build -- --toc 16001`.
-
-Copy `build/addons/MyAddon` into `_retail_/Interface/AddOns`. On Windows you can create a junction so WoW uses the output folder directly.
+## Create the project
 
 ```powershell
-npm run link -- "D:/Games/World of Warcraft/_retail_/Interface/AddOns"
+npx --yes @overmvp/kumi init MyAddon
+cd MyAddon
+npm install
 ```
 
-Add `--dry-run` to see the link first. Existing physical addon folders are protected from replacement.
+`init` creates a complete small addon. It has a panel on screen, a window with three pages, settings that are saved, a slash command and one plugin. Read its code next to these guides; every guide points at the file that shows its topic.
 
-## Explore the demo
+## Check, build and run
 
-Drop a bag item, a collected toy, or a learned spell straight onto the bar. Open the gear to search by name or ID and adjust appearance. The appearance controls apply their changes immediately outside combat. The generated project's README walks through decorator-based modules and services, the feature slices, shared UI, store, SCSS, and protected HUD.
+```powershell
+npm run check                      # types, styles and the project's rules
+npm run build -- --target forever  # or --target retail
+npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
+```
 
-## Next steps
+- `check` generates the WoW types, typed style classes and page routes, then runs TypeScript and ESLint.
+- `build` compiles everything to Lua into `build/addons`. Each plugin gets its own folder next to the main addon.
+- `link` puts links to those folders into your AddOns folder, once. After that every build is live: run `npm run build` and type `/reload` in the game.
 
-- [Kumi by example](examples.md) walks through an SCSS component, a decorated service, and native API recipes.
-- [Compiler](compiler.md) covers standalone chunks, WoW entry points, linking, and supported TypeScript.
-- [Components and forms](components.md) covers native controls, reactive bindings, and validation.
-- [Routing](routing.md) and [module dependencies](modules.md) cover larger projects.
-- [TypeScriptToLua compatibility](legacy-tstl.md) covers existing TSTL integrations and comparison fixtures.
+In the game, type `/myaddon`. The window opens on the Home page. The panel on screen can be dragged by its grip.
+
+## Make your first change
+
+Open `src/modules/greeting/services/greeting.service.ts` and change a greeting:
+
+```ts
+const OPENERS: Record<GreetingStyle, string> = {
+    friendly: "Hey there",
+    formal: "Good day",
+    pirate: "Ahoy",
+};
+```
+
+Build and `/reload`. The panel shows the new text.
+
+## Next
+
+Read [Project structure](project-structure.md) to see where each piece of the addon lives.
