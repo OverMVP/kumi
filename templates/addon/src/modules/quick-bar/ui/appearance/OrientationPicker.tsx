@@ -1,0 +1,28 @@
+import type { Binding, FocusRef } from "@kumi/core";
+import { computed, type ReadonlyRef } from "@kumi/state";
+import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
+import { Button } from "../../../../shared/ui/Button";
+import { focusNodeRef } from "../../../../shared/ui/focus-ref";
+
+interface OrientationPickerProps {
+    readonly label: string;
+    readonly horizontalLabel: string;
+    readonly verticalLabel: string;
+    readonly value: ReadonlyRef<boolean>;
+    readonly disabled?: Binding<boolean>;
+    readonly ref?: FocusRef;
+    onChange(this: void, vertical: boolean): void;
+}
+
+export function OrientationPicker(props: OrientationPickerProps) {
+    const width = styles.orientationOption.width;
+    return (
+        <div className={styles.setting}>
+            <span className={styles.settingLabel} value={props.label} />
+            <Button width={width} label={props.horizontalLabel} checked={computed(() => !props.value.value)}
+                disabled={props.disabled} onClick={() => props.onChange(false)} ref={focusNodeRef<"button">(props.ref)} />
+            <Button width={width} label={props.verticalLabel} checked={props.value}
+                disabled={props.disabled} onClick={() => props.onChange(true)} />
+        </div>
+    );
+}

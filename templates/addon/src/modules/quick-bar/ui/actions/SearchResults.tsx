@@ -3,10 +3,9 @@ import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../../shared/ui/Button";
 import type { ActionKind } from "../../domain/actions";
+import { ACTION_SOURCES } from "../../model/action-sources";
 import type { SearchResult } from "../../model/search";
 import { ActionIcon } from "../ActionIcon";
-
-const sourceNames: Record<ActionKind, string> = { item: "Bag item", spell: "Spell", toy: "Toy" };
 
 interface SearchResultButtonProps {
     readonly row: SearchResult;
@@ -46,7 +45,7 @@ export function SearchResults(props: SearchResultsProps) {
     const hint = computed(() => props.query.value === ""
         ? "Enter a name or ID, or drop an action onto a slot."
         : "No matching actions.");
-    const kind = computed(() => sourceNames[props.kind.value]);
+    const kind = computed(() => ACTION_SOURCES[props.kind.value].label);
 
     return (
         <div className={styles.results} nodeRef={props.ref}>

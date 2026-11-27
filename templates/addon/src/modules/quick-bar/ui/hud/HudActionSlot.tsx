@@ -3,7 +3,7 @@ import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { actionIcon } from "../../api/actions";
 import { readCooldownTiming, type useActionBarLayout } from "../../api/hud";
-import { readSlot, slotKeys } from "../../domain/slots";
+import { readSlot, SLOT_KEYS } from "../../domain/slots";
 import type { BarStore } from "../../model/quick-bar.store";
 import { ActionIcon } from "../ActionIcon";
 
@@ -18,11 +18,11 @@ interface HudActionSlotProps {
     repaint(this: void): void;
 }
 
-const corner: Anchor = { point: "TOPLEFT" };
+const COOLDOWN_ANCHOR: Anchor = { point: "TOPLEFT" };
 
 export function HudActionSlot(props: HudActionSlotProps) {
     const { slot, store, layout } = props;
-    const field = store.field(slotKeys[slot]);
+    const field = store.field(SLOT_KEYS[slot]);
     const action = computed(() => slot < props.count.value ? readSlot(field.value) : undefined);
     const timing = computed(() => {
         const revision = props.cooldownRevision.value;
@@ -42,7 +42,7 @@ export function HudActionSlot(props: HudActionSlotProps) {
             secureAction={action} onReceiveDrag={receive} nodeRef={props.ref}>
             <ActionIcon size={layout.iconSize} reduced={props.reduced}
                 read={() => { const source = action.value; return source.ok ? actionIcon(source.value) : undefined; }} />
-            <cooldown anchor={corner} width={layout.cellSize} height={layout.cellSize} value={timing} />
+            <cooldown anchor={COOLDOWN_ANCHOR} width={layout.cellSize} height={layout.cellSize} value={timing} />
         </button>
     );
 }

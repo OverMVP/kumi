@@ -3,7 +3,7 @@ import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { Button } from "../../../../shared/ui/Button";
 import { actionIcon } from "../../api/actions";
-import { readSlot, slotKeys } from "../../domain/slots";
+import { readSlot, SLOT_KEYS } from "../../domain/slots";
 import type { BarStore } from "../../model/quick-bar.store";
 import { ActionIcon } from "../ActionIcon";
 
@@ -39,7 +39,7 @@ export function SlotPicker(props: SlotPickerProps) {
     const reduced = store.field("reducedMotion");
     return (
         <div className={styles.row} nodeRef={props.ref}>
-            {slotKeys.slice(0, count.value).map((key, index) => (
+            {SLOT_KEYS.slice(0, count.value).map((key, index) => (
                 <SlotButton key={key} index={index} stored={store.field(key)} reduced={reduced}
                     checked={computed(() => props.activeSlot() === index)} onPick={props.onPick} />
             ))}

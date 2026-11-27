@@ -1,26 +1,25 @@
-import type { Binding, NodeRef } from "@kumi/core";
-import type { FormBinding } from "@kumi/form";
-import { computed } from "@kumi/state";
+import type { Binding, FocusRef } from "@kumi/core";
+import { computed, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/shared/ui/Controls";
-import { Button } from "./Button";
 import { artwork } from "../api/native-art";
+import { Button } from "./Button";
+import { focusNodeRef } from "./focus-ref";
 
 interface ToggleProps {
-    label: string;
-    field: FormBinding<boolean>;
-    disabled?: Binding<boolean>;
-    ref?: NodeRef<"button">;
+    readonly label: string;
+    readonly value: ReadonlyRef<boolean>;
+    readonly disabled?: Binding<boolean>;
+    readonly ref?: FocusRef;
+    onChange(this: void, value: boolean): void;
 }
 
 export function Toggle(props: ToggleProps) {
-    const { label, field, disabled } = props;
-    const { value: checked, onChange } = field;
     return (
-        <Button width={46} height={22} checked={checked} disabled={disabled} accessibleLabel={label} ref={props.ref}
-            classes={styles.switch} onClick={() => onChange(!checked.value)}>
+        <Button width={46} height={22} checked={props.value} disabled={props.disabled} accessibleLabel={props.label}
+            ref={focusNodeRef<"button">(props.ref)} classes={styles.switch} onClick={() => props.onChange(!props.value.value)}>
             <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOff}
-                shown={computed(() => !checked.value)} />
-            <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOn} shown={checked} />
+                shown={computed(() => !props.value.value)} />
+            <image width={16} height={16} src={artwork("Dot")} nativePixelSnap={false} className={styles.switchOn} shown={props.value} />
         </Button>
     );
 }

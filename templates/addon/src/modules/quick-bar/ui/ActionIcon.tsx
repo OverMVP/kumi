@@ -10,7 +10,7 @@ interface ActionIconProps {
     read(this: void): number | undefined;
 }
 
-const crop: TextureCoordinates = [0.08, 0.92, 0.08, 0.92];
+const ICON_CROP: TextureCoordinates = [0.08, 0.92, 0.08, 0.92];
 
 export function ActionIcon(props: ActionIconProps) {
     const source = computed(() => {
@@ -22,6 +22,6 @@ export function ActionIcon(props: ActionIconProps) {
         return icon.ok && icon.value !== undefined;
     });
     const feedback = useAnimation(presets.popIn(), { motion: () => props.reduced?.value === true ? "reduced" : "full" });
-    return <texture width={props.size} height={props.size} src={source} shown={shown} texCoords={crop}
+    return <texture width={props.size} height={props.size} src={source} shown={shown} texCoords={ICON_CROP}
         nativePixelSnap={false} ref={feedback.ref} nodeRef={props.ref} onSourceChange={() => { feedback.play(); }} />;
 }

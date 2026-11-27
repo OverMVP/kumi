@@ -3,17 +3,17 @@ import { Module, ModuleType, moduleScope, ok } from "@kumi/core";
 import { addonRuntime, moduleEvents } from "@kumi/wow";
 import { createQuickBarStorage } from "./api/storage";
 import { readAppearance } from "./domain/appearance";
-import { defineQuickBarStore, quickBarDefaults, QuickBarStore } from "./model/quick-bar.store";
+import { defineQuickBarStore, QUICK_BAR_DEFAULTS, QuickBarStore } from "./model/quick-bar.store";
 import { QuickBarService } from "./services/quick-bar.service";
 
 function createQuickBarStoreFactory(this: void) {
-    const storage = createQuickBarStorage(quickBarDefaults);
+    const storage = createQuickBarStorage(QUICK_BAR_DEFAULTS);
     return defineQuickBarStore({
         read: () => {
             const saved = storage.read();
             if (!saved.ok) return saved;
             if (saved.value === undefined) return ok(undefined);
-            const restored = { ...quickBarDefaults, ...saved.value };
+            const restored = { ...QUICK_BAR_DEFAULTS, ...saved.value };
             return ok({ state: { ...restored, ...readAppearance(restored) } });
         },
         write: snapshot => storage.write(snapshot.state),

@@ -78,7 +78,7 @@ src/
 │       ├── actions/page.tsx     Slot picker, action search, and results
 │       └── appearance/page.tsx  Appearance form and settings controls
 └── shared/
-    ├── ui/                      Button, Glyph, SearchField, RangeInput, and Toggle
+    ├── ui/                      Button, Glyph, SearchField, and Toggle
     ├── api/                     Shared WoW art and error adapters
     └── styles/                  Sass design tokens
 ```
@@ -155,13 +155,13 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 
 [The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The store publishes changed field refs after that write succeeds.
 
-[The appearance page](src/modules/quick-bar/views/appearance/page.tsx) passes the setup store directly to `useForm`. Pass the result of `register` as a single `field` prop when a component owns the label and the control. `RangeSetting` adapts the field once for the shared [RangeInput](src/shared/ui/RangeInput.tsx).
+[The appearance page](src/modules/quick-bar/views/appearance/page.tsx) passes the setup store directly to `useForm`. Spread `register(name)` into the controlled component. [RangeSlider](src/modules/quick-bar/ui/appearance/RangeSlider.tsx) takes the reactive value and the change handler as props. Labels and ranges come from [the appearance configuration](src/modules/quick-bar/model/appearance-controls.ts).
 
 ```tsx
-const form = useForm<Appearance>({ defaultValues: defaultAppearance, values: props.store });
+const form = useForm<Appearance>({ defaultValues: DEFAULT_APPEARANCE, values: props.store });
 const { register } = form;
 
-<RangeSetting field={register("count")} label="Slots" {...appearanceRanges.count} locked={props.locked} />
+<RangeSlider {...register("count")} {...APPEARANCE_FIELDS.count} disabled={props.locked} />
 ```
 
 `useForm` uses `store.field` as its read source and guarded `store.patch` as its write source. The HUD reacts to store changes even when they come from a different caller. A lower slot count hides extra slots and preserves their saved actions. **Reset** resets appearance and keeps assignments. WoW writes SavedVariables to disk on a normal logout or UI reload.
@@ -205,7 +205,7 @@ When a main tab changes, `navigate` disposes the previous page scope and mounts 
     deferContentUntilShown
 >
     <ActionIcon size={layout.iconSize} read={readIcon} />
-    <cooldown anchor={corner} width={layout.cellSize} height={layout.cellSize} value={timing} />
+    <cooldown anchor={COOLDOWN_ANCHOR} width={layout.cellSize} height={layout.cellSize} value={timing} />
 </button>
 ```
 

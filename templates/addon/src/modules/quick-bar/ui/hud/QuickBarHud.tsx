@@ -3,7 +3,7 @@ import { computed, ref, type ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/modules/quick-bar/ui/QuickBar";
 import { reportNativeError } from "../../../../shared/api/errors";
 import { useActionBarLayout, type ActionBarPosition } from "../../api/hud";
-import { slotKeys } from "../../domain/slots";
+import { SLOT_KEYS } from "../../domain/slots";
 import type { BarStore } from "../../model/quick-bar.store";
 import { HudActionSlot } from "./HudActionSlot";
 import { HudControl } from "./HudControl";
@@ -67,7 +67,7 @@ export function QuickBarHud(props: QuickBarHudProps) {
     }
 
     const slots: UIElement[] = [];
-    for (let slot = 0; slot < slotKeys.length; ++slot) {
+    for (let slot = 0; slot < SLOT_KEYS.length; ++slot) {
         slots.push(<HudActionSlot key={slot} slot={slot} store={store} count={count} reduced={reduced}
             layout={layout} cooldownRevision={props.cooldownRevision} repaint={repaint} />);
     }

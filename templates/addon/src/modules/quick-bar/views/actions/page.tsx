@@ -21,7 +21,7 @@ export function ActionsPage(props: EditorContext) {
             <div className={styles.body}>
                 <SlotPicker store={props.store} activeSlot={editor.activeSlot} onPick={editor.pickSlot} />
                 <div className={styles.rule} />
-                <ActionSearch kind={editor.kind} field={editor.query} onSourceChange={editor.changeSource}
+                <ActionSearch {...editor.query} kind={editor.kind} onSourceChange={editor.changeSource}
                     onEdit={editor.editQuery} onConfirm={editor.confirmQuery} onClose={props.close} />
                 <SearchResults rows={editor.results} kind={editor.kind} query={editor.query.value}
                     selected={editor.selectedId} onSelect={id => { editor.selectedId.value = id; }} />

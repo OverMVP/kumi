@@ -4,7 +4,7 @@ import type { RoutePath } from "@kumi/routes/paths";
 import type { EventApi } from "@kumi/wow";
 import { reportNativeError } from "../../../shared/api/errors";
 import { rounded, uiFont } from "../../../shared/api/native-art";
-import { rangeSkin } from "../../../shared/ui/RangeInput";
+import { RANGE_SKIN } from "../../../shared/ui/range-skin";
 import { searchSkin, styleSearchInput } from "../../../shared/ui/SearchField";
 import { createEditorHost } from "../api/editor-host";
 import type { BarStore } from "../model/quick-bar.store";
@@ -43,7 +43,7 @@ export function mountQuickBarEditor(runtime: Runtime, scope: RuntimeScope, event
             if (screen === undefined) throw new Error("Missing Quick Bar view " + path);
             return screen;
         }, {
-            cssFlow: true, initialLayout: "sync", rounded, rangeSkin, fontSize: uiFont,
+            cssFlow: true, initialLayout: "sync", rounded, rangeSkin: RANGE_SKIN, fontSize: uiFont,
             input: styleSearchInput,
             inputSkin: searchSkin,
             reduceMotion: () => store.field("reducedMotion").value,

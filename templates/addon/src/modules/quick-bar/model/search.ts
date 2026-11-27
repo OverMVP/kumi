@@ -7,7 +7,7 @@ export interface SearchResult extends Action {
     readonly icon: number;
 }
 
-const limit = 4;
+const MAX_SEARCH_RESULTS = 4;
 
 /** Match the selected catalog while the action editor is searching. */
 export function searchActions(kind: ActionKind, query: string): SearchResult[] {
@@ -28,7 +28,7 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
     const needle = text.toLowerCase();
     const seen = new Set<number>();
     function visit(id: number, label?: string) {
-        if (matches.length >= limit) return false;
+        if (matches.length >= MAX_SEARCH_RESULTS) return false;
         if (!seen.has(id)) {
             const name = label ?? actionName(kind, id);
             if (name !== undefined && name.toLowerCase().includes(needle)) {
@@ -36,7 +36,7 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
                 matches.push({ kind, id, name, icon: actionIcon({ kind, id }) });
             }
         }
-        return matches.length < limit;
+        return matches.length < MAX_SEARCH_RESULTS;
     }
 
     if (kind === "item") {
@@ -58,6 +58,6 @@ export function searchActions(kind: ActionKind, query: string): SearchResult[] {
 
     const exactSpell = readSpellId(text);
     if (actionId(exactSpell) && actionAvailable({ kind, id: exactSpell })) visit(exactSpell);
-    if (matches.length < limit) visitPlayerSpells(visit);
+    if (matches.length < MAX_SEARCH_RESULTS) visitPlayerSpells(visit);
     return matches;
 }
