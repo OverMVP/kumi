@@ -7,9 +7,6 @@ import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { createRoundedTextures } from "../../wow/rounded-texture";
 
-declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 

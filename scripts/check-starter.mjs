@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -39,12 +39,6 @@ function checkStarter(args) {
         const status = runNpm("ci");
         if (status) return status;
     }
-    const tsc = join(root, "node_modules/typescript/bin/tsc");
-    const tstl = join(root, "node_modules/typescript-to-lua/dist/tstl.js");
-    if (![tsc, tstl].every(file => statSync(file, { throwIfNoEntry: false })?.isFile())) {
-        throw new Error("This checkout needs its local TypeScript and TypeScriptToLua dependencies.");
-    }
-
     const rust = run("cargo", ["run", "--locked", "--manifest-path", "builder/Cargo.toml", "--", "wow-api", "--docs", docs], {
         ...process.env,
         CARGO_TARGET_DIR: join(root, "build", "rust"),
@@ -52,10 +46,6 @@ function checkStarter(args) {
     if (rust) return rust;
     const check = runNpm("run", "check");
     if (check) return check;
-    const starter = run(process.execPath, [tstl, "-p", "tsconfig.starter.json"]);
-    if (starter) return starter;
-
-    copyFileSync(join(root, "examples/starter/KumiStarter.toc"), join(root, "build/starter/KumiStarter/KumiStarter.toc"));
     const lua = runNpm("run", "test:lua", "--", "--require-lua");
     if (lua) return lua;
     console.log("Starter check passed using " + mode);

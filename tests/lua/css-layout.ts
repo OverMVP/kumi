@@ -1,4 +1,4 @@
-import { createElement, ref, type KumiNode, type Result } from "../../src";
+import { createElement, ownedMap, ref, type KumiNode, type Result } from "../../src";
 import type { CssBorder } from "../../src/css-v1";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { jsxList } from "../../src/keyed-list";
@@ -11,9 +11,6 @@ import { mountNative } from "../../wow/view";
 declare function error(this: void, message: string): never;
 declare function setmetatable<T extends object>(this: void, value: T, meta: { __eq(this: void): boolean }): T;
 declare function print(this: void, message: string): void;
-declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 type Script = (this: void, frame: Region, ...values: unknown[]) => void;
 type Point = { point: string; relative: string; target: Region; x: number; y: number };
@@ -26,7 +23,7 @@ function fraction(point: string, low: string, high: string) {
 
 class Region {
     readonly children: Region[] = [];
-    readonly points = new Map<string, Point>();
+    readonly points = ownedMap<string, Point>();
     private readonly scripts = new Map<string, Script>();
     private readonly hooks = new Map<string, Script[]>();
     private width = 0;
@@ -102,7 +99,7 @@ class Region {
         let size = horizontal ? this.width : this.height;
         let start: number | undefined;
         let ownStart = 0;
-        for (const point of this.points.values()) {
+        for (const [, point] of this.points) {
             const [position, length] = point.target.axis(horizontal);
             const value = position + fraction(point.relative, low, high) * length + (horizontal ? point.x : point.y);
             const own = fraction(point.point, low, high);
