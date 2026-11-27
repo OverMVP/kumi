@@ -20,7 +20,7 @@ npm run check
 npm run build
 ```
 
-`npm install` installs the SDK version pinned by the starter. `npm run check` generates missing API declarations and typed styles, typechecks the addon, and runs ESLint. `npm run build` compiles `src/app/main.ts` to `build/addons/MyAddon/MyAddon.lua` and stages `MyAddon.toc` and the generated `Art/` textures in the same folder. Update the TOC's interface number when targeting a different client.
+`npm install` installs the SDK version pinned by the starter. `npm run check` generates missing API declarations and typed styles, typechecks the addon, and runs ESLint. `npm run build` compiles `src/app/main.ts` to `build/addons/MyAddon/MyAddon.lua` and stages `MyAddon.toc` and its assets in the same folder. Kumi handles the addon build and packaging from the project conventions.
 
 ## Put the build in AddOns
 

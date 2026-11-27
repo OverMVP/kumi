@@ -9,13 +9,17 @@
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [
     "animation", "builder", "config.ts", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
-    "scripts/kumi-cli.mjs", "scripts/link-addons.mjs", "templates/addon"
+    "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/addon-lazy-build.mjs", "scripts/link-addons.mjs", "templates/addon"
   ],
   "publishConfig": { "access": "public" },
   "scripts": {
     "check": "tsc -p tsconfig.json && node scripts/check-parity.mjs",
     "check:starter": "node scripts/check-starter.mjs",
     "test:lua": "node scripts/lua-tests.mjs"
+  },
+  "dependencies": {
+    "postcss": "8.5.6",
+    "sass": "1.108.2"
   },
   "devDependencies": {
     "typescript": "6.0.2",

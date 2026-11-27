@@ -1,7 +1,9 @@
 
 # Build and load several addon bundles
 
-An ordinary `kumi pack compile --addon-entry` writes one closed Lua chunk. Keep this for small addons like Kumi Demo. For separate startup or optional features, give each chunk an entry.
+An ordinary `kumi pack compile --addon-entry` writes one closed Lua chunk. Keep this for small addons like Kumi Demo. In a linked Quick Bar trial, moving the editor to a separate addon saved about 49 KB of startup Lua, added 174 KB of Lua to first open, and increased the full Lua package by about 10%. Quick Bar keeps one chunk and mounts its settings UI on demand. For larger optional features, give each chunk an entry and profile both startup and first use.
+
+For the standard CLI, start with [Load-on-demand modules](load-on-demand.md). This page describes the linker and integration for custom host packagers.
 
 ## Choose placement
 

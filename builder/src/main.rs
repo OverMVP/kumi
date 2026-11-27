@@ -49,7 +49,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut lua_only = false;
     let mut jobs = 1;
     let mut routes_only = false;
-    let mut routes_dir = None;
+    let mut legacy_routes_requested = false;
     let mut compile_source = None;
     let mut compile_config = None;
     let mut compile_sdk = None;
@@ -114,7 +114,16 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "image" => image_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-output" => image_output = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-input-tga" => image_input_tga = true,
-            "--routes-dir" => routes_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--routes-dir" => {
+                let supplied = args.next().ok_or_else(value)?;
+                if Path::new(&supplied) != Path::new(routes::SOURCE_DIRECTORY) {
+                    return Err(
+                        format!("File routes belong in {}", routes::SOURCE_DIRECTORY).into(),
+                    );
+                }
+                // Existing hosts can still request route generation using the canonical path.
+                legacy_routes_requested = true;
+            }
             "--check" => check = true,
             "--diff" => diff = true,
             "--dev" => dev = true,
@@ -233,9 +242,8 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     {
         return Err("Native compiler options require compile".into());
     }
-    if routes_only || routes_dir.is_some() {
-        let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));
-        routes::generate(&workspace, &root, &output, check)?;
+    if routes_only || legacy_routes_requested {
+        routes::generate(&workspace, &output, check)?;
         if routes_only {
             return Ok(true);
         }

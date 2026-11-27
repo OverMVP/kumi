@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+
+pub const SOURCE_DIRECTORY: &str = "src/app/routes";
 
 fn files(root: &Path, dir: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
@@ -39,23 +41,18 @@ fn slash(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
 
 pub fn generate(
     workspace: &Path,
-    root: &Path,
     output: &Path,
     check: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let base = root
-        .strip_prefix(workspace)
-        .map_err(|_| "The route directory must be inside the workspace")?;
-    if base
-        .components()
-        .any(|part| !matches!(part, Component::Normal(_)))
-    {
-        return Err(
-            "The route directory must use a workspace-relative path without parent segments".into(),
-        );
-    }
+    let base = Path::new(SOURCE_DIRECTORY);
+    let root = workspace.join(base);
     let mut found = Vec::new();
-    files(root, root, &mut found)?;
+    files(&root, &root, &mut found).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("Cannot discover routes in {}: {error}", root.display()),
+        )
+    })?;
     found.sort();
     let mut routes = BTreeMap::new();
     let mut pages = Vec::new();

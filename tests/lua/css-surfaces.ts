@@ -3,9 +3,13 @@ import { fail, ok, type Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
 import { borderInsets, createCssSurface } from "../../wow/css-surfaces";
 import type { Frame } from "../../wow/frames";
+import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { createRoundedTextures } from "../../wow/rounded-texture";
 
+declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
+    readonly __tstlExtension: "MultiFunction";
+};
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 
@@ -34,6 +38,11 @@ class NativeTexture {
     margin?: number;
     stretched?: number;
     resetCoords = 0;
+    coords?: number[];
+    scale?: number;
+    independent = false;
+    snapped = false;
+    bias?: number;
 
     constructor(readonly frame: NativeFrame, readonly layer: string, readonly sublevel?: number) {}
 
@@ -48,7 +57,10 @@ class NativeTexture {
     SetHeight(height: number) { this.frame.layout(); this.height = height; }
     SetShown(shown: boolean) { this.frame.paints++; this.shown = shown; }
     Hide() { this.SetShown(false); }
-    SetColorTexture(r: number, g: number, b: number, a: number) { this.SetVertexColor(r, g, b, a); }
+    SetColorTexture(r: number, g: number, b: number, a: number) {
+        this.path = this.atlas = undefined;
+        this.SetVertexColor(r, g, b, a);
+    }
     SetVertexColor(r: number, g: number, b: number, a: number) { this.frame.paints++; this.tint = [r, g, b, a]; }
     SetTexture(path: string | number, wrap?: string) {
         this.frame.paints++;
@@ -67,9 +79,17 @@ class NativeTexture {
         this.path = undefined;
         this.atlas = atlas;
     }
-    SetTexCoord() { this.frame.paints++; this.resetCoords++; }
+    SetTexCoord(left: number, right: number, top: number, bottom: number) {
+        this.frame.paints++;
+        this.resetCoords++;
+        this.coords = [left, right, top, bottom];
+    }
     SetTextureSliceMargins(margin: number) { this.frame.layout(); this.margin = margin; }
     SetTextureSliceMode(mode: number) { this.frame.layout(); this.stretched = mode; }
+    SetIgnoreParentScale(ignore: boolean) { this.frame.layout(); this.independent = ignore; }
+    SetScale(scale: number) { this.frame.layout(); this.scale = scale; }
+    SetSnapToPixelGrid(snap: boolean) { this.frame.layout(); this.snapped = snap; }
+    SetTexelSnappingBias(bias: number) { this.frame.layout(); this.bias = bias; }
     AddMaskTexture(mask: NativeTexture) {
         if (this.mask !== undefined) error("A layer must never receive a second mask");
         this.frame.paints++;
@@ -88,6 +108,19 @@ class NativeFrame {
     geometry = 0;
     paints = 0;
     locked = false;
+    protectedFrame = false;
+    width = 0;
+    height = 0;
+
+    IsForbidden() { return false; }
+    IsProtected(): LuaMultiReturn<[boolean, boolean]> {
+        return $multi(this.protectedFrame, this.protectedFrame);
+    }
+    HasScript(script: string) { return script === "OnSizeChanged"; }
+    HookScript() {}
+    GetSize(): LuaMultiReturn<[number, number]> {
+        return $multi(this.width, this.height);
+    }
 
     layout() {
         if (this.locked) error("Protected fixture performed a geometry write in combat");
@@ -230,5 +263,186 @@ const squareOnly = get(createCssSurface(runtime.scope(), squareFrame.native()));
 get(squareOnly.setBorder(square));
 check(squareFrame.textures.length === 4 && !squareOnly.setBorder(square, 4).ok
     && squareFrame.textures.every(texture => texture.shown), "Square borders work without an injected round art registry");
+
+function checkUniformRoundedBorder() {
+    const edge = { width: 1, color: "#4477aa" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    let physical = 1;
+    const original = new NativeFrame();
+    const combined = new NativeFrame();
+    const split = get(createCssSurface(runtime.scope(), original.native(), { rounded: registry, pixelSize: () => physical }));
+    const grouped = get(createCssSurface(runtime.scope(), combined.native(), {
+        rounded: registry, pixelSize: () => physical, fixedBorder: border, borderState: true,
+        borderPaint: { literal: edge.color, width: 1, rgba: [68 / 255, 119 / 255, 170 / 255, 1] },
+    }));
+
+    function coversTopLeft(pieces: NativeTexture[], x: number, y: number) {
+        return pieces.some(piece => {
+            const point = piece.points[0];
+            return piece.points.length === 1 && point.point === "TOPLEFT"
+                && x >= point.x && y >= -point.y && x < point.x + (piece.width ?? 0) && y < -point.y + (piece.height ?? 0);
+        });
+    }
+
+    for (const pixel of [1, 0.8]) {
+        physical = pixel;
+        get(split.setBorder(border, 4));
+        get(grouped.setBorder(undefined, 4));
+        const before = original.textures.filter(texture => texture.shown);
+        const after = combined.textures.filter(texture => texture.shown);
+        check(after.length < before.length && after.every(texture => texture.mask === combined.masks[0]),
+            "One color uses fewer corner textures while retaining the rounded mask");
+        check(after[0].height === pixel && after[1].height === pixel && after[2].width === pixel && after[3].width === pixel,
+            "The merged border preserves one physical pixel on all four straight sides");
+        for (let x = 0.125; x < 4; x += 0.25) {
+            for (let y = 0.125; y < 4; y += 0.25) {
+                if (coversTopLeft(before, x, y) !== coversTopLeft(after, x, y)) error("Merged corner changed its covered area");
+            }
+        }
+    }
+
+    const borderPaint = grouped.borderPaint;
+    check(borderPaint?.sides?.join(",") === "top", "A uniform border has one state paint channel");
+    const geometry = combined.geometry;
+    combined.locked = true;
+    borderPaint?.write("top", 1, 0.25, 0, 0.5);
+    check(combined.geometry === geometry
+        && combined.textures.filter(texture => texture.shown).every(texture => texture.tint?.join(",") === "1,0.25,0,0.5"),
+        "One state write repaints every corner and side during combat without touching geometry");
+}
+checkUniformRoundedBorder();
+
+const overriddenFrame = new NativeFrame();
+const blue = { width: 1, color: "#0000ff" };
+const overridden = get(createCssSurface(runtime.scope(), overriddenFrame.native(), {
+    rounded: registry, fixedBorder: { top: blue, right: blue, bottom: blue, left: blue },
+    borderPaint: { literal: "#ff0000", width: 1, rgba: [1, 0, 0, 1] },
+}));
+get(overridden.setBorder(undefined, 4));
+check(overriddenFrame.textures.length > 4
+    && overriddenFrame.textures.every(piece => piece.tint?.join(",") === "0,0,1,1"),
+    "A later border color overrides stale compiled paint on every rounded strip");
+
+function checkBakedCorners() {
+    const frame = new NativeFrame();
+    const edge = { width: 1, color: "#4477aa" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const owner = runtime.scope();
+    let pixel = 0.8;
+    const rounded = {
+        applyMask: registry.applyMask,
+        resolveBorderCorner: (radius: number) => ({
+            asset: radius <= 16 ? "Fixture/Corner" + String(radius) + ".tga" : "missing",
+            extent: radius / 32,
+        }),
+    };
+    const surface = get(createCssSurface(owner, frame.native(), {
+        rounded, fixedBorder: border, pixelSize: () => pixel, borderState: true,
+        borderPaint: { literal: edge.color, width: 1, rgba: [68 / 255, 119 / 255, 170 / 255, 1] },
+    }));
+
+    for (const scale of [0.8, 0.65]) {
+        pixel = scale;
+        get(surface.setBorder(border, 4));
+        const active = frame.textures.filter(piece => piece.shown);
+        const radius = Math.round(4 / pixel);
+        const extent = radius / 32;
+        const cutouts = active.slice(4);
+        const asset = "Fixture/Corner" + String(radius) + ".tga";
+        check(frame.textures.length === 8 && cutouts.length === 4 && cutouts.every(part =>
+            part.path === asset && part.width === 4 && part.height === 4 && part.mask === frame.masks[0]),
+        "One shared sprite draws four corners at the new scale on the same regions");
+        check(active[0].height === pixel && active[1].height === pixel && active[2].width === pixel && active[3].width === pixel,
+            "The four straight bands each occupy one physical pixel");
+        check(cutouts[0].coords?.join(",") === [0, extent, 0, extent].join(",")
+            && cutouts[3].coords?.join(",") === [extent, 0, extent, 0].join(","),
+        "Opposite corners mirror the same cutout");
+    }
+    const geometry = frame.geometry;
+    frame.locked = true;
+    surface.borderPaint?.write("top", 1, 0, 0, 1);
+    check(frame.geometry === geometry && frame.textures.every(piece => piece.tint?.join(",") === "1,0,0,1"),
+        "Hover repaints all eight parts during combat without touching anchors or sizes");
+    frame.locked = false;
+    pixel = 0.125;
+    get(surface.setBorder(border, 4));
+    check(frame.textures.filter(piece => piece.shown).length > 8 && frame.textures.every(piece => piece.path === undefined),
+        "Missing cutout art restores the solid strip renderer on reusable regions");
+    pixel = 0.8;
+    get(surface.setBorder(border, 4));
+    check(frame.textures.filter(piece => piece.shown).length === 8, "Returning to a supported scale retires spare strips");
+    get(owner.dispose());
+    check(frame.textures.every(piece => !piece.shown && piece.mask === undefined), "Disposal hides both modes and releases their masks");
+}
+checkBakedCorners();
+
+function checkSlicedOutline() {
+    const host = api as unknown as { GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]> };
+    const screenSize = host.GetPhysicalScreenSize;
+    let screen = 960;
+    host.GetPhysicalScreenSize = () => $multi(1920, screen);
+    const frame = new NativeFrame();
+    const owner = runtime.scope();
+    const edge = { width: 1, color: "#4477aa" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const rounded = createRoundedTextures({
+        radii: [4], fallback: () => "fallback", stretched: 1,
+        resolveArt: () => "Fill4",
+        resolveBorderOutline: radius => radius === 5 || radius === 8 ? "Outline" + String(radius) : undefined,
+    });
+    let pixel = 0.8;
+    let surface = get(createCssSurface(owner, frame.native(), {
+        rounded, fixedBorder: border, fixedBorderRadius: 4, pixelSize: () => pixel, borderState: true,
+    }));
+    get(surface.setBorder(border, 4));
+    check(surface.responsiveBorder !== undefined && frame.textures.length === 0, "A pending native outline waits for a usable size");
+    frame.width = 100;
+    frame.height = 60;
+    check(surface.responsiveBorder?.resize(100, 60), "The first usable size activates the native outline");
+    get(surface.setBorder(border, 4));
+    const outline = frame.textures[0];
+    check(frame.textures.length === 1 && frame.masks.length === 0 && outline.path === "Outline5"
+        && outline.scale === 0.8 && outline.margin === 5 && outline.independent && outline.snapped
+        && outline.bias === 0 && outline.all === frame && outline.shown,
+    "The one-texel outline covers all four snapped edges at a display-pixel scale");
+    let geometry = frame.geometry;
+    const paints = frame.paints;
+    frame.width = 111;
+    frame.height = 71;
+    check(surface.responsiveBorder?.resize(111, 71) === false, "A still-fitting border skips the layout refresh");
+    get(surface.setBorder(border, 4));
+    check(frame.geometry === geometry && frame.paints === paints, "Native anchors follow a resize without extra border writes");
+    surface.borderPaint?.write("top", 1, 0, 0, 1);
+    check(frame.geometry === geometry && outline.tint?.join(",") === "1,0,0,1", "Tint only touches the outline color");
+    screen = 1536;
+    pixel = 0.5;
+    get(surface.setBorder(border, 4));
+    check(frame.textures.length === 1 && outline.path === "Outline8" && outline.scale === 0.5 && outline.margin === 8,
+        "Display changes reuse the same region and load the exact physical-radius asset");
+    frame.width = 5;
+    check(surface.responsiveBorder?.resize(5, 71), "Crossing the cap size requests a layout refresh");
+    get(surface.setBorder(border, 4));
+    check(!outline.shown && frame.textures.filter(layer => layer.shown).length > 1, "Short edges keep native strips");
+    frame.width = 111;
+    check(surface.responsiveBorder?.resize(111, 71), "Growing past the caps requests a layout refresh");
+    get(surface.setBorder(border, 4));
+    check(frame.textures.filter(layer => layer.shown).length === 1 && outline.shown, "Resizing back reuses the sliced outline");
+    pixel = 0.25;
+    get(surface.setBorder(border, 4));
+    check(!outline.shown && frame.textures.filter(layer => layer.shown).length > 1, "Missing art keeps native strips");
+    get(owner.dispose());
+    check(frame.textures.every(layer => !layer.shown), "Disposal hides the sliced outline and fallback strips");
+
+    const secure = new NativeFrame();
+    secure.protectedFrame = true;
+    surface = get(createCssSurface(runtime.scope(), secure.native(), {
+        rounded, fixedBorder: border, fixedBorderRadius: 4, pixelSize: () => 0.8,
+    }));
+    get(surface.setBorder(border, 4));
+    check(surface.responsiveBorder === undefined && secure.textures.every(layer => !layer.independent),
+        "Protected owners keep their former geometry path");
+    host.GetPhysicalScreenSize = screenSize;
+}
+checkSlicedOutline();
 
 print("CSS surfaces: " + String(checks) + " checks passed");

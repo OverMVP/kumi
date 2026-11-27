@@ -265,6 +265,24 @@ function checkSharedFrameBudget() {
     check(clockStep === undefined, "An empty shared queue leaves no scheduled wake");
 }
 
+function checkInheritedFrameBudget() {
+    let time = 0;
+    let parent = 2;
+    const frames = createFrameScheduler({
+        nowMs: () => time,
+        remainingMs: () => parent,
+        start: () => () => {},
+    });
+    check(frames.remainingMs() === 2, "A nested scheduler observes its parent's tighter budget");
+    frames.queue("spend", () => { time = 5; });
+    frames.queue("deferred", () => {});
+    check(frames.step() === 1, "An exhausted local budget still defers a subsequent job");
+    parent = -0;
+    check(1 / frames.remainingMs() === Infinity, "Signed zero is clamped to positive zero");
+    parent = NaN;
+    check(Number.isNaN(frames.remainingMs()), "An invalid parent clock remains invalid");
+}
+
 function checkFaultyFrameObservers() {
     const observed: string[] = [];
     let runs = 0;
@@ -301,3 +319,4 @@ checkTickUnderExternalLoad();
 checkTickOrder();
 checkCycles();
 checkSharedFrameBudget();
+checkInheritedFrameBudget();

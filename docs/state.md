@@ -63,4 +63,4 @@ The WoW adapter accepts flat string, finite number, and boolean fields. Missing 
 
 [Module dependencies](modules.md) · [State API](api.md)
 
-Follow the [demo store](../templates/addon/src/modules/quick-bar/model/state.ts) for ten saved slots with stable typed IDs and a separate appearance snapshot. The application decides which fields to expose to its editor.
+Follow the [demo store](../templates/addon/src/modules/quick-bar/model/quick-bar.store.ts) for ten saved slots with stable typed IDs and a separate appearance snapshot. The application decides which fields to expose to its editor.

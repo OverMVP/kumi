@@ -1,9 +1,11 @@
 @use "../../../shared/styles/tokens" as *;
+@use "../../../shared/styles/breakpoints.tokens" as breakpoints with ($export-breakpoints: false);
+
+.editorWidth { width: 520px; }
 
 .editor {
     display: flex;
     flex-direction: column;
-    width: 520px;
     height: 464px;
     background-color: $panel;
     border: 1px solid $line;
@@ -37,6 +39,8 @@
 }
 
 .close {
+    width: 26px;
+    height: 26px;
     background-color: $header;
     border-radius: 4px;
 }
@@ -54,6 +58,24 @@
 
 .tabs { padding: 9px 16px 0; }
 
+.actionsTab { width: 86px; }
+.appearanceTab { width: 108px; }
+.sourceTab { width: 81px; }
+
+.pageDeck {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-height: 0;
+}
+
+.page {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+}
+
 .body, .appearance {
     display: flex;
     flex-direction: column;
@@ -66,6 +88,7 @@
 
 .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
 }
@@ -77,22 +100,24 @@
 }
 
 .primary {
-    border: 1px solid $line;
+    width: 96px;
+    height: 28px;
+    border: 1px solid #aa7a36;
     border-radius: 4px;
     font-size: 14px;
     color: $text;
+    background-color: #936222;
 }
 
-.primary {
-    background-color: #936222;
-    border: 1px solid #aa7a36;
-}
+.clearButton { width: 78px; }
 
 .primary:hover { background-color: #ad7528; }
 
 .primary:disabled { opacity: 0.55; }
 
 .slot {
+    width: 42px;
+    height: 42px;
     border: 1px solid $edge;
     border-radius: 6px;
     background-color: #0d1420;
@@ -115,6 +140,8 @@
 }
 
 .result {
+    width: 100%;
+    height: 42px;
     border: 1px solid $line;
     border-radius: 6px;
     background-color: $raised;
@@ -136,7 +163,8 @@
 .resultCopy {
     display: flex;
     flex-direction: column;
-    width: 420px;
+    flex-grow: 1;
+    min-width: 0;
 }
 
 .resultName, .resultKind {
@@ -182,6 +210,10 @@
     border-bottom: 1px solid $line;
 }
 
+.appearanceSlider { width: 254px; height: 24px; }
+.orientationOption { width: 123px; }
+.resetButton { width: 72px; }
+
 .settingLabel {
     width: 142px;
     text-align: left;
@@ -197,10 +229,46 @@
     background-color: #141d29;
 }
 
+@media (max-width: breakpoints.$compact) {
+    .body, .appearance { padding: 12px 10px 0; }
+    .setting { gap: 8px; }
+    .settingLabel { width: 110px; }
+}
+
 .settingValue {
     width: 56px;
     height: 28px;
     text-align: center;
     font-size: 14px;
     color: $text;
+}
+
+.hudLayout {
+    column-gap: 5px;
+    row-gap: 8px;
+    padding: 6px;
+}
+
+.hudTray {
+    background-color: $panel;
+    border: 1px solid $line;
+    border-radius: 8px;
+}
+
+.hudControl {
+    width: 28px;
+    background-color: $raised;
+    border: 1px solid $line;
+    border-radius: 6px;
+}
+
+.hudControl:hover,
+.hudSlot:hover {
+    border-color: $gold;
+}
+
+.hudSlot {
+    background-color: $panel;
+    border: 1px solid $line;
+    border-radius: 6px;
 }

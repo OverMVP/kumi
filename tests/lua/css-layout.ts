@@ -9,6 +9,7 @@ import { protect } from "../../wow/protect";
 import { mountNative } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
+declare function setmetatable<T extends object>(this: void, value: T, meta: { __eq(this: void): boolean }): T;
 declare function print(this: void, message: string): void;
 declare const $multi: (<Value extends unknown[]>(this: void, ...values: Value) => LuaMultiReturn<Value>) & {
     readonly __tstlExtension: "MultiFunction";
@@ -45,7 +46,12 @@ class Region {
         metrics.created++;
     }
 
+    private readonly events = new Set<string>();
+
     GetObjectType() { return this.kind; }
+    IsEventRegistered(event: string) { return this.events.has(event); }
+    RegisterEvent(event: string) { this.events.add(event); return true; }
+    UnregisterEvent(event: string) { return this.events.delete(event); }
     GetParent() { return this.parent; }
     GetEffectiveScale() { return 1; }
     IsForbidden() { return false; }
@@ -171,11 +177,14 @@ function fixture() {
     const refs = new Map<string, Region>();
     native.CreateFrame = (kind, _name, owner) => new Region(kind, metrics, owner);
     native.InCombatLockdown = () => false;
-    native.GetPhysicalScreenSize = () => { metrics.layouts++; return $multi(1024, 768); };
+    native.GetPhysicalScreenSize = () => $multi(1024, 768);
     native.geterrorhandler = () => reason => { errors.push(reason); };
     let next: FrameStep | undefined;
     const runtime = createRuntime(() => () => {}, failure => { errors.push(failure.reason); }, protect, {
-        driver: { start(step) { next = step; return () => { if (next === step) next = undefined; }; } },
+        driver: {
+            start(step) { next = step; return () => { if (next === step) next = undefined; }; },
+            onJob(label) { if (label === "Native layout") metrics.layouts++; },
+        },
     });
     function drain(expectedErrors = 0) {
         for (let frame = 0; frame < 30 && next !== undefined; frame++) {
@@ -444,8 +453,72 @@ function absoluteImagesWithOneStretchedAxis() {
     check(!vertical.IsVisible() && !horizontal.IsVisible(), "Disposing the parent hides its stretched images");
 }
 
+function nativeSizePairs() {
+    const test = fixture();
+    const square = ref(18);
+    const independentWidth = ref(11);
+    const independentHeight = ref(15);
+    const equal = { __eq: () => true };
+    const customWidth = setmetatable({ value: 14 }, equal);
+    const customHeight = setmetatable({ value: 22 }, equal);
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", { ref: test.capture("root") },
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: square, height: square, ref: test.capture("square") }),
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: 23, height: 9, ref: test.capture("fixed") }),
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: independentWidth, height: independentHeight, ref: test.capture("independent") }),
+        createElement("div", { anchor: { point: "TOPLEFT" }, width: customWidth, height: customHeight, ref: test.capture("custom") }),
+    )));
+    test.drain();
+    const frame = test.get("square");
+    const root = test.get("root");
+    rect(frame, root, 0, 0, 18, 18, "The same dimension binding sizes both axes at mount");
+    rect(test.get("fixed"), root, 0, 0, 23, 9, "Two authored static dimensions preserve a non-square size");
+    rect(test.get("custom"), root, 0, 0, 14, 22, "Lua equality metamethods cannot merge distinct dimension bindings");
+    const observed: string[] = [];
+    frame.HookScript("OnSizeChanged", (_, width, height) => { observed.push([width, height].join(",")); });
+    square.value = 25;
+    independentHeight.value = 20;
+    test.drain();
+    check(observed.join(";") === "25,25", "A shared binding publishes both axes in one native size change");
+    rect(test.get("independent"), root, 0, 0, 11, 20, "Independent dimension bindings keep the unchanged axis");
+    test.idle();
+    value(mounted.dispose());
+}
+
+function directKeyedButtons() {
+    const test = fixture();
+    const keys = ref(["a", "b"]);
+    const firstRef = test.capture("a");
+    const secondRef = test.capture("b");
+    const allocated = test.metrics.created;
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+        width: 60, height: 20, style: { display: "flex", gap: 3 }, ref: test.capture("root"),
+    }, jsxList(() => keys.value.map(key => createElement("button", {
+        key, value: "", unstyled: true, directKeyedLayout: true, width: 10, height: 8, ref: key === "a" ? firstRef : secondRef,
+    }))))));
+    test.drain();
+    const root = test.get("root");
+    const first = test.get("a");
+    const second = test.get("b");
+    check(test.metrics.created === allocated + 3 && first.parent === root && second.parent === root,
+        "Two direct keyed buttons allocate only their two frames and the root");
+    rect(first, root, 0, 0, 10, 8, "The first button is an immediate flex item");
+    rect(second, root, 13, 0, 10, 8, "The flex gap is applied once between direct buttons");
+    keys.value = ["b", "a"];
+    test.drain();
+    check(test.get("a") === first && test.get("b") === second && test.metrics.created === allocated + 3,
+        "Reordering retains both buttons and refs");
+    rect(first, root, 13, 0, 10, 8, "The kept button moves to its new position");
+    keys.value = ["a"];
+    test.drain();
+    check(!second.IsShown() && test.get("a") === first, "A removed direct row hides and the retained sibling keeps its native frame");
+    value(mounted.dispose());
+    check(!first.IsShown(), "A disposed direct row hides its native frame");
+}
+
 flexAndBorderBox();
 gridAndPosition();
+nativeSizePairs();
+directKeyedButtons();
 clippingAndManualContent();
 scrolling();
 reactiveDisplay();

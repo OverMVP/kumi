@@ -351,7 +351,7 @@ const saved = form.submit(values => store.patch(values))
 feedback.value = saved.ok ? "Settings saved" : saved.reason
 ```
 
-Use `protect` from `@kumi/wow` at a native boundary that can raise a Lua error. It returns a `Result` using Lua's `pcall`. Keep validation and storage failures as values that the caller can handle. [Demo editor](../templates/addon/src/modules/quick-bar/ui/editor.tsx)
+Use `protect` from `@kumi/wow` at a native boundary that can raise a Lua error. It returns a `Result` using Lua's `pcall`. Keep validation and storage failures as values that the caller can handle. [Demo editor](../templates/addon/src/modules/quick-bar/services/mount-quick-bar-editor.ts)
 
 `runtime.errors` exposes the most recent queued failure. Pass an error callback to `createRuntime(clock, onError)` when the host should log or display it. Synchronous failures, such as invalid input to `mountNative` or a failed form submission, are returned to the caller.
 

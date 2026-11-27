@@ -84,6 +84,20 @@ test("compiles width and color for each border without losing declaration order"
     ]) assert.throws(() => single("border", value), /Invalid value for border/, value);
 });
 
+test("prepares uniform literal border paint from the final ordered declarations", () => {
+    const border = ["border", "1px solid rgba(64, 128, 255, 0.5)"];
+    const dynamic = ["border-left", "var(--edge)"];
+    const options = { tokens: new Map([["--edge", "1px #4080ff80"]]) };
+    const plan = { width: 1, literal: "#4080ff80", rgba: [64 / 255, 128 / 255, 1, 128 / 255] };
+
+    assert.deepEqual(compile([border, ["border-radius", "6px"]]).borderPaint, plan);
+    assert.deepEqual(compile([dynamic, border], options).borderPaint, plan);
+    assert.equal(compile([border, dynamic], options).borderPaint, undefined);
+    assert.equal(compile([border, ["border-top", "2px #4080ff80"]]).borderPaint, undefined);
+    assert.equal(compile([border, ["border-top", "1px #ffffff"]]).borderPaint, undefined);
+    assert.equal(single("border", "0 #ffffff").borderPaint, undefined);
+});
+
 test("validates exact registered radii and permits an explicit host registry", () => {
     assert.deepEqual(cssRadii, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
     for (const radius of cssRadii) assert.deepEqual(single("border-radius", radius + "px"), { borderRadius: radius });

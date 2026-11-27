@@ -4,6 +4,7 @@ import { ownedMap } from "../src/owned-collections";
 import { collectRoutes, renderRoute, type RouteLayoutProps } from "./routes";
 
 export type { RouteContext, RouteLayoutProps } from "./routes";
+export { useNavigation, withNavigation, type Navigation } from "./navigation";
 
 type PageFactory<Context> = (this: void, context: Context) => UIElement;
 type PageModule = { default: PageFactory<never> | { render: PageFactory<never> } };

@@ -5,7 +5,7 @@ Use the router when several screens share one mounted editor or window. A route 
 
 ## Start with a small registry
 
-Kumi Demo defines two pages in its [editor](../templates/addon/src/modules/quick-bar/ui/editor.tsx). Use `createRouter` from `@kumi/router` when the route set is known in one file.
+Kumi Demo discovers its two [route entries](../templates/addon/src/app/routes/%28settings%29/) at build time and uses the generated registry in [its editor service](../templates/addon/src/modules/quick-bar/services/mount-quick-bar-editor.tsx). Use `createRouter` from `@kumi/router` to define a small registry by hand.
 
 ```ts
 import { createRouter } from "@kumi/router"
@@ -21,14 +21,16 @@ const routes = createRouter({
 })
 ```
 
-Check the returned `Result` before using `routes.value.render(path, context)`. Mount the returned tree under a scope the host can dispose when the route changes.
+Check the returned `Result` before using `routes.value.render(path, context)`. Use a view scope to own the mounted controls and a separate activity scope for work that should pause when the user leaves the page. Kumi Demo creates each route the first time it is opened and reuses its native controls on later visits.
+
+Views that need the current route or a navigation action can call `useNavigation<RoutePath>()` from `@kumi/router`. The host supplies the state with `withNavigation` during view setup. The hook returns a `Result` and the successful value contains a reactive `path` and typed `navigate`. Each editor supplies its own state.
 
 ## Page and layout
 
-For file-based routes add `page.tsx` to each directory, and `layout.tsx` where descendants should share a shell. The build drops parenthesized group names from the public URL.
+Add `page.tsx` under `src/app/routes` and add `layout.tsx` where descendants should share a layout. Keep the route entry small and render the feature screen through JSX. The build drops parenthesized group names from the public URL.
 
 ```text
-src/routes/
+src/app/routes/
   layout.tsx
   (settings)/
     layout.tsx
@@ -43,9 +45,9 @@ These files create `/actions` and `/appearance`. Both get the shared shell and t
 ```
 
 ```tsx
-// src/routes/(settings)/appearance/page.tsx
+// src/app/routes/(settings)/appearance/page.tsx
 import type { RouteContext } from "@kumi/router"
-import styles from "@kumi/styles/routes/(settings)/appearance/Appearance"
+import styles from "@kumi/styles/app/routes/(settings)/appearance/Appearance"
 
 type Services = { bar: { name(this: void): string } }
 
@@ -60,7 +62,7 @@ export default function Appearance({ services, t }: RouteContext<Services>) {
 ```
 
 ```tsx
-// src/routes/(settings)/layout.tsx
+// src/app/routes/(settings)/layout.tsx
 import { Transition } from "@kumi/core"
 import type { RouteLayoutProps } from "@kumi/router"
 
@@ -77,12 +79,6 @@ A layout receives `{ context, children }`. The router renders the page, then app
 
 ## Discover routes
 
-From the generated project, run:
-
-```sh
-npm exec -- kumi pack routes --routes-dir src/routes
-```
-
-The generated `build/routes/index.ts` exports the initialized router; `build/routes/paths.ts` exports `RoutePath`. Import `RoutePath` as a type in route modules. Call `router.value.has(path)` before using a string received from outside the application. Use `--dev` for `.kumi/routes` or `--check` to verify the generated registry.
+After adding or moving a route under `src/app/routes`, run `npm run check`. Kumi updates the router during check and build. Import the router from `@kumi/routes` and `RoutePath` from `@kumi/routes/paths`. Call `router.value.has(path)` before using a string received from outside the application.
 
 If a feature needs its own Lua file or on-demand loading, configure [bundle placement](shared-lua-runtime.md) in addition to routes.

@@ -164,7 +164,7 @@ if (built.ok) {
 
 ## Routing
 
-`kumi-pack routes` generates a `router` and a `RoutePath` type from `page.tsx` and `layout.tsx`. `@kumi/router` exposes `createRouter({ pages, layouts, paths })` for hosts that supply their own registry. The router matches paths and renders pages through nested layouts. [Full route example](routing.md), [router source](../router/index.ts)
+Kumi's check and build commands discover `page.tsx` and `layout.tsx` under `src/app/routes`. Import the router from `@kumi/routes` and the `RoutePath` type from `@kumi/routes/paths`. `@kumi/router` exposes `createRouter({ pages, layouts, paths })` for hosts that supply their own registry. The router matches paths and renders pages through nested layouts. [Full route example](routing.md), [router source](../router/index.ts)
 
 ## Module dependencies
 
