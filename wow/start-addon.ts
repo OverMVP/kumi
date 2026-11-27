@@ -1,7 +1,7 @@
 import { createFrameDriver, type FrameDriver } from "../src/frame-scheduler";
 import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleInput, type ModuleReference } from "../src/module";
 import { ref, type ReadonlyRef } from "../src/reactivity";
-import { fail, ok, type Failure, type Result } from "../src/result";
+import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
 import { clock } from "./clock";
 import type { EventApi } from "./contract";
@@ -10,13 +10,15 @@ import { rawField } from "./lua-table";
 import { moduleEvents } from "./module-events";
 import { api, reveal } from "./native";
 import { protect } from "./protect";
+import { savedVariablesStorage, type SavedValue } from "./saved-variables";
+import { activateStoreHost } from "../state/setup-store";
+import { addonManifest } from "./addon-manifest";
+import { startPlugins } from "./plugins";
+import { installAppUi, type AppTheme } from "./app-ui";
 
-const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
-export const frameTiming = {
-    nowMs: () => profileClock?.() ?? api.GetTime() * 1000,
-    inCombat: () => api.InCombatLockdown() === true,
-};
-export const frameDriver = createFrameDriver(clock, frameTiming);
+import { frameDriver, frameTiming } from "./frame-timing";
+
+export { frameDriver, frameTiming };
 
 /** The runtime of the addon that resolved a provider. */
 export const addonRuntime = moduleInput<Runtime>("kumi/wow/addon-runtime");
@@ -35,6 +37,13 @@ export interface AddonStartOptions {
     readonly driver?: FrameDriver;
     readonly prepare?: (this: void, context: AddonContext) => void;
     readonly onError?: (this: void, failure: Failure) => void;
+    /**
+     * SavedVariables globals for persisted stores that pass no storage. Each store saves under its ID.
+     * Defaults to `addon.savedVariables` and `addon.savedVariablesPerCharacter` from kumi.config.ts.
+     */
+    readonly savedVariables?: { readonly account?: string; readonly character?: string };
+    /** Textures, fonts, control skins and breakpoints for every view and window Kumi mounts. */
+    readonly theme?: AppTheme;
 }
 
 export interface AddonStart<Exports extends object> extends AddonContext {
@@ -49,13 +58,26 @@ export function startAddon<Exports extends object>(this: void,
 ): Result<AddonStart<Exports>> {
     const existing = options.modules;
     if (existing !== undefined && existing.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
-    const report = options.onError ?? (failure => api.geterrorhandler()(failure.reason));
+    const report = options.onError ?? (failure => api.geterrorhandler()(formatFailure(failure)));
     const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver });
     const scope = runtime.scope();
     const modules = options.modules ?? createModuleContainer(protect, { forkScope: scope.fork });
+    activateStoreHost(modules.stores);
+    const manifest = addonManifest();
+    const account = options.savedVariables?.account ?? manifest?.savedVariables;
+    const character = options.savedVariables?.character ?? manifest?.savedVariablesPerCharacter;
+    if (account !== undefined || character !== undefined) {
+        modules.stores.storage = (id, defaults, perCharacter) => {
+            const global = perCharacter ? character : account;
+            return global === undefined ? undefined : savedVariablesStorage({
+                global, key: id, defaults: defaults as Record<string, SavedValue>,
+            }) as never;
+        };
+    }
     const registered = modules.resolve(moduleEvents);
     const events = registered.ok ? registered.value : createEventDispatcher();
     const context = { runtime, scope, modules, events };
+    installAppUi(runtime, scope, events, options.theme ?? {});
     const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
 
     function release(failure: Failure): Failure {
@@ -72,6 +94,7 @@ export function startAddon<Exports extends object>(this: void,
         const wake = events.on(scope, "PLAYER_REGEN_ENABLED", runtime.frameJobs.combatChanged);
         const result = wake.ok ? modules.resolve(root) : wake;
         const settled = result.ok ? result : release(result);
+        if (settled.ok) startPlugins(modules, scope, report);
         activation.value = settled;
         return settled;
     }

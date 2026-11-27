@@ -266,12 +266,13 @@ export class NativeLayoutItem {
             const shown = props.style?.display === "none" ? ok(false) : readLayoutValue(props.shown);
             if (!shown.ok) return shown;
             const visible = shown.value !== false;
-            if (visible === this.shown && this.style !== undefined && sameLayoutValue(this.style, next.value)) return;
-            const hide = !visible && this.shown;
+            const changed = this.style === undefined || !sameLayoutValue(this.style, next.value);
+            if (visible === this.shown && !changed) return;
+            const visibilityChanged = visible !== this.shown;
             this.style = next.value;
             this.shown = visible;
-            if (hide) this.updateVisibility();
-            this.group.enqueue();
+            if (visibilityChanged && (!visible || !this.inFlow && !changed)) this.updateVisibility();
+            if (changed || this.inFlow) this.group.enqueue();
         });
         if (!sub.ok) return sub;
         this.region.SetShown(false);
@@ -510,16 +511,27 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
     };
 }
 
+export function isAbsoluteFill(this: void, props: Layout): boolean {
+    const { style } = props;
+    return props.anchor === undefined && style?.position === "absolute"
+        && style.top === 0 && style.right === 0 && style.bottom === 0 && style.left === 0 && style.autoMargin === undefined
+        && props.width === undefined && style.width === undefined && props.height === undefined && style.height === undefined;
+}
+
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
     diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout): Result<NativeLayoutItem> {
-    // The root keeps its own anchors: layout only reads the parent's width, so the parent is not an anchor target.
+    // The root keeps its own anchors. A zero-inset absolute root gets both axes from its containing block.
     const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;
     const safe = acceptRegion(frame);
     if (!safe.ok) return safe;
     const owner = supported.value;
     const key = {};
-    let availableWidth = props.fullWidth ? readSize(owner).width : undefined;
+    const fillsParent = isAbsoluteFill(props);
+    const readWidth = fillsParent || props.fullWidth === true;
+    const measured = readWidth ? readSize(owner) : empty;
+    let availableWidth = readWidth ? measured.width : undefined;
+    let availableHeight = fillsParent ? measured.height : undefined;
     let scale = reveal(frame.GetEffectiveScale());
     let committing = false;
     let waiting = false;
@@ -563,7 +575,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
                 if (!safe.ok) return safe;
             }
             pixel = physicalPixel(frame);
-            const result = solveLayout(tree.node, { width: availableWidth });
+            const result = solveLayout(tree.node, { width: availableWidth, height: availableHeight });
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             committing = true;
             const moved = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
@@ -613,10 +625,13 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     if (!cleanup.ok) return cleanup;
     const resize = hookScript(owner, "OnSizeChanged", () => {
         if (committing) return;
-        const width = props.fullWidth ? readSize(owner).width : undefined;
+        const size = readWidth ? readSize(owner) : empty;
+        const width = readWidth ? size.width : undefined;
+        const height = fillsParent ? size.height : undefined;
         const currentScale = reveal(frame.GetEffectiveScale());
-        if (width === availableWidth && currentScale === scale) return;
+        if (width === availableWidth && height === availableHeight && currentScale === scale) return;
         availableWidth = width;
+        availableHeight = height;
         scale = currentScale;
         enqueue();
     }, scope);

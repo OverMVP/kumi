@@ -1,0 +1,322 @@
+import { createFrameScheduler, type FrameStep } from "../../src/frame-scheduler";
+import { createRuntime } from "../../src/runtime";
+import { fail, ok, type Protect } from "../../src/result";
+import { createScheduler, type Job } from "../../src/scheduler";
+
+function check(condition: unknown, message: string) {
+    if (!condition) throw new Error(message);
+}
+
+function checkScopeDisposal() {
+    const parent = createRuntime(() => () => {}).scope();
+    const child = parent.fork();
+    const source = child.computed(() => 42);
+    const consumer = parent.computedResult(() => source.value);
+    const initial = consumer.value;
+    check(initial.ok && initial.value === 42, "A live consumer reads an active child computation");
+    check(child.dispose().ok && !consumer.value.ok, "Disposing a child invalidates the parent's cached value");
+
+    const failing = parent.fork();
+    const sibling = parent.fork();
+    let siblingClosed = false;
+    failing.onDispose(() => fail("child cleanup failed"));
+    sibling.onDispose(() => { siblingClosed = true; });
+    const closed = parent.dispose();
+    check(!closed.ok && closed.reason === "child cleanup failed", "A parent reports a returned child cleanup failure");
+    check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
+}
+
+function createHarness() {
+    let step: FrameStep | undefined;
+    const failures: string[] = [];
+    const scheduler = createScheduler(() => () => {}, failure => failures.push(failure.reason), undefined, {
+        driver: {
+            start(next) {
+                step = next;
+                return () => { step = undefined; };
+            },
+        },
+    });
+
+    function frame() {
+        if (step && step() === undefined) step = undefined;
+    }
+
+    function drain() {
+        for (let frameNumber = 0; frameNumber < 400 && step; frameNumber++) frame();
+        check(!step, "The reactive queue settles");
+    }
+
+    return { scheduler, failures, frame, drain };
+}
+
+function checkSteadyExternalLoad() {
+    const { scheduler, failures, frame, drain } = createHarness();
+    const order: number[] = [];
+    const jobs: Job[] = [];
+    for (let index = 0; index < 10; index++) {
+        const slot = index;
+        jobs.push(() => { order.push(slot); });
+    }
+
+    for (let pulse = 1; pulse <= 300; pulse++) {
+        for (const job of jobs) scheduler.queue(job);
+        frame();
+        check(order.length === pulse * 6, "Each frame processes six reactive jobs during sustained load");
+    }
+    drain();
+    check(failures.length === 0 && order.length === 1804, "Sustained external invalidations retain every pending job");
+    check(order.slice(0, 12).every((index, position) => index === position % jobs.length),
+        "Already queued jobs retain their places ahead of newly queued jobs");
+}
+
+function checkSteadyDerivedLoad() {
+    const { scheduler, failures, frame, drain } = createHarness();
+    const observed: number[] = [];
+    for (let index = 0; index < 10; index++) observed.push(0);
+    let version = 0;
+    const jobs = observed.map((_, index) => {
+        function derived() { observed[index] = version; }
+        return () => scheduler.queue(derived);
+    });
+
+    for (let pulse = 1; pulse <= 300; pulse++) {
+        version = pulse;
+        for (const job of jobs) scheduler.queue(job);
+        frame();
+    }
+    drain();
+    check(failures.length === 0 && observed.every(value => value === version),
+        "An externally sustained backlog lets every downstream effect observe the final update");
+}
+
+function checkFiniteFanout() {
+    const { scheduler, failures, drain } = createHarness();
+    let firstRuns = 0;
+    let secondRuns = 0;
+    let leafRuns = 0;
+    function leaf() { leafRuns++; }
+    function first() {
+        scheduler.queue(leaf);
+        scheduler.queue(++firstRuns < 75 ? first : second);
+    }
+    function second() {
+        scheduler.queue(leaf);
+        if (++secondRuns < 75) scheduler.queue(second);
+    }
+
+    scheduler.queue(first);
+    drain();
+    check(failures.length === 0 && leafRuns === 150, "A downstream effect may run more than 100 times across finite branches");
+}
+
+function checkExternalRefresh() {
+    const { scheduler, failures, frame, drain } = createHarness();
+    let runs = 0;
+    let ticks = 0;
+    function repeat() {
+        if (++runs < 150) scheduler.queue(repeat);
+    }
+
+    scheduler.queue(repeat);
+    scheduler.nextTick(() => { ticks++; });
+    for (let frameNumber = 0; frameNumber < 75; frameNumber++) frame();
+    check(runs === 75 && ticks === 0, "The pending continuation holds next-tick callbacks");
+    scheduler.queue(repeat);
+    drain();
+    check(failures.length === 0 && runs === 150 && ticks === 1,
+        "A fresh invalidation refreshes an already queued effect while retaining its next-tick dependency");
+}
+
+function checkTickUnderExternalLoad() {
+    const { scheduler, failures, frame, drain } = createHarness();
+    const jobs: Job[] = [];
+    let runs = 0;
+    const ticks: number[] = [];
+    for (let index = 0; index < 10; index++) jobs.push(() => { runs++; });
+
+    for (const job of jobs) scheduler.queue(job);
+    scheduler.nextTick(() => { ticks.push(runs); });
+    for (let pulse = 1; pulse <= 3; pulse++) {
+        frame();
+        for (const job of jobs) scheduler.queue(job);
+    }
+
+    check(ticks.length === 1 && ticks[0] >= jobs.length && ticks[0] < runs,
+        "Next tick runs after previously queued work even while new work keeps arriving");
+    drain();
+    check(failures.length === 0 && ticks.length === 1, "Next tick runs exactly once");
+}
+
+function checkTickOrder() {
+    const { scheduler, drain } = createHarness();
+    const order: string[] = [];
+    const child: Job = () => {
+        order.push("child");
+        scheduler.queue(() => { order.push("leaf"); });
+    };
+    const canceled: Job = () => { order.push("canceled"); };
+
+    scheduler.queue(() => scheduler.queue(child));
+    scheduler.nextTick(() => {
+        order.push("first");
+        scheduler.nextTick(() => { order.push("fourth"); });
+    });
+    scheduler.queue(child);
+    scheduler.queue(canceled);
+    scheduler.nextTick(() => { order.push("second"); });
+    scheduler.cancel(canceled);
+    scheduler.nextTick(() => { order.push("third"); });
+
+    drain();
+    check(order.join(",") === "child,leaf,first,second,third,fourth",
+        "Next tick callbacks retain FIFO order after descendants, coalescing, and cancellation");
+}
+
+
+function checkCycles() {
+    const { scheduler, failures, frame, drain } = createHarness();
+    let selfRuns = 0;
+    let firstRuns = 0;
+    let secondRuns = 0;
+    let stableRuns = 0;
+    let repeat = true;
+    function self() {
+        selfRuns++;
+        if (repeat) {
+            scheduler.queue(self);
+            scheduler.queue(self);
+        }
+    }
+    function first() {
+        firstRuns++;
+        scheduler.queue(second);
+    }
+    function second() {
+        secondRuns++;
+        scheduler.queue(first);
+    }
+    const stable: Job = () => { stableRuns++; };
+
+    scheduler.queue(self);
+    scheduler.queue(first);
+    for (let frameNumber = 0; frameNumber < 300; frameNumber++) {
+        scheduler.queue(stable);
+        frame();
+    }
+    drain();
+    check(selfRuns === 100 && firstRuns === 100 && secondRuns === 100, "Self and mutual cycles stop at the per-effect limit");
+    check(stableRuns === 300 && failures.length === 2 && failures.every(reason => reason === "Reactive updates did not settle"),
+        "Each cycle reports once without interfering with unrelated external updates");
+
+    repeat = false;
+    scheduler.queue(self);
+    drain();
+    check(selfRuns === 101 && failures.length === 2, "A new external invalidation can run a previously blocked effect");
+}
+
+function checkSharedFrameBudget() {
+    let time = 0;
+    let combat = true;
+    let clockStep: FrameStep | undefined;
+    const frames = createFrameScheduler({
+        nowMs: () => time,
+        inCombat: () => combat,
+        start(step) {
+            clockStep = step;
+            return () => { clockStep = undefined; };
+        },
+    });
+    const order: string[] = [];
+    const user = { lane: "user" } as const;
+    const idle = { lane: "idle" } as const;
+    function spend(label: string) {
+        order.push(label);
+        time += combat ? 2 : 4;
+    }
+    frames.queue(true, () => { spend("user"); return true; }, user);
+    frames.queue("normal", () => { spend("old normal"); });
+    frames.queue("normal", () => { spend("normal"); });
+    frames.queue("idle", () => { spend("idle"); }, idle);
+    const stale = clockStep;
+    check(frames.inspect().jobs.length === 3 && frames.inspect().current.batched === 1, "Keyed work is coalesced in the shared queue");
+    check(frames.step() === 3 && order.join() === "user", "Initial priority spends the combat frame on one user job");
+    stale?.();
+    check(order.length === 1, "An explicitly stepped frame invalidates its previously scheduled wake");
+    clockStep?.();
+    check(order.join() === "user,normal", "A continually requeued user job leaves the next frame to normal work");
+    for (let frame = 2; frame < 20; frame++) clockStep?.();
+    check(!order.includes("idle") && order.length === 20, "Continuous combat work stays within one slow job per frame and defers idle");
+    time = 5000;
+    clockStep?.();
+    check(order[20] === "idle", "Aged idle work receives a turn while combat user work continues");
+    combat = false;
+    frames.cancel(true);
+    frames.queue(false, () => {
+        spend("parent");
+        frames.queue("child", () => { spend("child"); });
+        check(frames.step(true) === 0, "Nested diagnostic steps cannot dispatch");
+    }, user);
+    frames.queue("idle ready", () => { spend("released"); }, idle);
+    frames.combatChanged();
+    const start = order.length;
+    check(frames.step(true) === 1 && order.slice(start).join() === "parent,released", "Explicit steps retain cutoff and admit idle outside combat");
+    check(frames.step(true) === 0 && order.slice(start).join() === "parent,released,child", "Jobs queued by jobs run once in the next step");
+    check(clockStep === undefined, "An empty shared queue leaves no scheduled wake");
+}
+
+function checkInheritedFrameBudget() {
+    let time = 0;
+    let parent = 2;
+    const frames = createFrameScheduler({
+        nowMs: () => time,
+        remainingMs: () => parent,
+        start: () => () => {},
+    });
+    check(frames.remainingMs() === 2, "A nested scheduler observes its parent's tighter budget");
+    frames.queue("spend", () => { time = 5; });
+    frames.queue("deferred", () => {});
+    check(frames.step() === 1, "An exhausted local budget still defers a subsequent job");
+    parent = -0;
+    check(1 / frames.remainingMs() === Infinity, "Signed zero is clamped to positive zero");
+    parent = NaN;
+    check(Number.isNaN(frames.remainingMs()), "An invalid parent clock remains invalid");
+}
+
+function checkFaultyFrameObservers() {
+    const observed: string[] = [];
+    let runs = 0;
+    const protect: Protect = run => {
+        try {
+            return ok(run());
+        } catch (reason) {
+            return fail(String(reason));
+        }
+    };
+    const frames = createFrameScheduler({
+        start: () => () => {},
+        onJob: () => { throw new Error("broken measurements"); },
+    }, {}, failure => {
+        observed.push(failure.reason);
+        throw new Error("broken reporting");
+    }, protect);
+    frames.queue("failure", () => fail("failed task"));
+    frames.queue("success", () => { runs++; });
+    check(frames.step() === 0 && runs === 1, "Faulty diagnostics do not interrupt other jobs in a frame");
+    frames.queue("later", () => { runs++; });
+    check(frames.step() === 0 && runs === 2, "The scheduler still dispatches the next frame after a diagnostic failure");
+    check(observed[0] === "failed task" && observed[1]?.includes("broken measurements"),
+        "The original error and the diagnostic error reach the reporter");
+}
+
+checkScopeDisposal();
+checkFaultyFrameObservers();
+checkSteadyExternalLoad();
+checkSteadyDerivedLoad();
+checkFiniteFanout();
+checkExternalRefresh();
+checkTickUnderExternalLoad();
+checkTickOrder();
+checkCycles();
+checkSharedFrameBudget();
+checkInheritedFrameBudget();

@@ -1,3 +1,9 @@
 export { computed, computedResult, watch, watchEffect, withReactiveScope } from "../src/reactive-scope";
 export { ref, type Equality, type ReadonlyRef, type Ref, type RefOptions, type WatchOptions } from "../src/reactivity";
 export { createStateStore, createStore, type StateStore, type StoreStorage } from "./store";
+export { batch } from "./setup-store-persistence";
+export {
+    defineStore, inject, readonly, storeToRefs,
+    type AnyStoreFactory, type SetupStore, type SetupStoreOptions, type SetupStoreRefs, type StoreApi, type StoreFactory, type StoreReadonly,
+} from "./setup-store";
+export type { ComputedRef, SignalRef } from "../src/reactivity";

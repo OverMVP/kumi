@@ -1,3 +1,4 @@
+import type { RGBA } from "../utils/colors";
 import type { Binding } from "./elements";
 import type { StatePaint } from "./style-states";
 import type { LayoutDisplay, LayoutPosition } from "./flex-layout";
@@ -13,6 +14,13 @@ export interface CssBorderEdge {
 }
 
 export type CssBorder = Readonly<Partial<Record<CssSide, CssBorderEdge>>>;
+
+/** @internal Normalized paint for a compiled fixed uniform border. */
+export interface CssBorderPaintPlan {
+    readonly width: number;
+    readonly literal: string;
+    readonly rgba: RGBA;
+}
 
 export interface CssTextShadow {
     readonly x: number;
@@ -43,6 +51,8 @@ export interface CssV1Style {
      *  between them, its own size or its content's (as `width: fit-content`). */
     autoMargin?: Binding<readonly [boolean, boolean, boolean, boolean]>;
     border?: CssBorder;
+    /** @internal A hint for the final border after class and inline styles are combined. */
+    borderPaint?: CssBorderPaintPlan;
     borderRadius?: number;
     backgroundImage?: StatePaint["backgroundImage"];
     fontWeight?: CssFontWeight;

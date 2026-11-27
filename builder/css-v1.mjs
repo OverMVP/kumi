@@ -8,7 +8,10 @@ const sides = ["top", "right", "bottom", "left"];
 const sidesByProperty = new Map(sides.flatMap((side, index) => [
     ["margin-" + side, ["margin", index]], [side, [side]], ["border-" + side, ["border", side]],
 ]));
-const ordered = new Set(["margin", "border", "inset", ...sidesByProperty.keys()]);
+// Longhand border parts: `border-width`, `border-color` and their per-side forms.
+const borderParts = new Map([["border-width", ["width"]], ["border-color", ["color"]],
+    ...sides.flatMap(side => [["border-" + side + "-width", ["width", side]], ["border-" + side + "-color", ["color", side]]])]);
+const ordered = new Set(["margin", "border", "inset", "border-style", ...borderParts.keys(), ...sidesByProperty.keys()]);
 const decimal = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const unitlessNumber = new RegExp(`^[+-]?${decimal}$`);
 const pixels = new RegExp(`^[+-]?${decimal}px$`);
@@ -235,6 +238,29 @@ export function compileCssDeclarations(declarations, {
             return true;
         }
         const side = sidesByProperty.get(property);
+        if ((property === "border" || side?.[0] === "border") && /^(none|0|0px)$/u.test(source)
+            || property === "border-style" && source === "none") {
+            // No border: zero widths need no color, and they replace a border from an earlier class.
+            for (const edge of side ? [side[1]] : sides) {
+                write(["border", edge, "width"], { value: 0 }, false);
+                if (output.border[edge].color !== undefined) delete output.border[edge].color;
+                recipes.delete(JSON.stringify(["border", edge, "color"]));
+            }
+            return true;
+        }
+        if (property === "border-style") return source === "solid";
+        const part = borderParts.get(property);
+        if (part !== undefined) {
+            const [field, edge] = part;
+            const spec = field === "width" ? length : color;
+            const words = edge === undefined ? pieces(source) : [source];
+            if (words.length < 1 || words.length > 4) return false;
+            const values = words.map(word => bind(word, spec, tokens));
+            if (values.some(value => value === undefined)) return false;
+            if (edge !== undefined) write(["border", edge, field], values[0]);
+            else rectangle(values).forEach((value, index) => write(["border", sides[index], field], value));
+            return true;
+        }
         if (property === "border" || side?.[0] === "border") {
             const fields = compound(source, "border", readBorder, ["width", "color"], tokens);
             if (fields === undefined) return false;
@@ -308,8 +334,10 @@ export function compileCssDeclarations(declarations, {
         return true;
     }
 
+    let borderDeclaration;
     for (const declaration of declarations) {
         const { prop } = declaration;
+        if (prop.startsWith("border") && prop !== "border-radius") borderDeclaration = declaration;
         try {
             if (state && !supportsStateProperty(prop)) throw new Error(`Unsupported property ${prop} in a style state`);
             if (reactive && prop === "overflow") throw new Error("Overflow is fixed at mount");
@@ -328,6 +356,31 @@ export function compileCssDeclarations(declarations, {
         if (min !== undefined && max !== undefined && min > max) {
             throw declarationError(bounds.get(`max-${axis}`), `min-${axis} (${min}px) exceeds max-${axis} (${max}px)`);
         }
+    }
+    const border = output.border;
+    if (border !== undefined && !state) {
+        for (const side of sides) {
+            const edge = border[side];
+            if (edge === undefined) continue;
+            if (edge.width === undefined) {
+                throw declarationError(borderDeclaration, `border-${side}-color needs a width in the same rule. Use the border shorthand or add border-width`);
+            }
+            if (edge.width > 0 && edge.color === undefined) {
+                throw declarationError(borderDeclaration, `border-${side}-width needs a color in the same rule. Use the border shorthand or add border-color`);
+            }
+        }
+    }
+    const top = border?.top;
+    if (top?.width > 0 && sides.every(side => {
+        const edge = border[side];
+        return edge?.width === top.width && edge.color === top.color
+            && !recipes.has(JSON.stringify(["border", side, "width"]))
+            && !recipes.has(JSON.stringify(["border", side, "color"]));
+    })) {
+        const { width, color: literal } = top;
+        const rgba = [1, 3, 5].map(offset => Number.parseInt(literal.slice(offset, offset + 2), 16) / 255);
+        rgba.push(literal.length === 9 ? Number.parseInt(literal.slice(7, 9), 16) / 255 : 1);
+        output.borderPaint = { width, literal, rgba };
     }
     if (recipes.size > 0) output.styleTokens = [...recipes.values()];
     return output;

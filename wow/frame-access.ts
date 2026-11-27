@@ -1,5 +1,5 @@
 import { fail, ok, type Result } from "../src/result";
-import type { Frame, FrameEventRegistration, Region, Texture } from "./frames";
+import type { FontString, Frame, FrameEventRegistration, FrameMap, Region, Texture } from "./frames";
 import { reveal, type SecretValue } from "./native";
 import { protect } from "./protect";
 
@@ -8,6 +8,28 @@ type NativeRegion = Pick<Frame, "IsForbidden">;
 export function canAccessRegion<T extends NativeRegion>(region: T | SecretValue<T> | undefined): region is T {
     const readable = reveal(region);
     return readable !== undefined && reveal(readable.IsForbidden()) === false;
+}
+
+export function readFrameWidth(this: void, region: Pick<Frame, "GetWidth">): number | undefined {
+    return reveal(region.GetWidth());
+}
+
+export function readFrameHeight(this: void, region: Pick<Frame, "GetHeight">): number | undefined {
+    return reveal(region.GetHeight());
+}
+
+export function readFrameScale(this: void, region: Pick<Frame, "GetEffectiveScale">): number | undefined {
+    return reveal(region.GetEffectiveScale());
+}
+
+export function readFrameShown(this: void, region: Pick<Frame, "IsShown">): boolean | undefined {
+    return reveal(region.IsShown());
+}
+
+export function readFontPath(this: void, region: FontString | FrameMap["EditBox"]): string | undefined {
+    const [raw] = region.GetFont();
+    const path = reveal(raw);
+    return typeof path === "string" ? path : undefined;
 }
 
 /** Read a texture from a heterogeneous native region list. */
