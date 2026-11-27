@@ -1,7 +1,7 @@
 
 # Changelog
 
-## Unreleased · 0.3.0
+## 0.3.0
 
 0.3.0 is a new start for the public API. Read the [guides](docs/) for the new way to build an addon.
 
