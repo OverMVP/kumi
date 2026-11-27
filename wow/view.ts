@@ -1,4 +1,4 @@
-import type { Anchor, Binding, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StatusBarValue, StyleClass, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, CooldownValue, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StatusBarValue, StyleClass, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
@@ -1071,6 +1071,21 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
         ?? finishViewNode(scope, logical, node.props.nodeRef);
 }
 
+function usableCooldown(value: CooldownValue | undefined): value is CooldownValue {
+    if (isSecret(value) || typeof value !== "object" || value === null) return false;
+    const start = reveal(value.start);
+    const duration = reveal(value.duration);
+    const rate = reveal(value.rate);
+    return typeof start === "number" && Number.isFinite(start) && start >= 0
+        && typeof duration === "number" && Number.isFinite(duration) && duration > 0
+        && typeof rate === "number" && Number.isFinite(rate) && rate > 0;
+}
+
+function sameCooldown(previous: CooldownValue | undefined, next: CooldownValue | undefined): boolean {
+    if (!usableCooldown(previous)) return !usableCooldown(next);
+    return usableCooldown(next) && previous.start === next.start && previous.duration === next.duration && previous.rate === next.rate;
+}
+
 function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, motion?: TransitionOptions,
     environment?: StyleEnvironment, flow?: NativeLayoutGroup): Failure | undefined {
     const cooldown = createFrame("Cooldown", undefined, parent, "CooldownFrameTemplate");
@@ -1092,9 +1107,9 @@ function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeS
     const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow);
     if (placed !== undefined) return placed;
     return bindValue(scope, node.props.value, timing => {
-        if (timing === undefined) cooldown.Clear();
-        else cooldown.SetCooldown(timing.start, timing.duration, timing.rate);
-    }, (before, next) => before?.start === next?.start && before?.duration === next?.duration && before?.rate === next?.rate);
+        if (usableCooldown(timing)) cooldown.SetCooldown(timing.start, timing.duration, timing.rate);
+        else cooldown.Clear();
+    }, sameCooldown);
 }
 
 function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
