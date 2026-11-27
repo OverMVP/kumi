@@ -98,7 +98,7 @@ Use the public [developer examples](../examples.md) for normal addon work. These
 - Preserve the alpha byte in live CSS color tokens when painting plain backgrounds, rounded surfaces and borders, including state transitions. Keep surface alpha separate from text and control opacity.
 - Apply status bar `color` to the fill through `SetStatusBarColor`. Retain the host's readable tint before the first CSS write and restore it when the CSS color clears. Leave the host tint alone when it cannot be saved.
 - Keep the CSS state property allowlist in `builder/style-states.mjs`. Reuse it for admission and preserve the value handling of each builder call path.
-- Compile native CSS classes with typed fallbacks, preserve scalar padding defaults, normalize class names in JSX, and bind only the token-backed paint and geometry fields. Keep overflow topology fixed and pass secret text straight to the client. Allocate rounded masks for CSS borders and backgrounds. See [Native CSS](../css-v1.md).
+- Compile native CSS classes with typed fallbacks, preserve scalar padding defaults, normalize class names in JSX, and bind only the token-backed paint and geometry fields. Keep overflow topology fixed and pass secret text straight to the client. Use exact sliced art for supported fixed CSS fills and one-pixel borders. Keep rounded masks for background images and for borders that need clipping or fallback geometry. See [Native CSS](../css-v1.md).
 - Native textures and masks accept a file path or numeric FileID. Import the corresponding region types from `@kumi/wow`.
 
 - Create protected unit controls with `createSecureUnitButton` in `wow/`. Keep Blizzard targeting, right-click menus and optional ping support on secure attributes. Build or reconfigure those buttons outside combat. Use scoped protected layout updates to reconcile current geometry and visibility after lockdown. Unreadable or non-boolean lockdown state keeps the request waiting. See [Protected layout](../protected-layout.md).
@@ -149,7 +149,7 @@ Use the public [developer examples](../examples.md) for normal addon work. These
 - Compare the live native layout engine on the same mocked frames. Assert flow compaction, restored geometry and subscription cleanup when a child is hidden or disposed.
 - Preserve optional slots when saving and restoring native anchors. Check invalid insets before writing and restore the caller's control if width-reserve installation fails.
 - Preserve the explicit receiver of secure transaction methods. Verify duplicate ownership and defer secure cleanup through combat lockdown using the Lua 5.1 mock.
-- Keep native geometry unchanged for reapplying identical CSS borders or updating only their color. Compare mask attachment, token repaint and disposal through the Lua 5.1 mock.
+- Keep native geometry unchanged for reapplying identical CSS borders or updating only their color. Verify sliced and masked border paths, display rescaling, token repaint, and disposal through the Lua 5.1 mock.
 - Lower `Function.call` with an explicit table receiver through the declared Lua calling convention. Preserve user methods named `call` and the evaluation order of the callable and its arguments.
 - Compare secure click wrappers and override bindings at the native call boundary. Preserve explicit false priorities and restore frame references and attributes on disposal.
 - Preserve Lua iterator state for native `pairs`. Verify special-window cleanup leaves unrelated and sparse registrations intact.
