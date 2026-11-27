@@ -4,6 +4,7 @@ import { createRuntime } from "../../src/runtime";
 import { borderInsets, createCssSurface } from "../../wow/css-surfaces";
 import type { Frame } from "../../wow/frames";
 import { api, type LuaMultiReturn } from "../../wow/native";
+import type { RGBA } from "../../utils/colors";
 import { protect } from "../../wow/protect";
 import { createRoundedTextures } from "../../wow/rounded-texture";
 
@@ -31,6 +32,7 @@ class NativeTexture {
     tint?: number[];
     path?: string | number;
     atlas?: string;
+    gradient?: { axis: string; start: RGBA; end: RGBA };
     wrap?: string;
     margin?: number;
     stretched?: number;
@@ -59,6 +61,10 @@ class NativeTexture {
         this.SetVertexColor(r, g, b, a);
     }
     SetVertexColor(r: number, g: number, b: number, a: number) { this.frame.paints++; this.tint = [r, g, b, a]; }
+    SetGradient(axis: string, start: RGBA, end: RGBA) {
+        this.frame.paints++;
+        this.gradient = { axis, start, end };
+    }
     SetTexture(path: string | number, wrap?: string) {
         this.frame.paints++;
         this.atlas = undefined;
@@ -481,5 +487,37 @@ function checkLiveOutline() {
     host.GetPhysicalScreenSize = screenSize;
 }
 checkLiveOutline();
+
+function checkImageEffects() {
+    const before = api.CreateColor;
+    api.CreateColor = (r, g, b, a) => [r, g, b, a];
+    const frame = new NativeFrame();
+    const owner = runtime.scope();
+    let color = "#cc0000";
+    const surface = get(createCssSurface(owner, frame.native(), {
+        color: true, image: true, maskImage: { path: "Interface/AddOns/KumiTest/Fade.tga" },
+        environment: () => ok(color),
+    }));
+    const [fill, art] = frame.textures;
+    const mask = frame.masks[0];
+    check(fill.mask === undefined && art.mask === mask && mask.all === art && mask.path === "Interface\\AddOns\\KumiTest\\Fade.tga",
+        "An image mask anchors to the backdrop texture and leaves the solid fill alone");
+    const image = { gradient: { axis: "HORIZONTAL" as const, min: "var(--ink)", max: "#00000000" } };
+    get(surface.setBackgroundImage(image));
+    check(art.shown && art.gradient?.axis === "HORIZONTAL" && art.gradient.start[0] === 0.8
+        && art.gradient.end[0] === 0.8 && art.gradient.end[3] === 0, "A transparent stop fades the neighboring hue");
+    const paints = frame.paints;
+    get(surface.setBackgroundImage(image));
+    check(frame.paints === paints, "Unchanged gradients do not repaint");
+    color = "#0000ff";
+    get(surface.setBackgroundImage(image));
+    check(art.gradient?.start[2] === 1 && art.gradient.end[2] === 1 && frame.paints > paints, "Live gradient color changes repaint the same texture");
+    get(surface.setBackgroundImage({ atlas: "SelectedAtlas" }));
+    check(art.atlas === "SelectedAtlas" && art.tint?.join(",") === "1,1,1,1", "Switching from a gradient resets the image tint");
+    get(owner.dispose());
+    check(!art.shown && art.mask === undefined && !mask.shown, "Disposing an image surface detaches its alpha mask");
+    api.CreateColor = before;
+}
+checkImageEffects();
 
 print("CSS surfaces: " + String(checks) + " checks passed");

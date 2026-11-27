@@ -4,12 +4,18 @@ import type { OwnedArray, OwnedReadonlyArray } from "./owned-collections";
 
 export type StyleState = "hover" | "active" | "focus" | "disabled" | "checked";
 
+export interface CssLinearGradient {
+    readonly axis: "HORIZONTAL" | "VERTICAL";
+    readonly min: string;
+    readonly max: string;
+}
+
 export interface StatePaint {
     color?: string;
     backgroundColor?: string;
     borderColor?: string;
     opacity?: number;
-    backgroundImage?: Readonly<{ path: string } | { atlas: string }>;
+    backgroundImage?: Readonly<{ path: string } | { atlas: string } | { gradient: CssLinearGradient }>;
     styleTokens?: readonly CssTokenRecipe[];
 }
 
@@ -51,12 +57,13 @@ function matches(required: number, active: number) {
     return true;
 }
 
-function sameImage(left: StatePaint["backgroundImage"], right: StatePaint["backgroundImage"]) {
+export function sameBackgroundImage(left: StatePaint["backgroundImage"], right: StatePaint["backgroundImage"]) {
     if (left === right) return true;
     if (left === undefined || right === undefined) return false;
-    return "path" in left
-        ? "path" in right && left.path === right.path
-        : "atlas" in right && left.atlas === right.atlas;
+    if ("path" in left) return "path" in right && left.path === right.path;
+    if ("atlas" in left) return "atlas" in right && left.atlas === right.atlas;
+    return "gradient" in right && left.gradient.axis === right.gradient.axis
+        && left.gradient.min === right.gradient.min && left.gradient.max === right.gradient.max;
 }
 
 function sameTokens(left: StatePaint["styleTokens"], right: StatePaint["styleTokens"]) {
@@ -100,7 +107,7 @@ export function prepareStyleStates(this: void, base: Readonly<StatePaint>, varia
         }
         for (const paint of snapshots) {
             if (paint.color === color && paint.backgroundColor === backgroundColor && paint.borderColor === borderColor && paint.opacity === opacity
-                && sameImage(paint.backgroundImage, backgroundImage) && sameTokens(paint.styleTokens, styleTokens)) return paint;
+                && sameBackgroundImage(paint.backgroundImage, backgroundImage) && sameTokens(paint.styleTokens, styleTokens)) return paint;
         }
         const paint: StatePaint = {};
         if (color !== undefined) paint.color = color;
