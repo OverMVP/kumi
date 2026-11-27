@@ -1,7 +1,7 @@
-import { createFrameScheduler, type FrameStep } from "../src/frame-scheduler";
-import { createRuntime } from "../src/runtime";
-import { fail, ok, type Protect } from "../src/result";
-import { createScheduler, type Job } from "../src/scheduler";
+import { createFrameScheduler, type FrameStep } from "../../src/frame-scheduler";
+import { createRuntime } from "../../src/runtime";
+import { fail, ok, type Protect } from "../../src/result";
+import { createScheduler, type Job } from "../../src/scheduler";
 
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
