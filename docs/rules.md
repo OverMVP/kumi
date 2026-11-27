@@ -1,0 +1,41 @@
+# Rules
+
+Kumi checks two kinds of rules: where code may live, and what TypeScript the compiler turns into Lua. Both come with a message that says what to do instead.
+
+## Layer rules (ESLint)
+
+New projects use Kumi's ESLint preset:
+
+```js
+// eslint.config.mjs
+import ts from "@typescript-eslint/eslint-plugin";
+import parser from "@typescript-eslint/parser";
+import { kumiRules } from "@overmvp/kumi/eslint.mjs";
+
+export default kumiRules({ parser, plugin: ts });
+```
+
+| Rule | Why |
+| --- | --- |
+| Only `api/` may import WoW access (`api`, `readableApi`, `reveal`, `savedVariablesStorage`, ...) or use game globals such as `CreateFrame`. | Every WoW call lives in one place per feature, easy to find and to replace in tests. |
+| `services/` must not import `model/`, `ui/` or `widgets/`. | Logic does not depend on state or screens. |
+| `model/` must not import `api/`, `ui/` or `widgets/`. | Stores reach the game through services. |
+| `ui/` and `widgets/` must not import `api/` or `services/`. | Components show data and call store actions. |
+| Another feature is imported only through its `<feature>.module.ts`. | Each feature has one public API. |
+| `shared/` must not import `app/` or `modules/`. | Shared code knows nothing about your addon's features. |
+| No deep imports of the Kumi package. Use the `@kumi/*` paths. | Deep imports would skip these rules. |
+| Modules are declared with `@Module`, services with `@Injectable`. | One way to declare them. |
+| No `SetPoint`, `SetScript`, `CreateTexture` and similar calls. | Frames and scripts come from JSX and the SDK. |
+
+## The compiler's TypeScript
+
+Kumi's compiler supports the TypeScript you write in an addon, and turns it into fast Lua 5.1. A few things work differently from JavaScript, and the compiler says so when it meets them:
+
+- **No regular expressions.** Use string methods, or `luaString` from `@kumi/wow` for Lua patterns.
+- **Collections**: loop over arrays, `Map`s and `Set`s you create. When an array comes from elsewhere, such as SavedVariables or a Lua table, the compiler may ask for proof that it is a dense list.
+- **Multiple results** from a WoW function are destructured in one statement: `const [a, b] = api.F()`.
+- **No circular imports** between files.
+- **Classes**: declare them at the top level of a file. Services are classes; components are functions.
+- **Conditions**: in Lua, `0` and `""` are true. Write `count > 0` and `text !== ""` instead of `if (count)`.
+
+If the compiler stops with a message, it names the file, line and column, and what to write instead.
