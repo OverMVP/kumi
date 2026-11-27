@@ -55,7 +55,13 @@ class Region {
 
     IsForbidden() { return false; }
     IsProtected(): LuaMultiReturn<[boolean, boolean]> { return $multi(this.protected, this.protected); }
+    private readonly events = new Set<string>();
+
     GetObjectType() { return this.kind; }
+    GetEffectiveScale() { return 1; }
+    IsEventRegistered(event: string) { return this.events.has(event); }
+    RegisterEvent(event: string) { this.events.add(event); return true; }
+    UnregisterEvent(event: string) { return this.events.delete(event); }
     IsShown() { return this.shown; }
     IsVisible(): boolean { return this.shown && this.parent?.IsVisible() !== false; }
     IsMouseOver() { return this.mouseOver; }
@@ -153,6 +159,7 @@ class Region {
 const native = api as unknown as {
     CreateFrame(this: void, kind: string, name?: string, owner?: Region): Region;
     GetTime(this: void): number;
+    GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]>;
     InCombatLockdown(this: void): boolean;
     issecretvalue(this: void, value: unknown): boolean;
     geterrorhandler(this: void): (this: void, reason: unknown) => void;
@@ -171,6 +178,7 @@ function fixture() {
         return frame;
     };
     native.GetTime = () => time;
+    native.GetPhysicalScreenSize = () => $multi(1024, 768);
     native.InCombatLockdown = () => lockdown;
     native.issecretvalue = () => false;
     native.geterrorhandler = () => reason => { errors.push(reason); };

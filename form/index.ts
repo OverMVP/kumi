@@ -41,11 +41,13 @@ export type FormValueFields<State extends object> = {
 };
 
 export type FormValueStore<State extends object> = Pick<StateStore<State>, "field" | "patch">;
+export type FormValueCommit<State extends object> = (this: void, patch: Partial<State>) => Result<void>;
 export type FormValidationMode = "onChange" | "onBlur" | "onSubmit";
 
 export type FormValueOptions<State extends object> =
-    | { values?: FormValuesSource<State> | FormValueStore<State>; fields?: never }
-    | { fields: FormValueFields<State>; values?: never };
+    | { values?: FormValuesSource<State> | FormValueStore<State>; fields?: never; commit?: never }
+    | { values: Readonly<State>; commit: FormValueCommit<State>; fields?: never }
+    | { fields: FormValueFields<State>; values?: never; commit?: never };
 
 export interface FormBinding<Value, Name extends string = string> {
     readonly name: Name;
@@ -78,7 +80,7 @@ export function createForm<State extends object>(defaults: State, validate?: For
 }
 
 export function useForm<State extends object>({ defaultValues, validator, validate, protect = direct, mode = "onBlur",
-    values: source, fields: bindings }: FormOptions<State>) {
+    values: source, fields: bindings, commit }: FormOptions<State>) {
     const initial = Object.fromEntries(Object.entries(defaultValues).filter(([, value]) => value != null)) as State;
     const issues = ref<readonly FormIssue[]>([]);
     let validationIssues: readonly FormIssue[] = [];
@@ -101,11 +103,13 @@ export function useForm<State extends object>({ defaultValues, validator, valida
 
     const keys = Object.keys(initial) as Key<State>[];
     const writable = new Set(keys);
-    const store = source && "patch" in source ? source : undefined;
-    const adapter = source && "get" in source ? source : undefined;
+    const store = commit === undefined && source && "patch" in source ? source : undefined;
+    const adapter = commit === undefined && source && "get" in source ? source : undefined;
+    const save = commit ?? store?.patch;
     const linked = source !== undefined || bindings !== undefined;
 
     function read<K extends Key<State>>(key: K): State[K] | undefined {
+        if (commit !== undefined) return source[key];
         if (store) return store.field(key).value;
         return bindings ? bindings[key].get() : adapter?.get(key);
     }
@@ -226,7 +230,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         return next.length === 0;
     }
 
-    function applyStore(store: FormValueStore<State>, patch: Partial<State>, changed: readonly Key<State>[]) {
+    function applyStore(commitValues: FormValueCommit<State>, patch: Partial<State>, changed: readonly Key<State>[]) {
         if (validateSnapshot) {
             // Validate the proposed saved values. An unrelated invalid draft stays local.
             const candidate = { ...initial, ...patch };
@@ -245,7 +249,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
                 return fail(errors[0].message);
             }
         }
-        const saved = store.patch(patch);
+        const saved = commitValues(patch);
         if (!saved.ok) {
             for (const key of changed) {
                 field(key);
@@ -270,7 +274,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
         if (existing) return existing.field as FormField<State[K]>;
         const current = () => readCurrent(key);
         const cached = ref<State[K]>(current());
-        const draft = store ? ref<State[K] | undefined>(undefined) : undefined;
+        const draft = save ? ref<State[K] | undefined>(undefined) : undefined;
         const value = linked ? new LinkedField(cached, () => {
             const edited = draft?.value;
             if (edited != null) return edited;
@@ -349,7 +353,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     }
 
     function applyValues(patch: Partial<State>, changed: readonly Key<State>[]): Result<void> {
-        if (store) return applyStore(store, patch, changed);
+        if (save) return applyStore(save, patch, changed);
         if (linked && changed.length > 1) return fail("Atomic edits require a reactive form store");
         for (const key of changed) {
             field(key);
@@ -414,8 +418,8 @@ export function useForm<State extends object>({ defaultValues, validator, valida
     }
 
     function reset(): Result<void> {
-        if (store) {
-            const saved = applyStore(store, initial, keys);
+        if (save) {
+            const saved = applyStore(save, initial, keys);
             if (!saved.ok) return saved;
             for (const state of fields.values()) state.clear();
         } else {

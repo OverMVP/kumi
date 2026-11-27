@@ -6,6 +6,13 @@ import { api, reveal } from "./native";
 
 const display = createEventDispatcher();
 
+/** Effective scale for a native region whose local unit is one display pixel. */
+export function physicalPixelScale(this: void): number | undefined {
+    const [, height] = api.GetPhysicalScreenSize();
+    const screen = reveal(height);
+    return typeof screen === "number" && Number.isFinite(screen) && screen > 0 ? 768 / screen : undefined;
+}
+
 /** Local UI units occupied by a single physical display pixel. */
 export function physicalPixel(this: void, frame: Pick<Frame, "GetEffectiveScale">): number {
     const [, height] = api.GetPhysicalScreenSize();

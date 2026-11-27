@@ -3,6 +3,8 @@
 .glyph { color: $muted; }
 
 .control {
+    height: 28px;
+    min-width: 72px;
     border: 1px solid $line;
     border-radius: 4px;
     font-size: 14px;
@@ -19,6 +21,12 @@
 }
 
 .control:disabled, .switch:disabled { opacity: 0.55; }
+
+.buttonLabel {
+    position: absolute;
+    inset: 0 4px;
+    text-align: center;
+}
 
 .search {
     width: 100%;
@@ -44,6 +52,8 @@
 }
 
 .switch {
+    width: 46px;
+    height: 22px;
     border: 1px solid $edge;
     border-radius: 11px;
     background-color: $control;

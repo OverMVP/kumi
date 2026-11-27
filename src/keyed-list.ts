@@ -26,17 +26,20 @@ const layoutProps = new Set(["anchor", "width", "height", "opacity", "shown"]);
 const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     frame: new Set(["nativeScale", "nativeImageLayers"]),
     image: new Set(["nativeDesaturated", "verticalGradient"]),
+    texture: new Set(["src", "nativeDesaturated", "verticalGradient"]),
     text: new Set(["value", "color", "fontSize"]),
-    button: new Set(["value", "disabled", "checked"]),
-    editbox: new Set(["value"]),
+    button: new Set(["value", "disabled", "checked", "secureAction"]),
+    cooldown: new Set(["value"]),
+    editbox: new Set(["value", "nativeImageLayers"]),
     checkbox: new Set(["checked", "disabled"]),
     range: new Set(["value", "disabled"]),
     listbox: new Set(["value", "disabled"]),
 };
 // `ref` is not proxied: a ref owns the handle it received, so a row with a different ref is mounted again.
-const callbackProps = new Set(["onClick", "onChange", "onFocus", "onBlur", "onEnter", "onEscape", "onPointerEnter", "onPointerLeave",
-    "onDrag", "onDragEnd", "onDragCancel", "onShow", "onHide", "onClickOutside", "onDismiss"]);
-const descriptorProps = new Set(["style", "src", "items", "data"]);
+const callbackProps = new Set(["onClick", "onChange", "onCommit", "onFocus", "onBlur", "onEnter", "onEscape", "onPointerEnter", "onPointerLeave",
+    "onDrag", "onDragEnd", "onDragCancel", "onReceiveDrag", "onMove", "onMoveEnd", "onMoveCancel",
+    "onShow", "onHide", "onClickOutside", "onDismiss", "onSourceChange"]);
+const descriptorProps = new Set(["style", "src", "texCoords", "items", "data"]);
 
 function propertyNames(props: Props) {
     return Object.keys(props).filter(name => name !== "children" && name !== "key" && props[name] !== undefined) as OwnedArray<string>;

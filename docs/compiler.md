@@ -2,13 +2,9 @@
 
 `kumi-pack compile <entry.ts>` typechecks the entry and its dependencies, then emits a Lua 5.1 bundle to `build/compiler/<entry>.lua`. The compiler uses TypeScript for analysis and Rust for Lua code generation and linking. Install `typescript` in the invoking project. The resulting Lua loads as a chunk that returns the entry's exports.
 
-The [npm starter](getting-started.md) uses Kumi's compiler for its addon build. To run it directly in an npm-generated project, first generate the WoW API declarations with `npm run prepare:types`, then run:
+The [npm starter](getting-started.md) runs its full build and stages the TOC and assets with `npm run build`. Use the examples below for compiler work and custom hosts. [Build targets](getting-started.md#put-the-build-in-addons)
 
-```sh
-npm exec -- kumi pack compile src/app/main.ts --tsconfig tsconfig.json --addon-entry --compile-output build/addons/MyAddon/MyAddon.lua
-```
-
-`npm run build` also stages the TOC and generated demo textures. Run it with `--target` or `--toc` to select the interface number. [Build targets](getting-started.md#put-the-build-in-addons)
+## Use automatic JSX
 
 The starter uses automatic JSX with `jsx: "react-jsx"` and `jsxImportSource: "@kumi/core"`. Import your components and hooks as usual. Kumi supplies the element and fragment factories. [Styled TSX example](examples.md#create-a-reactive-ui-component)
 

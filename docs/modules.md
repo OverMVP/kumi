@@ -308,6 +308,8 @@ if (timer.ok) timer.value.endsAt(10) // 130
 - `resolve` returns a `Result` for missing inputs and cycles. The cycle error contains the dependency path. A host may supply `Protect` to convert native factory errors to `Result`. Failed resolutions can be retried.
 - Keep subscriptions and timers under a host-owned runtime scope. Pass service functions and public types down into UI and gameplay code. Route pages use the same `ModuleContext` contract via `RouteContext`. [Routing](routing.md)
 
+The default CLI can package [load-on-demand modules](load-on-demand.md) from kumi.config.ts. A lazy module uses the same DI container and can inject common providers.
+
 The host packager can read `build.imports` from `kumi.config.ts` and choose where to place a module's files. Use `mode: "embedded"` for a bundle loaded by the main addon's TOC, or `mode: "plugin"` for a separate addon with its own TOC and player-controlled enable state. The module declaration and its DI exports stay the same.
 
 ```ts
