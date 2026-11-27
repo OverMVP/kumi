@@ -62,11 +62,18 @@
 .appearanceTab { width: 108px; }
 .sourceTab { width: 81px; }
 
-.page {
+.pageDeck {
     display: flex;
     flex-direction: column;
     flex-grow: 1;
     min-height: 0;
+}
+
+.page {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
 }
 
 .body, .appearance {

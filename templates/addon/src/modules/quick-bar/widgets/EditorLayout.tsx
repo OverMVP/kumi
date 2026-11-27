@@ -25,7 +25,7 @@ export function EditorLayout(props: EditorLayoutProps) {
     const { path, navigate } = navigation.value;
     return (
         <div fullWidth className={styles.editor} nodeRef={props.ref}>
-            <div nativeRoundedArt className={styles.header}>
+            <div className={styles.header}>
                 <span className={styles.brand}>KUMI DEMO</span>
                 <span className={styles.title}>Quick bar</span>
                 <Button className={styles.close} accessibleLabel="Close" onClick={props.close}>
@@ -39,11 +39,13 @@ export function EditorLayout(props: EditorLayoutProps) {
                 <Button className={[controls.control, styles.appearanceTab]} label="Appearance" checked={computed(() => path.value === "/appearance")}
                     onClick={() => navigate("/appearance")} />
             </div>
-            {props.pages.value.map(page => (
-                <div key={page.path} directKeyedLayout className={styles.page} shown={page.shown}>
-                    {page.content}
-                </div>
-            ))}
+            <div className={styles.pageDeck}>
+                {props.pages.value.map(page => (
+                    <div key={page.path} className={styles.page} shown={page.shown}>
+                        {page.content}
+                    </div>
+                ))}
+            </div>
         </div>
     );
 }

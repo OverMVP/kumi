@@ -33,7 +33,7 @@ import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
 import { animateVisibility } from "./transition";
-import { attachLayoutItem, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
+import { attachLayoutItem, isAbsoluteFill, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
 import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
     type NativeStateColor, type TextColorStateChange } from "./state-paint";
@@ -1126,6 +1126,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             return mountPortal(parent, node, scope, options, group, environment, typography);
         case "frame": {
             const frame = createFrame("Frame", undefined, parent);
+            rootControl?.attach(frame);
             return bindFrameScale(frame, scope, node.props.nativeScale)
                 ?? mountFrame(frame, parent, node, scope, options, group, motion, environment, false, flow, typography, liveStyle);
         }
@@ -1535,6 +1536,13 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
     return node.props.mount(scope, {
         mount: (tree, rowScope): Result<{ item?: NativeLayoutItem; logical: LogicalGroup }> => {
             const row = mountLogicalGroup(rowScope, logical, false);
+            if (tree.kind === "frame" && motion === undefined && isAbsoluteFill(tree.props) && flowContainer(tree.props.style?.display)
+                && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
+                const failure = mountChild(parent, tree, rowScope, options, row, motion, environment, undefined, typography, {
+                    attach: frame => { rowScope.onDispose(() => frame.Hide()); },
+                });
+                return failure ?? ok({ logical: row });
+            }
             if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined)
                 && tree.props.directKeyedLayout === true && tree.props.anchor === undefined && tree.props.style?.position !== "absolute"
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
@@ -1731,8 +1739,9 @@ function initialLayoutQueue() {
             for (let pass = 0; jobs.size > 0; pass++) {
                 if (pass === 16) return fail("Initial native layout did not settle");
                 const pending = [...jobs];
-                jobs.clear();
                 for (const job of pending) {
+                    // A parent can invalidate a child that has yet to run in this pass.
+                    jobs.delete(job);
                     const failure = job();
                     if (failure !== undefined) return failure;
                 }

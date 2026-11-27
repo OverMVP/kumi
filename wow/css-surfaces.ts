@@ -33,7 +33,7 @@ interface NativeBorder {
 }
 
 export interface CssSurfaceOptions {
-    readonly rounded?: Pick<RoundedTextures, "applyMask"> & Partial<Pick<RoundedTextures, "apply" | "resolveBorderCorner">>;
+    readonly rounded?: Pick<RoundedTextures, "applyMask"> & Partial<Pick<RoundedTextures, "apply" | "applyExactFill" | "resolveBorderCorner">>;
     readonly nativeRoundedArt?: boolean;
     readonly environment?: StyleEnvironment;
     readonly color?: boolean;
@@ -41,6 +41,8 @@ export interface CssSurfaceOptions {
     readonly borderState?: boolean;
     /** Fixed authored border. Its widths still follow the physical display scale. */
     readonly fixedBorder?: CssBorder;
+    /** Immutable solid fill, without an image or a border to clip. */
+    readonly fixedFillRadius?: number;
     readonly borderPaint?: CssBorderPaintPlan;
     readonly pixelSize?: (this: void) => number;
 }
@@ -145,6 +147,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     let previousInsets = zeroInsets;
     let previousRadius = 0;
     let artworkRadius: number | undefined;
+    let slicedFill = false;
 
     function shown(layer: SurfaceTexture, visible: boolean) {
         if (layer.shown === visible) return;
@@ -332,6 +335,9 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     function setBorder(border?: CssBorder, radius = 0): Result<void> {
         if (!scope.isActive()) return fail("CSS surface scope is disposed");
         if (isSecret(radius) || !Number.isFinite(radius) || radius < 0) return fail("Invalid CSS border radius");
+        if (slicedFill) {
+            return border === undefined && radius === options.fixedFillRadius ? ok(undefined) : fail("A fixed CSS fill cannot change shape");
+        }
         const read = uniformBorder ?? readBorder(border, options.environment);
         if (!read.ok) return read;
         const { insets: logical, colors } = read.value;
@@ -458,8 +464,13 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
 
     const created = scope.protect(() => {
         if (options.color === true) {
-            color = makeLayer("BACKGROUND", -8, artwork === undefined);
+            const fill = options.fixedFillRadius;
+            color = makeLayer("BACKGROUND", -8, artwork === undefined && fill === undefined);
             color.texture.SetAllPoints(frame);
+            if (fill !== undefined) {
+                slicedFill = options.rounded?.applyExactFill?.(color.texture, fill) === true;
+                if (!slicedFill) color.texture.SetColorTexture(1, 1, 1, 1);
+            }
         }
         if (options.image === true) {
             image = makeLayer("BACKGROUND", -7, false);

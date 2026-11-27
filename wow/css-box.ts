@@ -25,9 +25,13 @@ export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePain
 
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
     rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle, nativeRoundedArt?: true): Result<CssSurface> {
+    const image = style.backgroundImage !== undefined || paint?.usesBackgroundImage === true;
+    const radius = nativeRoundedArt !== true && live === undefined && style.border === undefined && !image
+        && rounded?.applyExactFill !== undefined ? reveal(style.borderRadius) : undefined;
+    const fixedFillRadius = typeof radius === "number" && Number.isFinite(radius) && radius > 0 ? radius : undefined;
     const created = createCssSurface(scope, frame, {
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
-        image: style.backgroundImage !== undefined || paint?.usesBackgroundImage === true,
+        image, fixedFillRadius,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
         fixedBorder: live === undefined ? style.border : undefined,
         borderPaint: style.borderPaint,

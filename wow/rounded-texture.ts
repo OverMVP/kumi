@@ -39,6 +39,8 @@ export interface RoundedTextures {
     apply(this: void, texture: Texture, radius: number, outline?: boolean, side?: RoundedTextureSide): void;
     /** Install an exact registered radius on a caller-owned mask. */
     applyMask(this: void, mask: FillMask, radius: number): boolean;
+    /** Paint an exact solid fill when the client supports native slicing. */
+    applyExactFill?(this: void, texture: Texture, radius: number): boolean;
     resolveBorderCorner?(this: void, radius: number): RoundedBorderCorner | undefined;
     bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill;
 }
@@ -111,11 +113,19 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
         return texture;
     }
 
-    function applyMask(this: void, mask: FillMask, radius: number): boolean {
-        if (stretched === undefined || !rounded.includes(radius) || typeof mask.SetTextureSliceMargins !== "function"
-            || typeof mask.SetTextureSliceMode !== "function") return false;
+    function applyExact(texture: SliceTexture, radius: number, wrap?: string): boolean {
+        if (stretched === undefined || !rounded.includes(radius) || typeof texture.SetTextureSliceMargins !== "function"
+            || typeof texture.SetTextureSliceMode !== "function") return false;
         const prefix = directory === undefined ? "" : directory() + "Round";
-        return setArt(mask, readArt(prefix, radius, false), radius, maskWrap);
+        return setArt(texture, readArt(prefix, radius, false), radius, wrap);
+    }
+
+    function applyMask(this: void, mask: FillMask, radius: number): boolean {
+        return applyExact(mask, radius, maskWrap);
+    }
+
+    function applyExactFill(this: void, texture: Texture, radius: number): boolean {
+        return applyExact(texture, radius);
     }
 
     /** Keep the mask anchored to the bar while the native fill changes size. */
@@ -161,5 +171,5 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
         return { setRadius };
     }
 
-    return { create, apply, applyMask, bindStatusBarFill, resolveBorderCorner };
+    return { create, apply, applyMask, applyExactFill, bindStatusBarFill, resolveBorderCorner };
 }
