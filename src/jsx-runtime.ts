@@ -14,7 +14,14 @@ export function jsx<Props, Node extends UIElement>(this: void, component: (this:
     props: Props, key?: ElementKey): Node;
 export function jsx<Props>(this: void, component: IntrinsicTag | ((this: void, props: Props) => UIElement),
     props: Props, key?: ElementKey) {
-    const inputs = key === undefined ? props : { ...props, key };
+    let inputs = props;
+    if (key !== undefined) {
+        const keyed: Record<string, unknown> = {};
+        const source = props as Record<string, unknown>;
+        for (const name of Object.keys(source)) keyed[name] = source[name];
+        keyed.key = key;
+        inputs = keyed as Props;
+    }
     if (typeof component === "string") return createElement(component, inputs as KumiIntrinsicElements[IntrinsicTag]);
     return createElement(component, inputs);
 }

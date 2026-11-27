@@ -1,6 +1,6 @@
 {
   "name": "@overmvp/kumi",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TypeScript and TSX framework with a native Lua 5.1 compiler for World of Warcraft Retail addons",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
@@ -8,17 +8,21 @@
   "engines": { "node": ">=24" },
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [
-    "animation", "builder", "config.ts", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
-    "scripts/kumi-cli.mjs", "scripts/link-addons.mjs", "templates/addon"
+    "animation", "builder", "config.ts", "eslint.mjs", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
+    "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/addon-build.mjs", "scripts/link-addons.mjs", "templates/addon"
   ],
   "publishConfig": { "access": "public" },
   "scripts": {
-    "check": "tsc -p tsconfig.json && node scripts/check-parity.mjs",
+    "check": "tsc -p tsconfig.json",
     "check:starter": "node scripts/check-starter.mjs",
-    "test:lua": "node scripts/lua-tests.mjs"
+    "test:lua": "node scripts/lua-tests.mjs",
+    "test:unit": "node --import ./tests/support/ts-resolve.mjs --test builder/*.test.mjs tests/*.test.mjs scripts/*.test.mjs"
+  },
+  "dependencies": {
+    "postcss": "8.5.6",
+    "sass": "1.108.2"
   },
   "devDependencies": {
-    "typescript": "6.0.2",
-    "typescript-to-lua": "1.37.1"
+    "typescript": "6.0.2"
   }
 }

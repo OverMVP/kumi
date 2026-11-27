@@ -49,11 +49,12 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut lua_only = false;
     let mut jobs = 1;
     let mut routes_only = false;
-    let mut routes_dir = None;
+    let mut legacy_routes_requested = false;
     let mut compile_source = None;
     let mut compile_config = None;
     let mut compile_sdk = None;
     let mut compile_addon = false;
+    let mut compile_test = false;
     let mut compile_link = None;
     let mut compile_assets = None;
     let mut compile_output = None;
@@ -86,6 +87,10 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "--tsconfig" => compile_config = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--sdk-root" => compile_sdk = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--addon-entry" => compile_addon = true,
+            "--test-entry" => {
+                compile_addon = true;
+                compile_test = true;
+            }
             "--addon-link" => compile_link = Some(args.next().ok_or_else(value)?),
             "--addon-fragments" => compile_fragments = true,
             "--compile-output" => {
@@ -114,7 +119,16 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             "image" => image_source = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-output" => image_output = Some(PathBuf::from(args.next().ok_or_else(value)?)),
             "--image-input-tga" => image_input_tga = true,
-            "--routes-dir" => routes_dir = Some(PathBuf::from(args.next().ok_or_else(value)?)),
+            "--routes-dir" => {
+                let supplied = args.next().ok_or_else(value)?;
+                if Path::new(&supplied) != Path::new(routes::SOURCE_DIRECTORY) {
+                    return Err(
+                        format!("File routes belong in {}", routes::SOURCE_DIRECTORY).into(),
+                    );
+                }
+                // Existing hosts can still request route generation using the canonical path.
+                legacy_routes_requested = true;
+            }
             "--check" => check = true,
             "--diff" => diff = true,
             "--dev" => dev = true,
@@ -214,6 +228,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                 output: &output,
                 check,
                 addon: compile_addon,
+                test: compile_test,
                 link: compile_link.as_deref(),
                 assets: assets.as_deref(),
                 plugin: compile_plugin,
@@ -233,9 +248,8 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     {
         return Err("Native compiler options require compile".into());
     }
-    if routes_only || routes_dir.is_some() {
-        let root = workspace.join(routes_dir.unwrap_or_else(|| PathBuf::from("routes")));
-        routes::generate(&workspace, &root, &output, check)?;
+    if routes_only || legacy_routes_requested {
+        routes::generate(&workspace, &output, check)?;
         if routes_only {
             return Ok(true);
         }

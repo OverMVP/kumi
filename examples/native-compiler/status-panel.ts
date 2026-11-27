@@ -12,7 +12,7 @@ export function mountStatus<Dependency>(this: void, host: Host, initial: string,
     makeDependency: (this: void) => Dependency) {
     const frame = host.CreateFrame("Frame");
     const caption = frame.CreateFontString(undefined, "OVERLAY");
-    const makeRef = signalFactory(track, notify, makeDependency);
+    const makeRef = signalFactory(track, notify, makeDependency).create;
     const status = makeRef(initial);
     const state = { active: true };
     const format = map((value: string) => "Kumi: " + value);

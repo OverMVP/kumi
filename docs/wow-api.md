@@ -1,0 +1,60 @@
+# The WoW API
+
+All WoW calls of a feature live in its `api/` folder, one small function per call. The rest of the feature calls these functions, never the game directly.
+
+```ts
+// src/modules/greeting/api/player.api.ts
+import { api, readableApi } from "@kumi/wow";
+
+export function readPlayerName(): string | undefined {
+    const [name] = readableApi.UnitName("player");
+    return name;
+}
+
+export function readMoney(): number {
+    return api.GetMoney();
+}
+```
+
+## `api` and `readableApi`
+
+- `api` is the game's global environment with full types for every function, event and enum from the API export. `api.GetMoney()`, `api.C_Container.GetContainerNumSlots(0)`.
+- `readableApi` covers functions whose results the game can hide. In recent clients some values are **secret**: your addon may pass them to the game, but not read or compare them. `readableApi.UnitName("player")` gives the name, or `undefined` while it is hidden, instead of a secret value that would raise an error when used.
+
+Prefer `readableApi` when it has the function. Use the result as a normal value.
+
+## Multiple results
+
+WoW functions can return several values. Destructure them in one statement:
+
+```ts
+const [name, realm] = readableApi.UnitName("target");
+```
+
+## Events
+
+Subscribe from a store or component with `useEvent`, or from a service with `@OnEvent`. Event payloads are typed:
+
+```ts
+useEvent("PLAYER_LEVEL_UP", level => { player.value = { ...player.value, level }; });
+```
+
+## Secure buttons
+
+Some actions, such as using an item or casting a spell, need a protected button that the player clicks. Bind the action to a button:
+
+```tsx
+<button secureAction={{ kind: "item", id: 6948 }} className={styles.slot}>
+    <texture src={icon} className={styles.icon} />
+</button>
+```
+
+`secureAction` takes `{ kind: "item" | "spell" | "toy", id }`, or a binding of one. Put such buttons in a module view: Kumi mounts views as protected views and delays changes during combat until combat ends. Use `readCooldownTiming(kind, id)` and `<cooldown value={timing} />` for the cooldown swipe.
+
+## Combat
+
+During combat the game blocks changes to protected frames. `useCombat()` tells you when combat is on, so you can disable buttons. Loading a demand plugin waits for the end of combat.
+
+## Assets and fonts
+
+`createRoundedTextures` and `createLocaleFont` from `@kumi/wow` build the theme's textures and fonts. See `src/shared/api/native-art.ts` in a new project.

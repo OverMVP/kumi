@@ -3,7 +3,6 @@ import { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecure
 import type { FrameStep } from "../../src/frame-scheduler";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
-import { secureSnippet as runtimeMarker } from "../../wow/secure-snippet";
 
 interface Frame extends SecureFrame {
     shown: boolean;
@@ -263,7 +262,8 @@ check(control.GetAttribute("frameref-target") === undefined && client.driver(con
 client.fire(first, "OnClick", "Unwrapped", false);
 check(first.lastButton === "Unwrapped", "Releasing the snippet restores the original native click");
 
-const untransformed = runtimeMarker(self => { self.Hide(); });
+// The compiler rejects indirect marker calls, so model a descriptor that was never compiled.
+const untransformed = {} as unknown as SecureSnippet<"OnClick">;
 const absent = client.writes();
 const rejected = wrapSecureSnippet(first, control, untransformed, options);
 check(!rejected.ok && rejected.reason.includes("must be compiled") && client.writes() === absent,

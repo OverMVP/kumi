@@ -1,6 +1,7 @@
 export interface Failure {
     readonly ok: false;
     readonly reason: string;
+    readonly trace?: string;
 }
 
 export interface Success<Value> {
@@ -16,6 +17,11 @@ export function ok<Value>(value: Value): Success<Value> {
 
 export function fail(reason: string): Failure {
     return { ok: false, reason };
+}
+
+/** Format a diagnostic while keeping the reason available separately to callers. */
+export function formatFailure(failure: Failure): string {
+    return failure.trace === undefined ? failure.reason : failure.reason + "\n" + failure.trace;
 }
 
 export type Protect = <Value>(this: void, run: (this: void) => Value) => Result<Value>;

@@ -11,10 +11,14 @@ const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets, f
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const entryPath = realpathSync(entry);
-const addon = mode === "addon";
+// SDK fixtures compile like an addon. Their ambient `declare` mocks bind to Lua globals.
+const testMode = mode === "test";
+const addon = mode === "addon" || testMode;
 const rootSources = resolve(workspaceRoot, "src");
 const rootEntry = relative(resolve(rootSources, "app"), entryPath);
-const usesRootSources = rootEntry !== "" && !isAbsolute(rootEntry) && rootEntry.split(/[\\/]/)[0] !== "..";
+const generatedLazyEntry = relative(resolve(workspaceRoot, "build/kumi/plugins"), entryPath);
+const usesRootSources = [rootEntry, generatedLazyEntry].some(path => path !== "" && !isAbsolute(path)
+    && path.split(/[\\/]/)[0] !== "..");
 const addonSources = usesRootSources ? rootSources : resolve(workspaceRoot, "dev/uikit/src");
 const addonPlatform = resolve(addonSources, "platform/ui-globals.d.ts");
 const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, types: [] };
@@ -168,15 +172,18 @@ function identifier(node) {
 
 const hostGlobals = new Map([
     ["pcall", ["wow/protect.ts"]],
+    ["xpcall", ["wow/protect.ts"]],
     ["_G", ["wow/native.ts"]],
     ["issecretvalue", ["wow/native.ts"]],
     ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
     ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
     ["getmetatable", ["wow/native-placement.ts"]],
-    ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts"]],
+    ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts", "wow/readable-api.ts"]],
+    ["error", ["wow/readable-api.ts"]],
     ["string", ["wow/lua-string.ts"]],
     ["CreateFrame", ["wow/frames.ts"]],
     ["GameFontNormal", ["wow/view.ts"]],
+    ["rawequal", ["wow/view.ts"]],
     ["DoReadyCheck", ["wow/index.ts"]],
     ["pairs", ["wow/special-window.ts"]],
     ["table", ["wow/special-window.ts"]],
@@ -196,7 +203,7 @@ const addonHostGlobals = new Set([
 
 function hostGlobal(symbol) {
     const sources = hostGlobals.get(symbol?.name);
-    const addonHost = addon && addonHostGlobals.has(symbol?.name);
+    const addonHost = addon && (addonHostGlobals.has(symbol?.name) || testMode && symbol?.name !== undefined);
     if (!sources && !addonHost) return false;
     const declarations = symbol.declarations?.filter(declaration => !ts.isTypeAliasDeclaration(declaration) && !ts.isInterfaceDeclaration(declaration));
     return declarations?.length && declarations.every(declaration => {
@@ -218,8 +225,12 @@ function ambientVariable(declaration) {
 
 function addonBinding(symbol) {
     const declaration = symbol?.valueDeclaration;
-    if (!addon || !ambientVariable(declaration)) return;
+    if (!ambientVariable(declaration)) return;
     const path = realpathSync(declaration.getSourceFile().fileName);
+    if (symbol.name === "kumiAddonTable" && relative(sdkRoot, path).replaceAll("\\", "/") === "wow/addon-manifest.ts") {
+        return addon ? "addonApp" : "nil";
+    }
+    if (!addon) return;
     if (path === entryPath) {
         if (symbol.name === "addonName") return "addonName";
         if (symbol.name === "addonTable") return "addonTable";
@@ -244,7 +255,7 @@ function nativeMultiFunction(symbol) {
         || !(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)) return false;
     if (nativeLuaDeclaration(declaration)) return true;
     const file = relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/");
-    if (file !== "wow/class-colors.ts" && file !== "wow/map-position.ts") return false;
+    if (!["wow/class-colors.ts", "wow/cursor.ts", "wow/map-position.ts", "wow/readable-api.ts"].includes(file)) return false;
     const marker = checker.getTypeOfSymbolAtLocation(symbol, declaration).getProperty("__tstlExtension");
     return marker && checker.getTypeOfSymbolAtLocation(marker, declaration).value === "MultiFunction";
 }
@@ -276,6 +287,8 @@ function rememberCapturedVariables(file) {
 function reference(symbol, node) {
     if (symbol?.name === "Infinity" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "math.huge");
+    if (symbol?.name === "NaN" && symbol.declarations?.some(declaration =>
+        program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("literal", "nan");
     if (symbol?.name === "String" && symbol.declarations?.some(declaration =>
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) {
         return emit("global", "tostring");
@@ -284,6 +297,7 @@ function reference(symbol, node) {
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "numberValue");
     if (hostGlobal(symbol)) return emit("host-global", symbol.name);
     const addonGlobal = addonBinding(symbol);
+    if (addonGlobal === "nil") return emit("literal", "nil");
     if (addonGlobal) return emit("addon-global", addonGlobal);
     if (addon && symbol?.name === "$vararg" && nativeLuaDeclaration(symbol.valueDeclaration) && realpathSync(node.getSourceFile().fileName) === entryPath) {
         return emit("addon-global", "addonArgs");
@@ -306,6 +320,16 @@ function reference(symbol, node) {
     emit("ref", binding(symbol, node));
 }
 
+// True when every value of the type is truthy in Lua: never nil or false. Lua treats 0 and "" as true.
+function luaAlwaysTruthy(input) {
+    const type = nativeBase(input);
+    if (type.isUnion()) return type.types.every(luaAlwaysTruthy);
+    if (type.isIntersection()) return type.types.some(luaAlwaysTruthy);
+    if (type.flags & (T.Any | T.Unknown | T.Null | T.Undefined | T.Void | T.Never | T.BooleanLike | T.TypeParameter)) return false;
+    return Boolean(type.flags & (T.NumberLike | T.StringLike | T.BigIntLike | T.ESSymbolLike | T.Object | T.NonPrimitive))
+        || type.getCallSignatures().length > 0;
+}
+
 function luaTruthValue(input) {
     const type = nativeBase(input);
     if (type.isUnionOrIntersection()) return type.types.every(luaTruthValue);
@@ -326,12 +350,12 @@ function body(node, params = []) {
     statements(ts.isBlock(node) ? node.statements : [node], parameterPrelude(params));
 }
 
-function emitCanonicalReveal(path, file, declaration, exports, params) {
-    if (declaration.name?.text !== "reveal" || params.length !== 1
-        || relative(sdkRoot, path).replaceAll("\\", "/") !== "wow/native.ts"
-        || exports.get("reveal")?.valueDeclaration !== declaration) return false;
-    const guard = exports.get("isSecret")?.valueDeclaration;
-    if (!guard?.body || !ts.isFunctionDeclaration(guard) || guard.getSourceFile() !== file) return false;
+function canonicalReveal(declaration, guard) {
+    if (!declaration || !ts.isFunctionDeclaration(declaration) || declaration.name?.text !== "reveal"
+        || !declaration.body || declaration.parameters.length !== 1) return false;
+    const file = declaration.getSourceFile();
+    if (relative(sdkRoot, realpathSync(file.fileName)).replaceAll("\\", "/") !== "wow/native.ts"
+        || !guard?.body || !ts.isFunctionDeclaration(guard) || guard.getSourceFile() !== file) return false;
 
     // The Rust lowering inlines this exact pair, including its single read of the host predicate.
     // A changed SDK body uses ordinary function emission.
@@ -340,8 +364,13 @@ function emitCanonicalReveal(path, file, declaration, exports, params) {
     if (createHash("sha256").update(source).digest("hex") !== "b37a4d648682becadede60fa3a88813830eb3c65cac2a1d2acc23d1a320fdd1b") return false;
     const callee = declaration.body.statements[0].expression.condition.expression;
     const predicate = guard.body.statements[0].declarationList.declarations[0].initializer;
-    if (checker.getSymbolAtLocation(callee)?.valueDeclaration !== guard
-        || !hostGlobal(checker.getSymbolAtLocation(predicate))) return false;
+    return checker.getSymbolAtLocation(callee)?.valueDeclaration === guard
+        && hostGlobal(checker.getSymbolAtLocation(predicate));
+}
+
+function emitCanonicalReveal(declaration, exports, params) {
+    if (params.length !== 1 || exports.get("reveal")?.valueDeclaration !== declaration
+        || !canonicalReveal(declaration, exports.get("isSecret")?.valueDeclaration)) return false;
 
     emit("block", 1);
     emit("return-wow-reveal", params[0]);
@@ -391,6 +420,264 @@ function parameterPrelude(params) {
 function valueSymbol(node) {
     const symbol = checker.getSymbolAtLocation(node);
     return symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+}
+
+const readableOverrides = new WeakMap();
+
+function sdkVariable(symbol, name, path) {
+    const declaration = symbol?.valueDeclaration;
+    return symbol?.name === name && declaration && ts.isVariableDeclaration(declaration)
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === path
+        && (declaration.parent.flags & ts.NodeFlags.Const) !== 0 ? declaration : undefined;
+}
+
+function readableMetatable(init, fieldCount) {
+    if (!init || !ts.isCallExpression(init) || init.arguments.length !== 2
+        || !ts.isIdentifier(init.expression) || init.expression.text !== "setmetatable"
+        || !hostGlobal(valueSymbol(init.expression))) return;
+    const [table, meta] = init.arguments;
+    if (!ts.isObjectLiteralExpression(table) || !ts.isObjectLiteralExpression(meta)
+        || meta.properties.length !== fieldCount
+        || !meta.properties.every(field => ts.isPropertyAssignment(field) && ts.isIdentifier(field.name))) return;
+    const fields = new Map(meta.properties.map(field => [field.name.text, field.initializer]));
+    return { table, fields };
+}
+
+function readOnlyApiMetatable(initializer) {
+    const view = readableMetatable(initializer, 3);
+    if (!view || view.table.properties.length !== 0) return;
+    const index = view.fields.get("__index");
+    const write = view.fields.get("__newindex");
+    if (!index || !ts.isIdentifier(index) || !write || !ts.isIdentifier(write)
+        || view.fields.get("__metatable")?.kind !== K.FalseKeyword) return;
+    return { index, reject: valueSymbol(write)?.valueDeclaration };
+}
+
+function readReadableNamespace(initializer, name, host, reject) {
+    if (!ts.isIdentifier(initializer)) return;
+    const symbol = valueSymbol(initializer);
+    const declaration = sdkVariable(symbol, symbol?.name, "wow/readable-api.ts");
+    const view = readOnlyApiMetatable(declaration?.initializer);
+    if (!view || view.reject !== reject) return;
+    const lookup = valueSymbol(view.index)?.valueDeclaration;
+    if (!lookup || !ts.isFunctionDeclaration(lookup) || lookup.getSourceFile() !== declaration.getSourceFile()
+        || !lookup.body || lookup.parameters.length !== 3) return;
+    const [receiver, , key] = lookup.parameters;
+    if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
+        || !(checker.getTypeAtLocation(receiver).flags & T.Void) || !ts.isIdentifier(key.name)) return;
+
+    const keySymbol = valueSymbol(key.name);
+    const statements = lookup.body.statements;
+    const exit = statements.at(-1);
+    if (!exit || !ts.isReturnStatement(exit) || !exit.expression || !ts.isElementAccessExpression(exit.expression)) return;
+    const nativeLookup = exit.expression;
+    const target = nativeLookup.expression;
+    if (!ts.isPropertyAccessExpression(target) || target.name.text !== name || !ts.isIdentifier(target.expression)
+        || valueSymbol(target.expression) !== host || !ts.isIdentifier(nativeLookup.argumentExpression)
+        || valueSymbol(nativeLookup.argumentExpression) !== keySymbol) return;
+
+    const keys = new Set();
+    for (const statement of statements.slice(0, -1)) {
+        if (!ts.isIfStatement(statement) || statement.elseStatement || !ts.isReturnStatement(statement.thenStatement)
+            || !statement.thenStatement.expression || !ts.isBinaryExpression(statement.expression)) return;
+        const { left, operatorToken, right } = statement.expression;
+        if (operatorToken.kind !== K.EqualsEqualsEqualsToken || !ts.isIdentifier(left)
+            || valueSymbol(left) !== keySymbol || !ts.isStringLiteralLike(right)) return;
+        keys.add(right.text);
+    }
+    return keys;
+}
+
+function readReadableOverrides(symbol) {
+    const declaration = sdkVariable(symbol, "readableApi", "wow/readable-api.ts");
+    const view = readOnlyApiMetatable(declaration?.initializer);
+    if (!view) return;
+    const { index, reject } = view;
+    if (!reject || !ts.isFunctionDeclaration(reject) || reject.getSourceFile() !== declaration.getSourceFile()
+        || reject.body?.statements.length !== 1) return;
+    const [exit] = reject.body.statements;
+    if (!ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
+        || !ts.isIdentifier(exit.expression.expression) || exit.expression.expression.text !== "error"
+        || !hostGlobal(valueSymbol(exit.expression.expression))) return;
+    const methods = sdkVariable(valueSymbol(index), "readableMethods", "wow/readable-api.ts");
+    const lookup = readableMetatable(methods?.initializer, 1);
+    const raw = lookup?.fields.get("__index");
+    if (!raw || !ts.isIdentifier(raw)) return;
+    const hostSymbol = valueSymbol(raw);
+    const host = sdkVariable(hostSymbol, "api", "wow/native.ts")?.initializer;
+    if (!host || !ts.isIdentifier(host) || host.text !== "_G" || !hostGlobal(valueSymbol(host))) return;
+    const keys = new Set();
+    const guardedReads = new Map();
+    const guardedTuples = new Map();
+    const namespaces = new Map();
+    for (const field of lookup.table.properties) {
+        if ((!ts.isMethodDeclaration(field) && !ts.isPropertyAssignment(field)) || !ts.isIdentifier(field.name)) return;
+        const name = field.name.text;
+        keys.add(name);
+        if (ts.isMethodDeclaration(field)) {
+            const forwarding = readableHostForwarding(field, hostSymbol, name);
+            if (forwarding) guardedReads.set(name, forwarding);
+            else {
+                const tuple = readableHostTupleForwarding(field, hostSymbol, name);
+                if (tuple) guardedTuples.set(name, tuple);
+            }
+        }
+        if (ts.isPropertyAssignment(field)) {
+            const nested = readReadableNamespace(field.initializer, name, hostSymbol, reject);
+            if (nested) namespaces.set(name, nested);
+        }
+    }
+    return { keys, guardedReads, guardedTuples, namespaces };
+}
+
+function readableHostForwarding(field, host, name) {
+    if (field.parameters.length !== 2 || field.body?.statements.length !== 1) return false;
+    const [receiver, rest] = field.parameters;
+    if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
+        || !(checker.getTypeAtLocation(receiver).flags & T.Void)
+        || !rest.dotDotDotToken || !ts.isIdentifier(rest.name)) return false;
+    const [exit] = field.body.statements;
+    if (!ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
+        || exit.expression.arguments.length !== 1 || !ts.isIdentifier(exit.expression.expression)) return false;
+    if (!canonicalRevealCall(exit.expression)) return false;
+
+    const [raw] = exit.expression.arguments;
+    if (!ts.isCallExpression(raw) || !ts.isPropertyAccessExpression(raw.expression)
+        || raw.expression.name.text !== name || !ts.isIdentifier(raw.expression.expression)
+        || valueSymbol(raw.expression.expression) !== host || raw.arguments.length !== 1) return false;
+    const [arg] = raw.arguments;
+    if (!ts.isSpreadElement(arg) || !ts.isIdentifier(arg.expression)
+        || valueSymbol(arg.expression)?.valueDeclaration !== rest || raw.expression.questionDotToken) return false;
+    return raw.questionDotToken ? "optional" : "required";
+}
+
+function canonicalRevealCall(node) {
+    if (!ts.isCallExpression(node) || node.flags & ts.NodeFlags.OptionalChain || node.arguments.length !== 1
+        || !ts.isIdentifier(node.expression)) return false;
+    const reveal = valueSymbol(node.expression)?.valueDeclaration;
+    const guard = reveal && checker.resolveName("isSecret", reveal, ts.SymbolFlags.Value, false)?.valueDeclaration;
+    return canonicalReveal(reveal, guard);
+}
+
+function readableHostTupleForwarding(field, host, name) {
+    if (field.parameters.length < 1 || field.parameters.length > 2 || field.body?.statements.length !== 2) return;
+    const [receiver, input] = field.parameters;
+    if (!ts.isIdentifier(receiver.name) || receiver.name.text !== "this"
+        || !(checker.getTypeAtLocation(receiver).flags & T.Void)
+        || input && (!ts.isIdentifier(input.name) || input.dotDotDotToken || input.initializer)) return;
+    const [assignment, exit] = field.body.statements;
+    if (!ts.isVariableStatement(assignment) || !(assignment.declarationList.flags & ts.NodeFlags.Const)
+        || assignment.declarationList.declarations.length !== 1
+        || !ts.isReturnStatement(exit) || !exit.expression || !ts.isCallExpression(exit.expression)
+        || !ts.isIdentifier(exit.expression.expression) || !nativeMultiFunction(valueSymbol(exit.expression.expression))) return;
+    const { name: pattern, initializer: raw } = assignment.declarationList.declarations[0];
+    if (!ts.isArrayBindingPattern(pattern) || !raw || !nativeMultiCall(raw) || !ts.isPropertyAccessExpression(raw.expression)
+        || raw.expression.name.text !== name || valueSymbol(raw.expression.expression) !== host
+        || raw.arguments.length !== field.parameters.length - 1
+        || input && (!ts.isIdentifier(raw.arguments[0]) || valueSymbol(raw.arguments[0])?.valueDeclaration !== input)) return;
+
+    const guards = exit.expression.arguments;
+    if (pattern.elements.length === 0 || guards.length !== pattern.elements.length) return;
+    for (const [index, slot] of pattern.elements.entries()) {
+        const guard = guards[index];
+        if (!ts.isBindingElement(slot) || slot.initializer || slot.dotDotDotToken || !ts.isIdentifier(slot.name)
+            || !canonicalRevealCall(guard) || !ts.isIdentifier(guard.arguments[0])
+            || valueSymbol(guard.arguments[0])?.valueDeclaration !== slot) return;
+    }
+    return { count: guards.length, arity: raw.arguments.length };
+}
+
+function readableHostOverrides(source) {
+    const symbol = valueSymbol(ts.isPropertyAccessExpression(source) ? source.name : source);
+    if (symbol?.name !== "readableApi") return;
+    let overrides = readableOverrides.get(symbol);
+    if (overrides === undefined) {
+        overrides = readReadableOverrides(symbol) ?? false;
+        readableOverrides.set(symbol, overrides);
+    }
+    return overrides || undefined;
+}
+
+function staticMemberName(node) {
+    if (node.flags & ts.NodeFlags.OptionalChain) return;
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+        return node.argumentExpression.text;
+    }
+}
+
+function emitReadableHostProperty(source, name) {
+    const overrides = readableHostOverrides(source);
+    if (overrides && !overrides.keys.has(name)) {
+        emit("property", text(name));
+        emit("host-global", "_G");
+        return true;
+    }
+
+    const namespace = staticMemberName(source);
+    if (namespace === undefined) return false;
+    const nested = readableHostOverrides(source.expression)?.namespaces.get(namespace);
+    if (!nested || nested.has(name)) return false;
+
+    // Keep an escaping namespace as the facade. A direct unguarded lookup has
+    // the same host receiver and key as the proven __index fallback.
+    emit("property", text(name));
+    emit("property", text(namespace));
+    emit("host-global", "_G");
+    return true;
+}
+
+function stableReadableArgument(node) {
+    return ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)
+        || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword || node.kind === K.NullKeyword;
+}
+
+function emitReadableHostCall(node) {
+    const callee = node.expression;
+    const name = staticMemberName(callee);
+    if (name === undefined) return false;
+    const forwarding = readableHostOverrides(callee.expression)?.guardedReads.get(name);
+    if (!forwarding || !node.arguments.every(stableReadableArgument)) return false;
+
+    // The facade reads the host member after evaluating the caller's arguments.
+    // Use the ordinary dispatch for arguments that can change that member.
+    if (forwarding === "optional") {
+        emit("call", node.arguments.length + 1);
+        emit("global", "wowOptionalReadable");
+    } else {
+        emit("call", 1);
+        emit("global", "wowReadable");
+        emit("call", node.arguments.length);
+    }
+    emit("property", text(name));
+    emit("host-global", "_G");
+    callArguments(node.arguments);
+    return true;
+}
+
+function readableHostTuple(node) {
+    const callee = node.expression;
+    const name = staticMemberName(callee);
+    if (name === undefined || !node.arguments.every(stableReadableArgument)) return;
+    const read = readableHostOverrides(callee.expression)?.guardedTuples.get(name);
+    if (read && node.arguments.length === read.arity) return { name, count: read.count };
+}
+
+function emitReadableTupleRead(node, name) {
+    emit("call", node.arguments.length);
+    emit("property", text(name));
+    emit("host-global", "_G");
+    callArguments(node.arguments);
+}
+
+function bindNativeTuple(names, node, predeclared) {
+    const readable = readableHostTuple(node);
+    if (readable && names.length <= readable.count) {
+        emit(predeclared ? "readable-multi-binding" : "readable-multi-local", ...names);
+        return emitReadableTupleRead(node, readable.name);
+    }
+    emit(predeclared ? "multi-binding" : "multi-local", ...names);
+    return call(node, "multi");
 }
 
 function nativeClass(node) {
@@ -550,8 +837,9 @@ function collectionReference(node) {
     if (constructed) return constructed;
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     const symbol = type.getSymbol();
-    if (["OwnedMap", "OwnedReadonlyMap", "OwnedSet"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
+    if (["OwnedMap", "OwnedReadonlyMap", "OwnedSet", "OwnedWeakMap"].includes(symbol?.name) && symbol.declarations?.some(declaration =>
         relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/owned-collections.ts")) {
+        if (symbol.name === "OwnedWeakMap") return "weakmap";
         return symbol.name === "OwnedSet" ? "set" : "map";
     }
     const field = privateReadonlyInitializer(node);
@@ -986,6 +1274,14 @@ function arrayChainTarget(node, declaration) {
     return arrayCallbackTarget(node, method);
 }
 
+// A namespace holding only types, such as the JSX namespace, has no runtime value.
+function typeOnlyNamespace(node) {
+    if (!ts.isModuleDeclaration(node) || !node.body) return false;
+    if (ts.isModuleDeclaration(node.body)) return typeOnlyNamespace(node.body);
+    return ts.isModuleBlock(node.body) && node.body.statements.every(statement => ts.isInterfaceDeclaration(statement)
+        || ts.isTypeAliasDeclaration(statement) || typeOnlyNamespace(statement));
+}
+
 function standardMember(node, ownerName, key) {
     if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.name.text !== key) return false;
     const owner = checker.getSymbolAtLocation(node.expression);
@@ -1366,6 +1662,13 @@ function call(node, mode = "scalar") {
         }
         return optionalCall(node, signature);
     }
+    if (mode === "scalar" && emitReadableHostCall(node)) return;
+    if (standardMember(node.expression, "Object", "defineProperties") && node.arguments.length === 2
+        && relative(sdkRoot, realpathSync(node.getSourceFile().fileName)).replaceAll("\\", "/") === "state/setup-store-view.ts") {
+        emit("call", 2);
+        emit("global", "setupStoreView");
+        return callArguments(node.arguments);
+    }
     if (nativeStringCall(node, declaration)) return;
     if (nativeFixedNumber(node, declaration)) return;
     if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
@@ -1416,8 +1719,10 @@ function call(node, mode = "scalar") {
     }
     const number = numericIntrinsic(node.expression);
     if (number) {
+        const numericPair = (number === "numberMin" || number === "numberMax") && node.arguments.length === 2
+            && node.arguments.every(argument => !ts.isSpreadElement(argument) && knownNumber(checker.getTypeAtLocation(argument)));
         emit("call", node.arguments.length);
-        emit("global", number);
+        emit("global", numericPair ? number + "2" : number);
         callArguments(node.arguments);
         return;
     }
@@ -1904,6 +2209,12 @@ function expression(node) {
     }
     if (ts.isPropertyAccessExpression(node)) {
         if (standardMember(node, "Math", "PI")) return emit("global", "math.pi");
+        if (standardMember(node, "Number", "NaN")) return emit("literal", "nan");
+        if (standardMember(node, "Number", "POSITIVE_INFINITY")) return emit("global", "math.huge");
+        if (standardMember(node, "Number", "NEGATIVE_INFINITY")) return emit("literal", "-inf");
+        for (const name of ["MAX_SAFE_INTEGER", "MIN_SAFE_INTEGER", "EPSILON", "MAX_VALUE", "MIN_VALUE"]) {
+            if (standardMember(node, "Number", name)) return emit("number", String(Number[name]));
+        }
         if (node.flags & ts.NodeFlags.OptionalChain && (!node.questionDotToken || node.expression.flags & ts.NodeFlags.OptionalChain)) {
             return optionalChain(node);
         }
@@ -1933,7 +2244,10 @@ function expression(node) {
                 unsupported(node, "Optional access requires a table or undefined");
             }
             emit("optional-property", text(node.name.text));
-        } else emit("property", text(node.name.text));
+        } else {
+            if (emitReadableHostProperty(node.expression, node.name.text)) return;
+            emit("property", text(node.name.text));
+        }
         return expression(node.expression);
     }
     if (ts.isElementAccessExpression(node) && node.flags & ts.NodeFlags.OptionalChain
@@ -1949,6 +2263,7 @@ function expression(node) {
     }
     if (ts.isElementAccessExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)) {
         const source = node.expression;
+        if (ts.isStringLiteralLike(node.argumentExpression) && emitReadableHostProperty(source, node.argumentExpression.text)) return;
         if (knownString(checker.getTypeAtLocation(source))) {
             emit("call", 2);
             emit("global", "byteAt");
@@ -1958,7 +2273,16 @@ function expression(node) {
         if (nativeMultiCall(source)) {
             const index = node.argumentExpression;
             if (ts.isNumericLiteral(index) && Number.isSafeInteger(Number(index.text)) && Number(index.text) < 1000) {
-                emit("multi-slot", Number(index.text) + 1);
+                const offset = Number(index.text) + 1;
+                const readable = readableHostTuple(source);
+                const guard = ["wowReadable", "wowReadableSecond", "wowReadableThird"][offset - 1];
+                if (readable && offset <= readable.count && guard !== undefined) {
+                    emit("call", 1);
+                    emit("global", guard);
+                    emit("spread-native");
+                    return emitReadableTupleRead(source, readable.name);
+                }
+                emit("multi-slot", offset);
                 return call(source, "multi");
             }
             emit("array-index");
@@ -2148,7 +2472,7 @@ function expression(node) {
         return expression(node.expression);
     }
     if (ts.isConditionalExpression(node)) {
-        emit("select");
+        emit(luaAlwaysTruthy(checker.getTypeAtLocation(node.whenTrue)) ? "select-truthy" : "select");
         booleanCondition(node.condition);
         expression(node.whenTrue);
         expression(node.whenFalse);
@@ -2409,8 +2733,7 @@ function localDeclaration(declaration, predeclared) {
             if (!nativeMultiCall(initializer) || compoundTuple(declaration.name) || bindings.some(element => element.initializer)) {
                 return bindTuple(declaration.name, () => multiArrayValue(initializer), predeclared);
             }
-            emit(predeclared ? "multi-binding" : "multi-local", ...tupleLocals(declaration.name));
-            return call(initializer, "multi");
+            return bindNativeTuple(tupleLocals(declaration.name), initializer, predeclared);
         }
         if (!knownTuple(type) && !nativeArrayReference(initializer)) unsupported(declaration, "Array destructuring requires a native tuple or sequence");
         return bindTuple(declaration.name, () => expression(initializer), predeclared);
@@ -2480,8 +2803,7 @@ function assignTuple(node) {
         unsupported(node.left, "Tuple assignment requires distinct local targets");
     }
     if (nativeCall && !marker) {
-        emit("multi-binding", ...names);
-        return call(source, "multi");
+        return bindNativeTuple(names, source, true);
     }
     if (nativeCall || ts.isArrayLiteralExpression(source) && source.elements.every(element => !ts.isSpreadElement(element))) {
         const values = nativeCall ? source.arguments : source.elements;
@@ -3158,6 +3480,11 @@ function moduleInitializer(node) {
                     ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
                     && property.name.text === "providers")) return moduleInitializer(node.arguments[0]);
             }
+            if (target.name === "defineStore" && declaration && (node.arguments.length === 2 || node.arguments.length === 3)
+                && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "state/setup-store.ts") {
+                for (const argument of node.arguments) moduleInitializer(argument);
+                return;
+            }
             if (target.name === "createSignalFactory" && declaration &&
                 relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/signal-kernel.ts"
                 && node.arguments.every(arg => ts.isIdentifier(arg) || ts.isArrowFunction(arg))) return;
@@ -3256,6 +3583,7 @@ async function visit(file, origin) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
             if (ts.isClassDeclaration(node) && node.name && moduleMarker(checker.getSymbolAtLocation(node.name))) continue;
             if (ts.isModuleDeclaration(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) continue;
+            if (typeOnlyNamespace(node)) continue;
             if (ts.isExportDeclaration(node)) {
                 if (node.isTypeOnly || node.moduleSpecifier) continue;
                 if (!node.exportClause || !ts.isNamedExports(node.exportClause)) unsupported(node);
@@ -3328,7 +3656,7 @@ async function visit(file, origin) {
             const params = parameters(node.parameters, usesSelf);
             emit(usesSelf ? "function-self" : "function", key === undefined ? "-" : text(key),
                 name, ...params);
-            if (!emitCanonicalReveal(path, file, node, exports, params)) body(node.body, node.parameters);
+            if (!emitCanonicalReveal(node, exports, params)) body(node.body, node.parameters);
         }
         emit("end-module");
     }
