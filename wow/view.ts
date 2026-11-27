@@ -38,7 +38,7 @@ import { attachLayoutItem, isAbsoluteFill, mountLayoutRoot, NativeLayoutItem, re
 import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
     type NativeStateColor, type TextColorStateChange } from "./state-paint";
-import type { FlexNode } from "../src/flex-layout";
+import { isIntrinsicWidth, type FlexNode } from "../src/flex-layout";
 
 type Frame = FrameMap["Frame"];
 declare const GameFontNormal: Parameters<FrameMap["EditBox"]["SetFontObject"]>[0];
@@ -298,7 +298,20 @@ function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameP
     return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore);
 }
 
-function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle["width"], height: NativeStyle["height"],
+function boundSize(scope: RuntimeScope, size: NativeStyle["width"], min: NativeStyle["minWidth"], max: NativeStyle["maxWidth"]): NativeStyle["width"] {
+    if (size === undefined || min === undefined && max === undefined) return size;
+    return scope.computedResult(() => {
+        const requested = readLayoutValue(size);
+        if (!requested.ok || typeof requested.value !== "number") return requested.ok ? ok(requested.value ?? "auto") : requested;
+        const minimum = readLayoutValue(min);
+        if (!minimum.ok) return minimum;
+        const maximum = readLayoutValue(max);
+        if (!maximum.ok) return maximum;
+        return ok(Math.max(minimum.value ?? 0, Math.min(maximum.value ?? Infinity, requested.value)));
+    }, "CSS size limits");
+}
+
+function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle["width"], height: NativeStyle["width"],
     combine: boolean, afterWidth?: (this: void, width: number) => void): Failure | undefined {
     if (combine && afterWidth === undefined && typeof region.SetSize === "function") {
         if (typeof width === "number" && typeof height === "number" && !isSecret(width) && !isSecret(height)
@@ -343,8 +356,8 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     let x = 0, y = 0, motionOffset = 0;
     let opacity = 1, motionAlpha = 1;
     let stateOpacity: number | undefined, lastAlpha: number | undefined;
-    const width = props.width ?? props.style?.width;
-    const height = props.height ?? props.style?.height;
+    const width = boundSize(scope, props.width ?? props.style?.width, props.style?.minWidth, props.style?.maxWidth);
+    const height = boundSize(scope, props.height ?? props.style?.height, props.style?.minHeight, props.style?.maxHeight);
     const absoluteOffset = absolute && motion !== undefined ? ref(0) : undefined;
     const baseOpacity = props.opacity ?? props.style?.opacity;
     const drawAlpha = paint?.usesOpacity === true ? (force = false) => {
@@ -952,11 +965,11 @@ function hasInteractivePaint(style: NativeStyle | undefined, kind: UIElement["ki
 function mountButtonContent(button: FrameMap["Button"], node: Element<"button">, scope: RuntimeScope, options: MountOptions,
     group: LogicalGroup, paint: NativePaintState | undefined, motion: TransitionOptions | undefined,
     environment: StyleEnvironment | undefined, typography: NativeTextStyle | undefined, liveStyle: ReadCssStyle | undefined,
-    buttonTiming: ButtonPaintTiming | undefined): Failure | undefined {
+    buttonTiming: ButtonPaintTiming | undefined, flow?: NativeLayoutGroup): Failure | undefined {
     const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle,
         options.inheritedTextColorDuration, buttonTiming);
     for (const child of node.children as NativeChildren) {
-        const failure = mountChild(button, child, scope, options, group, undefined, environment, undefined, appearance);
+        const failure = mountChild(button, child, scope, options, group, undefined, environment, flow, appearance);
         if (failure) return failure;
     }
     const label = paint?.usesColor === true ? button.GetFontString() : undefined;
@@ -991,9 +1004,27 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     const deferred = secure && node.props.deferContentUntilShown === true && node.props.anchor !== undefined
         && options.bindings !== "manual" && motion === undefined && node.props.style?.display !== "none" ? node.props.shown : undefined;
     const unanchored = rootControl?.unanchored === true;
-    const geometry = unanchored || deferred !== undefined ? {
-        ...node.props as OwnedRecord<typeof node.props>, unanchored, shown: deferred === undefined ? node.props.shown : undefined,
-    } : node.props;
+    const width = !secure && node.props.width === undefined ? readLayoutValue(node.props.style?.width) : undefined;
+    if (width?.ok === false) return width;
+    const intrinsic = isIntrinsicWidth(width?.value);
+    const display = node.props.style?.display;
+    const contentFlow = !secure && (node.children as NativeChildren).length > 0 && (intrinsic || flowContainer(display));
+    let geometry: Layout = node.props;
+    if (unanchored || deferred !== undefined) geometry = { ...geometry as OwnedRecord<Layout>, unanchored, shown: deferred === undefined ? node.props.shown : undefined };
+    if (contentFlow && !flowContainer(display)) {
+        geometry = { ...geometry as OwnedRecord<Layout>, style: { ...geometry.style as OwnedRecord<NativeStyle>, display: "flex" } };
+    }
+    if (intrinsic || contentFlow) geometry = includeCssBorderPadding(scope, geometry, liveStyle, node.props.nativeRoundedArt);
+    const measure = intrinsic && !contentFlow ? () => {
+        const label = button.GetFontString();
+        return { width: reveal(label?.GetUnboundedStringWidth()) ?? 0, height: reveal(label?.GetStringHeight()) ?? 0 };
+    } : undefined;
+    const layout = !intrinsic && !contentFlow ? undefined
+        : flow !== undefined && geometry.anchor === undefined && geometry.style?.position !== "absolute"
+            ? attachLayoutItem(flow, button, parent, geometry, scope, contentFlow, measure)
+            : mountLayoutRoot(button, parent, geometry, scope, options.layoutDiagnostics, options.stageInitialLayout, measure);
+    if (layout?.ok === false) return layout;
+    const item = layout?.value;
     const bindFlags = () => (disabled === undefined ? undefined : bind(scope, disabled, next => {
             if (isSecret(next)) return;
             button.SetEnabled(!next);
@@ -1005,9 +1036,12 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     // In a manual paint batch the authored flags must refresh before opacity and color consume them.
     const flagsFirst = options.bindings === "manual" || buttonTiming !== undefined;
     const failure = (flagsFirst ? bindFlags() : undefined)
-        ?? placeFrame(button, parent, geometry, scope, motion, false, flow, paint,
+        ?? placeFrame(button, parent, geometry, scope, motion, false, item ?? flow, paint,
             startAfter === undefined ? undefined : { kind: "button", target: startAfter })
-        ?? (plain ? undefined : bind(scope, value, next => button.SetText(next)))
+        ?? (plain ? undefined : bind(scope, value, next => {
+            button.SetText(next);
+            if (measure !== undefined) item?.group.enqueue();
+        }))
         ?? (flagsFirst ? undefined : bindFlags());
     if (failure) return failure;
     if (disabled === undefined && paint?.needs("disabled") === true) paint.set("disabled", reveal(button.IsEnabled()) === false);
@@ -1020,7 +1054,8 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     if (move !== undefined) return move;
     bindButtonDrag(button, scope, node.props);
     const content = deferred === undefined
-        ? mountButtonContent(button, node, scope, options, logical, paint, motion, environment, typography, liveStyle, buttonTiming)
+        ? mountButtonContent(button, node, scope, options, logical, paint, motion, environment, typography, liveStyle, buttonTiming,
+            contentFlow ? item?.group : undefined)
         : bindActionVisibility(button, scope, deferred, owner => mountButtonContent(button, node, owner, options,
             mountLogicalGroup(owner, logical), paint, motion, environment, typography, liveStyle, buttonTiming));
     if (content !== undefined) return content;

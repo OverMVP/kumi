@@ -51,6 +51,16 @@ test("validates minimum and maximum width and height, including reversed ranges"
     ]), /^SyntaxError: panel\.css:7 min-height .* exceeds max-height/);
 });
 
+test("accepts intrinsic widths alongside limits and CSS variable fallbacks", () => {
+    for (const width of ["fit-content", "min-content", "max-content"]) {
+        assert.deepEqual(compile([["width", width], ["min-width", "64px"], ["max-width", "200px"]]), {
+            width, minWidth: 64, maxWidth: 200,
+        });
+    }
+    assert.equal(single("width", "var(--control-width, fit-content)").width, "fit-content");
+    assert.deepEqual(single("width", "104px"), { width: 104 });
+});
+
 test("compiles absolute position, inset shorthand and the individual bounds in declaration order", () => {
     assert.deepEqual(compile([
         ["position", "absolute"], ["left", "9px"], ["inset", "1px -2px 3px"], ["top", "0"], ["left", "4px"],
