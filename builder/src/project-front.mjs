@@ -14,7 +14,9 @@ const entryPath = realpathSync(entry);
 const addon = mode === "addon";
 const rootSources = resolve(workspaceRoot, "src");
 const rootEntry = relative(resolve(rootSources, "app"), entryPath);
-const usesRootSources = rootEntry !== "" && !isAbsolute(rootEntry) && rootEntry.split(/[\\/]/)[0] !== "..";
+const generatedLazyEntry = relative(resolve(workspaceRoot, "build/lazy-modules"), entryPath);
+const usesRootSources = [rootEntry, generatedLazyEntry].some(path => path !== "" && !isAbsolute(path)
+    && path.split(/[\\/]/)[0] !== "..");
 const addonSources = usesRootSources ? rootSources : resolve(workspaceRoot, "dev/uikit/src");
 const addonPlatform = resolve(addonSources, "platform/ui-globals.d.ts");
 const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, types: [] };
@@ -221,8 +223,12 @@ function ambientVariable(declaration) {
 
 function addonBinding(symbol) {
     const declaration = symbol?.valueDeclaration;
-    if (!addon || !ambientVariable(declaration)) return;
+    if (!ambientVariable(declaration)) return;
     const path = realpathSync(declaration.getSourceFile().fileName);
+    if (symbol.name === "lazyAddonOwner" && relative(sdkRoot, path).replaceAll("\\", "/") === "wow/lazy-modules.ts") {
+        return addon ? "addonApp" : "nil";
+    }
+    if (!addon) return;
     if (path === entryPath) {
         if (symbol.name === "addonName") return "addonName";
         if (symbol.name === "addonTable") return "addonTable";
@@ -287,6 +293,7 @@ function reference(symbol, node) {
         program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) return emit("global", "numberValue");
     if (hostGlobal(symbol)) return emit("host-global", symbol.name);
     const addonGlobal = addonBinding(symbol);
+    if (addonGlobal === "nil") return emit("literal", "nil");
     if (addonGlobal) return emit("addon-global", addonGlobal);
     if (addon && symbol?.name === "$vararg" && nativeLuaDeclaration(symbol.valueDeclaration) && realpathSync(node.getSourceFile().fileName) === entryPath) {
         return emit("addon-global", "addonArgs");

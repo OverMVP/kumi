@@ -57,7 +57,7 @@ function run(command, args, env) {
         if (command === "cargo" && result.error.code === "ENOENT") throw new Error("Install Rust with Cargo on PATH to build Lua");
         throw result.error;
     }
-    if (result.status !== 0) process.exit(result.status ?? 1);
+    if (result.status !== 0) throw Object.assign(new Error("Kumi subprocess failed"), { exitStatus: result.status ?? 1 });
 }
 
 function createPackRunner(workspace) {
@@ -91,12 +91,14 @@ try {
         const { checkAddon, buildAddon } = await import("./addon-project.mjs");
         const workspace = process.cwd();
         const pack = createPackRunner(workspace);
-        if (command === "check") checkAddon(workspace, args, pack, run);
-        else buildAddon(workspace, args, pack);
+        if (command === "check") await checkAddon(workspace, args, pack, run);
+        else await buildAddon(workspace, args, pack);
     } else if (command === "pack" && args.length > 0) createPackRunner(process.cwd())(args);
     else if (command === "link") link(args);
     else throw new Error(usage);
 } catch (error) {
-    console.error(`kumi: ${error.code === "EEXIST" ? "The destination already exists. Choose a new directory." : error.message}`);
-    process.exitCode = 1;
+    if (error.exitStatus === undefined) {
+        console.error(`kumi: ${error.code === "EEXIST" ? "The destination already exists. Choose a new directory." : error.message}`);
+    }
+    process.exitCode = error.exitStatus ?? 1;
 }

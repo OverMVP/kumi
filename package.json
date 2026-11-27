@@ -9,7 +9,7 @@
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [
     "animation", "builder", "config.ts", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
-    "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/link-addons.mjs", "templates/addon"
+    "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/addon-lazy-build.mjs", "scripts/link-addons.mjs", "templates/addon"
   ],
   "publishConfig": { "access": "public" },
   "scripts": {

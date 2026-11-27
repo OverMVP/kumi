@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import postcss from "postcss";
 import { compile } from "sass";
 import { compileLocalStyleModule, readStyleBreakpoints } from "../builder/style-modules.mjs";
+import { buildLazyAddons, cleanLazyOutputs, readLazyModules } from "./addon-lazy-build.mjs";
 
 function readCss(file) {
     return postcss.parse(compile(file).css, { from: file });
@@ -53,8 +54,9 @@ function projectTool(workspace, packageName, command) {
     return join(dirname(file), entry);
 }
 
-export function checkAddon(workspace, args, pack, run) {
+export async function checkAddon(workspace, args, pack, run) {
     const { values } = parseArgs({ args, options: { "types-only": { type: "boolean" } } });
+    await readLazyModules(workspace, "");
     prepareProject(workspace, pack);
     run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "typescript", "tsc"), "-p", "tsconfig.json"]);
     if (!values["types-only"]) {
@@ -70,7 +72,7 @@ function addonToc(workspace) {
     return { name, source: join(workspace, files[0].name) };
 }
 
-export function buildAddon(workspace, args, pack) {
+export async function buildAddon(workspace, args, pack) {
     const { values } = parseArgs({ args, options: { target: { type: "string" }, toc: { type: "string" } } });
     const target = values.target ?? "retail";
     if (target !== "retail" && target !== "forever") throw new Error("Expected --target retail or --target forever");
@@ -82,8 +84,14 @@ export function buildAddon(workspace, args, pack) {
     const toc = readFileSync(source, "utf8");
     const header = /^## Interface:[^\r\n]*/mu;
     if (!header.test(toc)) throw new Error("The TOC is missing its Interface header");
+    const lazy = await readLazyModules(workspace, name);
 
     prepareProject(workspace, pack);
+    if (lazy.length !== 0) {
+        const selected = interfaceVersion ?? header.exec(toc)[0].slice("## Interface:".length).trim();
+        const stagedToc = interfaceVersion === undefined ? toc : toc.replace(header, "## Interface: " + interfaceVersion);
+        return buildLazyAddons(workspace, name, stagedToc, selected, lazy, pack);
+    }
     const output = join("build", "addons", name);
     const addon = join(workspace, output);
     mkdirSync(addon, { recursive: true });
@@ -94,5 +102,6 @@ export function buildAddon(workspace, args, pack) {
     const outputToc = join(addon, name + ".toc");
     if (interfaceVersion === undefined) copyFileSync(source, outputToc);
     else writeGenerated(outputToc, toc.replace(header, "## Interface: " + interfaceVersion));
+    await cleanLazyOutputs(workspace, name);
     console.log("Addon available at " + output);
 }
