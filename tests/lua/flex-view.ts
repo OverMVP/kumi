@@ -1,4 +1,5 @@
-import { Fragment, createElement, jsxMap, ref, type Result } from "../../src";
+import { Fragment, createElement, jsxMap, ref, type CooldownValue, type Result } from "../../src";
+import { computed, defineStore, readonly, storeToRefs } from "../../state";
 import type { FrameDriver, FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
 import type { FrameParent } from "../../wow/frames";
@@ -35,6 +36,9 @@ class FixtureRegion {
     private wrap = true;
     texture?: string;
     status?: number;
+    cooldown?: CooldownValue;
+    cooldownClears = 0;
+    cooldownWrites = 0;
 
     constructor(private readonly metrics: Metrics, readonly parent?: FixtureRegion, private readonly protection: boolean | "unknown" = false, private readonly kind = "Frame") {}
 
@@ -113,6 +117,16 @@ class FixtureRegion {
     SetStatusBarTexture(path: string) { this.texture = path; }
     SetMinMaxValues() {}
     SetValue(value: number) { this.status = value; }
+    EnableMouse() {}
+    Clear() {
+        this.cooldown = undefined;
+        this.cooldownClears++;
+    }
+    SetCooldown(start: number, duration: number, rate: number) {
+        check(typeof start === "number" && duration > 0 && rate > 0, "SetCooldown requires numeric timing");
+        this.cooldown = { start, duration, rate };
+        this.cooldownWrites++;
+    }
 }
 
 const native = api as unknown as {
@@ -401,10 +415,46 @@ function protectedBoundaries() {
     check(mounted.dispose().ok, "Dispose the layout under a protected ancestor");
 }
 
+function optionalCooldowns() {
+    const test = scene();
+    const timing = ref<CooldownValue | undefined>(undefined);
+    const useTimers = defineStore("native-timers", () => ({
+        readonlyTimer: readonly(timing),
+        computedTimer: computed(() => timing.value),
+    }));
+    const owner = test.runtime.scope();
+    const { readonlyTimer, computedTimer } = storeToRefs(useTimers(owner));
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 40, height: 12 },
+            createElement("cooldown", { value: timing, width: 8, height: 8 }),
+            createElement("cooldown", { value: readonlyTimer, width: 8, height: 8 }),
+            createElement("cooldown", { value: computedTimer, width: 8, height: 8 }),
+        ),
+    ));
+    const dials = test.metrics.created.filter(frame => frame.GetObjectType() === "Cooldown");
+    check(dials.length === 3 && dials.every(dial => dial.cooldownClears === 1 && dial.cooldownWrites === 0),
+        "An empty ref clears each dial on mount");
+
+    timing.value = { start: 12, duration: 16, rate: 1 };
+    test.drain();
+    check(dials.every(dial => dial.cooldown?.start === 12 && dial.cooldownWrites === 1),
+        "Waiting dials subscribe to subsequent timing");
+    timing.value = { start: 12, duration: 16, rate: 1 };
+    test.drain();
+    check(dials.every(dial => dial.cooldownWrites === 1), "Equivalent timing does not restart a dial");
+
+    timing.value = undefined;
+    test.drain();
+    check(dials.every(dial => dial.cooldown === undefined && dial.cooldownClears === 2),
+        "Clearing timing clears visible cooldowns");
+    check(mounted.dispose().ok && owner.dispose().ok && test.failures.length === 0, "Dispose cooldown bindings");
+}
+
 mixedChildren();
 keyedChildren();
 gridChildren();
 fontRetry();
 protectedBoundaries();
+optionalCooldowns();
 
 print("Native flex and grid geometry, reactive rows, protection and disposal passed");

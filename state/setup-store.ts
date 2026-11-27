@@ -1,6 +1,6 @@
 import { direct, fail, formatFailure, ok, type Result } from "../src/result";
 import { withReactiveScope } from "../src/reactive-scope";
-import { setupRefKind, type ComputedRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
+import { registerRefView, setupRefKind, type ComputedRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
 import type { RuntimeScope } from "../src/runtime";
 import type { ServiceToken } from "../src/providers";
 import { ownedArray, ownedMap, ownedWeakMap, type OwnedMap, type OwnedReadonlyArray, type OwnedWeakMap } from "../src/owned-collections";
@@ -120,7 +120,7 @@ let activeInject: Inject | undefined;
 
 /** Expose a ref read-only. Store actions keep writing the ref you pass in. */
 export function readonly<T>(this: void, source: Ref<T>): StoreReadonly<T> {
-    return new ReadonlyView(source) as unknown as StoreReadonly<T>;
+    return registerRefView(new ReadonlyView(source)) as unknown as StoreReadonly<T>;
 }
 
 /**
@@ -154,7 +154,7 @@ function createStoreFields(id: string, source: Record<string, unknown>) {
             cells[key] = cell;
             accessors[key] = { get: () => cell.value, set: next => { cell.value = next; }, enumerable: true };
         } else if (kind === "computed") {
-            const cell = new StoreComputed(value as ComputedRef<unknown>, id + "." + key);
+            const cell = registerRefView(new StoreComputed(value as ComputedRef<unknown>, id + "." + key));
             refs[key] = cell;
             accessors[key] = { get: () => cell.value, enumerable: true };
         } else if (value instanceof ReadonlyView) {

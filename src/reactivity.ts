@@ -1,7 +1,7 @@
 import type { Cancel, Job, Scheduler } from "./scheduler";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
-import { ownedArray, ownedSet, type OwnedArray, type OwnedSet } from "./owned-collections";
+import { ownedArray, ownedSet, ownedWeakMap, type OwnedArray, type OwnedSet } from "./owned-collections";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -173,6 +173,19 @@ export function setupRefKind(value: unknown): "signal" | "computed" | undefined 
     if (signalFactory.owns(value)) return "signal";
     if (value instanceof Computed) return "computed";
     return undefined;
+}
+
+const refViews = ownedWeakMap<object, true>();
+
+/** @internal Keep ref views recognizable when their getter returns nil in Lua. */
+export function registerRefView<View extends ReadonlyRef<unknown>>(view: View): View {
+    refViews.set(view, true);
+    return view;
+}
+
+/** @internal Recognize Kumi refs and their views without reading the current value. */
+export function isReactiveRef(value: unknown): value is ReadonlyRef<unknown> {
+    return value !== null && typeof value === "object" && (refViews.has(value) || setupRefKind(value) !== undefined);
 }
 
 function cleanupFailure(value: unknown): Failure | undefined {
