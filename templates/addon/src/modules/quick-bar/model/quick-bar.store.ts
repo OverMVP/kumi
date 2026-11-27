@@ -3,11 +3,11 @@ import { currentScope, fail, ok, serviceToken, type Result, type RuntimeScope } 
 import { computed, createStore, defineStore, ref, type ReadonlyRef, type StoreStorage } from "@kumi/state";
 import { actionAvailable, canEdit, clearActionCursor, readDroppedAction } from "../api/actions";
 import { actionId, type Action } from "../domain/actions";
-import { appearanceDefaults, readAppearance, type Appearance } from "../domain/appearance";
+import { defaultAppearance, readAppearance, type Appearance } from "../domain/appearance";
 import { encodeSlot, visibleSlotKey } from "../domain/slots";
 
 export const quickBarDefaults = {
-    ...appearanceDefaults(),
+    ...defaultAppearance,
     slot1: "", slot2: "", slot3: "", slot4: "", slot5: "",
     slot6: "", slot7: "", slot8: "", slot9: "", slot10: "",
 };

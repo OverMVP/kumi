@@ -1,8 +1,8 @@
 import { Inject, Injectable, moduleScope, type Result, type Runtime, type RuntimeScope } from "@kumi/core";
 import { addonRuntime, moduleEvents, type EventApi } from "@kumi/wow";
-import { createQuickBarHud } from "../ui/hud";
 import { QuickBarStore, type BarStoreFactory } from "../model/quick-bar.store";
-import { createEditor } from "../ui/editor";
+import { mountQuickBarEditor } from "./mount-quick-bar-editor";
+import { mountQuickBarHud } from "./mount-quick-bar-hud";
 
 @Injectable()
 export class QuickBarService {
@@ -17,8 +17,8 @@ export class QuickBarService {
         const { runtime, events, scope, useStore } = this;
         const store = scope.protect(() => useStore(scope));
         if (!store.ok) return store;
-        const editor = createEditor(runtime, scope, events, store.value);
+        const editor = mountQuickBarEditor(runtime, scope, events, store.value);
         if (!editor.ok) return editor;
-        return createQuickBarHud(runtime, scope, events, store.value, editor.value.toggle);
+        return mountQuickBarHud(runtime, scope, events, store.value, editor.value.toggle);
     }
 }

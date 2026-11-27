@@ -88,8 +88,8 @@ Add an SDK package to `compilerOptions.paths` if the starter has no alias for it
 | --- | --- |
 | Style and mount a native view | [Native SCSS](css-v1.md) · [State styles](style-states.md) · [Components and keyed lists](components.md) |
 | Hold local or shared state and save it in WoW | [State and SavedVariables](state.md) · [Demo setup store](../templates/addon/src/modules/quick-bar/model/quick-bar.store.ts) |
-| Edit form values or apply changes on Save | [Validation](components.md#form-state-and-validation) · [Form value boundaries](form-values.md) · [Demo appearance page](../templates/addon/src/modules/quick-bar/ui/appearance-page.tsx) |
-| Switch between pages and share a layout | [Routing](routing.md) · [Demo router](../templates/addon/src/modules/quick-bar/ui/editor.tsx) |
+| Edit form values or apply changes on Save | [Validation](components.md#form-state-and-validation) · [Form value boundaries](form-values.md) · [Demo appearance page](../templates/addon/src/modules/quick-bar/views/appearance/page.tsx) |
+| Switch between pages and share a layout | [Routing](routing.md) · [Demo router](../templates/addon/src/modules/quick-bar/services/mount-quick-bar-editor.ts) |
 | Show textures, tooltips, and feedback | [Images](assets.md) · [Element events](element-events.md) · [Animation](animation.md) |
 | Work with native frames and protection | [Protected layout](protected-layout.md) · [Secure buttons](secure-builders.md) · [Demo HUD](../templates/addon/src/modules/quick-bar/api/hud.ts) |
 | Read native handles safely | [Element refs and traversal](element-nodes.md) |

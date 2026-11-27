@@ -71,9 +71,12 @@ src/
 │   ├── quick-bar.module.ts      Feature dependencies and public service
 │   ├── domain/                  Action IDs, slot rules, and appearance limits
 │   ├── model/                   Persisted setup store and catalog search
-│   ├── services/                Feature activation and scoped mounts
+│   ├── services/                Feature activation, HUD mount, and editor navigation
 │   ├── api/                     Thin WoW catalog, persistence and host adapters
-│   └── ui/                      Actions and Appearance pages, router, and feature SCSS
+│   ├── ui/                      Feature components and SCSS
+│   └── views/
+│       ├── actions/page.tsx     Slot picker, action search, and results
+│       └── appearance/page.tsx  Appearance form and settings controls
 └── shared/
     ├── ui/                      Button, Glyph, SearchField, RangeInput, and Toggle
     ├── api/                     Shared WoW art and error adapters
@@ -152,10 +155,10 @@ In this provider `@Inject` names the runtime, event API, scope, and store factor
 
 [The storage adapter](src/modules/quick-bar/api/storage.ts) keeps the flat `bar` record in the `__ADDON_DB__` table named by [the TOC](__ADDON_NAME__.toc). A command that changes several fields, such as a drag that saves both coordinates, replaces the state once. The store publishes changed field refs after that write succeeds.
 
-[The appearance page](src/modules/quick-bar/ui/appearance-page.tsx) passes the setup store directly to `useForm`. Pass the result of `register` as a single `field` prop when a component owns the label and the control. `RangeSetting` adapts the field once for the shared [RangeInput](src/shared/ui/RangeInput.tsx).
+[The appearance page](src/modules/quick-bar/views/appearance/page.tsx) passes the setup store directly to `useForm`. Pass the result of `register` as a single `field` prop when a component owns the label and the control. `RangeSetting` adapts the field once for the shared [RangeInput](src/shared/ui/RangeInput.tsx).
 
 ```tsx
-const form = useForm<Appearance>({ defaultValues: appearanceDefaults(), values: props.store });
+const form = useForm<Appearance>({ defaultValues: defaultAppearance, values: props.store });
 const { register } = form;
 
 <RangeSetting field={register("count")} label="Slots" {...appearanceRanges.count} locked={props.locked} />
@@ -176,30 +179,29 @@ Use `<Form form={form}>` to share a controller with nested components. `useFormC
 
 ## 7. Route between Actions and Appearance
 
-[The editor router](src/modules/quick-bar/ui/editor.tsx) imports the two pages from the feature's `ui/` slice. The route entries point to those functions.
+The build discovers `views/<route>/page.tsx` and generates `build/routes/index.ts` and `build/routes/paths.ts`. The page file exports a renderer that composes its PascalCase component through JSX.
 
 ```tsx
-const pages = createRouter({
-    pages: { "./actions/page.tsx": { default: renderActions }, "./appearance/page.tsx": { default: renderAppearance } },
-    layouts: {},
-    paths: ["/actions", "/appearance"] as const,
-});
+export default function renderActions(this: void, props: EditorContext) {
+    return <ActionsPage {...props} />;
+}
 ```
 
-When a main tab changes, `navigate` disposes the old native view and renders the new route with the shared store. The [Actions page](src/modules/quick-bar/ui/actions-page.tsx) uses a local ref for the active Bags, Spells or Toys source. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts). The slot picker has stable `key` props and renders only the current count. A slot button opts into `directKeyedLayout` so it participates directly in the CSS flow of the picker row.
+[The editor service](src/modules/quick-bar/services/mount-quick-bar-editor.ts) uses the generated router and `RoutePath`. To add a screen, create its page under `views/`, run `npm run check` to regenerate the paths, and add its navigation button in `EditorTabs`.
+
+When a main tab changes, `navigate` disposes the previous page scope and mounts the new route with the shared store. Clicking the active tab keeps the mounted page and its current search. The [Actions editor](src/modules/quick-bar/views/actions/use-action-editor.ts) uses a local ref for the active Bags, Spells or Toys source. The page composes `SlotPicker`, `ActionSearch` and `SearchResults` inside `EditorShell`. Switching source clears the search and cancels its pending job while preserving the selected slot. [The model search](src/modules/quick-bar/model/search.ts) matches readable entries from the [catalog adapter](src/modules/quick-bar/api/search.ts). The slot picker has stable `key` props and renders only the current count. A slot button opts into `directKeyedLayout` so it participates directly in the CSS flow of the picker row.
 
 ## 8. Follow a drop into a secure slot
 
-[The JSX HUD](src/modules/quick-bar/ui/hud.tsx) declares ten secure action buttons and binds their visibility to the configured count. A drop calls the same store that handles **Assign** in the editor. The store validates the payload, saves the new slot, and clears the cursor on success. Declare FileID art with `<texture>`, countdowns with `<cooldown>`, and secure activation with a button's `secureAction` binding. [The host adapter](src/modules/quick-bar/api/hud.ts) exposes the SDK's protected mount. The renderer owns native button identity, writes and combat deferral. `useActionBarLayout` binds the HUD to the saved count, size, orientation and position. It reads spacing from the compiled SCSS and snaps geometry using the current UI scale. `deferContentUntilShown` keeps each native slot ready and mounts its icon, cooldown and CSS paint on first show.
+[The JSX HUD](src/modules/quick-bar/ui/hud/QuickBarHud.tsx) composes ten keyed [action slots](src/modules/quick-bar/ui/hud/HudActionSlot.tsx), two controls, and a tray. Each slot binds its visibility to the configured count. A drop calls the same store that handles **Assign** in the editor. The store validates the payload, saves the new slot, and clears the cursor on success. Declare FileID art with `<texture>`, countdowns with `<cooldown>`, and secure activation with a button's `secureAction` binding. [The host adapter](src/modules/quick-bar/api/hud.ts) exposes the SDK's protected mount. The renderer owns native button identity, writes and combat deferral. `useActionBarLayout` binds the HUD to the saved count, size, orientation and position. It reads spacing from the compiled SCSS and snaps geometry using the current UI scale. `deferContentUntilShown` keeps each native slot ready and mounts its icon, cooldown and CSS paint on first show.
 
 ```tsx
 <button
     {...layout.slot(slot)}
-    key={slot}
     unstyled
     className={styles.hudSlot}
     secureAction={action}
-    onReceiveDrag={drop}
+    onReceiveDrag={receive}
     deferContentUntilShown
 >
     <ActionIcon size={layout.iconSize} read={readIcon} />

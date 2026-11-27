@@ -1,6 +1,6 @@
 # Protected layout
 
-Use `createProtectedLayoutUpdate` from `@kumi/wow` when an update needs to change protected frame geometry, visibility, or attributes. Call it in component setup or pass the `RuntimeScope` that owns the layout. For a feature that closes during combat, keep its deferred cleanup scope alive until the protected write succeeds. For a declarative HUD, see [the Quick Bar](../templates/addon/src/modules/quick-bar/ui/hud.tsx).
+Use `createProtectedLayoutUpdate` from `@kumi/wow` when an update needs to change protected frame geometry, visibility, or attributes. Call it in component setup or pass the `RuntimeScope` that owns the layout. For a feature that closes during combat, keep its deferred cleanup scope alive until the protected write succeeds. For a declarative HUD, see [the Quick Bar](../templates/addon/src/modules/quick-bar/ui/hud/QuickBarHud.tsx).
 
 ```ts
 import { createProtectedLayoutUpdate } from "@kumi/wow"

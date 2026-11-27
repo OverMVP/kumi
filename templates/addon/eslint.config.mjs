@@ -15,9 +15,9 @@ const gameGlobals = ["_G", "CreateFrame", "UIParent", "GameTooltip", "InCombatLo
     "GetCursorInfo", "GetCursorPosition", "ClearCursor", "C_Container", "C_Item", "C_Spell", "C_SpellBook", "C_ToyBox",
     "geterrorhandler"].map(name => ({ name, message: "Access native WoW through @kumi/wow in an api/ adapter." }));
 const appOrModule = "^(?:@/|(?:\\.\\./)+)(?:app|modules)(?:/|$)";
-const higherLayers = "^(?:\\.\\./)+(?:services|ui)(?:/|$)";
-const modelDependencies = "^(?:@kumi/wow(?:-generated)?(?:/|$)|@/modules/[^/]+/(?:services|ui)(?:/|$))";
-const implementationLayers = "^(?:(?:\\.\\./)+(?:domain|model|services|ui)(?:/|$)|@/modules/[^/]+/(?:domain|model|services|ui)(?:/|$))";
+const higherLayers = "^(?:\\.\\./)+(?:services|ui|views)(?:/|$)";
+const modelDependencies = "^(?:@kumi/wow(?:-generated)?(?:/|$)|@/modules/[^/]+/(?:services|ui|views)(?:/|$))";
+const implementationLayers = "^(?:(?:\\.\\./)+(?:domain|model|services|ui|views)(?:/|$)|@/modules/[^/]+/(?:domain|model|services|ui|views)(?:/|$))";
 
 const domainDependencies = "^(?:@kumi(?:/|$)|@/|(?:\\.\\./)+(?:api|app|model|modules|services|shared|ui)(?:/|$))";
 

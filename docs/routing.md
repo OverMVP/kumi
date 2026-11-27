@@ -5,7 +5,7 @@ Use the router when several screens share one mounted editor or window. A route 
 
 ## Start with a small registry
 
-Kumi Demo defines two pages in its [editor](../templates/addon/src/modules/quick-bar/ui/editor.tsx). Use `createRouter` from `@kumi/router` when the route set is known in one file.
+Kumi Demo discovers its two [route pages](../templates/addon/src/modules/quick-bar/views/) at build time and uses the generated registry in [its editor service](../templates/addon/src/modules/quick-bar/services/mount-quick-bar-editor.ts). Use `createRouter` from `@kumi/router` to define a small registry by hand.
 
 ```ts
 import { createRouter } from "@kumi/router"
@@ -83,6 +83,6 @@ From the generated project, run:
 npm exec -- kumi pack routes --routes-dir src/routes
 ```
 
-The generated `build/routes/index.ts` exports the initialized router; `build/routes/paths.ts` exports `RoutePath`. Import `RoutePath` as a type in route modules. Call `router.value.has(path)` before using a string received from outside the application. Use `--dev` for `.kumi/routes` or `--check` to verify the generated registry.
+The generated `build/routes/index.ts` exports the initialized router, and `build/routes/paths.ts` exports `RoutePath`. Kumi Demo already runs this command for its feature `views/` during `npm run check` and `npm run build`. Import `RoutePath` as a type in route modules. Call `router.value.has(path)` before using a string received from outside the application. Use `--dev` for `.kumi/routes` or `--check` to verify the generated registry.
 
 If a feature needs its own Lua file or on-demand loading, configure [bundle placement](shared-lua-runtime.md) in addition to routes.
