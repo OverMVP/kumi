@@ -1071,6 +1071,168 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
         ?? finishViewNode(scope, logical, node.props.nodeRef);
 }
 
+function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, motion?: TransitionOptions,
+    environment?: StyleEnvironment, flow?: NativeLayoutGroup): Failure | undefined {
+    const cooldown = createFrame("Cooldown", undefined, parent, "CooldownFrameTemplate");
+    scope.onDispose(() => cooldown.Hide());
+    cooldown.EnableMouse(false);
+    if (node.props.reverse !== undefined) cooldown.SetReverse(node.props.reverse);
+    if (node.props.swipeTexture !== undefined) {
+        cooldown.SetSwipeTexture(node.props.swipeTexture, 1, 1, 1, 1);
+        cooldown.SetDrawEdge(false);
+        cooldown.SetDrawBling(false);
+        cooldown.SetHideCountdownNumbers(true);
+        const color = node.props.style?.color;
+        const tinted = color === undefined ? undefined : bindColor(scope, color, environment, literal => {
+            const rgba = readCssColor(literal);
+            if (rgba !== undefined) cooldown.SetSwipeColor(...rgba);
+        });
+        if (tinted !== undefined) return tinted;
+    }
+    const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow);
+    if (placed !== undefined) return placed;
+    return bindValue(scope, node.props.value, timing => {
+        if (timing === undefined) cooldown.Clear();
+        else cooldown.SetCooldown(timing.start, timing.duration, timing.rate);
+    }, (before, next) => before?.start === next?.start && before?.duration === next?.duration && before?.rate === next?.rate);
+}
+
+function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+    inputSkin: NativeViewOptions["inputSkin"], styledInput: NativeViewOptions["inputSkin"], skinnedHint: boolean,
+    motion?: TransitionOptions, environment?: StyleEnvironment, flow?: NativeLayoutGroup, liveStyle?: ReadCssStyle,
+    rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }, manualControl?: ManualControlBindings): Failure | undefined {
+    const { style } = node.props;
+    const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
+    const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
+    rootControl?.attach(edit);
+    if (styledInput !== undefined) {
+        for (const raw of [...edit.GetRegions()]) {
+            const region = reveal(raw) as Texture | undefined;
+            if (region !== undefined && reveal(region.GetObjectType()) === "Texture") region.Hide();
+        }
+    }
+    if (unstyled) edit.SetFontObject(GameFontNormal);
+    const paint = createNativePaintState(node.props.style, environment);
+    const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
+    const geometry = rootControl?.unanchored === true ? { ...node.props as OwnedRecord<typeof node.props>, unanchored: true } : node.props;
+    const placed = placeFrame(edit, parent, geometry, scope, motion, false, flow, paint);
+    if (placed) return placed;
+    edit.SetAutoFocus(false);
+    if (type === "password") edit.SetPassword(true);
+    if (maxLetters !== undefined) edit.SetMaxLetters(maxLetters);
+    const hint = placeholder !== undefined || skinnedHint ? edit.CreateFontString(undefined, "OVERLAY", "GameFontDisableSmall") : undefined;
+    if (hint !== undefined) {
+        if (styledInput?.unstyled !== true || styledInput.caption.position !== "absolute") {
+            hint.SetPoint("LEFT", edit, "LEFT", 5, 0);
+            hint.SetPoint("RIGHT", edit, "RIGHT", -5, 0);
+            hint.SetJustifyH("LEFT");
+        }
+        hint.SetText(placeholder ?? "");
+    }
+    let enabled = true;
+    const bound = bind(scope, value, next => {
+        if (isSecret(next)) return;
+        if (reveal(edit.GetText()) !== next) edit.SetText(next);
+        hint?.SetShown(next === "");
+    }) ?? (disabled === undefined ? undefined : bind(scope, disabled, next => {
+        if (isSecret(next)) return;
+        enabled = !next;
+        edit.SetEnabled(enabled);
+        paint?.set("disabled", next);
+    }));
+    if (bound) return bound;
+    if (onChange !== undefined || hint !== undefined) {
+        edit.SetScript("OnTextChanged", (_, userInput) => {
+            if (!scope.isActive()) return;
+            if (userInput ? !enabled : !skinnedHint) return;
+            const text = reveal(edit.GetText());
+            if (text === undefined) return;
+            hint?.SetShown(text === "");
+            if (userInput) onChange?.(text);
+        });
+    }
+    const focusPaint = paint?.needs("focus") === true;
+    const nativeFocus = styledInput === undefined ? undefined : edit.GetScript("OnEditFocusGained");
+    const nativeBlur = styledInput === undefined ? undefined : edit.GetScript("OnEditFocusLost");
+    if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", frame => {
+        nativeFocus?.(frame);
+        if (!enabled || !scope.isActive()) return;
+        if (focusPaint) eventPaint?.set("focus", true);
+        onFocus?.();
+    });
+    if (onBlur || focusPaint) edit.SetScript("OnEditFocusLost", frame => {
+        nativeBlur?.(frame);
+        if (!scope.isActive()) return;
+        if (focusPaint) eventPaint?.set("focus", false);
+        onBlur?.();
+    });
+    if (onEnter) edit.SetScript("OnEnterPressed", () => {
+        if (!enabled || !scope.isActive()) return;
+        const text = reveal(edit.GetText());
+        if (text !== undefined) onEnter(text);
+    });
+    if (onEscape) edit.SetScript("OnEscapePressed", () => { if (enabled && scope.isActive()) onEscape(); });
+    scope.onDispose(() => {
+        edit.SetScript("OnTextChanged", undefined);
+        if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", nativeFocus);
+        edit.SetScript("OnEditFocusLost", nativeBlur);
+        if (onEnter) edit.SetScript("OnEnterPressed", undefined);
+        if (onEscape) edit.SetScript("OnEscapePressed", undefined);
+        edit.ClearFocus();
+    });
+    if (ref) {
+        ref({
+            focus: () => {
+                if (!scope.isActive() || !enabled || reveal(edit.IsVisible()) !== true) return false;
+                edit.SetFocus();
+                return true;
+            },
+            blur: () => {
+                if (scope.isActive()) edit.ClearFocus();
+            },
+        });
+        scope.onDispose(() => ref(undefined));
+    }
+    if (node.props.nativeImageLayers !== undefined) {
+        const layers = mountImageLayers(edit, scope, node.props.nativeImageLayers);
+        if (layers !== undefined) return layers;
+    }
+    options?.input?.(edit, node.props, scope, hint);
+    if (styledInput !== undefined) {
+        function syncEnabled() {
+            const actual = reveal(edit.IsEnabled());
+            if (actual === undefined) return;
+            enabled = actual;
+            eventPaint?.set("disabled", !actual);
+        }
+        syncEnabled();
+        const hooked = hookSecureMethod(edit, "SetEnabled", syncEnabled, scope);
+        if (!hooked.ok) return hooked;
+    }
+    if (hint !== undefined && placeholder !== undefined && inputSkin !== undefined) {
+        const styled = bindSkinCaption(hint, placeholder, inputSkin.caption, scope, options, environment,
+            styledInput === undefined ? undefined : { parent: edit });
+        if (styled !== undefined) return styled;
+    }
+    const insets = unstyled || styledInput !== undefined ? bindEditInsets(edit, style?.padding, scope) : undefined;
+    if (insets !== undefined) return insets;
+    const alignment = bindEditTextAlign(edit, scope, style, liveStyle);
+    if (alignment !== undefined) return alignment;
+    const authoredColor = (unstyled || styledInput !== undefined) && (style?.color !== undefined || mediaPaint(style, "color"));
+    const text = paint?.usesColor === true || authoredColor
+        ? bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle }, undefined, {
+            fallback: () => ok((liveStyle?.() ?? style)?.color),
+            read: () => edit.GetTextColor(),
+            write: (r, g, b, a) => edit.SetTextColor(r, g, b, a),
+        }) : undefined;
+    return text ?? bindFramePaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle, undefined,
+        node.props.nativeRoundedArt)
+        ?? (eventPaint === undefined ? undefined
+            : bindElementEvents(edit, {}, scope, options.newEventScope, options.elementEvents, undefined, true, undefined,
+                eventPaint, styledInput !== undefined))
+        ?? finishViewNode(scope, mountViewNode(scope, group, "editbox", edit, node.props), node.props.nodeRef);
+}
+
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
@@ -1122,8 +1284,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             node = { ...node as OwnedRecord<typeof node>, props: { ...node.props as OwnedRecord<typeof node.props>, anchor: { point: "TOPLEFT" } } };
         }
     }
-    if (node.kind !== "frame" && (style?.display === "flex" || style?.display === "grid" || style?.display === "block")) {
-        return fail("Layout containers require a native frame");
+    if (node.kind !== "frame" && node.kind !== "button" && (style?.display === "flex" || style?.display === "grid" || style?.display === "block")) {
+        return fail("Layout containers require a native frame or button");
     }
     if (node.kind !== "frame" && style?.overflow === "scroll") {
         return fail("CSS overflow scroll requires a native frame");
@@ -1203,30 +1365,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "image":
         case "texture":
             return mountImage(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
-        case "cooldown": {
-            const cooldown = createFrame("Cooldown", undefined, parent, "CooldownFrameTemplate");
-            scope.onDispose(() => cooldown.Hide());
-            cooldown.EnableMouse(false);
-            if (node.props.reverse !== undefined) cooldown.SetReverse(node.props.reverse);
-            if (node.props.swipeTexture !== undefined) {
-                cooldown.SetSwipeTexture(node.props.swipeTexture, 1, 1, 1, 1);
-                cooldown.SetDrawEdge(false);
-                cooldown.SetDrawBling(false);
-                cooldown.SetHideCountdownNumbers(true);
-                const color = node.props.style?.color;
-                const tinted = color === undefined ? undefined : bindColor(scope, color, environment, literal => {
-                    const rgba = readCssColor(literal);
-                    if (rgba !== undefined) cooldown.SetSwipeColor(...rgba);
-                });
-                if (tinted !== undefined) return tinted;
-            }
-            const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow);
-            if (placed !== undefined) return placed;
-            return bindValue(scope, node.props.value, timing => {
-                if (timing === undefined) cooldown.Clear();
-                else cooldown.SetCooldown(timing.start, timing.duration, timing.rate);
-            }, (before, next) => before?.start === next?.start && before?.duration === next?.duration && before?.rate === next?.rate);
-        }
+        case "cooldown":
+            return mountCooldown(parent, node, scope, motion, environment, flow);
         case "statusbar": {
             const bar = createFrame("StatusBar", undefined, parent);
             scope.onDispose(() => bar.Hide());
@@ -1246,137 +1386,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         }
         case "button":
             return mountButton(parent, node, scope, options, group, motion, environment, flow, typography, rootControl, liveStyle, manualControl);
-        case "editbox": {
-            const { value, type, placeholder, unstyled, maxLetters, disabled, onChange, onFocus, onBlur, onEnter, onEscape, ref } = node.props;
-            const edit = createFrame("EditBox", undefined, parent, unstyled ? undefined : "InputBoxTemplate");
-            rootControl?.attach(edit);
-            if (styledInput !== undefined) {
-                for (const raw of [...edit.GetRegions()]) {
-                    const region = reveal(raw) as Texture | undefined;
-                    if (region !== undefined && reveal(region.GetObjectType()) === "Texture") region.Hide();
-                }
-            }
-            if (unstyled) edit.SetFontObject(GameFontNormal);
-            const paint = createNativePaintState(node.props.style, environment);
-            const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
-            const geometry = rootControl?.unanchored === true ? { ...node.props as OwnedRecord<typeof node.props>, unanchored: true } : node.props;
-            const placed = placeFrame(edit, parent, geometry, scope, motion, false, flow, paint);
-            if (placed) return placed;
-            edit.SetAutoFocus(false);
-            if (type === "password") edit.SetPassword(true);
-            if (maxLetters !== undefined) edit.SetMaxLetters(maxLetters);
-            const hint = placeholder !== undefined || skinnedHint ? edit.CreateFontString(undefined, "OVERLAY", "GameFontDisableSmall") : undefined;
-            if (hint !== undefined) {
-                if (styledInput?.unstyled !== true || styledInput.caption.position !== "absolute") {
-                    hint.SetPoint("LEFT", edit, "LEFT", 5, 0);
-                    hint.SetPoint("RIGHT", edit, "RIGHT", -5, 0);
-                    hint.SetJustifyH("LEFT");
-                }
-                hint.SetText(placeholder ?? "");
-            }
-            let enabled = true;
-            const bound = bind(scope, value, next => {
-                if (isSecret(next)) return;
-                if (reveal(edit.GetText()) !== next) edit.SetText(next);
-                hint?.SetShown(next === "");
-            }) ?? (disabled === undefined ? undefined : bind(scope, disabled, next => {
-                if (isSecret(next)) return;
-                enabled = !next;
-                edit.SetEnabled(enabled);
-                paint?.set("disabled", next);
-            }));
-            if (bound) return bound;
-            if (onChange !== undefined || hint !== undefined) {
-                edit.SetScript("OnTextChanged", (_, userInput) => {
-                    if (!scope.isActive()) return;
-                    if (userInput ? !enabled : !skinnedHint) return;
-                    const text = reveal(edit.GetText());
-                    if (text === undefined) return;
-                    hint?.SetShown(text === "");
-                    if (userInput) onChange?.(text);
-                });
-            }
-            const focusPaint = paint?.needs("focus") === true;
-            const nativeFocus = styledInput === undefined ? undefined : edit.GetScript("OnEditFocusGained");
-            const nativeBlur = styledInput === undefined ? undefined : edit.GetScript("OnEditFocusLost");
-            if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", frame => {
-                nativeFocus?.(frame);
-                if (!enabled || !scope.isActive()) return;
-                if (focusPaint) eventPaint?.set("focus", true);
-                onFocus?.();
-            });
-            if (onBlur || focusPaint) edit.SetScript("OnEditFocusLost", frame => {
-                nativeBlur?.(frame);
-                if (!scope.isActive()) return;
-                if (focusPaint) eventPaint?.set("focus", false);
-                onBlur?.();
-            });
-            if (onEnter) edit.SetScript("OnEnterPressed", () => {
-                if (!enabled || !scope.isActive()) return;
-                const text = reveal(edit.GetText());
-                if (text !== undefined) onEnter(text);
-            });
-            if (onEscape) edit.SetScript("OnEscapePressed", () => { if (enabled && scope.isActive()) onEscape(); });
-            scope.onDispose(() => {
-                edit.SetScript("OnTextChanged", undefined);
-                if (onFocus || focusPaint) edit.SetScript("OnEditFocusGained", nativeFocus);
-                edit.SetScript("OnEditFocusLost", nativeBlur);
-                if (onEnter) edit.SetScript("OnEnterPressed", undefined);
-                if (onEscape) edit.SetScript("OnEscapePressed", undefined);
-                edit.ClearFocus();
-            });
-            if (ref) {
-                ref({
-                    focus: () => {
-                        if (!scope.isActive() || !enabled || reveal(edit.IsVisible()) !== true) return false;
-                        edit.SetFocus();
-                        return true;
-                    },
-                    blur: () => {
-                        if (scope.isActive()) edit.ClearFocus();
-                    },
-                });
-                scope.onDispose(() => ref(undefined));
-            }
-            if (node.props.nativeImageLayers !== undefined) {
-                const layers = mountImageLayers(edit, scope, node.props.nativeImageLayers);
-                if (layers !== undefined) return layers;
-            }
-            options?.input?.(edit, node.props, scope, hint);
-            if (styledInput !== undefined) {
-                function syncEnabled() {
-                    const actual = reveal(edit.IsEnabled());
-                    if (actual === undefined) return;
-                    enabled = actual;
-                    eventPaint?.set("disabled", !actual);
-                }
-                syncEnabled();
-                const hooked = hookSecureMethod(edit, "SetEnabled", syncEnabled, scope);
-                if (!hooked.ok) return hooked;
-            }
-            if (hint !== undefined && placeholder !== undefined && inputSkin !== undefined) {
-                const styled = bindSkinCaption(hint, placeholder, inputSkin.caption, scope, options, environment,
-                    styledInput === undefined ? undefined : { parent: edit });
-                if (styled !== undefined) return styled;
-            }
-            const insets = unstyled || styledInput !== undefined ? bindEditInsets(edit, style?.padding, scope) : undefined;
-            if (insets !== undefined) return insets;
-            const alignment = bindEditTextAlign(edit, scope, style, liveStyle);
-            if (alignment !== undefined) return alignment;
-            const authoredColor = (unstyled || styledInput !== undefined) && (style?.color !== undefined || mediaPaint(style, "color"));
-            const text = paint?.usesColor === true || authoredColor
-                ? bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, liveStyle }, undefined, {
-                    fallback: () => ok((liveStyle?.() ?? style)?.color),
-                    read: () => edit.GetTextColor(),
-                    write: (r, g, b, a) => edit.SetTextColor(r, g, b, a),
-                }) : undefined;
-            return text ?? bindFramePaint(edit, node.props.style, paint, scope, options, motion, environment, liveStyle, undefined,
-                node.props.nativeRoundedArt)
-                ?? (eventPaint === undefined ? undefined
-                    : bindElementEvents(edit, {}, scope, options.newEventScope, options.elementEvents, undefined, true, undefined,
-                        eventPaint, styledInput !== undefined))
-                ?? finishViewNode(scope, mountViewNode(scope, group, "editbox", edit, node.props), node.props.nodeRef);
-        }
+        case "editbox":
+            return mountEditBox(parent, node, scope, options, group, inputSkin, styledInput, skinnedHint, motion, environment, flow,
+                liveStyle, rootControl, manualControl);
         case "checkbox": {
             const { checked, disabled, label, onChange } = node.props;
             const check = createFrame("CheckButton", undefined, parent, "UICheckButtonTemplate");
