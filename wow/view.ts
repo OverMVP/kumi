@@ -21,6 +21,7 @@ import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurfac
 import type { CssSurfaceOptions } from "./css-surfaces";
 import { prepareDropdownArt } from "./dropdown-art";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
+import { addonManifest } from "./addon-manifest";
 import { mountImageLayers } from "./image-layers";
 import { mountScrollView, type CreateScrollArea, type ScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
@@ -1653,7 +1654,7 @@ export function mountNativeRangeArt(this: void, slider: FrameMap["Slider"], owne
     const bindings = manual?.scope ?? scope;
     const result = scope.protect(() => {
         const mountedOptions: MountOptions = { ...options as OwnedRecord<NativeRangeArtOptions> | undefined, newEventScope: () => scope.fork() };
-        const theme = extendStyleEnvironment(undefined, options?.theme, isSecret);
+        const theme = rootStyleEnvironment(options?.theme);
         const art = mountRangeArtView(slider, thumbSize, render, bindings, mountedOptions, { scope: bindings }, theme);
         if (!art.ok) return art;
         const failure = art.value.installThumb();
@@ -1662,6 +1663,13 @@ export function mountNativeRangeArt(this: void, slider: FrameMap["Slider"], owne
     const mounted = result.ok ? result.value : result;
     if (!mounted.ok) scope.dispose();
     return mounted;
+}
+
+function rootStyleEnvironment(theme?: StyleVariables): StyleEnvironment | undefined {
+    const defaults = addonManifest()?.styleVariables;
+    const variables = defaults === undefined ? theme : theme === undefined ? defaults
+        : { ...defaults as OwnedRecord<StyleVariables>, ...theme as OwnedRecord<StyleVariables> };
+    return extendStyleEnvironment(undefined, variables, isSecret);
 }
 
 function readRootLayer(layer: NativeRootLayer): Result<NativeRootLayer> {
@@ -1789,7 +1797,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             if (typeof frame.CreateTexture !== "function" || typeof frame.CreateFontString !== "function") {
                 return fail("Native region mounts require a frame parent");
             }
-            const theme = extendStyleEnvironment(undefined, options.theme, isSecret);
+            const theme = rootStyleEnvironment(options.theme);
             const failure = mountChild(frame, tree, owner, mountedOptions, { scope: owner }, undefined, theme);
             if (failure !== undefined) return failure;
             mountedTree = true;
@@ -1815,7 +1823,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             if (options?.rootBackdrop !== undefined) return fail("Native root backdrop requires a frame root");
             if (!accessibleLayerRegion(parent)) return fail(`Native root ${kind} requires an accessible frame parent`);
             let frame: Frame | undefined;
-            const theme = extendStyleEnvironment(undefined, options?.theme, isSecret);
+            const theme = rootStyleEnvironment(options?.theme);
             const failure = mountChild(parent as Frame, tree, owner, mountedOptions, { scope: owner }, motion, theme, undefined, undefined, {
                 unanchored: options?.unanchoredRoot,
                 attach(this: void, control: Frame) {
@@ -1840,7 +1848,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         const rootScale = options?.rootScale;
         const scaleFailure = bindFrameScale(frame, rootScale === undefined ? owner : scope, rootScale ?? tree.props.nativeScale);
         if (scaleFailure !== undefined) return scaleFailure;
-        const theme = extendStyleEnvironment(extendStyleEnvironment(undefined, options?.theme, isSecret), tree.props.cssVars, isSecret);
+        const theme = extendStyleEnvironment(rootStyleEnvironment(options?.theme), tree.props.cssVars, isSecret);
         const media = tree.mediaReads !== undefined || tree.props.style?.mediaStyles !== undefined
             ? bindViewMedia(tree, owner, mountedOptions) : undefined;
         if (media?.ok === false) return media;
