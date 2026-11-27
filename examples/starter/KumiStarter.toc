@@ -1,4 +1,0 @@
-## Interface: 120105
-## Title: Kumi Starter
-
-KumiStarter.lua

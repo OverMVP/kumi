@@ -1,12 +1,12 @@
-import { bindValue } from "../src/bindings";
-import { createElement, type ElementKey } from "../src/elements";
-import { jsxMap } from "../src/keyed-list";
-import { computed, watchEffect } from "../src/reactive-scope";
-import { ref } from "../src/reactivity";
-import { fail, ok } from "../src/result";
-import { createRuntime } from "../src/runtime";
-import type { Job } from "../src/scheduler";
-import { extendStyleEnvironment } from "../src/style-variables";
+import { bindValue } from "../../src/bindings";
+import { createElement, type ElementKey } from "../../src/elements";
+import { jsxMap } from "../../src/keyed-list";
+import { computed, watchEffect } from "../../src/reactive-scope";
+import { ref } from "../../src/reactivity";
+import { fail, ok } from "../../src/result";
+import { createRuntime } from "../../src/runtime";
+import type { Job } from "../../src/scheduler";
+import { extendStyleEnvironment } from "../../src/style-variables";
 
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);

@@ -40,12 +40,13 @@ const count = ref(3);
 const online = ref(true);
 const unreadable = fail("Label unavailable");
 let ownReads = 0;
-const own = Object.defineProperty({}, "value", {
-    get() {
+class OwnRef implements ReadonlyRef<string> {
+    get value() {
         ownReads++;
         return name.value;
-    },
-}) as ReadonlyRef<string>;
+    }
+}
+const own: ReadonlyRef<string> = new OwnRef();
 
 let inheritedReads = 0;
 class CountRef implements ReadonlyRef<number> {

@@ -13,9 +13,6 @@ declare function collectgarbage(this: void, action: "collect" | "stop" | "restar
 declare const os: { clock(this: void): number };
 declare const string: { format(this: void, pattern: string, value: number): string };
 declare const __elementBudgetThreadMegacycles: ((this: void) => number) | undefined;
-declare const $multi: (<Values extends unknown[]>(this: void, ...values: Values) => LuaMultiReturn<Values>) & {
-    readonly __tstlExtension: "MultiFunction";
-};
 
 const keyedCount = 352;
 const nestedLeaves = 145;
