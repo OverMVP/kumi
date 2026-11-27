@@ -1,10 +1,34 @@
-# Working on this Kumi addon
+# Working on this addon
 
-- Start the addon in `src/app/main.ts` with `startAddon(AppModule)`. Declare modules with `@Module` and `ModuleType`. Declare services with `@Injectable` and use constructor injection. Use `@Inject(token)` for dependencies supplied by a token.
-- Put each feature under `src/modules/<feature>`. Keep pure rules and domain types in `domain/`, reactive state and feature actions in `model/`, thin `@kumi/wow` adapters in `api/`, coordination and scoped lifecycle in `services/`, feature components in `ui/`, and assembled feature screens in `widgets/`. Keep screen-specific interaction logic beside its component. Models can consume domain rules and feature adapters. Domain rules take plain values. Adapters accept data and callbacks at the boundary.
-- Name module-level fixed values in `UPPER_SNAKE_CASE`. Keep rules in `domain/`, control metadata in the feature model, and visual sizes in SCSS. Spread `register(name)` into controls with `value` and `onChange` props.
-- Declare PascalCase components and render them through JSX. Give every component one typed props object, forward its optional ref to its public node or control, and pass reactive fields as bindings.
-- Put reusable controls in `src/shared/ui`. Feature pages import shared controls. Shared controls accept their data and callbacks as props. Keep feature SCSS beside the components that use it and shared design tokens under `src/shared/styles`.
-- Import compiled `.module.scss` from `@kumi/styles/<path>`, omitting the extension. Declare frames, controls, textures and action slots in JSX. Use SCSS for styles. Build feature adapters on `@kumi/wow` so SDK code owns the native frame and region methods and combat protection. Use high-level SDK helpers from services. Keep host table access in `api/`. Use readable SDK operations for protected results. Use the store's field refs to drive UI and HUD rendering. Use the module scope for subscriptions and disposal.
-- Add a file route as `src/app/routes/<route>/page.tsx`. Use a group such as `(settings)` to organize routes without adding a URL segment. Render the feature screen from the route entry with JSX and use the generated `RoutePath` for navigation.
-- Use `npm run check` and `npm run build`. Kumi prepares routes, styles, types, assets and Lua as part of these commands. Keep build orchestration out of the application. The WoW folder can link to the build output. See the [README](README.md) for the architecture and build commands.
+This addon is written with Kumi: TypeScript and TSX compiled to Lua 5.1 for World of Warcraft. Follow these rules; `npm run check` enforces most of them.
+
+## Structure
+
+- `src/app`: startup (`main.ts`), the root module (`app.module.ts`), the theme, the window layout and the window's pages in `routes/`. Pages are thin and render widgets.
+- `src/modules/<feature>`: one folder per feature.
+  - `<feature>.module.ts`: the `@Module` manifest and the feature's public API. Other features import only this file.
+  - `api/`: one small function per WoW call, plain values in and out. The only place that uses `api`, `readableApi` or game globals.
+  - `services/`: `@Injectable` classes with the logic. They call `api/`.
+  - `model/`: stores (`defineStore`). Actions call services, which they get with `inject` during setup.
+  - `ui/`: components. `widgets/`: screens built from components (HUD views, page contents).
+- `src/shared`: reusable code that knows nothing about the addon's features: `ui/` controls, `styles/` tokens, `lib/` helpers, `api/` art and fonts.
+
+Dependencies go one way: `ui/widgets → model → services → api → @kumi/wow`.
+
+## Code
+
+- Components are PascalCase functions with one typed, read-only props object and an optional `ref` forwarded with `nodeRef`. Pass changing data as bindings (refs, computed values, `storeToRefs` fields); do not read `.value` once at setup.
+- Lists in JSX: `{items.value.map(item => <Row key={item.id} ... />)}` over a ref, so the list updates.
+- Stores: `ref` for state, `readonly(ref)` for state only actions change, `computed` for derived state, functions for actions. Save fields with `persist: { pick: [...] }`. Change several saved fields with `batch`. Every `useX()` returns the same store.
+- A store used by several features lives in the feature that owns its data. Other features import that feature's module.
+- Styles live in `.module.scss` next to the components, imported from `@kumi/styles/<path>`. Colors and sizes come from `src/shared/styles/_tokens.scss`. No sizes or colors in TSX.
+- WoW events: `useEvent` in stores and components, `@OnEvent` in services. Timers: `useNow`. Combat: `useCombat`. Slash commands: `useSlashCommand`.
+- Kumi's compiler: no regular expressions, no circular imports, destructure WoW multiple results in one statement, and write explicit conditions (`count > 0`), because `0` and `""` are true in Lua.
+
+## Checks
+
+Run `npm run check` and `npm run build -- --target forever` after every change. Fix the first error first; Kumi's errors name the file, line and fix.
+
+## Skills
+
+Step-by-step guides for common tasks are in `.claude/skills/` and `.agents/skills/`: a new feature, a store, UI, a plugin, a WoW call, and fixing a failed build.
