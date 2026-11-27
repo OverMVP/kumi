@@ -40,6 +40,17 @@ Import the compiled module from `@kumi/styles/<path under src>` without the modu
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
 | Other | `overflow`, `columns` |
 
+Use `width: fit-content` for a control that sizes to its label and padding. It respects `min-width`, `max-width` and the space its layout provides. `min-content` uses the minimum content width and `max-content` uses the unwrapped content width. Pixel and percentage widths still work. Secure buttons use explicit anchors and sizes.
+
+```css
+.button {
+    width: fit-content;
+    min-width: 72px;
+    max-width: 220px;
+    padding: 0 10px;
+}
+```
+
 Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 11 and 12 pixels. The compiler reports any other property, and any value it cannot draw, with the file and line.
 
 On an unprotected frame, a uniform rounded `1px` border can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat both fill and outline on the same pixel grid.
