@@ -10,6 +10,8 @@ import { rawField } from "./lua-table";
 import { moduleEvents } from "./module-events";
 import { api, reveal } from "./native";
 import { protect } from "./protect";
+import { savedVariablesStorage, type SavedValue } from "./saved-variables";
+import { activateStoreHost } from "../state/setup-store";
 
 const profileClock = rawField<(this: void) => number>(api, "debugprofilestop");
 export const frameTiming = {
@@ -35,6 +37,8 @@ export interface AddonStartOptions {
     readonly driver?: FrameDriver;
     readonly prepare?: (this: void, context: AddonContext) => void;
     readonly onError?: (this: void, failure: Failure) => void;
+    /** The TOC's SavedVariables global. Persisted stores without their own storage save under their ID in it. */
+    readonly savedVariables?: string;
 }
 
 export interface AddonStart<Exports extends object> extends AddonContext {
@@ -53,6 +57,13 @@ export function startAddon<Exports extends object>(this: void,
     const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver });
     const scope = runtime.scope();
     const modules = options.modules ?? createModuleContainer(protect, { forkScope: scope.fork });
+    activateStoreHost(modules.stores);
+    const saved = options.savedVariables;
+    if (saved !== undefined) {
+        modules.stores.storage = (id, defaults) => savedVariablesStorage({
+            global: saved, key: id, defaults: defaults as Record<string, SavedValue>,
+        }) as never;
+    }
     const registered = modules.resolve(moduleEvents);
     const events = registered.ok ? registered.value : createEventDispatcher();
     const context = { runtime, scope, modules, events };

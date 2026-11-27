@@ -1,5 +1,5 @@
 import { currentScope, fail, ok, serviceToken, type Result } from "@kumi/core";
-import { createStoreSnapshot, defineStore, ref, watch, type StoreStorage } from "@kumi/state";
+import { computed, defineStore, ref, watch, type StoreStorage } from "@kumi/state";
 import { actionAvailable, canEdit, clearActionCursor, readDroppedAction } from "../api/actions";
 import { actionId, type Action } from "../domain/actions";
 import { DEFAULT_APPEARANCE, readAppearance, type Appearance } from "../domain/appearance";
@@ -25,7 +25,11 @@ export function defineQuickBarStore(storage: StoreStorage<{ state: Readonly<Quic
         const scope = currentScope();
         if (scope === undefined) throw new Error("Quick Bar store requires a scope");
         const owner = scope;
-        const { state, select, update } = createStoreSnapshot(QUICK_BAR_DEFAULTS);
+        const state = ref<Readonly<QuickBarState>>(QUICK_BAR_DEFAULTS);
+        const select = <Key extends keyof QuickBarState>(key: Key) => computed(() => state.value[key]);
+        function update(values: Partial<QuickBarState>) {
+            state.value = { ...state.value, ...values };
+        }
         const count = select("count");
         const selectedSlot = ref(0);
 
