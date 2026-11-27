@@ -180,7 +180,7 @@ When a main tab changes, `navigate` disposes the old native view and renders the
 
 ## 8. Follow a drop into a secure slot
 
-[The JSX HUD](src/modules/quick-bar/ui/hud.tsx) declares ten secure action buttons and binds their visibility to the configured count. A drop calls the same store that handles **Assign** in the editor. The store validates the payload, saves the new slot, and clears the cursor on success. Declare FileID art with `<texture>`, countdowns with `<cooldown>`, and secure activation with a button's `secureAction` binding. [The host adapter](src/modules/quick-bar/api/hud.ts) exposes the SDK's protected mount. The renderer owns native button identity, writes and combat deferral. CSS owns the slot, tray and control paint.
+[The JSX HUD](src/modules/quick-bar/ui/hud.tsx) declares ten secure action buttons and binds their visibility to the configured count. A drop calls the same store that handles **Assign** in the editor. The store validates the payload, saves the new slot, and clears the cursor on success. Declare FileID art with `<texture>`, countdowns with `<cooldown>`, and secure activation with a button's `secureAction` binding. [The host adapter](src/modules/quick-bar/api/hud.ts) exposes the SDK's protected mount. The renderer owns native button identity, writes and combat deferral. `deferContentUntilShown` keeps each anchored secure button and mounts its icon, cooldown and CSS paint only on its first show. CSS owns the slot, tray and control paint.
 
 To test the whole path, drop a learned spell on a slot, switch to a vertical bar, and run `/reload`. The spell and the layout should both return. Then open the editor and clear the slot through **Actions**.
 

@@ -219,6 +219,8 @@ interface NativeProps {
         checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
         secureAction?: Binding<ActionSlot | undefined>;
+        /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
+        deferContentUntilShown?: true;
         onReceiveDrag?(this: void): Result<boolean> | void;
         onMove?(this: void, x: number, y: number): void;
         onMoveEnd?(this: void, x: number, y: number): void;

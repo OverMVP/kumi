@@ -119,7 +119,7 @@ function QuickBarHud(props: QuickBarHudProps) {
             return readCooldownTiming(source.value.kind, source.value.id);
         });
         slots.push(
-            <button key={slot} unstyled className={styles.hudSlot}
+            <button key={slot} unstyled deferContentUntilShown className={styles.hudSlot}
                 width={cell} height={cell} shown={shown} anchor={placement} secureAction={action}
                 onReceiveDrag={() => {
                     const result = store.drop(slot);

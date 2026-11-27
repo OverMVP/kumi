@@ -1,11 +1,13 @@
 import { bindValue } from "../src/bindings";
 import type { ActionSlot, Binding, Element } from "../src/elements";
-import { formatFailure, type Failure, type Result } from "../src/result";
+import { withReactiveScope } from "../src/reactive-scope";
+import { fail, formatFailure, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import { hasCursorAction } from "./cursor";
 import { createEventDispatcher } from "./event-dispatcher";
 import type { Button } from "./frames";
+import { readLayoutValue } from "./layout-view";
 import { api, isSecret, reveal } from "./native";
 import { createProtectedLayoutUpdate } from "./protected-layout";
 import { readableApi } from "./readable-api";
@@ -118,6 +120,41 @@ export function bindSecureAction(button: Button, scope: RuntimeScope, source: Bi
     const cleanup = scope.onDispose(leave);
     if (!cleanup.ok) return cleanup;
     return listenForDrop(button, scope, receive);
+}
+
+export function bindActionVisibility(button: Button, scope: RuntimeScope, source: Binding<boolean>,
+    mount: (this: void, owner: RuntimeScope) => Failure | undefined): Failure | undefined {
+    let desired = false;
+    let visible: boolean | undefined;
+    let mounted = false;
+    const update = createProtectedLayoutUpdate(() => {
+        const next = desired;
+        if (next === visible) return;
+        if (next && !mounted) {
+            const owner = scope.fork();
+            const created = withReactiveScope(owner, () => mount(owner));
+            const failure = created.ok ? created.value : created;
+            if (failure !== undefined) {
+                owner.dispose();
+                return failure;
+            }
+            if (!owner.isActive()) return fail("Action content disposed during mount");
+            mounted = true;
+        }
+        button.SetShown(next);
+        visible = next;
+    }, { scope, label: "Secure action visibility" });
+    if (!update.ok) return update;
+
+    // watch runs the change callback outside the source's observer. Mounting the body must not track into it.
+    const observed = scope.watch(() => readLayoutValue(source), next => {
+        if (!next.ok) return next;
+        if (typeof next.value !== "boolean") return fail("Secure action visibility requires a readable boolean");
+        desired = next.value;
+        const applied = update.value.request();
+        if (!applied.ok) return applied;
+    }, true);
+    return observed.ok ? undefined : observed;
 }
 
 interface DragStart {
