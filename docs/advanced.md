@@ -9,7 +9,7 @@ import { mountNative, mountProtectedView } from "@kumi/wow";
 ```
 
 - `mountNative(parent, runtime, render, options)` mounts a TSX tree into a frame. Module views and the window use it.
-- `mountProtectedView(runtime, scope, render, options)` mounts a tree that may contain secure buttons, and holds changes back during combat.
+- `mountProtectedView(runtime, scope, render, options)` mounts a tree that may contain secure buttons, and holds changes back during combat. Pass `combatUpdates: true` for an unprotected visual tree. Its updates can run after mount, with secure JSX and native slots rejected.
 
 Prefer module `views` and the `window`: they mount, theme and dispose for you.
 
@@ -32,7 +32,13 @@ Each returns a `Result` with `dispose()`.
 
 ## Protected layout
 
-`createProtectedLayoutUpdate(update, { scope })` runs a change to protected frames now, or after combat if combat is on.
+| Operation | During combat |
+| --- | --- |
+| Visibility, text, texture and progress on an owned, unprotected HUD | An already mounted view with `combatUpdates: true` can update its visuals. |
+| Protected frame placement or visibility, secure attributes and override bindings | Use the protected API and wait for combat to end when required. |
+| View mount and disposal, or taking over and restoring a Blizzard frame | Kumi waits for combat to end, including on views with `combatUpdates: true`. |
+
+`createProtectedLayoutUpdate(update, { scope })` runs protected work when the client reports that combat has ended. An unreadable protection or combat state keeps the guarded path in use. Keep direct native calls in refs, hooks and callbacks within the same rules.
 
 ## Native hooks
 

@@ -16,6 +16,8 @@ export interface ModuleView {
     readonly component: ViewComponent;
     /** The frame strata of the view's root, `"MEDIUM"` by default. */
     readonly strata?: string;
+    /** Allow an already mounted, unprotected visual tree to update during combat. */
+    readonly combatUpdates?: true;
 }
 
 /** A synchronous WoW adapter for the native UI displaced by a module's views. */

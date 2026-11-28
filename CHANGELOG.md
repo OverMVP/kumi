@@ -11,6 +11,7 @@
 - **Cast identity.** `readUnitCast` preserves the client's optional GUID and cast-bar ID so event handlers can correlate updates and stops safely.
 - **Lifecycle and compilation.** Protected input is restored even if its coordinator closes first. Native control mounts and the compiler protect the Lua 5.1 limit of 60 upvalues per closure.
 - **Native frame replacements.** Module manifests can pair replacement views with stock frame disable and restore adapters. Kumi coordinates takeover, rollback and combat lockdown.
+- **Combat HUDs.** Visual module views can opt in to live updates in combat. Kumi checks the mounted root's protection and keeps mount, disposal, and stock takeover behind combat lockdown.
 
 ## 0.3.0
 
