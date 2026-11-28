@@ -2,7 +2,7 @@
 /// <reference path="./jsx.d.ts" />
 export * from "./elements";
 export type { StatePaint, StateStyleVariant, StyleState } from "./style-states";
-export type { ClassNames, StyleClass } from "./style-classes";
+export { clsx, type ClassNames, type ClassValue, type StyleClass } from "./style-classes";
 export type { KumiNode, MountedElementKind, NodeRect, NodeRef } from "./element-node";
 export type { NodeQuery, SelectorError } from "./node-selectors";
 export * from "./bindings";
