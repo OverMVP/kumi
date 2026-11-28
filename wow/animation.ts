@@ -30,9 +30,9 @@ export { configureAnimations, type AnimationDefaults, type MotionMode } from "..
 export interface NativeAnimationOptions {
     /**
      * Stops the group and clears its script when the scope is disposed. Inside a component's setup the
-     * component's scope is used when this is left out.
+     * component's scope is used when this is left out. Pass false when an integration owns cleanup.
      */
-    scope?: RuntimeScope;
+    scope?: RuntimeScope | false;
     /** Multiplies every move offset, for views that scale their art. */
     distance?: number;
     /** Native speed multiplier. */
@@ -158,7 +158,7 @@ export function createAnimation(this: void, target: AnimationTarget, spec: Regio
 export function createAnimation(this: void, target: Texture, spec: AnimationSpec, options?: NativeAnimationOptions): Result<AnimationControl>;
 export function createAnimation(this: void, target: AnimationTarget, spec: AnimationSpec,
     options: NativeAnimationOptions = {}): Result<AnimationControl> {
-    return build(target, spec, options, options.scope ?? currentScope());
+    return build(target, spec, options, options.scope === false ? undefined : options.scope ?? currentScope());
 }
 
 function build(target: AnimationTarget, spec: AnimationSpec, options: Omit<NativeAnimationOptions, "scope">,
