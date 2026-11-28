@@ -1,6 +1,6 @@
 import { createContext } from "../src/context";
 import { createElement } from "../src/elements";
-import { installModuleUi, modulePages, type ModulePage, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "../src/module-ui";
+import { installModuleUi, modulePages, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "../src/module-ui";
 import type { OwnedReadonlyArray, OwnedRecord } from "../src/owned-collections";
 import { computed } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
@@ -10,13 +10,14 @@ import { withRouterHost, type RoutePage, type RouterHost } from "../router/route
 import { defineStore, readonly } from "../state/setup-store";
 import type { EventApi } from "./contract";
 import type { FrameStrata } from "./frame-layer";
+import { mountModuleReplacements } from "./module-replacements";
 import { createNativePanel } from "./panel-host";
 import { mountProtectedView } from "./protected-view";
 import type { NativeViewOptions } from "./view";
 
 /** App-wide options for every view Kumi mounts: textures, fonts, control skins and media queries. */
 export type AppTheme = Omit<NativeViewOptions, "rootLayer" | "bindings" | "manualTextBindings" | "layoutDiagnostics" | "regionsOnly"
-    | "rootBackdrop" | "rootScale" | "unanchoredRoot" | "portalRoot">;
+    | "rootBackdrop" | "rootScale" | "unanchoredRoot" | "portalRoot" | "unprotectedOnly">;
 
 interface FileRouter {
     readonly pages: OwnedReadonlyArray<{ readonly path: string; readonly title?: string; readonly order?: number }>;
@@ -174,13 +175,21 @@ export function useViewHost(this: void): ViewHost {
     return host;
 }
 
-function mountView(context: AppContext, component: ViewComponent, strata: string, scope: RuntimeScope): Result<void> {
+function mountView(context: AppContext, { component, strata = "MEDIUM", combatUpdates }: ModuleView, scope: RuntimeScope): Result<void> {
     const mounted = mountProtectedView(context.runtime, scope, (_view, refresh, pixel) => {
         const rendered = viewContext.run({ refresh, pixel }, () => createElement(component, {}), scope.protect);
         if (!rendered.ok) throw new Error(formatFailure(rendered));
         return rendered.value;
-    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata } });
+    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates });
     return mounted.ok ? ok(undefined) : mounted;
+}
+
+function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<ViewComponent | ModuleView>, scope: RuntimeScope): Result<void> {
+    for (const view of views) {
+        const mounted = mountView(context, typeof view === "function" ? { component: view } : view, scope);
+        if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
+    }
+    return ok(undefined);
 }
 
 function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
@@ -200,13 +209,13 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
         });
         if (!released.ok) return released;
     }
-    for (const view of (ui.views ?? []) as OwnedReadonlyArray<ViewComponent | ModuleView>) {
-        const component = typeof view === "function" ? view : view.component;
-        const strata = typeof view === "function" ? "MEDIUM" : view.strata ?? "MEDIUM";
-        const mounted = mountView(context, component, strata, scope);
-        if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
+    const views = (ui.views ?? []) as OwnedReadonlyArray<ViewComponent | ModuleView>;
+    const replacements = ui.replaces as OwnedReadonlyArray<ModuleReplacement> | undefined;
+    if (replacements !== undefined && replacements.length > 0) {
+        return mountModuleReplacements(context.runtime, scope, id, replacements,
+            viewScope => mountViews(context, id, views, viewScope));
     }
-    return ok(undefined);
+    return mountViews(context, id, views, scope);
 }
 
 /** @internal Called by startAddon before the root module activates. */

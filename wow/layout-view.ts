@@ -1,5 +1,6 @@
 import type { Binding, Element, RuntimeScope } from "../src";
-import { layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
+import { isBindingRef } from "../src/bindings";
+import { isIntrinsicWidth, layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
 import type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -55,7 +56,7 @@ export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined):
     if (isSecret(binding)) return fail("Layout properties require readable values");
     if (binding === undefined) return missingLayoutValue;
     if (binding === null) return fail("Invalid layout binding");
-    if (typeof binding !== "object" || !("value" in binding)) return ok(binding as T);
+    if (!isBindingRef(binding)) return ok(binding as T);
     const value = binding.value;
     if (isSecret(value)) return fail("Layout properties require readable values");
     if (typeof value === "object" && value !== null && "ok" in value) {
@@ -102,10 +103,12 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         const size = readLayoutValue(key === "flexBasis" ? style?.flexBasis : props[key] ?? style?.[key]);
         if (!size.ok) return size;
         if (size.value === undefined) continue;
-        if (size.value !== "auto" && !validNumber(size.value) && (key === "flexBasis" || layoutPercent(size.value) === undefined)) {
+        if (size.value !== "auto" && !validNumber(size.value)
+            && !(key === "width" && isIntrinsicWidth(size.value)) && (key === "flexBasis" || layoutPercent(size.value) === undefined)) {
             return fail("Invalid layout " + key);
         }
-        result[key] = size.value;
+        if (key === "width") result.width = size.value;
+        else if (!isIntrinsicWidth(size.value)) result[key] = size.value;
     }
     for (const key of insetKeys) {
         const inset = readLayoutValue(style?.[key]);
@@ -282,6 +285,13 @@ export class NativeLayoutItem {
     visibility(shown: boolean): void {
         this.visual = shown;
         this.updateVisibility();
+    }
+
+    retire(): void {
+        // A keyed list can still reference the row until it publishes its new order.
+        this.shown = false;
+        this.group.visibility.delete(this);
+        if (acceptRegion(this.region).ok) this.region.SetShown(false);
     }
 
     private updateVisibility() {
@@ -519,7 +529,7 @@ export function isAbsoluteFill(this: void, props: Layout): boolean {
 }
 
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
-    diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout): Result<NativeLayoutItem> {
+    diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout, measure?: Measure): Result<NativeLayoutItem> {
     // The root keeps its own anchors. A zero-inset absolute root gets both axes from its containing block.
     const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;
@@ -615,8 +625,8 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         }
     }
 
-    root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, true,
-        { enqueue, children: [] as Flow[] as OwnedArray<Flow>, visibility, textMeasure });
+    root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, measure === undefined,
+        { enqueue, children: [] as Flow[] as OwnedArray<Flow>, visibility, textMeasure }, measure);
     const cleanup = scope.onDispose(() => {
         scope.frameJobs.cancel(key);
         scope.frameJobs.cancel(repairKey);
@@ -651,8 +661,7 @@ export function attachLayoutItem(this: void, group: NativeLayoutGroup, region: G
     const remove = scope.onDispose(() => {
         const index = group.children.indexOf(item);
         if (index >= 0) group.children.splice(index, 1);
-        group.visibility.delete(item);
-        if (acceptRegion(region).ok) region.SetShown(false);
+        item.retire();
         group.enqueue();
     });
     if (!remove.ok) return remove;

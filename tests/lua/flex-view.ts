@@ -1,4 +1,6 @@
-import { Fragment, createElement, jsxMap, ref, type Result } from "../../src";
+import { Fragment, createElement, jsxMap, ref, type CooldownValue, type Result, type StyleClass } from "../../src";
+import { Link, withNavigation } from "../../router";
+import { computed, defineStore, readonly, storeToRefs } from "../../state";
 import type { FrameDriver, FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
 import type { FrameParent } from "../../wow/frames";
@@ -9,7 +11,7 @@ import { mountNative } from "../../wow/view";
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 
-type Script = (this: void, region: FixtureRegion, width: number, height: number) => void;
+type Script = (this: void, region: FixtureRegion, first: number | string, second: number | boolean) => void;
 type Point = { point: string; parent: FixtureRegion; relative: string; x: number; y: number };
 
 interface Metrics {
@@ -35,6 +37,9 @@ class FixtureRegion {
     private wrap = true;
     texture?: string;
     status?: number;
+    cooldown?: CooldownValue;
+    cooldownClears = 0;
+    cooldownWrites = 0;
 
     constructor(private readonly metrics: Metrics, readonly parent?: FixtureRegion, private readonly protection: boolean | "unknown" = false, private readonly kind = "Frame") {}
 
@@ -56,6 +61,7 @@ class FixtureRegion {
         if (callback === undefined) this.hooks.delete(name);
         else this.hooks.set(name, callback);
     }
+    Click() { this.hooks.get("OnClick")?.(this, "LeftButton", false); }
     GetEffectiveScale() { return 1; }
     GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.width, this.height); }
     ClearAllPoints() {
@@ -113,6 +119,16 @@ class FixtureRegion {
     SetStatusBarTexture(path: string) { this.texture = path; }
     SetMinMaxValues() {}
     SetValue(value: number) { this.status = value; }
+    EnableMouse() {}
+    Clear() {
+        this.cooldown = undefined;
+        this.cooldownClears++;
+    }
+    SetCooldown(start: number, duration: number, rate: number) {
+        check(typeof start === "number" && duration > 0 && rate > 0, "SetCooldown requires numeric timing");
+        this.cooldown = { start, duration, rate };
+        this.cooldownWrites++;
+    }
 }
 
 const native = api as unknown as {
@@ -401,10 +417,85 @@ function protectedBoundaries() {
     check(mounted.dispose().ok, "Dispose the layout under a protected ancestor");
 }
 
+function optionalCooldowns() {
+    const test = scene();
+    const timing = ref<CooldownValue | undefined>(undefined);
+    const useTimers = defineStore("native-timers", () => ({
+        readonlyTimer: readonly(timing),
+        computedTimer: computed(() => timing.value),
+    }));
+    const owner = test.runtime.scope();
+    const { readonlyTimer, computedTimer } = storeToRefs(useTimers(owner));
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 40, height: 12 },
+            createElement("cooldown", { value: timing, width: 8, height: 8 }),
+            createElement("cooldown", { value: readonlyTimer, width: 8, height: 8 }),
+            createElement("cooldown", { value: computedTimer, width: 8, height: 8 }),
+        ),
+    ));
+    const dials = test.metrics.created.filter(frame => frame.GetObjectType() === "Cooldown");
+    check(dials.length === 3 && dials.every(dial => dial.cooldownClears === 1 && dial.cooldownWrites === 0),
+        "An empty ref clears each dial on mount");
+
+    timing.value = { start: 12, duration: 16, rate: 1 };
+    test.drain();
+    check(dials.every(dial => dial.cooldown?.start === 12 && dial.cooldownWrites === 1),
+        "Waiting dials subscribe to subsequent timing");
+    timing.value = { start: 12, duration: 16, rate: 1 };
+    test.drain();
+    check(dials.every(dial => dial.cooldownWrites === 1), "Equivalent timing does not restart a dial");
+
+    timing.value = undefined;
+    test.drain();
+    check(dials.every(dial => dial.cooldown === undefined && dial.cooldownClears === 2),
+        "Clearing timing clears visible cooldowns");
+    check(mounted.dispose().ok && owner.dispose().ok && test.failures.length === 0, "Dispose cooldown bindings");
+}
+
+function sidebarLinks() {
+    const test = scene();
+    const refs = handles();
+    const path = ref("/settings");
+    const pages = ref(["/settings", "/profiles"]);
+    const button: StyleClass = { className: "button", display: "flex", width: "fit-content", height: 20 };
+    const row: StyleClass = { className: "row", width: "100%", padding: [0, 8] };
+    const selected: StyleClass = { className: "selected", height: 24 };
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () => value(withNavigation({
+        path,
+        navigate: next => { path.value = next; },
+    }, () => createElement("div", { width: 120, style: { display: "flex", flexDirection: "column" } },
+        jsxMap(() => pages.value, page => page, page => createElement(Link, {
+            to: page,
+            className: page === "/settings" ? [button, row] : active => active ? [button, row, selected] : [button, row],
+        }, createElement("span", { value: "Profiles and presets", ref: page === "/settings" ? refs.capture("label") : undefined }))),
+    ), protect))));
+    const visibleButtons = () => test.metrics.created.filter(frame => frame.GetObjectType() === "Button" && frame.shown);
+    test.drain();
+    const before = visibleButtons();
+    check(before.length === 2 && before.every(frame => frame.width === 120), "Navigation rows stretch over a fit-content base class");
+    check(refs.read("label").width === 80 && refs.read("label").point?.x === 8,
+        "The sidebar label stays in flow at its natural width");
+
+    before[1].Click();
+    test.drain();
+    const after = visibleButtons();
+    check(path.value === "/profiles", "A link in a keyed row navigates on click");
+    check(after.length === 2 && after[0] === before[0],
+        `Changing a link class preserves the other row (visible ${after.length}, old shown ${before[1].shown}, failures ${test.failures.join(", ")})`);
+    check(after[1].height === 24, "The active link class updates native layout");
+    pages.value = [...pages.value, "/help"];
+    test.drain();
+    check(visibleButtons().length === 3 && visibleButtons().every(frame => frame.width === 120) && test.failures.length === 0,
+        "Dynamically added links inherit the router context and row width");
+    check(mounted.dispose().ok, "Dispose the navigation rows");
+}
+
 mixedChildren();
 keyedChildren();
 gridChildren();
 fontRetry();
 protectedBoundaries();
+optionalCooldowns();
+sidebarLinks();
 
 print("Native flex and grid geometry, reactive rows, protection and disposal passed");

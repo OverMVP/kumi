@@ -55,10 +55,35 @@ function sameAction(previous: ActionSlot | undefined, next: ActionSlot | undefin
     return previous?.kind === next?.kind && previous?.id === next?.id;
 }
 
-export function bindSecureAction(button: Button, scope: RuntimeScope, source: Binding<ActionSlot | undefined>, receive?: Receive) {
+function prepareSecureButton(button: Button) {
     const target = button as SecureButton;
     target.SetAttribute("useOnKeyDown", false);
     button.RegisterForClicks("LeftButtonUp");
+    return target;
+}
+
+export function bindSecureMacro(button: Button, scope: RuntimeScope, source: Binding<string | undefined>) {
+    const target = prepareSecureButton(button);
+    let applied: string | undefined;
+    let pending: string | undefined;
+    const write = createProtectedLayoutUpdate(() => {
+        if (applied === pending) return;
+        if (pending === undefined) target.SetAttribute("type", undefined);
+        target.SetAttribute("macrotext", pending);
+        if (applied === undefined && pending !== undefined) target.SetAttribute("type", "macro");
+        applied = pending;
+    }, { scope, label: "Secure macro button" });
+    if (!write.ok) return write;
+    return bindValue(scope, source, text => {
+        if (isSecret(text)) return;
+        pending = typeof text === "string" && text.trim() !== "" ? text : undefined;
+        const result = write.value.request();
+        if (!result.ok) report(result);
+    }, (previous, next) => !isSecret(previous) && !isSecret(next) && previous === next);
+}
+
+export function bindSecureAction(button: Button, scope: RuntimeScope, source: Binding<ActionSlot | undefined>, receive?: Receive) {
+    const target = prepareSecureButton(button);
     let applied: ActionSlot | undefined;
     let pending: ActionSlot | undefined;
     const protectedWrite = createProtectedLayoutUpdate(() => {

@@ -1,8 +1,6 @@
-@use "../../../shared/styles/tokens" as *;
-
 .badge {
     font-size: 13px;
-    color: $muted;
+    color: var(--color-muted);
 }
 
 .page {
@@ -15,11 +13,11 @@
 .big {
     font-size: 28px;
     text-align: left;
-    color: $gold;
+    color: var(--color-gold);
 }
 
 .note {
     font-size: 13px;
     text-align: left;
-    color: $muted;
+    color: var(--color-muted);
 }
