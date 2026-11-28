@@ -135,7 +135,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
     let visible = false;
     let active = true;
     let ownCleanup: RuntimeScope | undefined;
-    let request: ((this: void) => Result<void>) | undefined;
+    let deferred: { readonly scope: RuntimeScope; readonly request: (this: void) => Result<void> } | undefined;
 
     function live() { return active && owner.isActive(); }
 
@@ -193,7 +193,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         restorers.length = 0;
         const temporary = ownCleanup;
         ownCleanup = undefined;
-        request = undefined;
+        deferred = undefined;
         temporary?.dispose();
         return failure;
     }
@@ -304,13 +304,18 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
 
     function reconcile(): Result<void> {
         if (protectedFrame(frame)) {
-            if (request === undefined) {
-                const lifetime = coordinator?.scope ?? (ownCleanup = newScope());
+            if (deferred === undefined || !deferred.scope.isActive()) {
+                const hostScope = coordinator?.scope;
+                const lifetime = hostScope?.isActive() === true ? hostScope : (ownCleanup = newScope());
                 const queue = createProtectedLayoutUpdate(update, { scope: lifetime, label: "Element input scripts" });
-                if (!queue.ok) { ownCleanup?.dispose(); return queue; }
-                request = queue.value.request;
+                if (!queue.ok) {
+                    ownCleanup?.dispose();
+                    ownCleanup = undefined;
+                    return queue;
+                }
+                deferred = { scope: lifetime, request: queue.value.request };
             }
-            return request();
+            return deferred.request();
         }
         const configured = protect(update);
         return configured.ok ? configured.value ?? ok(undefined) : configured;
@@ -320,8 +325,11 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         active = false;
         closeTip();
         lease?.cancel();
-        if (restorers.length === 0 && request === undefined) return;
-        report(request?.() ?? reconcile());
+        if (restorers.length === 0) {
+            report(restore());
+            return;
+        }
+        report(deferred?.scope.isActive() === true ? deferred.request() : reconcile());
     });
     if (!cleanup.ok) return cleanup;
     const result = reconcile();
