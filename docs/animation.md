@@ -1,6 +1,6 @@
 # Animation
 
-Animations play on the game's native animation system, so they cost nothing between frames.
+Native animation presets play on the game's animation system. Use `useSlide` to tween a reactive coordinate on Kumi's frame scheduler.
 
 ```tsx
 import { presets } from "@kumi/animation";
@@ -18,6 +18,56 @@ Animate text with alpha: `fadeIn`, `flash`, `pulse`, `glimmer`. Scale presets su
 
 `useAnimation(spec)` returns a `ref` for the element and `play()`. Pass `{ autoplay: true }` to play when the element mounts.
 
+## Sliding between positions
+
+Call `useSlide` in component setup with a function that reads the current target. Its returned ref starts at the initial target and animates to later targets from its current position.
+
+```tsx
+import type { Anchor } from "@kumi/core";
+import { useSlide } from "@kumi/animation";
+import { computed } from "@kumi/state";
+
+function SwitchThumb(props: ThumbProps) {
+    const x = useSlide(() => props.checked.value ? 27 : 3, { duration: 0.14, ease: "out" });
+    const anchor = computed<Anchor>(() => ({ point: "LEFT", x: x.value }));
+    return <image src={props.art} anchor={anchor} nativePixelSnap={false} />;
+}
+```
+
+Durations are in seconds. A zero duration applies the target immediately. Slides stop when the component is disposed.
+
+## Spring motion
+
+Use `useSpring` when a coordinate needs to retain its velocity as the target changes, for example when a dragged element returns to a snap point.
+
+```ts
+import { useSpring } from "@kumi/animation";
+
+const x = useSpring(() => snapTarget.value, { frequency: 4 });
+```
+
+The spring uses critical damping and settles once it reaches the target. It uses the same motion preference as `useSlide`.
+
+## Staggered reveal
+
+Use `useStaggeredReveal` to move or fade a fixed group along a shared timeline. The group opens in order and closes in reverse. Changing direction continues from the current positions. Keep the container visible while the animation closes, and gate user actions from the requested open state.
+
+```tsx
+import { useStaggeredReveal } from "@kumi/animation";
+import type { Anchor } from "@kumi/core";
+import { computed } from "@kumi/state";
+
+const reveal = useStaggeredReveal(() => expanded.value, 6, { duration: 0.2, stagger: 0.024 });
+const firstOpacity = computed(() => reveal.progress(0));
+const firstAnchor = computed<Anchor>(() => ({ point: "CENTER", y: 90 * firstOpacity.value }));
+
+<div shown={computed(reveal.visible)}>
+    <image src={art} anchor={firstAnchor} opacity={firstOpacity} />
+</div>
+```
+
+`duration` is the travel time of one item. `stagger` adds a delay for each successive item. Both values are in seconds.
+
 ## Presets
 
 `fadeIn`, `fadeOut`, `popIn`, `popOut`, `slideIn`, `slideOut`, `pulse`, `blink`, `breathe`, `heartbeat`, `float`, `shake`, `hop`, `flash`, `burst`, `ripple`, `glimmer`, `attention`, `drift`, `beacon`, `enter`, `exit`, `spin`, `sway`, `flipbook`.
@@ -31,8 +81,16 @@ presets.shake({ times: 2 })
 
 ## Reduced motion
 
-Pass `motion` to follow a player setting:
+Set an application-wide motion preference with `configureAnimations` from `@kumi/animation`:
+
+```ts
+configureAnimations({ motion: () => settings.reduceMotion ? "reduced" : "full" });
+```
+
+In reduced mode `useSlide`, `useSpring` and `useStaggeredReveal` apply the target immediately, including when the preference changes during motion. Native one-shot animations finish immediately when played, and native loops freeze on their first pose. Pass a `motion` callback to override the app default for a specific animation:
 
 ```ts
 const pop = useAnimation(presets.popIn(), { motion: () => settings.reducedMotion ? "reduced" : "full" });
 ```
+
+Use `isReducedMotion()` from `@kumi/animation` in a reactive reader to control when a loop should play. For example, keep an attention outline visible and pause its pulse while reduced motion is enabled.

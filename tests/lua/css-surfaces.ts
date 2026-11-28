@@ -4,6 +4,7 @@ import { createRuntime } from "../../src/runtime";
 import { borderInsets, createCssSurface } from "../../wow/css-surfaces";
 import type { Frame } from "../../wow/frames";
 import { api, type LuaMultiReturn } from "../../wow/native";
+import type { RGBA } from "../../utils/colors";
 import { protect } from "../../wow/protect";
 import { createRoundedTextures } from "../../wow/rounded-texture";
 
@@ -31,6 +32,7 @@ class NativeTexture {
     tint?: number[];
     path?: string | number;
     atlas?: string;
+    gradient?: { axis: string; start: RGBA; end: RGBA };
     wrap?: string;
     margin?: number;
     stretched?: number;
@@ -59,6 +61,10 @@ class NativeTexture {
         this.SetVertexColor(r, g, b, a);
     }
     SetVertexColor(r: number, g: number, b: number, a: number) { this.frame.paints++; this.tint = [r, g, b, a]; }
+    SetGradient(axis: string, start: RGBA, end: RGBA) {
+        this.frame.paints++;
+        this.gradient = { axis, start, end };
+    }
     SetTexture(path: string | number, wrap?: string) {
         this.frame.paints++;
         this.atlas = undefined;
@@ -441,5 +447,77 @@ function checkSlicedOutline() {
     host.GetPhysicalScreenSize = screenSize;
 }
 checkSlicedOutline();
+
+function checkLiveOutline() {
+    const host = api as unknown as { GetPhysicalScreenSize(this: void): LuaMultiReturn<[number, number]> };
+    const screenSize = host.GetPhysicalScreenSize;
+    host.GetPhysicalScreenSize = () => $multi(1920, 768);
+    const frame = new NativeFrame();
+    frame.width = 46;
+    frame.height = 22;
+    let color = "#4477aa";
+    const edge = { width: 1, color: "var(--ink)" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const rounded = createRoundedTextures({
+        radii: [11], fallback: () => "fallback", stretched: 1,
+        resolveArt: () => "Fill11",
+        resolveBorderOutline: radius => "Outline" + String(radius),
+        resolveBorderFill: radius => "Fill" + String(radius),
+    });
+    const owner = runtime.scope();
+    const surface = get(createCssSurface(owner, frame.native(), {
+        rounded, liveOutline: true, color: true, borderState: true, pixelSize: () => 1,
+        environment: () => ok(color),
+    }));
+    get(surface.setBorder(border, 11));
+    surface.setBackgroundColor(0.3, 0.2, 0.1, 1);
+    const fill = frame.textures[0];
+    const outline = frame.textures[1];
+    check(frame.textures.length === 2 && fill.path === "Fill10" && outline.path === "Outline10"
+        && fill.snapped && outline.snapped && fill.independent && outline.independent
+        && fill.scale === 1 && outline.scale === 1 && frame.masks.length === 0,
+        "A live capsule shares the cap radius and physical grid between fill and outline");
+    const geometry = frame.geometry;
+    color = "#cc3322";
+    get(surface.setBorder(border, 11));
+    check(frame.geometry === geometry && outline.tint?.[0] === 0.8, "Live token colors repaint the same native outline");
+    get(surface.setBorder({ ...border, left: { width: 1, color: "#334455" } }, 11));
+    check(!outline.shown && !fill.independent && fill.mask !== undefined, "Mixed colors restore masked strips and the ordinary fill");
+    get(owner.dispose());
+    host.GetPhysicalScreenSize = screenSize;
+}
+checkLiveOutline();
+
+function checkImageEffects() {
+    const before = api.CreateColor;
+    api.CreateColor = (r, g, b, a) => [r, g, b, a];
+    const frame = new NativeFrame();
+    const owner = runtime.scope();
+    let color = "#cc0000";
+    const surface = get(createCssSurface(owner, frame.native(), {
+        color: true, image: true, maskImage: { path: "Interface/AddOns/KumiTest/Fade.tga" },
+        environment: () => ok(color),
+    }));
+    const [fill, art] = frame.textures;
+    const mask = frame.masks[0];
+    check(fill.mask === undefined && art.mask === mask && mask.all === art && mask.path === "Interface\\AddOns\\KumiTest\\Fade.tga",
+        "An image mask anchors to the backdrop texture and leaves the solid fill alone");
+    const image = { gradient: { axis: "HORIZONTAL" as const, min: "var(--ink)", max: "#00000000" } };
+    get(surface.setBackgroundImage(image));
+    check(art.shown && art.gradient?.axis === "HORIZONTAL" && art.gradient.start[0] === 0.8
+        && art.gradient.end[0] === 0.8 && art.gradient.end[3] === 0, "A transparent stop fades the neighboring hue");
+    const paints = frame.paints;
+    get(surface.setBackgroundImage(image));
+    check(frame.paints === paints, "Unchanged gradients do not repaint");
+    color = "#0000ff";
+    get(surface.setBackgroundImage(image));
+    check(art.gradient?.start[2] === 1 && art.gradient.end[2] === 1 && frame.paints > paints, "Live gradient color changes repaint the same texture");
+    get(surface.setBackgroundImage({ atlas: "SelectedAtlas" }));
+    check(art.atlas === "SelectedAtlas" && art.tint?.join(",") === "1,1,1,1", "Switching from a gradient resets the image tint");
+    get(owner.dispose());
+    check(!art.shown && art.mask === undefined && !mask.shown, "Disposing an image surface detaches its alpha mask");
+    api.CreateColor = before;
+}
+checkImageEffects();
 
 print("CSS surfaces: " + String(checks) + " checks passed");

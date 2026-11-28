@@ -1,27 +1,25 @@
-@use "../styles/tokens" as *;
-
 .button {
     height: 28px;
     min-width: 72px;
-    border: 1px solid $line;
+    border: 1px solid var(--color-line);
     border-radius: 4px;
-    background-color: $control;
+    background-color: var(--color-control);
     font-size: 14px;
-    color: $text;
+    color: var(--color-text);
 }
 
-.button:hover { background-color: $raised; }
-.button:checked { background-color: $selected; border-color: $gold; }
+.button:hover { background-color: var(--color-raised); }
+.button:checked { background-color: var(--color-selected); border-color: var(--color-gold); }
 .button:disabled { opacity: 0.55; }
 
 .primary {
     height: 28px;
     min-width: 96px;
-    border: 1px solid $gold;
+    border: 1px solid var(--color-gold);
     border-radius: 4px;
-    background-color: $gold-dark;
+    background-color: var(--color-gold-dark);
     font-size: 14px;
-    color: $text;
+    color: var(--color-text);
 }
 
 .primary:hover { background-color: #ad7528; }
@@ -36,18 +34,18 @@
 .glyph {
     width: 16px;
     height: 16px;
-    color: $muted;
+    color: var(--color-muted);
 }
 
 .switch {
     width: 46px;
     height: 22px;
-    border: 1px solid $edge;
+    border: 1px solid var(--color-edge);
     border-radius: 11px;
-    background-color: $control;
+    background-color: var(--color-control);
 }
 
-.switch:checked { border-color: $gold; background-color: $selected; }
+.switch:checked { border-color: var(--color-gold); background-color: var(--color-selected); }
 .switch:disabled { opacity: 0.55; }
 
 .knobOff, .knobOn {
@@ -57,8 +55,8 @@
     height: 16px;
 }
 
-.knobOff { left: 3px; color: $muted; }
-.knobOn { right: 3px; color: $gold; }
+.knobOff { left: 3px; color: var(--color-muted); }
+.knobOn { right: 3px; color: var(--color-gold); }
 
 .choice {
     display: flex;
@@ -72,22 +70,22 @@
 
 .track {
     height: 6px;
-    background-color: $line;
+    background-color: var(--color-line);
 }
 
 .fill {
     height: 6px;
-    background-color: $gold;
+    background-color: var(--color-gold);
 }
 
 .thumb {
     width: 16px;
     height: 16px;
-    color: $gold;
+    color: var(--color-gold);
 }
 
 .sliderCaption {
     text-align: left;
     font-size: 13px;
-    color: $muted;
+    color: var(--color-muted);
 }

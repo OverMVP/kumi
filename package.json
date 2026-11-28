@@ -1,6 +1,6 @@
 {
   "name": "@overmvp/kumi",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "TypeScript and TSX framework with a native Lua 5.1 compiler for World of Warcraft Retail addons",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },

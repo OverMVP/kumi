@@ -2,7 +2,7 @@
 /// <reference path="./jsx.d.ts" />
 export * from "./elements";
 export type { StatePaint, StateStyleVariant, StyleState } from "./style-states";
-export type { ClassNames, StyleClass } from "./style-classes";
+export { clsx, type ClassNames, type ClassValue, type StyleClass } from "./style-classes";
 export type { KumiNode, MountedElementKind, NodeRect, NodeRef } from "./element-node";
 export type { NodeQuery, SelectorError } from "./node-selectors";
 export * from "./bindings";
@@ -11,7 +11,7 @@ export * from "./cvars";
 export * from "./frame-scheduler";
 export { solveLayout, type LayoutRect, type LayoutSize, type LayoutStyle } from "./flex-layout";
 export * from "./module";
-export { Extensions, modulePages, type ExtensionComponent, type ModulePage, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "./module-ui";
+export { Extensions, modulePages, type ExtensionComponent, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "./module-ui";
 export { provide, serviceToken, type ResolveProviderInput, type ServiceProvider, type ServiceToken } from "./providers";
 export * from "./images";
 export * from "./keyed-list";

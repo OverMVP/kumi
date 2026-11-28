@@ -9,7 +9,7 @@ import { mountNative, mountProtectedView } from "@kumi/wow";
 ```
 
 - `mountNative(parent, runtime, render, options)` mounts a TSX tree into a frame. Module views and the window use it.
-- `mountProtectedView(runtime, scope, render, options)` mounts a tree that may contain secure buttons, and holds changes back during combat.
+- `mountProtectedView(runtime, scope, render, options)` mounts a tree that may contain secure buttons, and holds changes back during combat. Pass `combatUpdates: true` for an unprotected visual tree. Its updates can run after mount, with secure JSX and native slots rejected.
 
 Prefer module `views` and the `window`: they mount, theme and dispose for you.
 
@@ -32,11 +32,27 @@ Each returns a `Result` with `dispose()`.
 
 ## Protected layout
 
-`createProtectedLayoutUpdate(update, { scope })` runs a change to protected frames now, or after combat if combat is on.
+| Operation | During combat |
+| --- | --- |
+| Visibility, text, texture and progress on an owned, unprotected HUD | An already mounted view with `combatUpdates: true` can update its visuals. |
+| Protected frame placement or visibility, secure attributes and override bindings | Use the protected API and wait for combat to end when required. |
+| View mount and disposal, or taking over and restoring a Blizzard frame | Kumi waits for combat to end, including on views with `combatUpdates: true`. |
+
+`createProtectedLayoutUpdate(update, { scope })` runs protected work when the client reports that combat has ended. An unreadable protection or combat state keeps the guarded path in use. Keep direct native calls in refs, hooks and callbacks within the same rules.
 
 ## Native hooks
 
 `hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. They stop with the scope.
+
+## Unit cast identity
+
+`readUnitCast(unit)` includes the optional `castGUID` and `castBarID` values from the client. A normal cast can expose a GUID and a bar ID. A channel can expose its bar ID. A client can omit either value.
+
+Use `reveal(cast.castGUID)` and `reveal(cast.castBarID)` before comparing identity with a spellcast event. Keep an existing newer cast when an older event carries a different readable identity. If the IDs are unavailable, refresh the current unit cast after the event. The duration and spell display values can still be passed to the native clock and painter.
+
+## Tiled fills
+
+`setTextureFill(texture, asset, tileX, tileY)` paints an existing texture, such as the fill of a JSX status bar, with repeat sampling on the tiled axes. Both axes default to clamped sampling. When swapping back from a tiled texture, pass the original asset and tile flags.
 
 ## Element nodes
 
@@ -49,6 +65,8 @@ Each returns a `Result` with `dispose()`.
 ## Element events
 
 Elements also take `tooltip`, `onClickOutside` and `onDismiss`. For these, create an event coordinator with `createElementEventCoordinator` and pass it through the theme's `elementEvents`.
+
+Native input cleanup can continue after the event coordinator closes. Kumi restores protected frame input through a live scope and waits until combat ends when needed.
 
 ## Scheduling
 

@@ -13,6 +13,7 @@ type Script = (this: void, region: Region, ...args: unknown[]) => void;
 
 const native = api as unknown as {
     CreateFrame(this: void, kind: string, name?: string, parent?: Region): Region;
+    GetTime(this: void): number;
     InCombatLockdown(this: void): boolean;
     IsShiftKeyDown(this: void): unknown;
     IsControlKeyDown(this: void): unknown;
@@ -426,10 +427,75 @@ function protectedCleanup() {
     check(button.GetScript("OnClick") === previous && button.scriptWrites === 0 && !button.click && !button.propagate
         && Number(clicks) === 101 && Number(priorClicks) === 4 && calls[calls.length - 1] === "secure",
     "Remount disposal keeps the original secure script running and restores the input flags");
+
+    const combatWatcher = watcher;
+    function disposeAfterCoordinator(locked: boolean) {
+        const host = test.runtime.scope();
+        const view = value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {},
+            createElement("button", { value: "Protected", propagateClicks: true, onClick: () => { clicks++; } }),
+        ), {
+            createButton: () => native,
+            elementEvents: { coordinator: { scope: host, watch: () => error("Outside watching is not needed") } },
+        }));
+        check(button.click && button.propagate, "Install the input flags with the coordinator alive");
+        test.combat(locked);
+        host.dispose();
+        view.dispose();
+        if (locked) {
+            check(button.click && button.propagate && test.errors.length === 0, "Queue rollback on a live scope");
+            test.combat(false);
+            combatWatcher.Fire("OnEvent", "PLAYER_REGEN_ENABLED");
+            test.drain();
+        }
+        check(button.GetScript("OnClick") === previous && !button.click && !button.propagate && test.errors.length === 0,
+            "Restore the original input after the coordinator's scope has already closed");
+    }
+    disposeAfterCoordinator(false);
+    disposeAfterCoordinator(true);
+}
+
+function shortClickGesture() {
+    const test = fixture();
+    const refs = new Map<string, Region>();
+    let now = 0;
+    let clicks = 0;
+    native.GetTime = () => now;
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () => (
+        createElement("div", {}, createElement("button", {
+            onClick: () => { clicks++; },
+            clickMaxDuration: 0.45,
+            ref: capture(refs, "handle"),
+        }))
+    )));
+    test.drain();
+    const button = handle(refs, "handle");
+    function press(time: number) {
+        now = time;
+        button.Fire("OnMouseDown", "LeftButton");
+    }
+    function release(time: number) {
+        now = time;
+        button.Fire("OnMouseUp", "LeftButton");
+        button.Fire("OnClick", "LeftButton", false);
+    }
+    press(1);
+    release(1.3);
+    check(clicks === 1, "A short click activates the button");
+    press(2);
+    release(2.5);
+    check(clicks === 1, "Holding the button past its click limit does not activate it");
+    press(3);
+    button.Fire("OnDragStart", "LeftButton");
+    release(3.2);
+    check(clicks === 1, "A drag does not become a click even when released quickly");
+    button.Fire("OnClick", "LeftButton", false);
+    check(Number(clicks) === 2, "Native activation without a pointer press still works");
+    mounted.dispose();
 }
 
 mountedClicks();
 matchedPress();
 protectedCleanup();
 mountedVisibility();
+shortClickGesture();
 print("mounted element events: click payloads, input flags, native regions, tooltip lifetime, and protected teardown");

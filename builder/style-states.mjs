@@ -22,14 +22,16 @@ export function parseLocalStyleSelector(selector) {
     return { name: match[1], when };
 }
 
-function parseBackgroundImage(value) {
-    const atlas = textureAtlas.exec(value);
-    if (atlas) return { atlas: atlas[1] ?? atlas[3] };
-
+export function parseTexturePath(value) {
     const path = textureUrl.exec(value)?.[2];
     if (path === undefined) return;
     const relative = path.startsWith("./") ? path.slice(2) : path;
     if (relative.split("/").every(segment => pathSegment.test(segment))) return { path };
+}
+
+function parseBackgroundImage(value) {
+    const atlas = textureAtlas.exec(value);
+    return atlas ? { atlas: atlas[1] ?? atlas[3] } : parseTexturePath(value);
 }
 
 export function parseStyleColor(value) {

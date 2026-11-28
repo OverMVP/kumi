@@ -1,29 +1,27 @@
-@use "../../../shared/styles/tokens" as *;
-
 .card {
     display: flex;
     flex-direction: column;
     gap: 6px;
 }
 
-// Room for two lines, so the panel keeps its height when the text gets shorter.
+/* Room for two lines, so the panel keeps its height when the text gets shorter. */
 .message {
     height: 36px;
     font-size: 15px;
     text-align: left;
-    color: $text;
+    color: var(--color-text);
 }
 
 .money {
     font-size: 13px;
     text-align: left;
-    color: $gold;
+    color: var(--color-gold);
 }
 
 .notice {
     font-size: 12px;
     text-align: left;
-    color: $muted;
+    color: var(--color-muted);
 }
 
 .hud {
@@ -32,8 +30,8 @@
     gap: 10px;
     width: 280px;
     padding: 10px 12px 12px;
-    background-color: $panel;
-    border: 1px solid $line;
+    background-color: var(--color-panel);
+    border: 1px solid var(--color-line);
     border-radius: 8px;
 }
 
@@ -48,7 +46,7 @@
     flex-grow: 1;
     font-size: 14px;
     text-align: left;
-    color: $muted;
+    color: var(--color-muted);
 }
 
 .iconButton {
@@ -88,13 +86,13 @@
     width: 120px;
     font-size: 14px;
     text-align: left;
-    color: $text;
+    color: var(--color-text);
 }
 
 .hint {
     font-size: 13px;
     text-align: left;
-    color: $muted;
+    color: var(--color-muted);
 }
 
 .overview {

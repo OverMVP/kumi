@@ -1,4 +1,4 @@
-import type { StatusBar, Texture } from "../../wow/frames";
+import type { MaskTexture, StatusBar, Texture } from "../../wow/frames";
 import { createRoundedTextures, type RoundedTextureResolverOptions } from "../../wow/rounded-texture";
 
 declare function error(this: void, message: string): never;
@@ -101,5 +101,19 @@ check(masked.setRadius(4, "left") === active && mask.writes.length === 2, "cache
 check(masked.setRadius(1, "left") === undefined && fill.mask === undefined && fill.current === fallbackPath,
     "remove the mask when the variants are gone");
 check(masked.setRadius(4, "left") === active && maskCreations === 1, "reuse the detached mask");
+
+const physical = createRoundedTextures({
+    radii: [4], stretched: 1, fallback: () => fallbackPath,
+    resolveArt: radius => radius === 4 ? 123456 : undefined,
+    resolveBorderFill: radius => radius === 3 ? 654321 : undefined,
+});
+const physicalMask = new FakeTexture();
+const nativeMask = physicalMask as unknown as MaskTexture;
+check(physical.applyMask(nativeMask, 3) && physicalMask.current === 654321
+    && physicalMask.margin === 3 && physicalMask.wrapX === wrap, "use the exact physical fill as a CSS mask");
+const exactFill = new FakeTexture();
+check(physical.applyExactFill?.(exactFill.native(), 3) === true && exactFill.current === 654321,
+    "the exact solid fill has the same radius");
+check(!physical.applyMask(nativeMask, 5) && !physical.applyMask(nativeMask, 3.5), "unsupported radii still fail");
 
 print("rounded-texture: ok");

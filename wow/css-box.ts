@@ -19,8 +19,8 @@ type Inset = readonly [top: number, right: number, bottom: number, left: number]
 type Content = { readonly frame: Frame; readonly layout?: NativeLayoutGroup };
 
 export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePaintState): boolean {
-    return style.border !== undefined || style.backgroundImage !== undefined || (style.borderRadius !== undefined
-        && (style.backgroundColor !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true));
+    return style.border !== undefined || style.backgroundImage !== undefined || paint?.usesBackgroundImage === true
+        || (style.borderRadius !== undefined && (style.backgroundColor !== undefined || paint?.usesBackgroundColor === true));
 }
 
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
@@ -32,7 +32,8 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     const fixedBorderRadius = rounded?.borderOutline !== undefined && style.border !== undefined ? fixedRadius : undefined;
     const created = createCssSurface(scope, frame, {
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
-        image, fixedFillRadius, fixedBorderRadius,
+        image, maskImage: style.maskImage, fixedFillRadius, fixedBorderRadius,
+        liveOutline: live !== undefined && style.border !== undefined && style.borderRadius !== undefined,
         borderState: style.border !== undefined && paint?.usesBorderColor === true,
         fixedBorder: live === undefined ? style.border : undefined,
         borderPaint: style.borderPaint,
@@ -81,11 +82,12 @@ function padding(style: NativeStyle | undefined, live?: ReadCssStyle, decorative
     return ok([top + bt, (right ?? top) + br, (bottom ?? top) + bb, (left ?? right ?? top) + bl]);
 }
 
-export function includeCssBorderPadding(this: void, scope: RuntimeScope, props: FrameProps, live?: ReadCssStyle, decorativeBorder = false): FrameProps {
+export function includeCssBorderPadding<Props extends Pick<FrameProps, "style">>(this: void, scope: RuntimeScope, props: Props,
+    live?: ReadCssStyle, decorativeBorder = false): Props {
     const style = props.style;
     if (decorativeBorder || style?.border === undefined) return props;
     const adjusted = scope.computedResult(() => padding(style, live), "CSS border padding");
-    return { ...props as OwnedRecord<FrameProps>, style: { ...style as OwnedRecord<NativeStyle>, padding: adjusted } };
+    return { ...props as OwnedRecord<Props>, style: { ...style as OwnedRecord<NativeStyle>, padding: adjusted } };
 }
 
 function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle, decorativeBorder = false): Result<Frame> {

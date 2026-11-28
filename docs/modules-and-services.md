@@ -71,12 +71,48 @@ export class GreetingModule extends ModuleType<typeof metadata> {}
 | `providers` | Services and other values this module creates. |
 | `stores` | Stores this module owns. They open when the module starts and can `inject` its services. See [Stores](stores.md). |
 | `views` | Components Kumi shows on screen while the module runs, such as a HUD panel. |
+| `replaces` | Adapters for Blizzard frames displaced by these views. Requires at least one view. |
 | `window` | The addon window. Only the app module declares it. See [Windows and pages](windows-and-pages.md). |
 | `pages` | Pages this module adds to the window. |
 | `extensions` | Components this module adds to an extension point, such as a panel footer. |
 | `exports` | Services other modules may use. |
 
 Kumi starts modules in import order when the player logs in, and stops them when the addon stops.
+
+## Updating a visual HUD during combat
+
+```ts
+const metadata = {
+    id: "cast-bar-hud",
+    providers: [],
+    views: [{ component: CastBarHud, strata: "LOW", combatUpdates: true }],
+    exports: {},
+} as const;
+```
+
+Use `combatUpdates: true` on a view that only updates its own unprotected visuals, such as a cast bar's visibility, text, textures and progress. Kumi rejects secure JSX, native slots, portals and host-supplied frame factories in that subtree. Before running update jobs in combat it checks that the mounted root still has a readable, unprotected state.
+
+Mounting, disposal and the `replaces` callbacks wait until combat ends. Leave secure controls and borrowed native frames under the default protected lifecycle. Code in refs and callbacks must follow the same limits.
+
+## Replacing a Blizzard frame
+
+Declare the replacement in the same module as its view. Export named callbacks from the feature's WoW adapter.
+
+```ts
+const metadata = {
+    id: "player-frame",
+    providers: [],
+    exports: {},
+    views: [PlayerFrameHud],
+    replaces: [{ disable: disableBlizzardPlayerFrame, restore: restoreBlizzardPlayerFrame }],
+} as const;
+```
+
+Kumi mounts the declared views before calling `disable`. For `feature: true` modules, this starts when the feature is enabled. On unload or failed takeover, Kumi calls `restore` in reverse order for every attempted adapter, then disposes the views. These operations wait until combat ends when needed. Stopping a pending mount leaves the Blizzard frame untouched. If a restore fails, Kumi reports the failure, retains the current views and retries the failed adapters before the next takeover by that module.
+
+In `disable`, capture the original visibility and subscriptions for the particular frame, including every unit filter, then hide it and unregister all its events. In `restore`, use that snapshot directly. Restoration may run after the feature's services and subscriptions have stopped. It must be safe after a partial disable or a prior failed restore. A target-specific Blizzard reset can restore subscriptions where the client provides one. Both callbacks are synchronous and can return `Result<void>` to report a failure.
+
+Each Blizzard frame must have one replacement owner. Assign shared event drivers to the module that takes over their full responsibility.
 
 ## Lifecycle
 

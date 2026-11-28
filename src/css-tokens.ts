@@ -1,8 +1,9 @@
 import type { CssTokenRecipe } from "./css-v1";
+import { isIntrinsicWidth } from "./flex-layout";
 import { parseGridSpan, parseGridTracks } from "./grid-tracks";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import { fail, ok, type Result } from "./result";
-import type { StyleEnvironment } from "./style-variables";
+import { resolveStyleValue, type StyleEnvironment } from "./style-variables";
 
 type WithRecipes = { readonly styleTokens?: readonly CssTokenRecipe[] };
 type Field = string | number;
@@ -162,7 +163,10 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
         const columns = parseGridSpan(text);
         return columns === undefined ? undefined : `span ${columns}`;
     }
-    if (kind === "size" && text === "auto" && add === undefined) return text;
+    if (kind === "size" && add === undefined) {
+        if (text === "auto" || (recipe.path as OwnedReadonlyArray<Field>)[0] === "width" && isIntrinsicWidth(text)) return text;
+        if (text.endsWith("%") && (decimal(text.slice(0, -1)) ?? -1) >= 0) return text;
+    }
     const length = kind === "length" || kind === "signedLength" || kind === "positiveLength" || kind === "size" || kind === "radius";
     const number = kind === "fontWeight" && add === undefined && (text === "normal" || text === "bold")
         ? text === "normal" ? 400 : 700 : length ? pixels(text) : decimal(text);
@@ -205,6 +209,11 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
             if (!authored.ok) return authored;
             token = authored.value ?? false;
             sourced[recipe.token] = token;
+        }
+        if (token === false && recipe.fallbackExpression !== undefined) {
+            const fallback = resolveStyleValue(recipe.fallbackExpression, environment);
+            if (!fallback.ok) return fallback;
+            token = fallback.value ?? false;
         }
         if (token === false || token === recipe.source) continue;
         const parsed = decode(token, recipe);

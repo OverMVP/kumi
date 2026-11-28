@@ -46,12 +46,28 @@ Use `type(scope): imperative summary`, for example `feat(wow): add useCombat`. T
 
 `develop` is the integration branch. Start feature, fix and chore branches from it and merge them back with `--no-ff`.
 
-To release a version:
+### Release an SDK version
 
-1. Create `release/<version>` from `develop`.
-2. Set the version in `package.json`, update `CHANGELOG.md`, run every check and build a fresh project from `npm pack`.
-3. Merge the release branch into `main`, tag the merge `v<version>` and publish with `npm publish`.
-4. Merge `main` back into `develop`.
+1. Pull the current `develop` and branch `release/<version>` from it. Update `package.json`, `package-lock.json` and `CHANGELOG.md` together. Check the version history on npm before choosing a version.
+2. Run the SDK checks and commit the release as `chore(release): <version>`. Use `npm pack --json` on that tree and keep the archive and its integrity value. [Check the archive in a fresh Forever project](#check-the-release-archive).
+3. Merge the release into `main` with `--no-ff`, confirm the tagged tree matches the packed tree, and tag it `v<version>`. Push the release branch, `main` and the tag to `origin`. Merge `main` back into `develop` and push `develop`.
+4. Run `npm whoami`, then publish the tested archive with `npm publish <archive> --access public`. Use `--browser=false` if the maintainer needs the confirmation URL in the terminal.
+5. Verify `main`, `develop` and `v<version>` on GitHub with `git ls-remote`. Check the npm version, `dist-tags` and `dist.integrity` against the tested archive. If one publication is blocked, record the exact commit and package version so the remaining publication can resume from the same source.
+6. Update SDK versions and lockfiles in the addon projects covered by the release. For a `file:` dependency, check that it resolves to the released source. Rebuild those projects from their normal entry points and refresh the affected Codebase Memory indexes.
+
+### Check the release archive
+
+From the SDK checkout, set `$archive` to the file reported by `npm pack`. Use a fresh directory for `ReleaseCheck`.
+
+```powershell
+$archive = (Resolve-Path './overmvp-kumi-<version>.tgz').Path
+npx --yes --package $archive kumi init ../ReleaseCheck
+Push-Location ../ReleaseCheck
+npm install --save-dev $archive
+npm run check
+npm run build -- --target forever
+Pop-Location
+```
 
 ## Updating the WoW API
 

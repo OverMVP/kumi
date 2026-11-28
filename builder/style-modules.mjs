@@ -29,7 +29,25 @@ export function readStyleBreakpoints(root) {
     return widths;
 }
 
-export function compileLocalStyleModule(root, breakpoints) {
+export function readStyleTokens(root) {
+    const tokens = new Map();
+    for (const rule of root.nodes) {
+        if (rule.type === "comment") continue;
+        if (rule.type !== "rule" || rule.selector !== ":root") {
+            throw rule.error("Expected a :root rule for CSS tokens");
+        }
+        for (const declaration of declarations(rule)) {
+            const { prop, value, important } = declaration;
+            if (!/^--[\w-]+$/u.test(prop) || !value.trim() || important) {
+                throw declaration.error("Expected a CSS custom property with a value");
+            }
+            tokens.set(prop, value.trim());
+        }
+    }
+    return tokens;
+}
+
+export function compileLocalStyleModule(root, breakpoints, tokens) {
     const classes = Object.create(null);
     const rules = new Map();
     const states = new Map();
@@ -52,7 +70,7 @@ export function compileLocalStyleModule(root, breakpoints) {
                 if (when.length !== 0) throw node.error("Media queries require a plain local class");
                 assertMediaProperties(contents);
                 if (!media.has(name)) media.set(name, []);
-                media.get(name).push({ when: query, style: compileCssDeclarations(contents) });
+                media.get(name).push({ when: query, style: compileCssDeclarations(contents, { tokens }) });
                 continue;
             }
 
@@ -80,7 +98,7 @@ export function compileLocalStyleModule(root, breakpoints) {
     }
 
     for (const { name, when, contents } of rules.values()) {
-        const style = compileCssDeclarations([...contents.values()], { state: when.length !== 0 });
+        const style = compileCssDeclarations([...contents.values()], { tokens, state: when.length !== 0 });
         if (when.length === 0) Object.assign(classFor(name), style);
         else {
             if (!states.has(name)) states.set(name, []);

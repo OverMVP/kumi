@@ -1,24 +1,22 @@
 # Styling
 
-Style components with SCSS modules. Kumi compiles each `.module.scss` file under `src` into typed classes at build time. There is no CSS engine in the game: the compiler turns your rules into frame sizes, anchors, colors and textures.
+Kumi compiles `.module.css` and `.module.scss` files under `src` into typed classes. The compiler turns the supported declarations into frame sizes, anchors, colors and textures.
 
 ## A stylesheet
 
-```scss
-// src/modules/greeting/ui/Greeting.module.scss
-@use "../../../shared/styles/tokens" as *;
-
+```css
+/* src/modules/greeting/ui/Greeting.module.css */
 .card {
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 10px 12px;
-    background-color: $panel;
-    border: 1px solid $line;
+    background-color: var(--color-panel);
+    border: 1px solid var(--color-line);
     border-radius: 8px;
 }
 
-.card:hover { border-color: $gold; }
+.card:hover { border-color: var(--color-gold); }
 ```
 
 ```tsx
@@ -28,7 +26,17 @@ import styles from "@kumi/styles/modules/greeting/ui/Greeting";
 <div className={[styles.card, styles.compact]} />   // several classes, later ones win
 ```
 
-Import the compiled module from `@kumi/styles/<path under src>`, without `.module.scss`. Run `npm run check` once after you add a stylesheet so its types exist.
+Use `clsx` from `@kumi/core` to compose conditional classes:
+
+```tsx
+import { clsx } from "@kumi/core";
+
+<div className={clsx(styles.card, compact && styles.compact, props.className)} />
+```
+
+`clsx` keeps generated style objects and ordinary class-name strings in argument order. It flattens nested arrays and skips empty strings, booleans, `null` and `undefined`. On the native host, the generated style objects carry paint and layout declarations. Later classes override earlier base declarations, followed by inline `style`. For matching state rules, more conditions take precedence. At equal specificity, `:disabled` takes precedence, then the later rule wins.
+
+Import the compiled module from `@kumi/styles/<path under src>` without the module suffix. Run `npm run check` after adding a stylesheet to generate its types.
 
 ## What you can use
 
@@ -37,20 +45,55 @@ Import the compiled module from `@kumi/styles/<path under src>`, without `.modul
 | Box | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, `margin`, `padding`, `opacity`, `z-index` |
 | Position | `position: absolute`, `inset`, `top`, `right`, `bottom`, `left` |
 | Flex layout | `display: flex`, `flex-direction`, `flex-wrap`, `gap`, `row-gap`, `column-gap`, `justify-content`, `align-items`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis` |
-| Paint | `background-color`, `background-image`, `color` |
+| Paint | `background-color`, `background-image`, `mask-image`, `color` |
 | Border | `border`, `border-width`, `border-color`, `border-<side>`, `border-<side>-width`, `border-<side>-color`, `border: none`, `border-radius` |
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
 | Other | `overflow`, `columns` |
 
+Use `width: fit-content` for a control that sizes to its label and padding. It respects `min-width`, `max-width` and the space its layout provides. `min-content` uses the minimum content width and `max-content` uses the unwrapped content width. Pixel and percentage widths still work. Secure buttons use explicit anchors and sizes.
+
+```css
+.button {
+    width: fit-content;
+    min-width: 72px;
+    max-width: 220px;
+    padding: 0 10px;
+}
+```
+
 Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 11 and 12 pixels. The compiler reports any other property, and any value it cannot draw, with the file and line.
+
+On an unprotected frame, a uniform rounded `1px` border can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat both fill and outline on the same pixel grid. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for an integer radius, including radii without a legacy Round texture.
+
+## Gradients and image masks
+
+```css
+.selectedRow {
+    background-image: linear-gradient(to right, var(--color-highlight), transparent);
+}
+
+.heroArt {
+    mask-image: linear-gradient(to right, transparent, black 43%);
+}
+
+.portraitArt {
+    mask-image: url("Assets/Art/PortraitMask.tga");
+}
+```
+
+A background gradient takes two endpoint colors and one of four directions: `to right`, `to left`, `to top` or `to bottom` (the default). The equivalent angles are 90°, 270°, 0° and 180°. Stops accept hex, RGBA, black, white and transparent. A color stop can use a CSS variable. Use hex values for live overrides via `cssVars`.
+
+Apply `mask-image` to an `image` or `texture`, or to a frame with a CSS background image. The mask spans the texture and uses its source alpha. Text, child elements, the solid background color and the frame border retain their own paint. Local mask textures in `Assets/` are packaged with the addon. You can also use a full in-game texture path.
+
+Gradient masks use the same four directions and accept two or more literal color stops with optional percentages from 0% to 100%. Kumi packages the gradient as a small TGA in `KumiGenerated/Masks/` and shares identical masks across style modules. Masks are set at mount.
 
 ## States
 
 `:hover`, `:active`, `:focus`, `:disabled` and `:checked` change `color`, `background-color`, `border-color`, `opacity` and `background-image`:
 
-```scss
-.button:hover { background-color: $raised; }
-.button:checked { border-color: $gold; }
+```css
+.button:hover { background-color: var(--color-raised); }
+.button:checked { border-color: var(--color-gold); }
 .button:disabled { opacity: 0.55; }
 ```
 
@@ -58,7 +101,23 @@ Kumi switches between precompiled paints, so a hover costs no layout work.
 
 ## Tokens
 
-Keep colors and shared sizes in `src/shared/styles/_tokens.scss` and `@use` them. They are plain Sass variables.
+Define shared CSS custom properties in `src/shared/styles/tokens.css`.
+
+```css
+:root {
+    --color-gold: #efbf68;
+    --color-focus: var(--color-gold);
+    --space-panel: 12px;
+}
+```
+
+Both module formats can reference these values with `var(--space-panel)` in supported CSS declarations. Kumi loads the defaults automatically for native views. Inline JSX color properties take the same references.
+
+```tsx
+<span style={{ color: "var(--color-focus, #efbf68)" }} value="Ready" />
+```
+
+Use `theme.theme` in the options passed to `startAddon` to override defaults across app views. Use the JSX `cssVars` prop to override variables for an element and its descendants. Sass imports and Sass variables are also supported in `.module.scss`.
 
 ## Breakpoints
 

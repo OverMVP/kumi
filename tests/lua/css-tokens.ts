@@ -1,4 +1,4 @@
-import { createElement, type NativeStyle, type StyleClass } from "../../src";
+import { clsx, createElement, type NativeStyle, type StyleClass } from "../../src";
 import { resolveCssTokens } from "../../src/css-tokens";
 import { ok } from "../../src/result";
 import { prepareStyleStates } from "../../src/style-states";
@@ -148,5 +148,16 @@ const reusedResult = resolveCssTokens(compiled, token => {
 });
 check(reusedResult.ok && reusedResult.value.width === 24 && reusedResult.value.height === 20 && reusedResult.value.padding === 8,
     "Per-call token caching snapshots values when a host reuses its Result object");
+
+const defaultClass: StyleClass = { className: "default", width: 110, height: 36, color: "#111111" };
+const compactClass: StyleClass = { className: "compact", width: 80, color: "#222222" };
+const finalClass: StyleClass = { className: "final", width: 96 };
+const classes = clsx(undefined, defaultClass, false, [null, "", [undefined, "marker", compactClass]], undefined, finalClass);
+check(classes.length === 4 && classes[0] === defaultClass && classes[1] === "marker"
+    && classes[2] === compactClass && classes[3] === finalClass, "clsx preserves style objects and the order of sparse inputs");
+const composed = createElement("div", { className: classes, style: { width: 128 } });
+check(composed.props.style?.width === 128 && composed.props.style.height === 36 && composed.props.style.color === "#222222",
+    "Inline style follows base class order while preserving properties it does not declare");
+check(clsx("", null, true, undefined, []).length === 0, "clsx omits empty and conditional values");
 
 print("CSS v1 token and class checks: " + checks);

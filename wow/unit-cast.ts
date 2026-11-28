@@ -19,6 +19,8 @@ export interface UnitCast {
     readonly endMS?: CastingInfo[4];
     readonly notInterruptible?: CastingInfo[7];
     readonly spellID?: CastingInfo[8];
+    readonly castGUID?: CastingInfo[6];
+    readonly castBarID?: CastingInfo[9];
     readonly empowerStages?: number;
 }
 
@@ -41,11 +43,11 @@ function readCast(unit: string): UnitCast | undefined {
     }
 
     if (!channel) {
-        const [name, , icon, startMS, endMS, , , notInterruptible, spellID] = api.UnitCastingInfo(unit);
-        if (present(name)) return { unit, channel: false, duration, name, icon, startMS, endMS, notInterruptible, spellID };
+        const [name, , icon, startMS, endMS, , castGUID, notInterruptible, spellID, castBarID] = api.UnitCastingInfo(unit);
+        if (present(name)) return { unit, channel: false, duration, name, icon, startMS, endMS, notInterruptible, spellID, castGUID, castBarID };
     }
 
-    const [name, , icon, startMS, rawEndMS, , notInterruptible, spellID, , rawStages] = api.UnitChannelInfo(unit);
+    const [name, , icon, startMS, rawEndMS, , notInterruptible, spellID, , rawStages, castBarID] = api.UnitChannelInfo(unit);
     const stages = reveal(rawStages);
     const empowerStages = stages !== undefined && stages > 0 ? stages : undefined;
     let endMS = rawEndMS;
@@ -59,7 +61,7 @@ function readCast(unit: string): UnitCast | undefined {
     }
 
     if (present(name) || present(duration)) {
-        return { unit, channel: true, duration, name, icon, startMS, endMS, notInterruptible, spellID, empowerStages };
+        return { unit, channel: true, duration, name, icon, startMS, endMS, notInterruptible, spellID, castBarID, empowerStages };
     }
 }
 

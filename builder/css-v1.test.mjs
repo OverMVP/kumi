@@ -51,6 +51,16 @@ test("validates minimum and maximum width and height, including reversed ranges"
     ]), /^SyntaxError: panel\.css:7 min-height .* exceeds max-height/);
 });
 
+test("accepts intrinsic widths alongside limits and CSS variable fallbacks", () => {
+    for (const width of ["fit-content", "min-content", "max-content"]) {
+        assert.deepEqual(compile([["width", width], ["min-width", "64px"], ["max-width", "200px"]]), {
+            width, minWidth: 64, maxWidth: 200,
+        });
+    }
+    assert.equal(single("width", "var(--control-width, fit-content)").width, "fit-content");
+    assert.deepEqual(single("width", "104px"), { width: 104 });
+});
+
 test("compiles absolute position, inset shorthand and the individual bounds in declaration order", () => {
     assert.deepEqual(compile([
         ["position", "absolute"], ["left", "9px"], ["inset", "1px -2px 3px"], ["top", "0"], ["left", "4px"],
@@ -149,9 +159,39 @@ test("accepts a single quoted local URL or atlas using the same grammar in base 
             'url("textures/../tab.tga")', 'url("textures/%2e%2e/tab.tga")', 'url("textures\\..\\tab.tga")',
             'url("textures//tab.tga")', 'url("tab.tga?query")', 'url("tab.tga#fragment")', 'url("tab.tga"), atlas(other)',
             'url("tab.tga") center', 'url("")', "url(tab.tga)", "atlas()", 'atlas("x/y")', 'atlas("x y")',
-            "linear-gradient(#123456, #ffffff)", "none",
+            "linear-gradient(45deg, #123456, #ffffff)", "none",
         ]) assert.throws(() => single("background-image", value, { state }), /Invalid value for background-image/, value);
     }
+});
+
+test("compiles cardinal background gradients with live color stop variables", () => {
+    const tokens = new Map([["--ink", "#a10020"]]);
+    for (const state of [false, true]) {
+        assert.deepEqual(single("background-image", "linear-gradient(to right, var(--ink), rgba(0, 0, 0, 0))", { state, tokens }), {
+            backgroundImage: { gradient: { axis: "HORIZONTAL", min: "var(--ink, #a10020)", max: "#00000000" } },
+        });
+    }
+    assert.deepEqual(single("background-image", "linear-gradient(black, white)"), {
+        backgroundImage: { gradient: { axis: "VERTICAL", min: "#ffffff", max: "#000000" } },
+    });
+    for (const source of ["linear-gradient(black)", "linear-gradient(black, white, black)",
+        "linear-gradient(black 25%, white)", "linear-gradient(var(--missing), white)"]) {
+        assert.throws(() => single("background-image", source), /Invalid value for|Unknown token/);
+    }
+});
+
+test("compiles static alpha masks with CSS percentage stop placement", () => {
+    assert.deepEqual(single("mask-image", 'url("Assets/Art/Moon.tga")'), { maskImage: { path: "Assets/Art/Moon.tga" } });
+    assert.deepEqual(single("mask-image", "linear-gradient(to bottom, transparent, black 22%, white, black 86%, transparent)"), {
+        maskImage: { gradient: { axis: "VERTICAL", reverse: true, stops: [
+            { position: 0, alpha: 0 }, { position: 0.22, alpha: 255 }, { position: 0.54, alpha: 255 },
+            { position: 0.86, alpha: 255 }, { position: 1, alpha: 0 },
+        ] } },
+    });
+    for (const source of ['url("../outside.tga")', "linear-gradient(black 120%, white)", "linear-gradient(black)", "atlas(Moon)"]) {
+        assert.throws(() => single("mask-image", source), /Invalid value for mask-image/);
+    }
+    assert.throws(() => single("mask-image", 'url("Moon.tga")', { state: true }), /Unsupported property mask-image/);
 });
 
 test("validates typography properties and registered font weights", () => {
@@ -312,7 +352,7 @@ test("checks typed token defaults and restricted calc operands and results", () 
         ["width", "calc(var(--space) * 2px)"], ["width", "calc(var(--space) + var(--space))"],
         ["width", "calc(var(--space) + 2px - 2px)"], ["width", "calc(var(--space)+2px)"],
         ["width", "calc(2px + var(--space))"], ["width", "calc(calc(var(--space) + 2px) + 2px)"],
-        ["width", "var(--space, 5px)"], ["width", "var(--space)px"], ["color", "calc(var(--ink) + 2)"],
+        ["width", "var(--missing, #123456)"], ["width", "var(--space)px"], ["color", "calc(var(--ink) + 2)"],
         ["border-radius", "calc(var(--round) + 0px)"], ["opacity", "calc(var(--number) + .75)"],
     ]) assert.throws(() => single(prop, value, options), /Invalid value for/, prop + " " + value);
     for (const [prop, value] of [

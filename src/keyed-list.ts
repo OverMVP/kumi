@@ -1,3 +1,4 @@
+import { captureContexts, withContexts } from "./context";
 import type { Element, ElementKey, UIElement } from "./elements";
 import type { OwnedArray, OwnedMap, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "./owned-collections";
 import { withReactiveScope } from "./reactive-scope";
@@ -226,7 +227,8 @@ interface MapRow<Item, View> {
 
 function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapInput<Item>,
     render: (this: void, item: Item, index: number, key: Key) => UIElement,
-    parent: RuntimeScope, host: ListHost<View>, reorder: (this: void) => void): Result<MapRow<Item, View>> {
+    parent: RuntimeScope, host: ListHost<View>, reorder: (this: void) => void,
+    contexts: ReturnType<typeof captureContexts>): Result<MapRow<Item, View>> {
     const scope = parent.fork();
     const input = ref(initial);
     let mounted: Row<View> | undefined;
@@ -235,10 +237,10 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
     const subscription = scope.watch(() => {
         const { item, index } = input.value;
         const candidate = scope.fork();
-        const result = withReactiveScope(candidate, () => {
+        const result = withContexts(contexts, () => withReactiveScope(candidate, () => {
             const node = render(item, index, key);
             return node.key === key ? node : { ...node as OwnedRecord<UIElement>, key };
-        });
+        }));
         return { candidate, result };
     }, ({ candidate, result }) => {
         if (!result.ok) {
@@ -286,7 +288,7 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
 function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => readonly Item[],
     keyBy: (this: void, item: Item, index: number) => Key,
     render: (this: void, item: Item, index: number, key: Key) => UIElement,
-    usesIndex: boolean, scope: RuntimeScope, host: ListHost<View>): Failure | undefined {
+    usesIndex: boolean, scope: RuntimeScope, host: ListHost<View>, contexts: ReturnType<typeof captureContexts>): Failure | undefined {
     let rows = new Map<Key, MapRow<Item, View>>() as OwnedMap<Key, MapRow<Item, View>>;
     let orderPending = false;
 
@@ -326,7 +328,7 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
         for (const [key, input] of inputs) {
             let row = rows.get(key);
             if (!row) {
-                const mounted = mountMapRow(key, input, render, scope, host, reorder);
+                const mounted = mountMapRow(key, input, render, scope, host, reorder, contexts);
                 if (!mounted.ok) {
                     for (const staged of created) staged.dispose();
                     return mounted;
@@ -362,5 +364,6 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
 export function jsxMap<Item, Key extends ElementKey>(this: void, read: (this: void) => readonly Item[],
     keyBy: (this: void, item: Item, index: number) => Key,
     render: (this: void, item: Item, index: number, key: Key) => UIElement, usesIndex = false): Element<"keyedList"> {
-    return { kind: "keyedList", props: { mount: (scope, host) => mountMap(read, keyBy, render, usesIndex, scope, host) }, children: [] };
+    const contexts = captureContexts();
+    return { kind: "keyedList", props: { mount: (scope, host) => mountMap(read, keyBy, render, usesIndex, scope, host, contexts) }, children: [] };
 }

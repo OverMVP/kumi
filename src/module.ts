@@ -5,7 +5,7 @@ import type { RuntimeScope } from "./runtime";
 import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
 import type { OwnedReadonlyArray } from "./owned-collections";
 import { createStoreHost, openModuleStores, type AnyStoreFactory, type StoreHost } from "../state/setup-store";
-import { mountModuleUi, type ModuleUi } from "./module-ui";
+import { mountModuleUi, type ModuleReplacement, type ModuleUi } from "./module-ui";
 
 export interface ModuleContext<Services extends object> {
     readonly services: Readonly<Services>;
@@ -195,8 +195,11 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
             }
             const declarations = providers as OwnedReadonlyArray<ProviderDeclaration>;
             const owned = stores as OwnedReadonlyArray<AnyStoreFactory> | undefined;
+            const replacements = ui?.replaces as OwnedReadonlyArray<ModuleReplacement> | undefined;
+            const hasReplacements = replacements !== undefined && replacements.length > 0;
             const hasStores = owned !== undefined && owned.length > 0;
-            const hasUi = ui !== undefined && (ui.views !== undefined || ui.extensions !== undefined || ui.pages !== undefined || ui.window !== undefined);
+            const hasUi = ui !== undefined && (ui.views !== undefined || ui.replaces !== undefined
+                || ui.extensions !== undefined || ui.pages !== undefined || ui.window !== undefined);
             // Stores open after the providers, and UI mounts after the stores it reads.
             const ready = !hasStores && !hasUi ? undefined : (inject: (this: void, token: ServiceToken<object>) => Result<object>) => {
                 if (scope === undefined || hasStores && storeHost === undefined) return fail("Module " + id + " needs a module container");
@@ -206,7 +209,13 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                     const opened = openModuleStores(storeHost, id, owned, owning.value, inject);
                     if (!opened.ok) return opened;
                 }
-                return ui === undefined ? ok(undefined) : mountModuleUi(id, ui, owning.value);
+                if (ui === undefined) return ok(undefined);
+                if (!hasReplacements) return mountModuleUi(id, ui, owning.value);
+                if (lifecycle !== undefined) {
+                    lifecycle.add({ enable: active => mountModuleUi(id, ui, active) });
+                    return ok(undefined);
+                }
+                return mountModuleUi(id, ui, owning.value.fork());
             };
             const services = resolveProviders(id, declarations.map(provider => createServiceProvider(provider)), exports, imported,
                 hostInputs(resolve, scope), scope, lifecycle, ready);
