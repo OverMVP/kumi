@@ -225,6 +225,8 @@ interface NativeProps {
         disabled?: Binding<boolean>;
         checked?: Binding<boolean>;
         ref?: ElementRef<"button">;
+        /** Maximum pointer hold in seconds for onClick. Pointer drags also suppress onClick. */
+        clickMaxDuration?: number;
         secureAction?: Binding<ActionSlot | undefined>;
         /** Macro text run by a hardware click. Use this in place of `secureAction`. */
         secureMacro?: Binding<string | undefined>;
