@@ -1,6 +1,16 @@
 
 # Changelog
 
+## 0.4.0
+
+- **Styles.** CSS custom properties are enabled by default. Components can combine style classes with `clsx`, size controls to their contents, and use native gradients and alpha image masks.
+- **Rounded surfaces.** Rounded fills and borders share the physical pixel grid. An exact fill supplied by the host can also mask a CSS surface whose radius has no legacy Round texture.
+- **Motion.** Reactive slides, velocity-preserving springs, and staggered reveals support reduced motion. Components can read the active reduced-motion preference.
+- **Navigation.** Router links expose active state and preserve keyed navigation context.
+- **WoW controls.** Secure macro actions, custom cooldown swipes, and short-click detection are available in JSX. Cooldown bindings keep observing after an empty value.
+- **Cast identity.** `readUnitCast` preserves the client's optional GUID and cast-bar ID so event handlers can correlate updates and stops safely.
+- **Lifecycle and compilation.** Protected input is restored even if its coordinator closes first. Native control mounts and the compiler protect the Lua 5.1 limit of 60 upvalues per closure.
+
 ## 0.3.0
 
 0.3.0 is a new start for the public API. Read the [guides](docs/) for the new way to build an addon.
