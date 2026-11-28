@@ -264,7 +264,12 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             target.SetAllPoints(frame);
             hasMaskAnchor = true;
         }
-        for (const layer of layers) if (layer !== outline) attach(layer, target);
+        for (const layer of layers) {
+            if (layer === outline) continue;
+            // A square background already fits the frame. Sampling a stretched mask softens its edges.
+            if (radius === 0 && (layer === color || layer === image)) detach(layer, target);
+            else attach(layer, target);
+        }
         maskRadius = radius;
         return ok(undefined);
     }
@@ -537,10 +542,11 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             if (switching && outline !== undefined) shown(outline, false);
             restoreFill();
             sliceActive = false;
+            const canOverflow = logical.some(width => width > 1);
+            const masked = setMask(radius > 0 ? radius : canOverflow ? 0 : undefined);
+            if (!masked.ok) return masked;
             if (switching || radius !== previousRadius || !sameInsets(previousInsets, insets)) {
-                const masked = setMask(radius > 0 ? radius : insets.some(value => value > 0) ? 0 : undefined);
-                if (!masked.ok) return masked;
-                // Keep the side bands and outer mask. The corner texture provides only the inner cutout.
+                // A rounded corner texture provides only the inner cutout. The mask defines the outer edge.
                 const onePixel = pixel !== undefined && pixel > 0 && radius > pixel && combined && options.borderPaint?.width === 1
                     && logical[0] === 1 && logical[1] === 1 && logical[2] === 1 && logical[3] === 1;
                 const art = onePixel ? options.rounded?.resolveBorderCorner?.(Math.round(radius / pixel)) : undefined;

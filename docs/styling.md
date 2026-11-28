@@ -63,6 +63,8 @@ Use `width: fit-content` for a control that sizes to its label and padding. It r
 
 Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 11 and 12 pixels. The compiler reports any other property, and any value it cannot draw, with the file and line.
 
+Square fills and `1px` borders use solid paint across the whole box. For wider square borders, the rectangular clip applies to the border bands alone. An authored `mask-image` still applies to the background image.
+
 On an unprotected frame, a uniform rounded `1px` border can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat both fill and outline on the same pixel grid. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for an integer radius, including radii without a legacy Round texture.
 
 ## Gradients and image masks
