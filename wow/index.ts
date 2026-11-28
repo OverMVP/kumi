@@ -87,6 +87,7 @@ export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVar
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
 export { onCleanup, useCombat, useEvent, useNow, useSlashCommand } from "./hooks";
+export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;
