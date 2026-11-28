@@ -18,6 +18,8 @@ export type CommonScripts = {
     OnMouseDown: [button: string];
     OnMouseUp: [button: string];
     OnMouseWheel: [delta: number];
+    OnKeyDown: [key: string];
+    OnKeyUp: [key: string];
     OnDragStart: [button: string];
     OnDragStop: [];
 };
