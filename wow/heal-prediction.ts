@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "../src/result";
 import { createFrame, type Frame, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { api, isSecret, reveal, type SecretValue } from "./native";
 import { protectNative } from "./protect";
+import { setTextureFill } from "./texture-fill";
 
 type Amount = number | SecretValue<number>;
 type Mask = Parameters<Texture["AddMaskTexture"]>[0];
@@ -63,10 +64,7 @@ function paint(overlay: Overlay, fallback: Color, style?: HealPredictionStyle): 
     const assetChanged = color === undefined || overlay.asset !== asset;
     if (assetChanged) {
         const tiled = asset !== undefined;
-        if (tiled) overlay.fill.SetTexture(asset, "REPEAT", "REPEAT");
-        else overlay.fill.SetTexture(white);
-        overlay.fill.SetHorizTile(tiled);
-        overlay.fill.SetVertTile(tiled);
+        setTextureFill(overlay.fill, asset ?? white, tiled, tiled);
         overlay.asset = asset;
     }
     if (assetChanged || color === undefined || color[0] !== r || color[1] !== g || color[2] !== b || color[3] !== a) {
