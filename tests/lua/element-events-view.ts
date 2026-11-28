@@ -427,6 +427,31 @@ function protectedCleanup() {
     check(button.GetScript("OnClick") === previous && button.scriptWrites === 0 && !button.click && !button.propagate
         && Number(clicks) === 101 && Number(priorClicks) === 4 && calls[calls.length - 1] === "secure",
     "Remount disposal keeps the original secure script running and restores the input flags");
+
+    const combatWatcher = watcher;
+    function disposeAfterCoordinator(locked: boolean) {
+        const host = test.runtime.scope();
+        const view = value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {},
+            createElement("button", { value: "Protected", propagateClicks: true, onClick: () => { clicks++; } }),
+        ), {
+            createButton: () => native,
+            elementEvents: { coordinator: { scope: host, watch: () => error("Outside watching is not needed") } },
+        }));
+        check(button.click && button.propagate, "Install the input flags with the coordinator alive");
+        test.combat(locked);
+        host.dispose();
+        view.dispose();
+        if (locked) {
+            check(button.click && button.propagate && test.errors.length === 0, "Queue rollback on a live scope");
+            test.combat(false);
+            combatWatcher.Fire("OnEvent", "PLAYER_REGEN_ENABLED");
+            test.drain();
+        }
+        check(button.GetScript("OnClick") === previous && !button.click && !button.propagate && test.errors.length === 0,
+            "Restore the original input after the coordinator's scope has already closed");
+    }
+    disposeAfterCoordinator(false);
+    disposeAfterCoordinator(true);
 }
 
 function shortClickGesture() {
