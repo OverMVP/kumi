@@ -214,6 +214,8 @@ interface NativeProps {
         max: Binding<StatusBarValue>;
         value: Binding<StatusBarValue>;
         smooth?: boolean;
+        /** Change the key when a new source owns the bar or an opaque range changes. */
+        resetKey?: Binding<number>;
         ref?: ElementRef<"statusbar">;
     };
     button: ElementLayout<"button"> & ElementEvents & {

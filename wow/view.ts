@@ -1,4 +1,4 @@
-import type { Anchor, Binding, CooldownValue, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StatusBarValue, StyleClass, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, CooldownValue, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
@@ -28,6 +28,7 @@ import { mountScrollView, type CreateScrollArea, type ScrollArea } from "./scrol
 import { bindButtonDrag } from "./button-drag";
 import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
 import { bindSecureUnit } from "./unit-button";
+import { bindStatusBar } from "./status-bar";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
 import { hookScript, hookSecureMethod } from "./native-hooks";
@@ -54,7 +55,6 @@ type Layout = Pick<Element<"frame">["props"], "width" | "height" | "fullWidth" |
     unanchored?: boolean;
 };
 type StatusBarProps = Element<"statusbar">["props"];
-type NativeStatusBarValue = Parameters<StatusBar["SetValue"]>[0];
 type NativeChildren = OwnedArray<UIElement>;
 const headingSizes = [24, 20, 18, 16, 14, 12] as const;
 
@@ -478,47 +478,6 @@ function mountBackground(frame: Frame, color: string | undefined, scope: Runtime
         texture.SetColorTexture(channels[0], channels[1], channels[2], channels[3]);
         texture.Show();
     });
-}
-
-/** Box a WoW number so application refs can publish it without comparing the number. */
-export function statusBarValue(this: void, value: NativeStatusBarValue): StatusBarValue {
-    return { nativeValue: value } as StatusBarValue;
-}
-
-function readStatusBarBinding(binding: Binding<StatusBarValue>): Result<StatusBarValue> {
-    if (typeof binding === "number" || "nativeValue" in binding) return ok(binding);
-    const value = binding.value;
-    return typeof value === "object" && "ok" in value ? value : ok(value);
-}
-
-function unwrapStatusBarValue(value: StatusBarValue): NativeStatusBarValue {
-    return typeof value === "number" ? value : value.nativeValue as NativeStatusBarValue;
-}
-
-function bindStatusBar(scope: RuntimeScope, bar: StatusBar, { min, max, value, smooth }: StatusBarProps): Failure | undefined {
-    const interpolation = smooth ? api.Enum?.StatusBarInterpolation?.ExponentialEaseOut : undefined;
-    let previousMin: StatusBarValue | undefined;
-    let previousMax: StatusBarValue | undefined;
-    let previousValue: StatusBarValue | undefined;
-    const subscription = scope.watchEffect(() => {
-        const nextMin = readStatusBarBinding(min);
-        const nextMax = readStatusBarBinding(max);
-        const nextValue = readStatusBarBinding(value);
-        if (!nextMin.ok) return nextMin;
-        if (!nextMax.ok) return nextMax;
-        if (!nextValue.ok) return nextValue;
-
-        // Compare plain numbers and wrapper identities only. The payload reaches native setters directly.
-        const boundsChanged = previousMin !== nextMin.value || previousMax !== nextMax.value;
-        if (boundsChanged) bar.SetMinMaxValues(unwrapStatusBarValue(nextMin.value), unwrapStatusBarValue(nextMax.value));
-        if (boundsChanged || previousValue !== nextValue.value) {
-            bar.SetValue(unwrapStatusBarValue(nextValue.value), interpolation);
-        }
-        previousMin = nextMin.value;
-        previousMax = nextMax.value;
-        previousValue = nextValue.value;
-    });
-    return subscription.ok ? undefined : subscription;
 }
 
 function onlyChild(node: Element<"transition">) {
@@ -1446,7 +1405,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "statusbar", bar, node.props);
             options?.statusbar?.(bar, node.props, scope);
-            return bindStatusBar(scope, bar, node.props)
+            return bindStatusBar(scope, bar, node.props, options.reduceMotion)
                 ?? bindNativeTint(scope, style, paint, options, (r, g, b, a) => bar.SetStatusBarColor(r, g, b, a),
                     () => captureStatusBarTint(bar), motion, environment, liveStyle)
                 ?? bindFramePaint(bar, style, paint, scope, options, motion, environment, liveStyle)

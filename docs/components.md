@@ -52,6 +52,16 @@ Rules for every component:
 | `scrollview` | A scrolling area. |
 | `statusbar` | A progress bar. |
 
+### Smooth progress bars
+
+```tsx
+<statusbar min={0} max={maxHealth} value={health} smooth resetKey={unitRevision} />
+```
+
+`smooth` uses the client's native interpolation for value changes. The first value and changes to the range or `resetKey` apply immediately. Change the key in the same batch as the other bindings when a different source takes over the bar. An app theme's `reduceMotion` policy stops any running interpolation and applies the latest value immediately. Clients without native interpolation also apply values immediately.
+
+Use `statusBarValue` from `@kumi/wow` to pass opaque WoW numbers into these bindings. Keep the same wrapper for an opaque bound until its source or range changes.
+
 ## Lists
 
 Write a list with `.map` over a ref's value. Give each row a stable `key`:
