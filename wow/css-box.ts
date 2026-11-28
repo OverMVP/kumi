@@ -117,7 +117,7 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
     if (!content.ok) return content;
     if (overflow !== "scroll") return ok({ frame: content.value, layout });
 
-    const scroll = mountScrollView(content.value, scope, { contentHeight: 1 }, createScroll);
+    const scroll = mountScrollView(content.value, scope, { contentHeight: 1 }, createScroll, true);
     if (scroll.failure !== undefined) return scroll.failure;
     scroll.frame.SetAllPoints(content.value);
     const display = style.display === "grid" ? "grid" : "flex";
@@ -137,9 +137,12 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
         scroll.frame.SetContentHeight(Math.max(1, next));
     }, scope);
     if (!resize.ok) return resize;
-    // A host can wrap the viewport in a wider frame that owns padding and the scrollbar.
-    const viewport = (reveal(scroll.content.GetParent()) as FrameParent | undefined) ?? scroll.frame;
-    const root = mountLayoutRoot(scroll.content, viewport, { style: contentStyle, fullWidth: true }, scope, undefined, stageInitial);
+    // The default viewport fills the CSS box. Read that box directly, including when the
+    // native ScrollFrame has yet to resolve its anchors during staged mounting.
+    // A custom host may reserve part of the CSS box for its scrollbar.
+    const widthOwner = createScroll === undefined ? content.value
+        : (reveal(scroll.content.GetParent()) as FrameParent | undefined) ?? scroll.frame;
+    const root = mountLayoutRoot(scroll.content, widthOwner, { style: contentStyle, fullWidth: true }, scope, undefined, stageInitial);
     if (!root.ok) return root;
     scroll.notifyVisible();
     return ok({ frame: scroll.content, layout: root.value.group });
