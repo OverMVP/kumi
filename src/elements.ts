@@ -230,6 +230,8 @@ interface NativeProps {
         secureAction?: Binding<ActionSlot | undefined>;
         /** Macro text run by a hardware click. Use this in place of `secureAction`. */
         secureMacro?: Binding<string | undefined>;
+        /** Select this unit on a left click. The client tracks unit visibility through combat. */
+        secureUnit?: string;
         /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
         deferContentUntilShown?: true;
         /** Lay out this keyed button directly in its parent CSS container. */
