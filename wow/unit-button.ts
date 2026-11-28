@@ -16,17 +16,18 @@ const secureTemplate = "SecureUnitButtonTemplate";
 const pingTemplate = "PingableUnitFrameTemplate";
 let unitTemplate: string | undefined;
 
-function configureTarget(button: Button, unit: string) {
+function configureUnit(button: Button, unit: string, menu: boolean) {
     button.SetAttribute("unit", unit);
     button.SetAttribute("*type1", "target");
+    if (menu) button.SetAttribute("*type2", "togglemenu");
 }
 
 /** Configure the secure button allocated by the JSX renderer. */
-export function bindSecureUnit(button: Button, scope: RuntimeScope, unit: string): Failure | undefined {
+export function bindSecureUnit(button: Button, scope: RuntimeScope, unit: string, menu = false): Failure | undefined {
     if (isSecret(unit) || typeof unit !== "string" || luaString.match(unit, "^[a-z][a-z0-9]*$") === undefined) {
         return fail("A secure unit button needs a readable unit token");
     }
-    configureTarget(button, unit);
+    configureUnit(button, unit, menu);
     const clicks = button as Button & { SetAttribute(this: object, key: string, value: boolean): void };
     clicks.SetAttribute("useOnKeyDown", false);
     button.RegisterForClicks("LeftButtonUp", "RightButtonUp");
@@ -52,8 +53,7 @@ export function createSecureUnitButton(this: void, parent: FrameParent, { unit, 
     return protect(() => {
         const button = createFrame("Button", name, parent, templateFor(pingable));
         // The ping mixin must resolve the token from the secure attribute.
-        configureTarget(button, unit);
-        button.SetAttribute("*type2", "togglemenu");
+        configureUnit(button, unit, true);
         button.RegisterForClicks("AnyUp");
         return button;
     });

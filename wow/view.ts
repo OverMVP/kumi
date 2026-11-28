@@ -984,10 +984,11 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
-    const { secureAction, secureMacro, secureUnit, onReceiveDrag } = node.props;
+    const { secureAction, secureMacro, secureUnit, secureUnitMenu, onReceiveDrag } = node.props;
     if (secureAction !== undefined && (secureMacro !== undefined || secureUnit !== undefined)
         || secureMacro !== undefined && secureUnit !== undefined) return fail("A button can have only one secure action");
     if (secureUnit !== undefined && node.props.shown !== undefined) return fail("A secure unit button owns its visibility");
+    if (secureUnitMenu === true && secureUnit === undefined) return fail("A secure unit menu needs secureUnit");
     const secure = secureAction !== undefined || secureMacro !== undefined || secureUnit !== undefined;
     if (secure && !unlockedActionSlot()) return fail("Secure action buttons must mount outside combat");
     const plain = unstyled === true || secure;
@@ -1051,7 +1052,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     const logical = mountViewNode(scope, group, "button", button, node.props);
     const action = secureAction !== undefined ? bindSecureAction(button, scope, secureAction, onReceiveDrag)
         : secureMacro !== undefined ? bindSecureMacro(button, scope, secureMacro) ?? listenForDrop(button, scope, onReceiveDrag)
-        : secureUnit !== undefined ? bindSecureUnit(button, scope, secureUnit) : listenForDrop(button, scope, onReceiveDrag);
+        : secureUnit !== undefined ? bindSecureUnit(button, scope, secureUnit, secureUnitMenu === true) : listenForDrop(button, scope, onReceiveDrag);
     if (action !== undefined) return action;
     const move = bindButtonMove(button, scope, node.props);
     if (move !== undefined) return move;
