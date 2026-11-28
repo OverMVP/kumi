@@ -24,6 +24,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Keep new mechanics reusable and public API additions focused on the capability they expose. Ask the maintainer when the public contract or its compatibility implications are unclear.
 - Declare Blizzard UI takeovers in the module manifest with `replaces`. Each target-specific adapter must hide the displaced frame and unregister all its events, and restore its original visibility and event subscriptions, including unit filters. Keep shared event drivers intact when the module replaces only a visual frame. Kumi orders the callbacks around view mounting and combat lockdown.
 - Use `combatUpdates: true` only for mounted, unprotected JSX views that update their own visuals. Secure actions, secure templates, native slots and mutations of protected game frames use the existing protected lifecycle. Replacement adapters still wait for combat to end.
+- Use `setTextureFill` for repeating native fill textures so the sampling mode and tile flags agree.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
 
