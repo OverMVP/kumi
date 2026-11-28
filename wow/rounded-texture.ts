@@ -21,7 +21,7 @@ export interface RoundedTextureOptions {
     readonly stretched?: number;
     /** Resolve a sliced outline with a one-texel stroke at the requested physical radius. */
     resolveBorderOutline?(this: void, radius: number): TextureAsset | undefined;
-    /** Optional matching solid fill. Both pieces are drawn on the same physical pixel grid. */
+    /** Matching solid fill on the physical pixel grid. Also provides exact CSS masks for integer radii. */
     resolveBorderFill?(this: void, radius: number): TextureAsset | undefined;
     /** Resolve the inner cutout for a one-texel stroke at an integer display radius. */
     resolveBorderCorner?(this: void, radius: number): RoundedBorderCorner | undefined;
@@ -123,10 +123,12 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
     }
 
     function applyExact(texture: SliceTexture, radius: number, wrap?: string): boolean {
-        if (stretched === undefined || !rounded.includes(radius) || typeof texture.SetTextureSliceMargins !== "function"
+        if (stretched === undefined || typeof texture.SetTextureSliceMargins !== "function"
             || typeof texture.SetTextureSliceMode !== "function") return false;
         const prefix = directory === undefined ? "" : directory() + "Round";
-        return setArt(texture, readArt(prefix, radius, false), radius, wrap);
+        if (rounded.includes(radius) && setArt(texture, readArt(prefix, radius, false), radius, wrap)) return true;
+        return Number.isFinite(radius) && radius > 0 && Math.floor(radius) === radius
+            && setArt(texture, resolveBorderFill?.(radius), radius, wrap);
     }
 
     function applyMask(this: void, mask: FillMask, radius: number): boolean {
