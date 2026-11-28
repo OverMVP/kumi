@@ -26,6 +26,16 @@ import styles from "@kumi/styles/modules/greeting/ui/Greeting";
 <div className={[styles.card, styles.compact]} />   // several classes, later ones win
 ```
 
+Use `clsx` from `@kumi/core` to compose conditional classes:
+
+```tsx
+import { clsx } from "@kumi/core";
+
+<div className={clsx(styles.card, compact && styles.compact, props.className)} />
+```
+
+`clsx` keeps generated style objects and ordinary class-name strings in argument order. It flattens nested arrays and skips empty strings, booleans, `null` and `undefined`. On the native host, the generated style objects carry paint and layout declarations. Later classes override earlier base declarations, followed by inline `style`. For matching state rules, more conditions take precedence. At equal specificity, `:disabled` takes precedence, then the later rule wins.
+
 Import the compiled module from `@kumi/styles/<path under src>` without the module suffix. Run `npm run check` after adding a stylesheet to generate its types.
 
 ## What you can use
