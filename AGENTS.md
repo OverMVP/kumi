@@ -27,6 +27,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use `setTextureFill` for repeating native fill textures so the sampling mode and tile flags agree.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
+- Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version). Verify the matching npm archive, GitHub tag and branches, then update and check the affected addon consumers before marking a release complete.
 
 ## Checks
 
