@@ -9,6 +9,7 @@ import type { ElementEventCoordinator } from "./element-event-coordinator";
 import type { Button, CommonScripts, Frame } from "./frames";
 import { hookButtonClick, hookScript } from "./native-hooks";
 import { api, isSecret, reveal } from "./native";
+import { createPointerClickGate } from "./pointer-click";
 import { createProtectedLayoutUpdate } from "./protected-layout";
 import { protect } from "./protect";
 import { hitViewNode, type LogicalNode } from "./view-nodes";
@@ -27,7 +28,7 @@ export interface ElementStyleInput {
     set(this: void, state: StyleState, active: boolean): void;
 }
 
-type ElementInput = ElementEvents & { onShow?(this: void): void; onHide?(this: void): void };
+type ElementInput = ElementEvents & { clickMaxDuration?: number; onShow?(this: void): void; onHide?(this: void): void };
 type HitRegion = Pick<Frame, "IsVisible" | "IsMouseOver" | "IsForbidden">;
 type HitCandidate = Partial<HitRegion> & { mouseHit?(this: object): boolean | undefined; value?: HitCandidate };
 type ScopeFactory = (this: void) => RuntimeScope;
@@ -104,6 +105,12 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
     if (!hasElementInput(input) && !hover && !activeStyle && disabledStyle === undefined) return;
     if (!canChange(frame)) return fail("Element input target is inaccessible or restricted");
     if (input.tooltip !== undefined && host?.tooltip === undefined) return fail("Element tooltip requires the host tooltip port");
+    const clickMaxDuration = input.clickMaxDuration;
+    if (clickMaxDuration !== undefined && (!Number.isFinite(clickMaxDuration) || clickMaxDuration <= 0)) {
+        return fail("Button clickMaxDuration must be a positive number of seconds");
+    }
+    const gate = button !== undefined && input.onClick !== undefined && clickMaxDuration !== undefined
+        ? createPointerClickGate(clickMaxDuration) : undefined;
     const outside = input.onClickOutside !== undefined || input.onDismiss !== undefined || input.ignoreOutside === true;
     const coordinator = host?.coordinator;
     if (outside && coordinator === undefined) return fail("Outside dismissal requires the shared element event coordinator");
@@ -121,14 +128,14 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
 
     const restorers = ownedArray<Cancel>();
     const motion = hover || activeStyle || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined || input.tooltip !== undefined;
-    const pressed = activeStyle || (button === undefined && input.onClick !== undefined) ? ownedSet<MouseButton>() : undefined;
+    const pressed = activeStyle || gate !== undefined || (button === undefined && input.onClick !== undefined) ? ownedSet<MouseButton>() : undefined;
     const observesVisibility = pressed !== undefined || outside || input.onShow !== undefined || input.onHide !== undefined
         || input.tooltip !== undefined || hover;
     let hoveredTip: Cancel | undefined;
     let visible = false;
     let active = true;
     let ownCleanup: RuntimeScope | undefined;
-    let request: ((this: void) => Result<void>) | undefined;
+    let deferred: { readonly scope: RuntimeScope; readonly request: (this: void) => Result<void> } | undefined;
 
     function live() { return active && owner.isActive(); }
 
@@ -147,6 +154,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         const visibleValue = typeof frame.IsVisible === "function" ? reveal(frame.IsVisible()) : reveal(frame.IsShown());
         const shown = visibleValue === true;
         if (!shown) {
+            gate?.clear();
             if (pressed !== undefined) pressed.clear();
             if (activeStyle) style?.set("active", false);
             if (hover) style?.set("hover", false);
@@ -185,7 +193,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         restorers.length = 0;
         const temporary = ownCleanup;
         ownCleanup = undefined;
-        request = undefined;
+        deferred = undefined;
         temporary?.dispose();
         return failure;
     }
@@ -215,7 +223,7 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 handler => hookButtonClick(button, handler, owner), (_self, raw) => {
                     if (!live() || isSecret(raw)) return;
                     const event = readClickEvent(raw === undefined ? "LeftButton" : raw);
-                    if (event !== undefined) click(event);
+                    if (event !== undefined && (gate === undefined || gate.accept(event.button))) click(event);
                 }, hookOnly, restorers);
             if (failure !== undefined) return failure;
         }
@@ -224,16 +232,20 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 if (!live() || reveal(frame.IsMouseOver()) !== true) return;
                 const key = readMouseButton(raw);
                 if (key === undefined) return;
+                gate?.press(key);
                 pressed.add(key);
                 if (activeStyle) style?.set("active", true);
             }) ?? listen("OnDragStart", () => {
                 if (!live()) return;
+                gate?.drag();
                 pressed.clear();
                 if (activeStyle) style?.set("active", false);
             }) ?? listen("OnMouseUp", (_self, raw) => {
                 if (!live()) return;
                 const key = readMouseButton(raw);
-                if (key === undefined || !pressed.delete(key)) return;
+                if (key === undefined) return;
+                gate?.release(key);
+                if (!pressed.delete(key)) return;
                 const over = reveal(frame.IsMouseOver()) === true;
                 if (activeStyle) style?.set("active", over && pressed.size > 0);
                 if (button !== undefined || input.onClick === undefined || !over || reveal(frame.IsDragging?.()) === true) return;
@@ -292,13 +304,18 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
 
     function reconcile(): Result<void> {
         if (protectedFrame(frame)) {
-            if (request === undefined) {
-                const lifetime = coordinator?.scope ?? (ownCleanup = newScope());
+            if (deferred === undefined || !deferred.scope.isActive()) {
+                const hostScope = coordinator?.scope;
+                const lifetime = hostScope?.isActive() === true ? hostScope : (ownCleanup = newScope());
                 const queue = createProtectedLayoutUpdate(update, { scope: lifetime, label: "Element input scripts" });
-                if (!queue.ok) { ownCleanup?.dispose(); return queue; }
-                request = queue.value.request;
+                if (!queue.ok) {
+                    ownCleanup?.dispose();
+                    ownCleanup = undefined;
+                    return queue;
+                }
+                deferred = { scope: lifetime, request: queue.value.request };
             }
-            return request();
+            return deferred.request();
         }
         const configured = protect(update);
         return configured.ok ? configured.value ?? ok(undefined) : configured;
@@ -308,8 +325,11 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
         active = false;
         closeTip();
         lease?.cancel();
-        if (restorers.length === 0 && request === undefined) return;
-        report(request?.() ?? reconcile());
+        if (restorers.length === 0) {
+            report(restore());
+            return;
+        }
+        report(deferred?.scope.isActive() === true ? deferred.request() : reconcile());
     });
     if (!cleanup.ok) return cleanup;
     const result = reconcile();

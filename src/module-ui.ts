@@ -16,6 +16,16 @@ export interface ModuleView {
     readonly component: ViewComponent;
     /** The frame strata of the view's root, `"MEDIUM"` by default. */
     readonly strata?: string;
+    /** Allow an already mounted, unprotected visual tree to update during combat. */
+    readonly combatUpdates?: true;
+}
+
+/** A synchronous WoW adapter for the native UI displaced by a module's views. */
+export interface ModuleReplacement {
+    /** Capture the native state, hide the frame and unregister its events. */
+    readonly disable: (this: void) => Result<void> | void;
+    /** Restore the captured state, including after an incomplete disable. */
+    readonly restore: (this: void) => Result<void> | void;
 }
 
 /** A page a module adds to the addon window while it is active. */
@@ -45,6 +55,7 @@ export interface ModuleWindow {
 /** UI a module contributes. Kumi mounts and removes it with the module. */
 export interface ModuleUi {
     readonly views?: readonly (ViewComponent | ModuleView)[];
+    readonly replaces?: readonly ModuleReplacement[];
     readonly extensions?: Readonly<Record<string, ExtensionComponent | readonly ExtensionComponent[]>>;
     readonly pages?: readonly ModulePage[];
     readonly window?: ModuleWindow;
@@ -97,6 +108,12 @@ export function modulePages(this: void): ReadonlyRef<readonly ModulePage[]> {
 
 /** @internal Register a module's extensions and pages, then let the platform mount its views and window. */
 export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
+    const views = ui.views as OwnedReadonlyArray<ViewComponent | ModuleView> | undefined;
+    const replaces = ui.replaces as OwnedReadonlyArray<ModuleReplacement> | undefined;
+    const hasViews = views !== undefined && views.length > 0;
+    const hasReplacements = replaces !== undefined && replaces.length > 0;
+    if (hasReplacements && !hasViews) return fail("Module " + id + ": replaces requires at least one view");
+
     const extensions = ui.extensions;
     if (extensions !== undefined) {
         for (const name of Object.keys(extensions)) {
@@ -126,8 +143,7 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
         });
         if (!removed.ok) return removed;
     }
-    const views = ui.views as OwnedReadonlyArray<ViewComponent | ModuleView> | undefined;
-    if ((views === undefined || views.length === 0) && ui.window === undefined) return ok(undefined);
+    if (!hasViews && ui.window === undefined) return ok(undefined);
     if (platform === undefined) return fail("Module " + id + " declares views or a window. Start the addon with startAddon.");
     return platform(id, ui, scope);
 }

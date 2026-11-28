@@ -1,0 +1,13 @@
+:root {
+    --color-panel: #101721;
+    --color-header: #17212e;
+    --color-control: #1b2533;
+    --color-raised: #263345;
+    --color-line: #405168;
+    --color-edge: #536682;
+    --color-text: #edf2fb;
+    --color-muted: #a7bdd3;
+    --color-gold: #efbf68;
+    --color-gold-dark: #936222;
+    --color-selected: #483921;
+}

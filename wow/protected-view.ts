@@ -6,8 +6,9 @@ import { formatFailure, ok, type Failure, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
 import { unlockedActionSlot } from "./action-button";
 import { clock } from "./clock";
+import { canAccessRegion } from "./frame-access";
 import type { Frame } from "./frames";
-import { api } from "./native";
+import { api, reveal } from "./native";
 import { physicalPixel } from "./pixel";
 import { protect } from "./protect";
 import { createProtectedLayoutUpdate } from "./protected-layout";
@@ -19,24 +20,36 @@ interface ProtectedView {
     refreshDisplay(this: void): Result<void>;
 }
 
+export interface ProtectedViewOptions extends Omit<NativeViewOptions, "unprotectedOnly"> {
+    /** Opt in to combat updates for an unprotected visual tree after it mounts. */
+    readonly combatUpdates?: true;
+}
+
 function report(error: Failure) {
     api.geterrorhandler()(formatFailure(error));
 }
 
-/** Run only invalidated JSX effects when a protected view may write to the client. */
+function canUpdateInCombat(frame: Frame): boolean {
+    if (!canAccessRegion(frame)) return false;
+    const [state] = frame.IsProtected();
+    return reveal(state) === false;
+}
+
+/** Mount and dispose out of combat. An opted-in visual view can update while its root stays unprotected. */
 export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScope,
     render: (this: void, scope: RuntimeScope, refresh: ProtectedView["refresh"], pixel: ReadonlyRef<number>) => UIElement,
-    options: NativeViewOptions = {}): Result<ProtectedView> {
+    options: ProtectedViewOptions = {}): Result<ProtectedView> {
     type Mount = Extract<ReturnType<typeof mountNative>, { ok: true }>["value"];
     let view: Mount | undefined;
     const pixel = ref(physicalPixel(api.UIParent as Frame));
     const key = {};
     let measure = false;
     let flush = false;
+    let refreshingInCombat = false;
 
     function drive() {
         if (!owner.isActive()) return;
-        const updated = update.request();
+        const updated = requestUpdate();
         if (!updated.ok) return updated;
     }
 
@@ -54,19 +67,25 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         },
     };
     const runtime = createRuntime(clock, report, protect, { driver });
+
+    function refreshMounted(mounted: Mount) {
+        if (measure) {
+            pixel.value = physicalPixel(mounted.frame as Frame);
+            measure = false;
+        }
+        const urgent = flush;
+        flush = false;
+        runtime.frameJobs.step(urgent);
+    }
+
     const guarded = createProtectedLayoutUpdate(() => {
         if (view !== undefined) {
-            if (measure) {
-                pixel.value = physicalPixel(view.frame as Frame);
-                measure = false;
-            }
-            const urgent = flush;
-            flush = false;
-            runtime.frameJobs.step(urgent);
+            refreshMounted(view);
             return;
         }
         const mounted = mountNative(api.UIParent, runtime, scope => render(scope, refresh, pixel), {
             ...options as OwnedRecord<NativeViewOptions>, bindings: undefined, initialLayout: "sync",
+            unprotectedOnly: options.combatUpdates,
         });
         if (!mounted.ok) return mounted;
         view = mounted.value;
@@ -76,7 +95,24 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     }, { scope: owner, label: "Protected JSX view" });
     if (!guarded.ok) return guarded;
     const update = guarded.value;
-    const refresh = () => { flush = true; return update.request(); };
+
+    function requestUpdate(): Result<void> {
+        const mounted = view;
+        if (!owner.isActive() || mounted === undefined || options.combatUpdates !== true
+            || reveal(api.InCombatLockdown()) !== true || !canUpdateInCombat(mounted.frame as Frame)) {
+            return update.request();
+        }
+        if (refreshingInCombat) {
+            owner.frameJobs.queue(key, drive);
+            return ok(undefined);
+        }
+        refreshingInCombat = true;
+        const refreshed = protect(() => refreshMounted(mounted));
+        refreshingInCombat = false;
+        return refreshed;
+    }
+
+    const refresh = () => { flush = true; return requestUpdate(); };
 
     const subscription = owner.onDispose(() => {
         owner.frameJobs.cancel(key);
@@ -98,6 +134,6 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     const mounted = refresh();
     return mounted.ok ? ok({
         refresh,
-        refreshDisplay: () => { measure = true; return update.request(); },
+        refreshDisplay: () => { measure = true; return requestUpdate(); },
     }) : mounted;
 }

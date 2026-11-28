@@ -10,6 +10,7 @@ import { prepareStyleStates, type StatePaint, type StateStyleVariant, type Style
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
 import type { TransitionOptions } from "../src/transition";
 import type { RGBA } from "../utils/colors";
+import { createBackgroundPainter } from "./css-background-image";
 import { readCssColor } from "./css-color";
 import type { ElementStyleInput } from "./element-events";
 import { borderSides, type CssSurface } from "./css-surfaces";
@@ -231,25 +232,15 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
     }
     if (state?.usesBackgroundImage === true || surface.base?.backgroundImage !== undefined) {
         const background = surface.css === undefined ? layer(surface, -7) : undefined;
-        let previous: StatePaint["backgroundImage"];
         background?.Hide();
+        if (background !== undefined) scope.onDispose(() => background.Hide());
+        const draw = surface.css?.setBackgroundImage ?? createBackgroundPainter(background!, visible => background!.SetShown(visible), options.environment);
         const observed = scope.watchEffect(() => {
             const appearance = state?.evaluate() ?? ok(empty);
             if (!appearance.ok) return appearance;
             const image = appearance.value.backgroundImage ?? (options.liveStyle?.() ?? base)?.backgroundImage;
-            if (image === previous) return;
-            previous = image;
-            if (surface.css !== undefined) {
-                surface.css.setBackgroundImage(image);
-                return;
-            }
-            if (background === undefined) return;
-            if (image === undefined) background.Hide();
-            else if ("path" in image) background.SetShown(background.SetTexture(image.path.split("/").join("\\")));
-            else {
-                background.SetAtlas(image.atlas, false);
-                background.Show();
-            }
+            const drawn = draw(image);
+            if (!drawn.ok) return drawn;
         });
         if (!observed.ok) return observed;
     }

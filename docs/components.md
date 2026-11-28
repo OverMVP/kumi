@@ -76,6 +76,8 @@ Use `shown` with a boolean binding. The element keeps its state while hidden.
 
 `onClick`, `onPointerEnter`, `onPointerLeave` on frames, text, images and buttons. Buttons also have `onMove`, `onMoveEnd`, `onMoveCancel` to drag, and `onReceiveDrag` to accept a dragged item or spell. Inputs have `onChange`, `onBlur`, `onEnter`, `onEscape`.
 
+Use `<button clickMaxDuration={0.45} onClick={toggle} onMove={move} onMoveEnd={save} />` for a handle that opens on a short click and moves on drag. The duration is in seconds. A dragged pointer gesture or a hold beyond this duration skips the application's `onClick` handler. Native secure actions keep their normal click behavior.
+
 ## Extension points
 
 A component can leave room for other modules, for example for plugins:
