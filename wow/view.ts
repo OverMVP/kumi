@@ -118,6 +118,8 @@ export interface NativeListboxSkin extends NativeControlSkinStyle {
 
 export interface NativeViewOptions extends NativeTextHost {
     bindings?: "manual";
+    /** @internal Keep combat-updating views within their owned, unprotected subtree. */
+    unprotectedOnly?: true;
     /** Capture the manual bindings of matching text regions for a targeted flush. Full view flushes still include them. */
     manualTextBindings?: {
         readonly part: string;
@@ -756,10 +758,13 @@ function bindSkinCaption(caption: FontString, label: string, style: StyleClass, 
         ?? bindTextColor(caption, scope, appearance?.color, position?.onTextPaint);
 }
 
+const protectedCombatView = fail("Combat-updating views require owned, unprotected JSX");
+
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle, unanchored = false): Failure | undefined {
     const { style } = node.props;
+    if (options.unprotectedOnly === true && options.scrollArea !== undefined && style?.overflow === "scroll") return protectedCombatView;
     const display = style?.display;
     const container = flowContainer(display) && style?.overflow !== "scroll";
     const decorativeBorder = node.props.nativeRoundedArt === true;
@@ -1253,9 +1258,21 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
         ?? finishViewNode(scope, mountViewNode(scope, group, "editbox", edit, node.props), node.props.nodeRef);
 }
 
+function rejectProtectedElement(node: UIElement, options: NativeViewOptions | undefined): Failure | undefined {
+    if (options?.unprotectedOnly !== true) return;
+    if (node.kind === "slot" || node.kind === "portal" || node.kind === "frame" && node.props.secureStateHandler === true
+        || node.kind === "button" && (node.props.secureAction !== undefined || node.props.secureMacro !== undefined
+            || options.createButton !== undefined && node.props.unstyled !== true)
+        || node.kind === "scrollview" && options.scrollArea !== undefined) {
+        return protectedCombatView;
+    }
+}
+
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
+    const denied = rejectProtectedElement(node, options);
+    if (denied !== undefined) return denied;
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
     const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
     const listboxSkin = node.kind === "listbox" ? options.listboxSkin : undefined;
@@ -1849,6 +1866,7 @@ function initialLayoutQueue() {
 /** Mount a WoW frame tree, an unstyled control, or scoped regions on a borrowed frame. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
+    if (options?.unprotectedOnly === true && options.regionsOnly === true) return fail("Combat-updating views require an owned root");
     const requestedLayer = options?.rootLayer;
     const checkedLayer = requestedLayer === undefined ? undefined : readRootLayer(requestedLayer);
     if (checkedLayer?.ok === false) return checkedLayer;
@@ -1899,6 +1917,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             if (!child) return fail("A native view must return one root frame");
             tree = child;
         }
+        const denied = rejectProtectedElement(tree, options);
+        if (denied !== undefined) return denied;
         if ((tree.kind === "button" || tree.kind === "editbox") && tree.props.unstyled === true) {
             const kind = tree.kind === "button" ? "button" : "edit box";
             if (layer !== undefined || options?.rootScale !== undefined) {

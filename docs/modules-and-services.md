@@ -79,6 +79,21 @@ export class GreetingModule extends ModuleType<typeof metadata> {}
 
 Kumi starts modules in import order when the player logs in, and stops them when the addon stops.
 
+## Updating a visual HUD during combat
+
+```ts
+const metadata = {
+    id: "cast-bar-hud",
+    providers: [],
+    views: [{ component: CastBarHud, strata: "LOW", combatUpdates: true }],
+    exports: {},
+} as const;
+```
+
+Use `combatUpdates: true` on a view that only updates its own unprotected visuals, such as a cast bar's visibility, text, textures and progress. Kumi rejects secure JSX, native slots, portals and host-supplied frame factories in that subtree. Before running update jobs in combat it checks that the mounted root still has a readable, unprotected state.
+
+Mounting, disposal and the `replaces` callbacks wait until combat ends. Leave secure controls and borrowed native frames under the default protected lifecycle. Code in refs and callbacks must follow the same limits.
+
 ## Replacing a Blizzard frame
 
 Declare the replacement in the same module as its view. Export named callbacks from the feature's WoW adapter.

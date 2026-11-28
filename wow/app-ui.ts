@@ -17,7 +17,7 @@ import type { NativeViewOptions } from "./view";
 
 /** App-wide options for every view Kumi mounts: textures, fonts, control skins and media queries. */
 export type AppTheme = Omit<NativeViewOptions, "rootLayer" | "bindings" | "manualTextBindings" | "layoutDiagnostics" | "regionsOnly"
-    | "rootBackdrop" | "rootScale" | "unanchoredRoot" | "portalRoot">;
+    | "rootBackdrop" | "rootScale" | "unanchoredRoot" | "portalRoot" | "unprotectedOnly">;
 
 interface FileRouter {
     readonly pages: OwnedReadonlyArray<{ readonly path: string; readonly title?: string; readonly order?: number }>;
@@ -175,20 +175,18 @@ export function useViewHost(this: void): ViewHost {
     return host;
 }
 
-function mountView(context: AppContext, component: ViewComponent, strata: string, scope: RuntimeScope): Result<void> {
+function mountView(context: AppContext, { component, strata = "MEDIUM", combatUpdates }: ModuleView, scope: RuntimeScope): Result<void> {
     const mounted = mountProtectedView(context.runtime, scope, (_view, refresh, pixel) => {
         const rendered = viewContext.run({ refresh, pixel }, () => createElement(component, {}), scope.protect);
         if (!rendered.ok) throw new Error(formatFailure(rendered));
         return rendered.value;
-    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata } });
+    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates });
     return mounted.ok ? ok(undefined) : mounted;
 }
 
 function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<ViewComponent | ModuleView>, scope: RuntimeScope): Result<void> {
     for (const view of views) {
-        const component = typeof view === "function" ? view : view.component;
-        const strata = typeof view === "function" ? "MEDIUM" : view.strata ?? "MEDIUM";
-        const mounted = mountView(context, component, strata, scope);
+        const mounted = mountView(context, typeof view === "function" ? { component: view } : view, scope);
         if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
     }
     return ok(undefined);
