@@ -234,6 +234,8 @@ interface NativeProps {
         secureMacro?: Binding<string | undefined>;
         /** Select this unit on a left click. The client tracks unit visibility through combat. */
         secureUnit?: string;
+        /** Open the client's unit menu from a secure right click. Requires secureUnit. */
+        secureUnitMenu?: true;
         /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
         deferContentUntilShown?: true;
         /** Lay out this keyed button directly in its parent CSS container. */
