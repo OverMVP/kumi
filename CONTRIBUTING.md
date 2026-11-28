@@ -44,14 +44,14 @@ Use `type(scope): imperative summary`, for example `feat(wow): add useCombat`. T
 
 ## Branches and releases
 
-`develop` is the integration branch. Start feature, fix and chore branches from it and merge them back with `--no-ff`.
+`develop` is the integration branch. Start work branches from it and merge them back locally with `--no-ff` after checks and review. The maintainer pushes `develop` to GitHub.
 
 ### Release an SDK version
 
-1. Pull the current `develop` and branch `release/<version>` from it. Update `package.json`, `package-lock.json` and `CHANGELOG.md` together. Check the version history on npm before choosing a version.
-2. Run the SDK checks and commit the release as `chore(release): <version>`. Use `npm pack --json` on that tree and keep the archive and its integrity value. [Check the archive in a fresh Forever project](#check-the-release-archive).
-3. Merge the release into `main` with `--no-ff`, confirm the tagged tree matches the packed tree, and tag it `v<version>`. Push the release branch, `main` and the tag to `origin`. Merge `main` back into `develop` and push `develop`.
-4. Run `npm whoami`, then publish the tested archive with `npm publish <archive> --access public`. Use `--browser=false` if the maintainer needs the confirmation URL in the terminal.
+1. Pull the current `develop` and prepare version and changelog changes on a branch from it. Update `package.json`, `package-lock.json` and `CHANGELOG.md` together. Check the version history on npm before choosing a version.
+2. Run the SDK checks, commit the release as `chore(release): <version>`, and merge the preparation branch into local `develop`. Use `npm pack --json` on the integrated release tree and keep the archive and its integrity value. [Check the archive in a fresh Forever project](#check-the-release-archive).
+3. The maintainer pushes `develop`. Open the release pull request from `develop` into `main` and merge it through GitHub. Fetch `origin` and fast-forward local `main` to `origin/main`. Confirm the resulting tree matches the tested archive's source, then create and push `v<version>` for that tree.
+4. Run `npm whoami`, then publish the tested archive with `npm publish <archive> --access public`. Use `--browser=false` if the maintainer needs the confirmation URL in the terminal. Merge the updated `main` back into local `develop` and hand it to the maintainer for push.
 5. Verify `main`, `develop` and `v<version>` on GitHub with `git ls-remote`. Check the npm version, `dist-tags` and `dist.integrity` against the tested archive. If one publication is blocked, record the exact commit and package version so the remaining publication can resume from the same source.
 6. Update SDK versions and lockfiles in the addon projects covered by the release. For a `file:` dependency, check that it resolves to the released source. Rebuild those projects from their normal entry points and refresh the affected Codebase Memory indexes.
 
