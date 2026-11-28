@@ -106,6 +106,10 @@ The first call to `open()` acknowledges the request. `isOpening` is true until t
 
 Native child mounting and whole layout groups share the frame budget. JSX setup, an individual native control, a keyed list reconciliation, and a single layout group each complete within one scheduler step. The first routed page's native tree participates in staging. Page activation can run while the first page is being prepared, before it becomes visible. Keep activation work scoped so cancelling the opening releases it. Secure controls, borrowed slots, portals and host-provided button or scroll frames require the default mount mode.
 
+### Suspend the window during combat
+
+Set `suspendInCombat: true` on `window` to hide the settings window as combat starts. Kumi cancels a staged opening and retries it after combat. An already mounted window returns to the same page with the mounted tree intact. Calls to open or navigate during combat leave the window and current route alone. An explicit close cancels the pending return.
+
 ## Page activation
 
 A page stays mounted while hidden. Work that should run only while the page is visible goes in `onActivated`:

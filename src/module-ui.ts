@@ -50,6 +50,8 @@ export interface ModuleWindow {
     readonly start?: string;
     /** Build the first unprotected window across frames, then reveal it once layout is ready. */
     readonly mount?: "staged";
+    /** Hide the window in combat and restore its previous page when combat ends. */
+    readonly suspendInCombat?: true;
     /** `"DIALOG"` by default. */
     readonly strata?: string;
 }
