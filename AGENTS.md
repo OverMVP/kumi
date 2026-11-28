@@ -30,6 +30,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Paint square CSS fills and one-pixel borders directly. A rectangular clip belongs on wider border bands only. Rounded surfaces still share the outer radius mask where needed.
 - Use frame-scoped `useHotkeys` for passive UI shortcuts, `Bindings.xml` for player-assigned commands, and secure binding APIs for protected actions. Keep Escape on the shared dismissal stack.
 - For `window.mount: "staged"`, keep the settings tree unprotected. `open()` acknowledges a cold request. Use `isOpening` for the loader and `isOpen` for visibility, and scope work so a discarded mount can release it.
+- For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
 - Merge work branches into local `develop` after review. The maintainer pushes `develop`. Release through a `develop` → `main` pull request, then merge `main` back into local `develop`. Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version) to verify the npm archive, GitHub refs and affected addons.
