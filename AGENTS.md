@@ -22,7 +22,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
 - The starter is the reference app. Keep it on public APIs only, following its layers: `api → services → model → ui/widgets`.
 - Keep new mechanics reusable and public API additions focused on the capability they expose. Ask the maintainer when the public contract or its compatibility implications are unclear.
-- For a Blizzard UI replacement, hide the displaced frame and unregister its events after the replacement succeeds. Scope changes to the replaced frames, defer protected writes through combat lockdown, and cover both visibility and the original event registrations in rollback. Use a target-specific restoration contract when the host cannot enumerate subscriptions.
+- Declare Blizzard UI takeovers in the module manifest with `replaces`. Each target-specific adapter must hide the displaced frame and unregister all its events, and restore its original visibility and event subscriptions, including unit filters. Keep shared event drivers intact when the module replaces only a visual frame. Kumi orders the callbacks around view mounting and combat lockdown.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
 

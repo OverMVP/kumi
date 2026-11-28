@@ -1,6 +1,6 @@
 import { createContext } from "../src/context";
 import { createElement } from "../src/elements";
-import { installModuleUi, modulePages, type ModulePage, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "../src/module-ui";
+import { installModuleUi, modulePages, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "../src/module-ui";
 import type { OwnedReadonlyArray, OwnedRecord } from "../src/owned-collections";
 import { computed } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
@@ -10,6 +10,7 @@ import { withRouterHost, type RoutePage, type RouterHost } from "../router/route
 import { defineStore, readonly } from "../state/setup-store";
 import type { EventApi } from "./contract";
 import type { FrameStrata } from "./frame-layer";
+import { mountModuleReplacements } from "./module-replacements";
 import { createNativePanel } from "./panel-host";
 import { mountProtectedView } from "./protected-view";
 import type { NativeViewOptions } from "./view";
@@ -183,6 +184,16 @@ function mountView(context: AppContext, component: ViewComponent, strata: string
     return mounted.ok ? ok(undefined) : mounted;
 }
 
+function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<ViewComponent | ModuleView>, scope: RuntimeScope): Result<void> {
+    for (const view of views) {
+        const component = typeof view === "function" ? view : view.component;
+        const strata = typeof view === "function" ? "MEDIUM" : view.strata ?? "MEDIUM";
+        const mounted = mountView(context, component, strata, scope);
+        if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
+    }
+    return ok(undefined);
+}
+
 function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
     const context = app;
     if (context === undefined) return fail("Module " + id + " declares UI but the addon is not running");
@@ -200,13 +211,13 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
         });
         if (!released.ok) return released;
     }
-    for (const view of (ui.views ?? []) as OwnedReadonlyArray<ViewComponent | ModuleView>) {
-        const component = typeof view === "function" ? view : view.component;
-        const strata = typeof view === "function" ? "MEDIUM" : view.strata ?? "MEDIUM";
-        const mounted = mountView(context, component, strata, scope);
-        if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
+    const views = (ui.views ?? []) as OwnedReadonlyArray<ViewComponent | ModuleView>;
+    const replacements = ui.replaces as OwnedReadonlyArray<ModuleReplacement> | undefined;
+    if (replacements !== undefined && replacements.length > 0) {
+        return mountModuleReplacements(context.runtime, scope, id, replacements,
+            viewScope => mountViews(context, id, views, viewScope));
     }
-    return ok(undefined);
+    return mountViews(context, id, views, scope);
 }
 
 /** @internal Called by startAddon before the root module activates. */

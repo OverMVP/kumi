@@ -1,8 +1,12 @@
+import { createModuleContainer, Module, ModuleType } from "@kumi/core";
 import type { FrameStep } from "../../src/frame-scheduler";
+import { installModuleUi, type ModuleReplacement, type ViewComponent } from "../../src/module-ui";
+import type { OwnedReadonlyArray } from "../../src/owned-collections";
 import { withReactiveScope } from "../../src/reactive-scope";
-import { fail, type Result } from "../../src/result";
+import { fail, ok, type Result } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
 import type { Job } from "../../src/scheduler";
+import { mountModuleReplacements } from "../../wow/module-replacements";
 import { createProtectedLayoutUpdate } from "../../wow/protected-layout";
 
 declare function loadstring(this: void, code: string): (this: void) => CombatMock;
@@ -203,3 +207,95 @@ check(reentrantRuns === 1 && step !== undefined, "New work survives cleanup of a
 frame();
 check(reentrantRuns === 2 && step === undefined, "Reentrant requests coalesce into one later turn");
 value(owner.dispose());
+
+let takeover: string[] = [];
+let mountFails = false;
+let disableFails = false;
+let restoreFails = false;
+
+const ReplacementView: ViewComponent = () => error("The fixture mounts a mock view");
+function disablePlayer(this: void) { takeover.push("hide player"); }
+function restorePlayer(this: void) { takeover.push("restore player"); }
+function disableTarget(this: void) {
+    takeover.push("hide target");
+    if (disableFails) return fail("disable failed");
+}
+function restoreTarget(this: void) {
+    takeover.push("restore target");
+    if (restoreFails) return fail("restore failed");
+}
+
+const replacementMetadata = {
+    id: "tests/replacement",
+    feature: true,
+    providers: [],
+    exports: {},
+    views: [ReplacementView],
+    replaces: [
+        { disable: disablePlayer, restore: restorePlayer },
+        { disable: disableTarget, restore: restoreTarget },
+    ],
+} as const;
+
+@Module(replacementMetadata)
+class ReplacementModule extends ModuleType<typeof replacementMetadata> {}
+
+const modulesScope = runtime.scope();
+const modules = createModuleContainer(undefined, { forkScope: modulesScope.fork });
+installModuleUi((id, ui, scope) => mountModuleReplacements(runtime, scope, id,
+    ui.replaces as OwnedReadonlyArray<ModuleReplacement>, mounted => {
+        takeover.push("mount");
+        value(mounted.onDispose(() => { takeover.push("unmount"); }));
+        return mountFails ? fail("mount failed") : ok(undefined);
+    }));
+
+function setReplacement(enabled: boolean) {
+    return modules.setFeatureEnabled(ReplacementModule, enabled);
+}
+
+value(modules.resolve(ReplacementModule));
+check(takeover.length === 0, "Resolving an inactive feature leaves stock frames untouched");
+
+combat.set(true);
+value(setReplacement(true));
+value(setReplacement(false));
+check(takeover.length === 0 && !combat.listening(), "Disabling a pending takeover cancels it without mounting");
+
+mountFails = true;
+value(setReplacement(true));
+combat.set(false);
+combat.regen();
+frame();
+check(takeover.join(",") === "mount,unmount" && failures[failures.length - 1] === "mount failed",
+    "A deferred mount failure rolls back the feature without disabling a stock frame");
+mountFails = false;
+disableFails = true;
+takeover = [];
+check(!setReplacement(true).ok && takeover.join(",") === "mount,hide player,hide target,restore target,restore player,unmount",
+    "A retry after deferred failure remounts and restores partially applied adapters in reverse order");
+
+disableFails = false;
+value(setReplacement(true));
+takeover = [];
+combat.set(true);
+value(setReplacement(false));
+check(takeover.length === 0, "In combat, keep the replacement mounted until stock frames can be restored");
+combat.set(false);
+combat.regen();
+restoreFails = true;
+frame();
+check(takeover.join(",") === "restore target,restore player", "A failed restore keeps the replacement up and lets other adapters restore");
+restoreFails = false;
+value(setReplacement(true));
+check(takeover.join(",") === "restore target,restore player,restore target,unmount,mount,hide player,hide target",
+    "A new enable retries only pending restores before taking over again");
+takeover = [];
+combat.set(true);
+value(setReplacement(false));
+combat.set(false);
+combat.regen();
+value(setReplacement(true));
+check(takeover.join(",") === "restore target,restore player,unmount,mount,hide player,hide target",
+    "A new takeover settles the pending restore before the scheduled frame runs");
+value(modulesScope.dispose());
+installModuleUi(undefined);
