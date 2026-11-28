@@ -549,7 +549,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let lastFailure: string | undefined;
     let root: NativeLayoutItem;
     const visibility = new Set<NativeLayoutItem>() as OwnedSet<NativeLayoutItem>;
-    const initial = stageInitial === undefined ? undefined : () => layout(true);
+    const initial = stageInitial === undefined ? undefined : () => scope.isActive() ? layout(true) : undefined;
     const enqueue = () => {
         if (!scope.isActive() || waiting) return;
         if (initial !== undefined && stageInitial?.(initial) === true) return;
