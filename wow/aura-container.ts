@@ -10,6 +10,7 @@ export type AuraButton = Frame & AuraDispelTarget & {
     SetIcon?(this: object, texture: Texture): void;
     SetDurationCooldown?(this: object, cooldown: FrameMap["Cooldown"]): void;
     SetApplicationCount?(this: object, text: FontString): void;
+    SetDurationText?: Parameters<typeof import("./aura-countdown").bindAuraDurationText>[0]["SetDurationText"];
     SetTooltipAnchorPoint?(this: object, anchor: "ANCHOR_BOTTOMRIGHT", x: number, y: number): void;
 };
 
@@ -81,6 +82,8 @@ export interface AuraContainer {
     activate(this: void, unit: string, force?: boolean): Result<void>;
     /** Update registered group filters and refresh the native unit binding. */
     rebind(this: void, unit: string, filters: readonly AuraGroupFilter[]): Result<void>;
+    setGroupEnabled(this: void, key: string, enabled: boolean): Result<void>;
+    setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void>;
     /** Hide the display and keep its native groups and slots for reuse. */
     disable(this: void): Result<void>;
     /** Release the native groups and slots and prevent further activation. */
@@ -176,13 +179,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     const anchorUtil = rawField<{ FlowDirection?: FlowDirection; FlowLayoutAxis?: FlowLayoutAxis }>(api, "AnchorUtil");
     const direction = anchorUtil?.FlowDirection ?? rawField<FlowDirection>(api, "FlowDirection");
     const axis = anchorUtil?.FlowLayoutAxis ?? rawField<FlowLayoutAxis>(api, "FlowLayoutAxis");
-    const defaultHorizontal = anchor === "TOPRIGHT" || anchor === "RIGHT" || anchor === "BOTTOMRIGHT" ? "Left" : "Right";
-    const [growX, growY] = options.grow ?? [defaultHorizontal, "Down"];
-    const horizontal = direction?.[growX];
-    const vertical = direction?.[growY];
-    if (create === undefined || (hasGroups && (horizontal === undefined || vertical === undefined))) {
-        return fail("Native aura layout is unavailable");
-    }
+    if (create === undefined) return fail("Native aura layout is unavailable");
     const sortMethods = rawField<Partial<Record<NonNullable<AuraContainerGroup["sort"]>, number>>>(api, "AuraContainerSortMethod");
     const sortDirections = rawField<{ Normal?: number; Reverse?: number }>(api, "AuraContainerSortDirection");
 
@@ -397,6 +394,28 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return ok(undefined);
     }
 
+    function setGroupEnabled(this: void, key: string, enabled: boolean): Result<void> {
+        const setEnabled = container.SetAuraGroupEnabled;
+        if (retired || !registeredGroups.has(key) || setEnabled === undefined) return fail("Aura group is unavailable");
+        return protect(() => setEnabled.call(container, key, enabled));
+    }
+
+    function setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void> {
+        if (retired) return fail("Aura container is retired");
+        const [x, y] = grow ?? [point === "TOPRIGHT" || point === "RIGHT" || point === "BOTTOMRIGHT" ? "Left" : "Right", "Down"];
+        const primary = direction?.[x];
+        const secondary = direction?.[y];
+        if (hasGroups && (primary === undefined || secondary === undefined)) return fail("Native aura growth is unavailable");
+        return protect(() => {
+            if (hasGroups && primary !== undefined && secondary !== undefined) {
+                container.SetFlowLayoutAnchorPoint(point);
+                container.SetFlowLayoutGrowthDirection(primary, secondary);
+            }
+            container.ClearAllPoints();
+            container.SetPoint(point, parent, point);
+        });
+    }
+
     const idle = disable();
     if (!idle.ok) {
         retire();
@@ -407,19 +426,23 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         if (hasGroups && add === undefined) return undefined;
         container.SetUnit(initialUnit);
         if (initialUnit !== noUnit) boundUnit = initialUnit;
-        if (hasGroups && horizontal !== undefined && vertical !== undefined) {
+        if (hasGroups) {
+            // The native aura container needs a rectangle before its first layout pass.
+            container.SetSize(1, 1);
             container.SetFlattensRenderLayers?.(true);
             if (axis?.Horizontal !== undefined) container.SetFlowLayoutAxis?.(axis.Horizontal);
-            container.SetFlowLayoutAnchorPoint(anchor);
-            container.SetFlowLayoutGrowthDirection(horizontal, vertical);
             if (lineWidth !== undefined) container.SetFlowLayoutMaximumLineSize?.(lineWidth);
         }
-        container.SetPoint(anchor, parent, anchor);
         return { add };
     });
     if (!configured.ok || configured.value === undefined) {
         retire();
         return configured.ok ? fail("Native aura groups are unavailable") : configured;
+    }
+    const placed = setPlacement(anchor, options.grow);
+    if (!placed.ok) {
+        retire();
+        return placed;
     }
     const add = configured.value.add;
 
@@ -518,7 +541,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return registerSlot(slot, false);
     }
 
-    const auraContainer: AuraContainer = { frame: container, addSlot, activate, rebind, disable, retire };
+    const auraContainer: AuraContainer = { frame: container, addSlot, activate, rebind, setGroupEnabled, setPlacement, disable, retire };
     if (defer === undefined) {
         for (const group of groups) {
             const added = registerGroup(group);

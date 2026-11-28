@@ -130,8 +130,8 @@ export interface NativeViewOptions extends NativeTextHost {
     initialLayout?: "sync";
     /** @internal Notify the hidden window host after native children and first layout finish. */
     completeStagedMount?(this: void, failure?: Failure): void | Failure;
-    /** Mount textures and text directly on a borrowed frame. Disposal hides only the new regions. */
-    regionsOnly?: boolean;
+    /** Mount only text and textures on a borrowed frame. Native-owned regions stay with their parent on disposal. */
+    regionsOnly?: boolean | "native-owned";
     /**
      * Apply a strata and optional absolute frame level to the native root at mount time.
      * An explicit level takes precedence over the root's `style.zIndex`.
@@ -513,7 +513,7 @@ function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope
 function bindRegionEvents(parent: Frame, region: Region, props: Element<"text" | "image" | "texture">["props"],
     scope: RuntimeScope, options: MountOptions, logical: LogicalNode, paint?: NativePaintState) {
     if (!hasElementInput(props) && paint?.needs("hover") !== true && paint?.needs("active") !== true) return;
-    if (options.regionsOnly === true) return fail("Native region mounts do not create input frames");
+    if (options.regionsOnly) return fail("Native region mounts do not create input frames");
     const input = createFrame("Frame", undefined, parent);
     input.SetAllPoints(region);
     logical.hitTarget = input;
@@ -574,7 +574,7 @@ function bindControlPaint(frame: Frame, style: Layout["style"], paint: NativePai
 
 function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor) {
-    if (options.regionsOnly === true && (style?.border !== undefined || style?.backgroundColor !== undefined
+    if (options.regionsOnly && (style?.border !== undefined || style?.backgroundColor !== undefined
         || style?.backgroundImage !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true)) {
         return fail("Native region mounts use region tint for paint, without a separate CSS surface");
     }
@@ -1846,7 +1846,7 @@ function commitInitialLayout(initial: ReturnType<typeof initialLayoutQueue>) {
 /** Mount a WoW frame tree, an unstyled control, or scoped regions on a borrowed frame. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
-    if (options?.unprotectedOnly === true && options.regionsOnly === true) return fail("Combat-updating views require an owned root");
+    if (options?.unprotectedOnly === true && options.regionsOnly) return fail("Combat-updating views require an owned root");
     const requestedLayer = options?.rootLayer;
     const checkedLayer = requestedLayer === undefined ? undefined : readRootLayer(requestedLayer);
     if (checkedLayer?.ok === false) return checkedLayer;
@@ -1872,7 +1872,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             } };
         };
         const owner = manual?.scope ?? scope;
-        if (options?.regionsOnly === true) {
+        if (options?.regionsOnly) {
             if (layer !== undefined || options.rootScale !== undefined || options.rootBackdrop !== undefined) {
                 return fail("Native root layer, scale and backdrop require a frame root");
             }
