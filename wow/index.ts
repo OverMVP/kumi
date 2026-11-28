@@ -13,6 +13,7 @@ export { createFontCache, type FontCache, type FontCacheOptions, type FontObject
 export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
+export { setTextureFill } from "./texture-fill";
 export { reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";

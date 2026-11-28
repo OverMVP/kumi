@@ -50,6 +50,10 @@ Each returns a `Result` with `dispose()`.
 
 Use `reveal(cast.castGUID)` and `reveal(cast.castBarID)` before comparing identity with a spellcast event. Keep an existing newer cast when an older event carries a different readable identity. If the IDs are unavailable, refresh the current unit cast after the event. The duration and spell display values can still be passed to the native clock and painter.
 
+## Tiled fills
+
+`setTextureFill(texture, asset, tileX, tileY)` paints an existing texture, such as the fill of a JSX status bar, with repeat sampling on the tiled axes. Both axes default to clamped sampling. When swapping back from a tiled texture, pass the original asset and tile flags.
+
 ## Element nodes
 
 `nodeRef={node => ...}` gives you a `KumiNode` after an element mounts: its size, position, focus, parent and children, and `query` with selectors. It becomes inert when the element is released.
