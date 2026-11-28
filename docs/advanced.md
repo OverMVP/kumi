@@ -38,6 +38,12 @@ Each returns a `Result` with `dispose()`.
 
 `hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. They stop with the scope.
 
+## Unit cast identity
+
+`readUnitCast(unit)` includes the optional `castGUID` and `castBarID` values from the client. A normal cast can expose a GUID and a bar ID. A channel can expose its bar ID. A client can omit either value.
+
+Use `reveal(cast.castGUID)` and `reveal(cast.castBarID)` before comparing identity with a spellcast event. Keep an existing newer cast when an older event carries a different readable identity. If the IDs are unavailable, refresh the current unit cast after the event. The duration and spell display values can still be passed to the native clock and painter.
+
 ## Element nodes
 
 `nodeRef={node => ...}` gives you a `KumiNode` after an element mounts: its size, position, focus, parent and children, and `query` with selectors. It becomes inert when the element is released.
