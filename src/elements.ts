@@ -328,7 +328,7 @@ export interface CustomElements {}
 
 interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
-    keyedList: { mount: MountKeyedList };
+    keyedList: { mount: MountKeyedList; stageFirstRow?: true };
     transition: TransitionOptions;
     portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };
