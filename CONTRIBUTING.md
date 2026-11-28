@@ -49,11 +49,25 @@ Use `type(scope): imperative summary`, for example `feat(wow): add useCombat`. T
 ### Release an SDK version
 
 1. Pull the current `develop` and branch `release/<version>` from it. Update `package.json`, `package-lock.json` and `CHANGELOG.md` together. Check the version history on npm before choosing a version.
-2. Run the SDK checks. Use `npm pack --json` on the committed release tree and keep the archive and its integrity value. Build a fresh Forever project from that archive as described in the starter check.
+2. Run the SDK checks and commit the release as `chore(release): <version>`. Use `npm pack --json` on that tree and keep the archive and its integrity value. [Check the archive in a fresh Forever project](#check-the-release-archive).
 3. Merge the release into `main` with `--no-ff`, confirm the tagged tree matches the packed tree, and tag it `v<version>`. Push the release branch, `main` and the tag to `origin`. Merge `main` back into `develop` and push `develop`.
 4. Run `npm whoami`, then publish the tested archive with `npm publish <archive> --access public`. Use `--browser=false` if the maintainer needs the confirmation URL in the terminal.
 5. Verify `main`, `develop` and `v<version>` on GitHub with `git ls-remote`. Check the npm version, `dist-tags` and `dist.integrity` against the tested archive. If one publication is blocked, record the exact commit and package version so the remaining publication can resume from the same source.
 6. Update SDK versions and lockfiles in the addon projects covered by the release. For a `file:` dependency, check that it resolves to the released source. Rebuild those projects from their normal entry points and refresh the affected Codebase Memory indexes.
+
+### Check the release archive
+
+From the SDK checkout, set `$archive` to the file reported by `npm pack`. Use a fresh directory for `ReleaseCheck`.
+
+```powershell
+$archive = (Resolve-Path './overmvp-kumi-<version>.tgz').Path
+npx --yes --package $archive kumi init ../ReleaseCheck
+Push-Location ../ReleaseCheck
+npm install --save-dev $archive
+npm run check
+npm run build -- --target forever
+Pop-Location
+```
 
 ## Updating the WoW API
 
