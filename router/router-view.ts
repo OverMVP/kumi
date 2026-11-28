@@ -1,8 +1,8 @@
 import { createContext } from "../src/context";
-import { createElement, type UIElement } from "../src/elements";
+import { createElement, type Element, type UIElement } from "../src/elements";
 import { jsxMap } from "../src/keyed-list";
 import type { ModulePage } from "../src/module-ui";
-import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import { computed, currentScope, withReactiveScope } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Protect, type Result } from "../src/result";
@@ -127,8 +127,10 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     if (!watched.ok) throw new Error(watched.reason);
     owner.onDispose(() => { activity?.dispose(); });
 
-    return jsxMap(() => visits.value, entry => entry.path, entry => createElement("div", {
+    const view = jsxMap(() => visits.value, entry => entry.path, entry => createElement("div", {
         className: props.className,
         shown: computed(() => host.navigation.path.value === entry.path),
     }, entry.content));
+    // A cold window has one initial visit. Its native subtree can stage with the hidden window.
+    return { ...view as OwnedRecord<Element<"keyedList">>, props: { mount: view.props.mount, stageFirstRow: true } };
 }

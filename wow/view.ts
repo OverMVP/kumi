@@ -34,9 +34,10 @@ import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
+import { initialLayoutQueue, stageInitialView, type InitialViewStages } from "./initial-view";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, isAbsoluteFill, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
-import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
+import { attachViewRef, finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
     type NativeStateColor, type TextColorStateChange } from "./state-paint";
 import { isIntrinsicWidth, type FlexNode } from "../src/flex-layout";
@@ -75,10 +76,7 @@ declare module "../src/elements" {
 
 /** Pass the mounted handle to the element's ref and clear it when the mount is released. */
 function attachRef<Handle>(scope: RuntimeScope, ref: ((this: void, handle?: Handle) => void) | undefined, handle: Handle): Failure | undefined {
-    if (!ref) return;
-    const attached = scope.protect(() => ref(handle));
-    if (!attached.ok) return attached;
-    scope.onDispose(() => ref(undefined));
+    if (ref !== undefined) return attachViewRef(scope, ref, () => handle);
 }
 export interface NativeRootLayer {
     readonly strata: FrameStrata;
@@ -129,6 +127,8 @@ export interface NativeViewOptions extends NativeTextHost {
     layoutDiagnostics?: NativeLayoutDiagnostics;
     /** Complete the newly mounted tree's first CSS layout before returning. Later updates use the frame budget. */
     initialLayout?: "sync";
+    /** @internal Notify the hidden window host after native children and first layout finish. */
+    completeStagedMount?(this: void, failure?: Failure): void | Failure;
     /** Mount textures and text directly on a borrowed frame. Disposal hides only the new regions. */
     regionsOnly?: boolean;
     /**
@@ -208,6 +208,7 @@ type MountOptions = NativeViewOptions & {
     manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
     stageInitialLayout?: StageInitialLayout;
+    initialStages?: InitialViewStages;
 };
 
 interface ManualControlBindings {
@@ -760,6 +761,37 @@ function bindSkinCaption(caption: FontString, label: string, style: StyleClass, 
 
 const protectedCombatView = fail("Combat-updating views require owned, unprotected JSX");
 
+function mountViewChildren(children: NativeChildren, scope: RuntimeScope, stages: InitialViewStages | undefined,
+    mount: (this: void, child: UIElement) => Failure | undefined, finish?: Job): Failure | undefined {
+    if (stages?.accepts() === true && children.length > 0) {
+        if (finish !== undefined) stages.push(scope, finish);
+        for (let index = children.length - 1; index >= 0; index--) {
+            const child = children[index];
+            stages.push(scope, () => mount(child));
+        }
+        return;
+    }
+    for (const child of children) {
+        const failure = mount(child);
+        if (failure !== undefined) return failure;
+    }
+    return finish?.() ?? undefined;
+}
+
+function atomicMount(options: MountOptions): MountOptions {
+    return options.initialStages === undefined ? options : { ...options as OwnedRecord<MountOptions>, initialStages: undefined };
+}
+
+function keyedRowMount(node: Element<"keyedList">, options: MountOptions) {
+    const atomic = atomicMount(options);
+    let stageFirst = node.props.stageFirstRow === true;
+    return () => {
+        const selected = stageFirst ? options : atomic;
+        stageFirst = false;
+        return selected;
+    };
+}
+
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle, unanchored = false): Failure | undefined {
@@ -799,13 +831,11 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         if (layers !== undefined) return layers;
     }
     const childOptions = container && options.media !== undefined ? { ...options as OwnedRecord<MountOptions>, mediaContainer: frame } : options;
-    for (const child of node.children as NativeChildren) {
-        const failure = mountChild(childParent, child, scope, childOptions, logical, undefined, environment, childrenLayout, appearance);
-        if (failure) return failure;
-    }
-    return attachRef(scope, node.props.ref, frame)
+    const finish = () => attachRef(scope, node.props.ref, frame)
         ?? bindElementEvents(frame, node.props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint)
         ?? finishViewNode(scope, logical, node.props.nodeRef);
+    return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
+        child => mountChild(childParent, child, scope, childOptions, logical, undefined, environment, childrenLayout, appearance), finish);
 }
 
 function imageFillsAxis(length: NativeStyle["width"], start: NativeStyle["left"], end: NativeStyle["right"]): boolean {
@@ -978,8 +1008,9 @@ function mountButtonContent(button: FrameMap["Button"], node: Element<"button">,
     buttonTiming: ButtonPaintTiming | undefined, flow?: NativeLayoutGroup): Failure | undefined {
     const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle,
         options.inheritedTextColorDuration, buttonTiming);
+    const childOptions = atomicMount(options);
     for (const child of node.children as NativeChildren) {
-        const failure = mountChild(button, child, scope, options, group, undefined, environment, flow, appearance);
+        const failure = mountChild(button, child, scope, childOptions, group, undefined, environment, flow, appearance);
         if (failure) return failure;
     }
     const label = paint?.usesColor === true ? button.GetFontString() : undefined;
@@ -1206,7 +1237,7 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
         edit.ClearFocus();
     });
     if (ref) {
-        ref({
+        const attached = attachViewRef(scope, ref, () => ({
             focus: () => {
                 if (!scope.isActive() || !enabled || reveal(edit.IsVisible()) !== true) return false;
                 edit.SetFocus();
@@ -1215,8 +1246,8 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
             blur: () => {
                 if (scope.isActive()) edit.ClearFocus();
             },
-        });
-        scope.onDispose(() => ref(undefined));
+        }));
+        if (attached !== undefined) return attached;
     }
     if (node.props.nativeImageLayers !== undefined) {
         const layers = mountImageLayers(edit, scope, node.props.nativeImageLayers);
@@ -1329,15 +1360,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     }
     switch (node.kind) {
         case "fragment": {
-            for (const child of node.children as NativeChildren) {
-                const failure = mountChild(parent, child, scope, options, group, motion, environment, flow, typography);
-                if (failure) return failure;
-            }
-            return;
+            return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
+                child => mountChild(parent, child, scope, options, group, motion, environment, flow, typography));
         }
         case "keyedList": {
             const list = mountLogicalGroup(scope, group);
             if (flow !== undefined) return mountLayoutRows(parent, node, scope, flow, options, list, motion, environment, typography);
+            const rowOptions = keyedRowMount(node, options);
             return node.props.mount(scope, {
                 mount: (tree, rowScope) => {
                     const row = createFrame("Frame", undefined, parent);
@@ -1345,7 +1374,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     row.Hide();
                     rowScope.onDispose(() => row.Hide());
                     row.SetAllPoints(parent);
-                    const failure = mountChild(row, tree, rowScope, options, rowGroup, motion, environment, undefined, typography);
+                    const failure = mountChild(row, tree, rowScope, rowOptions(), rowGroup, motion, environment, undefined, typography);
                     return failure ?? ok({ frame: row, logical: rowGroup });
                 },
                 order: rows => {
@@ -1375,7 +1404,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (failure) return failure;
             const logical = mountViewNode(scope, group, "scrollview", scroll.frame, node.props);
             const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
-            const childOptions = options.media === undefined ? options : { ...options as OwnedRecord<MountOptions>, mediaContainer: scroll.frame };
+            const atomic = atomicMount(options);
+            const childOptions = atomic.media === undefined ? atomic : { ...atomic as OwnedRecord<MountOptions>, mediaContainer: scroll.frame };
             for (const child of node.children as NativeChildren) {
                 const failed = mountChild(scroll.content, child, scope, childOptions, logical, undefined, environment, undefined, appearance);
                 if (failed) return failed;
@@ -1633,12 +1663,14 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
         if (index >= 0) flow.children.splice(index, 1);
         flow.enqueue();
     });
+    const rowOptions = keyedRowMount(node, options);
     return node.props.mount(scope, {
         mount: (tree, rowScope): Result<{ item?: NativeLayoutItem; logical: LogicalGroup }> => {
             const row = mountLogicalGroup(rowScope, logical, false);
+            const rowMount = rowOptions();
             if (tree.kind === "frame" && motion === undefined && isAbsoluteFill(tree.props) && flowContainer(tree.props.style?.display)
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
-                const failure = mountChild(parent, tree, rowScope, options, row, motion, environment, undefined, typography, {
+                const failure = mountChild(parent, tree, rowScope, rowMount, row, motion, environment, undefined, typography, {
                     attach: frame => { rowScope.onDispose(() => frame.Hide()); },
                 });
                 return failure ?? ok({ logical: row });
@@ -1650,7 +1682,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
                 const detached: NativeLayoutGroup = {
                     children: ownedArray(), enqueue: flow.enqueue, visibility: flow.visibility, textMeasure: flow.textMeasure,
                 };
-                const failure = mountChild(parent, tree, rowScope, options, row, motion, environment, detached, typography);
+                const failure = mountChild(parent, tree, rowScope, rowMount, row, motion, environment, detached, typography);
                 if (failure !== undefined) return failure;
                 const item = detached.children[0];
                 return item instanceof NativeLayoutItem ? ok({ item, logical: row }) : fail("Direct keyed row did not attach to its layout");
@@ -1660,14 +1692,14 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
             if (style && "position" in style && style.position === "absolute") {
                 frame.SetAllPoints(parent);
                 rowScope.onDispose(() => frame.Hide());
-                const failure = mountChild(frame, tree, rowScope, options, row, motion, environment, undefined, typography);
+                const failure = mountChild(frame, tree, rowScope, rowMount, row, motion, environment, undefined, typography);
                 return failure ?? ok({ logical: row });
             }
             const gridColumn = style && "gridColumn" in style ? style.gridColumn : undefined;
             const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn } },
                 rowScope, true, undefined, true);
             if (!item.ok) return item;
-            const failure = mountChild(frame, tree, rowScope, options, row, motion, environment, item.value.group, typography);
+            const failure = mountChild(frame, tree, rowScope, rowMount, row, motion, environment, item.value.group, typography);
             return failure ?? ok({ item: item.value, logical: row });
         },
         order: rows => {
@@ -1836,31 +1868,15 @@ function isNativeRegionTree(tree: UIElement): boolean {
     return (tree.kind === "text" || tree.kind === "image" || tree.kind === "texture") && children.length === 0;
 }
 
-function initialLayoutQueue() {
-    const jobs = new Set<Job>();
-    let staging = true;
-    const stage: StageInitialLayout = job => {
-        if (staging) jobs.add(job);
-        return staging;
-    };
-    function commit() {
-        const result = protect(() => {
-            for (let pass = 0; jobs.size > 0; pass++) {
-                if (pass === 16) return fail("Initial native layout did not settle");
-                const pending = [...jobs];
-                for (const job of pending) {
-                    // A parent can invalidate a child that has yet to run in this pass.
-                    jobs.delete(job);
-                    const failure = job();
-                    if (failure !== undefined) return failure;
-                }
-            }
-        });
-        staging = false;
-        jobs.clear();
-        return result.ok ? result.value : result;
-    }
-    return { stage, commit };
+function commitInitialLayout(initial: ReturnType<typeof initialLayoutQueue>) {
+    const result = protect(() => {
+        for (;;) {
+            const step = initial.step();
+            if (step !== true) return step;
+        }
+    });
+    initial.stop();
+    return result.ok ? result.value : result;
 }
 
 /** Mount a WoW frame tree, an unstyled control, or scoped regions on a borrowed frame. */
@@ -1873,12 +1889,15 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
     const layer = checkedLayer?.value;
     const scope = runtime.scope();
     const manual = options?.bindings === "manual" ? manualBindings(scope) : undefined;
-    const initial = options?.initialLayout === "sync" ? initialLayoutQueue() : undefined;
+    const complete = options?.completeStagedMount;
+    const initial = complete !== undefined || options?.initialLayout === "sync" ? initialLayoutQueue() : undefined;
+    const initialStages = complete === undefined || initial === undefined ? undefined : stageInitialView(scope, initial, complete);
     let mountedTree = false;
     const result = withReactiveScope(scope, () => {
         const mark = markMediaReads();
         let tree = attachMediaReads(render(scope), mark);
-        const mountedOptions: MountOptions = { ...options as OwnedRecord<NativeViewOptions> | undefined, newEventScope: () => runtime.scope(), stageInitialLayout: initial?.stage };
+        const mountedOptions: MountOptions = { ...options as OwnedRecord<NativeViewOptions> | undefined,
+            newEventScope: () => runtime.scope(), stageInitialLayout: initial?.stage, initialStages };
         if (manual !== undefined) mountedOptions.manualControl = (owner, nested) => {
             const control = manual.control(owner, nested);
             if (control === undefined) return;
@@ -1970,7 +1989,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
     });
     let mounted = result.ok ? result.value : result;
-    if (mounted.ok && initial !== undefined) mounted = initial.commit() ?? mounted;
+    if (mounted.ok && initialStages !== undefined) initialStages.start();
+    else if (mounted.ok && initial !== undefined) mounted = commitInitialLayout(initial) ?? mounted;
     if (!mounted.ok) protect(scope.dispose);
     return mounted;
 }

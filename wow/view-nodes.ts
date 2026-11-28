@@ -295,10 +295,17 @@ export function mountViewNode<Kind extends MountedElementKind>(this: void, scope
     return node;
 }
 
+/** Clear an attached ref even if its callback disposes the view synchronously. */
+export function attachViewRef<Value>(this: void, scope: RuntimeScope, ref: ((this: void, value?: Value) => void) | undefined,
+    value: (this: void) => Value): Failure | undefined {
+    if (ref === undefined) return;
+    const cleanup = scope.onDispose(() => ref(undefined));
+    if (!cleanup.ok) return cleanup;
+    const exposed = scope.protect(() => ref(value()));
+    if (!exposed.ok) return exposed;
+}
+
 export function finishViewNode<Kind extends MountedElementKind>(this: void, scope: RuntimeScope, node: LogicalNode<Kind>,
     ref?: (this: void, value?: KumiNode<Kind>) => void): Failure | undefined {
-    if (ref === undefined) return;
-    const exposed = scope.protect(() => ref(expose(node)));
-    if (!exposed.ok) return exposed;
-    scope.onDispose(() => ref(undefined));
+    if (ref !== undefined) return attachViewRef(scope, ref, () => expose(node));
 }
