@@ -27,6 +27,7 @@ import { mountImageLayers } from "./image-layers";
 import { mountScrollView, type CreateScrollArea, type ScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
 import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
+import { bindSecureUnit } from "./unit-button";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
 import { hookScript, hookSecureMethod } from "./native-hooks";
@@ -1024,9 +1025,11 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
-    const { secureAction, secureMacro, onReceiveDrag } = node.props;
-    if (secureAction !== undefined && secureMacro !== undefined) return fail("A button can have only one secure action");
-    const secure = secureAction !== undefined || secureMacro !== undefined;
+    const { secureAction, secureMacro, secureUnit, onReceiveDrag } = node.props;
+    if (secureAction !== undefined && (secureMacro !== undefined || secureUnit !== undefined)
+        || secureMacro !== undefined && secureUnit !== undefined) return fail("A button can have only one secure action");
+    if (secureUnit !== undefined && node.props.shown !== undefined) return fail("A secure unit button owns its visibility");
+    const secure = secureAction !== undefined || secureMacro !== undefined || secureUnit !== undefined;
     if (secure && !unlockedActionSlot()) return fail("Secure action buttons must mount outside combat");
     const plain = unstyled === true || secure;
     const factory = plain ? undefined : options?.createButton;
@@ -1089,7 +1092,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     const logical = mountViewNode(scope, group, "button", button, node.props);
     const action = secureAction !== undefined ? bindSecureAction(button, scope, secureAction, onReceiveDrag)
         : secureMacro !== undefined ? bindSecureMacro(button, scope, secureMacro) ?? listenForDrop(button, scope, onReceiveDrag)
-        : listenForDrop(button, scope, onReceiveDrag);
+        : secureUnit !== undefined ? bindSecureUnit(button, scope, secureUnit) : listenForDrop(button, scope, onReceiveDrag);
     if (action !== undefined) return action;
     const move = bindButtonMove(button, scope, node.props);
     if (move !== undefined) return move;
@@ -1292,7 +1295,7 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
 function rejectProtectedElement(node: UIElement, options: NativeViewOptions | undefined): Failure | undefined {
     if (options?.unprotectedOnly !== true) return;
     if (node.kind === "slot" || node.kind === "portal" || node.kind === "frame" && node.props.secureStateHandler === true
-        || node.kind === "button" && (node.props.secureAction !== undefined || node.props.secureMacro !== undefined
+        || node.kind === "button" && (node.props.secureAction !== undefined || node.props.secureMacro !== undefined || node.props.secureUnit !== undefined
             || options.createButton !== undefined && node.props.unstyled !== true)
         || node.kind === "scrollview" && options.scrollArea !== undefined) {
         return protectedCombatView;
@@ -1675,7 +1678,8 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
                 });
                 return failure ?? ok({ logical: row });
             }
-            if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined && tree.props.secureMacro === undefined)
+            if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined
+                && tree.props.secureMacro === undefined && tree.props.secureUnit === undefined)
                 && tree.props.directKeyedLayout === true && tree.props.anchor === undefined && tree.props.style?.position !== "absolute"
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
                 // Keep the item detached until the keyed reconciler publishes its order.
