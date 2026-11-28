@@ -92,3 +92,5 @@ In reduced mode `useSlide`, `useSpring` and `useStaggeredReveal` apply the targe
 ```ts
 const pop = useAnimation(presets.popIn(), { motion: () => settings.reducedMotion ? "reduced" : "full" });
 ```
+
+Use `isReducedMotion()` from `@kumi/animation` in a reactive reader to control when a loop should play. For example, keep an attention outline visible and pause its pulse while reduced motion is enabled.
