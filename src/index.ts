@@ -11,7 +11,7 @@ export * from "./cvars";
 export * from "./frame-scheduler";
 export { solveLayout, type LayoutRect, type LayoutSize, type LayoutStyle } from "./flex-layout";
 export * from "./module";
-export { Extensions, modulePages, type ExtensionComponent, type ModulePage, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "./module-ui";
+export { Extensions, modulePages, type ExtensionComponent, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "./module-ui";
 export { provide, serviceToken, type ResolveProviderInput, type ServiceProvider, type ServiceToken } from "./providers";
 export * from "./images";
 export * from "./keyed-list";
