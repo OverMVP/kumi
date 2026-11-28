@@ -94,3 +94,5 @@ const pop = useAnimation(presets.popIn(), { motion: () => settings.reducedMotion
 ```
 
 Use `isReducedMotion()` from `@kumi/animation` in a reactive reader to control when a loop should play. For example, keep an attention outline visible and pause its pulse while reduced motion is enabled.
+
+`createAnimation(target, spec, { scope: false })` leaves cleanup with the caller. Use it for native integrations that need to release or transfer a group under their own access rules.
