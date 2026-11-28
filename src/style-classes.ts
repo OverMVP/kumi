@@ -1,6 +1,6 @@
 import type { MediaStyleVariant, NativeStyle } from "./elements";
 import { mergeCssTokens } from "./css-tokens";
-import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
+import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import type { StateStyleVariant } from "./style-states";
 
 export interface StyleClass extends NativeStyle {
@@ -8,6 +8,27 @@ export interface StyleClass extends NativeStyle {
 }
 
 export type ClassNames = string | StyleClass | readonly (string | StyleClass)[];
+export type ClassValue = string | StyleClass | boolean | null | undefined | readonly ClassValue[];
+
+function appendClasses(values: readonly ClassValue[], output: OwnedArray<string | StyleClass>) {
+    // Lua arrays can have missing slots. Enumerate present indices and sort them
+    // to preserve argument order across both the web and native runtimes.
+    const entries = Object.entries(values as OwnedLuaArray<ClassValue>);
+    entries.sort(([left], [right]) => Number(left) - Number(right));
+    for (const [, value] of entries) {
+        if (typeof value === "string" && value !== "") output.push(value);
+        if (typeof value !== "object" || value === null) continue;
+        if ("className" in value) output.push(value);
+        else appendClasses(value, output);
+    }
+}
+
+/** Compose ordered class names and generated styles, skipping empty conditions. */
+export function clsx(this: void, ...values: readonly ClassValue[]): readonly (string | StyleClass)[] {
+    const output = ownedArray<string | StyleClass>();
+    appendClasses(values, output);
+    return output;
+}
 
 export function resolveStyleClasses(this: void, classes: Exclude<ClassNames, string>, inline?: NativeStyle) {
     const list: readonly (string | StyleClass)[] = Array.isArray(classes) ? classes : [classes as StyleClass];
