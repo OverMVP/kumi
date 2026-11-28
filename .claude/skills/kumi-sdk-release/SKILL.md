@@ -1,6 +1,6 @@
 ---
 name: kumi-sdk-release
-description: Release a new version of the @overmvp/kumi package - release branch, version and changelog, checks, npm pack smoke test, merge to main, tag and npm publish. Use when the maintainer asks to publish a version.
+description: Release @overmvp/kumi through a develop to main pull request, test the npm archive, publish and synchronize main back into develop. Use when the maintainer asks to publish a version.
 ---
 
 # Release
