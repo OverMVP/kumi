@@ -175,6 +175,8 @@ const [top, bottom, left, right] = frame.textures.slice(2);
 const mask = frame.masks[0];
 check(frame.masks.length === 1 && mask.all === frame && mask.margin === 0 && mask.wrap === "CLAMPTOBLACKADDITIVE",
     "A square mask keeps wide edges inside their owner's outer bounds");
+check(background.mask === undefined && art.mask === undefined && [top, bottom, left, right].every(edge => edge.mask === mask),
+    "A square mask clips only the border bands; full-size backgrounds paint directly");
 check(top.height === 1 && top.points[0].point === "TOPLEFT" && top.points[1].point === "TOPRIGHT"
     && bottom.height === 3 && bottom.points[0].point === "BOTTOMLEFT" && top.points[0].reference === frame,
     "Horizontal edges anchor to the inside of the outer box");
@@ -244,6 +246,9 @@ check(!surface.setBorder({ left: { width: -1, color: "#ff0000" } }).ok && mask.p
 get(surface.setBorder(undefined, 4));
 check(frame.masks.length === 1 && mask.path === 104 && mask.margin === 4 && art.mask === mask && activeEdges.every(edge => !edge.shown),
     "Background-only radius reuses the mask and hides retired edge regions");
+get(surface.setBorder(square));
+check(background.mask === undefined && art.mask === undefined && [top, bottom, left, right].every(edge => edge.mask === mask),
+    "Returning to a square border removes the rounded mask from both backgrounds");
 get(surface.setBorder());
 check(art.mask === undefined && background.mask === undefined && art.shown, "Radius zero without borders detaches the mask only");
 get(surface.setBorder(thin, 8));
@@ -266,6 +271,19 @@ const squareOnly = get(createCssSurface(runtime.scope(), squareFrame.native()));
 get(squareOnly.setBorder(square));
 check(squareFrame.textures.length === 4 && !squareOnly.setBorder(square, 4).ok
     && squareFrame.textures.every(texture => texture.shown), "Square borders work without an injected round art registry");
+
+const squareFillFrame = new NativeFrame();
+const squareFill = get(createCssSurface(runtime.scope(), squareFillFrame.native(), { color: true, rounded: registry }));
+const hairline = { width: 1, color: "#ff0000" };
+const closedBorder = { top: hairline, right: hairline, bottom: hairline, left: hairline };
+get(squareFill.setBorder(closedBorder));
+squareFill.setBackgroundColor(1, 1, 1, 1);
+check(squareFillFrame.masks.length === 0 && squareFillFrame.textures.every(layer => layer.mask === undefined && layer.shown),
+    "Square one-pixel panels draw both fill and outline without creating a mask");
+get(squareFill.setBorder(closedBorder, 8));
+get(squareFill.setBorder(closedBorder));
+check(squareFillFrame.textures.every(layer => layer.mask === undefined),
+    "Returning to a square one-pixel panel detaches the entire rounded mask");
 
 function checkUniformRoundedBorder() {
     const edge = { width: 1, color: "#4477aa" };
