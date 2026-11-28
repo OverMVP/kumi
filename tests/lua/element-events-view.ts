@@ -13,6 +13,7 @@ type Script = (this: void, region: Region, ...args: unknown[]) => void;
 
 const native = api as unknown as {
     CreateFrame(this: void, kind: string, name?: string, parent?: Region): Region;
+    GetTime(this: void): number;
     InCombatLockdown(this: void): boolean;
     IsShiftKeyDown(this: void): unknown;
     IsControlKeyDown(this: void): unknown;
@@ -428,8 +429,48 @@ function protectedCleanup() {
     "Remount disposal keeps the original secure script running and restores the input flags");
 }
 
+function shortClickGesture() {
+    const test = fixture();
+    const refs = new Map<string, Region>();
+    let now = 0;
+    let clicks = 0;
+    native.GetTime = () => now;
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () => (
+        createElement("div", {}, createElement("button", {
+            onClick: () => { clicks++; },
+            clickMaxDuration: 0.45,
+            ref: capture(refs, "handle"),
+        }))
+    )));
+    test.drain();
+    const button = handle(refs, "handle");
+    function press(time: number) {
+        now = time;
+        button.Fire("OnMouseDown", "LeftButton");
+    }
+    function release(time: number) {
+        now = time;
+        button.Fire("OnMouseUp", "LeftButton");
+        button.Fire("OnClick", "LeftButton", false);
+    }
+    press(1);
+    release(1.3);
+    check(clicks === 1, "A short click activates the button");
+    press(2);
+    release(2.5);
+    check(clicks === 1, "Holding the button past its click limit does not activate it");
+    press(3);
+    button.Fire("OnDragStart", "LeftButton");
+    release(3.2);
+    check(clicks === 1, "A drag does not become a click even when released quickly");
+    button.Fire("OnClick", "LeftButton", false);
+    check(Number(clicks) === 2, "Native activation without a pointer press still works");
+    mounted.dispose();
+}
+
 mountedClicks();
 matchedPress();
 protectedCleanup();
 mountedVisibility();
+shortClickGesture();
 print("mounted element events: click payloads, input flags, native regions, tooltip lifetime, and protected teardown");
