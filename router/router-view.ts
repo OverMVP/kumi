@@ -174,11 +174,9 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
             scope.dispose();
             display(attempt.visit);
         });
-        const cached = visited(path);
-        const attempt: RouteAttempt = { path, scope, hold, visit: cached, ready: cached !== undefined };
+        const attempt: RouteAttempt = { path, scope, hold, ready: false };
         pending = attempt;
         display();
-        if (cached !== undefined) { hold.ready(); return; }
         scope.nextTick(() => {
             if (!isCurrent(attempt)) return;
             const created = createVisit(path);
@@ -205,13 +203,13 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     const watched = owner.watch(() => ({ path: host.navigation.path.value, visible: host.visible?.value !== false }), ({ path, visible }) => {
         const first = initial;
         initial = false;
+        if (path === undefined) { cancel(); display(); return; }
         if (!first && suspense !== undefined && !visible) { cancel(); return; }
         if (path === pending?.path || path === displayed.value?.path) return;
         cancel();
-        if (path === undefined) { display(); return; }
-        if (!first && suspense !== undefined) { prepare(path); return; }
         const existing = visited(path);
         if (existing !== undefined) { display(existing); return; }
+        if (!first && suspense !== undefined) { prepare(path); return; }
         const entry = createVisit(path);
         if (!entry.ok) return entry;
         remember(entry.value);
