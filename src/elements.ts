@@ -158,6 +158,8 @@ interface NativeProps {
         secureStateHandler?: true;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
+        /** Let a render-only frame anchor to a native aura container without observing its geometry. */
+        nativeAuraFollower?: true;
         /** Lay out this keyed frame directly in its parent CSS container. */
         directKeyedLayout?: true;
         /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
