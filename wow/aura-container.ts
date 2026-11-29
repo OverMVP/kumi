@@ -29,6 +29,7 @@ export interface AuraCandidateFilters {
     readonly isFromPlayerOrPlayerPet?: boolean;
     readonly isStealable?: boolean;
     readonly isNameplateOnly?: boolean;
+    readonly nameplateShowPersonal?: boolean;
 }
 
 export interface AuraGroupFilter {
@@ -79,6 +80,7 @@ export interface AuraFlowLayout {
     readonly rowGap: number;
     readonly lineWidth: number;
     readonly maxFrameCount: number;
+    readonly groupLimits?: Readonly<Partial<Record<string, number>>>;
 }
 
 export interface AuraContainer {
@@ -444,10 +446,18 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     function setFlowLayout(this: void, layout: AuraFlowLayout): Result<void> {
         if (retired || building || !hasGroups) return fail("Aura groups are unavailable");
         if (reveal(api.InCombatLockdown()) !== false) return fail("Aura flow layout requires an unlocked client");
-        const { gap, rowGap, lineWidth, maxFrameCount } = layout;
+        const { gap, rowGap, lineWidth, maxFrameCount, groupLimits: limits } = layout;
         if (!Number.isFinite(gap) || gap < 0 || !Number.isFinite(rowGap) || rowGap < 0
             || !Number.isFinite(lineWidth) || lineWidth <= 0 || !Number.isInteger(maxFrameCount) || maxFrameCount <= 0) {
             return fail("Invalid aura flow layout");
+        }
+        if (limits !== undefined) {
+            for (const key of Object.keys(limits)) {
+                const limit = limits[key];
+                if (limit !== undefined && (!registeredGroups.has(key) || !Number.isInteger(limit) || limit <= 0)) {
+                    return fail("Invalid aura flow limit for " + key);
+                }
+            }
         }
         const width = container.SetFlowLayoutMaximumLineSize;
         const arrange = container.SetAuraGroupLayout;
@@ -458,9 +468,10 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             width.call(container, lineWidth);
             let index = 0;
             for (const { key } of groups) {
+                const limit = limits?.[key] ?? maxFrameCount;
                 arrange.call(container, key, nativeGroupLayout(++index, gap, rowGap, rowGap));
-                cap.call(container, key, nativeEnabled || !disabledGroups.has(key) ? maxFrameCount : 0);
-                groupLimits.set(key, maxFrameCount);
+                cap.call(container, key, nativeEnabled || !disabledGroups.has(key) ? limit : 0);
+                groupLimits.set(key, limit);
             }
         });
         if (!result.ok) disable();

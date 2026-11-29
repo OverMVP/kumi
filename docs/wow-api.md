@@ -69,7 +69,7 @@ During combat the game blocks changes to protected frames. `useCombat()` tells y
 
 Create an aura display with `createAuraContainer` when the client provides `CustomAuraContainerTemplate`. Give it a plain JSX host and declarative filter strings such as `HELPFUL` and `HARMFUL|PLAYER`. The native container owns aura subscriptions and button layout. Use `setGroupEnabled` for group visibility and `setPlacement` for changes to the authored anchor and growth directions outside combat.
 
-Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units.
+Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. `groupLimits` can override that maximum for individual registered keys. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units. For an important harmful aura display, `isPriorityAura` and `nameplateShowPersonal` are separate native candidate fields.
 
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
