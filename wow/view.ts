@@ -1493,7 +1493,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "range": {
-            const { value, disabled, label, hideLabel, min, max, step = 1, onChange, onCommit } = node.props;
+            const { value, disabled, label, hideLabel, min, max, step = 1, onChange, onCommit, onCancel } = node.props;
             if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(step) || max <= min || step <= 0) {
                 return fail("Invalid slider range");
             }
@@ -1508,6 +1508,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 caption.SetText(label);
             }
             let current = min;
+            let changedByPointer = false;
+            function cancelAdjustment(this: void) {
+                if (!changedByPointer) return;
+                changedByPointer = false;
+                onCancel?.();
+            }
             const paint = createNativePaintState(node.props.style, environment);
             const failure = placeFrame(slider, parent, node.props, scope, motion, false, flow, paint) ?? bind(scope, value, next => {
                 if (isSecret(next) || !Number.isFinite(next)) return;
@@ -1517,15 +1523,19 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 if (isSecret(next)) return;
                 const enabled = !next && onChange !== undefined;
                 slider.SetEnabled(enabled);
+                if (!enabled) cancelAdjustment();
                 paint?.set("disabled", !enabled);
             });
             if (failure) return failure;
             if (rangeSkin !== undefined) hideStockControlArt(slider, caption);
             if (caption !== undefined) options.range?.(slider, caption, node.props, scope);
-            let changedByPointer = false;
+            if (onCommit !== undefined || onCancel !== undefined) {
+                const hidden = hookScript(slider, "OnHide", cancelAdjustment, scope);
+                if (!hidden.ok) return hidden;
+            }
             if (onCommit !== undefined) {
-                const complete = hookScript(slider, "OnMouseUp", () => {
-                    if (!changedByPointer) return;
+                const complete = hookScript(slider, "OnMouseUp", (_slider, button) => {
+                    if (reveal(button) !== "LeftButton" || !changedByPointer) return;
                     changedByPointer = false;
                     onCommit();
                 }, scope);
@@ -1533,11 +1543,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             if (onChange !== undefined) {
                 slider.SetScript("OnValueChanged", (_, raw, userInput) => {
-                    if (!userInput || !scope.isActive()) return;
+                    if (!userInput || !scope.isActive() || reveal(slider.IsEnabled()) !== true) return;
                     const next = reveal(raw);
                     if (next === undefined || next === current) return;
                     slider.SetValue(current, false);
-                    changedByPointer = onCommit !== undefined;
+                    changedByPointer = onCommit !== undefined || onCancel !== undefined;
                     onChange(next);
                 });
                 scope.onDispose(() => slider.SetScript("OnValueChanged", undefined));
