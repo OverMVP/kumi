@@ -69,6 +69,8 @@ During combat the game blocks changes to protected frames. `useCombat()` tells y
 
 Create an aura display with `createAuraContainer` when the client provides `CustomAuraContainerTemplate`. Give it a plain JSX host and declarative filter strings such as `HELPFUL` and `HARMFUL|PLAYER`. The native container owns aura subscriptions and button layout. Use `setGroupEnabled` for group visibility and `setPlacement` for changes to the authored anchor and growth directions outside combat.
 
+Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units.
+
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
