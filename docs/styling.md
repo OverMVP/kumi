@@ -65,7 +65,7 @@ Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 
 
 Square fills and `1px` borders use solid paint across the whole box. For wider square borders, the rectangular clip applies to the border bands alone. An authored `mask-image` still applies to the background image.
 
-On an unprotected frame, a uniform rounded `1px` border can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat both fill and outline on the same pixel grid. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for an integer radius, including radii without a legacy Round texture.
+On an unprotected frame, a uniform rounded `1px` border can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat the fill, background image and outline on the same pixel grid. Background gradients and textures share that radius through a sliced mask unless the style supplies its own `mask-image`. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for an integer radius, including radii without a legacy Round texture.
 
 ## Scrolling
 
