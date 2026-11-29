@@ -1,3 +1,5 @@
+import { currentScope } from "../src/reactive-scope";
+import { ref } from "../src/reactivity";
 import { ok } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { createEventDispatcher } from "./event-dispatcher";
@@ -32,4 +34,27 @@ export function watchDisplayMetrics(this: void, scope: RuntimeScope, refresh: (t
     const size = display.on(scope, "DISPLAY_SIZE_CHANGED", refresh);
     if (!size.ok) { scale.value(); return size; }
     return ok(undefined);
+}
+
+/** Follow the display pixel in an owned frame's local units. Read the frame's authored scale in readScale. */
+export function useFramePixel(this: void, readScale: (this: void) => number) {
+    const scope = currentScope();
+    if (scope === undefined) throw new Error("useFramePixel needs an active scope");
+    const pixel = ref(1);
+    let frame: Pick<Frame, "GetEffectiveScale"> | undefined;
+
+    function refresh(this: void): void {
+        if (frame !== undefined) pixel.value = physicalPixel(frame);
+    }
+    function schedule(this: void): void { scope?.nextTick(refresh); }
+    function bind(this: void, value?: Pick<Frame, "GetEffectiveScale">): void {
+        frame = value;
+        refresh();
+    }
+
+    const subscription = watchDisplayMetrics(scope, schedule);
+    if (!subscription.ok) throw new Error(subscription.reason);
+    const scaled = scope.watch(readScale, schedule);
+    if (!scaled.ok) throw new Error(scaled.reason);
+    return { pixel, refresh, bind };
 }

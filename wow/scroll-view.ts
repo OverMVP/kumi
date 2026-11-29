@@ -10,12 +10,12 @@ export type ScrollArea = FrameMap["ScrollFrame"] & {
 
 export type CreateScrollArea = (this: void, parent: Frame) => ScrollArea;
 
-function createDefaultArea(parent: Frame) {
+function createDefaultArea(parent: Frame, layoutOwnsWidth: boolean) {
     const viewport = createFrame("ScrollFrame", undefined, parent);
     const content = createFrame("Frame", undefined, viewport);
     content.SetSize(1, 1);
     viewport.SetScrollChild(content);
-    viewport.SetScript("OnSizeChanged", (_, width) => {
+    if (!layoutOwnsWidth) viewport.SetScript("OnSizeChanged", (_, width) => {
         const available = reveal(width);
         if (available !== undefined) content.SetWidth(Math.max(1, available));
     });
@@ -33,8 +33,9 @@ function createDefaultArea(parent: Frame) {
     });
 }
 
-export function mountScrollView(parent: Frame, scope: RuntimeScope, props: Element<"scrollview">["props"], create?: CreateScrollArea) {
-    const frame = create?.(parent) ?? createDefaultArea(parent);
+export function mountScrollView(parent: Frame, scope: RuntimeScope, props: Element<"scrollview">["props"], create?: CreateScrollArea,
+    layoutOwnsWidth = false) {
+    const frame = create?.(parent) ?? createDefaultArea(parent, layoutOwnsWidth);
     const failure = bindValue(scope, props.contentHeight, height => {
         const visible = reveal(height);
         if (visible !== undefined && Number.isFinite(visible)) frame.SetContentHeight(Math.max(1, visible));

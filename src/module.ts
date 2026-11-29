@@ -30,7 +30,8 @@ declare const moduleExports: unique symbol;
 type DecoratedModule<Exports extends object> = abstract new () => { readonly [moduleExports]: Readonly<Exports> };
 type ModuleDependency<Exports extends object> = ModuleDeclaration<Exports> | DecoratedModule<Exports>;
 
-export declare abstract class ModuleType<Definition extends { readonly exports: ServiceExports }> {
+export declare abstract class ModuleType<Definition extends { readonly exports: ServiceExports } =
+    { readonly exports: Record<never, never> }> {
     readonly [moduleExports]: PublicServices<Definition["exports"]>;
 }
 
@@ -74,14 +75,23 @@ export interface Module<Exports extends object> {
     readonly exports: Readonly<Exports>;
 }
 
-interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports,
-    InferConstructor extends boolean = false> extends ModuleUi {
+/** Public metadata for a module declared with @Module. */
+export interface ModuleMetadata extends ModuleUi {
+    /** Stable, unique identifier within the addon's module graph. */
     readonly id: string;
     readonly imports?: readonly ModuleDependency<object>[];
     readonly feature?: boolean;
-    readonly providers: Providers & NoInfer<CheckedProviders<Providers, InferConstructor>>;
+    /** Services owned by the module. Use an empty array if it owns none. */
+    readonly providers: readonly ProviderDeclaration[];
     /** Stores this module owns. They open when the module activates, and their setup can inject the module's services. */
     readonly stores?: readonly AnyStoreFactory[];
+    /** Public service tokens. Use an empty object for a module without public services. */
+    readonly exports: ServiceExports;
+}
+
+interface DeclarativeModuleOptions<Providers extends readonly ProviderDeclaration[], Exports extends ServiceExports,
+    InferConstructor extends boolean = false> extends ModuleMetadata {
+    readonly providers: Providers & NoInfer<CheckedProviders<Providers, InferConstructor>>;
     readonly exports: Exports;
 }
 
