@@ -65,9 +65,9 @@ Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 
 
 Square fills and `1px` borders use solid paint across the whole box. For wider square borders, the rectangular clip applies to the border bands alone. An authored `mask-image` still applies to the background image.
 
-On an unprotected frame, a uniform `1px` border with an explicit radius can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat the fill, background image and outline on the same pixel grid. Background gradients and textures share that radius through a sliced mask unless the style supplies its own `mask-image`. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for a positive integer radius, including radii without a legacy Round texture.
+On an unprotected frame, a uniform `1px` border with an explicit radius can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat the rounded fill, background image and outline on the same pixel grid. Background gradients and textures share a positive radius through a sliced mask unless the style supplies its own `mask-image`. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for a positive integer radius, including radii without a legacy Round texture.
 
-To opt a square surface into the same path, declare `border-radius: 0` and supply square art for radius zero. Use a one-texel opaque perimeter with a transparent center for the outline and an opaque square of the same dimensions for the fill. Kumi slices the outermost texel on each side. When the art is unavailable, square borders use solid bands.
+To opt a square border into physical-pixel rendering, declare `border-radius: 0` and supply outline art with a one-texel opaque perimeter and a transparent center. Kumi slices the outermost texel on each side. The square fill and background paint directly to the frame edges. When outline art is unavailable, square borders use solid bands.
 
 ## Scrolling
 
