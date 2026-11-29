@@ -1,4 +1,4 @@
-import type { Anchor, Binding, CooldownValue, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StatusBarValue, StyleClass, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, CooldownValue, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
 import { bindValue } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
@@ -13,6 +13,7 @@ import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnviro
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
 import { bindAbsolutePosition, type NativeEndTarget, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
+import { createAuraFollowerFrame } from "./aura-follower";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
@@ -27,6 +28,8 @@ import { mountImageLayers } from "./image-layers";
 import { mountScrollView, type CreateScrollArea, type ScrollArea } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
 import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
+import { bindSecureUnit } from "./unit-button";
+import { bindStatusBar } from "./status-bar";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
 import { hookScript, hookSecureMethod } from "./native-hooks";
@@ -34,9 +37,10 @@ import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
+import { initialLayoutQueue, stageInitialView, type InitialViewStages } from "./initial-view";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, isAbsoluteFill, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
-import { finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
+import { attachViewRef, finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
     type NativeStateColor, type TextColorStateChange } from "./state-paint";
 import { isIntrinsicWidth, type FlexNode } from "../src/flex-layout";
@@ -52,7 +56,6 @@ type Layout = Pick<Element<"frame">["props"], "width" | "height" | "fullWidth" |
     unanchored?: boolean;
 };
 type StatusBarProps = Element<"statusbar">["props"];
-type NativeStatusBarValue = Parameters<StatusBar["SetValue"]>[0];
 type NativeChildren = OwnedArray<UIElement>;
 const headingSizes = [24, 20, 18, 16, 14, 12] as const;
 
@@ -75,10 +78,7 @@ declare module "../src/elements" {
 
 /** Pass the mounted handle to the element's ref and clear it when the mount is released. */
 function attachRef<Handle>(scope: RuntimeScope, ref: ((this: void, handle?: Handle) => void) | undefined, handle: Handle): Failure | undefined {
-    if (!ref) return;
-    const attached = scope.protect(() => ref(handle));
-    if (!attached.ok) return attached;
-    scope.onDispose(() => ref(undefined));
+    if (ref !== undefined) return attachViewRef(scope, ref, () => handle);
 }
 export interface NativeRootLayer {
     readonly strata: FrameStrata;
@@ -129,8 +129,10 @@ export interface NativeViewOptions extends NativeTextHost {
     layoutDiagnostics?: NativeLayoutDiagnostics;
     /** Complete the newly mounted tree's first CSS layout before returning. Later updates use the frame budget. */
     initialLayout?: "sync";
-    /** Mount textures and text directly on a borrowed frame. Disposal hides only the new regions. */
-    regionsOnly?: boolean;
+    /** @internal Notify the hidden window host after native children and first layout finish. */
+    completeStagedMount?(this: void, failure?: Failure): void | Failure;
+    /** Mount only text and textures on a borrowed frame. Native-owned regions stay with their parent on disposal. */
+    regionsOnly?: boolean | "native-owned";
     /**
      * Apply a strata and optional absolute frame level to the native root at mount time.
      * An explicit level takes precedence over the root's `style.zIndex`.
@@ -208,6 +210,7 @@ type MountOptions = NativeViewOptions & {
     manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
     stageInitialLayout?: StageInitialLayout;
+    initialStages?: InitialViewStages;
 };
 
 interface ManualControlBindings {
@@ -478,47 +481,6 @@ function mountBackground(frame: Frame, color: string | undefined, scope: Runtime
     });
 }
 
-/** Box a WoW number so application refs can publish it without comparing the number. */
-export function statusBarValue(this: void, value: NativeStatusBarValue): StatusBarValue {
-    return { nativeValue: value } as StatusBarValue;
-}
-
-function readStatusBarBinding(binding: Binding<StatusBarValue>): Result<StatusBarValue> {
-    if (typeof binding === "number" || "nativeValue" in binding) return ok(binding);
-    const value = binding.value;
-    return typeof value === "object" && "ok" in value ? value : ok(value);
-}
-
-function unwrapStatusBarValue(value: StatusBarValue): NativeStatusBarValue {
-    return typeof value === "number" ? value : value.nativeValue as NativeStatusBarValue;
-}
-
-function bindStatusBar(scope: RuntimeScope, bar: StatusBar, { min, max, value, smooth }: StatusBarProps): Failure | undefined {
-    const interpolation = smooth ? api.Enum?.StatusBarInterpolation?.ExponentialEaseOut : undefined;
-    let previousMin: StatusBarValue | undefined;
-    let previousMax: StatusBarValue | undefined;
-    let previousValue: StatusBarValue | undefined;
-    const subscription = scope.watchEffect(() => {
-        const nextMin = readStatusBarBinding(min);
-        const nextMax = readStatusBarBinding(max);
-        const nextValue = readStatusBarBinding(value);
-        if (!nextMin.ok) return nextMin;
-        if (!nextMax.ok) return nextMax;
-        if (!nextValue.ok) return nextValue;
-
-        // Compare plain numbers and wrapper identities only. The payload reaches native setters directly.
-        const boundsChanged = previousMin !== nextMin.value || previousMax !== nextMax.value;
-        if (boundsChanged) bar.SetMinMaxValues(unwrapStatusBarValue(nextMin.value), unwrapStatusBarValue(nextMax.value));
-        if (boundsChanged || previousValue !== nextValue.value) {
-            bar.SetValue(unwrapStatusBarValue(nextValue.value), interpolation);
-        }
-        previousMin = nextMin.value;
-        previousMax = nextMax.value;
-        previousValue = nextValue.value;
-    });
-    return subscription.ok ? undefined : subscription;
-}
-
 function onlyChild(node: Element<"transition">) {
     const children = node.children as NativeChildren;
     return children.length === 1 ? children[0] : undefined;
@@ -552,7 +514,7 @@ function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope
 function bindRegionEvents(parent: Frame, region: Region, props: Element<"text" | "image" | "texture">["props"],
     scope: RuntimeScope, options: MountOptions, logical: LogicalNode, paint?: NativePaintState) {
     if (!hasElementInput(props) && paint?.needs("hover") !== true && paint?.needs("active") !== true) return;
-    if (options.regionsOnly === true) return fail("Native region mounts do not create input frames");
+    if (options.regionsOnly) return fail("Native region mounts do not create input frames");
     const input = createFrame("Frame", undefined, parent);
     input.SetAllPoints(region);
     logical.hitTarget = input;
@@ -613,7 +575,7 @@ function bindControlPaint(frame: Frame, style: Layout["style"], paint: NativePai
 
 function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor) {
-    if (options.regionsOnly === true && (style?.border !== undefined || style?.backgroundColor !== undefined
+    if (options.regionsOnly && (style?.border !== undefined || style?.backgroundColor !== undefined
         || style?.backgroundImage !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true)) {
         return fail("Native region mounts use region tint for paint, without a separate CSS surface");
     }
@@ -760,6 +722,37 @@ function bindSkinCaption(caption: FontString, label: string, style: StyleClass, 
 
 const protectedCombatView = fail("Combat-updating views require owned, unprotected JSX");
 
+function mountViewChildren(children: NativeChildren, scope: RuntimeScope, stages: InitialViewStages | undefined,
+    mount: (this: void, child: UIElement) => Failure | undefined, finish?: Job): Failure | undefined {
+    if (stages?.accepts() === true && children.length > 0) {
+        if (finish !== undefined) stages.push(scope, finish);
+        for (let index = children.length - 1; index >= 0; index--) {
+            const child = children[index];
+            stages.push(scope, () => mount(child));
+        }
+        return;
+    }
+    for (const child of children) {
+        const failure = mount(child);
+        if (failure !== undefined) return failure;
+    }
+    return finish?.() ?? undefined;
+}
+
+function atomicMount(options: MountOptions): MountOptions {
+    return options.initialStages === undefined ? options : { ...options as OwnedRecord<MountOptions>, initialStages: undefined };
+}
+
+function keyedRowMount(node: Element<"keyedList">, options: MountOptions) {
+    const atomic = atomicMount(options);
+    let stageFirst = node.props.stageFirstRow === true;
+    return () => {
+        const selected = stageFirst ? options : atomic;
+        stageFirst = false;
+        return selected;
+    };
+}
+
 function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle, unanchored = false): Failure | undefined {
@@ -799,13 +792,11 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         if (layers !== undefined) return layers;
     }
     const childOptions = container && options.media !== undefined ? { ...options as OwnedRecord<MountOptions>, mediaContainer: frame } : options;
-    for (const child of node.children as NativeChildren) {
-        const failure = mountChild(childParent, child, scope, childOptions, logical, undefined, environment, childrenLayout, appearance);
-        if (failure) return failure;
-    }
-    return attachRef(scope, node.props.ref, frame)
+    const finish = () => attachRef(scope, node.props.ref, frame)
         ?? bindElementEvents(frame, node.props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint)
         ?? finishViewNode(scope, logical, node.props.nodeRef);
+    return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
+        child => mountChild(childParent, child, scope, childOptions, logical, undefined, environment, childrenLayout, appearance), finish);
 }
 
 function imageFillsAxis(length: NativeStyle["width"], start: NativeStyle["left"], end: NativeStyle["right"]): boolean {
@@ -978,8 +969,9 @@ function mountButtonContent(button: FrameMap["Button"], node: Element<"button">,
     buttonTiming: ButtonPaintTiming | undefined, flow?: NativeLayoutGroup): Failure | undefined {
     const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle,
         options.inheritedTextColorDuration, buttonTiming);
+    const childOptions = atomicMount(options);
     for (const child of node.children as NativeChildren) {
-        const failure = mountChild(button, child, scope, options, group, undefined, environment, flow, appearance);
+        const failure = mountChild(button, child, scope, childOptions, group, undefined, environment, flow, appearance);
         if (failure) return failure;
     }
     const label = paint?.usesColor === true ? button.GetFontString() : undefined;
@@ -993,9 +985,12 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
-    const { secureAction, secureMacro, onReceiveDrag } = node.props;
-    if (secureAction !== undefined && secureMacro !== undefined) return fail("A button can have only one secure action");
-    const secure = secureAction !== undefined || secureMacro !== undefined;
+    const { secureAction, secureMacro, secureUnit, secureUnitMenu, onReceiveDrag } = node.props;
+    if (secureAction !== undefined && (secureMacro !== undefined || secureUnit !== undefined)
+        || secureMacro !== undefined && secureUnit !== undefined) return fail("A button can have only one secure action");
+    if (secureUnit !== undefined && node.props.shown !== undefined) return fail("A secure unit button owns its visibility");
+    if (secureUnitMenu === true && secureUnit === undefined) return fail("A secure unit menu needs secureUnit");
+    const secure = secureAction !== undefined || secureMacro !== undefined || secureUnit !== undefined;
     if (secure && !unlockedActionSlot()) return fail("Secure action buttons must mount outside combat");
     const plain = unstyled === true || secure;
     const factory = plain ? undefined : options?.createButton;
@@ -1058,7 +1053,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     const logical = mountViewNode(scope, group, "button", button, node.props);
     const action = secureAction !== undefined ? bindSecureAction(button, scope, secureAction, onReceiveDrag)
         : secureMacro !== undefined ? bindSecureMacro(button, scope, secureMacro) ?? listenForDrop(button, scope, onReceiveDrag)
-        : listenForDrop(button, scope, onReceiveDrag);
+        : secureUnit !== undefined ? bindSecureUnit(button, scope, secureUnit, secureUnitMenu === true) : listenForDrop(button, scope, onReceiveDrag);
     if (action !== undefined) return action;
     const move = bindButtonMove(button, scope, node.props);
     if (move !== undefined) return move;
@@ -1206,7 +1201,7 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
         edit.ClearFocus();
     });
     if (ref) {
-        ref({
+        const attached = attachViewRef(scope, ref, () => ({
             focus: () => {
                 if (!scope.isActive() || !enabled || reveal(edit.IsVisible()) !== true) return false;
                 edit.SetFocus();
@@ -1215,8 +1210,8 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
             blur: () => {
                 if (scope.isActive()) edit.ClearFocus();
             },
-        });
-        scope.onDispose(() => ref(undefined));
+        }));
+        if (attached !== undefined) return attached;
     }
     if (node.props.nativeImageLayers !== undefined) {
         const layers = mountImageLayers(edit, scope, node.props.nativeImageLayers);
@@ -1261,7 +1256,7 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
 function rejectProtectedElement(node: UIElement, options: NativeViewOptions | undefined): Failure | undefined {
     if (options?.unprotectedOnly !== true) return;
     if (node.kind === "slot" || node.kind === "portal" || node.kind === "frame" && node.props.secureStateHandler === true
-        || node.kind === "button" && (node.props.secureAction !== undefined || node.props.secureMacro !== undefined
+        || node.kind === "button" && (node.props.secureAction !== undefined || node.props.secureMacro !== undefined || node.props.secureUnit !== undefined
             || options.createButton !== undefined && node.props.unstyled !== true)
         || node.kind === "scrollview" && options.scrollArea !== undefined) {
         return protectedCombatView;
@@ -1329,15 +1324,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     }
     switch (node.kind) {
         case "fragment": {
-            for (const child of node.children as NativeChildren) {
-                const failure = mountChild(parent, child, scope, options, group, motion, environment, flow, typography);
-                if (failure) return failure;
-            }
-            return;
+            return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
+                child => mountChild(parent, child, scope, options, group, motion, environment, flow, typography));
         }
         case "keyedList": {
             const list = mountLogicalGroup(scope, group);
             if (flow !== undefined) return mountLayoutRows(parent, node, scope, flow, options, list, motion, environment, typography);
+            const rowOptions = keyedRowMount(node, options);
             return node.props.mount(scope, {
                 mount: (tree, rowScope) => {
                     const row = createFrame("Frame", undefined, parent);
@@ -1345,7 +1338,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                     row.Hide();
                     rowScope.onDispose(() => row.Hide());
                     row.SetAllPoints(parent);
-                    const failure = mountChild(row, tree, rowScope, options, rowGroup, motion, environment, undefined, typography);
+                    const failure = mountChild(row, tree, rowScope, rowOptions(), rowGroup, motion, environment, undefined, typography);
                     return failure ?? ok({ frame: row, logical: rowGroup });
                 },
                 order: rows => {
@@ -1362,7 +1355,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "portal":
             return mountPortal(parent, node, scope, options, group, environment, typography);
         case "frame": {
-            const frame = createFrame("Frame", undefined, parent, node.props.secureStateHandler === true ? "SecureHandlerStateTemplate" : undefined);
+            if (node.props.nativeAuraFollower === true && node.props.secureStateHandler === true) return fail("Aura followers are render-only frames");
+            const frame = node.props.nativeAuraFollower === true ? createAuraFollowerFrame(parent)
+                : createFrame("Frame", undefined, parent, node.props.secureStateHandler === true ? "SecureHandlerStateTemplate" : undefined);
             rootControl?.attach(frame);
             return bindFrameScale(frame, scope, node.props.nativeScale)
                 ?? mountFrame(frame, parent, node, scope, options, group, motion, environment, false, flow, typography, liveStyle);
@@ -1375,7 +1370,8 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (failure) return failure;
             const logical = mountViewNode(scope, group, "scrollview", scroll.frame, node.props);
             const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
-            const childOptions = options.media === undefined ? options : { ...options as OwnedRecord<MountOptions>, mediaContainer: scroll.frame };
+            const atomic = atomicMount(options);
+            const childOptions = atomic.media === undefined ? atomic : { ...atomic as OwnedRecord<MountOptions>, mediaContainer: scroll.frame };
             for (const child of node.children as NativeChildren) {
                 const failed = mountChild(scroll.content, child, scope, childOptions, logical, undefined, environment, undefined, appearance);
                 if (failed) return failed;
@@ -1413,7 +1409,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (placed) return placed;
             const logical = mountViewNode(scope, group, "statusbar", bar, node.props);
             options?.statusbar?.(bar, node.props, scope);
-            return bindStatusBar(scope, bar, node.props)
+            return bindStatusBar(scope, bar, node.props, options.reduceMotion)
                 ?? bindNativeTint(scope, style, paint, options, (r, g, b, a) => bar.SetStatusBarColor(r, g, b, a),
                     () => captureStatusBarTint(bar), motion, environment, liveStyle)
                 ?? bindFramePaint(bar, style, paint, scope, options, motion, environment, liveStyle)
@@ -1497,7 +1493,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
         case "range": {
-            const { value, disabled, label, hideLabel, min, max, step = 1, onChange, onCommit } = node.props;
+            const { value, disabled, label, hideLabel, min, max, step = 1, onChange, onCommit, onCancel } = node.props;
             if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(step) || max <= min || step <= 0) {
                 return fail("Invalid slider range");
             }
@@ -1512,6 +1508,12 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 caption.SetText(label);
             }
             let current = min;
+            let changedByPointer = false;
+            function cancelAdjustment(this: void) {
+                if (!changedByPointer) return;
+                changedByPointer = false;
+                onCancel?.();
+            }
             const paint = createNativePaintState(node.props.style, environment);
             const failure = placeFrame(slider, parent, node.props, scope, motion, false, flow, paint) ?? bind(scope, value, next => {
                 if (isSecret(next) || !Number.isFinite(next)) return;
@@ -1521,15 +1523,19 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 if (isSecret(next)) return;
                 const enabled = !next && onChange !== undefined;
                 slider.SetEnabled(enabled);
+                if (!enabled) cancelAdjustment();
                 paint?.set("disabled", !enabled);
             });
             if (failure) return failure;
             if (rangeSkin !== undefined) hideStockControlArt(slider, caption);
             if (caption !== undefined) options.range?.(slider, caption, node.props, scope);
-            let changedByPointer = false;
+            if (onCommit !== undefined || onCancel !== undefined) {
+                const hidden = hookScript(slider, "OnHide", cancelAdjustment, scope);
+                if (!hidden.ok) return hidden;
+            }
             if (onCommit !== undefined) {
-                const complete = hookScript(slider, "OnMouseUp", () => {
-                    if (!changedByPointer) return;
+                const complete = hookScript(slider, "OnMouseUp", (_slider, button) => {
+                    if (reveal(button) !== "LeftButton" || !changedByPointer) return;
                     changedByPointer = false;
                     onCommit();
                 }, scope);
@@ -1537,11 +1543,11 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             }
             if (onChange !== undefined) {
                 slider.SetScript("OnValueChanged", (_, raw, userInput) => {
-                    if (!userInput || !scope.isActive()) return;
+                    if (!userInput || !scope.isActive() || reveal(slider.IsEnabled()) !== true) return;
                     const next = reveal(raw);
                     if (next === undefined || next === current) return;
                     slider.SetValue(current, false);
-                    changedByPointer = onCommit !== undefined;
+                    changedByPointer = onCommit !== undefined || onCancel !== undefined;
                     onChange(next);
                 });
                 scope.onDispose(() => slider.SetScript("OnValueChanged", undefined));
@@ -1633,24 +1639,27 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
         if (index >= 0) flow.children.splice(index, 1);
         flow.enqueue();
     });
+    const rowOptions = keyedRowMount(node, options);
     return node.props.mount(scope, {
         mount: (tree, rowScope): Result<{ item?: NativeLayoutItem; logical: LogicalGroup }> => {
             const row = mountLogicalGroup(rowScope, logical, false);
+            const rowMount = rowOptions();
             if (tree.kind === "frame" && motion === undefined && isAbsoluteFill(tree.props) && flowContainer(tree.props.style?.display)
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
-                const failure = mountChild(parent, tree, rowScope, options, row, motion, environment, undefined, typography, {
+                const failure = mountChild(parent, tree, rowScope, rowMount, row, motion, environment, undefined, typography, {
                     attach: frame => { rowScope.onDispose(() => frame.Hide()); },
                 });
                 return failure ?? ok({ logical: row });
             }
-            if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined && tree.props.secureMacro === undefined)
+            if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined
+                && tree.props.secureMacro === undefined && tree.props.secureUnit === undefined)
                 && tree.props.directKeyedLayout === true && tree.props.anchor === undefined && tree.props.style?.position !== "absolute"
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
                 // Keep the item detached until the keyed reconciler publishes its order.
                 const detached: NativeLayoutGroup = {
                     children: ownedArray(), enqueue: flow.enqueue, visibility: flow.visibility, textMeasure: flow.textMeasure,
                 };
-                const failure = mountChild(parent, tree, rowScope, options, row, motion, environment, detached, typography);
+                const failure = mountChild(parent, tree, rowScope, rowMount, row, motion, environment, detached, typography);
                 if (failure !== undefined) return failure;
                 const item = detached.children[0];
                 return item instanceof NativeLayoutItem ? ok({ item, logical: row }) : fail("Direct keyed row did not attach to its layout");
@@ -1660,14 +1669,14 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
             if (style && "position" in style && style.position === "absolute") {
                 frame.SetAllPoints(parent);
                 rowScope.onDispose(() => frame.Hide());
-                const failure = mountChild(frame, tree, rowScope, options, row, motion, environment, undefined, typography);
+                const failure = mountChild(frame, tree, rowScope, rowMount, row, motion, environment, undefined, typography);
                 return failure ?? ok({ logical: row });
             }
             const gridColumn = style && "gridColumn" in style ? style.gridColumn : undefined;
             const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn } },
                 rowScope, true, undefined, true);
             if (!item.ok) return item;
-            const failure = mountChild(frame, tree, rowScope, options, row, motion, environment, item.value.group, typography);
+            const failure = mountChild(frame, tree, rowScope, rowMount, row, motion, environment, item.value.group, typography);
             return failure ?? ok({ item: item.value, logical: row });
         },
         order: rows => {
@@ -1836,49 +1845,36 @@ function isNativeRegionTree(tree: UIElement): boolean {
     return (tree.kind === "text" || tree.kind === "image" || tree.kind === "texture") && children.length === 0;
 }
 
-function initialLayoutQueue() {
-    const jobs = new Set<Job>();
-    let staging = true;
-    const stage: StageInitialLayout = job => {
-        if (staging) jobs.add(job);
-        return staging;
-    };
-    function commit() {
-        const result = protect(() => {
-            for (let pass = 0; jobs.size > 0; pass++) {
-                if (pass === 16) return fail("Initial native layout did not settle");
-                const pending = [...jobs];
-                for (const job of pending) {
-                    // A parent can invalidate a child that has yet to run in this pass.
-                    jobs.delete(job);
-                    const failure = job();
-                    if (failure !== undefined) return failure;
-                }
-            }
-        });
-        staging = false;
-        jobs.clear();
-        return result.ok ? result.value : result;
-    }
-    return { stage, commit };
+function commitInitialLayout(initial: ReturnType<typeof initialLayoutQueue>) {
+    const result = protect(() => {
+        for (;;) {
+            const step = initial.step();
+            if (step !== true) return step;
+        }
+    });
+    initial.stop();
+    return result.ok ? result.value : result;
 }
 
 /** Mount a WoW frame tree, an unstyled control, or scoped regions on a borrowed frame. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
-    if (options?.unprotectedOnly === true && options.regionsOnly === true) return fail("Combat-updating views require an owned root");
+    if (options?.unprotectedOnly === true && options.regionsOnly) return fail("Combat-updating views require an owned root");
     const requestedLayer = options?.rootLayer;
     const checkedLayer = requestedLayer === undefined ? undefined : readRootLayer(requestedLayer);
     if (checkedLayer?.ok === false) return checkedLayer;
     const layer = checkedLayer?.value;
     const scope = runtime.scope();
     const manual = options?.bindings === "manual" ? manualBindings(scope) : undefined;
-    const initial = options?.initialLayout === "sync" ? initialLayoutQueue() : undefined;
+    const complete = options?.completeStagedMount;
+    const initial = complete !== undefined || options?.initialLayout === "sync" ? initialLayoutQueue() : undefined;
+    const initialStages = complete === undefined || initial === undefined ? undefined : stageInitialView(scope, initial, complete);
     let mountedTree = false;
     const result = withReactiveScope(scope, () => {
         const mark = markMediaReads();
         let tree = attachMediaReads(render(scope), mark);
-        const mountedOptions: MountOptions = { ...options as OwnedRecord<NativeViewOptions> | undefined, newEventScope: () => runtime.scope(), stageInitialLayout: initial?.stage };
+        const mountedOptions: MountOptions = { ...options as OwnedRecord<NativeViewOptions> | undefined,
+            newEventScope: () => runtime.scope(), stageInitialLayout: initial?.stage, initialStages };
         if (manual !== undefined) mountedOptions.manualControl = (owner, nested) => {
             const control = manual.control(owner, nested);
             if (control === undefined) return;
@@ -1889,7 +1885,7 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             } };
         };
         const owner = manual?.scope ?? scope;
-        if (options?.regionsOnly === true) {
+        if (options?.regionsOnly) {
             if (layer !== undefined || options.rootScale !== undefined || options.rootBackdrop !== undefined) {
                 return fail("Native root layer, scale and backdrop require a frame root");
             }
@@ -1970,7 +1966,8 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
         return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
     });
     let mounted = result.ok ? result.value : result;
-    if (mounted.ok && initial !== undefined) mounted = initial.commit() ?? mounted;
+    if (mounted.ok && initialStages !== undefined) initialStages.start();
+    else if (mounted.ok && initial !== undefined) mounted = commitInitialLayout(initial) ?? mounted;
     if (!mounted.ok) protect(scope.dispose);
     return mounted;
 }

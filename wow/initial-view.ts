@@ -1,0 +1,99 @@
+import { ownedArray, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
+import { withReactiveScope } from "../src/reactive-scope";
+import { fail, type Failure } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import type { Job } from "../src/scheduler";
+
+/** Hold the first layout until the whole initial tree is available. */
+export function initialLayoutQueue() {
+    const jobs = ownedSet<Job>();
+    let pending: OwnedReadonlyArray<Job> | undefined;
+    let index = 0;
+    let pass = 0;
+    let collecting = true;
+
+    function stop() {
+        collecting = false;
+        pending = undefined;
+        jobs.clear();
+    }
+
+    function step(): true | Failure | undefined {
+        if (pending !== undefined && index < pending.length) {
+            const job = pending[index++];
+            jobs.delete(job);
+            return job() ?? true;
+        }
+        if (jobs.size === 0) { stop(); return; }
+        if (++pass > 16) { stop(); return fail("Initial native layout did not settle"); }
+        const snapshot = ownedArray<Job>();
+        for (const job of jobs) snapshot.push(job);
+        pending = snapshot;
+        index = 0;
+        return true;
+    }
+
+    return {
+        stage: (job: Job) => {
+            if (collecting) jobs.add(job);
+            return collecting;
+        },
+        step,
+        stop,
+    };
+}
+
+export interface InitialViewStages {
+    accepts(this: void): boolean;
+    push(this: void, owner: RuntimeScope, job: Job): void;
+    start(this: void): void;
+}
+
+/** Drain the native children in mount order. First layout runs only after the last child. */
+export function stageInitialView(this: void, scope: RuntimeScope, layout: ReturnType<typeof initialLayoutQueue>,
+    complete: (this: void, failure?: Failure) => void | Failure): InitialViewStages {
+    const jobs = ownedArray<{ readonly owner: RuntimeScope; readonly run: Job }>();
+    const key = {};
+    let mounting = true;
+
+    function finish(failure?: Failure) {
+        mounting = false;
+        if (failure !== undefined) scope.dispose();
+        return complete(failure);
+    }
+
+    function advance() {
+        for (let count = 0; count < 32 && (count === 0 || scope.frameJobs.remainingMs() > 0); count++) {
+            if (!scope.isActive()) return;
+            if (mounting) {
+                const item = jobs.pop();
+                if (item === undefined) {
+                    mounting = false;
+                    return true; // Give layout its own frame budget.
+                }
+                if (!item.owner.isActive()) continue;
+                const result = withReactiveScope(item.owner, item.run);
+                const failure = result.ok ? result.value : result;
+                if (failure !== undefined) return finish(failure);
+            } else {
+                const result = scope.protect(layout.step);
+                const step = result.ok ? result.value : result;
+                if (step === true) continue;
+                return finish(step);
+            }
+        }
+        return true;
+    }
+
+    scope.onDispose(() => {
+        mounting = false;
+        jobs.length = 0;
+        layout.stop();
+        scope.frameJobs.cancel(key);
+    });
+    return {
+        accepts: () => mounting,
+        push: (owner, run) => { jobs.push({ owner, run }); },
+        start: () => { scope.frameJobs.queue(key, advance, { lane: "user", label: "Initial window view" }); },
+    };
+}

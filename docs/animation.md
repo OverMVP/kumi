@@ -18,6 +18,8 @@ Animate text with alpha: `fadeIn`, `flash`, `pulse`, `glimmer`. Scale presets su
 
 `useAnimation(spec)` returns a `ref` for the element and `play()`. Pass `{ autoplay: true }` to play when the element mounts.
 
+Use `useAnimationWhile(spec, active)` from `@kumi/wow` for decorative motion controlled by reactive state. Pass its `ref` and `shown` to the same JSX element. It stops the animation and hides that element when `active()` returns false or Reduce Motion is enabled.
+
 ## Sliding between positions
 
 Call `useSlide` in component setup with a function that reads the current target. Its returned ref starts at the initial target and animates to later targets from its current position.
@@ -94,3 +96,5 @@ const pop = useAnimation(presets.popIn(), { motion: () => settings.reducedMotion
 ```
 
 Use `isReducedMotion()` from `@kumi/animation` in a reactive reader to control when a loop should play. For example, keep an attention outline visible and pause its pulse while reduced motion is enabled.
+
+`createAnimation(target, spec, { scope: false })` leaves cleanup with the caller. Use it for native integrations that need to release or transfer a group under their own access rules.

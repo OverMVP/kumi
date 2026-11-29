@@ -1,7 +1,10 @@
-import { fail, type Result } from "../src/result";
+import { fail, type Failure, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
 import { createFrame, type Button, type FrameParent } from "./frames";
+import { luaString } from "./lua-string";
 import { api, isSecret } from "./native";
 import { protect } from "./protect";
+import { stateDriver } from "./secure-state";
 
 export interface SecureUnitButtonOptions {
     unit: string;
@@ -12,6 +15,26 @@ export interface SecureUnitButtonOptions {
 const secureTemplate = "SecureUnitButtonTemplate";
 const pingTemplate = "PingableUnitFrameTemplate";
 let unitTemplate: string | undefined;
+
+function configureUnit(button: Button, unit: string, menu: boolean) {
+    button.SetAttribute("unit", unit);
+    button.SetAttribute("*type1", "target");
+    if (menu) button.SetAttribute("*type2", "togglemenu");
+}
+
+/** Configure the secure button allocated by the JSX renderer. */
+export function bindSecureUnit(button: Button, scope: RuntimeScope, unit: string, menu = false): Failure | undefined {
+    if (isSecret(unit) || typeof unit !== "string" || luaString.match(unit, "^[a-z][a-z0-9]*$") === undefined) {
+        return fail("A secure unit button needs a readable unit token");
+    }
+    configureUnit(button, unit, menu);
+    const clicks = button as Button & { SetAttribute(this: object, key: string, value: boolean): void };
+    clicks.SetAttribute("useOnKeyDown", false);
+    button.RegisterForClicks("LeftButtonUp", "RightButtonUp");
+    button.Hide();
+    const visibility = stateDriver(button, "visibility", "[@" + unit + ",exists] show; hide", { scope });
+    return visibility.ok ? undefined : visibility;
+}
 
 function templateFor(pingable: boolean) {
     if (!pingable) return secureTemplate;
@@ -30,9 +53,7 @@ export function createSecureUnitButton(this: void, parent: FrameParent, { unit, 
     return protect(() => {
         const button = createFrame("Button", name, parent, templateFor(pingable));
         // The ping mixin must resolve the token from the secure attribute.
-        button.SetAttribute("unit", unit);
-        button.SetAttribute("*type1", "target");
-        button.SetAttribute("*type2", "togglemenu");
+        configureUnit(button, unit, true);
         button.RegisterForClicks("AnyUp");
         return button;
     });

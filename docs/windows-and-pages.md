@@ -92,7 +92,23 @@ window.close();
 window.navigate("/home");
 ```
 
-`window.isOpen`, `window.path` and `window.pages` are reactive.
+`window.isOpen`, `window.isOpening`, `window.path` and `window.pages` are reactive.
+
+### Stage the first opening
+
+Set `mount: "staged"` on the module's `window` to prepare an unprotected settings tree across frames:
+
+```ts
+window: { routes: router, layout: AppWindow, width: 460, height: 360, mount: "staged" },
+```
+
+The first call to `open()` acknowledges the request. `isOpening` is true until the selected page and the first layout are ready. Render a loader in a separate module view and use `isOpen` when another view needs to wait for settings to appear. Closing during a cold open discards the hidden attempt. Retargeting the opening to another page starts with the new route. After the first successful open, the window and visited pages remain cached.
+
+Native child mounting and whole layout groups share the frame budget. JSX setup, an individual native control, a keyed list reconciliation, and a single layout group each complete within one scheduler step. The first routed page's native tree participates in staging. Page activation can run while the first page is being prepared, before it becomes visible. Keep activation work scoped so cancelling the opening releases it. Secure controls, borrowed slots, portals and host-provided button or scroll frames require the default mount mode.
+
+### Suspend the window during combat
+
+Set `suspendInCombat: true` on `window` to hide the settings window as combat starts. Kumi cancels a staged opening and retries it after combat. An already mounted window returns to the same page with the mounted tree intact. Calls to open or navigate during combat leave the window and current route alone. An explicit close cancels the pending return.
 
 ## Page activation
 

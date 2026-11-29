@@ -158,6 +158,8 @@ interface NativeProps {
         secureStateHandler?: true;
         /** The native frame's own scale in parent coordinates. */
         nativeScale?: Binding<number>;
+        /** Let a render-only frame anchor to a native aura container without observing its geometry. */
+        nativeAuraFollower?: true;
         /** Lay out this keyed frame directly in its parent CSS container. */
         directKeyedLayout?: true;
         /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
@@ -214,6 +216,8 @@ interface NativeProps {
         max: Binding<StatusBarValue>;
         value: Binding<StatusBarValue>;
         smooth?: boolean;
+        /** Change the key when a new source owns the bar or an opaque range changes. */
+        resetKey?: Binding<number>;
         ref?: ElementRef<"statusbar">;
     };
     button: ElementLayout<"button"> & ElementEvents & {
@@ -230,6 +234,10 @@ interface NativeProps {
         secureAction?: Binding<ActionSlot | undefined>;
         /** Macro text run by a hardware click. Use this in place of `secureAction`. */
         secureMacro?: Binding<string | undefined>;
+        /** Select this unit on a left click. The client tracks unit visibility through combat. */
+        secureUnit?: string;
+        /** Open the client's unit menu from a secure right click. Requires secureUnit. */
+        secureUnitMenu?: true;
         /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
         deferContentUntilShown?: true;
         /** Lay out this keyed button directly in its parent CSS container. */
@@ -278,6 +286,8 @@ interface NativeProps {
         onChange?(this: void, value: number): void;
         /** Runs after a pointer adjustment that changed the value. */
         onCommit?(this: void): void;
+        /** Discard an unfinished adjustment when the range control hides or becomes disabled. */
+        onCancel?(this: void): void;
     };
     listbox: ElementLayout<"listbox"> & {
         value: Binding<string>;
@@ -328,7 +338,7 @@ export interface CustomElements {}
 
 interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
-    keyedList: { mount: MountKeyedList };
+    keyedList: { mount: MountKeyedList; stageFirstRow?: true };
     transition: TransitionOptions;
     portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };

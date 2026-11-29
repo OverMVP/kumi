@@ -63,6 +63,7 @@ interface LegacyGlobals {
     ]>;
     GetInventoryItemTexture?(this: void, unit: string, slot: number): number | string | SecretValue<number | string> | undefined;
     IsInRaid(this: void, category?: number): boolean;
+    UnitHasIncomingResurrection?(this: void, unit: string): boolean | SecretValue<boolean>;
     readonly RAID_CLASS_COLORS?: Readonly<Partial<Record<string, { readonly r: number; readonly g: number; readonly b: number }>>>;
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     readonly TooltipDataProcessor?: {

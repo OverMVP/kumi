@@ -4,10 +4,11 @@ import { installModuleUi, modulePages, type ModulePage, type ModuleReplacement, 
 import type { OwnedReadonlyArray, OwnedRecord } from "../src/owned-collections";
 import { computed } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
-import { fail, formatFailure, ok, type Result } from "../src/result";
+import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import type { Runtime, RuntimeScope } from "../src/runtime";
 import { withRouterHost, type RoutePage, type RouterHost } from "../router/router-view";
 import { defineStore, readonly } from "../state/setup-store";
+import { unlockedActionSlot } from "./action-button";
 import type { EventApi } from "./contract";
 import type { FrameStrata } from "./frame-layer";
 import { mountModuleReplacements } from "./module-replacements";
@@ -17,7 +18,7 @@ import type { NativeViewOptions } from "./view";
 
 /** App-wide options for every view Kumi mounts: textures, fonts, control skins and media queries. */
 export type AppTheme = Omit<NativeViewOptions, "rootLayer" | "bindings" | "manualTextBindings" | "layoutDiagnostics" | "regionsOnly"
-    | "rootBackdrop" | "rootScale" | "unanchoredRoot" | "portalRoot" | "unprotectedOnly">;
+    | "rootBackdrop" | "rootScale" | "unanchoredRoot" | "portalRoot" | "unprotectedOnly" | "completeStagedMount">;
 
 interface FileRouter {
     readonly pages: OwnedReadonlyArray<{ readonly path: string; readonly title?: string; readonly order?: number }>;
@@ -43,13 +44,18 @@ interface WindowState {
     readonly config: ModuleWindow;
     readonly router: FileRouter;
     readonly owner: RuntimeScope;
-    show?: (this: void) => void;
-    hide?: (this: void) => void;
+    panel?: WindowPanel;
+    opening?: RuntimeScope;
+    inCombat?: boolean;
+    resumePath?: string;
 }
+
+type WindowPanel = Extract<ReturnType<typeof createNativePanel>, { ok: true }>["value"];
 
 let app: AppContext | undefined;
 const windowState = ref<WindowState | undefined>(undefined);
 const windowOpen = ref(false);
+const windowOpening = ref(false);
 const windowPath = ref<string | undefined>(undefined);
 const viewContext = createContext<ViewHost>();
 
@@ -73,15 +79,16 @@ function firstPath(state: WindowState) {
     return undefined;
 }
 
-function mountWindow(state: WindowState): Result<void> {
+function mountWindow(state: WindowState, owner: RuntimeScope,
+    complete?: NativeViewOptions["completeStagedMount"]): Result<WindowPanel> {
     const context = app;
     if (context === undefined) return fail("The addon window needs a running addon");
     const { config } = state;
-    const panel = createNativePanel(state.owner, context.events, config.width, config.height,
+    const panel = createNativePanel(owner, context.events, config.width, config.height,
         (config.strata ?? "DIALOG") as FrameStrata, 0);
     if (!panel.ok) return panel;
     const host: RouterHost = {
-        navigation: { path: windowPath as ReadonlyRef<string | undefined>, navigate: path => { navigateWindow(path); } },
+        navigation: { path: windowPath as ReadonlyRef<string | undefined>, navigate: path => { navigateSettings(path); } },
         render: path => state.router.has(path) ? state.router.render(path, {}) : undefined,
         modulePages: modulePages(),
     };
@@ -91,12 +98,93 @@ function mountWindow(state: WindowState): Result<void> {
         return layout.value;
     }, {
         cssFlow: true, initialLayout: "sync", ...context.theme as OwnedRecord<NativeViewOptions>,
+        completeStagedMount: complete, unprotectedOnly: complete === undefined ? undefined : true,
     });
     if (!mounted.ok) return mounted;
-    state.owner.onDispose(mounted.value.dispose);
-    state.show = panel.value.show;
-    state.hide = panel.value.hide;
-    return ok(undefined);
+    const cleanup = owner.onDispose(mounted.value.dispose);
+    if (cleanup.ok) return panel;
+    mounted.value.dispose();
+    return cleanup;
+}
+
+function cancelOpening(state: WindowState) {
+    const opening = state.opening;
+    state.opening = undefined;
+    windowOpening.value = false;
+    opening?.dispose();
+}
+
+function showWindow(panel: WindowPanel) {
+    panel.show();
+    windowOpen.value = panel.isShown();
+}
+
+function windowBlocked(state: WindowState): boolean {
+    return state.config.suspendInCombat === true && (state.inCombat === true || !unlockedActionSlot());
+}
+
+function hideWindow(state: WindowState) {
+    cancelOpening(state);
+    state.panel?.hide();
+    windowOpen.value = false;
+}
+
+function suspendWindow(state: WindowState) {
+    if (!windowOpen.value && !windowOpening.value) return;
+    state.resumePath = windowPath.value;
+    hideWindow(state);
+}
+
+function installWindowCombat(state: WindowState, events: EventApi): Result<void> {
+    if (state.config.suspendInCombat !== true) return ok(undefined);
+    const entering = events.on(state.owner, "PLAYER_REGEN_DISABLED", () => {
+        state.inCombat = true;
+        suspendWindow(state);
+    });
+    if (!entering.ok) return entering;
+    const leaving = events.on(state.owner, "PLAYER_REGEN_ENABLED", () => {
+        state.inCombat = false;
+        state.owner.nextTick(() => {
+            const path = state.resumePath;
+            if (path === undefined || windowBlocked(state)) return;
+            state.resumePath = undefined;
+            const target = routeExists(path) ? path : firstPath(state);
+            if (target === undefined) return;
+            const opened = openWindow(target);
+            if (!opened.ok) return opened;
+        });
+    });
+    return leaving.ok ? ok(undefined) : leaving;
+}
+
+function stageWindow(state: WindowState) {
+    const attempt = state.owner.fork();
+    const key = {};
+    let panel: WindowPanel | undefined;
+    state.opening = attempt;
+    windowOpening.value = true;
+    attempt.onDispose(() => { attempt.frameJobs.cancel(key); });
+
+    function finish(failure?: Failure) {
+        if (state.opening !== attempt) return;
+        if (windowBlocked(state)) { suspendWindow(state); return; }
+        if (failure !== undefined || panel === undefined) {
+            cancelOpening(state);
+            return failure ?? fail("The initial window mount did not create a panel");
+        }
+        state.panel = panel;
+        state.opening = undefined;
+        windowOpening.value = false;
+        showWindow(panel);
+    }
+
+    attempt.frameJobs.queue(key, () => {
+        if (!attempt.isActive()) return;
+        const mounted = attempt.protect(() => mountWindow(state, attempt, finish));
+        const result = mounted.ok ? mounted.value : mounted;
+        if (!result.ok) return finish(result);
+        panel = result.value;
+    }, { lane: "user", label: "Prepare window JSX" });
 }
 
 function navigateWindow(path: string): Result<void> {
@@ -105,26 +193,45 @@ function navigateWindow(path: string): Result<void> {
     return ok(undefined);
 }
 
+function navigateSettings(path: string): Result<void> {
+    const state = windowState.value;
+    if (state !== undefined && windowBlocked(state)) return ok(undefined);
+    return windowOpening.value ? openWindow(path) : navigateWindow(path);
+}
+
 function openWindow(path?: string): Result<void> {
     const state = windowState.value;
     if (state === undefined) return fail("The addon has no window. Declare window in the app module.");
     if (!state.owner.isActive()) return fail("The addon window has closed");
+    if (windowBlocked(state)) return ok(undefined);
     const target = path ?? windowPath.value ?? firstPath(state);
     if (target === undefined) return fail("The addon window has no pages");
+    const previous = windowPath.value;
     const navigated = navigateWindow(target);
     if (!navigated.ok) return navigated;
-    if (state.show === undefined) {
-        const mounted = mountWindow(state);
-        if (!mounted.ok) return mounted;
+    state.resumePath = undefined;
+    if (state.panel !== undefined) {
+        showWindow(state.panel);
+        return ok(undefined);
     }
-    state.show?.();
-    windowOpen.value = true;
+    if (state.config.mount === "staged") {
+        if (state.opening !== undefined && target !== previous) cancelOpening(state);
+        if (state.opening === undefined) stageWindow(state);
+        return ok(undefined);
+    }
+    const mounted = mountWindow(state, state.owner);
+    if (!mounted.ok) return mounted;
+    state.panel = mounted.value;
+    showWindow(mounted.value);
     return ok(undefined);
 }
 
 function closeWindow() {
-    windowState.value?.hide?.();
-    windowOpen.value = false;
+    const state = windowState.value;
+    if (state !== undefined) {
+        state.resumePath = undefined;
+        hideWindow(state);
+    }
 }
 
 /**
@@ -154,7 +261,7 @@ export const useWindow = defineStore("kumi/window", () => {
     }
 
     function toggle(this: void, path?: string): Result<void> {
-        if (windowOpen.value && (path === undefined || path === windowPath.value)) {
+        if ((windowOpen.value || windowOpening.value) && (path === undefined || path === windowPath.value)) {
             closeWindow();
             return ok(undefined);
         }
@@ -162,10 +269,10 @@ export const useWindow = defineStore("kumi/window", () => {
     }
 
     function navigate(this: void, path: string): Result<void> {
-        return navigateWindow(path);
+        return navigateSettings(path);
     }
 
-    return { isOpen: readonly(windowOpen), path: readonly(windowPath), pages, open, close, toggle, navigate };
+    return { isOpen: readonly(windowOpen), isOpening: readonly(windowOpening), path: readonly(windowPath), pages, open, close, toggle, navigate };
 });
 
 /** Inside a HUD view: refresh it now, or read the size of one physical pixel. */
@@ -202,7 +309,10 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
             return fail("Module " + id + ": window.routes must be the router from @kumi/routes");
         }
         if (!router.ok) return fail("Module " + id + ": " + router.reason);
-        windowState.value = { config: ui.window, router: router.value, owner: scope };
+        const state: WindowState = { config: ui.window, router: router.value, owner: scope };
+        const combat = installWindowCombat(state, context.events);
+        if (!combat.ok) return combat;
+        windowState.value = state;
         const released = scope.onDispose(() => {
             closeWindow();
             windowState.value = undefined;

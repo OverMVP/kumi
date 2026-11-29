@@ -26,7 +26,10 @@ Call hooks during the setup of a component or a store. They stop when the compon
 | `useEvent(event, handler)` | Runs `handler` for a WoW event. |
 | `useNow(seconds)` | A ref with the game time, updated every `seconds`. |
 | `useCombat()` | A ref that is `true` during combat. |
+| `useScreenSize()` | Returns `{ size, refresh }` for `UIParent` width, height and local pixel size. Unreadable dimensions are `undefined`. |
+| `useFramePixel(readScale)` | Returns `{ pixel, bind, refresh }`. Pass `bind` as the owned frame's ref and read its reactive scale in `readScale`. |
 | `useSlashCommand(["/myaddon"], handler)` | Registers a slash command. |
+| `useHotkeys(actions, options)` | Runs shortcuts for a visible frame or listens for player-assigned WoW binding commands. |
 | `onCleanup(fn)` | Runs `fn` when the component or store goes away. |
 | `useWindow()` | Opens, closes and navigates the addon window. |
 | `usePlugins()` | Lists plugins and turns them on or off. |
@@ -41,3 +44,40 @@ export const useClock = defineStore("clock", () => {
 ```
 
 Page components have two more hooks, `onActivated` and `onDeactivated`. See [Windows and pages](windows-and-pages.md).
+
+For an elapsed clock, `formatClock` from `@kumi/utils` displays `00:42`, `59:59` or `1:00:00`. It truncates fractional seconds without changing the rounding or total-minutes behavior of `formatDuration`.
+
+## Keyboard shortcuts
+
+Import `useHotkeys` from `@kumi/wow`. The frame scope returns a ref for an addon-owned JSX frame.
+
+```tsx
+function SettingsPanel(props: { readonly children: UINode; focusSearch(this: void): void }) {
+    const keys = useHotkeys({ "CTRL-F": props.focusSearch }, { scope: "frame" });
+    return <div ref={keys}>{props.children}</div>;
+}
+```
+
+Frame shortcuts run outside combat, while the bound frame is visible and no edit box owns keyboard focus. Kumi picks the foremost visible frame registered with the hook. Use `enabled: () => ...` to suspend a shortcut while another dialog is open. Chords use WoW key names such as `F1`, `ENTER`, and `NUMPADPLUS` with optional `ALT`, `CTRL`, `SHIFT`, and `META`. Held keys run once per press. The game still receives the keystroke, including any native action assigned to it. Use the window dismissal stack for Escape.
+
+For an addon-wide shortcut with an exclusive key, let the player assign a WoW binding. Register the commands during store setup so they work while the addon window is closed.
+
+```ts
+const window = useWindow();
+useHotkeys({ OPEN_SETTINGS: () => { window.toggle(); } }, {
+    scope: "global",
+    dispatcher: "MyAddon_OnBinding",
+});
+```
+
+Place `Bindings.xml` at the project root. Kumi copies it into the built addon for the client to load.
+
+```xml
+<Bindings>
+    <Binding name="MY_ADDON_OPEN_SETTINGS" category="ADDONS">
+        if MyAddon_OnBinding then MyAddon_OnBinding("OPEN_SETTINGS") end
+    </Binding>
+</Bindings>
+```
+
+Use an addon-unique dispatcher name. WoW owns the key assignment and invokes the command, including in combat. Protected actions still use the native secure binding and action APIs. Each hotkey's registration follows its component or store scope.

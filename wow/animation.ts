@@ -1,7 +1,7 @@
 import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import type { RuntimeScope } from "../src/runtime";
 import { fail, ok, type Result } from "../src/result";
-import { currentScope } from "../src/reactive-scope";
+import { computed, currentScope, watch } from "../src/reactive-scope";
 import { nativeSmoothing } from "../animation/ease";
 import { isReducedMotion, type MotionMode } from "../animation/motion-policy";
 import { finalAlpha, planAnimation, type AlphaStep, type AnimationPlan, type AnimationSpec, type AnimationStep, type FlipBookStep,
@@ -30,9 +30,9 @@ export { configureAnimations, type AnimationDefaults, type MotionMode } from "..
 export interface NativeAnimationOptions {
     /**
      * Stops the group and clears its script when the scope is disposed. Inside a component's setup the
-     * component's scope is used when this is left out.
+     * component's scope is used when this is left out. Pass false when an integration owns cleanup.
      */
-    scope?: RuntimeScope;
+    scope?: RuntimeScope | false;
     /** Multiplies every move offset, for views that scale their art. */
     distance?: number;
     /** Native speed multiplier. */
@@ -158,7 +158,7 @@ export function createAnimation(this: void, target: AnimationTarget, spec: Regio
 export function createAnimation(this: void, target: Texture, spec: AnimationSpec, options?: NativeAnimationOptions): Result<AnimationControl>;
 export function createAnimation(this: void, target: AnimationTarget, spec: AnimationSpec,
     options: NativeAnimationOptions = {}): Result<AnimationControl> {
-    return build(target, spec, options, options.scope ?? currentScope());
+    return build(target, spec, options, options.scope === false ? undefined : options.scope ?? currentScope());
 }
 
 function build(target: AnimationTarget, spec: AnimationSpec, options: Omit<NativeAnimationOptions, "scope">,
@@ -354,6 +354,18 @@ export function useAnimation<const Step extends AnimationStep>(this: void, spec:
         },
         length: () => control.ok ? control.value.length() : lengthOf(current),
     };
+}
+
+/** Play a decorative animation while active, and hide its element when motion is reduced. */
+export function useAnimationWhile<const Step extends AnimationStep>(this: void, spec: AnimationSpec<Step>,
+    active: (this: void) => boolean, offset?: number) {
+    const animation = useAnimation(spec);
+    const visible = () => active() && !isReducedMotion();
+    watch(visible, playing => {
+        if (playing) animation.play(offset === undefined ? undefined : { offset });
+        else animation.stop();
+    }, { immediate: true });
+    return { ref: animation.ref, shown: computed(visible) };
 }
 
 function lengthOf(spec: AnimationSpec) {
