@@ -187,10 +187,11 @@ interface NativeProps {
         onSourceChange?(this: void, source: TextureSource): void;
     };
     cooldown: NativeLayout & {
-        value: Binding<CooldownValue | undefined>;
+        value?: Binding<CooldownValue | undefined>;
         /** Custom texture for the swipe. With this option the swipe is the sole timer visual. */
         swipeTexture?: string;
         reverse?: boolean;
+        ref?: ElementRef<"cooldown">;
     };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
