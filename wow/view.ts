@@ -924,7 +924,7 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
     if (placed) return placed;
     const logical = mountViewNode(scope, group, "image", texture, node.props);
     if (style?.maskImage !== undefined) {
-        const applied = mountImageMask(scope, parent, texture, style.maskImage);
+        const applied = mountImageMask(scope, parent, texture, style.maskImage, options.regionsOnly === "native-owned");
         if (!applied.ok) return applied;
     }
     if (nativeDesaturated !== undefined) {
