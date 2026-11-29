@@ -76,3 +76,5 @@ Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only 
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
+
+Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then whole minutes, hours, or days with `M`, `H`, or `D`. The same format works with `setAuraCountdownFormat` on cooldowns. The formatter uses whole units and leaves aura timing with the client.

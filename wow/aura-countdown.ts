@@ -9,7 +9,7 @@ import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
 import { protect } from "./protect";
 
-type CountdownStyle = "compact" | "minutes" | "seconds";
+type CountdownStyle = "abbreviated" | "compact" | "minutes" | "seconds";
 type Countdown = Partial<Pick<Cooldown, "SetCountdownFormatter">>;
 // The client inherits the breakpoint rounding when its component omits the override.
 type Rule = Omit<Data_NumericRuleFormatBreakpoint, "components"> & {
@@ -20,10 +20,20 @@ type Formatter = NumericFormatterAPI & { SetBreakpoints(this: object, rules: Rul
 declare function tonumber(this: void, value: unknown): number | undefined;
 
 const formatters: Record<CountdownStyle, Partial<Record<number, NumericFormatterAPI>>> = {
+    abbreviated: {},
     compact: {},
     minutes: {},
     seconds: {},
 };
+
+function abbreviatedRules(rounding: Rule["rounding"]): Rule[] {
+    return [
+        { threshold: 0, format: "%d", rounding, step: 1 },
+        { threshold: 60, format: "%dM", rounding, step: 60, components: [{ div: 60 }] },
+        { threshold: 3600, format: "%dH", rounding, step: 3600, components: [{ div: 3600 }] },
+        { threshold: 86400, format: "%dD", rounding, step: 86400, components: [{ div: 86400 }] },
+    ];
+}
 
 function createRuleFormatter(rules: Rule[]): NumericFormatterAPI | undefined {
     const create = rawField<(this: void) => Formatter | undefined>(api.C_StringUtil, "CreateNumericRuleFormatter");
@@ -40,14 +50,20 @@ function createRuleFormatter(rules: Rule[]): NumericFormatterAPI | undefined {
 
 function countdownFormatter(decimals?: number, style?: string): NumericFormatterAPI | undefined {
     const value = tonumber(reveal(decimals)) ?? 0;
-    const precision = Number.isNaN(value) ? 0 : Math.max(0, Math.min(2, Math.floor(value)));
     const mode = reveal(style);
-    const format: CountdownStyle = mode === "minutes" || mode === "seconds" ? mode : "compact";
+    const format: CountdownStyle = mode === "abbreviated" || mode === "minutes" || mode === "seconds" ? mode : "compact";
+    const precision = format === "abbreviated" || Number.isNaN(value) ? 0 : Math.max(0, Math.min(2, Math.floor(value)));
     const byPrecision = formatters[format];
     const cached = byPrecision[precision];
     if (cached !== undefined) return cached;
 
     const rounding = api.Enum?.NumericRuleFormatRounding;
+    if (format === "abbreviated") {
+        if (rounding?.Down === undefined) return undefined;
+        const formatter = createRuleFormatter(abbreviatedRules(rounding.Down));
+        if (formatter !== undefined) byPrecision[precision] = formatter;
+        return formatter;
+    }
     if (rounding?.Up === undefined || rounding.Nearest === undefined) return undefined;
 
     const rules: Rule[] = [{
