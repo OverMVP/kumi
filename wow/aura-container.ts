@@ -80,8 +80,8 @@ export interface AuraContainer {
     addSlot(this: void, slot: AuraContainerSlot): Result<void>;
     /** Force a reread when a new occupant uses the same unit token. */
     activate(this: void, unit: string, force?: boolean): Result<void>;
-    /** Update registered group filters and refresh the native unit binding. */
-    rebind(this: void, unit: string, filters: readonly AuraGroupFilter[]): Result<void>;
+    /** Update filters and refresh the binding. Exact updates fail closed if the client rejects a filter. */
+    rebind(this: void, unit: string, filters: readonly AuraGroupFilter[], exact?: true): Result<void>;
     setGroupEnabled(this: void, key: string, enabled: boolean): Result<void>;
     setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void>;
     /** Hide the display and keep its native groups and slots for reuse. */
@@ -330,10 +330,10 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         const { key } = requested;
         const accepted = registeredGroups.get(key);
         const setFilter = container.SetAuraGroupFilterString;
-        if (accepted === undefined || setFilter === undefined) return undefined;
+        if (accepted === undefined) return undefined;
 
         let { filter, candidateFilters } = accepted;
-        if (filter !== requested.filter && protect(() => setFilter.call(container, key, requested.filter)).ok) {
+        if (filter !== requested.filter && setFilter !== undefined && protect(() => setFilter.call(container, key, requested.filter)).ok) {
             filter = requested.filter;
         }
         const setCandidates = container.SetAuraGroupCandidateFilters;
@@ -348,7 +348,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return changed;
     }
 
-    function rebind(this: void, unit: string, supplied: readonly AuraGroupFilter[]): Result<void> {
+    function rebind(this: void, unit: string, supplied: readonly AuraGroupFilter[], exact?: true): Result<void> {
         if (retired) return fail("Aura container is retired");
         if (building) return fail("Aura container is still building");
         if (initializationFailure !== undefined) {
@@ -366,11 +366,19 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         }
 
         const changed: AuraGroupFilter[] = [];
+        let rejected: string | undefined;
         const rebound = protect(() => {
             container.Hide();
             for (const group of filters) {
                 const accepted = updateGroup(group);
                 if (accepted !== undefined) changed.push(accepted);
+                if (exact) {
+                    const current = registeredGroups.get(group.key);
+                    if (current?.filter !== group.filter || current?.candidateFilters !== group.candidateFilters) {
+                        rejected = group.key;
+                        return;
+                    }
+                }
             }
             resetUnit(unit);
             disabled = false;
@@ -378,7 +386,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             container.Show();
             queueVisibilityRefresh("rebind");
         });
-        const failure = rebound.ok ? initializationFailure : rebound;
+        const failure = !rebound.ok ? rebound : rejected !== undefined ? fail("The client rejected the aura filter for " + rejected) : initializationFailure;
         if (failure !== undefined) disable();
         else if (!retired) active = true;
 
