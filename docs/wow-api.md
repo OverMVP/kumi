@@ -75,6 +75,8 @@ Set `forceNewLine` on a group to start its visible auras on a fresh row or colum
 
 Use `setGroupSort(key, sort)` outside combat to change the native ordering of a registered group. `ImportantOnly` sorts Blizzard-marked important effects first and keeps other matching effects in the group.
 
+Use `bindAuraDispelTexture` with `PreserveAsset` to tint your own artwork by dispel type. Supply `fallbackTint` to restore a tint if registration fails after touching the texture.
+
 Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. `groupLimits` can override that maximum for individual registered keys. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units. For an important harmful aura display, `isPriorityAura` and `nameplateShowPersonal` are separate native candidate fields.
 
 Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only region that must follow the bottom-left edge of a native aura container. After the JSX ref and native flow are ready, call `anchorAuraFollower` outside combat with the authored margin and fallback anchor. The result indicates `native` or `fallback` placement. The client resolves the restricted aura height internally. Keep geometry observers and protected inputs outside this frame, and use an ordinary parent for its authored layout.
