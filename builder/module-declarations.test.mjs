@@ -11,7 +11,7 @@ declare module "@kumi/core" {
     export interface RuntimeScope { readonly scope: true }
     export const moduleScope: { readonly name: "module scope" };
     export function Module(metadata: unknown): ClassDecorator;
-    export class ModuleType<T> {}
+    export class ModuleType<T = { exports: {} }> {}
     export function Injectable(): ClassDecorator;
     export function Inject(token: object): ParameterDecorator;
     export function defineModule<Metadata>(metadata: Metadata): Metadata;
@@ -183,10 +183,12 @@ test("lowers an empty injectable constructor and preserves an undecorated no-arg
 });
 
 test("retains AST-only Vite module lowering and rejects unknown decorators in the checked transform", () => {
-    const source = 'import { Module, ModuleType } from "@kumi/core";\nclass Service {}\n' + ending;
+    const source = 'import { Module, ModuleType } from "@kumi/core";\nclass Service {}\n'
+        + '@Module({ id: "fixture", providers: [Service], exports: {} })\nexport class Fixture extends ModuleType {}\n';
     const output = viteModuleDeclarations(ts).transform(source, "/fixture.ts?source");
     assert.match(output, /providers: \[Service\]/);
     assert.match(output, /defineModule as __kumiDefineModule/);
+    assert.doesNotMatch(output, /@Module|extends ModuleType/);
     const unknown = fixture({ "fixture.ts": source.replace("class Service", "@Unrelated()\nclass Service") });
     assert.throws(() => unknown.transform("fixture.ts"), /fixture\.ts:2:1: Unsupported WoW decorator/);
 });
