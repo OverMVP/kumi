@@ -89,6 +89,7 @@ function mountWindow(state: WindowState, owner: RuntimeScope,
     if (!panel.ok) return panel;
     const host: RouterHost = {
         navigation: { path: windowPath as ReadonlyRef<string | undefined>, navigate: path => { navigateSettings(path); } },
+        visible: windowOpen,
         render: path => state.router.has(path) ? state.router.render(path, {}) : undefined,
         modulePages: modulePages(),
     };
