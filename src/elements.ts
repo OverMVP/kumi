@@ -286,6 +286,8 @@ interface NativeProps {
         onChange?(this: void, value: number): void;
         /** Runs after a pointer adjustment that changed the value. */
         onCommit?(this: void): void;
+        /** Discard an unfinished adjustment when the range control hides or becomes disabled. */
+        onCancel?(this: void): void;
     };
     listbox: ElementLayout<"listbox"> & {
         value: Binding<string>;
