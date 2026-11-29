@@ -62,7 +62,8 @@ export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type A
 export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";
 export { createHealPrediction, type HealPrediction, type HealPredictionLook, type HealPredictionOptions, type HealPredictionStyle } from "./heal-prediction";
 export { openColorPicker, type ColorPickerOptions } from "./color-picker";
-export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraFlowLayout, AuraGroupFilter } from "./aura-container";
+export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraFlowLayout,
+    AuraGroupFilter, AuraGroupSort } from "./aura-container";
 export { anchorAuraFollower } from "./aura-follower";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
