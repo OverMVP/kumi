@@ -30,7 +30,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use `mountAuraButton` in a native aura group's initializer. JSX paints the initial regions and closes its scope before Blizzard starts writing live icon, stack and duration data.
 - Pass an optional JSX cooldown to `regions.cooldown` for native duration swipes. Put labels in a passive JSX layer above it and let Blizzard own the cooldown.
 - Retain static CSS image masks with the corresponding native-owned aura textures when the initialization scope closes.
-- Use native aura group row breaks for layout that depends on visible icons. Apply edits to flow layout outside combat and keep dynamic aura counts with Blizzard.
+- Use native aura group row breaks for layout that depends on visible icons. Apply flow layout settings outside combat. Use `setFlowWidth` for visual obstacles on mounted grouped displays and keep the last applied placement if the client rejects the write. Keep dynamic aura counts with Blizzard.
 - Use native aura group sort methods for ordering. Apply `setGroupSort` outside combat and keep aura comparisons with Blizzard.
 - Use the native aura countdown formatter for display changes. The `abbreviated` format uses whole seconds, minutes, hours and days without reading protected durations.
 - Use `nativeAuraFollower` on a nested, explicitly sized JSX frame that follows a native aura container. Apply the anchor with `anchorAuraFollower` outside combat and keep protected input surfaces and geometry observers outside the linked frame.

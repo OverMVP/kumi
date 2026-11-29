@@ -101,6 +101,8 @@ export interface AuraContainer {
     setGroupSort(this: void, key: string, sort: AuraGroupSort): Result<void>;
     /** Retune existing native groups out of combat without rebuilding their buttons. */
     setFlowLayout(this: void, layout: AuraFlowLayout): Result<void>;
+    /** Change only the native line limit of an already mounted grouped display. */
+    setFlowWidth(this: void, width: number): Result<void>;
     setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void>;
     /** Hide the display and keep its native groups and slots for reuse. */
     disable(this: void): Result<void>;
@@ -506,6 +508,15 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return result;
     }
 
+    function setFlowWidth(this: void, width: number): Result<void> {
+        if (retired || building || !hasGroups) return fail("Aura groups are unavailable");
+        const limit = reveal(width);
+        if (limit === undefined || !Number.isFinite(limit) || limit <= 0) return fail("Invalid aura flow width");
+        const setWidth = container.SetFlowLayoutMaximumLineSize;
+        if (setWidth === undefined) return fail("Native aura flow width is unavailable");
+        return protect(() => setWidth.call(container, limit));
+    }
+
     function setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void> {
         if (retired) return fail("Aura container is retired");
         const [x, y] = grow ?? [point === "TOPRIGHT" || point === "RIGHT" || point === "BOTTOMRIGHT" ? "Left" : "Right", "Down"];
@@ -643,7 +654,9 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return registerSlot(slot, false);
     }
 
-    const auraContainer: AuraContainer = { frame: container, addSlot, activate, rebind, setGroupEnabled, setGroupSort, setFlowLayout, setPlacement, disable, retire };
+    const auraContainer: AuraContainer = {
+        frame: container, addSlot, activate, rebind, setGroupEnabled, setGroupSort, setFlowLayout, setFlowWidth, setPlacement, disable, retire,
+    };
     if (defer === undefined) {
         for (const group of groups) {
             const added = registerGroup(group);
