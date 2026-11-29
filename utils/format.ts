@@ -23,6 +23,19 @@ export function formatDuration(this: void, seconds: number, rounding: DurationRo
     return `${Math.floor(whole / 60)}:${remainder < 10 ? "0" : ""}${remainder}`;
 }
 
+function twoDigits(this: void, value: number): string {
+    return (value < 10 ? "0" : "") + String(value);
+}
+
+/** Format elapsed time as MM:SS, adding hours when needed. */
+export function formatClock(this: void, seconds: number): string {
+    const elapsed = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+    const hours = Math.floor(elapsed / 3600);
+    const minutes = Math.floor(elapsed / 60) % 60;
+    const clock = twoDigits(minutes) + ":" + twoDigits(elapsed % 60);
+    return hours > 0 ? String(hours) + ":" + clock : clock;
+}
+
 export function formatInteger(this: void, value: number, separator = ","): string {
     let remaining = Math.abs(value);
     if (remaining > 9_007_199_254_740_991 || !Number.isInteger(remaining)) return String(value);

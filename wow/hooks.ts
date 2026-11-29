@@ -4,8 +4,10 @@ import type { OwnedReadonlyArray } from "../src/owned-collections";
 import type { RuntimeScope } from "../src/runtime";
 import { appContext } from "./app-ui";
 import type { EventOptions, WoWEvent, WoWEventMap } from "./contract";
+import type { Frame } from "./frames";
 import { setRawField } from "./lua-table";
 import { api, reveal } from "./native";
+import { physicalPixel } from "./pixel";
 
 function owner(name: string): RuntimeScope {
     const scope = currentScope();
@@ -33,6 +35,21 @@ export function useEvent<Event extends WoWEvent>(this: void, event: Event,
 export function onCleanup(this: void, cleanup: (this: void) => void): void {
     const registered = owner("onCleanup").onDispose(cleanup);
     if (!registered.ok) throw new Error(registered.reason);
+}
+
+/** Follow UIParent size and the size of one display pixel in its coordinate space. */
+export function useScreenSize(this: void) {
+    const screen = api.UIParent as Frame;
+    function read(this: void) {
+        const [width, height] = screen.GetSize();
+        return { width: reveal(width), height: reveal(height), pixel: physicalPixel(screen) };
+    }
+    const size = ref(read());
+    function refresh(this: void): void { size.value = read(); }
+    useEvent("UI_SCALE_CHANGED", refresh);
+    useEvent("DISPLAY_SIZE_CHANGED", refresh);
+    useEvent("PLAYER_ENTERING_WORLD", refresh);
+    return { size, refresh };
 }
 
 interface Clock {
