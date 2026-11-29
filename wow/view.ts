@@ -746,10 +746,21 @@ function atomicMount(options: MountOptions): MountOptions {
 function keyedRowMount(node: Element<"keyedList">, options: MountOptions) {
     const atomic = atomicMount(options);
     let stageFirst = node.props.stageFirstRow === true;
-    return () => {
-        const selected = stageFirst ? options : atomic;
+    return <Mounted>(tree: UIElement, scope: RuntimeScope, mount: (this: void, row: MountOptions) => Result<Mounted>): Result<Mounted> => {
+        const initialRow = stageFirst;
         stageFirst = false;
-        return selected;
+        const complete = node.props.stageRow?.(tree, scope);
+        if (complete === undefined) return mount(initialRow ? options : atomic);
+        const layout = initialLayoutQueue();
+        const stages = stageInitialView(scope, layout, failure => {
+            complete(failure);
+            return failure;
+        }, "Settings page");
+        const result = mount({ ...atomic as OwnedRecord<MountOptions>, unprotectedOnly: true,
+            initialStages: stages, stageInitialLayout: layout.stage });
+        if (result.ok) stages.start();
+        else complete(result);
+        return result;
     };
 }
 
@@ -1332,15 +1343,15 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (flow !== undefined) return mountLayoutRows(parent, node, scope, flow, options, list, motion, environment, typography);
             const rowOptions = keyedRowMount(node, options);
             return node.props.mount(scope, {
-                mount: (tree, rowScope) => {
+                mount: (tree, rowScope) => rowOptions(tree, rowScope, rowMount => {
                     const row = createFrame("Frame", undefined, parent);
                     const rowGroup = mountLogicalGroup(rowScope, list, false);
                     row.Hide();
                     rowScope.onDispose(() => row.Hide());
                     row.SetAllPoints(parent);
-                    const failure = mountChild(row, tree, rowScope, rowOptions(), rowGroup, motion, environment, undefined, typography);
+                    const failure = mountChild(row, tree, rowScope, rowMount, rowGroup, motion, environment, undefined, typography);
                     return failure ?? ok({ frame: row, logical: rowGroup });
-                },
+                }),
                 order: rows => {
                     orderLogicalRows(list, rows);
                     for (const { frame } of rows as OwnedReadonlyArray<(typeof rows)[number]>) if (!frame.IsShown()) frame.Show();
@@ -1641,9 +1652,8 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
     });
     const rowOptions = keyedRowMount(node, options);
     return node.props.mount(scope, {
-        mount: (tree, rowScope): Result<{ item?: NativeLayoutItem; logical: LogicalGroup }> => {
+        mount: (tree, rowScope) => rowOptions<{ item?: NativeLayoutItem; logical: LogicalGroup }>(tree, rowScope, rowMount => {
             const row = mountLogicalGroup(rowScope, logical, false);
-            const rowMount = rowOptions();
             if (tree.kind === "frame" && motion === undefined && isAbsoluteFill(tree.props) && flowContainer(tree.props.style?.display)
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
                 const failure = mountChild(parent, tree, rowScope, rowMount, row, motion, environment, undefined, typography, {
@@ -1678,7 +1688,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
             if (!item.ok) return item;
             const failure = mountChild(frame, tree, rowScope, rowMount, row, motion, environment, item.value.group, typography);
             return failure ?? ok({ item: item.value, logical: row });
-        },
+        }),
         order: rows => {
             orderLogicalRows(logical, rows);
             const items: NativeLayoutItem[] = [];

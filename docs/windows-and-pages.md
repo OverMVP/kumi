@@ -106,6 +106,22 @@ The first call to `open()` acknowledges the request. `isOpening` is true until t
 
 Native child mounting and whole layout groups share the frame budget. JSX setup, an individual native control, a keyed list reconciliation, and a single layout group each complete within one scheduler step. The first routed page's native tree participates in staging. Page activation can run while the first page is being prepared, before it becomes visible. Keep activation work scoped so cancelling the opening releases it. Secure controls, borrowed slots, portals and host-provided button or scroll frames require the default mount mode.
 
+### Stage page transitions with Suspense
+
+Keep the window shell outside the boundary and wrap its unprotected routed content. The render slot gives `RouterView` access to its boundary during setup. The fallback fills the parent box.
+
+```tsx
+import { RouterView, Suspense } from "@kumi/router";
+
+<div className={styles.content}>
+    <Suspense minLoadingTime={800} fallback={<PageLoading />}>
+        {() => <RouterView className={styles.page} />}
+    </Suspense>
+</div>
+```
+
+On navigation, the fallback stays visible for at least `minLoadingTime` milliseconds and until the new page has its native frames and first layout. The minimum defaults to zero. Cached pages reuse their controls and honor the same minimum. The window's first opening keeps its own mount mode and loader. A new route, a closed window, or a configured combat suspension discards unfinished work. For staged navigation, `onActivated` runs when the requested page is ready to reveal.
+
 ### Suspend the window during combat
 
 Set `suspendInCombat: true` on `window` to hide the settings window as combat starts. Kumi cancels a staged opening and retries it after combat. An already mounted window returns to the same page with the mounted tree intact. Calls to open or navigate during combat leave the window and current route alone. An explicit close cancels the pending return.
