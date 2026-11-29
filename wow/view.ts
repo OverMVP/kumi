@@ -1386,14 +1386,13 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
             if (failure) return failure;
             const logical = mountViewNode(scope, group, "scrollview", scroll.frame, node.props);
             const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
-            const atomic = atomicMount(options);
-            const childOptions = atomic.media === undefined ? atomic : { ...atomic as OwnedRecord<MountOptions>, mediaContainer: scroll.frame };
-            for (const child of node.children as NativeChildren) {
-                const failed = mountChild(scroll.content, child, scope, childOptions, logical, undefined, environment, undefined, appearance);
-                if (failed) return failed;
-            }
-            scroll.notifyVisible();
-            return attachRef(scope, node.props.ref, scroll.frame) ?? finishViewNode(scope, logical, node.props.nodeRef);
+            const childOptions = options.media === undefined ? options : { ...options as OwnedRecord<MountOptions>, mediaContainer: scroll.frame };
+            return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
+                child => mountChild(scroll.content, child, scope, childOptions, logical, undefined, environment, undefined, appearance),
+                () => {
+                    scroll.notifyVisible();
+                    return attachRef(scope, node.props.ref, scroll.frame) ?? finishViewNode(scope, logical, node.props.nodeRef);
+                });
         }
         case "slot": {
             const borrowed = options.borrowedSlot?.(parent, node.props.name);
