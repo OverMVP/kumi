@@ -13,6 +13,7 @@ import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnviro
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
 import { bindAbsolutePosition, type NativeEndTarget, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
+import { createAuraFollowerFrame } from "./aura-follower";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
 import { readCssColor } from "./css-color";
@@ -1354,7 +1355,9 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "portal":
             return mountPortal(parent, node, scope, options, group, environment, typography);
         case "frame": {
-            const frame = createFrame("Frame", undefined, parent, node.props.secureStateHandler === true ? "SecureHandlerStateTemplate" : undefined);
+            if (node.props.nativeAuraFollower === true && node.props.secureStateHandler === true) return fail("Aura followers are render-only frames");
+            const frame = node.props.nativeAuraFollower === true ? createAuraFollowerFrame(parent)
+                : createFrame("Frame", undefined, parent, node.props.secureStateHandler === true ? "SecureHandlerStateTemplate" : undefined);
             rootControl?.attach(frame);
             return bindFrameScale(frame, scope, node.props.nativeScale)
                 ?? mountFrame(frame, parent, node, scope, options, group, motion, environment, false, flow, typography, liveStyle);
