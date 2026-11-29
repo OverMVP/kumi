@@ -1,6 +1,14 @@
 
 # Changelog
 
+## 0.5.0
+
+- **Module declarations.** `ModuleMetadata` describes required and optional fields. Modules with no public service exports can use `@Module({ … })` directly and extend `ModuleType` without a type argument. Modules with typed exports still use `ModuleType<typeof metadata>`.
+- **UI lifecycle.** Settings windows can stage their first mount across frames and suspend in combat. CSS scroll viewports retain their measured content width. Square CSS surfaces and thin borders stay opaque.
+- **Native input.** JSX secure unit buttons can target units and open their native right-click menu. Frame-scoped hotkeys and player-assigned binding commands use the native input lifecycle. Range inputs can cancel an unfinished pointer adjustment on hide or disable.
+- **Unit displays.** Status bars can smooth native updates and snap when their input changes. Aura containers can mount JSX regions, change flow settings in place, prioritize and cap their groups, and display abbreviated countdowns. A render frame such as a cast bar can follow native aura bounds. The WoW API includes the incoming resurrection status.
+- **Reusable hooks.** `useScreenSize` and `useFramePixel` track display geometry. `useAnimationWhile` runs decorative motion only while active and respects Reduce Motion. `formatClock` in `@kumi/utils` formats elapsed time with hours when needed.
+
 ## 0.4.0
 
 - **Styles.** CSS custom properties are enabled by default. Components can combine style classes with `clsx`, size controls to their contents, and use native gradients and alpha image masks.
