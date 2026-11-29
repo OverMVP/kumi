@@ -49,7 +49,7 @@ export class CombatLog {
 ## A module
 
 ```ts
-import { Module, ModuleType } from "@kumi/core";
+import { Module, ModuleType, type ModuleMetadata } from "@kumi/core";
 
 const metadata = {
     id: "greeting",
@@ -58,10 +58,26 @@ const metadata = {
     stores: [useGreetingStore],        // stores it owns
     views: [GreetingHud],              // components shown on screen while it runs
     exports: { greeting: GreetingService },
-} as const;
+} as const satisfies ModuleMetadata;
 
 @Module(metadata)
 export class GreetingModule extends ModuleType<typeof metadata> {}
+```
+
+`ModuleMetadata` requires `id`, `providers` and `exports`. Use `providers: []` and `exports: {}` when they are empty. All other fields are optional. Give modules that export services a named manifest so `ModuleType<typeof metadata>` exposes their types.
+
+For a module with no exported services, pass the object directly to the decorator:
+
+```ts
+import { Module, ModuleType } from "@kumi/core";
+
+@Module({
+    id: "greetingHud",
+    providers: [],
+    views: [GreetingHud],
+    exports: {},
+})
+export class GreetingHudModule extends ModuleType {}
 ```
 
 | Field | Meaning |

@@ -5,14 +5,12 @@ import { useCommands } from "./commands.store";
 import { AppWindow } from "./layout/AppWindow";
 
 // The root module: the core features, the addon window and app-wide stores.
-const metadata = {
+@Module({
     id: "app",
     imports: [GreetingModule],
     providers: [],
     stores: [useCommands],
     window: { routes: router, layout: AppWindow, width: 460, height: 360, start: "/home" },
     exports: {},
-} as const;
-
-@Module(metadata)
-export class AppModule extends ModuleType<typeof metadata> {}
+})
+export class AppModule extends ModuleType {}

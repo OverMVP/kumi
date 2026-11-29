@@ -43,7 +43,7 @@ Rules for every component:
 | --- | --- |
 | `div` (or `box`) | A frame for layout. Takes classes, `shown`, `opacity`, `anchor` and events. |
 | `span` (or `text`, `h1`–`h3`) | Text. Set the text with `value` or children. |
-| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions. |
+| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions, and `secureUnit` with optional `secureUnitMenu` for native targeting and the unit menu. |
 | `image` | Packed artwork: an imported PNG or a file in `Assets`. |
 | `texture` | A texture from the game, such as an icon FileID, that can change. |
 | `cooldown` | A cooldown swipe for a timing value. |
@@ -51,6 +51,16 @@ Rules for every component:
 | `select` / `option` | A dropdown list. |
 | `scrollview` | A scrolling area. |
 | `statusbar` | A progress bar. |
+
+### Smooth progress bars
+
+```tsx
+<statusbar min={0} max={maxHealth} value={health} smooth resetKey={unitRevision} />
+```
+
+`smooth` uses the client's native interpolation for value changes. The first value and changes to the range or `resetKey` apply immediately. Change the key in the same batch as the other bindings when a different source takes over the bar. An app theme's `reduceMotion` policy stops any running interpolation and applies the latest value immediately. Clients without native interpolation also apply values immediately.
+
+Use `statusBarValue` from `@kumi/wow` to pass opaque WoW numbers into these bindings. Keep the same wrapper for an opaque bound until its source or range changes.
 
 ## Lists
 
@@ -77,6 +87,8 @@ Use `shown` with a boolean binding. The element keeps its state while hidden.
 `onClick`, `onPointerEnter`, `onPointerLeave` on frames, text, images and buttons. Buttons also have `onMove`, `onMoveEnd`, `onMoveCancel` to drag, and `onReceiveDrag` to accept a dragged item or spell. Inputs have `onChange`, `onBlur`, `onEnter`, `onEscape`.
 
 Use `<button clickMaxDuration={0.45} onClick={toggle} onMove={move} onMoveEnd={save} />` for a handle that opens on a short click and moves on drag. The duration is in seconds. A dragged pointer gesture or a hold beyond this duration skips the application's `onClick` handler. Native secure actions keep their normal click behavior.
+
+For a range input, use `onChange` to update a local draft and bind `value` to that draft. Use `onCommit` to apply it when the left mouse button is released. Use `onCancel` to discard the draft if the control hides or becomes disabled during the gesture.
 
 ## Extension points
 

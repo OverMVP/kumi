@@ -52,3 +52,25 @@ class ScopedModule extends ModuleType<typeof scopedMetadata> {}
 
 const scoped = modules.resolve(ScopedModule);
 if (scoped.ok) scoped.value.service.scope.isActive();
+
+@Module({ id: "tests/inline", providers: [ScopeDependency], exports: {} })
+class PrivateModule extends ModuleType {}
+
+const privateModule = modules.resolve(PrivateModule);
+if (privateModule.ok) {
+    // @ts-expect-error Inline modules do not expose their private providers.
+    privateModule.value.service;
+}
+
+// @ts-expect-error ModuleType must declare nonempty service exports.
+@Module({ id: "tests/missing-contract", providers: [ScopeDependency], exports: { service: ScopeDependency } })
+class MissingContractModule extends ModuleType {}
+
+@Module({
+    id: "tests/invalid-manifest",
+    providers: [],
+    exports: {},
+    // @ts-expect-error Manifest keys are checked at the decorator.
+    view: [],
+})
+class InvalidManifestModule extends ModuleType {}

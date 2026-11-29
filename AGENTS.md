@@ -22,12 +22,23 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
 - The starter is the reference app. Keep it on public APIs only, following its layers: `api → services → model → ui/widgets`.
 - Keep new mechanics reusable and public API additions focused on the capability they expose. Ask the maintainer when the public contract or its compatibility implications are unclear.
+- Define empty-export modules with `@Module({ … })` and `extends ModuleType`. Keep a named manifest and use `ModuleType<typeof metadata>` when the class exports typed services.
 - Declare Blizzard UI takeovers in the module manifest with `replaces`. Each target-specific adapter must hide the displaced frame and unregister all its events, and restore its original visibility and event subscriptions, including unit filters. Keep shared event drivers intact when the module replaces only a visual frame. Kumi orders the callbacks around view mounting and combat lockdown.
 - Use `combatUpdates: true` only for mounted, unprotected JSX views that update their own visuals. Secure actions, secure templates, native slots and mutations of protected game frames use the existing protected lifecycle. Replacement adapters still wait for combat to end.
+- Use `secureUnit` on JSX buttons for native unit targeting and `secureUnitMenu` for the client's protected right-click menu. Let the visibility driver own the button's visibility and keep dynamic combat visuals outside its protected view.
+- Use `mountAuraButton` in a native aura group's initializer. JSX paints the initial regions and closes its scope before Blizzard starts writing live icon, stack and duration data.
+- Use the native aura countdown formatter for display changes. The `abbreviated` format uses whole seconds, minutes, hours and days without reading protected durations.
+- Use `nativeAuraFollower` on a nested, explicitly sized JSX frame that follows a native aura container. Apply the anchor with `anchorAuraFollower` outside combat and keep protected input surfaces and geometry observers outside the linked frame.
+- Use `statusbar smooth` for native value interpolation and a reactive `resetKey` for source changes. Keep opaque range bindings stable between range events. Supply the app theme's `reduceMotion` policy so bars can stop interpolation.
 - Use `setTextureFill` for repeating native fill textures so the sampling mode and tile flags agree.
+- Paint square CSS fills and one-pixel borders directly. A rectangular clip belongs on wider border bands only. Rounded surfaces still share the outer radius mask where needed.
+- Use frame-scoped `useHotkeys` for passive UI shortcuts, `Bindings.xml` for player-assigned commands, and secure binding APIs for protected actions. Keep Escape on the shared dismissal stack.
+- For `window.mount: "staged"`, keep the settings tree unprotected. `open()` acknowledges a cold request. Use `isOpening` for the loader and `isOpen` for visibility, and scope work so a discarded mount can release it.
+- For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
+- For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
-- Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version). Verify the matching npm archive, GitHub tag and branches, then update and check the affected addon consumers before marking a release complete.
+- Merge work branches into local `develop` after review. The maintainer pushes `develop`. Release through a `develop` → `main` pull request, then merge `main` back into local `develop`. Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version) to verify the npm archive, GitHub refs and affected addons.
 
 ## Checks
 

@@ -23,6 +23,8 @@ export function readMoney(): number {
 
 Prefer `readableApi` when it has the function. Use the result as a normal value.
 
+The optional `api.UnitHasIncomingResurrection` signature covers clients that expose this legacy global. Use `reveal(api.UnitHasIncomingResurrection?.(unit))` to distinguish a readable status from an unavailable one.
+
 ## Multiple results
 
 WoW functions can return several values. Destructure them in one statement:
@@ -51,7 +53,9 @@ Some actions, such as using an item or casting a spell, need a protected button 
 
 `secureAction` takes `{ kind: "item" | "spell" | "toy", id }`, or a binding of one. Put such buttons in a module view: Kumi mounts views as protected views and delays changes during combat until combat ends. Use `readCooldownTiming(kind, id)` and `<cooldown value={timing} />` for the cooldown swipe. A binding whose timing is `undefined` clears the swipe and stays subscribed.
 
-Use `secureMacro` on a button for text that must run from its hardware click, such as an item followed by the inventory slot it targets. Each button takes one of `secureMacro` and `secureAction`. Macro changes wait for the end of combat. A `cooldown` can take a `swipeTexture` for a custom dial, with CSS `color` as its tint.
+Use `secureMacro` on a button for text that must run from its hardware click, such as an item followed by the inventory slot it targets. Macro changes wait for the end of combat. A `cooldown` can take a `swipeTexture` for a custom dial, with CSS `color` as its tint.
+
+`<button secureUnit="target" secureUnitMenu />` targets an existing unit on left click and opens the client's unit menu on a hardware right click. Kumi configures the native `togglemenu` action outside combat at mount. The client chooses the menu and applies its restrictions to menu actions such as Set Focus. Omit `secureUnitMenu` for a button that only targets. Put the button in a protected view and keep combat-updating visuals in a separate view. A button accepts one of `secureUnit`, `secureAction` or `secureMacro`. The visibility driver owns the `shown` state of a secure unit button.
 
 Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
 
@@ -62,3 +66,17 @@ During combat the game blocks changes to protected frames. `useCombat()` tells y
 ## Assets and fonts
 
 `createRoundedTextures` and `createLocaleFont` from `@kumi/wow` build the theme's textures and fonts. See `src/shared/api/native-art.ts` in a new project.
+
+## Native aura displays
+
+Create an aura display with `createAuraContainer` when the client provides `CustomAuraContainerTemplate`. Give it a plain JSX host and declarative filter strings such as `HELPFUL` and `HARMFUL|PLAYER`. The native container owns aura subscriptions and button layout. Use `setGroupEnabled` for group visibility and `setPlacement` for changes to the authored anchor and growth directions outside combat.
+
+Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. `groupLimits` can override that maximum for individual registered keys. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units. For an important harmful aura display, `isPriorityAura` and `nameplateShowPersonal` are separate native candidate fields.
+
+Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only region that must follow the bottom-left edge of a native aura container. After the JSX ref and native flow are ready, call `anchorAuraFollower` outside combat with the authored margin and fallback anchor. The result indicates `native` or `fallback` placement. The client resolves the restricted aura height internally. Keep geometry observers and protected inputs outside this frame, and use an ordinary parent for its authored layout.
+
+Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
+
+Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
+
+Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then whole minutes, hours, or days with `M`, `H`, or `D`. The same format works with `setAuraCountdownFormat` on cooldowns. The formatter uses whole units and leaves aura timing with the client.

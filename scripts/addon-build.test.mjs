@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { interfaceFor, mainToc, manifestLua, pluginToc } from "./addon-build.mjs";
+import { buildProject, interfaceFor, mainToc, manifestLua, pluginToc } from "./addon-build.mjs";
 
 const project = {
     name: "Sessions",
@@ -70,4 +73,21 @@ test("writes root CSS variables into the private addon manifest", () => {
     assert.match(lua, /\["--accent"\] = "#ee5555",/u);
     assert.match(lua, /\["--edge"\] = "var\(--accent\)",/u);
     assert.ok(lua.includes(String.raw`["--quoted"] = "'a\\b'",`));
+});
+
+test("packages native binding commands at the addon root", async t => {
+    const workspace = mkdtempSync(join(tmpdir(), "kumi-bindings-"));
+    t.after(() => rmSync(workspace, { recursive: true, force: true }));
+    const config = { ...project, plugins: [] };
+    const bindings = "<Bindings><Binding name=\"TEST_OPEN\">TestDispatch()</Binding></Bindings>\n";
+    const source = join(workspace, "Bindings.xml");
+    const output = join(workspace, "build", "addons", project.name, "Bindings.xml");
+    const pack = args => writeFileSync(join(workspace, args[args.indexOf("--compile-output") + 1]), "-- fixture\n");
+
+    writeFileSync(source, bindings);
+    await buildProject(workspace, config, "16001", pack);
+    assert.equal(readFileSync(output, "utf8"), bindings);
+    rmSync(source);
+    await buildProject(workspace, config, "16001", pack);
+    assert.equal(existsSync(output), false);
 });
