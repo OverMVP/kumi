@@ -45,6 +45,8 @@ export interface AuraContainerSlot extends AuraGroupFilter {
 
 export interface AuraContainerGroup extends AuraContainerSlot {
     readonly maxFrameCount: number;
+    /** Start on the next row or column when this group has visible auras. */
+    readonly forceNewLine?: boolean;
     readonly sort?: "Default" | "BigDefensive" | "ExpirationOnly" | "UnitFrameDebuff";
     readonly sortDirection?: "Normal" | "Reverse";
 }
@@ -81,6 +83,7 @@ export interface AuraFlowLayout {
     readonly lineWidth: number;
     readonly maxFrameCount: number;
     readonly groupLimits?: Readonly<Partial<Record<string, number>>>;
+    readonly groupNewLines?: Readonly<Partial<Record<string, boolean>>>;
 }
 
 export interface AuraContainer {
@@ -125,6 +128,7 @@ interface NativeGroupLayout {
     lineSpacing: number;
     groupSpacing: number;
     groupLineSpacing: number;
+    forceNewLine?: boolean;
     layoutIndex: number;
 }
 
@@ -438,15 +442,15 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return changed;
     }
 
-    function nativeGroupLayout(index: number, spacing: number, rows: number, lines: number): NativeGroupLayout {
+    function nativeGroupLayout(index: number, spacing: number, rows: number, lines: number, forceNewLine?: boolean): NativeGroupLayout {
         return { elementWidth: cellWidth, elementHeight: cellHeight, elementSpacing: spacing,
-            lineSpacing: lines, groupSpacing: 0, groupLineSpacing: rows, layoutIndex: index };
+            lineSpacing: lines, groupSpacing: 0, groupLineSpacing: rows, forceNewLine, layoutIndex: index };
     }
 
     function setFlowLayout(this: void, layout: AuraFlowLayout): Result<void> {
         if (retired || building || !hasGroups) return fail("Aura groups are unavailable");
         if (reveal(api.InCombatLockdown()) !== false) return fail("Aura flow layout requires an unlocked client");
-        const { gap, rowGap, lineWidth, maxFrameCount, groupLimits: limits } = layout;
+        const { gap, rowGap, lineWidth, maxFrameCount, groupLimits: limits, groupNewLines } = layout;
         if (!Number.isFinite(gap) || gap < 0 || !Number.isFinite(rowGap) || rowGap < 0
             || !Number.isFinite(lineWidth) || lineWidth <= 0 || !Number.isInteger(maxFrameCount) || maxFrameCount <= 0) {
             return fail("Invalid aura flow layout");
@@ -467,9 +471,9 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         const result = protect(() => {
             width.call(container, lineWidth);
             let index = 0;
-            for (const { key } of groups) {
+            for (const { key, forceNewLine } of groups) {
                 const limit = limits?.[key] ?? maxFrameCount;
-                arrange.call(container, key, nativeGroupLayout(++index, gap, rowGap, rowGap));
+                arrange.call(container, key, nativeGroupLayout(++index, gap, rowGap, rowGap, groupNewLines?.[key] ?? forceNewLine));
                 cap.call(container, key, nativeEnabled || !disabledGroups.has(key) ? limit : 0);
                 groupLimits.set(key, limit);
             }
@@ -547,7 +551,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
                 const result = protect(() => initializeFrame(button));
                 if (!result.ok) initializationFailure = result;
             },
-            layout: nativeGroupLayout(registeredGroups.size, gap, rowGap, lineSpacing),
+            layout: nativeGroupLayout(registeredGroups.size, gap, rowGap, lineSpacing, group.forceNewLine),
         }));
         return added.ok ? initializationFailure ?? added : added;
     }
