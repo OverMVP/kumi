@@ -478,8 +478,8 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         if (ts.getDecorators(node)?.length !== 1) error(decorator, "@Module must be the only decorator on its class");
         const heritage = node.heritageClauses?.[0]?.types[0];
         if (node.heritageClauses?.length !== 1 || node.heritageClauses[0].token !== ts.SyntaxKind.ExtendsKeyword || !heritage
-            || marker(heritage.expression) !== "ModuleType" || heritage.typeArguments?.length !== 1) {
-            error(node, "Extend ModuleType with the metadata type to infer public exports");
+            || marker(heritage.expression) !== "ModuleType" || (heritage.typeArguments?.length ?? 0) > 1) {
+            error(node, "Extend ModuleType. Supply its metadata type when the module exports services");
         }
         if (node.typeParameters?.length || ts.getModifiers(node)?.some(modifier =>
             modifier.kind !== ts.SyntaxKind.ExportKeyword && modifier.kind !== ts.SyntaxKind.DefaultKeyword)) {
