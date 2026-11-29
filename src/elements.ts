@@ -8,7 +8,8 @@ import type { MountKeyedList } from "./keyed-list";
 import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import type { ReadonlyRef } from "./reactivity";
-import type { Result } from "./result";
+import type { Failure, Result } from "./result";
+import type { RuntimeScope } from "./runtime";
 import type { StyleVariables } from "./style-variables";
 import { TextBinding, type TextRef } from "./text-children";
 import type { TransitionOptions } from "./transition";
@@ -338,7 +339,8 @@ export interface CustomElements {}
 
 interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
-    keyedList: { mount: MountKeyedList; stageFirstRow?: true };
+    keyedList: { mount: MountKeyedList; stageFirstRow?: true;
+        stageRow?(this: void, tree: UIElement, scope: RuntimeScope): StagedRowComplete | undefined };
     transition: TransitionOptions;
     portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };
@@ -365,6 +367,7 @@ export interface Element<K extends Kind> {
 }
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
+type StagedRowComplete = (this: void, failure?: Failure) => void;
 export type UINode = UIElement | readonly UINode[] | TextRef | string | number | boolean | null | undefined;
 type RenderChild = (this: void, ...args: never[]) => UIElement;
 type Children = { children?: UINode };
