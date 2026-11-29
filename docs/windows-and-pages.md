@@ -108,7 +108,7 @@ Native child mounting and whole layout groups share the frame budget. JSX setup,
 
 ### Stage page transitions with Suspense
 
-Keep the window shell outside the boundary and wrap its unprotected routed content. The render slot gives `RouterView` access to its boundary during setup. The fallback fills the parent box.
+Keep the window shell outside the boundary and wrap its unprotected routed content. The render slot gives `RouterView` access to its boundary during setup. The fallback sits in a flex column that fills the page area and lays out before it becomes visible. Use `flex-grow: 1` on the fallback root to fill that column.
 
 ```tsx
 import { RouterView, Suspense } from "@kumi/router";
