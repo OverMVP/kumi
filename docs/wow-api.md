@@ -23,6 +23,8 @@ export function readMoney(): number {
 
 Prefer `readableApi` when it has the function. Use the result as a normal value.
 
+The optional `api.UnitHasIncomingResurrection` signature covers clients that expose this legacy global. Use `reveal(api.UnitHasIncomingResurrection?.(unit))` to distinguish a readable status from an unavailable one.
+
 ## Multiple results
 
 WoW functions can return several values. Destructure them in one statement:
