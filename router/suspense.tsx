@@ -1,8 +1,8 @@
 import { createContext } from "../src/context";
-import { createElement, Fragment, type UIElement, type UINode } from "../src/elements";
+import { createElement, createNode, Fragment, type UIElement, type UINode } from "../src/elements";
 import { currentScope } from "../src/reactive-scope";
 import { ref } from "../src/reactivity";
-import { formatFailure } from "../src/result";
+import { fail, type Failure } from "../src/result";
 
 export interface SuspenseProps {
     /** Minimum visible time of the fallback in milliseconds. */
@@ -28,11 +28,17 @@ const context = createContext<(this: void, complete: Pending["complete"]) => Sus
 /** @internal A cooperating view can hold its reveal until the fallback has run. */
 export const useSuspenseBoundary = context.use;
 
+function failedMount(failure: Failure): UIElement {
+    // Keep setup errors in the renderer's mount result so the owning view can roll back.
+    return createNode("keyedList", { mount: () => failure });
+}
+
 /** Keep the fallback visible until the requested view and the minimum loading time are ready. */
 export function Suspense(this: void, { minLoadingTime = 0, fallback, children }: SuspenseProps): UIElement {
-    const owner = currentScope();
-    if (owner === undefined) throw new Error("<Suspense> requires a UI scope");
-    if (!Number.isFinite(minLoadingTime) || minLoadingTime < 0) throw new Error("Invalid Suspense minLoadingTime");
+    const scope = currentScope();
+    if (scope === undefined) return failedMount(fail("<Suspense> requires a UI scope"));
+    const owner = scope;
+    if (!Number.isFinite(minLoadingTime) || minLoadingTime < 0) return failedMount(fail("Invalid Suspense minLoadingTime"));
     const shown = ref(false);
     let pending: Pending | undefined;
     let visible = false;
@@ -40,8 +46,8 @@ export function Suspense(this: void, { minLoadingTime = 0, fallback, children }:
     function settle(entry: Pending) {
         if (pending !== entry || !entry.ready || !entry.elapsed) return;
         pending = undefined;
-        const complete = owner!.protect(entry.complete);
-        owner!.nextTick(() => { if (pending === undefined) shown.value = false; });
+        const complete = owner.protect(entry.complete);
+        owner.nextTick(() => { if (pending === undefined) shown.value = false; });
         return complete.ok ? undefined : complete;
     }
 
@@ -51,10 +57,19 @@ export function Suspense(this: void, { minLoadingTime = 0, fallback, children }:
         return settle(pending);
     }]);
 
+    function report(failure?: Failure) {
+        if (failure !== undefined) owner.nextTick(() => failure);
+    }
+
     function startTimer() {
-        if (pending === undefined || pending.elapsed) return;
+        const entry = pending;
+        if (entry === undefined || entry.elapsed) return;
         const started = timer.start();
-        if (!started.ok) throw new Error(formatFailure(started));
+        if (!started.ok) {
+            report(started);
+            entry.elapsed = true;
+            report(settle(entry));
+        }
     }
 
     function begin(complete: Pending["complete"]): Suspension {
@@ -66,8 +81,7 @@ export function Suspense(this: void, { minLoadingTime = 0, fallback, children }:
         return {
             ready: () => {
                 entry.ready = true;
-                const failure = settle(entry);
-                if (failure !== undefined) throw new Error(formatFailure(failure));
+                report(settle(entry));
             },
             cancel: () => {
                 if (pending !== entry) return;
@@ -79,7 +93,7 @@ export function Suspense(this: void, { minLoadingTime = 0, fallback, children }:
     }
 
     const content = context.run(begin, children, owner.protect);
-    if (!content.ok) throw new Error(formatFailure(content));
+    if (!content.ok) return failedMount(content);
     return <>{content.value}<div style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 2 }} shown={shown}
         onShow={() => { visible = true; startTimer(); }} onHide={() => { visible = false; timer.cancel(); }}>{fallback}</div></>;
 }
