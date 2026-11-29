@@ -19,7 +19,7 @@ export interface RoundedTextureOptions {
     fallback(this: void): string;
     readonly radii: readonly number[];
     readonly stretched?: number;
-    /** Resolve a sliced outline with a one-texel stroke at the requested physical radius. */
+    /** Resolve a sliced outline with a one-texel stroke at the requested physical radius. Zero selects square art. */
     resolveBorderOutline?(this: void, radius: number): TextureAsset | undefined;
     /** Matching solid fill on the physical pixel grid. Also provides exact CSS masks for integer radii. */
     resolveBorderFill?(this: void, radius: number): TextureAsset | undefined;

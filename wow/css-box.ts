@@ -27,8 +27,9 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle, nativeRoundedArt?: true): Result<CssSurface> {
     const image = style.backgroundImage !== undefined || paint?.usesBackgroundImage === true;
     const radius = nativeRoundedArt !== true && live === undefined ? reveal(style.borderRadius) : undefined;
-    const fixedRadius = typeof radius === "number" && Number.isFinite(radius) && radius > 0 ? radius : undefined;
-    const fixedFillRadius = !image && rounded?.applyExactFill !== undefined && style.border === undefined ? fixedRadius : undefined;
+    const fixedRadius = typeof radius === "number" && Number.isFinite(radius) && radius >= 0 ? radius : undefined;
+    const fixedFillRadius = !image && rounded?.applyExactFill !== undefined && style.border === undefined && fixedRadius !== 0
+        ? fixedRadius : undefined;
     const fixedBorderRadius = rounded?.borderOutline !== undefined && style.border !== undefined ? fixedRadius : undefined;
     const created = createCssSurface(scope, frame, {
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
