@@ -1,4 +1,4 @@
-import { Module, ModuleType } from "@kumi/core";
+import { Module, ModuleType, type ModuleMetadata } from "@kumi/core";
 import { useGreetingStore } from "./model/greeting.store";
 import { GreetingService } from "./services/greeting.service";
 import { GreetingHud } from "./widgets/GreetingHud";
@@ -12,7 +12,7 @@ const metadata = {
     stores: [useGreetingStore],
     views: [GreetingHud],
     exports: { greeting: GreetingService },
-} as const;
+} as const satisfies ModuleMetadata;
 
 @Module(metadata)
 export class GreetingModule extends ModuleType<typeof metadata> {}

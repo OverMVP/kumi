@@ -70,7 +70,7 @@ export { createWoWCVars, cvars, rawCVars } from "./cvars";
 export type { WoWCVarEntry, WoWCVarInfo, WoWRawCVars } from "./cvars";
 export { wowCVarSchema } from "./cvar-schema";
 export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
-export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation } from "./animation";
+export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation, useAnimationWhile } from "./animation";
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { statusBarValue } from "./status-bar";
@@ -81,7 +81,7 @@ export type { FrameStrata } from "./frame-layer";
 export type { CreateScrollArea, ScrollArea } from "./scroll-view";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
-export { physicalPixel, snapPixel, watchDisplayMetrics } from "./pixel";
+export { physicalPixel, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
@@ -89,7 +89,7 @@ export { rawField, setRawField, weakKeys } from "./lua-table";
 export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions } from "./saved-variables";
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
-export { onCleanup, useCombat, useEvent, useNow, useSlashCommand } from "./hooks";
+export { onCleanup, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
 export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 

@@ -26,6 +26,8 @@ Call hooks during the setup of a component or a store. They stop when the compon
 | `useEvent(event, handler)` | Runs `handler` for a WoW event. |
 | `useNow(seconds)` | A ref with the game time, updated every `seconds`. |
 | `useCombat()` | A ref that is `true` during combat. |
+| `useScreenSize()` | Returns `{ size, refresh }` for `UIParent` width, height and local pixel size. Unreadable dimensions are `undefined`. |
+| `useFramePixel(readScale)` | Returns `{ pixel, bind, refresh }`. Pass `bind` as the owned frame's ref and read its reactive scale in `readScale`. |
 | `useSlashCommand(["/myaddon"], handler)` | Registers a slash command. |
 | `useHotkeys(actions, options)` | Runs shortcuts for a visible frame or listens for player-assigned WoW binding commands. |
 | `onCleanup(fn)` | Runs `fn` when the component or store goes away. |
@@ -42,6 +44,8 @@ export const useClock = defineStore("clock", () => {
 ```
 
 Page components have two more hooks, `onActivated` and `onDeactivated`. See [Windows and pages](windows-and-pages.md).
+
+For an elapsed clock, `formatClock` from `@kumi/utils` displays `00:42`, `59:59` or `1:00:00`. It truncates fractional seconds without changing the rounding or total-minutes behavior of `formatDuration`.
 
 ## Keyboard shortcuts
 

@@ -1,7 +1,7 @@
 import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import type { RuntimeScope } from "../src/runtime";
 import { fail, ok, type Result } from "../src/result";
-import { currentScope } from "../src/reactive-scope";
+import { computed, currentScope, watch } from "../src/reactive-scope";
 import { nativeSmoothing } from "../animation/ease";
 import { isReducedMotion, type MotionMode } from "../animation/motion-policy";
 import { finalAlpha, planAnimation, type AlphaStep, type AnimationPlan, type AnimationSpec, type AnimationStep, type FlipBookStep,
@@ -354,6 +354,18 @@ export function useAnimation<const Step extends AnimationStep>(this: void, spec:
         },
         length: () => control.ok ? control.value.length() : lengthOf(current),
     };
+}
+
+/** Play a decorative animation while active, and hide its element when motion is reduced. */
+export function useAnimationWhile<const Step extends AnimationStep>(this: void, spec: AnimationSpec<Step>,
+    active: (this: void) => boolean, offset?: number) {
+    const animation = useAnimation(spec);
+    const visible = () => active() && !isReducedMotion();
+    watch(visible, playing => {
+        if (playing) animation.play(offset === undefined ? undefined : { offset });
+        else animation.stop();
+    }, { immediate: true });
+    return { ref: animation.ref, shown: computed(visible) };
 }
 
 function lengthOf(spec: AnimationSpec) {
