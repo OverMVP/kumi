@@ -120,7 +120,7 @@ import { RouterView, Suspense } from "@kumi/router";
 </div>
 ```
 
-On navigation, the fallback stays visible for at least `minLoadingTime` milliseconds and until the new page has its native frames and first layout. The minimum defaults to zero. Cached pages reuse their controls and honor the same minimum. The window's first opening keeps its own mount mode and loader. A new route, a closed window, or a configured combat suspension discards unfinished work. For staged navigation, `onActivated` runs when the requested page is ready to reveal.
+On the first visit to a page, the fallback stays visible for at least `minLoadingTime` milliseconds and until the page has its native frames and first layout. The minimum defaults to zero. Cached pages reuse their controls and open immediately. The window's first opening keeps its own mount mode and loader. A new route, a closed window, or a configured combat suspension discards unfinished work. For staged navigation, `onActivated` runs when the requested page is ready to reveal.
 
 ### Suspend the window during combat
 
