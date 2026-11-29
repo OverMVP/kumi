@@ -71,6 +71,8 @@ During combat the game blocks changes to protected frames. `useCombat()` tells y
 
 Create an aura display with `createAuraContainer` when the client provides `CustomAuraContainerTemplate`. Give it a plain JSX host and declarative filter strings such as `HELPFUL` and `HARMFUL|PLAYER`. The native container owns aura subscriptions and button layout. Use `setGroupEnabled` for group visibility and `setPlacement` for changes to the authored anchor and growth directions outside combat.
 
+Set `forceNewLine` on a group to start its visible auras on a fresh row or column. An empty group leaves no extra space. `setFlowLayout` accepts `groupNewLines` to update those breaks outside combat.
+
 Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. `groupLimits` can override that maximum for individual registered keys. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units. For an important harmful aura display, `isPriorityAura` and `nameplateShowPersonal` are separate native candidate fields.
 
 Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only region that must follow the bottom-left edge of a native aura container. After the JSX ref and native flow are ready, call `anchorAuraFollower` outside combat with the authored margin and fallback anchor. The result indicates `native` or `fallback` placement. The client resolves the restricted aura height internally. Keep geometry observers and protected inputs outside this frame, and use an ordinary parent for its authored layout.
