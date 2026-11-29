@@ -506,6 +506,84 @@ function checkLiveOutline() {
 }
 checkLiveOutline();
 
+function checkRoundedGradient() {
+    const screenSize = api.GetPhysicalScreenSize;
+    const createColor = api.CreateColor;
+    let pixel = 1;
+    let missingFill: number | undefined;
+    api.GetPhysicalScreenSize = () => $multi(1920, 768 / pixel);
+    api.CreateColor = (r, g, b, a) => [r, g, b, a];
+    const edge = { width: 1, color: "#4477aa" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const rounded = createRoundedTextures({
+        radii: [4], fallback: () => "fallback", stretched: 1,
+        resolveArt: () => "Round4",
+        resolveBorderOutline: radius => "Outline" + String(radius),
+        resolveBorderFill: radius => radius === missingFill ? "missing" : "Fill" + String(radius),
+    });
+    const frame = new NativeFrame();
+    const owner = runtime.scope();
+    const options = { rounded, color: true, image: true, borderState: true,
+        fixedBorder: border, fixedBorderRadius: 4, pixelSize: () => pixel };
+    const surface = get(createCssSurface(owner, frame.native(), options));
+    get(surface.setBorder(border, 4));
+    get(surface.setBackgroundImage({ gradient: { axis: "VERTICAL", min: "#00000000", max: "#ffffff" } }));
+    const [fill, gradient] = frame.textures;
+    check(gradient.mask !== undefined, "The background remains clipped while layout is pending");
+    check(surface.responsiveBorder?.resize(100, 30), "The fitted gradient surface schedules a resize");
+    get(surface.setBorder(border, 4));
+    const outline = frame.textures[2];
+    const mask = gradient.mask;
+    check(gradient.gradient?.axis === "VERTICAL" && gradient.shown && fill.path === "Fill4"
+        && fill.mask === undefined && outline.path === "Outline4" && mask?.path === fill.path
+        && mask?.all === frame && mask?.independent && mask?.snapped && mask?.bias === 0
+        && mask?.margin === outline.margin && mask?.scale === outline.scale,
+    "The gradient shares the fill and outline pixel geometry");
+    const geometry = frame.geometry;
+    surface.borderPaint?.write("top", 1, 0, 0, 1);
+    check(outline.tint?.[0] === 1 && frame.geometry === geometry && gradient.mask === mask,
+        "A focus or hover tint never rebuilds the gradient mask");
+    pixel = 0.5;
+    get(surface.setBorder(border, 4));
+    check(gradient.mask === mask && mask?.path === "Fill8" && mask?.margin === 8 && mask?.scale === 0.5
+        && outline.path === "Outline8" && outline.scale === 0.5,
+    "A display change reuses the mask and picks the same physical caps as the outline");
+    check(surface.responsiveBorder?.resize(2, 30), "A narrow surface schedules legacy clipping");
+    get(surface.setBorder(border, 4));
+    check(!outline.shown && gradient.mask !== mask && gradient.mask?.path === "Round4"
+        && gradient.mask === fill.mask, "A short border removes the sliced mask before attaching the fallback");
+    check(surface.responsiveBorder?.resize(60, 30), "A fitting surface can recover its sliced mask");
+    get(surface.setBorder(border, 4));
+    check(outline.shown && gradient.mask === mask && fill.mask === undefined,
+        "Resizing back restores the same mask and clears legacy clipping");
+    pixel = 1;
+    missingFill = 4;
+    get(surface.setBorder(border, 4));
+    check(!outline.shown && gradient.mask !== mask && mask?.path === undefined,
+        "A failed upload falls back without keeping the invalid mask attached");
+    pixel = 0.5;
+    get(surface.setBorder(border, 4));
+    check(outline.shown && gradient.mask === mask && mask?.path === "Fill8",
+        "Returning to a previously valid radius reloads the mask asset");
+    get(owner.dispose());
+    check(gradient.mask === undefined && !mask?.shown && frame.masks.every(region => !region.shown),
+        "The gradient and the fallback masks are released");
+
+    const authored = new NativeFrame();
+    authored.width = 100;
+    authored.height = 30;
+    const authoredOwner = runtime.scope();
+    const authoredSurface = get(createCssSurface(authoredOwner, authored.native(), {
+        ...options, maskImage: { path: "Interface/AddOns/KumiTest/Fade.tga" },
+    }));
+    check(authoredSurface.responsiveBorder === undefined && authored.textures[1].mask?.all === authored.textures[1],
+        "An authored image mask keeps the existing rendering path");
+    get(authoredOwner.dispose());
+    api.CreateColor = createColor;
+    api.GetPhysicalScreenSize = screenSize;
+}
+checkRoundedGradient();
+
 function checkImageEffects() {
     const before = api.CreateColor;
     api.CreateColor = (r, g, b, a) => [r, g, b, a];
