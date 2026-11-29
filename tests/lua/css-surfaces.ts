@@ -565,6 +565,13 @@ function checkRoundedGradient() {
     get(surface.setBorder(border, 4));
     check(outline.shown && gradient.mask === mask && mask?.path === "Fill8",
         "Returning to a previously valid radius reloads the mask asset");
+    get(surface.setBorder(border, 0));
+    check(outline.path === "Outline0" && outline.shown && gradient.mask === undefined && fill.path === undefined
+        && !fill.independent && gradient.shown && gradient.gradient?.axis === "VERTICAL",
+    "A square surface keeps its outline and paints the original background directly");
+    get(surface.setBorder(border, 4));
+    check(outline.path === "Outline8" && gradient.mask === mask && fill.path === "Fill8" && fill.independent,
+        "Returning to rounded corners restores the matching fill and mask");
     get(owner.dispose());
     check(gradient.mask === undefined && !mask?.shown && frame.masks.every(region => !region.shown),
         "The gradient and the fallback masks are released");
@@ -595,33 +602,34 @@ function checkSquareSlice() {
     const rounded = createRoundedTextures({
         radii: [], stretched: 1, fallback: () => "fallback", resolveArt: () => undefined,
         resolveBorderOutline: radius => radius === 0 ? "Outline0" : undefined,
-        resolveBorderFill: radius => radius === 0 ? "Fill0" : undefined,
     });
     const surface = get(createCssSurface(owner, frame.native(), {
         rounded, color: true, image: true, liveOutline: true, pixelSize: () => pixel,
     }));
     const [fill, backdrop] = frame.textures;
+    surface.setBackgroundColor(0.3, 0.2, 0.1, 1);
+    get(surface.setBackgroundImage({ path: "FixtureBackdrop" }));
     get(surface.setBorder(border, 0));
     check(frame.textures.length === 2 && frame.masks.length === 0, "An unsized square needs neither edge regions nor a mask");
     check(surface.responsiveBorder?.resize(60, 24), "A measured square can fit the slice");
     get(surface.setBorder(border, 0));
     const outline = frame.textures[2];
-    const mask = backdrop.mask;
     check(outline.path === "Outline0" && outline.margin === 1 && outline.scale === 0.5 && outline.snapped && outline.independent
-        && fill.path === "Fill0" && mask?.path === "Fill0" && fill.margin === 1 && mask?.margin === 1 && mask?.scale === 0.5,
-    "The square fill, backdrop and one-texel outline align at a non-unit scale");
+        && fill.path === undefined && !fill.independent && fill.tint?.join(",") === "0.3,0.2,0.1,1"
+        && backdrop.path === "FixtureBackdrop" && backdrop.mask === undefined && frame.masks.length === 0,
+    "A square surface needs only outline art, leaving the solid fill and backdrop unmasked");
     const geometry = frame.geometry;
     pixel = 0.8;
     get(surface.setBorder(border, 0));
-    check(frame.geometry === geometry && outline.scale === 0.5 && mask?.scale === 0.5,
+    check(frame.geometry === geometry && outline.scale === 0.5 && backdrop.mask === undefined,
         "Changing inherited frame scale leaves the square stroke at one display pixel");
     check(surface.responsiveBorder?.resize(2, 24), "A square too small for both margins requests fallback");
     get(surface.setBorder(border, 0));
-    check(!outline.shown && backdrop.mask === undefined && fill.path === undefined && frame.masks.length === 1,
+    check(!outline.shown && backdrop.mask === undefined && fill.path === undefined && frame.masks.length === 0,
         "Narrow square fallback uses bands without a rectangular mask");
     surface.responsiveBorder?.resize(60, 24);
     get(surface.setBorder(border, 0));
-    check(outline.shown && backdrop.mask === mask, "A fitting square reuses its sliced regions");
+    check(outline.shown && backdrop.mask === undefined, "A fitting square reuses its sliced outline");
     get(surface.setBorder(border));
     check(!outline.shown && backdrop.mask === undefined, "Removing an explicit radius restores direct square paint");
     get(owner.dispose());
