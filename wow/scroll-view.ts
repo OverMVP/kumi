@@ -2,15 +2,26 @@ import { bindValue, type Element, type RuntimeScope } from "../src";
 import type { OwnedRecord } from "../src/owned-collections";
 import { createFrame, type Frame, type FrameMap } from "./frames";
 import { reveal } from "./native";
+import { createScrollMotion } from "./scroll-motion";
 
 export type ScrollArea = FrameMap["ScrollFrame"] & {
     content: Frame;
     SetContentHeight(this: object, height: number): void;
+    /** Move immediately and cancel any wheel motion. */
+    SetScrollOffset?(this: object, offset: number): void;
 };
 
 export type CreateScrollArea = (this: void, parent: Frame) => ScrollArea;
 
-function createDefaultArea(parent: Frame, layoutOwnsWidth: boolean) {
+export interface ScrollViewHost {
+    scrollArea?: CreateScrollArea;
+    /** Default wheel motion for native scrollviews and CSS overflow. */
+    readonly smoothScroll?: boolean;
+    reduceMotion?(this: void): boolean;
+}
+
+function createDefaultArea(parent: Frame, scope: RuntimeScope, layoutOwnsWidth: boolean, smooth: boolean | undefined,
+    reduceMotion: ScrollViewHost["reduceMotion"]) {
     const viewport = createFrame("ScrollFrame", undefined, parent);
     const content = createFrame("Frame", undefined, viewport);
     content.SetSize(1, 1);
@@ -19,23 +30,34 @@ function createDefaultArea(parent: Frame, layoutOwnsWidth: boolean) {
         const available = reveal(width);
         if (available !== undefined) content.SetWidth(Math.max(1, available));
     });
+    const motion = createScrollMotion(scope, { smooth, reduceMotion,
+        readOffset: () => reveal(viewport.GetVerticalScroll()), readRange: () => reveal(viewport.GetVerticalScrollRange()),
+        applyOffset: offset => { viewport.SetVerticalScroll(offset); },
+    });
     viewport.EnableMouseWheel(true);
     viewport.SetScript("OnMouseWheel", (_, raw) => {
         const delta = reveal(raw);
-        const current = reveal(viewport.GetVerticalScroll());
-        const maximum = reveal(viewport.GetVerticalScrollRange());
-        if (delta === undefined || current === undefined || maximum === undefined) return;
-        viewport.SetVerticalScroll(Math.max(0, Math.min(maximum, current - delta * 30)));
+        if (delta !== undefined) motion.wheel(delta);
     });
+    viewport.HookScript("OnHide", motion.cancel);
     return Object.assign(viewport as OwnedRecord<typeof viewport>, {
         content,
         SetContentHeight(this: object, height: number) { content.SetHeight(height); },
+        SetScrollOffset(this: object, offset: number) { motion.setOffset(offset); },
     });
 }
 
-export function mountScrollView(parent: Frame, scope: RuntimeScope, props: Element<"scrollview">["props"], create?: CreateScrollArea,
+/** Immediately scroll to a position, including when a wheel animation is running. */
+export function setScrollOffset(this: void, frame: ScrollArea | undefined, offset: number): void {
+    if (frame === undefined || !Number.isFinite(offset)) return;
+    if (frame.SetScrollOffset !== undefined) { frame.SetScrollOffset(offset); return; }
+    const range = reveal(frame.GetVerticalScrollRange());
+    if (range !== undefined) frame.SetVerticalScroll(Math.max(0, Math.min(range, offset)));
+}
+
+export function mountScrollView(parent: Frame, scope: RuntimeScope, props: Element<"scrollview">["props"], host: ScrollViewHost,
     layoutOwnsWidth = false) {
-    const frame = create?.(parent) ?? createDefaultArea(parent, layoutOwnsWidth);
+    const frame = host.scrollArea?.(parent) ?? createDefaultArea(parent, scope, layoutOwnsWidth, props.smooth ?? host.smoothScroll, host.reduceMotion);
     const failure = bindValue(scope, props.contentHeight, height => {
         const visible = reveal(height);
         if (visible !== undefined && Number.isFinite(visible)) frame.SetContentHeight(Math.max(1, visible));

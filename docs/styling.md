@@ -73,6 +73,8 @@ To opt a square border into physical-pixel rendering, declare `border-radius: 0`
 
 Give a frame with `overflow: scroll` a bounded height through its styles or its parent layout. The default scrollbar-free viewport follows the CSS box width, and Kumi sizes the child to fit the content vertically. The mouse wheel scrolls when the content exceeds the viewport height.
 
+Set `smoothScroll: true` in `AppTheme` or `NativeViewOptions` to animate the wheel in default CSS scroll boxes and JSX `scrollview` elements. Reduce Motion applies wheel changes immediately.
+
 ## Gradients and image masks
 
 ```css

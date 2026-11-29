@@ -52,6 +52,18 @@ Rules for every component:
 | `scrollview` | A scrolling area. |
 | `statusbar` | A progress bar. |
 
+### Smooth scrolling
+
+```tsx
+<scrollview height={180} contentHeight={listHeight} smooth>
+    {rows}
+</scrollview>
+```
+
+Set `smoothScroll: true` in the app theme to enable smooth wheel movement in default native viewports. `smooth={false}` overrides the theme on an individual viewport. CSS scroll boxes follow the same theme and Reduce Motion setting. Use `setScrollOffset` from `@kumi/wow` for immediate resets and scrollbar dragging. A custom `scrollArea` factory owns its wheel handling.
+
+For a custom clipped viewport, use `createScrollMotion(scope, { smooth, readOffset, readRange, applyOffset })` from `@kumi/wow`. Pass wheel deltas to `wheel`, use `setOffset` for an immediate move, and call `cancel` when the viewport is hidden. The controller also cancels when its owning scope closes.
+
 ### Smooth progress bars
 
 ```tsx

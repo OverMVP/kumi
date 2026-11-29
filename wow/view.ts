@@ -25,7 +25,7 @@ import { prepareDropdownArt } from "./dropdown-art";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
 import { addonManifest } from "./addon-manifest";
 import { mountImageLayers } from "./image-layers";
-import { mountScrollView, type CreateScrollArea, type ScrollArea } from "./scroll-view";
+import { mountScrollView, type ScrollArea, type ScrollViewHost } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
 import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
 import { bindSecureUnit } from "./unit-button";
@@ -116,7 +116,7 @@ export interface NativeListboxSkin extends NativeControlSkinStyle {
     render(this: void): UIElement;
 }
 
-export interface NativeViewOptions extends NativeTextHost {
+export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
     bindings?: "manual";
     /** @internal Keep combat-updating views within their owned, unprotected subtree. */
     unprotectedOnly?: true;
@@ -150,9 +150,7 @@ export interface NativeViewOptions extends NativeTextHost {
     elementEvents?: NativeElementEventHost;
     portalRoot?: Frame;
     rounded?: CssSurfaceOptions["rounded"];
-    reduceMotion?(this: void): boolean;
     media?: NativeMediaOptions;
-    scrollArea?: CreateScrollArea;
     /**
      * Create a native button with host-owned art and a native FontString for its label.
      * Return undefined to use the stock template. The renderer skips this factory for unstyled buttons.
@@ -793,7 +791,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     let childParent = frame;
     let childrenLayout = container ? flex?.value.group : undefined;
     if (style !== undefined && (style.border !== undefined || style.overflow !== undefined)) {
-        const content = mountCssContent(scope, frame, style, childrenLayout, options.scrollArea, liveStyle, decorativeBorder, options.stageInitialLayout);
+        const content = mountCssContent(scope, frame, style, childrenLayout, options, liveStyle, decorativeBorder, options.stageInitialLayout);
         if (!content.ok) return content;
         childParent = content.value.frame;
         childrenLayout = content.value.layout;
@@ -1374,7 +1372,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ?? mountFrame(frame, parent, node, scope, options, group, motion, environment, false, flow, typography, liveStyle);
         }
         case "scrollview": {
-            const scroll = mountScrollView(parent, scope, node.props, options?.scrollArea);
+            const scroll = mountScrollView(parent, scope, node.props, options);
             const paint = createNativePaintState(node.props.style, environment);
             const failure = placeFrame(scroll.frame, parent, node.props, scope, motion, false, flow, paint)
                 ?? scroll.failure ?? bindControlPaint(scroll.frame, node.props.style, paint, scope, options, motion, environment, liveStyle);

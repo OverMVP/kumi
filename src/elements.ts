@@ -194,6 +194,8 @@ interface NativeProps {
     };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
+        /** Animate mouse-wheel scrolling. Overrides the default view setting. */
+        smooth?: boolean;
         ref?: ElementRef<"scrollview">;
         onScroll?(this: void, offset: number): void;
         onShow?(this: void): void;

@@ -20,6 +20,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 
 - Portable code stays out of `wow/`; WoW calls, secret values and protected writes stay in `wow/`.
 - SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
+- Use the existing `Result` for fallible operations. Forward failures through the owning runtime at UI and event boundaries. Avoid introducing `throw`.
 - The starter is the reference app. Keep it on public APIs only, following its layers: `api → services → model → ui/widgets`.
 - Keep new mechanics reusable and public API additions focused on the capability they expose. Ask the maintainer when the public contract or its compatibility implications are unclear.
 - Define empty-export modules with `@Module({ … })` and `extends ModuleType`. Keep a named manifest and use `ModuleType<typeof metadata>` when the class exports typed services.
@@ -39,6 +40,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Wrap an unprotected `RouterView` in `Suspense` to stage later page mounts. Keep the window shell and initial window loader outside the boundary, and use the render slot for the routed content.
 - For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
 - For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
+- Enable native wheel motion with the theme's `smoothScroll` or the `scrollview` `smooth` prop. Use `createScrollMotion` for custom clipped scroll regions and `setScrollOffset` for direct position changes.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
 - Merge work branches into local `develop` after review. The maintainer pushes `develop`. Release through a `develop` → `main` pull request, then merge `main` back into local `develop`. Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version) to verify the npm archive, GitHub refs and affected addons.
