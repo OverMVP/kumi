@@ -67,6 +67,7 @@ declare module "../src/elements" {
         image: Texture;
         text: FontString;
         statusbar: StatusBar;
+        cooldown: FrameMap["Cooldown"];
         button: FrameMap["Button"];
         editbox: FrameMap["EditBox"];
         checkbox: FrameMap["CheckButton"];
@@ -132,6 +133,7 @@ export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
     /** @internal Notify the hidden window host after native children and first layout finish. */
     completeStagedMount?(this: void, failure?: Failure): void | Failure;
     /** Mount only text and textures on a borrowed frame. Native-owned regions stay with their parent on disposal. */
+    /** Native-owned artwork survives binding disposal and may include passive overlays and cooldowns. */
     regionsOnly?: boolean | "native-owned";
     /**
      * Apply a strata and optional absolute frame level to the native root at mount time.
@@ -766,8 +768,13 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle, unanchored = false): Failure | undefined {
     const { style } = node.props;
-    if (options.unprotectedOnly === true && options.scrollArea !== undefined && style?.overflow === "scroll") return protectedCombatView;
     const display = style?.display;
+    const paint = createNativePaintState(style, environment);
+    if (options.regionsOnly === "native-owned" && (flowContainer(display) || style?.overflow === "scroll"
+        || paint?.needs("hover") === true || paint?.needs("active") === true)) {
+        return fail("Native-owned overlays require passive artwork");
+    }
+    if (options.unprotectedOnly === true && options.scrollArea !== undefined && style?.overflow === "scroll") return protectedCombatView;
     const container = flowContainer(display) && style?.overflow !== "scroll";
     const decorativeBorder = node.props.nativeRoundedArt === true;
     let geometry: Layout = includeCssBorderPadding(scope, node.props, liveStyle, decorativeBorder);
@@ -779,7 +786,6 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         ? attachLayoutItem(flow, frame, parent, geometry, scope, container)
         : container ? mountLayoutRoot(frame, parent, geometry, scope, options.layoutDiagnostics, options.stageInitialLayout) : undefined;
     if (flex?.ok === false) return flex;
-    const paint = createNativePaintState(style, environment);
     const endBefore = options.frameEndBefore?.(parent, node.props);
     const placed = placeFrame(frame, parent, geometry, scope, motion, skipStyleLevel, flex?.value, paint, undefined,
         endBefore === undefined ? undefined : { kind: "frame", target: endBefore })
@@ -1100,10 +1106,10 @@ function sameCooldown(previous: CooldownValue | undefined, next: CooldownValue |
     return usableCooldown(next) && previous.start === next.start && previous.duration === next.duration && previous.rate === next.rate;
 }
 
-function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, motion?: TransitionOptions,
+function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, nativeOwned: boolean, motion?: TransitionOptions,
     environment?: StyleEnvironment, flow?: NativeLayoutGroup): Failure | undefined {
     const cooldown = createFrame("Cooldown", undefined, parent, "CooldownFrameTemplate");
-    scope.onDispose(() => cooldown.Hide());
+    if (!nativeOwned) scope.onDispose(() => cooldown.Hide());
     cooldown.EnableMouse(false);
     if (node.props.reverse !== undefined) cooldown.SetReverse(node.props.reverse);
     if (node.props.swipeTexture !== undefined) {
@@ -1120,10 +1126,11 @@ function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeS
     }
     const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow);
     if (placed !== undefined) return placed;
+    if (nativeOwned) return attachRef(scope, node.props.ref, cooldown);
     return bindValue(scope, node.props.value, timing => {
         if (usableCooldown(timing)) cooldown.SetCooldown(timing.start, timing.duration, timing.rate);
         else cooldown.Clear();
-    }, sameCooldown);
+    }, sameCooldown) ?? attachRef(scope, node.props.ref, cooldown);
 }
 
 function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
@@ -1408,7 +1415,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
         case "texture":
             return mountImage(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
         case "cooldown":
-            return mountCooldown(parent, node, scope, motion, environment, flow);
+            return mountCooldown(parent, node, scope, options.regionsOnly === "native-owned", motion, environment, flow);
         case "statusbar": {
             const bar = createFrame("StatusBar", undefined, parent);
             scope.onDispose(() => bar.Hide());
@@ -1847,9 +1854,15 @@ function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, l
     return created.ok ? created.value : created;
 }
 
-function isNativeRegionTree(tree: UIElement): boolean {
+function isNativeRegionTree(tree: UIElement, nativeOwned: boolean): boolean {
     const children = tree.children as NativeChildren;
-    if (tree.kind === "fragment") return children.every(child => isNativeRegionTree(child));
+    if (tree.kind === "fragment") return children.every(child => isNativeRegionTree(child, nativeOwned));
+    if (nativeOwned && tree.kind === "cooldown") return tree.props.value === undefined && children.length === 0;
+    if (nativeOwned && tree.kind === "frame") {
+        const props = tree.props;
+        return props.secureStateHandler !== true && props.nativeAuraFollower !== true && !hasElementInput(props)
+            && children.every(child => isNativeRegionTree(child, true));
+    }
     return (tree.kind === "text" || tree.kind === "image" || tree.kind === "texture") && children.length === 0;
 }
 
@@ -1897,7 +1910,10 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
             if (layer !== undefined || options.rootScale !== undefined || options.rootBackdrop !== undefined) {
                 return fail("Native root layer, scale and backdrop require a frame root");
             }
-            if (!isNativeRegionTree(tree)) return fail("Native region mounts accept only text, images and fragments");
+            const nativeOwned = options.regionsOnly === "native-owned";
+            if (!isNativeRegionTree(tree, nativeOwned)) return fail(nativeOwned
+                ? "Native-owned region mounts require passive artwork"
+                : "Native region mounts accept only text, images and fragments");
             if (!accessibleLayerRegion(parent)) return fail("Native region mounts require an accessible frame parent");
             const frame = parent as Frame;
             if (typeof frame.CreateTexture !== "function" || typeof frame.CreateFontString !== "function") {
