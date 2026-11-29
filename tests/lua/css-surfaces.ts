@@ -584,6 +584,51 @@ function checkRoundedGradient() {
 }
 checkRoundedGradient();
 
+function checkSquareSlice() {
+    const screenSize = api.GetPhysicalScreenSize;
+    api.GetPhysicalScreenSize = () => $multi(1920, 1536);
+    let pixel = 0.5;
+    const frame = new NativeFrame();
+    const owner = runtime.scope();
+    const edge = { width: 1, color: "#123456" };
+    const border: CssBorder = { top: edge, right: edge, bottom: edge, left: edge };
+    const rounded = createRoundedTextures({
+        radii: [], stretched: 1, fallback: () => "fallback", resolveArt: () => undefined,
+        resolveBorderOutline: radius => radius === 0 ? "Outline0" : undefined,
+        resolveBorderFill: radius => radius === 0 ? "Fill0" : undefined,
+    });
+    const surface = get(createCssSurface(owner, frame.native(), {
+        rounded, color: true, image: true, liveOutline: true, pixelSize: () => pixel,
+    }));
+    const [fill, backdrop] = frame.textures;
+    get(surface.setBorder(border, 0));
+    check(frame.textures.length === 2 && frame.masks.length === 0, "An unsized square needs neither edge regions nor a mask");
+    check(surface.responsiveBorder?.resize(60, 24), "A measured square can fit the slice");
+    get(surface.setBorder(border, 0));
+    const outline = frame.textures[2];
+    const mask = backdrop.mask;
+    check(outline.path === "Outline0" && outline.margin === 1 && outline.scale === 0.5 && outline.snapped && outline.independent
+        && fill.path === "Fill0" && mask?.path === "Fill0" && fill.margin === 1 && mask?.margin === 1 && mask?.scale === 0.5,
+    "The square fill, backdrop and one-texel outline align at a non-unit scale");
+    const geometry = frame.geometry;
+    pixel = 0.8;
+    get(surface.setBorder(border, 0));
+    check(frame.geometry === geometry && outline.scale === 0.5 && mask?.scale === 0.5,
+        "Changing inherited frame scale leaves the square stroke at one display pixel");
+    check(surface.responsiveBorder?.resize(2, 24), "A square too small for both margins requests fallback");
+    get(surface.setBorder(border, 0));
+    check(!outline.shown && backdrop.mask === undefined && fill.path === undefined && frame.masks.length === 1,
+        "Narrow square fallback uses bands without a rectangular mask");
+    surface.responsiveBorder?.resize(60, 24);
+    get(surface.setBorder(border, 0));
+    check(outline.shown && backdrop.mask === mask, "A fitting square reuses its sliced regions");
+    get(surface.setBorder(border));
+    check(!outline.shown && backdrop.mask === undefined, "Removing an explicit radius restores direct square paint");
+    get(owner.dispose());
+    api.GetPhysicalScreenSize = screenSize;
+}
+checkSquareSlice();
+
 function checkImageEffects() {
     const before = api.CreateColor;
     api.CreateColor = (r, g, b, a) => [r, g, b, a];
