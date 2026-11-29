@@ -36,6 +36,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Paint square CSS fills and backgrounds directly to the frame edges. Explicit radius zero can select a host one-pixel outline. Align rounded outlines, fills and backgrounds with matching host pixel art. Use a radius mask on rounded backgrounds when the style leaves `mask-image` unset.
 - Use frame-scoped `useHotkeys` for passive UI shortcuts, `Bindings.xml` for player-assigned commands, and secure binding APIs for protected actions. Keep Escape on the shared dismissal stack.
 - For `window.mount: "staged"`, keep the settings tree unprotected. `open()` acknowledges a cold request. Use `isOpening` for the loader and `isOpen` for visibility, and scope work so a discarded mount can release it.
+- Wrap an unprotected `RouterView` in `Suspense` to stage later page mounts. Keep the window shell and initial window loader outside the boundary, and use the render slot for the routed content.
 - For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
 - For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
