@@ -162,7 +162,8 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     const fixedOutline = options.fixedBorderRadius !== undefined && uniformBorder?.ok === true
         && sameInsets(uniformBorder.value.insets, onePixelInsets);
     const roundedOutline = options.rounded?.borderOutline;
-    const canSliceImage = options.image !== true || (options.maskImage === undefined && roundedOutline?.resolveFill !== undefined);
+    const canSliceImage = options.image !== true || (options.maskImage === undefined
+        && (options.fixedBorderRadius === 0 || options.liveOutline === true || roundedOutline?.resolveFill !== undefined));
     const nativeOutline = artwork === undefined && canSliceImage && options.pixelSize !== undefined
         && (fixedOutline || options.liveOutline === true) ? roundedOutline : undefined;
     let canSlice = nativeOutline !== undefined && canPlaceOutline() && typeof frame.GetSize === "function"
@@ -463,7 +464,9 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
 
     function setPixelOutline(pixel: number, radius: number) {
         minOutlineSize = undefined;
-        if (nativeOutline === undefined || sliceUnavailable || (radius > 0 && radius <= pixel) || !canPlaceOutline()) return false;
+        const hasRadius = radius > 0;
+        if (nativeOutline === undefined || sliceUnavailable || !canPlaceOutline()) return false;
+        if (hasRadius && (radius <= pixel || (image !== undefined && nativeOutline.resolveFill === undefined))) return false;
         const scale = physicalPixelScale();
         if (scale === undefined) return false;
         let deviceRadius = Math.round(radius / pixel);
@@ -473,7 +476,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             lastSizeHeight = reveal(height);
         }
         // A small surface can share a slightly smaller radius between fill and outline.
-        if (radius > 0 && nativeOutline.resolveFill !== undefined && lastSizeWidth !== undefined && lastSizeHeight !== undefined
+        if (hasRadius && nativeOutline.resolveFill !== undefined && lastSizeWidth !== undefined && lastSizeHeight !== undefined
             && lastSizeWidth > 0 && lastSizeHeight > 0) {
             const shortSide = Math.min(lastSizeWidth, lastSizeHeight);
             deviceRadius = Math.max(1, Math.min(deviceRadius, Math.floor((shortSide / pixel - 1) / 2)));
@@ -483,7 +486,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         const fit = outlineFits();
         if (fit !== "ready") return fit === "pending";
         const asset = nativeOutline.resolve(deviceRadius);
-        if (asset === undefined || !setPixelImageMask(deviceRadius, scale)) return false;
+        if (asset === undefined || (hasRadius && !setPixelImageMask(deviceRadius, scale))) return false;
 
         if (outline === undefined) {
             outline = makeLayer("BORDER", -8, false, false);
@@ -501,8 +504,10 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
             configurePixelSlice(texture, deviceRadius, nativeOutline.stretched);
             sliceRadius = deviceRadius;
         }
-        setPixelFill(deviceRadius, scale);
-        if (image !== undefined && color !== undefined && sliceFillRadius !== deviceRadius) return false;
+        if (hasRadius) {
+            setPixelFill(deviceRadius, scale);
+            if (image !== undefined && color !== undefined && sliceFillRadius !== deviceRadius) return false;
+        }
         if (sliceScale !== scale) {
             texture.SetScale(scale);
             sliceScale = scale;
@@ -561,6 +566,10 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
                 const sliced = scope.protect(() => setPixelOutline(pixel, radius));
                 if (!sliced.ok) sliceUnavailable = true;
                 if (sliced.ok && sliced.value) {
+                    if (radius === 0) {
+                        restoreFill();
+                        imageMaskRadius = undefined;
+                    }
                     const clippedImage = imageMaskRadius !== undefined && outlineFits() === "ready";
                     if (!clippedImage) showPixelImageMask(false);
                     const needsMask = (color !== undefined && sliceFillRadius === undefined)
