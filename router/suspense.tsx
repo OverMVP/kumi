@@ -24,6 +24,9 @@ export interface Suspension {
 }
 
 const context = createContext<(this: void, complete: Pending["complete"]) => Suspension>();
+// Lay out the fallback from the page bounds while the overlay is still hidden.
+const fallbackStyle = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 2,
+    display: "flex", flexDirection: "column" } as const;
 
 /** @internal A cooperating view can hold its reveal until the fallback has run. */
 export const useSuspenseBoundary = context.use;
@@ -94,6 +97,6 @@ export function Suspense(this: void, { minLoadingTime = 0, fallback, children }:
 
     const content = context.run(begin, children, owner.protect);
     if (!content.ok) return failedMount(content);
-    return <>{content.value}<div style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 2 }} shown={shown}
+    return <>{content.value}<div style={fallbackStyle} shown={shown}
         onShow={() => { visible = true; startTimer(); }} onHide={() => { visible = false; timer.cancel(); }}>{fallback}</div></>;
 }
