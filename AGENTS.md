@@ -32,7 +32,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use `nativeAuraFollower` on a nested, explicitly sized JSX frame that follows a native aura container. Apply the anchor with `anchorAuraFollower` outside combat and keep protected input surfaces and geometry observers outside the linked frame.
 - Use `statusbar smooth` for native value interpolation and a reactive `resetKey` for source changes. Keep opaque range bindings stable between range events. Supply the app theme's `reduceMotion` policy so bars can stop interpolation.
 - Use `setTextureFill` for repeating native fill textures so the sampling mode and tile flags agree.
-- Paint square CSS fills and one-pixel borders directly. A rectangular clip belongs on wider border bands only. Rounded surfaces still share the outer radius mask where needed.
+- Paint square CSS fills and one-pixel borders directly. A rectangular clip belongs on wider border bands only. When the host supplies matching pixel art, a rounded one-pixel outline and its fill use the same physical radius. Clip background textures to that radius when the style leaves `mask-image` unset.
 - Use frame-scoped `useHotkeys` for passive UI shortcuts, `Bindings.xml` for player-assigned commands, and secure binding APIs for protected actions. Keep Escape on the shared dismissal stack.
 - For `window.mount: "staged"`, keep the settings tree unprotected. `open()` acknowledges a cold request. Use `isOpening` for the loader and `isOpen` for visibility, and scope work so a discarded mount can release it.
 - For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
