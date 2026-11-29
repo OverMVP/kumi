@@ -88,6 +88,8 @@ Use `shown` with a boolean binding. The element keeps its state while hidden.
 
 Use `<button clickMaxDuration={0.45} onClick={toggle} onMove={move} onMoveEnd={save} />` for a handle that opens on a short click and moves on drag. The duration is in seconds. A dragged pointer gesture or a hold beyond this duration skips the application's `onClick` handler. Native secure actions keep their normal click behavior.
 
+For a range input, use `onChange` to update a local draft and bind `value` to that draft. Use `onCommit` to apply it when the left mouse button is released. Use `onCancel` to discard the draft if the control hides or becomes disabled during the gesture.
+
 ## Extension points
 
 A component can leave room for other modules, for example for plugins:
