@@ -33,7 +33,7 @@ const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     cooldown: new Set(["value"]),
     editbox: new Set(["value", "nativeImageLayers"]),
     checkbox: new Set(["checked", "disabled"]),
-    range: new Set(["value", "disabled"]),
+    range: new Set(["value", "disabled", "min", "max"]),
     listbox: new Set(["value", "disabled"]),
 };
 // `ref` is not proxied: a ref owns the handle it received, so a row with a different ref is mounted again.
