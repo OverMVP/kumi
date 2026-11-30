@@ -18,6 +18,21 @@ count.value = 5;                              // label updates
 Kumi runs watchers on the next frame, together, so several changes in a row cause one update.
 Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
 
+## Reactive JSX checks
+
+`kumi check` reports `KUMI001` on eager ref reads in JSX. It also checks the setup of components reached from reactive keyed rows, including direct reads of reactive store fields and local parameterless selectors. Keep the list source reactive and bind the individual field inside each row.
+
+```tsx
+function Setting({ id }: { readonly id: string }) {
+    const minimum = computed(() => settings.minimumFor(id));
+    return <input type="range" label="Height" min={minimum} max={48} value={height} />;
+}
+
+return <>{visibleRows().map(id => <Setting key={id} id={id} />)}</>;
+```
+
+Use the item's identity as the key. A field value or slider limit can change while its control stays mounted. The check inspects direct reads and one synchronous selector body. Regular TypeScript diagnostics are available on their own with `kumi check --types-only`.
+
 ## Hooks
 
 Call hooks during the setup of a component or a store. They stop when the component unmounts or the store closes.
@@ -53,6 +68,8 @@ const now = useNow(0.5, () => restoring.value);
 ```
 
 For an elapsed clock, `formatClock` from `@kumi/utils` displays `00:42`, `59:59` or `1:00:00`. It truncates fractional seconds without changing the rounding or total-minutes behavior of `formatDuration`.
+
+`useCombat()` shares a signal and one pair of combat event subscriptions for the addon lifetime. Use a binding or watcher for a local combat response.
 
 ## Keyboard shortcuts
 
