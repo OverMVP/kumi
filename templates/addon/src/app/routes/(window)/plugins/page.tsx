@@ -28,7 +28,9 @@ export default function PluginsPage() {
                         <span className={styles.listNote} value={plugin.error ?? STATUS[plugin.status] + (plugin.notes === "" ? "" : " · " + plugin.notes)} />
                     </div>
                     <Toggle label={plugin.title} value={ref(plugin.enabled)}
-                        onChange={enabled => { plugins.setEnabled(plugin.id, enabled); }} />
+                        onChange={enabled => {
+                            plugins.setEnabled(plugin.id, enabled);
+                        }} />
                 </div>
             ))}
             <span className={styles.listNote} shown={computed(() => list.value.length === 0)} value="This addon has no plugins." />
