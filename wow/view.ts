@@ -1,10 +1,10 @@
 import type { Anchor, Binding, CooldownValue, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
-import { bindValue } from "../src/bindings";
+import { bindValue, isBindingRef } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
 import { attachMediaReads, markMediaReads, type MediaRead } from "../src/media-query";
 import { ownedArray, ownedMap, ownedSet, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
-import { ref } from "../src/reactivity";
+import { ref, runUntracked } from "../src/reactivity";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import { resolveStyleClasses } from "../src/style-classes";
@@ -1286,6 +1286,142 @@ function rejectProtectedElement(node: UIElement, options: NativeViewOptions | un
     }
 }
 
+function readSliderValue<T extends number | boolean>(binding: Binding<T>): Result<T | undefined> {
+    if (isSecret(binding)) return ok(undefined);
+    if (!isBindingRef(binding)) return ok(binding as T);
+    const value = binding.value;
+    if (isSecret(value)) return ok(undefined);
+    if (typeof value !== "object") return ok(value);
+    return value.ok ? ok(reveal(value.value)) : value;
+}
+
+function mountRange(parent: Frame, node: Element<"range">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+    motion: TransitionOptions | undefined, flow: NativeLayoutGroup | undefined, environment: StyleEnvironment | undefined,
+    liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined) {
+    const rangeSkin = options.rangeSkin;
+    const { value, disabled, label, hideLabel, min, max, step = 1, onChange, onCommit, onCancel } = node.props;
+    if (!Number.isFinite(step) || step <= 0) return fail("Invalid slider step");
+    const slider = createFrame("Slider", undefined, parent, "OptionsSliderTemplate");
+    slider.SetOrientation("HORIZONTAL");
+    slider.SetValueStep(step);
+    slider.SetObeyStepOnDrag(true);
+    const caption = hideLabel ? undefined : slider.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
+    if (caption !== undefined) {
+        caption.SetPoint("BOTTOM", slider, "TOP", 0, 4);
+        caption.SetText(label);
+    }
+    let current = 0;
+    let minimum: number | undefined;
+    let maximum: number | undefined;
+    let rangeDisabled = false;
+    let applying = false;
+    let disabledByBinding = true;
+    let previouslyEnabled: boolean | undefined;
+    let changedByPointer = false;
+    function cancelAdjustment(this: void) {
+        if (!changedByPointer) return;
+        changedByPointer = false;
+        onCancel?.();
+    }
+    const paint = createNativePaintState(node.props.style, environment);
+    function applyEnabled(this: void, next: boolean) {
+        const enabled = !next && !rangeDisabled && onChange !== undefined;
+        if (enabled === previouslyEnabled) return;
+        previouslyEnabled = enabled;
+        slider.SetEnabled(enabled);
+        if (!enabled) cancelAdjustment();
+        paint?.set("disabled", !enabled);
+    }
+    const failure = placeFrame(slider, parent, node.props, scope, motion, false, flow, paint);
+    if (failure) return failure;
+    const binding = scope.watchEffect(() => {
+        const low = readLayoutValue(min);
+        if (!low.ok) return low;
+        const high = readLayoutValue(max);
+        if (!high.ok) return high;
+        const { value: from } = low;
+        const { value: to } = high;
+        if (from === undefined || to === undefined || isSecret(from) || isSecret(to)
+            || !Number.isFinite(from) || !Number.isFinite(to) || to < from) return fail("Invalid slider range");
+        const requested = readSliderValue(value);
+        if (!requested.ok) return requested;
+        const locked = readSliderValue(disabled ?? false);
+        if (!locked.ok) return locked;
+        const boundsChanged = minimum !== from || maximum !== to;
+        const next = requested.value;
+        const visible = Math.max(from, Math.min(to, next !== undefined && Number.isFinite(next) ? next : current));
+        const applied = runUntracked(() => {
+            applying = true;
+            if (boundsChanged) {
+                if (minimum !== undefined) cancelAdjustment();
+                minimum = from;
+                maximum = to;
+                rangeDisabled = from === to;
+                slider.SetMinMaxValues(from, rangeDisabled ? from + step : to);
+            }
+            if (boundsChanged || visible !== current) {
+                slider.SetValue(visible, false);
+                current = reveal(slider.GetValue()) ?? from;
+            }
+            disabledByBinding = locked.value ?? disabledByBinding;
+            applyEnabled(disabledByBinding);
+        }, scope.protect);
+        applying = false;
+        if (!applied.ok) return applied;
+    });
+    if (!binding.ok) return binding;
+    if (rangeSkin !== undefined) hideStockControlArt(slider, caption);
+    if (caption !== undefined) options.range?.(slider, caption, node.props, scope);
+    if (onCommit !== undefined || onCancel !== undefined) {
+        const hidden = hookScript(slider, "OnHide", cancelAdjustment, scope);
+        if (!hidden.ok) return hidden;
+    }
+    if (onCommit !== undefined) {
+        const complete = hookScript(slider, "OnMouseUp", (_slider, button) => {
+            if (reveal(button) !== "LeftButton" || !changedByPointer) return;
+            changedByPointer = false;
+            onCommit();
+        }, scope);
+        if (!complete.ok) return complete;
+    }
+    if (onChange !== undefined) {
+        slider.SetScript("OnValueChanged", (_, raw, userInput) => {
+            if (applying || !userInput || !scope.isActive() || reveal(slider.IsEnabled()) !== true) return;
+            const next = reveal(raw);
+            if (next === undefined || next === current) return;
+            slider.SetValue(current, false);
+            changedByPointer = onCommit !== undefined || onCancel !== undefined;
+            onChange(next);
+        });
+        scope.onDispose(() => slider.SetScript("OnValueChanged", undefined));
+    }
+    const logical = mountViewNode(scope, group, "range", slider, node.props);
+    if (rangeSkin !== undefined) {
+        const backdrop = slider as unknown as { SetBackdrop?(this: object, info?: unknown): void };
+        backdrop.SetBackdrop?.(undefined);
+        const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
+        if (eventPaint?.needs("disabled") === true) {
+            const hooked = hookSecureMethod(slider, "SetEnabled", native => {
+                const enabled = reveal(native.IsEnabled());
+                if (enabled !== undefined) eventPaint.set("disabled", !enabled);
+            }, scope);
+            if (!hooked.ok) return hooked;
+        }
+        const captionFailure = caption === undefined ? undefined : bindSkinCaption(caption, label, rangeSkin.caption, scope, options, environment);
+        if (captionFailure !== undefined) return captionFailure;
+        const art = mountRangeArtView(slider, rangeSkin.thumbSize, rangeSkin.render, scope, options, logical, environment);
+        if (!art.ok) return art;
+        return bindFramePaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
+            ?? bindElementEvents(slider, {}, scope, options.newEventScope, options.elementEvents, undefined, false,
+                logical, eventPaint, true)
+            ?? art.value.installThumb()
+            ?? finishViewNode(scope, logical, node.props.nodeRef);
+    }
+    return bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true || caption === undefined
+        ? undefined : { read: () => caption.GetTextColor(), write: (r, g, b, a) => caption.SetTextColor(r, g, b, a) })
+        ?? finishViewNode(scope, logical, node.props.nodeRef);
+}
+
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
@@ -1514,92 +1650,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
                 ? undefined : { read: () => caption.GetTextColor(), write: (r, g, b, a) => caption.SetTextColor(r, g, b, a) })
                 ?? finishViewNode(scope, logical, node.props.nodeRef);
         }
-        case "range": {
-            const { value, disabled, label, hideLabel, min, max, step = 1, onChange, onCommit, onCancel } = node.props;
-            if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(step) || max <= min || step <= 0) {
-                return fail("Invalid slider range");
-            }
-            const slider = createFrame("Slider", undefined, parent, "OptionsSliderTemplate");
-            slider.SetOrientation("HORIZONTAL");
-            slider.SetMinMaxValues(min, max);
-            slider.SetValueStep(step);
-            slider.SetObeyStepOnDrag(true);
-            const caption = hideLabel ? undefined : slider.CreateFontString(undefined, "OVERLAY", "GameFontNormal");
-            if (caption !== undefined) {
-                caption.SetPoint("BOTTOM", slider, "TOP", 0, 4);
-                caption.SetText(label);
-            }
-            let current = min;
-            let changedByPointer = false;
-            function cancelAdjustment(this: void) {
-                if (!changedByPointer) return;
-                changedByPointer = false;
-                onCancel?.();
-            }
-            const paint = createNativePaintState(node.props.style, environment);
-            const failure = placeFrame(slider, parent, node.props, scope, motion, false, flow, paint) ?? bind(scope, value, next => {
-                if (isSecret(next) || !Number.isFinite(next)) return;
-                slider.SetValue(next, false);
-                current = reveal(slider.GetValue()) ?? min;
-            }) ?? bind(scope, disabled ?? false, next => {
-                if (isSecret(next)) return;
-                const enabled = !next && onChange !== undefined;
-                slider.SetEnabled(enabled);
-                if (!enabled) cancelAdjustment();
-                paint?.set("disabled", !enabled);
-            });
-            if (failure) return failure;
-            if (rangeSkin !== undefined) hideStockControlArt(slider, caption);
-            if (caption !== undefined) options.range?.(slider, caption, node.props, scope);
-            if (onCommit !== undefined || onCancel !== undefined) {
-                const hidden = hookScript(slider, "OnHide", cancelAdjustment, scope);
-                if (!hidden.ok) return hidden;
-            }
-            if (onCommit !== undefined) {
-                const complete = hookScript(slider, "OnMouseUp", (_slider, button) => {
-                    if (reveal(button) !== "LeftButton" || !changedByPointer) return;
-                    changedByPointer = false;
-                    onCommit();
-                }, scope);
-                if (!complete.ok) return complete;
-            }
-            if (onChange !== undefined) {
-                slider.SetScript("OnValueChanged", (_, raw, userInput) => {
-                    if (!userInput || !scope.isActive() || reveal(slider.IsEnabled()) !== true) return;
-                    const next = reveal(raw);
-                    if (next === undefined || next === current) return;
-                    slider.SetValue(current, false);
-                    changedByPointer = onCommit !== undefined || onCancel !== undefined;
-                    onChange(next);
-                });
-                scope.onDispose(() => slider.SetScript("OnValueChanged", undefined));
-            }
-            const logical = mountViewNode(scope, group, "range", slider, node.props);
-            if (rangeSkin !== undefined) {
-                const backdrop = slider as unknown as { SetBackdrop?(this: object, info?: unknown): void };
-                backdrop.SetBackdrop?.(undefined);
-                const eventPaint = interactiveControlPaint(paint, manualControl?.flush);
-                if (eventPaint?.needs("disabled") === true) {
-                    const hooked = hookSecureMethod(slider, "SetEnabled", native => {
-                        const enabled = reveal(native.IsEnabled());
-                        if (enabled !== undefined) eventPaint.set("disabled", !enabled);
-                    }, scope);
-                    if (!hooked.ok) return hooked;
-                }
-                const captionFailure = caption === undefined ? undefined : bindSkinCaption(caption, label, rangeSkin.caption, scope, options, environment);
-                if (captionFailure !== undefined) return captionFailure;
-                const art = mountRangeArtView(slider, rangeSkin.thumbSize, rangeSkin.render, scope, options, logical, environment);
-                if (!art.ok) return art;
-                return bindFramePaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
-                    ?? bindElementEvents(slider, {}, scope, options.newEventScope, options.elementEvents, undefined, false,
-                        logical, eventPaint, true)
-                    ?? art.value.installThumb()
-                    ?? finishViewNode(scope, logical, node.props.nodeRef);
-            }
-            return bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true || caption === undefined
-                ? undefined : { read: () => caption.GetTextColor(), write: (r, g, b, a) => caption.SetTextColor(r, g, b, a) })
-                ?? finishViewNode(scope, logical, node.props.nodeRef);
-        }
+        case "range": return mountRange(parent, node, scope, options, group, motion, flow, environment, liveStyle, manualControl);
         case "listbox": {
             const { value, disabled, label, items: choices = [], placeholder = label, onChange } = node.props;
             const items = choices as OwnedReadonlyArray<(typeof choices)[number]>;
