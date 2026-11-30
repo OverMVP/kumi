@@ -13,7 +13,9 @@ export const usePlaytimeStore = defineStore("playtime", () => {
     const best = computed(() => clock.record(longest.value, elapsed()));
 
     // Save the record when the player logs out or reloads, not every second.
-    useEvent("PLAYER_LOGOUT", () => { longest.value = clock.record(longest.value, elapsed()); });
+    useEvent("PLAYER_LOGOUT", () => {
+        longest.value = clock.record(longest.value, elapsed());
+    });
 
     return { session, best, longest: readonly(longest) };
 }, { persist: { pick: ["longest"] } });

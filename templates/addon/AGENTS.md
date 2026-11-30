@@ -27,7 +27,7 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 
 ## Checks
 
-Run `npm run check` and `npm run build -- --target forever` after every change. Fix the first error first; Kumi's errors name the file, line and fix.
+Run `npm run format` to apply the shared TypeScript and TSX layout fixes. Run `npm run check` and `npm run build -- --target forever` after every change. Kumi reports failures with their source location when available.
 
 ## Skills
 
