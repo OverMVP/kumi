@@ -75,6 +75,8 @@ Set `forceNewLine` on a group to start its visible auras on a fresh row or colum
 
 Use `setGroupSort(key, sort)` outside combat to change the native ordering of a registered group. `ImportantOnly` sorts Blizzard-marked important effects first and keeps other matching effects in the group.
 
+Use `candidateFilters.nameplateShowAll` to match the native flag that promotes effects to the nameplate crowd-control lane. Set it to `false` to keep those effects out of a separate debuff list.
+
 Use `bindAuraDispelTexture` with `PreserveAsset` to tint your own artwork by dispel type. Supply `fallbackTint` to restore a tint if registration fails after touching the texture.
 
 Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. `groupLimits` can override that maximum for individual registered keys. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units. For an important harmful aura display, `isPriorityAura` and `nameplateShowPersonal` are separate native candidate fields.
