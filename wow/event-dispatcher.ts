@@ -9,6 +9,12 @@ import { protectNative } from "./protect";
 
 type Dispatch = (this: void, event: WoWEvent, ...payload: unknown[]) => void;
 
+// SecureOnly FrameXML events. Keep the runtime check for callers with older declarations.
+const secureOnlyEvents = new Set<string>([
+    "COMBAT_LOG_APPLY_FILTER_SETTINGS", "COMBAT_LOG_MESSAGE", "COMBAT_LOG_REFILTER_ENTRIES",
+    "UNIT_PING_PIN_ADDED", "UNIT_PING_PIN_REMOVED",
+]);
+
 export type EventDispatcherFrame = Pick<Frame, "IsEventRegistered" | "UnregisterEvent"> & {
     RegisterEvent(this: object, event: WoWEvent): boolean;
     RegisterUnitEvent(this: object, event: WoWEvent, ...units: string[]): boolean;
@@ -111,6 +117,7 @@ export function createEventDispatcher(this: void,
     const channels = new Map<string, Channel>();
     return createScopedEvents(<E extends WoWEvent>(_owner: EventScope, event: E,
         handler: (this: void, event: E, ...payload: WoWEventMap[E]) => void, options?: EventOptions): Result<Cancel> => {
+        if (secureOnlyEvents.has(event)) return fail(`Native event ${event} is reserved for secure UI`);
         if (options?.coalesce !== undefined) return fail("Native event subscriptions do not support coalescing");
         const groups = groupUnits(options);
         if (!groups.ok) return groups;

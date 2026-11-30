@@ -111,6 +111,10 @@ alreadyClosed.dispose();
 const heartbeat = "PLAYER_ENTERING_WORLD";
 check(!events.on(alreadyClosed, heartbeat, () => {}).ok, "reject disposed owners");
 check(!events.on(root, heartbeat, () => {}, { coalesce: "frame" }).ok, "reject legacy coalesced payloads");
+const secureEvent = "UNIT_PING_PIN_REMOVED" as WoWEvent;
+check(!events.on(root, secureEvent, () => {}).ok
+    && !events.on(root, secureEvent, () => {}, { unit: "player" }).ok
+    && frameCount() === 0, "secure-only events never allocate or register a native dispatcher frame");
 get(events.on(root, "UNIT_HEALTH", () => error("empty filter listened"), { units: [] }));
 check(frameCount() === 0, "no eager frame or registration");
 
