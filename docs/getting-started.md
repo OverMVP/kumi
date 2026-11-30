@@ -30,7 +30,8 @@ npm run build -- --target forever  # or --target retail
 npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
 ```
 
-- `check` generates the WoW types, typed style classes and page routes, then runs TypeScript, reactive JSX checks and ESLint.
+- `check` generates the WoW types, typed style classes and page routes, then runs TypeScript, reactive JSX checks and ESLint, including formatting.
+- `format` applies ESLint's layout fixes to `src`. The starter includes ESLint and uses Kumi's preset for TypeScript and TSX.
 - `build` compiles everything to Lua into `build/addons`. Each plugin gets its own folder next to the main addon.
 - `link` puts links to those folders into your AddOns folder, once. After that every build is live: run `npm run build` and type `/reload` in the game.
 

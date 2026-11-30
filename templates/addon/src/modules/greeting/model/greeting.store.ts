@@ -32,8 +32,12 @@ export const useGreetingStore = defineStore("greeting", () => {
     const notice = ref("");
 
     // WoW events update the store while it is alive.
-    useEvent("PLAYER_MONEY", () => { copper.value = greetings.money(); });
-    useEvent("PLAYER_LEVEL_UP", () => { player.value = greetings.player(); });
+    useEvent("PLAYER_MONEY", () => {
+        copper.value = greetings.money();
+    });
+    useEvent("PLAYER_LEVEL_UP", () => {
+        player.value = greetings.player();
+    });
 
     const message = computed(() => greetings.message(style.value, player.value, waves.value));
     const money = computed(() => formatMoney(copper.value));
