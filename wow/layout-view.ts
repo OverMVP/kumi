@@ -2,7 +2,7 @@ import type { Binding, Element, RuntimeScope } from "../src";
 import { isBindingRef } from "../src/bindings";
 import { isIntrinsicWidth, layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
-import type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
+import { ownedWeakMap, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { Job } from "../src/scheduler";
 import { canAccessRegion } from "./frame-access";
@@ -15,7 +15,7 @@ import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./prote
 
 type Layout = Omit<Element<"frame">["props"], "ref">;
 type Geometry = Pick<FontString, "ClearAllPoints" | "SetPoint" | "SetSize" | "SetShown" | "IsShown" | "GetSize" | "IsForbidden" | "GetObjectType">
-    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "IsAnchoringRestricted" | "GetDebugName">>
+    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "GetParent" | "IsAnchoringRestricted" | "GetDebugName">>
     & { IsRectValid?(this: Geometry): unknown; IsVisible?(this: Geometry): unknown };
 type RectParent = { IsRectValid?(this: RectParent): unknown };
 type Measure = NonNullable<FlexNode["measure"]>;
@@ -51,6 +51,22 @@ const sliver = 0.01;
 const repairJob = { label: "Native layout anchors" };
 // Frames a stale anchor is waited on: the page body around it gets its rect within a few frames.
 const repairFrames = 20;
+const relativeRoots = ownedWeakMap<Geometry, true>();
+
+export function markRelativeLayout(this: void, frame: Frame, scope: RuntimeScope): Result<void> {
+    const cleanup = scope.onDispose(() => { relativeRoots.delete(frame); });
+    if (cleanup.ok) relativeRoots.set(frame, true);
+    return cleanup.ok ? ok(undefined) : cleanup;
+}
+
+function insideRelativeLayout(region: Geometry): boolean {
+    let current: Geometry | undefined = region;
+    while (current !== undefined && canAccessRegion(current)) {
+        if (relativeRoots.has(current)) return true;
+        current = reveal(current.GetParent?.()) as Geometry | undefined;
+    }
+    return false;
+}
 
 export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined): Result<T | undefined> {
     if (isSecret(binding)) return fail("Layout properties require readable values");
@@ -199,7 +215,8 @@ function acceptRegion(region: Geometry, role: Role = "region", placement?: "abso
         if (explicitState === true || protectedState !== false && !inherited) return layoutFailure(region, kind, role, unsafe);
         const restricted = region.IsAnchoringRestricted?.();
         if ((region.IsAnchoringRestricted !== undefined || inherited) && reveal(restricted) !== false) {
-            return layoutFailure(region, kind, role, "Layout requires a readable and unrestricted anchor.");
+            const relative = protectedState === false && reveal(restricted) === true && insideRelativeLayout(region);
+            if (!relative) return layoutFailure(region, kind, role, "Layout requires a readable and unrestricted anchor.");
         }
         if (inherited) {
             if (reveal(api.InCombatLockdown()) !== false) {
@@ -233,7 +250,8 @@ export function validateLayoutParent(this: void, region: Geometry, parent: Frame
     return safe.ok ? acceptParent(parent, "anchor", placement) : safe;
 }
 
-function readSize(region: Pick<Geometry, "GetSize">): LayoutSize {
+function readSize(region: Geometry): LayoutSize {
+    if (reveal(region.IsAnchoringRestricted?.()) === true && insideRelativeLayout(region)) return empty;
     const [width, height] = region.GetSize();
     return { width: validNumber(width) ? width : 0, height: validNumber(height) ? height : 0 };
 }
@@ -378,6 +396,7 @@ export class NativeLayoutItem {
         const last = this.lastRect;
         const { region } = this;
         if (last === undefined || reveal(region.IsVisible?.()) !== true) return "done";
+        if (reveal(region.IsAnchoringRestricted?.()) === true) return "done";
         if (reveal(region.IsRectValid?.()) !== false) return "done";
         const parent = reveal(this.parent) as RectParent | undefined;
         if (parent === undefined) return "done";
@@ -547,6 +566,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     const key = {};
     const fillsParent = isAbsoluteFill(props);
     const readWidth = fillsParent || props.fullWidth === true;
+    if (props.nativeRelativeLayout === true && readWidth) return fail("Native relative layout requires a root with its own dimensions");
     const measured = readWidth ? readSize(owner) : empty;
     let availableWidth = readWidth ? measured.width : undefined;
     let availableHeight = fillsParent ? measured.height : undefined;

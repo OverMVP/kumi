@@ -2,6 +2,8 @@
 
 Native animation presets play on the game's animation system. Use `useSlide` to tween a reactive coordinate on Kumi's frame scheduler.
 
+`useSlide` subscribes to its target through the animation's own watcher. Reading the initial target does not subscribe the component's surrounding list or extension, so a slide can update a mounted row.
+
 ```tsx
 import { presets } from "@kumi/animation";
 import { watch } from "@kumi/state";

@@ -2,6 +2,14 @@
 
 Kumi compiles `.module.css` and `.module.scss` files under `src` into typed classes. The compiler turns the supported declarations into frame sizes, anchors, colors and textures.
 
+For an addon-owned visual attached to a native nameplate, set `nativeRelativeLayout` on the JSX frame that owns the visual subtree. Give the root and any size-dependent children explicit dimensions, and keep borrowed native regions outside the subtree. Kumi uses those dimensions and native relative anchors without measuring restricted frame geometry. The native client controls protected frames and may reject a write.
+
+```tsx
+<div className={styles.plateSlot} nativeRelativeLayout ref={bindSlot}>
+    <NameplateVisual />
+</div>
+```
+
 ## A stylesheet
 
 ```css

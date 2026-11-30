@@ -1,5 +1,5 @@
 import { currentScope } from "../src/reactive-scope";
-import { ref, type ReadonlyRef } from "../src/reactivity";
+import { ref, runUntracked, type ReadonlyRef } from "../src/reactivity";
 import { fail } from "../src/result";
 import { easeProgress } from "./ease";
 import { isReducedMotion, type AnimationDefaults } from "./motion-policy";
@@ -21,8 +21,9 @@ export function useSlide(this: void, read: (this: void) => number,
     const intervalMs = duration * 1000;
     if (!Number.isFinite(intervalMs) || intervalMs < 0) throw new Error("Slide duration must be nonnegative and finite");
 
-    const initial = read();
-    if (!Number.isFinite(initial)) throw new Error("Slide target must be finite");
+    const seed = runUntracked(read, scope.protect);
+    if (!seed.ok || !Number.isFinite(seed.value)) throw new Error(seed.ok ? "Slide target must be finite" : seed.reason);
+    const initial = seed.value;
     const value = ref(initial);
     const frames = scope.frameJobs;
     const nowMs = frames.nowMs;
