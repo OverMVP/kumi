@@ -13,9 +13,10 @@ count.value = 5;                              // label updates
 - `ref(value)` holds a value. Read and write it through `.value`.
 - `computed(() => ...)` recalculates when a ref it read changes. Its `.value` is a `Result`: check `.ok` before using `.value.value`, or pass the computed value straight to JSX, which handles it.
 - `watch(() => source, next => { ... })` runs code after the source changes.
-- `watchEffect(() => { ... })` reruns code whenever a ref it reads changes.
+- `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
 
 Kumi runs watchers on the next frame, together, so several changes in a row cause one update.
+Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
 
 ## Hooks
 
@@ -24,7 +25,7 @@ Call hooks during the setup of a component or a store. They stop when the compon
 | Hook | What it does |
 | --- | --- |
 | `useEvent(event, handler)` | Runs `handler` for a WoW event. |
-| `useNow(seconds)` | A ref with the game time, updated every `seconds`. |
+| `useNow(seconds, enabled?)` | A ref with the game time, updated every `seconds` while the optional predicate is true. |
 | `useCombat()` | A ref that is `true` during combat. |
 | `useScreenSize()` | Returns `{ size, refresh }` for `UIParent` width, height and local pixel size. Unreadable dimensions are `undefined`. |
 | `useFramePixel(readScale)` | Returns `{ pixel, bind, refresh }`. Pass `bind` as the owned frame's ref and read its reactive scale in `readScale`. |
@@ -44,6 +45,12 @@ export const useClock = defineStore("clock", () => {
 ```
 
 Page components have two more hooks, `onActivated` and `onDeactivated`. See [Windows and pages](windows-and-pages.md).
+
+Pass a reactive predicate to `useNow` when time only matters during an activity. A disabled caller keeps its last sample. Equal intervals share a native ticker, which is cancelled once its final subscriber leaves.
+
+```ts
+const now = useNow(0.5, () => restoring.value);
+```
 
 For an elapsed clock, `formatClock` from `@kumi/utils` displays `00:42`, `59:59` or `1:00:00`. It truncates fractional seconds without changing the rounding or total-minutes behavior of `formatDuration`.
 

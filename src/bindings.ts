@@ -1,6 +1,6 @@
 import type { ActionSlot, Anchor, Binding, CooldownValue } from "./elements";
 import type { ImageVerticalGradient } from "./images";
-import { isReactiveRef, type ReadonlyRef } from "./reactivity";
+import { isReactiveRef, runUntracked, type ReadonlyRef } from "./reactivity";
 import type { RuntimeScope } from "./runtime";
 import type { Failure, Result } from "./result";
 import { TextBinding } from "./text-children";
@@ -18,10 +18,12 @@ export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Bind
     equals: (this: void, previous: T | undefined, current: T) => boolean = (previous, current) => previous === current,
     validate?: (this: void, value: T) => Failure | undefined): Failure | undefined {
     if (!isBindingRef(value)) {
-        const failure = validate?.(value as T);
-        if (failure !== undefined) return failure;
-        apply(value as T);
-        return;
+        const applied = runUntracked(() => {
+            const failure = validate?.(value as T);
+            if (failure !== undefined) return failure;
+            apply(value as T);
+        }, scope.protect);
+        return applied.ok ? applied.value : applied;
     }
     const ref = value as ReadonlyRef<T | Result<T>>;
     let previous: T | undefined;
@@ -30,12 +32,15 @@ export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Bind
         const next = ref.value;
         if (typeof next === "object" && "ok" in next && !next.ok) return next;
         const current = typeof next === "object" && "ok" in next ? next.value : next;
-        const failure = validate?.(current);
-        if (failure !== undefined) return failure;
-        if (initialized && equals(previous, current)) return;
-        apply(current);
-        previous = current;
-        initialized = true;
+        const applied = runUntracked(() => {
+            const failure = validate?.(current);
+            if (failure !== undefined) return failure;
+            if (initialized && equals(previous, current)) return;
+            apply(current);
+            previous = current;
+            initialized = true;
+        }, scope.protect);
+        return applied.ok ? applied.value : applied;
     });
     return subscription.ok ? undefined : subscription;
 }
