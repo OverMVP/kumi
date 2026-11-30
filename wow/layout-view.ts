@@ -262,7 +262,7 @@ export interface NativeLayoutGroup {
     readonly enqueue: (this: void) => void;
     readonly children: OwnedArray<Flow>;
     readonly visibility: OwnedSet<NativeLayoutItem>;
-    readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined) => Measure;
+    readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined, nowrap?: boolean) => Measure;
 }
 export type StageInitialLayout = (this: void, job: Job) => boolean;
 
@@ -466,7 +466,7 @@ function readableString(value: unknown): string | undefined {
 
 function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (this: void) => number): NativeLayoutGroup["textMeasure"] {
     let scratch: FontString | undefined;
-    return (text, source) => {
+    return (text, source, nowrap) => {
         let lastText: string | undefined;
         let lastPath: string | undefined;
         let lastSize: number | undefined;
@@ -494,8 +494,10 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
             const naturalWidth = measurement.GetStringWidth();
             if (width !== undefined && width > 0) measurement.SetWidth(width);
             const height = measurement.GetStringHeight();
-            if (validNumber(naturalWidth) && naturalWidth > 0 && validNumber(height) && height > 0) {
-                return { width: naturalWidth, height };
+            const measuredWidth = validNumber(naturalWidth) && naturalWidth > 0 ? naturalWidth
+                : lastWrap ? undefined : reveal(text.GetUnboundedStringWidthForText?.(lastText));
+            if (validNumber(measuredWidth) && measuredWidth > 0 && validNumber(height) && height > 0) {
+                return { width: measuredWidth, height };
             }
         }
 
@@ -504,7 +506,7 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
             const [rawPath, rawSize, rawFlags] = text.GetFont();
             const path = readableString(rawPath), flags = readableString(rawFlags);
             const size = reveal(rawSize), spacing = reveal(text.GetSpacing());
-            const wrap = reveal(text.CanWordWrap()) === true;
+            const wrap = nowrap !== true && reveal(text.CanWordWrap()) === true;
             if (content !== lastText || path !== lastPath || size !== lastSize || flags !== lastFlags
                 || spacing !== lastSpacing || wrap !== lastWrap) {
                 lastText = content;
