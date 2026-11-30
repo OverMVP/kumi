@@ -11,6 +11,7 @@ import type { Frame } from "./frames";
 import { api, reveal } from "./native";
 import { physicalPixel } from "./pixel";
 import { protect } from "./protect";
+import { secretSafeEquals } from "./secret-ref";
 import { createProtectedLayoutUpdate } from "./protected-layout";
 import { frameTiming } from "./frame-timing";
 import { mountNative, type NativeViewOptions } from "./view";
@@ -66,7 +67,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
             };
         },
     };
-    const runtime = createRuntime(clock, report, protect, { driver });
+    const runtime = createRuntime(clock, report, protect, { driver, computedEquals: secretSafeEquals });
 
     function refreshMounted(mounted: Mount) {
         if (measure) {
