@@ -221,6 +221,7 @@ interface NativeProps {
         min: Binding<StatusBarValue>;
         max: Binding<StatusBarValue>;
         value: Binding<StatusBarValue>;
+        orientation?: Binding<"HORIZONTAL" | "VERTICAL">;
         smooth?: boolean;
         /** Change the key when a new source owns the bar or an opaque range changes. */
         resetKey?: Binding<number>;
@@ -244,6 +245,8 @@ interface NativeProps {
         secureUnit?: string;
         /** Open the client's unit menu from a secure right click. Requires secureUnit. */
         secureUnitMenu?: true;
+        /** Let the client target this secure unit with its native ping binding. Requires secureUnit. */
+        secureUnitPing?: true;
         /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
         deferContentUntilShown?: true;
         /** Lay out this keyed button directly in its parent CSS container. */

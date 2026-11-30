@@ -2,8 +2,9 @@ import { currentScope } from "../src/reactive-scope";
 import { ref, type ReadonlyRef, type SignalRef } from "../src/reactivity";
 import type { OwnedReadonlyArray } from "../src/owned-collections";
 import type { RuntimeScope } from "../src/runtime";
+import { fail } from "../src/result";
 import { appContext } from "./app-ui";
-import type { EventOptions, WoWEvent, WoWEventMap } from "./contract";
+import type { EventApi, EventOptions, WoWEvent, WoWEventMap } from "./contract";
 import type { Frame } from "./frames";
 import { setRawField } from "./lua-table";
 import { api, reveal } from "./native";
@@ -24,11 +25,18 @@ function owner(name: string): RuntimeScope {
  */
 export function useEvent<Event extends WoWEvent>(this: void, event: Event,
     handler: (this: void, ...payload: WoWEventMap[Event]) => void, options?: EventOptions): void {
-    const scope = owner("useEvent");
-    const context = appContext();
-    if (context === undefined) throw new Error("useEvent needs a running addon");
-    const subscribed = context.events.on(scope, event, handler, options);
+    const subscribed = tryUseEvent(event, handler, options);
     if (!subscribed.ok) throw new Error(subscribed.reason);
+}
+
+/** Attempt an optional subscription that the current WoW client can reject. */
+export function tryUseEvent<Event extends WoWEvent>(this: void, event: Event,
+    handler: (this: void, ...payload: WoWEventMap[Event]) => void, options?: EventOptions): ReturnType<EventApi["on"]> {
+    const scope = currentScope();
+    if (scope === undefined) return fail("useEvent works during the setup of a component or store");
+    const context = appContext();
+    if (context === undefined) return fail("useEvent needs a running addon");
+    return context.events.on(scope, event, handler, options);
 }
 
 /** Run `cleanup` when the calling component or store goes away. */

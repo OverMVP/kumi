@@ -28,7 +28,7 @@ import { mountImageLayers } from "./image-layers";
 import { mountScrollView, type ScrollArea, type ScrollViewHost } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
 import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
-import { bindSecureUnit } from "./unit-button";
+import { bindSecureUnit, secureUnitTemplate } from "./unit-button";
 import { bindStatusBar } from "./status-bar";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
@@ -1004,11 +1004,12 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
-    const { secureAction, secureMacro, secureUnit, secureUnitMenu, onReceiveDrag } = node.props;
+    const { secureAction, secureMacro, secureUnit, secureUnitMenu, secureUnitPing, onReceiveDrag } = node.props;
     if (secureAction !== undefined && (secureMacro !== undefined || secureUnit !== undefined)
         || secureMacro !== undefined && secureUnit !== undefined) return fail("A button can have only one secure action");
     if (secureUnit !== undefined && node.props.shown !== undefined) return fail("A secure unit button owns its visibility");
     if (secureUnitMenu === true && secureUnit === undefined) return fail("A secure unit menu needs secureUnit");
+    if (secureUnitPing === true && secureUnit === undefined) return fail("A pingable unit button needs secureUnit");
     const secure = secureAction !== undefined || secureMacro !== undefined || secureUnit !== undefined;
     if (secure && !unlockedActionSlot()) return fail("Secure action buttons must mount outside combat");
     const plain = unstyled === true || secure;
@@ -1016,8 +1017,9 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     const created = factory === undefined ? undefined : protect(() => factory(parent, node.props, scope));
     if (created?.ok === false) return created;
     const custom = created?.value;
-    const button = custom ?? createFrame("Button", undefined, parent,
-        secure ? "SecureActionButtonTemplate" : plain ? undefined : "UIPanelButtonTemplate");
+    const template = secureUnitPing === true ? secureUnitTemplate("SecureActionButtonTemplate", true)
+        : secure ? "SecureActionButtonTemplate" : plain ? undefined : "UIPanelButtonTemplate";
+    const button = custom ?? createFrame("Button", undefined, parent, template);
     rootControl?.attach(button);
     const duration = options.inheritedTextColorDuration;
     const colorMotion = options.buttonPaintMotion?.(button, node.props);

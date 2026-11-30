@@ -43,14 +43,14 @@ Rules for every component:
 | --- | --- |
 | `div` (or `box`) | A frame for layout. Takes classes, `shown`, `opacity`, `anchor` and events. |
 | `span` (or `text`, `h1`–`h3`) | Text. Set the text with `value` or children. |
-| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions, and `secureUnit` with optional `secureUnitMenu` for native targeting and the unit menu. |
+| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions, and `secureUnit` for native targeting. `secureUnitMenu` enables the unit menu and `secureUnitPing` enables the native ping binding on that unit. |
 | `image` | Packed artwork: an imported PNG or a file in `Assets`. |
 | `texture` | A texture from the game, such as an icon FileID, that can change. |
 | `cooldown` | A cooldown swipe for a timing value. |
 | `input` | `type="text"`, `"search"`, `"checkbox"` or `"range"`. |
 | `select` / `option` | A dropdown list. |
 | `scrollview` | A scrolling area. |
-| `statusbar` | A progress bar. |
+| `statusbar` | A progress bar. Set `orientation` to `"VERTICAL"` for bottom-to-top fill. |
 
 ### Smooth scrolling
 
