@@ -1,6 +1,6 @@
 import { ownedArray, ownedSet, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { guardSetupSignal, setupRefKind, type Ref } from "../src/reactivity";
-import { fail, formatFailure, ok, type Result } from "../src/result";
+import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import type { StoreStorage } from "./store";
@@ -20,6 +20,7 @@ interface PendingSave {
 
 let batchDepth = 0;
 let pendingSaves: OwnedArray<PendingSave> | undefined;
+let batchFailure: Failure | undefined;
 
 function requireSuccess<T>(result: Result<T>): T {
     if (!result.ok) throw new Error(formatFailure(result));
@@ -46,23 +47,30 @@ function settle(failure?: Result<never>) {
     return result;
 }
 
-/**
- * Run several store writes as one change. Each store saves its persisted fields once at the end.
- * If the callback throws or storage rejects a save, that store's fields return to their previous values.
- */
-export function batch<T>(this: void, run: (this: void) => T): Result<T> {
+function runBatch<T>(run: (this: void) => Result<T>): Result<T> {
     batchDepth++;
-    let value: T;
+    let result: Result<T>;
     try {
-        value = run();
+        result = run();
     } catch (problem) {
-        batchDepth--;
-        const failure = fail(String(problem));
-        return batchDepth === 0 ? settle(failure) ?? failure : failure;
+        result = fail(String(problem));
     }
+    if (!result.ok) batchFailure ??= result;
     batchDepth--;
-    if (batchDepth > 0) return ok(value);
-    return settle() ?? ok(value);
+    if (batchDepth > 0) return result;
+    const failure = batchFailure;
+    batchFailure = undefined;
+    return settle(failure) ?? result;
+}
+
+/** Run several store writes as one change with one save per store. */
+export function batch<T>(this: void, run: (this: void) => T): Result<T> {
+    return runBatch(() => ok(run()));
+}
+
+/** Roll back pending persisted writes when this action or a nested batch returns a failure. */
+export function batchResult<T>(this: void, run: (this: void) => Result<T>): Result<T> {
+    return runBatch(run);
 }
 
 export function deferStoreWatches(scope: RuntimeScope) {
@@ -135,6 +143,8 @@ export function hydrateSetupStore(id: string, scope: RuntimeScope, pick: OwnedRe
             if (!written.ok) return fail("Could not save " + name + ": " + formatFailure(written));
             committed = next;
             return ok(undefined);
+        } catch (problem) {
+            return fail("Could not save " + name + ": " + String(problem));
         } finally {
             writing = false;
         }

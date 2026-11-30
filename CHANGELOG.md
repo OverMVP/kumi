@@ -1,6 +1,17 @@
 
 # Changelog
 
+## 0.6.0
+
+- **Routed views.** Wrap a route in `Suspense` to stage the first mount, show a fallback for at least `minLoadingTime`, and revisit cached pages without replaying the loader. Scroll viewports stage their contents and support smooth wheel scrolling.
+- **Reactive runtime and Lua compiler.** Cached computations skip downstream work when their result stays the same. Route deactivation cleans up subscriptions installed by `onActivated`. `batchResult` batches work that returns a result, and `useNow` can pause while inactive. The compiler emits fewer closures for guarded expressions and argument forwarding.
+- **Native aura displays.** Aura groups support configurable sorting and row breaks, in-place flow width updates, native cooldown swipes, and the nameplate crowd-control filter. Aura textures keep their masks and retain a fallback tint if the client rejects a dispel tint.
+- **WoW input and visuals.** Secure JSX unit buttons can opt into native outgoing pings. The native dispatcher preflights secure-only events, and `tryUseEvent` returns subscription failures as a `Result`. Status bars support vertical fill, health text can be rendered into one font string, and existing textures can be painted with a native atlas.
+- **Layout and input fixes.** Native visuals can lay out under restricted anchors without reading the host's geometry. Frame-scoped hotkeys can consume matched input. Rounded and square CSS surfaces preserve their edges on the physical pixel grid. Single-line text layouts use the live font region's intrinsic width and round up to preserve glyphs.
+- **Native HUD hosts.** `attachNameplateVisual` attaches an addon-owned `nativeRelativeLayout` to a Blizzard nameplate carrier. `createSecureGroupHeader` exposes Blizzard's secure party and raid roster order so visuals and click targets can follow the same units in combat.
+- **JSX checks and formatting.** `kumi check` reports eager reads inside keyed JSX rows and changing values used as row keys. The ESLint preset formats addon TypeScript and TSX, and new projects include `npm run format`.
+- **Live controls.** Native sliders update reactive bounds in place. `useCombat` shares the underlying combat event subscriptions across consumers in an addon.
+
 ## 0.5.0
 
 - **Module declarations.** `ModuleMetadata` describes required and optional fields. Modules with no public service exports can use `@Module({ … })` directly and extend `ModuleType` without a type argument. Modules with typed exports still use `ModuleType<typeof metadata>`.

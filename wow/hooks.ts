@@ -2,8 +2,9 @@ import { currentScope } from "../src/reactive-scope";
 import { ref, type ReadonlyRef, type SignalRef } from "../src/reactivity";
 import type { OwnedReadonlyArray } from "../src/owned-collections";
 import type { RuntimeScope } from "../src/runtime";
+import { fail, ok, type Result } from "../src/result";
 import { appContext } from "./app-ui";
-import type { EventOptions, WoWEvent, WoWEventMap } from "./contract";
+import type { EventApi, EventOptions, WoWEvent, WoWEventMap } from "./contract";
 import type { Frame } from "./frames";
 import { setRawField } from "./lua-table";
 import { api, reveal } from "./native";
@@ -24,11 +25,18 @@ function owner(name: string): RuntimeScope {
  */
 export function useEvent<Event extends WoWEvent>(this: void, event: Event,
     handler: (this: void, ...payload: WoWEventMap[Event]) => void, options?: EventOptions): void {
-    const scope = owner("useEvent");
-    const context = appContext();
-    if (context === undefined) throw new Error("useEvent needs a running addon");
-    const subscribed = context.events.on(scope, event, handler, options);
+    const subscribed = tryUseEvent(event, handler, options);
     if (!subscribed.ok) throw new Error(subscribed.reason);
+}
+
+/** Attempt an optional subscription that the current WoW client can reject. */
+export function tryUseEvent<Event extends WoWEvent>(this: void, event: Event,
+    handler: (this: void, ...payload: WoWEventMap[Event]) => void, options?: EventOptions): ReturnType<EventApi["on"]> {
+    const scope = currentScope();
+    if (scope === undefined) return fail("useEvent works during the setup of a component or store");
+    const context = appContext();
+    if (context === undefined) return fail("useEvent needs a running addon");
+    return context.events.on(scope, event, handler, options);
 }
 
 /** Run `cleanup` when the calling component or store goes away. */
@@ -65,13 +73,7 @@ function gameTime() {
     return typeof time === "number" ? time : 0;
 }
 
-/**
- * The game time in seconds, updated every `interval` seconds while the caller is alive.
- * Components that use the same interval share one timer.
- */
-export function useNow(this: void, interval = 1): ReadonlyRef<number> {
-    const scope = owner("useNow");
-    if (!(interval > 0)) throw new Error("useNow needs a positive interval");
+function sharedNow(scope: RuntimeScope, interval: number): ReadonlyRef<number> {
     let clock = clocks[interval];
     if (clock === undefined) {
         clock = { time: ref(gameTime()), users: 0 };
@@ -89,26 +91,62 @@ export function useNow(this: void, interval = 1): ReadonlyRef<number> {
         if (shared.users > 0) return;
         shared.cancel?.();
         shared.cancel = undefined;
+        delete clocks[interval];
     });
     return shared.time;
 }
 
-let combat: SignalRef<boolean> | undefined;
-let combatUsers = 0;
+/**
+ * Game time in seconds. Callers at the same interval share one timer.
+ * A gated caller releases its subscription while disabled and holds its last sample.
+ */
+export function useNow(this: void, interval = 1, enabled?: (this: void) => boolean): ReadonlyRef<number> {
+    const scope = owner("useNow");
+    if (!(interval > 0)) throw new Error("useNow needs a positive interval");
+    if (enabled === undefined) return sharedNow(scope, interval);
+    const time = ref(gameTime());
+    let active: RuntimeScope | undefined;
+    const watched = scope.watch(enabled, on => {
+        if (!on) {
+            active?.dispose();
+            active = undefined;
+            return;
+        }
+        const running = scope.fork();
+        active = running;
+        const shared = sharedNow(running, interval);
+        const update = running.watch(() => shared.value, next => { time.value = next; }, true);
+        if (!update.ok) return update;
+    }, true);
+    if (!watched.ok) scope.nextTick(() => watched);
+    return time;
+}
 
-/** Whether the player is in combat. Protected changes, such as secure buttons or loading plugins, wait for false. */
+function bindCombat(context: NonNullable<ReturnType<typeof appContext>>, state: SignalRef<boolean>): Result<void> {
+    const subscriptions = context.scope.fork();
+    const started = context.events.on(subscriptions, "PLAYER_REGEN_DISABLED", () => { state.value = true; });
+    const registered = started.ok ? context.events.on(subscriptions, "PLAYER_REGEN_ENABLED", () => { state.value = false; }) : started;
+    if (!registered.ok) {
+        subscriptions.dispose();
+        return registered;
+    }
+    state.value = reveal(api.InCombatLockdown()) === true;
+    return ok(undefined);
+}
+
+/** Whether the player is in combat. All callers share one pair of listeners for the addon lifetime. */
 export function useCombat(this: void): ReadonlyRef<boolean> {
-    const scope = owner("useCombat");
+    owner("useCombat");
     const context = appContext();
     if (context === undefined) throw new Error("useCombat needs a running addon");
-    const state = combat ??= ref(reveal(api.InCombatLockdown()) === true);
-    if (combatUsers === 0) state.value = reveal(api.InCombatLockdown()) === true;
-    combatUsers++;
-    const started = context.events.on(scope, "PLAYER_REGEN_DISABLED", () => { state.value = true; });
-    if (!started.ok) throw new Error(started.reason);
-    const ended = context.events.on(scope, "PLAYER_REGEN_ENABLED", () => { state.value = false; });
-    if (!ended.ok) throw new Error(ended.reason);
-    scope.onDispose(() => { combatUsers--; });
+    if (context.combat !== undefined) return context.combat;
+    const state = ref(true);
+    context.combat = state;
+    const registered = bindCombat(context, state);
+    if (!registered.ok) context.scope.nextTick(() => {
+        const retried = bindCombat(context, state);
+        if (!retried.ok) return retried;
+    });
     return state;
 }
 

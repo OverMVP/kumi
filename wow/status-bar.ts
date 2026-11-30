@@ -24,12 +24,13 @@ function unwrap(value: StatusBarValue): NativeValue {
 }
 
 export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
-    { min, max, value, smooth, resetKey = 0 }: StatusBarProps, reduceMotion?: (this: void) => boolean): Failure | undefined {
+    { min, max, value, orientation, smooth, resetKey = 0 }: StatusBarProps, reduceMotion?: (this: void) => boolean): Failure | undefined {
     const nativeInterpolation = smooth === true ? api.Enum?.StatusBarInterpolation?.ExponentialEaseOut : undefined;
     let previousMin: StatusBarValue | undefined;
     let previousMax: StatusBarValue | undefined;
     let previousValue: StatusBarValue | undefined;
     let previousKey: number | undefined;
+    let previousOrientation: "HORIZONTAL" | "VERTICAL" = "HORIZONTAL";
     let wasSmoothing = false;
     const subscription = scope.watchEffect(() => {
         const nextMin = readBinding(min);
@@ -40,6 +41,15 @@ export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
         if (!nextMax.ok) return nextMax;
         if (!nextValue.ok) return nextValue;
         if (!nextKey.ok) return nextKey;
+        if (orientation !== undefined) {
+            const next = typeof orientation === "string" ? orientation : orientation.value;
+            if (typeof next !== "string" && !next.ok) return next;
+            const direction = typeof next === "string" ? next : next.value;
+            if (direction !== previousOrientation) {
+                bar.SetOrientation(direction);
+                previousOrientation = direction;
+            }
+        }
 
         // Compare only readable bounds and wrapper identities. Native setters consume the payloads.
         const boundsChanged = previousMin !== nextMin.value || previousMax !== nextMax.value;

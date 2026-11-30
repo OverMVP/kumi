@@ -10,6 +10,7 @@ import { rawField } from "./lua-table";
 import { moduleEvents } from "./module-events";
 import { api, reveal } from "./native";
 import { protect } from "./protect";
+import { secretSafeEquals } from "./secret-ref";
 import { savedVariablesStorage, type SavedValue } from "./saved-variables";
 import { activateStoreHost } from "../state/setup-store";
 import { addonManifest } from "./addon-manifest";
@@ -59,7 +60,7 @@ export function startAddon<Exports extends object>(this: void,
     const existing = options.modules;
     if (existing !== undefined && existing.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
     const report = options.onError ?? (failure => api.geterrorhandler()(formatFailure(failure)));
-    const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver });
+    const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver, computedEquals: secretSafeEquals });
     const scope = runtime.scope();
     const modules = options.modules ?? createModuleContainer(protect, { forkScope: scope.fork });
     activateStoreHost(modules.stores);

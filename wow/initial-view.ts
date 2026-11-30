@@ -51,7 +51,7 @@ export interface InitialViewStages {
 
 /** Drain the native children in mount order. First layout runs only after the last child. */
 export function stageInitialView(this: void, scope: RuntimeScope, layout: ReturnType<typeof initialLayoutQueue>,
-    complete: (this: void, failure?: Failure) => void | Failure): InitialViewStages {
+    complete: (this: void, failure?: Failure) => void | Failure, label = "Initial window view"): InitialViewStages {
     const jobs = ownedArray<{ readonly owner: RuntimeScope; readonly run: Job }>();
     const key = {};
     let mounting = true;
@@ -94,6 +94,6 @@ export function stageInitialView(this: void, scope: RuntimeScope, layout: Return
     return {
         accepts: () => mounting,
         push: (owner, run) => { jobs.push({ owner, run }); },
-        start: () => { scope.frameJobs.queue(key, advance, { lane: "user", label: "Initial window view" }); },
+        start: () => { scope.frameJobs.queue(key, advance, { lane: "user", label }); },
     };
 }

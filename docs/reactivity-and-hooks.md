@@ -13,9 +13,25 @@ count.value = 5;                              // label updates
 - `ref(value)` holds a value. Read and write it through `.value`.
 - `computed(() => ...)` recalculates when a ref it read changes. Its `.value` is a `Result`: check `.ok` before using `.value.value`, or pass the computed value straight to JSX, which handles it.
 - `watch(() => source, next => { ... })` runs code after the source changes.
-- `watchEffect(() => { ... })` reruns code whenever a ref it reads changes.
+- `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
 
 Kumi runs watchers on the next frame, together, so several changes in a row cause one update.
+Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
+
+## Reactive JSX checks
+
+`kumi check` reports `KUMI001` on eager ref reads in JSX. It also checks the setup of components reached from reactive keyed rows, including direct reads of reactive store fields and local parameterless selectors. Keep the list source reactive and bind the individual field inside each row.
+
+```tsx
+function Setting({ id }: { readonly id: string }) {
+    const minimum = computed(() => settings.minimumFor(id));
+    return <input type="range" label="Height" min={minimum} max={48} value={height} />;
+}
+
+return <>{visibleRows().map(id => <Setting key={id} id={id} />)}</>;
+```
+
+Use the item's identity as the key. A field value or slider limit can change while its control stays mounted. The check inspects direct reads and one synchronous selector body. Regular TypeScript diagnostics are available on their own with `kumi check --types-only`.
 
 ## Hooks
 
@@ -24,7 +40,7 @@ Call hooks during the setup of a component or a store. They stop when the compon
 | Hook | What it does |
 | --- | --- |
 | `useEvent(event, handler)` | Runs `handler` for a WoW event. |
-| `useNow(seconds)` | A ref with the game time, updated every `seconds`. |
+| `useNow(seconds, enabled?)` | A ref with the game time, updated every `seconds` while the optional predicate is true. |
 | `useCombat()` | A ref that is `true` during combat. |
 | `useScreenSize()` | Returns `{ size, refresh }` for `UIParent` width, height and local pixel size. Unreadable dimensions are `undefined`. |
 | `useFramePixel(readScale)` | Returns `{ pixel, bind, refresh }`. Pass `bind` as the owned frame's ref and read its reactive scale in `readScale`. |
@@ -45,7 +61,15 @@ export const useClock = defineStore("clock", () => {
 
 Page components have two more hooks, `onActivated` and `onDeactivated`. See [Windows and pages](windows-and-pages.md).
 
+Pass a reactive predicate to `useNow` when time only matters during an activity. A disabled caller keeps its last sample. Equal intervals share a native ticker, which is cancelled once its final subscriber leaves.
+
+```ts
+const now = useNow(0.5, () => restoring.value);
+```
+
 For an elapsed clock, `formatClock` from `@kumi/utils` displays `00:42`, `59:59` or `1:00:00`. It truncates fractional seconds without changing the rounding or total-minutes behavior of `formatDuration`.
+
+`useCombat()` shares a signal and one pair of combat event subscriptions for the addon lifetime. Use a binding or watcher for a local combat response.
 
 ## Keyboard shortcuts
 
@@ -58,7 +82,7 @@ function SettingsPanel(props: { readonly children: UINode; focusSearch(this: voi
 }
 ```
 
-Frame shortcuts run outside combat, while the bound frame is visible and no edit box owns keyboard focus. Kumi picks the foremost visible frame registered with the hook. Use `enabled: () => ...` to suspend a shortcut while another dialog is open. Chords use WoW key names such as `F1`, `ENTER`, and `NUMPADPLUS` with optional `ALT`, `CTRL`, `SHIFT`, and `META`. Held keys run once per press. The game still receives the keystroke, including any native action assigned to it. Use the window dismissal stack for Escape.
+Frame shortcuts run outside combat, while the bound frame is visible and no edit box owns keyboard focus. Kumi picks the foremost visible frame registered with the hook. Use `enabled: () => ...` to suspend a shortcut while another dialog is open. Chords use WoW key names such as `F1`, `ENTER`, and `NUMPADPLUS` with optional `ALT`, `CTRL`, `SHIFT`, and `META`. Held keys run once per press. Keys normally reach the game as well. Set `consume: true` to reserve a matched press and its release for the frame handler. Use the window dismissal stack for Escape.
 
 For an addon-wide shortcut with an exclusive key, let the player assign a WoW binding. Register the commands during store setup so they work while the addon window is closed.
 

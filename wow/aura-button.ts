@@ -30,6 +30,8 @@ export interface AuraDispelTextureOptions {
     stealableFilter?: StealableFilter;
     colors?: AuraDispelColorMap;
     fallbackToDefaultColors?: boolean;
+    /** Tint to retain if registration fails. */
+    fallbackTint?: readonly [red: number, green: number, blue: number, alpha: number];
 }
 
 /** Register a native tint or icon. The client selects and colors the region from the aura it displays. */
@@ -52,8 +54,14 @@ export function bindAuraDispelTexture(button: Frame & AuraDispelTarget, texture:
         const nativeOptions = options.colors === undefined ? settings : { ...settings, customDispelColorMap: options.colors };
         add.call(button, texture, nativeOptions);
     });
-    if (result.ok || options.colors === undefined || options.fallbackToDefaultColors === false) return result;
-    return protect(() => add.call(button, texture, settings));
+    if (result.ok) return result;
+    const fallback = options.colors === undefined || options.fallbackToDefaultColors === false
+        ? result : protect(() => add.call(button, texture, settings));
+    if (!fallback.ok && options.fallbackTint !== undefined) {
+        const [red, green, blue, alpha] = options.fallbackTint;
+        protect(() => texture.SetVertexColor(red, green, blue, alpha));
+    }
+    return fallback;
 }
 
 interface AuraTooltipTarget {

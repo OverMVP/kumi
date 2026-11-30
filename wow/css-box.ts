@@ -11,7 +11,7 @@ import { api, reveal } from "./native";
 import { mountLayoutRoot, readLayoutValue, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
 import { physicalPixel, watchDisplayMetrics } from "./pixel";
 import { createProtectedLayoutUpdate } from "./protected-layout";
-import { mountScrollView, type CreateScrollArea } from "./scroll-view";
+import { mountScrollView, type ScrollViewHost } from "./scroll-view";
 import type { NativePaintState } from "./state-paint";
 
 type FrameProps = Element<"frame">["props"];
@@ -26,9 +26,10 @@ export function hasCssSurface(this: void, style: NativeStyle, paint?: NativePain
 export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle, paint: NativePaintState | undefined,
     rounded: CssSurfaceOptions["rounded"], environment?: StyleEnvironment, live?: ReadCssStyle, nativeRoundedArt?: true): Result<CssSurface> {
     const image = style.backgroundImage !== undefined || paint?.usesBackgroundImage === true;
-    const radius = nativeRoundedArt !== true && live === undefined && !image ? reveal(style.borderRadius) : undefined;
-    const fixedRadius = typeof radius === "number" && Number.isFinite(radius) && radius > 0 ? radius : undefined;
-    const fixedFillRadius = rounded?.applyExactFill !== undefined && style.border === undefined ? fixedRadius : undefined;
+    const radius = nativeRoundedArt !== true && live === undefined ? reveal(style.borderRadius) : undefined;
+    const fixedRadius = typeof radius === "number" && Number.isFinite(radius) && radius >= 0 ? radius : undefined;
+    const fixedFillRadius = !image && rounded?.applyExactFill !== undefined && style.border === undefined && fixedRadius !== 0
+        ? fixedRadius : undefined;
     const fixedBorderRadius = rounded?.borderOutline !== undefined && style.border !== undefined ? fixedRadius : undefined;
     const created = createCssSurface(scope, frame, {
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
@@ -109,7 +110,7 @@ function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, liv
 
 /** Choose native clipping and the standalone flow root for a CSS scrolling box. */
 export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle,
-    layout: NativeLayoutGroup | undefined, createScroll?: CreateScrollArea, live?: ReadCssStyle, decorativeBorder = false,
+    layout: NativeLayoutGroup | undefined, scrollHost: ScrollViewHost, live?: ReadCssStyle, decorativeBorder = false,
     stageInitial?: StageInitialLayout): Result<Content> {
     const overflow = style.overflow;
     const needsInset = layout === undefined && (decorativeBorder ? style.padding !== undefined : style.border !== undefined);
@@ -117,7 +118,7 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
     if (!content.ok) return content;
     if (overflow !== "scroll") return ok({ frame: content.value, layout });
 
-    const scroll = mountScrollView(content.value, scope, { contentHeight: 1 }, createScroll, true);
+    const scroll = mountScrollView(content.value, scope, { contentHeight: 1 }, scrollHost, true);
     if (scroll.failure !== undefined) return scroll.failure;
     scroll.frame.SetAllPoints(content.value);
     const display = style.display === "grid" ? "grid" : "flex";
@@ -140,7 +141,7 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
     // The default viewport fills the CSS box. Read that box directly, including when the
     // native ScrollFrame has yet to resolve its anchors during staged mounting.
     // A custom host may reserve part of the CSS box for its scrollbar.
-    const widthOwner = createScroll === undefined ? content.value
+    const widthOwner = scrollHost.scrollArea === undefined ? content.value
         : (reveal(scroll.content.GetParent()) as FrameParent | undefined) ?? scroll.frame;
     const root = mountLayoutRoot(scroll.content, widthOwner, { style: contentStyle, fullWidth: true }, scope, undefined, stageInitial);
     if (!root.ok) return root;

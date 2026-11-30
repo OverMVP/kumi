@@ -57,6 +57,16 @@ Use `secureMacro` on a button for text that must run from its hardware click, su
 
 `<button secureUnit="target" secureUnitMenu />` targets an existing unit on left click and opens the client's unit menu on a hardware right click. Kumi configures the native `togglemenu` action outside combat at mount. The client chooses the menu and applies its restrictions to menu actions such as Set Focus. Omit `secureUnitMenu` for a button that only targets. Put the button in a protected view and keep combat-updating visuals in a separate view. A button accepts one of `secureUnit`, `secureAction` or `secureMacro`. The visibility driver owns the `shown` state of a secure unit button.
 
+Add `secureUnitPing` to a secure unit button to let the client's native ping binding target the unit under the pointer. The client handles the hardware input and the ping type. Incoming `UNIT_PING_PIN_ADDED` and `UNIT_PING_PIN_REMOVED` notifications are reserved for Blizzard's secure UI.
+
+The generated subscription types omit events declared exclusively in secure UI. Kumi rejects known secure-only registrations before calling the client. Use `tryUseEvent` for optional addon events when a failed registration should be returned as a `Result`.
+
+`setTextureAtlas(texture, name)` paints an existing texture through the native atlas API. Pass no name to clear it. The function returns whether the operation completed. `physicalPixelScale()` supplies the screen-unit scale of one display pixel when the native metric is readable.
+
+Use `rounded.bindStatusBarFill(bar, fill, { preserveTexture: true })` with an existing rounded texture resolver to round the bar bounds while keeping its custom fill texture. Set the radius to zero to detach the mask. Exact radius art can come from `resolveBorderFill`.
+
+`renderUnitHealthTextSlot(fontString, unit, mode)` renders one native amount or percentage label on a caller-owned font string. This lets a layout place the two labels independently.
+
 Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
 
 ## Combat
@@ -71,12 +81,26 @@ During combat the game blocks changes to protected frames. `useCombat()` tells y
 
 Create an aura display with `createAuraContainer` when the client provides `CustomAuraContainerTemplate`. Give it a plain JSX host and declarative filter strings such as `HELPFUL` and `HARMFUL|PLAYER`. The native container owns aura subscriptions and button layout. Use `setGroupEnabled` for group visibility and `setPlacement` for changes to the authored anchor and growth directions outside combat.
 
+Set `forceNewLine` on a group to start its visible auras on a fresh row or column. An empty group leaves no extra space. `setFlowLayout` accepts `groupNewLines` to update those breaks outside combat.
+
+Use `setGroupSort(key, sort)` outside combat to change the native ordering of a registered group. `ImportantOnly` sorts Blizzard-marked important effects first and keeps other matching effects in the group.
+
+Use `candidateFilters.nameplateShowAll` to match the native flag that promotes effects to the nameplate crowd-control lane. Set it to `false` to keep those effects out of a separate debuff list.
+
+Use `bindAuraDispelTexture` with `PreserveAsset` to tint your own artwork by dispel type. Supply `fallbackTint` to restore a tint if registration fails after touching the texture.
+
 Use `setFlowLayout` outside combat to retune native row width, icon and row gaps, and the maximum number of buttons per group. `groupLimits` can override that maximum for individual registered keys. It updates existing groups and leaves button sizes intact. If the JSX host scales icons, pass the gaps and width in the host's local units. For an important harmful aura display, `isPriorityAura` and `nameplateShowPersonal` are separate native candidate fields.
+
+Use `setFlowWidth(width)` on a mounted grouped display when a visual obstacle changes the space available for its line. Pass a positive finite width in local units. The method calls the client's flow width setter and returns a `Result`. Keep the last applied placement if the client rejects the write in combat. Apply changes to group limits, gaps and row breaks through `setFlowLayout` outside combat.
 
 Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only region that must follow the bottom-left edge of a native aura container. After the JSX ref and native flow are ready, call `anchorAuraFollower` outside combat with the authored margin and fallback anchor. The result indicates `native` or `fallback` placement. The client resolves the restricted aura height internally. Keep geometry observers and protected inputs outside this frame, and use an ordinary parent for its authored layout.
 
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
+
+For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
+
+A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
 
 Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then whole minutes, hours, or days with `M`, `H`, or `D`. The same format works with `setAuraCountdownFormat` on cooldowns. The formatter uses whole units and leaves aura timing with the client.

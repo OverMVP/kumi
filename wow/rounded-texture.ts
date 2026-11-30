@@ -19,7 +19,7 @@ export interface RoundedTextureOptions {
     fallback(this: void): string;
     readonly radii: readonly number[];
     readonly stretched?: number;
-    /** Resolve a sliced outline with a one-texel stroke at the requested physical radius. */
+    /** Resolve a sliced outline with a one-texel stroke at the requested physical radius. Zero selects square art. */
     resolveBorderOutline?(this: void, radius: number): TextureAsset | undefined;
     /** Matching solid fill on the physical pixel grid. Also provides exact CSS masks for integer radii. */
     resolveBorderFill?(this: void, radius: number): TextureAsset | undefined;
@@ -51,7 +51,7 @@ export interface RoundedTextures {
         resolveFill?(this: void, radius: number): TextureAsset | undefined;
     };
     resolveBorderCorner?(this: void, radius: number): RoundedBorderCorner | undefined;
-    bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill;
+    bindStatusBarFill(this: void, bar: StatusBar, fill: Texture, options?: { readonly preserveTexture?: boolean }): MaskedStatusBarFill;
 }
 
 const maskWrap = "CLAMPTOBLACKADDITIVE";
@@ -140,7 +140,7 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
     }
 
     /** Keep the mask anchored to the bar while the native fill changes size. */
-    function bindStatusBarFill(this: void, bar: StatusBar, fill: Texture): MaskedStatusBarFill {
+    function bindStatusBarFill(this: void, bar: StatusBar, fill: Texture, options?: { readonly preserveTexture?: boolean }): MaskedStatusBarFill {
         let mask: FillMask | undefined;
         let activeMask: FillMask | undefined;
         let previousRadius: number | undefined;
@@ -157,10 +157,11 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
                     mask = bar.CreateMaskTexture();
                     mask.SetAllPoints(bar);
                 }
-                if (typeof mask.SetTextureSliceMargins === "function" && typeof mask.SetTextureSliceMode === "function"
+                const exact = side === undefined && applyExact(mask, radius, maskWrap);
+                if (exact || typeof mask.SetTextureSliceMargins === "function" && typeof mask.SetTextureSliceMode === "function"
                     && tryRound(mask, radius, false, side, maskWrap)) {
                     if (activeMask === undefined) {
-                        setWhite(fill);
+                        if (options?.preserveTexture !== true) setWhite(fill);
                         fill.AddMaskTexture(mask);
                         activeMask = mask;
                     }
@@ -174,8 +175,10 @@ export function createRoundedTextures(this: void, { directory, resolveArt, fallb
                 fill.RemoveMaskTexture(activeMask);
                 activeMask = undefined;
             }
-            if (radius > 0) apply(fill, radius, false, side);
-            else setWhite(fill);
+            if (options?.preserveTexture !== true) {
+                if (radius > 0) apply(fill, radius, false, side);
+                else setWhite(fill);
+            }
             return undefined;
         }
 

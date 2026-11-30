@@ -6,6 +6,7 @@ import postcss from "postcss";
 import { compile } from "sass";
 import { prepareCssMaskImages } from "../builder/css-mask-assets.mjs";
 import { compileLocalStyleModule, readStyleBreakpoints, readStyleTokens } from "../builder/style-modules.mjs";
+import { addonTypeDiagnostics } from "../builder/addon-type-diagnostics.mjs";
 import { buildProject, interfaceFor, readProject, writePluginSources } from "./addon-build.mjs";
 
 function readCss(file) {
@@ -70,10 +71,18 @@ export async function checkAddon(workspace, args, pack, run) {
     const project = await readProject(workspace);
     prepareProject(workspace, project, pack);
     await writePluginSources(workspace, project);
-    run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "typescript", "tsc"), "-p", "tsconfig.json"]);
+    const ts = createRequire(join(workspace, "package.json"))("typescript");
+    const { diagnostics, reactive } = addonTypeDiagnostics(ts, workspace, !values["types-only"]);
+    if (diagnostics.length || reactive.length) {
+        const host = { getCurrentDirectory: () => workspace, getCanonicalFileName: path => path, getNewLine: () => "\n" };
+        if (diagnostics.length) console.error(ts.formatDiagnostics(diagnostics, host).trimEnd());
+        for (const issue of reactive) console.error(issue);
+        return false;
+    }
     if (!values["types-only"]) {
         run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "eslint", "eslint"), "src"]);
     }
+    return true;
 }
 
 export async function buildAddon(workspace, args, pack) {

@@ -8,7 +8,8 @@ import type { MountKeyedList } from "./keyed-list";
 import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import type { ReadonlyRef } from "./reactivity";
-import type { Result } from "./result";
+import type { Failure, Result } from "./result";
+import type { RuntimeScope } from "./runtime";
 import type { StyleVariables } from "./style-variables";
 import { TextBinding, type TextRef } from "./text-children";
 import type { TransitionOptions } from "./transition";
@@ -160,6 +161,8 @@ interface NativeProps {
         nativeScale?: Binding<number>;
         /** Let a render-only frame anchor to a native aura container without observing its geometry. */
         nativeAuraFollower?: true;
+        /** Lay out an owned subtree using authored sizes when a native anchor restricts geometry reads. */
+        nativeRelativeLayout?: true;
         /** Lay out this keyed frame directly in its parent CSS container. */
         directKeyedLayout?: true;
         /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
@@ -186,13 +189,16 @@ interface NativeProps {
         onSourceChange?(this: void, source: TextureSource): void;
     };
     cooldown: NativeLayout & {
-        value: Binding<CooldownValue | undefined>;
+        value?: Binding<CooldownValue | undefined>;
         /** Custom texture for the swipe. With this option the swipe is the sole timer visual. */
         swipeTexture?: string;
         reverse?: boolean;
+        ref?: ElementRef<"cooldown">;
     };
     scrollview: ElementLayout<"scrollview"> & {
         contentHeight: Binding<number>;
+        /** Animate mouse-wheel scrolling. Overrides the default view setting. */
+        smooth?: boolean;
         ref?: ElementRef<"scrollview">;
         onScroll?(this: void, offset: number): void;
         onShow?(this: void): void;
@@ -215,6 +221,7 @@ interface NativeProps {
         min: Binding<StatusBarValue>;
         max: Binding<StatusBarValue>;
         value: Binding<StatusBarValue>;
+        orientation?: Binding<"HORIZONTAL" | "VERTICAL">;
         smooth?: boolean;
         /** Change the key when a new source owns the bar or an opaque range changes. */
         resetKey?: Binding<number>;
@@ -238,10 +245,14 @@ interface NativeProps {
         secureUnit?: string;
         /** Open the client's unit menu from a secure right click. Requires secureUnit. */
         secureUnitMenu?: true;
+        /** Let the client target this secure unit with its native ping binding. Requires secureUnit. */
+        secureUnitPing?: true;
         /** An anchored secure button keeps its identity and mounts paint and children on its first show. */
         deferContentUntilShown?: true;
         /** Lay out this keyed button directly in its parent CSS container. */
         directKeyedLayout?: true;
+        onShow?(this: void): void;
+        onHide?(this: void): void;
         onReceiveDrag?(this: void): Result<boolean> | void;
         onMove?(this: void, x: number, y: number): void;
         onMoveEnd?(this: void, x: number, y: number): void;
@@ -280,8 +291,8 @@ interface NativeProps {
         label: string;
         /** The label may be presented by the containing field. */
         hideLabel?: true;
-        min: number;
-        max: number;
+        min: Binding<number>;
+        max: Binding<number>;
         step?: number;
         onChange?(this: void, value: number): void;
         /** Runs after a pointer adjustment that changed the value. */
@@ -338,7 +349,8 @@ export interface CustomElements {}
 
 interface BuiltInProps extends NativeProps {
     fragment: Record<never, never>;
-    keyedList: { mount: MountKeyedList; stageFirstRow?: true };
+    keyedList: { mount: MountKeyedList; stageFirstRow?: true;
+        stageRow?(this: void, tree: UIElement, scope: RuntimeScope): StagedRowComplete | undefined };
     transition: TransitionOptions;
     portal: { target?: KumiNode<"frame"> };
     selectItem: { value: string; label: string };
@@ -365,6 +377,7 @@ export interface Element<K extends Kind> {
 }
 
 export type UIElement = { [K in Kind]: Element<K> }[Kind];
+type StagedRowComplete = (this: void, failure?: Failure) => void;
 export type UINode = UIElement | readonly UINode[] | TextRef | string | number | boolean | null | undefined;
 type RenderChild = (this: void, ...args: never[]) => UIElement;
 type Children = { children?: UINode };

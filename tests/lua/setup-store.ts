@@ -1,5 +1,5 @@
 import { Injectable, Module, ModuleType, createModuleContainer, createRuntime, fail, ok, serviceToken, type Result } from "@kumi/core";
-import { batch, computed, defineStore, inject, readonly, ref, storeToRefs, type StoreStorage } from "@kumi/state";
+import { batch, batchResult, computed, defineStore, inject, readonly, ref, storeToRefs, type StoreStorage } from "@kumi/state";
 import { protect } from "@kumi/wow";
 
 declare function error(this: void, message: string): never;
@@ -47,11 +47,13 @@ interface Saved { total: number; label: string; history: number[] }
 const saved: { record?: Saved } = {};
 let writes = 0;
 let reject = false;
+let brokenStorage = false;
 function memoryStorage(): StoreStorage<Saved> {
     return {
         read: () => ok(saved.record),
         write: snapshot => {
             if (reject) return fail("disk full");
+            if (brokenStorage) error("storage broke");
             writes++;
             saved.record = { total: snapshot.total, label: snapshot.label, history: [...snapshot.history] };
             return ok(undefined);
@@ -140,6 +142,23 @@ check(counter.label === "patched" && counter.total === 7 && counter.history.leng
     "A rejected batch restores every field it changed");
 const thrown = batch(() => { counter.label = "half"; error("stop"); });
 check(!thrown.ok && counter.label === "patched", "A batch whose callback throws restores its writes");
+const rejected = batchResult(() => {
+    counter.label = "partial";
+    return fail("explicit failure");
+});
+check(!rejected.ok && rejected.reason === "explicit failure" && counter.label === "patched",
+    "A returned failure rolls back persisted writes without a nested result");
+const nested = batch(() => {
+    counter.label = "outer write";
+    batchResult(() => { counter.add(5); return fail("inner failed"); });
+});
+check(!nested.ok && nested.reason === "inner failed" && counter.label === "patched" && counter.total === 7,
+    "A nested failure stops the outer transaction even when its result was ignored");
+brokenStorage = true;
+const broken = batchResult(() => { counter.label = "lost"; return ok(undefined); });
+brokenStorage = false;
+check(!broken.ok && broken.reason.includes("storage broke") && counter.label === "patched",
+    "A storage adapter error follows the same rollback path as a returned failure");
 
 // 5. A reactive watch sees store changes made elsewhere.
 const seen: number[] = [];

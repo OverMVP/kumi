@@ -6,7 +6,8 @@ A World of Warcraft addon built with [Kumi](https://github.com/OverMVP/kumi): Ty
 
 ```powershell
 npm install
-npm run check                      # types, styles, routes and project rules
+npm run format                     # apply TypeScript and TSX layout fixes
+npm run check                      # types, styles, routes, project rules and formatting
 npm run build -- --target forever  # or --target retail
 npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
 ```

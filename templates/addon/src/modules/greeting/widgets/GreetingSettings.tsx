@@ -48,7 +48,9 @@ export function GreetingSettings() {
                         <Slider {...form.register("opacity")} label="Opacity" min={OPACITY_RANGE.min} max={OPACITY_RANGE.max} step={5} />
                     </div>
                     <span className={styles.hint} value={status} />
-                    <Button label="Reset panel" onClick={() => { greeting.resetHud(); form.revert(); }} />
+                    <Button label="Reset panel" onClick={() => {
+                        greeting.resetHud(); form.revert();
+                    }} />
                 </div>
             )}
         </Form>
