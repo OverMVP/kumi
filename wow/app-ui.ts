@@ -31,6 +31,7 @@ interface AppContext {
     readonly scope: RuntimeScope;
     readonly events: EventApi;
     readonly theme: AppTheme;
+    combat?: ReadonlyRef<boolean>;
 }
 
 interface ViewHost {
