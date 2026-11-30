@@ -115,5 +115,14 @@ const exactFill = new FakeTexture();
 check(physical.applyExactFill?.(exactFill.native(), 3) === true && exactFill.current === 654321,
     "the exact solid fill has the same radius");
 check(!physical.applyMask(nativeMask, 5) && !physical.applyMask(nativeMask, 3.5), "unsupported radii still fail");
+const textured = new FakeTexture();
+textured.SetTexture("CustomFill");
+const exactMask = new FakeTexture();
+const exactBar = { CreateMaskTexture() { return exactMask; } };
+const bound = physical.bindStatusBarFill(exactBar as unknown as StatusBar, textured.native(), { preserveTexture: true });
+check(bound.setRadius(3) !== undefined && exactMask.current === 654321 && textured.current === "CustomFill",
+    "exact art masks the bar without replacing its fill");
+check(bound.setRadius(0) === undefined && textured.mask === undefined && textured.current === "CustomFill",
+    "square corners detach the mask without changing the fill");
 
 print("rounded-texture: ok");
