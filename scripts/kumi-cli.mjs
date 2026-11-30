@@ -92,7 +92,9 @@ try {
         const { checkAddon, buildAddon } = await import("./addon-project.mjs");
         const workspace = process.cwd();
         const pack = createPackRunner(workspace);
-        if (command === "check") await checkAddon(workspace, args, pack, run);
+        if (command === "check") {
+            if (!await checkAddon(workspace, args, pack, run)) process.exitCode = 1;
+        }
         else await buildAddon(workspace, args, pack);
     } else if (command === "pack" && args.length > 0) createPackRunner(process.cwd())(args);
     else if (command === "link") link(args);
