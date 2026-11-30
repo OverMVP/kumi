@@ -13,8 +13,8 @@ export { createFontCache, type FontCache, type FontCacheOptions, type FontObject
 export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
-export { setTextureFill } from "./texture-fill";
-export { reparentFrame } from "./reparent-frame";
+export { setTextureAtlas, setTextureFill } from "./texture-fill";
+export { attachNameplateVisual, reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
 export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, readNativeAnchor, restoreNativeAnchors,
@@ -25,6 +25,7 @@ export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } fr
 export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,
     SecureFlyoutSide, SecureKeyPressInstallation, SecureKeyPressOptions, SecureKeyPressSettings, SecureToggleOptions } from "./secure-clicks";
 export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
+export { createSecureGroupHeader, type SecureGroupHeader, type SecureGroupLayout } from "./secure-group-header";
 export { secureOverrideBindings, type SecureOverrideBindingInstallation, type SecureOverrideClick } from "./secure-bindings";
 export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
@@ -39,7 +40,7 @@ export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } f
 export { createCastClock, type CastClockOptions } from "./cast-clock";
 export { readCooldownTiming, type CooldownTiming } from "./cooldown-timing";
 export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./cast-text";
-export { renderUnitHealthText, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
+export { renderUnitHealthText, renderUnitHealthTextSlot, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, readFontPath, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth,
@@ -62,7 +63,8 @@ export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type A
 export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";
 export { createHealPrediction, type HealPrediction, type HealPredictionLook, type HealPredictionOptions, type HealPredictionStyle } from "./heal-prediction";
 export { openColorPicker, type ColorPickerOptions } from "./color-picker";
-export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraFlowLayout, AuraGroupFilter } from "./aura-container";
+export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraFlowLayout,
+    AuraGroupFilter, AuraGroupSort } from "./aura-container";
 export { anchorAuraFollower } from "./aura-follower";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
@@ -78,10 +80,11 @@ export { applyFrameScale, mountNative, mountNativeRangeArt } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
 export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";
-export type { CreateScrollArea, ScrollArea } from "./scroll-view";
+export { setScrollOffset, type CreateScrollArea, type ScrollArea } from "./scroll-view";
+export { createScrollMotion, type ScrollMotionOptions } from "./scroll-motion";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
-export { physicalPixel, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
+export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
@@ -89,7 +92,7 @@ export { rawField, setRawField, weakKeys } from "./lua-table";
 export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions } from "./saved-variables";
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
-export { onCleanup, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
+export { onCleanup, tryUseEvent, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
 export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 

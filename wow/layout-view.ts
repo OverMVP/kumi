@@ -2,7 +2,7 @@ import type { Binding, Element, RuntimeScope } from "../src";
 import { isBindingRef } from "../src/bindings";
 import { isIntrinsicWidth, layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
-import type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
+import { ownedWeakMap, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { Job } from "../src/scheduler";
 import { canAccessRegion } from "./frame-access";
@@ -15,7 +15,7 @@ import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./prote
 
 type Layout = Omit<Element<"frame">["props"], "ref">;
 type Geometry = Pick<FontString, "ClearAllPoints" | "SetPoint" | "SetSize" | "SetShown" | "IsShown" | "GetSize" | "IsForbidden" | "GetObjectType">
-    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "IsAnchoringRestricted" | "GetDebugName">>
+    & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "GetParent" | "IsAnchoringRestricted" | "GetDebugName">>
     & { IsRectValid?(this: Geometry): unknown; IsVisible?(this: Geometry): unknown };
 type RectParent = { IsRectValid?(this: RectParent): unknown };
 type Measure = NonNullable<FlexNode["measure"]>;
@@ -51,6 +51,26 @@ const sliver = 0.01;
 const repairJob = { label: "Native layout anchors" };
 // Frames a stale anchor is waited on: the page body around it gets its rect within a few frames.
 const repairFrames = 20;
+const relativeRoots = ownedWeakMap<Geometry, true>();
+
+export function markRelativeLayout(this: void, frame: Frame, scope: RuntimeScope): Result<void> {
+    const cleanup = scope.onDispose(() => { relativeRoots.delete(frame); });
+    if (cleanup.ok) relativeRoots.set(frame, true);
+    return cleanup.ok ? ok(undefined) : cleanup;
+}
+
+export function isNativeRelativeRoot(this: void, frame: Frame): boolean {
+    return relativeRoots.has(frame);
+}
+
+function insideRelativeLayout(region: Geometry): boolean {
+    let current: Geometry | undefined = region;
+    while (current !== undefined && canAccessRegion(current)) {
+        if (relativeRoots.has(current)) return true;
+        current = reveal(current.GetParent?.()) as Geometry | undefined;
+    }
+    return false;
+}
 
 export function readLayoutValue<T>(this: void, binding: Binding<T> | undefined): Result<T | undefined> {
     if (isSecret(binding)) return fail("Layout properties require readable values");
@@ -199,7 +219,8 @@ function acceptRegion(region: Geometry, role: Role = "region", placement?: "abso
         if (explicitState === true || protectedState !== false && !inherited) return layoutFailure(region, kind, role, unsafe);
         const restricted = region.IsAnchoringRestricted?.();
         if ((region.IsAnchoringRestricted !== undefined || inherited) && reveal(restricted) !== false) {
-            return layoutFailure(region, kind, role, "Layout requires a readable and unrestricted anchor.");
+            const relative = protectedState === false && reveal(restricted) === true && insideRelativeLayout(region);
+            if (!relative) return layoutFailure(region, kind, role, "Layout requires a readable and unrestricted anchor.");
         }
         if (inherited) {
             if (reveal(api.InCombatLockdown()) !== false) {
@@ -233,7 +254,8 @@ export function validateLayoutParent(this: void, region: Geometry, parent: Frame
     return safe.ok ? acceptParent(parent, "anchor", placement) : safe;
 }
 
-function readSize(region: Pick<Geometry, "GetSize">): LayoutSize {
+function readSize(region: Geometry): LayoutSize {
+    if (reveal(region.IsAnchoringRestricted?.()) === true && insideRelativeLayout(region)) return empty;
     const [width, height] = region.GetSize();
     return { width: validNumber(width) ? width : 0, height: validNumber(height) ? height : 0 };
 }
@@ -244,7 +266,7 @@ export interface NativeLayoutGroup {
     readonly enqueue: (this: void) => void;
     readonly children: OwnedArray<Flow>;
     readonly visibility: OwnedSet<NativeLayoutItem>;
-    readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined) => Measure;
+    readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined, nowrap?: boolean) => Measure;
 }
 export type StageInitialLayout = (this: void, job: Job) => boolean;
 
@@ -255,6 +277,7 @@ export class NativeLayoutItem {
     private visual = true;
     private lastRect?: LayoutRect;
     private naturalSize?: LayoutSize;
+    private leafSnapshot?: Snapshot;
 
     constructor(readonly region: Geometry, readonly parent: FrameParent, readonly inFlow: boolean,
         readonly fullWidth: boolean, readonly isContainer: boolean, group: NativeLayoutGroup, private readonly measure?: Measure,
@@ -273,6 +296,7 @@ export class NativeLayoutItem {
             if (visible === this.shown && !changed) return;
             const visibilityChanged = visible !== this.shown;
             this.style = next.value;
+            if (changed) this.leafSnapshot = undefined;
             this.shown = visible;
             if (visibilityChanged && (!visible || !this.inFlow && !changed)) this.updateVisibility();
             if (changed || this.inFlow) this.group.enqueue();
@@ -310,8 +334,9 @@ export class NativeLayoutItem {
     }
 
     snapshot(): Snapshot {
+        if (this.leafSnapshot !== undefined) return this.leafSnapshot;
         const entries = this.isContainer ? this.visibleChildren() : undefined;
-        return {
+        const snapshot: Snapshot = {
             item: this,
             entries,
             node: {
@@ -322,13 +347,18 @@ export class NativeLayoutItem {
                 minContentWidth: this.minContentWidth,
             },
         };
+        if (!this.isContainer) this.leafSnapshot = snapshot;
+        return snapshot;
     }
 
     private visibleChildren(): OwnedArray<Snapshot> {
         const entries = [] as Snapshot[] as OwnedArray<Snapshot>;
         for (const child of this.group.children) {
-            const items = child instanceof NativeLayoutItem ? [child] : child.rows as OwnedReadonlyArray<NativeLayoutItem>;
-            for (const item of items) {
+            if (child instanceof NativeLayoutItem) {
+                if (child.shown) entries.push(child.snapshot());
+                continue;
+            }
+            for (const item of child.rows as OwnedReadonlyArray<NativeLayoutItem>) {
                 if (item.shown) entries.push(item.snapshot());
             }
         }
@@ -370,6 +400,7 @@ export class NativeLayoutItem {
         const last = this.lastRect;
         const { region } = this;
         if (last === undefined || reveal(region.IsVisible?.()) !== true) return "done";
+        if (reveal(region.IsAnchoringRestricted?.()) === true) return "done";
         if (reveal(region.IsRectValid?.()) !== false) return "done";
         const parent = reveal(this.parent) as RectParent | undefined;
         if (parent === undefined) return "done";
@@ -439,7 +470,7 @@ function readableString(value: unknown): string | undefined {
 
 function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (this: void) => number): NativeLayoutGroup["textMeasure"] {
     let scratch: FontString | undefined;
-    return (text, source) => {
+    return (text, source, nowrap) => {
         let lastText: string | undefined;
         let lastPath: string | undefined;
         let lastSize: number | undefined;
@@ -467,8 +498,10 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
             const naturalWidth = measurement.GetStringWidth();
             if (width !== undefined && width > 0) measurement.SetWidth(width);
             const height = measurement.GetStringHeight();
-            if (validNumber(naturalWidth) && naturalWidth > 0 && validNumber(height) && height > 0) {
-                return { width: naturalWidth, height };
+            const measuredWidth = validNumber(naturalWidth) && naturalWidth > 0 ? naturalWidth
+                : lastWrap ? undefined : reveal(text.GetUnboundedStringWidthForText?.(lastText));
+            if (validNumber(measuredWidth) && measuredWidth > 0 && validNumber(height) && height > 0) {
+                return { width: measuredWidth, height };
             }
         }
 
@@ -477,7 +510,7 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
             const [rawPath, rawSize, rawFlags] = text.GetFont();
             const path = readableString(rawPath), flags = readableString(rawFlags);
             const size = reveal(rawSize), spacing = reveal(text.GetSpacing());
-            const wrap = reveal(text.CanWordWrap()) === true;
+            const wrap = nowrap !== true && reveal(text.CanWordWrap()) === true;
             if (content !== lastText || path !== lastPath || size !== lastSize || flags !== lastFlags
                 || spacing !== lastSpacing || wrap !== lastWrap) {
                 lastText = content;
@@ -500,7 +533,9 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
                     const unit = pixel();
                     if (snapped === undefined || unit !== measuredPixel) {
                         measuredPixel = unit;
-                        snapped = { width: Math.ceil(natural.width / unit) * unit, height: natural.height };
+                        const live = reveal(text.GetUnboundedStringWidthForText?.(content));
+                        const width = validNumber(live) ? Math.max(live, natural.width) : natural.width;
+                        snapped = { width: (Math.ceil(width / unit) + 1) * unit, height: natural.height };
                     }
                     return fallback = snapped;
                 }
@@ -539,6 +574,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     const key = {};
     const fillsParent = isAbsoluteFill(props);
     const readWidth = fillsParent || props.fullWidth === true;
+    if (props.nativeRelativeLayout === true && readWidth) return fail("Native relative layout requires a root with its own dimensions");
     const measured = readWidth ? readSize(owner) : empty;
     let availableWidth = readWidth ? measured.width : undefined;
     let availableHeight = fillsParent ? measured.height : undefined;

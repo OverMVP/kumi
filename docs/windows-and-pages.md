@@ -104,7 +104,23 @@ window: { routes: router, layout: AppWindow, width: 460, height: 360, mount: "st
 
 The first call to `open()` acknowledges the request. `isOpening` is true until the selected page and the first layout are ready. Render a loader in a separate module view and use `isOpen` when another view needs to wait for settings to appear. Closing during a cold open discards the hidden attempt. Retargeting the opening to another page starts with the new route. After the first successful open, the window and visited pages remain cached.
 
-Native child mounting and whole layout groups share the frame budget. JSX setup, an individual native control, a keyed list reconciliation, and a single layout group each complete within one scheduler step. The first routed page's native tree participates in staging. Page activation can run while the first page is being prepared, before it becomes visible. Keep activation work scoped so cancelling the opening releases it. Secure controls, borrowed slots, portals and host-provided button or scroll frames require the default mount mode.
+Native child mounting and whole layout groups share the frame budget. JSX setup, an individual native control, a keyed list reconciliation, and a single layout group each complete within one scheduler step. Children of a default JSX `scrollview` also share the frame budget. The first routed page's native tree participates in staging. Page activation can run while the first page is being prepared, before it becomes visible. Keep activation work scoped so cancelling the opening releases it. Secure controls, borrowed slots, portals and host-provided button or scroll frames require the default mount mode.
+
+### Stage page transitions with Suspense
+
+Keep the window shell outside the boundary and wrap its unprotected routed content. The render slot gives `RouterView` access to its boundary during setup. The fallback sits in a flex column that fills the page area and lays out before it becomes visible. Use `flex-grow: 1` on the fallback root to fill that column.
+
+```tsx
+import { RouterView, Suspense } from "@kumi/router";
+
+<div className={styles.content}>
+    <Suspense minLoadingTime={800} fallback={<PageLoading />}>
+        {() => <RouterView className={styles.page} />}
+    </Suspense>
+</div>
+```
+
+On the first visit to a page, the fallback stays visible for at least `minLoadingTime` milliseconds and until the page has its native frames and first layout. The minimum defaults to zero. Cached pages reuse their controls and open immediately. The window's first opening keeps its own mount mode and loader. A new route, a closed window, or a configured combat suspension discards unfinished work. For staged navigation, `onActivated` runs when the requested page is ready to reveal.
 
 ### Suspend the window during combat
 
@@ -112,7 +128,7 @@ Set `suspendInCombat: true` on `window` to hide the settings window as combat st
 
 ## Page activation
 
-A page stays mounted while hidden. Work that should run only while the page is visible goes in `onActivated`:
+A page stays mounted while hidden. Use `onActivated` for work that follows its active lifetime. The scope closes when another page takes over or the window closes. Reopening a cached page starts a new activity scope. The first staged page can prepare its activity before the window is visible.
 
 ```ts
 import { onActivated } from "@kumi/router";

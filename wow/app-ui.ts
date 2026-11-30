@@ -31,6 +31,7 @@ interface AppContext {
     readonly scope: RuntimeScope;
     readonly events: EventApi;
     readonly theme: AppTheme;
+    combat?: ReadonlyRef<boolean>;
 }
 
 interface ViewHost {
@@ -89,6 +90,7 @@ function mountWindow(state: WindowState, owner: RuntimeScope,
     if (!panel.ok) return panel;
     const host: RouterHost = {
         navigation: { path: windowPath as ReadonlyRef<string | undefined>, navigate: path => { navigateSettings(path); } },
+        visible: windowOpen,
         render: path => state.router.has(path) ? state.router.render(path, {}) : undefined,
         modulePages: modulePages(),
     };
