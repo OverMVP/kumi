@@ -5,10 +5,11 @@ import type { ModulePage } from "../src/module-ui";
 import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import { computed, currentScope, withReactiveScope } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
-import { fail, formatFailure, ok, type Protect, type Result } from "../src/result";
+import { fail, formatFailure, ok, type Failure, type Protect, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { ClassNames } from "../src/style-classes";
 import { withNavigation, type Navigation } from "./navigation";
+import { useSuspenseBoundary, type Suspension } from "./suspense";
 
 /** A page the window can show: a file route or a page a module added. */
 export interface RoutePage {
@@ -20,6 +21,7 @@ export interface RoutePage {
 /** What `<RouterView>` needs from its window. */
 export interface RouterHost {
     readonly navigation: Navigation<string>;
+    readonly visible?: ReadonlyRef<boolean>;
     /** Render a file route, or return undefined when the path is not a file route. */
     render(this: void, path: string): UIElement | undefined;
     readonly modulePages: ReadonlyRef<readonly ModulePage[]>;
@@ -44,7 +46,7 @@ export function withRouterHost<View>(this: void, host: RouterHost, render: (this
 }
 
 /**
- * Run code each time the page becomes the active page. The scope closes when the user leaves the page,
+ * Run code each time the page becomes active. The scope closes when the user leaves the page or hides its window,
  * so subscriptions and timers made inside stop on their own. Call it during the page's setup.
  */
 export function onActivated(this: void, run: Activation): void {
@@ -65,6 +67,14 @@ interface Visit {
     readonly content?: UIElement;
 }
 
+interface RouteAttempt {
+    readonly path: string;
+    readonly scope: RuntimeScope;
+    readonly hold: Suspension;
+    visit?: Visit;
+    ready: boolean;
+}
+
 /**
  * Show the window's active page. Visited pages stay mounted and hidden, so their state and controls
  * survive switching pages. Pass `className` to style the box around each page.
@@ -73,9 +83,13 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     const host = hostContext.use();
     const owner = currentScope();
     if (host === undefined || owner === undefined) throw new Error("<RouterView> works inside the addon window's layout");
+    const suspense = useSuspenseBoundary();
     const visits = ref<readonly Visit[]>([]);
+    const displayed = ref<Visit | undefined>(undefined);
     let activity: RuntimeScope | undefined;
-    let active: Visit | undefined;
+    let last: Visit | undefined;
+    let pending: RouteAttempt | undefined;
+    let initial = true;
 
     function renderPage(path: string): Result<UIElement> {
         const page = host!.render(path);
@@ -86,8 +100,11 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         return fail("No page at " + path);
     }
 
-    function visit(path: string): Visit | undefined {
+    function visited(path: string): Visit | undefined {
         for (const existing of visits.value as OwnedReadonlyArray<Visit>) if (existing.path === path) return existing;
+    }
+
+    function createVisit(path: string): Result<Visit> {
         const scope = owner!.fork();
         const activations = ownedArray<Activation>();
         const rendered = withNavigation(host!.navigation, () => withReactiveScope(scope, () => {
@@ -98,39 +115,120 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         const content = flat.ok ? flat.value : flat;
         if (!content.ok) {
             scope.dispose();
-            throw new Error(content.reason);
+            return content;
         }
-        const created: Visit = { path, scope, activations, content: content.value };
-        const next = ownedArray<Visit>();
-        for (const existing of visits.value as OwnedReadonlyArray<Visit>) next.push(existing);
-        next.push(created);
-        visits.value = next;
-        return created;
+        return ok({ path, scope, activations, content: content.value });
     }
 
-    function activate(path: string | undefined) {
-        if (active?.path === path) return;
-        const previous = activity;
+    function remember(entry: Visit) {
+        const next = ownedArray<Visit>();
+        for (const existing of visits.value as OwnedReadonlyArray<Visit>) next.push(existing);
+        next.push(entry);
+        visits.value = next;
+    }
+
+    function deactivate() {
+        activity?.dispose();
         activity = undefined;
-        active = undefined;
-        previous?.dispose();
-        if (path === undefined) return;
-        const next = visit(path);
-        if (next === undefined) return;
-        active = next;
+    }
+
+    function display(next?: Visit) {
+        if (displayed.value !== next) {
+            deactivate();
+            displayed.value = next;
+        }
+        if (next === undefined || activity !== undefined) return;
+        last = next;
         const scope = next.scope.fork();
         activity = scope;
         for (const run of next.activations) run(scope);
     }
 
-    const watched = owner.watch(() => host.navigation.path.value, path => { activate(path); }, true);
+    function cancel() {
+        const attempt = pending;
+        pending = undefined;
+        if (attempt === undefined) return;
+        attempt.hold.cancel();
+        attempt.scope.dispose();
+        const visit = attempt.visit;
+        if (visit === undefined || attempt.ready) return;
+        visits.value = (visits.value as OwnedReadonlyArray<Visit>).filter(entry => entry !== visit);
+        visit.scope.dispose();
+    }
+
+    function failAttempt(attempt: RouteAttempt, failure: Failure) {
+        if (!isCurrent(attempt)) return;
+        cancel();
+        if (last !== undefined) {
+            display(last);
+            host!.navigation.navigate(last.path);
+        }
+        return failure;
+    }
+
+    function isCurrent(attempt: RouteAttempt) {
+        return pending === attempt && host!.visible?.value !== false && host!.navigation.path.value === attempt.path;
+    }
+
+    function prepare(path: string) {
+        const scope = owner!.fork();
+        const hold = suspense!(() => {
+            const attempt = pending;
+            if (attempt?.scope !== scope || !attempt.ready || !isCurrent(attempt)) return;
+            pending = undefined;
+            scope.dispose();
+            display(attempt.visit);
+        });
+        const attempt: RouteAttempt = { path, scope, hold, ready: false };
+        pending = attempt;
+        display();
+        scope.nextTick(() => {
+            if (!isCurrent(attempt)) return;
+            const created = createVisit(path);
+            if (!created.ok) return failAttempt(attempt, created);
+            attempt.visit = created.value;
+            remember(created.value);
+        });
+    }
+
+    function stageRow(tree: UIElement, scope: RuntimeScope) {
+        const attempt = pending;
+        if (attempt?.visit === undefined || tree.key !== attempt.path || attempt.ready) return;
+        const release = attempt.scope.onDispose(scope.dispose);
+        if (!release.ok) return;
+        return (failure?: Failure) => {
+            release.value();
+            if (!isCurrent(attempt)) return;
+            if (failure !== undefined) { failAttempt(attempt, failure); return; }
+            attempt.ready = true;
+            attempt.hold.ready();
+        };
+    }
+
+    const watched = owner.watch(() => ({ path: host.navigation.path.value, visible: host.visible?.value !== false }), ({ path, visible }) => {
+        const first = initial;
+        initial = false;
+        if (path === undefined) { cancel(); display(); return; }
+        if (!first && !visible) { cancel(); deactivate(); return; }
+        if (path === pending?.path) return;
+        if (path === displayed.value?.path) { display(displayed.value); return; }
+        cancel();
+        const existing = visited(path);
+        if (existing !== undefined) { display(existing); return; }
+        if (!first && suspense !== undefined) { prepare(path); return; }
+        const entry = createVisit(path);
+        if (!entry.ok) return entry;
+        remember(entry.value);
+        display(entry.value);
+    }, true);
     if (!watched.ok) throw new Error(watched.reason);
-    owner.onDispose(() => { activity?.dispose(); });
+    owner.onDispose(() => { cancel(); deactivate(); });
 
     const view = jsxMap(() => visits.value, entry => entry.path, entry => createElement("div", {
+        key: entry.path,
         className: props.className,
-        shown: computed(() => host.navigation.path.value === entry.path),
+        shown: computed(() => displayed.value === entry),
     }, entry.content));
     // A cold window has one initial visit. Its native subtree can stage with the hidden window.
-    return { ...view as OwnedRecord<Element<"keyedList">>, props: { mount: view.props.mount, stageFirstRow: true } };
+    return { ...view as OwnedRecord<Element<"keyedList">>, props: { mount: view.props.mount, stageFirstRow: true, stageRow } };
 }

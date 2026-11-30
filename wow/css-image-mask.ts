@@ -4,18 +4,21 @@ import type { RuntimeScope } from "../src/runtime";
 import { cssTexturePath } from "./css-background-image";
 import type { Frame, MaskTexture, Texture } from "./frames";
 
-export function mountImageMask(scope: RuntimeScope, parent: Frame, texture: Texture, source: NonNullable<CssV1Style["maskImage"]>): Result<void> {
+export function mountImageMask(scope: RuntimeScope, parent: Frame, texture: Texture, source: NonNullable<CssV1Style["maskImage"]>,
+    nativeOwned = false): Result<void> {
     if (typeof parent.CreateMaskTexture !== "function" || typeof texture.AddMaskTexture !== "function"
         || typeof texture.RemoveMaskTexture !== "function") return fail("CSS mask-image requires native texture masks");
 
     let mask: MaskTexture | undefined;
     let attached = false;
-    const cleanup = scope.onDispose(() => {
-        if (mask === undefined) return;
-        if (attached) texture.RemoveMaskTexture(mask);
-        mask.Hide();
-    });
-    if (!cleanup.ok) return cleanup;
+    if (!nativeOwned) {
+        const cleanup = scope.onDispose(() => {
+            if (mask === undefined) return;
+            if (attached) texture.RemoveMaskTexture(mask);
+            mask.Hide();
+        });
+        if (!cleanup.ok) return cleanup;
+    }
     const applied = scope.protect(() => {
         const target = parent.CreateMaskTexture();
         mask = target;
@@ -28,5 +31,7 @@ export function mountImageMask(scope: RuntimeScope, parent: Frame, texture: Text
         attached = true;
         return ok(undefined);
     });
-    return applied.ok ? applied.value : applied;
+    const result = applied.ok ? applied.value : applied;
+    if (!result.ok && nativeOwned && mask !== undefined) scope.protect(() => mask?.Hide());
+    return result;
 }

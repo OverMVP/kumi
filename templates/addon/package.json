@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "kumi check --types-only",
     "lint": "eslint src",
+    "format": "eslint --fix --fix-type layout src",
     "check": "kumi check",
     "build": "kumi build",
     "link": "kumi link"

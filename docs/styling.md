@@ -2,6 +2,14 @@
 
 Kumi compiles `.module.css` and `.module.scss` files under `src` into typed classes. The compiler turns the supported declarations into frame sizes, anchors, colors and textures.
 
+For an addon-owned visual attached to a native nameplate, set `nativeRelativeLayout` on the JSX frame that owns the visual subtree. Give the root and any size-dependent children explicit dimensions, and keep borrowed native regions outside the subtree. Kumi uses those dimensions and native relative anchors without measuring restricted frame geometry. The native client controls protected frames and may reject a write.
+
+```tsx
+<div className={styles.plateSlot} nativeRelativeLayout ref={bindSlot}>
+    <NameplateVisual />
+</div>
+```
+
 ## A stylesheet
 
 ```css
@@ -65,11 +73,15 @@ Border radii use textures shipped in `Assets/Art`; the allowed radii are 0–9, 
 
 Square fills and `1px` borders use solid paint across the whole box. For wider square borders, the rectangular clip applies to the border bands alone. An authored `mask-image` still applies to the background image.
 
-On an unprotected frame, a uniform rounded `1px` border can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat both fill and outline on the same pixel grid. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for an integer radius, including radii without a legacy Round texture.
+On an unprotected frame, a uniform `1px` border with an explicit radius can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat the rounded fill, background image and outline on the same pixel grid. Background gradients and textures share a positive radius through a sliced mask unless the style supplies its own `mask-image`. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for a positive integer radius, including radii without a legacy Round texture.
+
+To opt a square border into physical-pixel rendering, declare `border-radius: 0` and supply outline art with a one-texel opaque perimeter and a transparent center. Kumi slices the outermost texel on each side. The square fill and background paint directly to the frame edges. When outline art is unavailable, square borders use solid bands.
 
 ## Scrolling
 
 Give a frame with `overflow: scroll` a bounded height through its styles or its parent layout. The default scrollbar-free viewport follows the CSS box width, and Kumi sizes the child to fit the content vertically. The mouse wheel scrolls when the content exceeds the viewport height.
+
+Set `smoothScroll: true` in `AppTheme` or `NativeViewOptions` to animate the wheel in default CSS scroll boxes and JSX `scrollview` elements. Reduce Motion applies wheel changes immediately.
 
 ## Gradients and image masks
 

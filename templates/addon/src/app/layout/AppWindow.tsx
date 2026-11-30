@@ -21,7 +21,9 @@ export function AppWindow() {
             <div className={styles.tabs}>
                 {pages.value.map(page => (
                     <Button key={page.path} label={page.title} checked={computed(() => path.value === page.path)}
-                        onClick={() => { window.navigate(page.path); }} />
+                        onClick={() => {
+                            window.navigate(page.path);
+                        }} />
                 ))}
             </div>
             <div className={styles.content}>

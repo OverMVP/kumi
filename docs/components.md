@@ -43,14 +43,26 @@ Rules for every component:
 | --- | --- |
 | `div` (or `box`) | A frame for layout. Takes classes, `shown`, `opacity`, `anchor` and events. |
 | `span` (or `text`, `h1`–`h3`) | Text. Set the text with `value` or children. |
-| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions, and `secureUnit` with optional `secureUnitMenu` for native targeting and the unit menu. |
+| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions, and `secureUnit` for native targeting. `secureUnitMenu` enables the unit menu and `secureUnitPing` enables the native ping binding on that unit. |
 | `image` | Packed artwork: an imported PNG or a file in `Assets`. |
 | `texture` | A texture from the game, such as an icon FileID, that can change. |
 | `cooldown` | A cooldown swipe for a timing value. |
 | `input` | `type="text"`, `"search"`, `"checkbox"` or `"range"`. |
 | `select` / `option` | A dropdown list. |
 | `scrollview` | A scrolling area. |
-| `statusbar` | A progress bar. |
+| `statusbar` | A progress bar. Set `orientation` to `"VERTICAL"` for bottom-to-top fill. |
+
+### Smooth scrolling
+
+```tsx
+<scrollview height={180} contentHeight={listHeight} smooth>
+    {rows}
+</scrollview>
+```
+
+Set `smoothScroll: true` in the app theme to enable smooth wheel movement in default native viewports. `smooth={false}` overrides the theme on an individual viewport. CSS scroll boxes follow the same theme and Reduce Motion setting. Use `setScrollOffset` from `@kumi/wow` for immediate resets and scrollbar dragging. A custom `scrollArea` factory owns its wheel handling.
+
+For a custom clipped viewport, use `createScrollMotion(scope, { smooth, readOffset, readRange, applyOffset })` from `@kumi/wow`. Pass wheel deltas to `wheel`, use `setOffset` for an immediate move, and call `cancel` when the viewport is hidden. The controller also cancels when its owning scope closes.
 
 ### Smooth progress bars
 

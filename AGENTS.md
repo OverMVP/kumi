@@ -20,6 +20,8 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 
 - Portable code stays out of `wow/`; WoW calls, secret values and protected writes stay in `wow/`.
 - SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
+- Use the existing `Result` for fallible operations. Forward failures through the owning runtime at UI and event boundaries. Avoid introducing `throw`.
+- Use `batchResult` for batched store writes whose action returns `Result`. Gate `useNow` on the activity that needs the clock when its owner can stay mounted while idle.
 - The starter is the reference app. Keep it on public APIs only, following its layers: `api → services → model → ui/widgets`.
 - Keep new mechanics reusable and public API additions focused on the capability they expose. Ask the maintainer when the public contract or its compatibility implications are unclear.
 - Define empty-export modules with `@Module({ … })` and `extends ModuleType`. Keep a named manifest and use `ModuleType<typeof metadata>` when the class exports typed services.
@@ -27,16 +29,31 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use `combatUpdates: true` only for mounted, unprotected JSX views that update their own visuals. Secure actions, secure templates, native slots and mutations of protected game frames use the existing protected lifecycle. Replacement adapters still wait for combat to end.
 - Use `secureUnit` on JSX buttons for native unit targeting and `secureUnitMenu` for the client's protected right-click menu. Let the visibility driver own the button's visibility and keep dynamic combat visuals outside its protected view.
 - Use `mountAuraButton` in a native aura group's initializer. JSX paints the initial regions and closes its scope before Blizzard starts writing live icon, stack and duration data.
+- Pass an optional JSX cooldown to `regions.cooldown` for native duration swipes. Put labels in a passive JSX layer above it and let Blizzard own the cooldown.
+- Retain static CSS image masks with the corresponding native-owned aura textures when the initialization scope closes.
+- Use native aura group row breaks for layout that depends on visible icons. Apply flow layout settings outside combat. Use `setFlowWidth` for visual obstacles on mounted grouped displays and keep the last applied placement if the client rejects the write. Keep dynamic aura counts with Blizzard.
+- Use native aura group sort methods for ordering. Apply `setGroupSort` outside combat and keep aura comparisons with Blizzard.
+- Use frame hotkeys with `consume: true` for shortcuts that must suppress a matching game command. Keep the original propagation decision through the key release and stop listening during combat.
+- Use the native `nameplateShowAll` candidate filter when a regular nameplate debuff lane coexists with Blizzard's crowd-control lane.
 - Use the native aura countdown formatter for display changes. The `abbreviated` format uses whole seconds, minutes, hours and days without reading protected durations.
 - Use `nativeAuraFollower` on a nested, explicitly sized JSX frame that follows a native aura container. Apply the anchor with `anchorAuraFollower` outside combat and keep protected input surfaces and geometry observers outside the linked frame.
+- Use `nativeRelativeLayout` on explicitly sized, addon-owned visuals anchored to a native nameplate. Keep native geometry reads, borrowed frames and protected controls out of this layout subtree.
+- Use `attachNameplateVisual` for the marked root of an active `nativeRelativeLayout`. The client still owns the native carrier, its visibility and its click area.
+- Use `createSecureGroupHeader` for native party and raid roster input. Configure and prewarm buttons outside combat. Read the resulting slot order to bind the addon's visuals to the same units as the secure buttons.
 - Use `statusbar smooth` for native value interpolation and a reactive `resetKey` for source changes. Keep opaque range bindings stable between range events. Supply the app theme's `reduceMotion` policy so bars can stop interpolation.
 - Use `setTextureFill` for repeating native fill textures so the sampling mode and tile flags agree.
-- Paint square CSS fills and one-pixel borders directly. A rectangular clip belongs on wider border bands only. Rounded surfaces still share the outer radius mask where needed.
+- Paint square CSS fills and backgrounds directly to the frame edges. Explicit radius zero can select a host one-pixel outline. Align rounded outlines, fills and backgrounds with matching host pixel art. Use a radius mask on rounded backgrounds when the style leaves `mask-image` unset.
 - Use frame-scoped `useHotkeys` for passive UI shortcuts, `Bindings.xml` for player-assigned commands, and secure binding APIs for protected actions. Keep Escape on the shared dismissal stack.
 - For `window.mount: "staged"`, keep the settings tree unprotected. `open()` acknowledges a cold request. Use `isOpening` for the loader and `isOpen` for visibility, and scope work so a discarded mount can release it.
+- Wrap an unprotected `RouterView` in `Suspense` to stage later page mounts. Keep the window shell and initial window loader outside the boundary, and use the render slot for the routed content.
 - For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
 - For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
+- Mount the default JSX scrollview's body through the view's initial stages. Publish its native ref after mounting its children.
+- Enable native wheel motion with the theme's `smoothScroll` or the `scrollview` `smooth` prop. Use `createScrollMotion` for custom clipped scroll regions and `setScrollOffset` for direct position changes.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
+- Keep reactive list membership in the list source. Bind reactive field values and slider bounds at the control. `kumi check` reports eager reads that make a keyed row rerender or tie its identity to a changing field.
+- Keep `kumiRules` formatting rules enabled by default for addon TypeScript and TSX. Use `npm run format` in addon projects to apply layout fixes before `kumi check`.
+- Keep secure-only FrameXML events out of the generated subscription map. Reject known secure-only registrations before native dispatch. The client can emit an addon-forbidden event even when Lua catches the error.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
 - Merge work branches into local `develop` after review. The maintainer pushes `develop`. Release through a `develop` → `main` pull request, then merge `main` back into local `develop`. Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version) to verify the npm archive, GitHub refs and affected addons.
 

@@ -28,7 +28,7 @@ function module.createSignalFactory(track, notify, makeDependency)
             return
         end
         cell.current = next
-        notify(cell.observers)
+        notify(cell.observers, equals == false)
     end
     return {{
         create = function(initial, equals)
@@ -63,7 +63,7 @@ function module.createSignalFactory(track, notify, makeDependency)
                     end
                     before(next)
                     signal.current = next
-                    notify(signal.observers)
+                    notify(signal.observers, equals == false)
                 end,
             }}
             setmetatable(cell, guarded)

@@ -343,12 +343,15 @@ pub fn generate(systems: &[Table], origin: &str) -> (String, usize, usize) {
                 types.named.entry(name).or_insert(item);
             }
         }
-        if system.text("Environment") == Some("Glue") {
+        let environment = system.text("Environment");
+        if environment == Some("Glue") {
             continue;
         }
-        for event in system.list("Events") {
-            if let Some(name) = event.text("LiteralName") {
-                events.entry(name).or_default().push(event);
+        if environment != Some("SecureOnly") {
+            for event in system.list("Events") {
+                if let Some(name) = event.text("LiteralName") {
+                    events.entry(name).or_default().push(event);
+                }
             }
         }
         if system.text("Type") == Some("ScriptObject") {

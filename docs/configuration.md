@@ -34,8 +34,9 @@ Only `addon.name` and `addon.title` are required. `interface` defaults to Kumi's
 | Command | What it does |
 | --- | --- |
 | `kumi init <Name>` | Creates a new project in the folder `<Name>`. |
-| `npm run check` | Generates WoW types, style classes, routes and plugin types, then runs TypeScript and ESLint. |
-| `npm run typecheck` | The same without ESLint. |
+| `npm run check` | Generates WoW types, style classes, routes and plugin types, then runs TypeScript, reactive JSX checks and ESLint. ESLint checks source formatting as errors. |
+| `npm run typecheck` | Generates types and runs TypeScript only. |
+| `npm run format` | Applies the Kumi ESLint preset's layout fixes to TypeScript and TSX files in `src`. |
 | `npm run build -- --target retail` | Compiles to Lua into `build/addons`. `--target forever` builds for WoW Forever. `--toc 120105` sets the interface number. |
 | `npm run link -- <AddOns folder>` | Links every built folder into the game's AddOns folder, once. It also removes links to plugins you deleted. |
 
