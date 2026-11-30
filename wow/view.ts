@@ -39,7 +39,7 @@ import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
 import { initialLayoutQueue, stageInitialView, type InitialViewStages } from "./initial-view";
 import { animateVisibility } from "./transition";
-import { attachLayoutItem, isAbsoluteFill, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
+import { attachLayoutItem, isAbsoluteFill, markRelativeLayout, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
 import { attachViewRef, finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
     type NativeStateColor, type TextColorStateChange } from "./state-paint";
@@ -775,6 +775,10 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         return fail("Native-owned overlays require passive artwork");
     }
     if (options.unprotectedOnly === true && options.scrollArea !== undefined && style?.overflow === "scroll") return protectedCombatView;
+    if (node.props.nativeRelativeLayout === true) {
+        const marked = markRelativeLayout(frame, scope);
+        if (!marked.ok) return marked;
+    }
     const container = flowContainer(display) && style?.overflow !== "scroll";
     const decorativeBorder = node.props.nativeRoundedArt === true;
     let geometry: Layout = includeCssBorderPadding(scope, node.props, liveStyle, decorativeBorder);
