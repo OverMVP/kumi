@@ -2,7 +2,7 @@ import { currentScope } from "../src/reactive-scope";
 import { ref, type ReadonlyRef, type SignalRef } from "../src/reactivity";
 import type { OwnedReadonlyArray } from "../src/owned-collections";
 import type { RuntimeScope } from "../src/runtime";
-import { fail } from "../src/result";
+import { fail, ok, type Result } from "../src/result";
 import { appContext } from "./app-ui";
 import type { EventApi, EventOptions, WoWEvent, WoWEventMap } from "./contract";
 import type { Frame } from "./frames";
@@ -122,22 +122,31 @@ export function useNow(this: void, interval = 1, enabled?: (this: void) => boole
     return time;
 }
 
-let combat: SignalRef<boolean> | undefined;
-let combatUsers = 0;
+function bindCombat(context: NonNullable<ReturnType<typeof appContext>>, state: SignalRef<boolean>): Result<void> {
+    const subscriptions = context.scope.fork();
+    const started = context.events.on(subscriptions, "PLAYER_REGEN_DISABLED", () => { state.value = true; });
+    const registered = started.ok ? context.events.on(subscriptions, "PLAYER_REGEN_ENABLED", () => { state.value = false; }) : started;
+    if (!registered.ok) {
+        subscriptions.dispose();
+        return registered;
+    }
+    state.value = reveal(api.InCombatLockdown()) === true;
+    return ok(undefined);
+}
 
-/** Whether the player is in combat. Protected changes, such as secure buttons or loading plugins, wait for false. */
+/** Whether the player is in combat. All callers share one pair of listeners for the addon lifetime. */
 export function useCombat(this: void): ReadonlyRef<boolean> {
-    const scope = owner("useCombat");
+    owner("useCombat");
     const context = appContext();
     if (context === undefined) throw new Error("useCombat needs a running addon");
-    const state = combat ??= ref(reveal(api.InCombatLockdown()) === true);
-    if (combatUsers === 0) state.value = reveal(api.InCombatLockdown()) === true;
-    combatUsers++;
-    const started = context.events.on(scope, "PLAYER_REGEN_DISABLED", () => { state.value = true; });
-    if (!started.ok) throw new Error(started.reason);
-    const ended = context.events.on(scope, "PLAYER_REGEN_ENABLED", () => { state.value = false; });
-    if (!ended.ok) throw new Error(ended.reason);
-    scope.onDispose(() => { combatUsers--; });
+    if (context.combat !== undefined) return context.combat;
+    const state = ref(true);
+    context.combat = state;
+    const registered = bindCombat(context, state);
+    if (!registered.ok) context.scope.nextTick(() => {
+        const retried = bindCombat(context, state);
+        if (!retried.ok) return retried;
+    });
     return state;
 }
 
