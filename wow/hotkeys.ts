@@ -1,9 +1,9 @@
-import { ownedArray, ownedSet, type OwnedRecord } from "../src/owned-collections";
+import { ownedArray, ownedSet, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import type { RuntimeScope } from "../src/runtime";
 import { canAccessRegion } from "./frame-access";
 import { frameStrata, type FrameStrata } from "./frame-layer";
-import { createFrame, type Frame } from "./frames";
+import { createFrame, type Frame, type FrameEventRegistration } from "./frames";
 import { luaString } from "./lua-string";
 import { rawField, setRawField } from "./lua-table";
 import { hookScript } from "./native-hooks";
@@ -22,6 +22,8 @@ interface HotkeyCondition {
 
 export interface FrameHotkeyOptions extends HotkeyCondition {
     readonly scope: "frame";
+    /** Reserve a matched key for the handler until its release. */
+    readonly consume?: boolean;
 }
 
 export interface GlobalHotkeyOptions extends HotkeyCondition {
@@ -33,11 +35,17 @@ export interface GlobalHotkeyOptions extends HotkeyCondition {
 interface FrameHotkeys {
     readonly actions: HotkeyLookup;
     readonly options: FrameHotkeyOptions;
+    readonly reservedKeys: OwnedReadonlyArray<string>;
     target?: Frame;
 }
 
+type Listener = Frame & FrameEventRegistration & {
+    SetScript(this: object, event: "OnEvent", callback: Action): void;
+};
+
 const frames = ownedArray<FrameHotkeys>();
 const held = ownedSet<string>();
+const consumed = ownedSet<string>();
 let listener: Frame | undefined;
 
 function chord(key: string, alt: boolean, ctrl: boolean, shift: boolean, meta: boolean): string {
@@ -88,13 +96,24 @@ function foreground(): FrameHotkeys | undefined {
 }
 
 function refreshListener() {
-    const shown = frames.some(entry => visible(entry.target));
+    const frame = listener;
+    if (frame === undefined) return;
+    const unlocked = reveal(api.InCombatLockdown()) === false;
+    const shown = unlocked && (consumed.size > 0 || frames.some(entry => visible(entry.target)));
     if (!shown) clearHeld();
-    listener?.SetShown(shown);
+    if (shown) {
+        if (reveal(frame.IsShown()) === false) setPropagation(frame, true);
+        for (const entry of frames) {
+            if (!visible(entry.target)) continue;
+            for (const key of entry.reservedKeys) {
+                if (reveal(api.IsKeyDown(key, true)) === true) trackHeld(frame, key);
+            }
+        }
+    }
+    frame.SetShown(shown);
 }
 
 function inputAvailable() {
-    if (reveal(api.InCombatLockdown()) !== false) return false;
     const focus = rawField<(this: void) => unknown>(api, "GetCurrentKeyBoardFocus");
     if (focus === undefined) return false;
     const target = focus();
@@ -103,37 +122,76 @@ function inputAvailable() {
 
 function clearHeld() {
     held.clear();
+    consumed.clear();
     listener?.SetScript("OnUpdate");
 }
 
-function releaseKey(this: void, _: Frame, input: string) {
+function setPropagation(frame: Frame, propagate: boolean): void {
+    if (reveal(frame.GetPropagateKeyboardInput()) !== propagate) frame.SetPropagateKeyboardInput(propagate);
+}
+
+function trackHeld(frame: Frame, key: string): void {
+    if (held.size === 0) frame.SetScript("OnUpdate", refreshHeld);
+    held.add(key);
+}
+
+function releaseKey(this: void, frame: Frame, input: string) {
+    if (reveal(api.InCombatLockdown()) !== false) return;
     const key = reveal(input);
-    if (key !== undefined) held.delete(key);
+    setPropagation(frame, key === undefined || !consumed.has(key));
+    if (key !== undefined) {
+        held.delete(key);
+        if (consumed.delete(key)) refreshListener();
+    }
     if (held.size === 0) listener?.SetScript("OnUpdate");
 }
 
 function refreshHeld(this: void) {
+    let released = false;
     // The edit box can consume KeyUp after a shortcut moves focus into it.
-    for (const key of held) if (reveal(api.IsKeyDown(key, true)) === false) held.delete(key);
+    for (const key of held) if (reveal(api.IsKeyDown(key, true)) === false) {
+        held.delete(key);
+        if (consumed.delete(key)) released = true;
+    }
+    if (released) refreshListener();
     if (held.size === 0) listener?.SetScript("OnUpdate");
 }
 
 function onKeyDown(this: void, frame: Frame, input: string) {
+    if (reveal(api.InCombatLockdown()) !== false) return;
     const key = reveal(input);
-    if (typeof key !== "string" || !inputAvailable() || held.has(key)) return;
+    if (typeof key !== "string" || held.has(key)) {
+        setPropagation(frame, typeof key !== "string" || !consumed.has(key));
+        return;
+    }
+    const reserved = frames.some(entry => entry.reservedKeys.includes(key));
+    if (reserved) trackHeld(frame, key);
+    if (!inputAvailable()) {
+        setPropagation(frame, true);
+        return;
+    }
     const alt = reveal(api.IsAltKeyDown()), ctrl = reveal(api.IsControlKeyDown());
     const shift = reveal(api.IsShiftKeyDown()), meta = reveal(api.IsMetaKeyDown());
-    if (typeof alt !== "boolean" || typeof ctrl !== "boolean" || typeof shift !== "boolean" || typeof meta !== "boolean") return;
-    const action = foreground()?.actions[chord(key, alt, ctrl, shift, meta)];
+    if (typeof alt !== "boolean" || typeof ctrl !== "boolean" || typeof shift !== "boolean" || typeof meta !== "boolean") {
+        setPropagation(frame, true);
+        return;
+    }
+    const entry = foreground();
+    const action = entry?.actions[chord(key, alt, ctrl, shift, meta)];
+    const consume = action !== undefined && entry?.options.consume === true;
+    setPropagation(frame, !consume);
     if (action === undefined) return;
-    held.add(key);
-    frame.SetScript("OnUpdate", refreshHeld);
+    if (consume) {
+        if (reveal(frame.GetPropagateKeyboardInput()) !== false) return;
+        consumed.add(key);
+    }
+    if (!reserved) trackHeld(frame, key);
     action();
 }
 
 function prepareListener() {
     if (listener === undefined && frames.some(entry => visible(entry.target))) {
-        const frame = createFrame("Frame", undefined, api.UIParent);
+        const frame = createFrame("Frame", undefined, api.UIParent) as Listener;
         frame.Hide();
         frame.EnableMouse(false);
         frame.EnableKeyboard(true);
@@ -144,6 +202,9 @@ function prepareListener() {
         }
         frame.SetScript("OnKeyDown", onKeyDown);
         frame.SetScript("OnKeyUp", releaseKey);
+        frame.RegisterEvent("PLAYER_REGEN_DISABLED");
+        frame.RegisterEvent("PLAYER_REGEN_ENABLED");
+        frame.SetScript("OnEvent", refreshListener);
         listener = frame;
     }
     refreshListener();
@@ -154,7 +215,14 @@ function requireSuccess(result: { ok: true } | { ok: false; reason: string }) {
 }
 
 function scopedHotkeys(scope: RuntimeScope, actions: FrameHotkeys["actions"], options: FrameHotkeyOptions): FrameHotkeyRef {
-    const entry: FrameHotkeys = { actions, options };
+    const reservedKeys = ownedArray<string>();
+    if (options.consume === true) {
+        for (const name of Object.keys(actions)) {
+            const key = luaString.match(name, "[A-Z0-9_]+$");
+            if (key !== undefined && !reservedKeys.includes(key)) reservedKeys.push(key);
+        }
+    }
+    const entry: FrameHotkeys = { actions, options, reservedKeys };
     const update = createProtectedLayoutUpdate(prepareListener, { scope, label: "Hotkey listener" });
     if (!update.ok) throw new Error(update.reason);
     const { request } = update.value;
@@ -209,7 +277,7 @@ function globalHotkeys(scope: RuntimeScope, actions: FrameHotkeys["actions"], op
     setRawField(api, name, dispatch);
 }
 
-/** Observe chords on the foremost bound frame, or dispatch player-assigned WoW bindings. */
+/** Handle chords on the foremost bound frame, or dispatch player-assigned WoW bindings. */
 export function useHotkeys(this: void, actions: HotkeyActions, options: FrameHotkeyOptions): FrameHotkeyRef;
 export function useHotkeys(this: void, actions: HotkeyActions, options: GlobalHotkeyOptions): void;
 export function useHotkeys(this: void, actions: HotkeyActions, options: FrameHotkeyOptions | GlobalHotkeyOptions): FrameHotkeyRef | void {
