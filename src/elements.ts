@@ -291,8 +291,8 @@ interface NativeProps {
         label: string;
         /** The label may be presented by the containing field. */
         hideLabel?: true;
-        min: number;
-        max: number;
+        min: Binding<number>;
+        max: Binding<number>;
         step?: number;
         onChange?(this: void, value: number): void;
         /** Runs after a pointer adjustment that changed the value. */

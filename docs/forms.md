@@ -64,4 +64,6 @@ interface ToggleProps {
 }
 ```
 
+A range input also accepts bindings for `min` and `max`. When the bounds change, the mounted slider updates and cancels any in-progress pointer adjustment. Equal bounds pin and disable the slider. Reversed bounds are invalid.
+
 See `src/shared/ui/Toggle.tsx`, `Slider.tsx` and `Choice.tsx` in a new project.
