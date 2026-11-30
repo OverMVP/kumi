@@ -35,6 +35,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use native aura group sort methods for ordering. Apply `setGroupSort` outside combat and keep aura comparisons with Blizzard.
 - Use the native aura countdown formatter for display changes. The `abbreviated` format uses whole seconds, minutes, hours and days without reading protected durations.
 - Use `nativeAuraFollower` on a nested, explicitly sized JSX frame that follows a native aura container. Apply the anchor with `anchorAuraFollower` outside combat and keep protected input surfaces and geometry observers outside the linked frame.
+- Use `nativeRelativeLayout` on explicitly sized, addon-owned visuals anchored to a native nameplate. Keep native geometry reads, borrowed frames and protected controls out of this layout subtree.
 - Use `statusbar smooth` for native value interpolation and a reactive `resetKey` for source changes. Keep opaque range bindings stable between range events. Supply the app theme's `reduceMotion` policy so bars can stop interpolation.
 - Use `setTextureFill` for repeating native fill textures so the sampling mode and tile flags agree.
 - Paint square CSS fills and backgrounds directly to the frame edges. Explicit radius zero can select a host one-pixel outline. Align rounded outlines, fills and backgrounds with matching host pixel art. Use a radius mask on rounded backgrounds when the style leaves `mask-image` unset.
