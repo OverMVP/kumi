@@ -12,9 +12,8 @@ export interface SecureUnitButtonOptions {
     pingable?: boolean;
 }
 
-const secureTemplate = "SecureUnitButtonTemplate";
 const pingTemplate = "PingableUnitFrameTemplate";
-let unitTemplate: string | undefined;
+let pingTemplateAvailable: boolean | undefined;
 
 function configureUnit(button: Button, unit: string, menu: boolean) {
     button.SetAttribute("unit", unit);
@@ -36,13 +35,10 @@ export function bindSecureUnit(button: Button, scope: RuntimeScope, unit: string
     return visibility.ok ? undefined : visibility;
 }
 
-function templateFor(pingable: boolean) {
-    if (!pingable) return secureTemplate;
-    if (unitTemplate === undefined) {
-        const info = api.C_XMLUtil?.GetTemplateInfo?.(pingTemplate);
-        unitTemplate = info === undefined ? secureTemplate : secureTemplate + ", " + pingTemplate;
-    }
-    return unitTemplate;
+export function secureUnitTemplate(base: string, pingable: boolean) {
+    if (!pingable) return base;
+    pingTemplateAvailable ??= api.C_XMLUtil?.GetTemplateInfo?.(pingTemplate) !== undefined;
+    return pingTemplateAvailable ? base + ", " + pingTemplate : base;
 }
 
 /** Mount a WoW unit button with the client's target, menu and optional ping behavior. */
@@ -51,7 +47,7 @@ export function createSecureUnitButton(this: void, parent: FrameParent, { unit, 
     if (api.InCombatLockdown()) return fail("Secure unit buttons can only be created out of combat");
 
     return protect(() => {
-        const button = createFrame("Button", name, parent, templateFor(pingable));
+        const button = createFrame("Button", name, parent, secureUnitTemplate("SecureUnitButtonTemplate", pingable));
         // The ping mixin must resolve the token from the secure attribute.
         configureUnit(button, unit, true);
         button.RegisterForClicks("AnyUp");
