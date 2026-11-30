@@ -65,7 +65,7 @@ function SettingsPanel(props: { readonly children: UINode; focusSearch(this: voi
 }
 ```
 
-Frame shortcuts run outside combat, while the bound frame is visible and no edit box owns keyboard focus. Kumi picks the foremost visible frame registered with the hook. Use `enabled: () => ...` to suspend a shortcut while another dialog is open. Chords use WoW key names such as `F1`, `ENTER`, and `NUMPADPLUS` with optional `ALT`, `CTRL`, `SHIFT`, and `META`. Held keys run once per press. The game still receives the keystroke, including any native action assigned to it. Use the window dismissal stack for Escape.
+Frame shortcuts run outside combat, while the bound frame is visible and no edit box owns keyboard focus. Kumi picks the foremost visible frame registered with the hook. Use `enabled: () => ...` to suspend a shortcut while another dialog is open. Chords use WoW key names such as `F1`, `ENTER`, and `NUMPADPLUS` with optional `ALT`, `CTRL`, `SHIFT`, and `META`. Held keys run once per press. Keys normally reach the game as well. Set `consume: true` to reserve a matched press and its release for the frame handler. Use the window dismissal stack for Escape.
 
 For an addon-wide shortcut with an exclusive key, let the player assign a WoW binding. Register the commands during store setup so they work while the addon window is closed.
 
