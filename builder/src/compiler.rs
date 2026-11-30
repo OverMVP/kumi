@@ -51,6 +51,13 @@ fn parameters(names: &[&str], receiver: bool, indent: usize) -> Compile<(String,
     }
     let mut prologue = String::new();
     for (index, name) in names.iter().enumerate() {
+        if name.starts_with("direct-rest:") {
+            if index + 1 != names.len() {
+                return Err("Rest parameter must be last".into());
+            }
+            formal.push("...".into());
+            continue;
+        }
         let forwarded = name.strip_prefix("forwarded-rest:");
         if let Some(rest) = forwarded.or_else(|| name.strip_prefix("rest:")) {
             if index + 1 != names.len() {
@@ -507,6 +514,11 @@ impl<'a> Emitter<'a> {
                 let right = self.expression(indent)?;
                 Ok(format!("(function() local value = {left}; if value == nil then return {right} end; return value end)()"))
             }
+            ("nullish-or", []) => {
+                let left = self.expression(indent)?;
+                let right = self.expression(indent)?;
+                Ok(format!("(({left}) or ({right}))"))
+            }
             ("not", []) => Ok(format!("(not {})", self.expression(indent)?)),
             ("negate", []) => Ok(format!("(-({}))", self.expression(indent)?)),
             ("binary", ["%"]) => {
@@ -624,6 +636,13 @@ impl<'a> Emitter<'a> {
             return Ok(format!("{{ {} }}", fields.join(", ")));
         }
         self.tables = true;
+        if let [ObjectPart::Spread {
+            source,
+            mode: SpreadMode::Present,
+        }] = parts.as_slice()
+        {
+            return Ok(format!("copyFields({{}}, {source})"));
+        }
         let mut out = String::from("(function() local object = {}; ");
         for part in parts {
             match part {
@@ -790,27 +809,9 @@ impl<'a> Emitter<'a> {
                 Ok(format!("arrays.pop({array})"))
             };
         }
-        if let (
-            "optional-member-call",
-            [count, key, convention @ ("self" | "free"), mode @ ("receiver" | "member" | "both")],
-        ) = (tag, args)
-        {
-            let receiver = self.expression(indent)?;
-            let mut args = self.arguments(count.parse()?, indent)?;
-            if *convention == "self" {
-                args.insert(0, "target".into());
-            }
-            let guard_receiver = if *mode == "member" {
-                ""
-            } else {
-                "if target == nil then return nil end; "
-            };
-            let guard_callback = if *mode == "receiver" {
-                ""
-            } else {
-                "if callback == nil then return nil end; "
-            };
-            return Ok(format!("(function() local target = {receiver}; {guard_receiver}local callback = target[{}]; {guard_callback}return (callback({})) end)()", quote(&decode(key)?), args.join(", ")));
+        if matches!(tag, "optional-call" | "optional-member-call") {
+            let (setup, call) = self.optional_call(tag, args, indent, "return nil")?;
+            return Ok(format!("(function() {setup}return ({call}) end)()"));
         }
         if let ("method-index", [count]) = (tag, args) {
             let receiver = self.expression(indent)?;
@@ -823,15 +824,13 @@ impl<'a> Emitter<'a> {
             ));
         }
         let (count, method) = match (tag, args) {
-            ("call" | "optional-call", [count]) => (*count, None),
+            ("call", [count]) => (*count, None),
             ("method", [count, key]) => (*count, Some(decode(key)?)),
             _ => return Err("Expected a call instruction".into()),
         };
         let receiver = self.expression(indent)?;
         let arguments = self.arguments(count.parse()?, indent)?.join(", ");
-        if tag == "optional-call" {
-            Ok(format!("(function() local callback = {receiver}; if callback ~= nil then return (callback({arguments})) end; return nil end)()"))
-        } else if let Some(method) = method {
+        if let Some(method) = method {
             identifier(&method)?;
             // WoW's typed native methods have identifier names. Reject Lua keywords.
             if matches!(
@@ -864,6 +863,48 @@ impl<'a> Emitter<'a> {
         } else {
             Ok(format!("({receiver})({arguments})"))
         }
+    }
+
+    fn optional_call(
+        &mut self,
+        tag: &str,
+        fields: &[&str],
+        indent: usize,
+        exit: &str,
+    ) -> Compile<(String, String)> {
+        let mut setup = String::new();
+        let (count, self_argument) = match (tag, fields) {
+            ("optional-call", [count]) => {
+                let callback = self.expression(indent)?;
+                write!(setup, "local optionalCallback = {callback}; if optionalCallback == nil then {exit} end; ")?;
+                (*count, false)
+            }
+            (
+                "optional-member-call",
+                [count, key, convention @ ("self" | "free"), mode @ ("receiver" | "member" | "both")],
+            ) => {
+                let receiver = self.expression(indent)?;
+                write!(setup, "local optionalReceiver = {receiver}; ")?;
+                if *mode != "member" {
+                    write!(setup, "if optionalReceiver == nil then {exit} end; ")?;
+                }
+                write!(
+                    setup,
+                    "local optionalCallback = optionalReceiver[{}]; ",
+                    quote(&decode(key)?)
+                )?;
+                if *mode != "receiver" {
+                    write!(setup, "if optionalCallback == nil then {exit} end; ")?;
+                }
+                (*count, *convention == "self")
+            }
+            _ => return Err("Invalid optional call".into()),
+        };
+        let mut args = self.arguments(count.parse()?, indent)?;
+        if self_argument {
+            args.insert(0, "optionalReceiver".into());
+        }
+        Ok((setup, format!("optionalCallback({})", args.join(", "))))
     }
 
     fn optional_chain(&mut self, steps: usize, indent: usize) -> Compile<String> {
@@ -933,7 +974,8 @@ impl<'a> Emitter<'a> {
         let mut packed = false;
         for index in 0..count {
             let next = self.records.clone().next().unwrap_or_default();
-            if matches!(next, "spread-array" | "spread-native") || next.starts_with("spread-rest\t")
+            if matches!(next, "spread-array" | "spread-native" | "spread-varargs")
+                || next.starts_with("spread-rest\t")
             {
                 packed |= index + 1 != count;
                 let (tag, fields) = self.record()?;
@@ -950,6 +992,7 @@ impl<'a> Emitter<'a> {
                         let name = identifier(binding)?;
                         format!("unpack({name}, 1, {name}_count)")
                     }
+                    ("spread-varargs", []) if !packed => "...".into(),
                     _ => return Err("Invalid spread instruction".into()),
                 };
                 arguments.push((spread, true));
@@ -977,7 +1020,14 @@ impl<'a> Emitter<'a> {
     }
 
     fn has_scalar_branch(&self) -> bool {
-        matches!(self.records.clone().next(), Some("nullish" | "select"))
+        matches!(
+            self.next_opcode(),
+            Some("nullish" | "select" | "optional-call" | "optional-member-call")
+        )
+    }
+
+    fn next_opcode(&self) -> Option<&str> {
+        self.records.clone().next()?.split('\t').next()
     }
 
     fn scalar_value(
@@ -991,7 +1041,7 @@ impl<'a> Emitter<'a> {
             Some(target) => writeln!(out, "{pad}{target} = {value}"),
             None => writeln!(out, "{pad}do return {value} end"),
         };
-        match self.records.clone().next() {
+        match self.next_opcode() {
             Some("nullish") => {
                 self.records.next();
                 let left = self.expression(indent + 1)?;
@@ -1012,6 +1062,21 @@ impl<'a> Emitter<'a> {
                 writeln!(out, "{pad}else")?;
                 self.scalar_value(indent + 1, out, target)?;
                 writeln!(out, "{pad}end")?;
+            }
+            Some("optional-call" | "optional-member-call") => {
+                let (tag, fields) = self.record()?;
+                match target {
+                    Some(target) => {
+                        let (setup, call) =
+                            self.optional_call(tag, &fields, indent + 1, "break")?;
+                        writeln!(out, "{pad}do local optionalResult; repeat {setup}optionalResult = ({call}) until true; {target} = optionalResult end")?;
+                    }
+                    None => {
+                        let (setup, call) =
+                            self.optional_call(tag, &fields, indent + 1, "return nil")?;
+                        writeln!(out, "{pad}do {setup}return ({call}) end")?;
+                    }
+                }
             }
             _ => write_value(out, &pad, &self.expression(indent)?)?,
         }
@@ -1356,11 +1421,17 @@ impl<'a> Emitter<'a> {
                 }
                 ("effect", []) => {
                     let (operation, operands) = self.record()?;
-                    writeln!(
-                        out,
-                        "{pad}do {} end",
-                        self.call(operation, &operands, indent + 1)?
-                    )?;
+                    if matches!(operation, "optional-call" | "optional-member-call") {
+                        let (setup, call) =
+                            self.optional_call(operation, &operands, indent + 1, "break")?;
+                        writeln!(out, "{pad}repeat {setup}{call} until true")?;
+                    } else {
+                        writeln!(
+                            out,
+                            "{pad}do {} end",
+                            self.call(operation, &operands, indent + 1)?
+                        )?;
+                    }
                 }
                 ("effect-value", []) => {
                     // An assignment or update used as a statement needs no closure for its result.

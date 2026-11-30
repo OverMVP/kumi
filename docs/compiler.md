@@ -9,6 +9,8 @@ Kumi compiles TypeScript to Lua 5.1 in two steps:
 
 `kumi-pack` is the Rust binary. `kumi build` builds it with Cargo the first time and calls it once per addon part.
 
+The frontend selects a shorter Lua form for nullish expressions whose left type excludes `false` and opaque native values. Simple optional calls in statement positions use local guards. Rest parameters used only in proven terminal forwarding stay as Lua varargs. More general calls and records keep their existing checks and evaluation order.
+
 ## Linking
 
 An addon with plugins is compiled per part. `builder/link-addon-package.mjs` moves modules used by several parts into `KumiShared.lua`, stamps all parts with one build ID and checks that no part bundles another part's files. At run time, every part shares one module registry inside the addon's private table.
