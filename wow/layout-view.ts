@@ -527,7 +527,9 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
                     const unit = pixel();
                     if (snapped === undefined || unit !== measuredPixel) {
                         measuredPixel = unit;
-                        snapped = { width: Math.ceil(natural.width / unit) * unit, height: natural.height };
+                        const live = reveal(text.GetUnboundedStringWidthForText?.(content));
+                        const width = validNumber(live) ? Math.max(live, natural.width) : natural.width;
+                        snapped = { width: (Math.ceil(width / unit) + 1) * unit, height: natural.height };
                     }
                     return fallback = snapped;
                 }

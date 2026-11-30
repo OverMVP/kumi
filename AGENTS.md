@@ -49,6 +49,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Mount the default JSX scrollview's body through the view's initial stages. Publish its native ref after mounting its children.
 - Enable native wheel motion with the theme's `smoothScroll` or the `scrollview` `smooth` prop. Use `createScrollMotion` for custom clipped scroll regions and `setScrollOffset` for direct position changes.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
+- Keep secure-only FrameXML events out of the generated subscription map. Reject known secure-only registrations before native dispatch. The client can emit an addon-forbidden event even when Lua catches the error.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
 - Merge work branches into local `develop` after review. The maintainer pushes `develop`. Release through a `develop` → `main` pull request, then merge `main` back into local `develop`. Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version) to verify the npm archive, GitHub refs and affected addons.
 
