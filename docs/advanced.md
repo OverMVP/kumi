@@ -24,6 +24,7 @@ For protected UI beyond a single `secureAction` button, `@kumi/wow` has builders
 | `secureKeyPress(button, options)` | React to both click phases and key bindings. |
 | `secureClickPassthrough(button, options)` | Forward a click once. |
 | `stateDriver(frame, state, macroCondition)` | Show, hide or switch state with a macro condition such as `[combat]`. |
+| `createSecureGroupHeader(parent, layout)` | Prepare native party, raid or party-pet buttons outside combat. Read visible unit tokens in native slot order while the client manages roster changes in combat. |
 | `secureActionPaging(header, options)` | Page an action bar. |
 | `secureOverrideBindings(owner, clicks)` | Bind keys to buttons. |
 | `secureSnippet(body, options)` | A restricted Lua snippet, compiled at build time. |
