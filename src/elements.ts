@@ -161,6 +161,8 @@ interface NativeProps {
         nativeScale?: Binding<number>;
         /** Let a render-only frame anchor to a native aura container without observing its geometry. */
         nativeAuraFollower?: true;
+        /** Lay out an owned subtree using authored sizes when a native anchor restricts geometry reads. */
+        nativeRelativeLayout?: true;
         /** Lay out this keyed frame directly in its parent CSS container. */
         directKeyedLayout?: true;
         /** Decorative artwork for WoW, reconciled as a single layer without child frames. */
