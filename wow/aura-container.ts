@@ -29,6 +29,7 @@ export interface AuraCandidateFilters {
     readonly isFromPlayerOrPlayerPet?: boolean;
     readonly isStealable?: boolean;
     readonly isNameplateOnly?: boolean;
+    readonly nameplateShowAll?: boolean;
     readonly nameplateShowPersonal?: boolean;
 }
 
