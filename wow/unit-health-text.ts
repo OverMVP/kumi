@@ -27,7 +27,8 @@ function renderPercent(text: HealthTextRegion, unit: string, format: string): Re
     return protect(() => text.SetFormattedText(format, api.UnitHealthPercent(unit, true, scale)));
 }
 
-function renderSlot(text: HealthTextRegion, unit: string, mode: Exclude<UnitHealthTextMode, "both">, format: string): Result<void> {
+export function renderUnitHealthTextSlot(this: void, text: HealthTextRegion, unit: string,
+    mode: Exclude<UnitHealthTextMode, "both">, format = "%.0f%%"): Result<void> {
     if (mode === "off") return protect(() => text.SetText(""));
     const result = mode === "value"
         ? protect(() => text.SetText(abbreviateHealth(api.UnitHealth(unit))))
@@ -41,7 +42,7 @@ export function renderUnitHealthText({ unit, primary, secondary, mode, percentFo
     const readableMode = reveal(mode);
     const mainMode = readableMode === "both" || readableMode === "value" ? "value"
         : readableMode === "percent" ? "percent" : "off";
-    const first = renderSlot(primary, unit, mainMode, percentFormat);
-    const second = renderSlot(secondary, unit, readableMode === "both" ? "percent" : "off", percentFormat);
+    const first = renderUnitHealthTextSlot(primary, unit, mainMode, percentFormat);
+    const second = renderUnitHealthTextSlot(secondary, unit, readableMode === "both" ? "percent" : "off", percentFormat);
     return first.ok ? second : first;
 }

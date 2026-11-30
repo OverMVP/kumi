@@ -13,7 +13,7 @@ export { createFontCache, type FontCache, type FontCacheOptions, type FontObject
 export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
-export { setTextureFill } from "./texture-fill";
+export { setTextureAtlas, setTextureFill } from "./texture-fill";
 export { reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
@@ -39,7 +39,7 @@ export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } f
 export { createCastClock, type CastClockOptions } from "./cast-clock";
 export { readCooldownTiming, type CooldownTiming } from "./cooldown-timing";
 export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./cast-text";
-export { renderUnitHealthText, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
+export { renderUnitHealthText, renderUnitHealthTextSlot, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, readFontPath, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth,
@@ -83,7 +83,7 @@ export { setScrollOffset, type CreateScrollArea, type ScrollArea } from "./scrol
 export { createScrollMotion, type ScrollMotionOptions } from "./scroll-motion";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
-export { physicalPixel, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
+export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
@@ -91,7 +91,7 @@ export { rawField, setRawField, weakKeys } from "./lua-table";
 export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions } from "./saved-variables";
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
-export { onCleanup, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
+export { onCleanup, tryUseEvent, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
 export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 

@@ -57,6 +57,12 @@ Use `secureMacro` on a button for text that must run from its hardware click, su
 
 `<button secureUnit="target" secureUnitMenu />` targets an existing unit on left click and opens the client's unit menu on a hardware right click. Kumi configures the native `togglemenu` action outside combat at mount. The client chooses the menu and applies its restrictions to menu actions such as Set Focus. Omit `secureUnitMenu` for a button that only targets. Put the button in a protected view and keep combat-updating visuals in a separate view. A button accepts one of `secureUnit`, `secureAction` or `secureMacro`. The visibility driver owns the `shown` state of a secure unit button.
 
+Add `secureUnitPing` to a secure unit button to let the client's native ping binding target the unit under the pointer. The client handles the hardware input and the ping type. Register optional incoming ping event listeners with `tryUseEvent`, which returns a `Result`. A client can reject the subscription or restrict the GUID and texture kit on delivery.
+
+`setTextureAtlas(texture, name)` paints an existing texture through the native atlas API. Pass no name to clear it. The function returns whether the operation completed. `physicalPixelScale()` supplies the screen-unit scale of one display pixel when the native metric is readable.
+
+`renderUnitHealthTextSlot(fontString, unit, mode)` renders one native amount or percentage label on a caller-owned font string. This lets a layout place the two labels independently.
+
 Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
 
 ## Combat
