@@ -59,6 +59,10 @@ export function markRelativeLayout(this: void, frame: Frame, scope: RuntimeScope
     return cleanup.ok ? ok(undefined) : cleanup;
 }
 
+export function isNativeRelativeRoot(this: void, frame: Frame): boolean {
+    return relativeRoots.has(frame);
+}
+
 function insideRelativeLayout(region: Geometry): boolean {
     let current: Geometry | undefined = region;
     while (current !== undefined && canAccessRegion(current)) {

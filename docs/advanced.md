@@ -43,6 +43,8 @@ Each returns a `Result` with `dispose()`.
 
 ## Native hooks
 
+Use `attachNameplateVisual(frame, unit, carrier)` to parent a mounted `nativeRelativeLayout` root to the carrier the client currently reports for that unit. An addon can then set its own anchor with `anchorNativeRegion` without measuring the native carrier. The client can refuse the move. Keep the stock layer available until attachment and replacement paint both succeed.
+
 `hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. They stop with the scope.
 
 ## Unit cast identity

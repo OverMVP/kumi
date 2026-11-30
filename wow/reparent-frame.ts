@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { frameStrata as strata, maximumFrameLevel } from "./frame-layer";
+import { isNativeRelativeRoot } from "./layout-view";
 import { api, isSecret, reveal } from "./native";
 import { protect } from "./protect";
 
@@ -34,7 +35,7 @@ function collectLevels(parent: LevelFrame, levels: OwnedArray<Descendant>, depth
     return true;
 }
 
-function reparent(frame: Frame, parent: Frame): Result<void> {
+function reparent(frame: Frame, parent: Frame, nameplateCarrier = false): Result<void> {
     if (!canAccessRegion(frame) || !canAccessRegion(parent)) return fail("Frame or parent is inaccessible");
     const oldParent = frame.GetParent();
     if (isSecret(oldParent)) return fail("Frame parent is unreadable");
@@ -43,7 +44,7 @@ function reparent(frame: Frame, parent: Frame): Result<void> {
 
     const inCombat = api.InCombatLockdown();
     if (isSecret(inCombat)) return fail("Combat lockdown is unreadable");
-    if (inCombat && (!unprotected(frame) || !unprotected(parent))) {
+    if (inCombat && (!unprotected(frame) || (!nameplateCarrier && !unprotected(parent)))) {
         return fail("Cannot reparent a protected frame in combat");
     }
 
@@ -95,5 +96,25 @@ function reparent(frame: Frame, parent: Frame): Result<void> {
 /** Move a frame and preserve the relative levels of its accessible, unprotected descendants. */
 export function reparentFrame(frame: Frame, parent: Frame): Result<void> {
     const result = protect(() => reparent(frame, parent));
+    return result.ok ? result.value : result;
+}
+
+/** Attach an addon-owned, unprotected visual to the current native carrier of a nameplate unit. */
+export function attachNameplateVisual(this: void, frame: Frame, unit: string, carrier: Frame): Result<void> {
+    const result = protect(() => {
+        const current = reveal(api.C_NamePlate.GetNamePlateForUnit(unit, false));
+        if (current !== carrier || !isNativeRelativeRoot(frame) || !canAccessRegion(frame) || !unprotected(frame)) {
+            return fail("Nameplate carrier or visual is unavailable");
+        }
+        const previous = reveal(frame.GetParent()) as Frame | undefined;
+        if (previous === undefined) return fail("Nameplate visual has no readable previous parent");
+        const moved = protect(() => reparent(frame, carrier, true));
+        if (moved.ok && moved.value.ok) return moved.value;
+        if (reveal(frame.GetParent()) !== previous) {
+            const restored = reparent(frame, previous, true);
+            if (!restored.ok) return restored;
+        }
+        return moved.ok ? moved.value : moved;
+    });
     return result.ok ? result.value : result;
 }
