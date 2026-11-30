@@ -135,6 +135,7 @@ const textureIds = new Map();
 const stack = [];
 const bindings = new Map();
 const forwardedRest = new WeakSet();
+const packedRest = new WeakSet();
 const delayedReferences = new WeakSet();
 const capturedVariables = new WeakSet();
 const patternParameters = new WeakMap();
@@ -330,6 +331,13 @@ function luaAlwaysTruthy(input) {
         || type.getCallSignatures().length > 0;
 }
 
+function luaNullishOr(type) {
+    if (type.isUnion()) return type.types.every(luaNullishOr);
+    // Keep branded/opaque, generic and false-capable types on the nil-check path.
+    return Boolean(type.flags & (T.NumberLike | T.StringLike | T.Null | T.Undefined | T.Void))
+        || type.flags === T.BooleanLiteral && type.intrinsicName === "true";
+}
+
 function luaTruthValue(input) {
     const type = nativeBase(input);
     if (type.isUnionOrIntersection()) return type.types.every(luaTruthValue);
@@ -385,7 +393,8 @@ function parameters(nodes, usesSelf = false) {
             continue;
         }
         const name = parameterName(param);
-        names.push(param.dotDotDotToken ? `${forwardedRest.has(param) ? "forwarded-rest" : "rest"}:${name}` : name);
+        const rest = forwardedRest.has(param) ? packedRest.has(param) ? "forwarded-rest" : "direct-rest" : "rest";
+        names.push(param.dotDotDotToken ? `${rest}:${name}` : name);
     }
     return names;
 }
@@ -964,13 +973,36 @@ function outerExpression(node) {
     return enclosing;
 }
 
+function directRestUse(spread, parameter) {
+    const owner = parameter.parent;
+    if (owner.parameters.some(param => param.initializer)) return false;
+    let argument = spread;
+    for (let call = argument.parent; ts.isCallExpression(call); call = argument.parent) {
+        let callee = call.expression;
+        while (ts.isNonNullExpression(callee)) callee = callee.expression;
+        if (call.flags & ts.NodeFlags.OptionalChain || ts.isElementAccessExpression(callee)) return false;
+        const declaration = checker.getResolvedSignature(call)?.getDeclaration();
+        if (!declaration || program.isSourceFileDefaultLibrary(declaration.getSourceFile()) || arrayMethod(declaration)) return false;
+        if (!call.arguments.includes(argument)) return false;
+        if (ts.isSpreadElement(argument) && call.arguments.at(-1) !== argument) return false;
+        if (call.arguments.some(other => other !== spread && ts.isSpreadElement(other))) return false;
+        argument = outerExpression(call);
+    }
+    const parent = argument.parent;
+    return ts.isReturnStatement(parent) && parent.parent === owner.body
+        || ts.isArrowFunction(owner) && argument === owner.body;
+}
+
 function validateForwardedRest(node) {
     if (ts.isTypeNode(node)) return;
     if (ts.isIdentifier(node) && forwardedRest.has(nativeRest(node))) {
         const use = outerExpression(node);
         const parent = use.parent;
-        if (ts.isParameter(parent) && parent.name === node || ts.isSpreadElement(parent)
-            || ts.isForOfStatement(parent) && parent.expression === use) return;
+        const parameter = nativeRest(node);
+        if (ts.isParameter(parent) && parent.name === node) return;
+        if (ts.isSpreadElement(parent) && directRestUse(parent, parameter)) return;
+        packedRest.add(parameter);
+        if (ts.isSpreadElement(parent) || ts.isForOfStatement(parent) && parent.expression === use) return;
         if (ts.isCallExpression(parent) && parent.arguments[0] === use && ts.isIdentifier(parent.expression)
             && parent.expression.text === "unpack" && hostGlobal(valueSymbol(parent.expression))) return;
         if ((ts.isElementAccessExpression(parent) || ts.isPropertyAccessExpression(parent) && parent.name.text === "length")
@@ -1400,7 +1432,10 @@ function callArguments(args) {
             continue;
         }
         const parameter = nativeRest(arg.expression);
-        if (parameter) emit("spread-rest", identifier(parameter.name));
+        if (parameter) {
+            if (packedRest.has(parameter)) emit("spread-rest", identifier(parameter.name));
+            else emit("spread-varargs");
+        }
         else {
             const source = arg.expression;
             const type = checker.getTypeAtLocation(source);
@@ -2530,7 +2565,7 @@ function expression(node) {
             return emit("literal", "nil");
         }
         if (op === K.QuestionQuestionToken) {
-            emit("nullish");
+            emit(luaNullishOr(checker.getTypeAtLocation(node.left)) ? "nullish-or" : "nullish");
             expression(node.left);
             return expression(node.right);
         }

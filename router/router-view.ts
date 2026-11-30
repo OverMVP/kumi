@@ -46,7 +46,7 @@ export function withRouterHost<View>(this: void, host: RouterHost, render: (this
 }
 
 /**
- * Run code each time the page becomes the active page. The scope closes when the user leaves the page,
+ * Run code each time the page becomes active. The scope closes when the user leaves the page or hides its window,
  * so subscriptions and timers made inside stop on their own. Call it during the page's setup.
  */
 export function onActivated(this: void, run: Activation): void {
@@ -127,12 +127,17 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         visits.value = next;
     }
 
-    function display(next?: Visit) {
-        if (displayed.value === next) return;
+    function deactivate() {
         activity?.dispose();
         activity = undefined;
-        displayed.value = next;
-        if (next === undefined) return;
+    }
+
+    function display(next?: Visit) {
+        if (displayed.value !== next) {
+            deactivate();
+            displayed.value = next;
+        }
+        if (next === undefined || activity !== undefined) return;
         last = next;
         const scope = next.scope.fork();
         activity = scope;
@@ -204,8 +209,9 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         const first = initial;
         initial = false;
         if (path === undefined) { cancel(); display(); return; }
-        if (!first && suspense !== undefined && !visible) { cancel(); return; }
-        if (path === pending?.path || path === displayed.value?.path) return;
+        if (!first && !visible) { cancel(); deactivate(); return; }
+        if (path === pending?.path) return;
+        if (path === displayed.value?.path) { display(displayed.value); return; }
         cancel();
         const existing = visited(path);
         if (existing !== undefined) { display(existing); return; }
@@ -216,7 +222,7 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         display(entry.value);
     }, true);
     if (!watched.ok) throw new Error(watched.reason);
-    owner.onDispose(() => { cancel(); activity?.dispose(); });
+    owner.onDispose(() => { cancel(); deactivate(); });
 
     const view = jsxMap(() => visits.value, entry => entry.path, entry => createElement("div", {
         key: entry.path,

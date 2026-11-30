@@ -37,13 +37,16 @@ export interface WatchOptions<T> {
 interface Dependency {
     readonly id: number;
     readonly observers: OwnedSet<Observer>;
+    readonly refresh?: (this: void) => void;
+    version: number;
 }
 type Cleanup = (this: void) => unknown;
 interface Observer {
     dependencies: OwnedArray<Dependency>;
     seen: Record<number, number | undefined>;
+    versions: Record<number, number | undefined>;
     revision: number;
-    invalidate: Job;
+    invalidate(this: void, force: boolean): void;
 }
 
 let active: Observer | undefined;
@@ -51,8 +54,8 @@ let lastDependencyId = 0;
 const computations = ownedArray<{ readonly name?: string }>();
 const closed = fail("The reactive scope has been disposed");
 
-function createDependency() {
-    return { id: ++lastDependencyId, observers: ownedSet<Observer>() };
+function createDependency(refresh?: Dependency["refresh"]): Dependency {
+    return { id: ++lastDependencyId, observers: ownedSet<Observer>(), version: 0, refresh };
 }
 
 function circularDependency(target: { readonly name?: string }): Failure {
@@ -65,8 +68,8 @@ function circularDependency(target: { readonly name?: string }): Failure {
     return fail(path + (target.name ?? "<computed>"));
 }
 
-function createObserver(invalidate: Job): Observer {
-    return { dependencies: ownedArray(), seen: {}, revision: 0, invalidate };
+function createObserver(invalidate: Observer["invalidate"]): Observer {
+    return { dependencies: ownedArray(), seen: {}, versions: {}, revision: 0, invalidate };
 }
 
 function track(dependency: Dependency) {
@@ -81,17 +84,33 @@ function track(dependency: Dependency) {
         observer.dependencies.push(dependency);
     }
     seen[id] = revision;
+    observer.versions[id] = dependency.version;
+    return observer;
 }
 
-function notify(dependency: Dependency) {
+function invalidate(dependency: Dependency, force: boolean) {
     // Invalidation marks computed values dirty and queues observers. Reads collect dependencies later.
-    for (const observer of dependency.observers) observer.invalidate();
+    for (const observer of dependency.observers) observer.invalidate(force);
+}
+
+function publish(dependency: Dependency, force = false) {
+    dependency.version++;
+    invalidate(dependency, force);
+}
+
+function hasChanges(observer: Observer): boolean {
+    for (const dependency of observer.dependencies) {
+        dependency.refresh?.();
+        if (observer.versions[dependency.id] !== dependency.version) return true;
+    }
+    return false;
 }
 
 function unlink(observer: Observer) {
     for (const dependency of observer.dependencies) dependency.observers.delete(observer);
     observer.dependencies.length = 0;
     observer.seen = {};
+    observer.versions = {};
 }
 
 function collect<T>(observer: Observer, read: (this: void) => T, protect: Protect): Result<T> {
@@ -109,13 +128,23 @@ function collect<T>(observer: Observer, read: (this: void) => T, protect: Protec
         else {
             dependency.observers.delete(observer);
             delete seen[id];
+            delete observer.versions[id];
         }
     }
     dependencies.length = retained;
     return result;
 }
 
-const signalFactory = createSignalFactory(track, notify, createDependency);
+/** @internal Keep side effects from subscribing the caller to incidental reads. */
+export function runUntracked<T>(this: void, read: (this: void) => T, protect: Protect): Result<T> {
+    const previous = active;
+    active = undefined;
+    const result = protect(read);
+    active = previous;
+    return result;
+}
+
+const signalFactory = createSignalFactory(track, publish, createDependency);
 const newSignal = signalFactory.create;
 /** @internal Used only by setup-store persistence. Ordinary signals keep their original setter. */
 export const guardSetupSignal = signalFactory.guard;
@@ -124,35 +153,56 @@ export function ref<T>(value: T, options?: RefOptions<T>): SignalRef<T> {
     return newSignal(value, options?.equals) as SignalRef<T>;
 }
 
+export type ComputedEquality = (this: void, previous: unknown, next: unknown) => boolean;
+const equalValue: ComputedEquality = (previous, next) => previous === next;
+
 class Computed<T> implements ReadonlyRef<Result<T>> {
-    private readonly observers = createDependency();
-    private readonly observer = createObserver(() => {
-        if (this.dirty || this.stopped) return;
+    private readonly observers = createDependency(() => { if (this.dirty && !this.evaluating && !this.stopped) this.evaluate(); });
+    private readonly observer = createObserver(force => {
+        if (this.stopped || this.dirty && (!force || this.forced)) return;
         this.dirty = true;
-        notify(this.observers);
+        if (force) this.forced = true;
+        invalidate(this.observers, force);
     });
     private dirty = true;
+    private forced = false;
     private evaluating = false;
     private stopped = false;
     private cached: Result<T> = closed;
 
-    constructor(private readonly read: (this: void) => Result<T>, private readonly protect: Protect, readonly name?: string) {}
+    constructor(private readonly read: (this: void) => Result<T>, private readonly protect: Protect,
+        private readonly equals: ComputedEquality, readonly name?: string) {}
+
+    private readonly readCompared = () => {
+        const next = this.read();
+        const previous = this.cached;
+        return previous.ok && next.ok && this.equals(previous.value, next.value) ? previous : next;
+    };
 
     get value(): Result<T> {
         // Keep even the closing edge so either side of a failed cycle can invalidate it.
         if (this.stopped) return closed;
-        track(this.observers);
+        const observer = track(this.observers);
         if (this.evaluating) return circularDependency(this);
         if (this.dirty) this.evaluate();
+        if (observer !== undefined) observer.versions[this.observers.id] = this.observers.version;
         return this.cached;
     }
 
     private evaluate() {
         this.dirty = false;
+        const forced = this.forced;
+        this.forced = false;
         this.evaluating = true;
         computations.push(this);
-        const result = collect(this.observer, this.read, this.protect);
-        this.cached = this.stopped ? closed : result.ok ? result.value : result;
+        if (forced || !this.cached.ok || hasChanges(this.observer)) {
+            const result = collect(this.observer, forced ? this.read : this.readCompared, this.protect);
+            const next = this.stopped ? closed : result.ok ? result.value : result;
+            if (forced || !next.ok || this.cached !== next) {
+                this.cached = next;
+                this.observers.version++;
+            }
+        }
         computations.pop();
         this.evaluating = false;
         if (this.stopped) unlink(this.observer);
@@ -163,7 +213,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
         this.stopped = true;
         this.cached = closed;
         unlink(this.observer);
-        notify(this.observers);
+        publish(this.observers, true);
         this.observers.observers.clear();
     }
 }
@@ -195,7 +245,7 @@ function cleanupFailure(value: unknown): Failure | undefined {
     return candidate as Failure;
 }
 
-export function createScope(scheduler: Scheduler) {
+export function createScope(scheduler: Scheduler, equals: ComputedEquality = equalValue) {
     const { protect } = scheduler;
     const cleanup = ownedSet<Cleanup>();
     let disposed = false;
@@ -208,7 +258,7 @@ export function createScope(scheduler: Scheduler) {
 
     function computedResult<T>(read: (this: void) => Result<T>, name?: string): ComputedRef<T> {
         if (disposed) return ref<Result<T>>(closed) as unknown as ComputedRef<T>;
-        const value = new Computed(read, protect, name);
+        const value = new Computed(read, protect, equals, name);
         cleanup.add(() => value.stop());
         return value as unknown as ComputedRef<T>;
     }
@@ -218,9 +268,14 @@ export function createScope(scheduler: Scheduler) {
     }
 
     function watchEffect(effect: Job): Result<Cancel> {
+        return observe(effect, false);
+    }
+
+    function observe(effect: Job, everyInvalidation: boolean): Result<Cancel> {
         if (disposed) return closed;
         let stopped = false;
         let observer: Observer;
+        let forced = false;
 
         function run() {
             if (stopped) return;
@@ -231,12 +286,21 @@ export function createScope(scheduler: Scheduler) {
 
         function stop() {
             stopped = true;
-            scheduler.cancel(run);
+            scheduler.cancel(refresh);
             unlink(observer);
             cleanup.delete(stop);
         }
 
-        observer = createObserver(() => scheduler.queue(run));
+        function refresh() {
+            if (stopped) return;
+            const force = forced;
+            forced = false;
+            if (force || everyInvalidation || hasChanges(observer)) return run();
+        }
+        observer = createObserver(force => {
+            if (force) forced = true;
+            scheduler.queue(refresh);
+        });
         cleanup.add(stop);
         const result = run();
         if (result) {
@@ -264,7 +328,7 @@ export function createScope(scheduler: Scheduler) {
         const equals = typeof options === "boolean" ? undefined : options.equals;
         let initialized = false;
         let previous: T | undefined;
-        return watchEffect(() => {
+        return observe(() => {
             const value = read();
             if (initialized) {
                 if (equals === undefined) {
@@ -276,12 +340,9 @@ export function createScope(scheduler: Scheduler) {
             previous = value;
             initialized = true;
             if (!notifyChange) return;
-            const observer = active;
-            active = undefined;
-            const result = protect(() => change(value, before));
-            active = observer;
+            const result = runUntracked(() => change(value, before), protect);
             return result.ok ? result.value : result;
-        });
+        }, equals === false);
     }
 
     return { computed, computedResult, watchEffect, watch, onDispose, dispose, protect, isActive: () => !disposed };
