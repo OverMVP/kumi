@@ -246,6 +246,8 @@ interface NativeProps {
         deferContentUntilShown?: true;
         /** Lay out this keyed button directly in its parent CSS container. */
         directKeyedLayout?: true;
+        onShow?(this: void): void;
+        onHide?(this: void): void;
         onReceiveDrag?(this: void): Result<boolean> | void;
         onMove?(this: void, x: number, y: number): void;
         onMoveEnd?(this: void, x: number, y: number): void;

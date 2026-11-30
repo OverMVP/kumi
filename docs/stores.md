@@ -87,7 +87,7 @@ Kumi saves the fields in the SavedVariables named by `addon.savedVariables` in `
 
 ## Change several fields at once
 
-`batch` saves every changed field once. If saving fails, all fields go back to their previous values:
+`batch` saves each changed store once.
 
 ```ts
 function move(this: void, x: number, y: number): Result<void> {
@@ -99,6 +99,19 @@ function move(this: void, x: number, y: number): Result<void> {
 ```
 
 `store.$patch({ a: 1, b: 2 })` does the same for writable fields from outside the store.
+
+Use `batchResult` for a callback that returns a `Result`. A returned failure aborts pending persisted writes, including writes made by an enclosing batch. If a storage adapter fails during commit, Kumi restores that store and the stores still waiting to commit. Stores that already committed keep their changes.
+
+```ts
+import { batchResult } from "@kumi/state";
+
+function applyPreset(this: void, preset: Preset): Result<void> {
+    return batchResult(() => {
+        profile.value = preset.profile;
+        return applyLayout(preset.layout);
+    });
+}
+```
 
 ## React to the game
 

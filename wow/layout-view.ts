@@ -255,6 +255,7 @@ export class NativeLayoutItem {
     private visual = true;
     private lastRect?: LayoutRect;
     private naturalSize?: LayoutSize;
+    private leafSnapshot?: Snapshot;
 
     constructor(readonly region: Geometry, readonly parent: FrameParent, readonly inFlow: boolean,
         readonly fullWidth: boolean, readonly isContainer: boolean, group: NativeLayoutGroup, private readonly measure?: Measure,
@@ -273,6 +274,7 @@ export class NativeLayoutItem {
             if (visible === this.shown && !changed) return;
             const visibilityChanged = visible !== this.shown;
             this.style = next.value;
+            if (changed) this.leafSnapshot = undefined;
             this.shown = visible;
             if (visibilityChanged && (!visible || !this.inFlow && !changed)) this.updateVisibility();
             if (changed || this.inFlow) this.group.enqueue();
@@ -310,8 +312,9 @@ export class NativeLayoutItem {
     }
 
     snapshot(): Snapshot {
+        if (this.leafSnapshot !== undefined) return this.leafSnapshot;
         const entries = this.isContainer ? this.visibleChildren() : undefined;
-        return {
+        const snapshot: Snapshot = {
             item: this,
             entries,
             node: {
@@ -322,13 +325,18 @@ export class NativeLayoutItem {
                 minContentWidth: this.minContentWidth,
             },
         };
+        if (!this.isContainer) this.leafSnapshot = snapshot;
+        return snapshot;
     }
 
     private visibleChildren(): OwnedArray<Snapshot> {
         const entries = [] as Snapshot[] as OwnedArray<Snapshot>;
         for (const child of this.group.children) {
-            const items = child instanceof NativeLayoutItem ? [child] : child.rows as OwnedReadonlyArray<NativeLayoutItem>;
-            for (const item of items) {
+            if (child instanceof NativeLayoutItem) {
+                if (child.shown) entries.push(child.snapshot());
+                continue;
+            }
+            for (const item of child.rows as OwnedReadonlyArray<NativeLayoutItem>) {
                 if (item.shown) entries.push(item.snapshot());
             }
         }

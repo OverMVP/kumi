@@ -65,13 +65,7 @@ function gameTime() {
     return typeof time === "number" ? time : 0;
 }
 
-/**
- * The game time in seconds, updated every `interval` seconds while the caller is alive.
- * Components that use the same interval share one timer.
- */
-export function useNow(this: void, interval = 1): ReadonlyRef<number> {
-    const scope = owner("useNow");
-    if (!(interval > 0)) throw new Error("useNow needs a positive interval");
+function sharedNow(scope: RuntimeScope, interval: number): ReadonlyRef<number> {
     let clock = clocks[interval];
     if (clock === undefined) {
         clock = { time: ref(gameTime()), users: 0 };
@@ -89,8 +83,35 @@ export function useNow(this: void, interval = 1): ReadonlyRef<number> {
         if (shared.users > 0) return;
         shared.cancel?.();
         shared.cancel = undefined;
+        delete clocks[interval];
     });
     return shared.time;
+}
+
+/**
+ * Game time in seconds. Callers at the same interval share one timer.
+ * A gated caller releases its subscription while disabled and holds its last sample.
+ */
+export function useNow(this: void, interval = 1, enabled?: (this: void) => boolean): ReadonlyRef<number> {
+    const scope = owner("useNow");
+    if (!(interval > 0)) throw new Error("useNow needs a positive interval");
+    if (enabled === undefined) return sharedNow(scope, interval);
+    const time = ref(gameTime());
+    let active: RuntimeScope | undefined;
+    const watched = scope.watch(enabled, on => {
+        if (!on) {
+            active?.dispose();
+            active = undefined;
+            return;
+        }
+        const running = scope.fork();
+        active = running;
+        const shared = sharedNow(running, interval);
+        const update = running.watch(() => shared.value, next => { time.value = next; }, true);
+        if (!update.ok) return update;
+    }, true);
+    if (!watched.ok) scope.nextTick(() => watched);
+    return time;
 }
 
 let combat: SignalRef<boolean> | undefined;

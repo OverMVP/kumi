@@ -3,7 +3,7 @@ import type { Equality, Ref } from "./reactivity";
 /** Internal Lua codegen boundary. The owner supplies the reactive graph operations. */
 export function createSignalFactory<Dependency>(
     track: (this: void, dependency: Dependency) => void,
-    notify: (this: void, dependency: Dependency) => void,
+    notify: (this: void, dependency: Dependency, forced: boolean) => void,
     makeDependency: (this: void) => Dependency,
 ): {
     create<Value>(this: void, initial: Value, equals?: Equality<Value>): Ref<Value>;
@@ -27,7 +27,7 @@ export function createSignalFactory<Dependency>(
                 if (next === current) return;
             } else if (equals !== false && equals(current, next)) return;
             this.current = next;
-            notify(this.observers);
+            notify(this.observers, equals === false);
         }
 
         guard(before: (this: void, next: Value) => void) {
@@ -45,7 +45,7 @@ export function createSignalFactory<Dependency>(
                     } else if (equals !== false && equals(current, next)) return;
                     before(next);
                     this.current = next;
-                    notify(this.observers);
+                    notify(this.observers, equals === false);
                 },
             });
             return {
