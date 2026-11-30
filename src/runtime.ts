@@ -23,7 +23,7 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
     }, protect, options);
 
     function scope(): RuntimeScope {
-        const reactive = createScope(scheduler);
+        const reactive = createScope(scheduler, options?.computedEquals);
         return {
             ...reactive,
             frameJobs: scheduler.frames,

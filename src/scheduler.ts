@@ -1,6 +1,7 @@
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createFrameDriver, createFrameScheduler, type FrameDriver, type FrameLimits, type FrameScheduler } from "./frame-scheduler";
 import type { OwnedReadonlyArray } from "./owned-collections";
+import type { ComputedEquality } from "./reactivity";
 
 export type Cancel = (this: void) => void;
 export type Job = (this: void) => void | Failure;
@@ -18,6 +19,8 @@ export interface Scheduler {
 
 export interface SchedulerOptions extends FrameLimits {
     driver?: FrameDriver;
+    /** @internal Host rule for comparing the readable payload of two computed results. */
+    computedEquals?: ComputedEquality;
 }
 
 interface ReactiveJob {

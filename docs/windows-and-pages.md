@@ -128,7 +128,7 @@ Set `suspendInCombat: true` on `window` to hide the settings window as combat st
 
 ## Page activation
 
-A page stays mounted while hidden. Work that should run only while the page is visible goes in `onActivated`:
+A page stays mounted while hidden. Use `onActivated` for work that follows its active lifetime. The scope closes when another page takes over or the window closes. Reopening a cached page starts a new activity scope. The first staged page can prepare its activity before the window is visible.
 
 ```ts
 import { onActivated } from "@kumi/router";
