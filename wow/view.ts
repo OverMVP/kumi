@@ -840,8 +840,9 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
     }
     const typographyStyle = inheritTextStyle(typography, style, environment, undefined, node.props.color, liveStyle);
     const content = createTextContent(text, style, typographyStyle, options);
-    const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText) : undefined;
-    const minimum = measure === undefined ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
+    const nowrap = style?.whiteSpace === "nowrap";
+    const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText, nowrap) : undefined;
+    const minimum = measure === undefined || nowrap ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
     const paint = createNativePaintState(style, environment);
     const startAfter = options.textStartAfter?.(parent, node.props);
     const endBefore = options.textEndBefore?.(parent, node.props);
