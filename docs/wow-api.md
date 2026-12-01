@@ -107,6 +107,8 @@ For an exact `createAuraSlot` bound to a mutable unit token such as `target`, pa
 
 Anchor the slot button to the addon-owned host inside `initializeFrame`. The native container owns aura assignment and can resize during its flow layout. Return a failed `Result` from the initializer if artwork or placement fails.
 
+For a fixed unit such as `player`, mount the visible host first and pass `initialUnit` to `createAuraSlot`. Kumi loads the native aura-container addon, declares the slot, binds the unit and requests a refresh. For pooled or hidden hosts, leave `initialUnit` unset and activate the slot when the host is ready.
+
 For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
 
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
