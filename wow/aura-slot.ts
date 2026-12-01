@@ -1,5 +1,6 @@
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { AuraButton } from "./aura-container";
+import { ensureAuraContainerAddon } from "./aura-container-addon";
 import type { Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, isSecret } from "./native";
@@ -10,6 +11,8 @@ type SpellIDs = Readonly<Partial<Record<number, true>>>;
 export interface AuraSlotOptions {
     readonly filter: string;
     readonly frameLevel: number;
+    /** Bind a stable unit immediately after declaring the slot on a visible host. */
+    readonly initialUnit?: string;
     readonly sort?: "ExpirationOnly";
     readonly direction?: "Reverse";
     readonly candidateFilters?: {
@@ -56,6 +59,10 @@ type Create = (this: void, kind: "AuraContainer", name: undefined, parent: Frame
 const noUnit = "none";
 
 export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<AuraSlot> {
+    const { initialUnit } = options;
+    if (isSecret(initialUnit) || initialUnit === "" || initialUnit === noUnit) return fail("Invalid initial aura unit token");
+    const loaded = ensureAuraContainerAddon();
+    if (!loaded.ok) return loaded;
     const create = rawField<Create>(api, "CreateFrame");
     if (create === undefined) return fail("Native aura slots are unavailable");
     const created = protect(() => create("AuraContainer", undefined, parent, "CustomAuraContainerTemplate"));
@@ -71,6 +78,7 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
     let retired = false;
     let registered = false;
     let slotEnabled = true;
+    let boundUnit: string | undefined;
     let initializationFailure: Failure | undefined;
 
     function setSlotEnabled(this: void, enabled: boolean): Result<void> {
@@ -114,7 +122,9 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
         if (!active) return ok(undefined);
 
         const handled = requestReread === undefined ? undefined : protect(() => requestReread(container));
-        const updated = handled?.ok && handled.value ? ok(undefined) : protect(() => container.UpdateAllAuras?.());
+        const refresh = container.UpdateAllAuras;
+        const updated = handled?.ok && handled.value ? ok(undefined)
+            : refresh === undefined ? fail("Native aura slot refresh is unavailable") : protect(() => refresh.call(container));
         if (initializationFailure !== undefined) {
             disable();
             return initializationFailure;
@@ -137,8 +147,9 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
             return cleared;
         }
         const bound = protect(() => {
-            container.SetUnit(noUnit);
+            if (boundUnit === unit || options.clearBeforeRebind === true) container.SetUnit(noUnit);
             container.SetUnit(unit);
+            boundUnit = unit;
         });
         const enabled = bound.ok && options.clearBeforeRebind === true ? setSlotEnabled(true) : bound;
         const armed = enabled.ok ? protect(() => {
@@ -150,17 +161,21 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
             return initializationFailure ?? armed;
         }
         active = true;
-        // Rebinding already refreshed the unit. The additional native update is best effort.
-        reread();
-        if (initializationFailure !== undefined) return initializationFailure;
+        const refreshed = reread();
+        if (!refreshed.ok) {
+            disable();
+            return fail("Aura slot refresh failed: " + refreshed.reason);
+        }
         if (onActivated !== undefined) protect(() => onActivated(container, unit));
         return ok(undefined);
     }
 
-    const idle = disable();
-    if (!idle.ok) {
-        retire();
-        return idle;
+    if (initialUnit === undefined) {
+        const idle = disable();
+        if (!idle.ok) {
+            retire();
+            return idle;
+        }
     }
     const configured = protect(() => {
         if (container.AddAuraSlot === undefined
@@ -169,7 +184,6 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
         container.SetPoint("CENTER", parent, "CENTER");
         container.SetSize(1, 1);
         container.SetFrameLevel(options.frameLevel);
-        container.SetUnit(noUnit);
         container.AddAuraSlot("Aura", options.filter, {
             sortMethod: options.sort === undefined ? undefined : sortMethods?.[options.sort],
             sortDirection: options.direction === undefined ? undefined : sortDirections?.[options.direction],
@@ -188,6 +202,13 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
         retire();
         if (!configured.ok) return configured;
         return initializationFailure ?? fail("Native aura slots are unavailable");
+    }
+    if (initialUnit !== undefined) {
+        const started = activate(initialUnit);
+        if (!started.ok) {
+            retire();
+            return fail("Initial aura slot activation failed: " + started.reason);
+        }
     }
     return ok({ frame: container, activate, reread, disable, retire });
 }
