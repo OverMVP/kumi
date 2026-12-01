@@ -30,6 +30,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use `secureUnit` on JSX buttons for native unit targeting and `secureUnitMenu` for the client's protected right-click menu. Let the visibility driver own the button's visibility and keep dynamic combat visuals outside its protected view.
 - Use `mountAuraButton` in a native aura group's initializer. JSX paints the initial regions and closes its scope before Blizzard starts writing live icon, stack and duration data.
 - Bind a prepared, callback-free native aura loop through `bindAuraShownAnimation` in the initializer. Let Blizzard start and stop the group. Rebuild the static regions outside combat when the authored appearance changes.
+- Use `openColorPicker` with `commitOnClose: true` for colors that recreate a native region tree. Keep swatch previews on addon-owned visuals.
 - Pass an optional JSX cooldown to `regions.cooldown` for native duration swipes. Put labels in a passive JSX layer above it and let Blizzard own the cooldown.
 - Retain static CSS image masks with the corresponding native-owned aura textures when the initialization scope closes.
 - Use native aura group row breaks for layout that depends on visible icons. Apply flow layout settings outside combat. Use `setFlowWidth` for visual obstacles on mounted grouped displays and keep the last applied placement if the client rejects the write. Keep dynamic aura counts with Blizzard.
