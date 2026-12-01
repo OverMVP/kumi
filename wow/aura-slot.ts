@@ -16,6 +16,8 @@ export interface AuraSlotOptions {
         readonly includeSpellIDs?: SpellIDs;
         readonly excludeSpellIDs?: SpellIDs;
     };
+    /** Clear the native assignment before rebinding a mutable unit token or disabling it. */
+    readonly clearBeforeRebind?: true;
     readonly initializeFrame: (this: void, button: AuraButton) => void;
     /** Handle a reread in the host. Return false to use the native update. */
     reread?(this: void, frame: Frame): boolean;
@@ -68,24 +70,41 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
     let active = false;
     let retired = false;
     let registered = false;
+    let slotEnabled = true;
     let initializationFailure: Failure | undefined;
 
-    function disable(this: void): Result<void> {
+    function setSlotEnabled(this: void, enabled: boolean): Result<void> {
+        if (!registered || slotEnabled === enabled) return ok(undefined);
+        const changed = protect(() => {
+            if (container.SetAuraSlotEnabled === undefined) return false;
+            container.SetAuraSlotEnabled("Aura", enabled);
+            return true;
+        });
+        if (!changed.ok) return changed;
+        if (changed.value) slotEnabled = enabled;
+        else if (options.clearBeforeRebind === true) return fail("Native aura slot assignment cannot be cleared");
+        return ok(undefined);
+    }
+
+    function hideContainer(this: void): Result<void> {
         active = false;
         const stopped = protect(() => container.SetEnabled(false));
         const hidden = protect(() => container.Hide());
         return stopped.ok ? hidden : stopped;
     }
 
+    function disable(this: void): Result<void> {
+        const cleared = options.clearBeforeRebind === true ? setSlotEnabled(false) : ok(undefined);
+        const hidden = hideContainer();
+        return cleared.ok ? hidden : cleared;
+    }
+
     function retire(this: void): Result<void> {
         retired = true;
         // Release the assignment while the native slot still owns visibility and animation playback.
-        const cleared = protect(() => {
-            if (!registered) return;
-            container.SetAuraSlotEnabled?.("Aura", false);
-            registered = false;
-        });
-        const disabled = disable();
+        const cleared = setSlotEnabled(false);
+        if (cleared.ok) registered = false;
+        const disabled = hideContainer();
         const released = protect(() => container.SetUnit(noUnit));
         return !cleared.ok ? cleared : disabled.ok ? released : disabled;
     }
@@ -112,12 +131,20 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
         }
 
         active = false;
-        const armed = protect(() => {
+        const cleared = options.clearBeforeRebind === true ? setSlotEnabled(false) : ok(undefined);
+        if (!cleared.ok) {
+            hideContainer();
+            return cleared;
+        }
+        const bound = protect(() => {
             container.SetUnit(noUnit);
             container.SetUnit(unit);
+        });
+        const enabled = bound.ok && options.clearBeforeRebind === true ? setSlotEnabled(true) : bound;
+        const armed = enabled.ok ? protect(() => {
             container.SetEnabled(true);
             container.Show();
-        });
+        }) : enabled;
         if (!armed.ok || initializationFailure !== undefined) {
             disable();
             return initializationFailure ?? armed;
@@ -136,7 +163,8 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
         return idle;
     }
     const configured = protect(() => {
-        if (container.AddAuraSlot === undefined) return false;
+        if (container.AddAuraSlot === undefined
+            || (options.clearBeforeRebind === true && container.SetAuraSlotEnabled === undefined)) return false;
         container.SetAllPoints(parent);
         container.SetFrameLevel(options.frameLevel);
         container.SetUnit(noUnit);

@@ -103,6 +103,8 @@ Pass `{ width, height, icon: false }` in place of `size` to mount custom artwork
 
 For an active aura effect, prepare the loop on a descendant region within the initializer. Call `createAnimation(art, spec, { scope: false })` with a looping spec and pass the successful result's `group` to `bindAuraShownAnimation(button, group)`. Blizzard plays and stops the group with aura visibility. Keep static artwork if the client declines the binding. Omit scripts and further playback calls after binding, and recreate the slot outside combat for changes such as Reduce Motion.
 
+For an exact `createAuraSlot` bound to a mutable unit token such as `target`, pass `clearBeforeRebind: true`. The client clears the current assignment before rebinding and when `disable()` runs. Prepare the slot outside combat. Call `activate(unit)` on owner changes, even when the token value stays the same, and `disable()` when the unit disappears. Hide the owned host if the client declines activation. The client decides which exact filters are permitted for the bound unit. [Forever filter rules](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_AuraContainer/Blizzard_AuraContainerUtil.lua#L46-L100)
+
 For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
 
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
