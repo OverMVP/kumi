@@ -99,6 +99,10 @@ Pass `true` as the third argument to `rebind(unit, filters, true)` when an appea
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
 
+Pass `{ width, height, icon: false }` in place of `size` to mount custom artwork with the native stack and countdown labels. Set `count: false` or `duration: false` when the authored layout omits that label. Set `duration: { format: "abbreviated" }` to configure the native formatter during the initial bind.
+
+For an active aura effect, prepare the loop on a descendant region within the initializer. Call `createAnimation(art, spec, { scope: false })` with a looping spec and pass the successful result's `group` to `bindAuraShownAnimation(button, group)`. Blizzard plays and stops the group with aura visibility. Keep static artwork if the client declines the binding. Omit scripts and further playback calls after binding, and recreate the slot outside combat for changes such as Reduce Motion.
+
 For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
 
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
