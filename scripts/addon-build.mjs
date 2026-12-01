@@ -33,6 +33,17 @@ function text(value, field, required = false) {
     return value.trim();
 }
 
+function sourceFile(workspace, src, value, field) {
+    if (typeof value !== "string") throw problem(field + " must name a TypeScript file");
+    const requested = resolve(workspace, value);
+    if (!/\.(ts|tsx)$/u.test(requested) || requested.endsWith(".d.ts") || !existsSync(requested)) {
+        throw problem(field + " must be an existing TypeScript file: " + value);
+    }
+    const file = realpathSync(requested);
+    if (!inside(src, file) || !lstatSync(file).isFile()) throw problem(field + " must be inside src");
+    return file;
+}
+
 function interfaces(value, field) {
     const list = Array.isArray(value) ? value : [value];
     if (!list.length || !list.every(number => Number.isSafeInteger(number) && number > 0)) {
@@ -87,18 +98,13 @@ export async function readProject(workspace) {
     const entries = config.plugins ?? {};
     if (entries === null || typeof entries !== "object" || Array.isArray(entries)) throw problem("plugins must map plugin IDs to plugins");
     const src = realpathSync(join(workspace, "src"));
+    const devEntry = config.devEntry === undefined ? undefined : sourceFile(workspace, src, config.devEntry, "devEntry");
     const plugins = Object.keys(entries).sort().map(id => {
         const field = "plugins." + id;
         if (!PLUGIN_ID.test(id)) throw problem(field + ": use lowercase letters, digits and dashes for a plugin ID");
         const entry = entries[id];
         if (entry === null || typeof entry !== "object") throw problem(field + " must be an object");
-        if (typeof entry.module !== "string") throw problem(field + ".module must name the plugin's module file");
-        const requested = resolve(workspace, entry.module);
-        if (!/\.(ts|tsx)$/u.test(requested) || requested.endsWith(".d.ts") || !existsSync(requested)) {
-            throw problem(field + ".module must be an existing TypeScript file: " + entry.module);
-        }
-        const file = realpathSync(requested);
-        if (!inside(src, file) || !lstatSync(file).isFile()) throw problem(field + ".module must be inside src");
+        const file = sourceFile(workspace, src, entry.module, field + ".module");
         const exported = moduleExports(workspace, file);
         let symbol = entry.export;
         if (symbol !== undefined) {
@@ -128,7 +134,7 @@ export async function readProject(workspace) {
         }
     }
     return {
-        name, pluginState, plugins, icon,
+        name, pluginState, plugins, icon, devEntry,
         addon: {
             title: text(addon.title, "addon.title", true), notes: text(addon.notes, "addon.notes"),
             author: text(addon.author, "addon.author"), version: text(addon.version, "addon.version"),
@@ -307,7 +313,9 @@ export async function writePluginSources(workspace, project) {
 }
 
 /** Build every addon folder in a staging area, then swap them into build/addons. */
-export async function buildProject(workspace, project, interfaceVersion, pack) {
+export async function buildProject(workspace, project, interfaceVersion, pack, mode = "release") {
+    if (mode === "dev" && project.devEntry === undefined) throw problem("set devEntry to build in dev mode");
+    const entry = mode === "dev" ? relative(workspace, project.devEntry).replaceAll("\\", "/") : "src/app/main.ts";
     const output = join(workspace, "build", "addons");
     const generated = join(workspace, "build", "kumi");
     mkdirSync(output, { recursive: true });
@@ -321,7 +329,7 @@ export async function buildProject(workspace, project, interfaceVersion, pack) {
         await writeGeneratedText(join(main, MANIFEST), manifestLua(project));
         const assetsDir = relative(workspace, main);
         if (project.plugins.length === 0) {
-            pack(["compile", "src/app/main.ts", "--tsconfig", "tsconfig.json", "--addon-entry",
+            pack(["compile", entry, "--tsconfig", "tsconfig.json", "--addon-entry",
                 "--addon-assets-dir", assetsDir, "--compile-output", relative(workspace, join(main, mainLua))]);
             await writeGeneratedText(join(main, project.name + ".toc"), mainToc(project, interfaceVersion, [MANIFEST, mainLua]));
         } else {
@@ -333,7 +341,7 @@ export async function buildProject(workspace, project, interfaceVersion, pack) {
                 pack(["compile", entry, ...common, "--compile-output", relative(workspace, fragment)]);
                 chunks.push({ fragment, lua, name: chunk, lazyModule: plugin?.moduleKey, ownedFolder: plugin?.folderKey, pluginId: plugin?.id });
             };
-            compile("src/app/main.ts", project.name, join(main, mainLua));
+            compile(entry, project.name, join(main, mainLua));
             for (const plugin of project.plugins) {
                 const folder = join(stage, plugin.addon);
                 mkdirSync(folder);

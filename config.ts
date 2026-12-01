@@ -12,6 +12,8 @@
 export interface KumiConfig {
     /** The main addon. Kumi writes its TOC from these fields. */
     readonly addon: AddonConfig;
+    /** Entry file under src for `kumi build --mode dev`. Release uses src/app/main.ts. */
+    readonly devEntry?: string;
     /**
      * Optional parts that players turn on or off in the addon list, keyed by plugin ID
      * (lowercase letters, digits and dashes). Each plugin is built as its own addon folder, `<name>_<id>`.

@@ -12,7 +12,7 @@ const template = join(sdk, "templates", "addon");
 const usage = `Usage:
   kumi init <AddonName>
   kumi check [--types-only]
-  kumi build [--target retail|forever] [--toc number]
+  kumi build [--target retail|forever] [--toc number] [--mode dev|release]
   kumi link <AddOns-dir> [--dry-run]
   kumi --version`;
 
