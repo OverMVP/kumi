@@ -18,7 +18,7 @@ export interface AuraSlotOptions {
     };
     /** Clear the native assignment before rebinding a mutable unit token or disabling it. */
     readonly clearBeforeRebind?: true;
-    readonly initializeFrame: (this: void, button: AuraButton) => void;
+    readonly initializeFrame: (this: void, button: AuraButton) => Result<void> | void;
     /** Handle a reread in the host. Return false to use the native update. */
     reread?(this: void, frame: Frame): boolean;
     /** Observe a successful activation. */
@@ -165,7 +165,9 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
     const configured = protect(() => {
         if (container.AddAuraSlot === undefined
             || (options.clearBeforeRebind === true && container.SetAuraSlotEnabled === undefined)) return false;
-        container.SetAllPoints(parent);
+        // The native flow can resize the container independently of the slot's artwork.
+        container.SetPoint("CENTER", parent, "CENTER");
+        container.SetSize(1, 1);
         container.SetFrameLevel(options.frameLevel);
         container.SetUnit(noUnit);
         container.AddAuraSlot("Aura", options.filter, {
@@ -176,6 +178,7 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
                 if (retired || initializationFailure !== undefined) return;
                 const result = protect(() => options.initializeFrame(button));
                 if (!result.ok) initializationFailure = result;
+                else if (result.value?.ok === false) initializationFailure = result.value;
             },
         });
         registered = true;

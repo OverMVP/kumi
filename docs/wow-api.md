@@ -105,6 +105,8 @@ For an active aura effect, prepare the loop on a descendant region within the in
 
 For an exact `createAuraSlot` bound to a mutable unit token such as `target`, pass `clearBeforeRebind: true`. The client clears the current assignment before rebinding and when `disable()` runs. Prepare the slot outside combat. Call `activate(unit)` on owner changes, even when the token value stays the same, and `disable()` when the unit disappears. Hide the owned host if the client declines activation. The client decides which exact filters are permitted for the bound unit. [Forever filter rules](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_AuraContainer/Blizzard_AuraContainerUtil.lua#L46-L100)
 
+Anchor the slot button to the addon-owned host inside `initializeFrame`. The native container owns aura assignment and can resize during its flow layout. Return a failed `Result` from the initializer if artwork or placement fails.
+
 For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
 
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
