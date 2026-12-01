@@ -42,6 +42,7 @@ interface NativeSlotOptions {
 
 type NativeContainer = Frame & {
     AddAuraSlot?(this: object, key: string, filter: string, options: NativeSlotOptions): void;
+    SetAuraSlotEnabled?(this: object, key: string, enabled: boolean): void;
     SetUnit(this: object, unit: string): void;
     SetEnabled(this: object, enabled: boolean): void;
     UpdateAllAuras?(this: object): void;
@@ -66,6 +67,7 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
 
     let active = false;
     let retired = false;
+    let registered = false;
     let initializationFailure: Failure | undefined;
 
     function disable(this: void): Result<void> {
@@ -77,9 +79,15 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
 
     function retire(this: void): Result<void> {
         retired = true;
+        // Release the assignment while the native slot still owns visibility and animation playback.
+        const cleared = protect(() => {
+            if (!registered) return;
+            container.SetAuraSlotEnabled?.("Aura", false);
+            registered = false;
+        });
         const disabled = disable();
         const released = protect(() => container.SetUnit(noUnit));
-        return disabled.ok ? released : disabled;
+        return !cleared.ok ? cleared : disabled.ok ? released : disabled;
     }
 
     function reread(this: void): Result<void> {
@@ -142,6 +150,7 @@ export function createAuraSlot(parent: Frame, options: AuraSlotOptions): Result<
                 if (!result.ok) initializationFailure = result;
             },
         });
+        registered = true;
         return true;
     });
     if (!configured.ok || !configured.value || initializationFailure !== undefined) {
