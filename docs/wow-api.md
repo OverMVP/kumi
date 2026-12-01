@@ -113,7 +113,7 @@ For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={s
 
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
 
-Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then whole minutes, hours, or days with `M`, `H`, or `D`. The same format works with `setAuraCountdownFormat` on cooldowns. The formatter uses whole units and leaves aura timing with the client.
+Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then round up to whole minutes, hours, or days with `M`, `H`, or `D`. For example, 2:59 displays as `3M` and 0:59 displays as `59`. The same format works with `setAuraCountdownFormat` on cooldowns and leaves aura timing with the client.
 
 ## Color Picker
 
