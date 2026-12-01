@@ -1,5 +1,5 @@
 import { fail, type Result } from "../src/result";
-import type { Frame, Texture } from "./frames";
+import type { AnimationGroup, Frame, Texture } from "./frames";
 import { api, type WoWGlobals } from "./native";
 import { protect } from "./protect";
 
@@ -20,6 +20,17 @@ interface NativeDispelTextureOptions {
 
 export interface AuraDispelTarget {
     AddDispelTypeTexture?(this: object, texture: Texture, options: NativeDispelTextureOptions): void;
+}
+
+interface AuraAnimationTarget {
+    AddAuraShownAnimation?(this: object, group: AnimationGroup): void;
+}
+
+/** Give an initialized animation group to the client for the lifetime of the displayed aura. */
+export function bindAuraShownAnimation(this: void, button: Frame & AuraAnimationTarget, group: AnimationGroup): Result<void> {
+    const bind = button.AddAuraShownAnimation;
+    if (bind === undefined) return fail("Aura visibility animations are unavailable");
+    return protect(() => bind.call(button, group));
 }
 
 export interface AuraDispelTextureOptions {
