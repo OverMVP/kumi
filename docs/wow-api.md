@@ -108,3 +108,7 @@ For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={s
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
 
 Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then whole minutes, hours, or days with `M`, `H`, or `D`. The same format works with `setAuraCountdownFormat` on cooldowns. The formatter uses whole units and leaves aura timing with the client.
+
+## Color Picker
+
+Use `openColorPicker({ value, onChange, commitOnClose: true })` when accepting a color would recreate a native display. Kumi commits the last swatch on ordinary close. Cancel or opening another picker discards the pending color. `onPreview` can paint a temporary sample and receives the original color when the pending color is discarded. Without `commitOnClose`, Kumi debounces swatch changes and sends the accepted color when the picker closes.

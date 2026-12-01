@@ -10,6 +10,8 @@ export interface ColorPickerOptions {
     readonly value: Readonly<RGB>;
     readonly onChange: ColorChange;
     readonly onPreview?: ColorChange;
+    /** Wait for acceptance before updating a bound native layout. Preview callbacks still follow the swatch. */
+    readonly commitOnClose?: true;
 }
 
 interface NativeColorPicker {
@@ -30,6 +32,7 @@ interface ColorPick {
     readonly initial: RGB;
     readonly onChange: ColorChange;
     readonly onPreview?: ColorChange;
+    readonly commitOnClose?: true;
     pending?: RGB;
     timer?: ReturnType<typeof api.C_Timer.NewTimer>;
 }
@@ -52,6 +55,13 @@ function flush(pick: ColorPick) {
     if (pending !== undefined) pick.onChange(pending);
 }
 
+function discard(pick: ColorPick) {
+    pick.pending = undefined;
+    report(() => clearTimer(pick));
+    report(() => pick.onPreview?.(copyRGB(pick.initial)));
+    if (pick.commitOnClose !== true) report(() => pick.onChange(pick.initial));
+}
+
 function report(run: (this: void) => void) {
     const result = protect(run);
     if (!result.ok) api.geterrorhandler()(result.reason);
@@ -72,11 +82,13 @@ function preview(picker: NativeColorPicker) {
         const color: RGB = [red, green, blue];
         pick.pending = color;
         clearTimer(pick);
-        pick.timer = api.C_Timer.NewTimer(quietSeconds, () => {
-            if (activePick !== pick || pick.pending !== color) return;
-            pick.timer = undefined;
-            report(() => flush(pick));
-        });
+        if (pick.commitOnClose !== true) {
+            pick.timer = api.C_Timer.NewTimer(quietSeconds, () => {
+                if (activePick !== pick || pick.pending !== color) return;
+                pick.timer = undefined;
+                report(() => flush(pick));
+            });
+        }
         pick.onPreview?.(copyRGB(color));
     });
 }
@@ -85,14 +97,11 @@ function cancel(picker: NativeColorPicker) {
     const pick = activePick;
     if (pick?.picker !== picker) return;
     activePick = undefined;
-    pick.pending = undefined;
-    report(() => clearTimer(pick));
-    report(() => pick.onPreview?.(copyRGB(pick.initial)));
-    report(() => pick.onChange(pick.initial));
+    discard(pick);
 }
 
 export function openColorPicker(this: void, options: ColorPickerOptions): Result<void> {
-    const { value, onChange, onPreview } = options;
+    const { value, onChange, onPreview, commitOnClose } = options;
     const [red, green, blue] = value;
     const isChannel = (channel: number) => !isSecret(channel) && Number.isFinite(channel) && channel >= 0 && channel <= 1;
     if (!isChannel(red) || !isChannel(green) || !isChannel(blue)) {
@@ -109,7 +118,10 @@ export function openColorPicker(this: void, options: ColorPickerOptions): Result
     const result = protect(() => {
         const previous = activePick;
         activePick = undefined;
-        if (previous !== undefined) flush(previous);
+        if (previous !== undefined) {
+            if (previous.commitOnClose === true) discard(previous);
+            else flush(previous);
+        }
         if (hookedPicker !== picker) {
             picker.HookScript("OnHide", () => close(picker));
             hookedPicker = picker;
@@ -121,7 +133,7 @@ export function openColorPicker(this: void, options: ColorPickerOptions): Result
             cancelFunc: () => cancel(picker),
         });
         // Native setup can invoke the swatch callback while setting the starting color.
-        activePick = { picker, initial: [red, green, blue], onChange, onPreview };
+        activePick = { picker, initial: [red, green, blue], onChange, onPreview, commitOnClose };
     });
     opening = false;
     return result;
