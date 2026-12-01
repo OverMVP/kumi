@@ -22,6 +22,7 @@ export default {
         playtime: { module: "src/modules/playtime/playtime.module.ts", title: "Playtime" },
     },
     pluginState: "account",
+    devEntry: "src/app/main.dev.ts",
 } satisfies KumiConfig;
 ```
 
@@ -41,6 +42,12 @@ Only `addon.name` and `addon.title` are required. `interface` defaults to Kumi's
 | `npm run link -- <AddOns folder>` | Links every built folder into the game's AddOns folder, once. It also removes links to plugins you deleted. |
 
 A build that fails leaves the previous build untouched.
+
+### Development entry
+
+`kumi build --mode dev` compiles the TypeScript or TSX file configured in `devEntry`. Put that file under `src/`. It can import `src/app/main.ts` to reuse startup and then register development-only features. Keep imports of those features on the development side of the entry point.
+
+`kumi build --mode release` and `kumi build` start from `src/app/main.ts`. Modules reachable only from `devEntry` are absent from the release Lua bundle. Both modes use the same output folders and addon identity.
 
 ## Environment
 
