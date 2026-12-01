@@ -38,7 +38,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use native aura group sort methods for ordering. Apply `setGroupSort` outside combat and keep aura comparisons with Blizzard.
 - Use frame hotkeys with `consume: true` for shortcuts that must suppress a matching game command. Keep the original propagation decision through the key release and stop listening during combat.
 - Use the native `nameplateShowAll` candidate filter when a regular nameplate debuff lane coexists with Blizzard's crowd-control lane.
-- Use the native aura countdown formatter for display changes. The `abbreviated` format uses whole seconds, minutes, hours and days without reading protected durations.
+- Use the native aura countdown formatter for display changes. The `abbreviated` format shows whole seconds up to 59 and rounds minutes, hours and days up without reading protected durations.
 - Use `nativeAuraFollower` on a nested, explicitly sized JSX frame that follows a native aura container. Apply the anchor with `anchorAuraFollower` outside combat and keep protected input surfaces and geometry observers outside the linked frame.
 - Use `nativeRelativeLayout` on explicitly sized, addon-owned visuals anchored to a native nameplate. Keep native geometry reads, borrowed frames and protected controls out of this layout subtree.
 - Use `attachNameplateVisual` for the marked root of an active `nativeRelativeLayout`. The client still owns the native carrier, its visibility and its click area.
