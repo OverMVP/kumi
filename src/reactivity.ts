@@ -397,6 +397,15 @@ export function bindingJob(this: void, state: BindingState): Job {
     };
 }
 
+/** @internal Paint only the initial binding value, without leaving an observer or a current binding behind. */
+export function snapshotBinding(this: void, state: BindingState, protect: Protect): Result<void | Failure> {
+    const outer = bindingNode;
+    bindingNode = { effect: state } as unknown as EffectNode;
+    const applied = runUntracked(runBinding, protect);
+    bindingNode = outer;
+    return applied;
+}
+
 function runEffect(node: EffectNode): Failure | undefined {
     if (node.reactiveKind === stoppedKind) return undefined;
     const effect = node.effect;
