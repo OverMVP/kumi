@@ -1,4 +1,4 @@
-import { Fragment, createElement, jsxMap, ref, type CooldownValue, type Result, type StyleClass } from "../../src";
+import { Fragment, createElement, jsxMap, ref, type CooldownValue, type NativeCooldown, type Result, type StyleClass } from "../../src";
 import { Link, withNavigation } from "../../router";
 import { computed, defineStore, readonly, storeToRefs } from "../../state";
 import type { FrameDriver, FrameStep } from "../../src/frame-scheduler";
@@ -6,6 +6,7 @@ import { createRuntime } from "../../src/runtime";
 import type { FrameParent } from "../../wow/frames";
 import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
+import { cooldownDuration } from "../../wow/cooldown-duration";
 import { mountNative } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
@@ -40,6 +41,11 @@ class FixtureRegion {
     cooldown?: CooldownValue;
     cooldownClears = 0;
     cooldownWrites = 0;
+    duration?: object;
+    durationWrites = 0;
+    hideNumbers?: boolean;
+    drawEdge?: boolean;
+    drawSwipe?: boolean;
 
     constructor(private readonly metrics: Metrics, readonly parent?: FixtureRegion, private readonly protection: boolean | "unknown" = false, private readonly kind = "Frame") {}
 
@@ -124,6 +130,14 @@ class FixtureRegion {
         this.cooldown = undefined;
         this.cooldownClears++;
     }
+    SetCooldownFromDurationObject(duration: object, clearIfZero: boolean) {
+        check(clearIfZero, "Duration cooldowns clear when the client reports zero");
+        this.duration = duration;
+        this.durationWrites++;
+    }
+    SetHideCountdownNumbers(hide: boolean) { this.hideNumbers = hide; }
+    SetDrawEdge(edge: boolean) { this.drawEdge = edge; }
+    SetDrawSwipe(swipe: boolean) { this.drawSwipe = swipe; }
     SetCooldown(start: number, duration: number, rate: number) {
         check(typeof start === "number" && duration > 0 && rate > 0, "SetCooldown requires numeric timing");
         this.cooldown = { start, duration, rate };
@@ -155,9 +169,10 @@ function scene(protection: boolean | "unknown" = false, rootProtection: boolean 
     const metrics: Metrics = { created: [], layouts: 0, textReads: 0, fontReady: true };
     const parent = new FixtureRegion(metrics, undefined, protection);
     parent.SetSize(40, 20);
-    native.CreateFrame = (kind, _name, owner) => {
+    native.CreateFrame = (kind, name, owner) => {
         const frame = new FixtureRegion(metrics, owner, owner === parent ? rootProtection : false, kind);
         metrics.created.push(frame);
+        if (name !== undefined) (native as unknown as Record<string, unknown>)[name] = frame;
         return frame;
     };
     native.InCombatLockdown = () => true;
@@ -452,6 +467,55 @@ function optionalCooldowns() {
     check(mounted.dispose().ok && owner.dispose().ok && test.failures.length === 0, "Dispose cooldown bindings");
 }
 
+function nativeCooldowns() {
+    const test = scene();
+    const first = { kind: "duration" };
+    const timing = ref<CooldownValue | NativeCooldown | undefined>(cooldownDuration(first as never));
+    const countdown = ref(false);
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 12, height: 12 },
+            createElement("cooldown", { value: timing, countdown, edge: true, swipe: false, width: 8, height: 8 }))));
+    const dial = test.metrics.created.filter(frame => frame.GetObjectType() === "Cooldown")[0];
+    check(dial.duration === first && dial.durationWrites === 1 && dial.cooldownWrites === 0,
+        "A boxed duration reaches the native cooldown without numeric timing");
+    check(dial.hideNumbers === true && dial.drawEdge === true && dial.drawSwipe === false, "Countdown, edge and swipe props reach the native cooldown");
+    countdown.value = true;
+    test.drain();
+    check(dial.hideNumbers === false, "The countdown binding shows the client's numbers");
+    const box = timing.value;
+    timing.value = box;
+    test.drain();
+    check(dial.durationWrites === 1, "The same box does not restart the cooldown");
+    timing.value = cooldownDuration(first as never);
+    test.drain();
+    check(dial.durationWrites === 2, "A new box from a client event restarts the cooldown");
+    timing.value = { start: 5, duration: 10, rate: 1 };
+    test.drain();
+    check(dial.cooldown?.start === 5 && dial.cooldownWrites === 1, "Numeric timing can follow a boxed duration");
+    timing.value = cooldownDuration(first as never);
+    test.drain();
+    check(dial.durationWrites === 3, "A boxed duration can follow numeric timing");
+    timing.value = undefined;
+    test.drain();
+    check(dial.cooldownClears === 1, "Clearing the duration clears the cooldown");
+    check(mounted.dispose().ok && test.failures.length === 0, "Dispose duration cooldowns");
+}
+
+function namedButtons() {
+    const test = scene();
+    const named = (name: string) => mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 20, height: 20 }, createElement("button", { value: "", unstyled: true, name, width: 8, height: 8 })));
+    (native as unknown as Record<string, unknown>).ForeignButton = {};
+    const first = named("KumiFixtureButton");
+    check(first.ok && (native as unknown as Record<string, unknown>).KumiFixtureButton !== undefined, "A named button takes its global name");
+    check(first.ok && first.value.dispose().ok, "Dispose the named button");
+    const again = named("KumiFixtureButton");
+    check(again.ok, "A remount may take its own name again");
+    check(again.ok && again.value.dispose().ok, "Dispose the remounted button");
+    check(!named("ForeignButton").ok, "A button cannot take a global that another addon owns");
+    check(!named("1Invalid").ok, "A button name must be a Lua identifier");
+}
+
 function sidebarLinks() {
     const test = scene();
     const refs = handles();
@@ -496,6 +560,8 @@ gridChildren();
 fontRetry();
 protectedBoundaries();
 optionalCooldowns();
+nativeCooldowns();
+namedButtons();
 sidebarLinks();
 
 print("Native flex and grid geometry, reactive rows, protection and disposal passed");

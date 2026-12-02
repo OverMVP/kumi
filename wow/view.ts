@@ -1,4 +1,4 @@
-import type { Anchor, Binding, CooldownValue, Element, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
 import { bindValue, isBindingRef } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
@@ -27,12 +27,14 @@ import { addonManifest } from "./addon-manifest";
 import { mountImageLayers } from "./image-layers";
 import { mountScrollView, type ScrollArea, type ScrollViewHost } from "./scroll-view";
 import { bindButtonDrag } from "./button-drag";
-import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
+import { readNativeCooldown } from "./cooldown-duration";
+import { bindActionVisibility, bindButtonMove, bindSecureAction, bindSecureActionSlot, bindSecureMacro, listenForDrop, unlockedActionSlot } from "./action-button";
 import { bindSecureUnit, secureUnitTemplate } from "./unit-button";
 import { bindStatusBar } from "./status-bar";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
 import { hookScript, hookSecureMethod } from "./native-hooks";
+import { luaString } from "./lua-string";
 import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
@@ -1000,27 +1002,47 @@ function mountButtonContent(button: FrameMap["Button"], node: Element<"button">,
         node.props.nativeRoundedArt, buttonTiming);
 }
 
+// Global names this addon's view gave to buttons. A remount may take its own name again, never a foreign global.
+const namedButtons = new Set<string>();
+
+function claimButtonName(name: string | undefined): Failure | undefined {
+    if (name === undefined) return undefined;
+    if (isSecret(name) || typeof name !== "string" || luaString.match(name, "^[%a_][%w_]*$") === undefined) {
+        return fail("A button name must be a Lua identifier");
+    }
+    if (!namedButtons.has(name) && rawField(api, name) !== undefined) return fail("The global name " + name + " is already taken");
+    namedButtons.add(name);
+    return undefined;
+}
+
 function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion: TransitionOptions | undefined, environment: StyleEnvironment | undefined, flow: NativeLayoutGroup | undefined,
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
-    const { secureAction, secureMacro, secureUnit, secureUnitMenu, secureUnitPing, onReceiveDrag } = node.props;
-    if (secureAction !== undefined && (secureMacro !== undefined || secureUnit !== undefined)
-        || secureMacro !== undefined && secureUnit !== undefined) return fail("A button can have only one secure action");
+    const { secureAction, secureActionSlot, secureMacro, secureUnit, secureUnitMenu, secureUnitPing, onReceiveDrag } = node.props;
+    const secureKinds = (secureAction === undefined ? 0 : 1) + (secureActionSlot === undefined ? 0 : 1)
+        + (secureMacro === undefined ? 0 : 1) + (secureUnit === undefined ? 0 : 1);
+    if (secureKinds > 1) return fail("A button can have only one secure action");
+    if (secureActionSlot !== undefined && (onReceiveDrag !== undefined || node.props.onMove !== undefined || node.props.onDrag !== undefined)) {
+        return fail("An action slot button owns its drag and drop");
+    }
     if (secureUnit !== undefined && node.props.shown !== undefined) return fail("A secure unit button owns its visibility");
     if (secureUnitMenu === true && secureUnit === undefined) return fail("A secure unit menu needs secureUnit");
     if (secureUnitPing === true && secureUnit === undefined) return fail("A pingable unit button needs secureUnit");
-    const secure = secureAction !== undefined || secureMacro !== undefined || secureUnit !== undefined;
+    const secure = secureKinds > 0;
     if (secure && !unlockedActionSlot()) return fail("Secure action buttons must mount outside combat");
     const plain = unstyled === true || secure;
     const factory = plain ? undefined : options?.createButton;
+    if (factory !== undefined && node.props.name !== undefined) return fail("A named button cannot come from a custom button factory");
+    const naming = claimButtonName(node.props.name);
+    if (naming !== undefined) return naming;
     const created = factory === undefined ? undefined : protect(() => factory(parent, node.props, scope));
     if (created?.ok === false) return created;
     const custom = created?.value;
     const template = secureUnitPing === true ? secureUnitTemplate("SecureActionButtonTemplate", true)
         : secure ? "SecureActionButtonTemplate" : plain ? undefined : "UIPanelButtonTemplate";
-    const button = custom ?? createFrame("Button", undefined, parent, template);
+    const button = custom ?? createFrame("Button", node.props.name, parent, template);
     rootControl?.attach(button);
     const duration = options.inheritedTextColorDuration;
     const colorMotion = options.buttonPaintMotion?.(button, node.props);
@@ -1074,6 +1096,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     if (disabled === undefined && paint?.needs("disabled") === true) paint.set("disabled", reveal(button.IsEnabled()) === false);
     const logical = mountViewNode(scope, group, "button", button, node.props);
     const action = secureAction !== undefined ? bindSecureAction(button, scope, secureAction, onReceiveDrag)
+        : secureActionSlot !== undefined ? bindSecureActionSlot(button, scope, secureActionSlot)
         : secureMacro !== undefined ? bindSecureMacro(button, scope, secureMacro) ?? listenForDrop(button, scope, onReceiveDrag)
         : secureUnit !== undefined ? bindSecureUnit(button, scope, secureUnit, secureUnitMenu === true) : listenForDrop(button, scope, onReceiveDrag);
     if (action !== undefined) return action;
@@ -1098,8 +1121,8 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
         ?? finishViewNode(scope, logical, node.props.nodeRef);
 }
 
-function usableCooldown(value: CooldownValue | undefined): value is CooldownValue {
-    if (isSecret(value) || typeof value !== "object" || value === null) return false;
+function usableCooldown(value: CooldownValue | NativeCooldown | undefined): value is CooldownValue {
+    if (isSecret(value) || typeof value !== "object" || value === null || "nativeDuration" in value) return false;
     const start = reveal(value.start);
     const duration = reveal(value.duration);
     const rate = reveal(value.rate);
@@ -1108,7 +1131,12 @@ function usableCooldown(value: CooldownValue | undefined): value is CooldownValu
         && typeof rate === "number" && Number.isFinite(rate) && rate > 0;
 }
 
-function sameCooldown(previous: CooldownValue | undefined, next: CooldownValue | undefined): boolean {
+function sameCooldown(previous: CooldownValue | NativeCooldown | undefined, next: CooldownValue | NativeCooldown | undefined): boolean {
+    // Secret timing cannot be compared; two in a row both leave the dial unchanged.
+    if (isSecret(previous) || isSecret(next)) return isSecret(previous) && isSecret(next);
+    const previousNative = readNativeCooldown(previous);
+    const nextNative = readNativeCooldown(next);
+    if (previousNative !== undefined || nextNative !== undefined) return previous === next;
     if (!usableCooldown(previous)) return !usableCooldown(next);
     return usableCooldown(next) && previous.start === next.start && previous.duration === next.duration && previous.rate === next.rate;
 }
@@ -1131,11 +1159,19 @@ function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeS
         });
         if (tinted !== undefined) return tinted;
     }
+    if (node.props.edge !== undefined) cooldown.SetDrawEdge(node.props.edge);
+    if (node.props.swipe !== undefined) cooldown.SetDrawSwipe(node.props.swipe);
+    const countdown = node.props.countdown === undefined ? undefined : bind(scope, node.props.countdown, shown => {
+        if (typeof shown === "boolean") cooldown.SetHideCountdownNumbers(!shown);
+    });
+    if (countdown !== undefined) return countdown;
     const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow);
     if (placed !== undefined) return placed;
     if (nativeOwned) return attachRef(scope, node.props.ref, cooldown);
     return bindValue(scope, node.props.value, timing => {
-        if (usableCooldown(timing)) cooldown.SetCooldown(timing.start, timing.duration, timing.rate);
+        const native = isSecret(timing) ? undefined : readNativeCooldown(timing);
+        if (native !== undefined) cooldown.SetCooldownFromDurationObject(native, true);
+        else if (usableCooldown(timing)) cooldown.SetCooldown(timing.start, timing.duration, timing.rate);
         else cooldown.Clear();
     }, sameCooldown) ?? attachRef(scope, node.props.ref, cooldown);
 }
@@ -1279,7 +1315,8 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
 function rejectProtectedElement(node: UIElement, options: NativeViewOptions | undefined): Failure | undefined {
     if (options?.unprotectedOnly !== true) return;
     if (node.kind === "slot" || node.kind === "portal" || node.kind === "frame" && node.props.secureStateHandler === true
-        || node.kind === "button" && (node.props.secureAction !== undefined || node.props.secureMacro !== undefined || node.props.secureUnit !== undefined
+        || node.kind === "button" && (node.props.secureAction !== undefined || node.props.secureActionSlot !== undefined
+            || node.props.secureMacro !== undefined || node.props.secureUnit !== undefined
             || options.createButton !== undefined && node.props.unstyled !== true)
         || node.kind === "scrollview" && options.scrollArea !== undefined) {
         return protectedCombatView;
@@ -1724,7 +1761,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
                 return failure ?? ok({ logical: row });
             }
             if ((tree.kind === "frame" || tree.kind === "button" && tree.props.secureAction === undefined
-                && tree.props.secureMacro === undefined && tree.props.secureUnit === undefined)
+                && tree.props.secureActionSlot === undefined && tree.props.secureMacro === undefined && tree.props.secureUnit === undefined)
                 && tree.props.directKeyedLayout === true && tree.props.anchor === undefined && tree.props.style?.position !== "absolute"
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
                 // Keep the item detached until the keyed reconciler publishes its order.

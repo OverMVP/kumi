@@ -1,10 +1,12 @@
 import { fail, ok, type Result } from "../src/result";
 import type { OwnedReadonlyArray } from "../src/owned-collections";
-import { createdWithSecureStateHandler } from "./frames";
+import { currentScope } from "../src/reactive-scope";
+import { createdWithSecureStateHandler, type Frame } from "./frames";
+import { hookScript } from "./native-hooks";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal } from "./native";
 import {
-    attributeName, installSecure, positiveInteger, readableArray, scriptOf, secureFrame, secureUpdate, type SecureButton,
+    attributeName, installSecure, missingInput, positiveInteger, readableArray, scriptOf, secureFrame, secureUpdate, type SecureButton,
     type SecureFrame, type SecureInstallation, type SecureOptions, type SecureTransaction,
 } from "./secure-transaction";
 
@@ -16,6 +18,14 @@ export interface SecureActionPagingOptions extends SecureOptions {
     buttons: readonly SecureButton[];
     slotsPerPage: number;
     macroCondition: string;
+    /** Called with the page the driver selected, also in combat, so unprotected visuals can follow the buttons. */
+    onPage?(this: void, page: number): void;
+}
+
+// The client's state driver stores numeric states as numbers.
+function readPage(value: unknown): number | undefined {
+    const page = reveal(value);
+    return typeof page === "number" && page > 0 && Math.floor(page) === page ? page : undefined;
 }
 
 const childState = "_childupdate-actionpage";
@@ -98,7 +108,8 @@ export function secureActionPaging(this: void, header: SecureFrame, options: Sec
         || buttons.length > slotsPerPage || new Set(buttons).size !== buttons.length || !isMacroCondition(macroCondition)) {
         return fail("Secure paging requires distinct buttons, a page size and a readable macro condition");
     }
-    return installSecure(header, driverKey("page"), options, ["paging", slotsPerPage, macroCondition, ...buttons], (transaction, dispose, update) => {
+    return installSecure(header, driverKey("page"), options, ["paging", slotsPerPage, macroCondition, options.onPage ?? missingInput, ...buttons],
+        (transaction, dispose, update) => {
         const valid = secureFrame(header, true);
         if (!valid.ok) return valid;
         if (!hasSecureStateHandler(header)) {
@@ -113,18 +124,33 @@ export function secureActionPaging(this: void, header: SecureFrame, options: Sec
         const body = `self:SetAttribute("action", self:GetAttribute("index") + (message - 1) * ${slotsPerPage})`;
         for (let index = 0; index < buttons.length; index++) {
             const button = buttons[index];
-            const action = transaction.capture(button, "action");
-            if (!action.ok) return action;
             const position = transaction.write(button, "index", index + 1);
             if (!position.ok) return position;
             const updateChild = transaction.write(button, childState, body);
             if (!updateChild.ok) return updateChild;
+            // Undo runs in reverse: the slot comes back before the handler leaves, so a button that watches the
+            // handler sees its own slot again when the paging lets go.
+            const action = transaction.capture(button, "action");
+            if (!action.ok) return action;
         }
         const page = transaction.write(header, "state-page");
         if (!page.ok) return page;
         const handler = transaction.write(header, pageState, pageBody);
         if (!handler.ok) return handler;
         const registered = registerSecureStateDriver(transaction, header, "page", macroCondition);
-        return registered.ok ? ok(driver(header, "page", macroCondition, dispose, update)) : registered;
+        if (!registered.ok) return registered;
+        const onPage = options.onPage;
+        if (onPage !== undefined) {
+            const observed = hookScript(header as Frame, "OnAttributeChanged", (_self, name, value) => {
+                if (name !== "state-page") return;
+                const page = readPage(value);
+                if (page !== undefined) onPage(page);
+            }, options.scope ?? currentScope());
+            if (!observed.ok) return observed;
+            transaction.defer(observed.value);
+            const initial = readPage(header.GetAttribute("state-page"));
+            if (initial !== undefined) onPage(initial);
+        }
+        return ok(driver(header, "page", macroCondition, dispose, update));
     });
 }

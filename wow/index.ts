@@ -50,7 +50,7 @@ export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
-export { hookScript, hookSecureMethod } from "./native-hooks";
+export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
 export type { ElementTooltipPort, NativeElementEventHost } from "./element-events";
@@ -76,6 +76,7 @@ export { configureAnimations, createAnimation, createTicker, playWhileVisible, u
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { statusBarValue } from "./status-bar";
+export { cooldownDuration } from "./cooldown-duration";
 export { applyFrameScale, mountNative, mountNativeRangeArt } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
 export type { NativeLayoutDiagnostics } from "./layout-view";
@@ -94,6 +95,7 @@ export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type Plug
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
 export { onCleanup, tryUseEvent, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
 export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
+export { useKeyCapture, type KeyCaptureOptions } from "./key-capture";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;

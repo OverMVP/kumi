@@ -46,6 +46,8 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use `statusbar smooth` for native value interpolation and a reactive `resetKey` for source changes. Keep opaque range bindings stable between range events. Supply the app theme's `reduceMotion` policy so bars can stop interpolation.
 - Use `setTextureFill` for repeating native fill textures so the sampling mode and tile flags agree.
 - Paint square CSS fills and backgrounds directly to the frame edges. Explicit radius zero can select a host one-pixel outline. Align rounded outlines, fills and backgrounds with matching host pixel art. Use a radius mask on rounded backgrounds when the style leaves `mask-image` unset.
+- Use `secureActionSlot` for action bar buttons and `secureActionPaging` with `onPage` for paged bars. Keep their icons and cooldowns in a separate `combatUpdates: true` view, and pass secret-capable cooldowns as `cooldownDuration` boxes.
+- Use `useKeyCapture` for a full-screen quick keybind mode. It releases the keyboard on hide and in combat.
 - Use frame-scoped `useHotkeys` for passive UI shortcuts, `Bindings.xml` for player-assigned commands, and secure binding APIs for protected actions. Keep Escape on the shared dismissal stack.
 - For `window.mount: "staged"`, keep the settings tree unprotected. `open()` acknowledges a cold request. Use `isOpening` for the loader and `isOpen` for visibility, and scope work so a discarded mount can release it.
 - Wrap an unprotected `RouterView` in `Suspense` to stage later page mounts. Keep the window shell and initial window loader outside the boundary, and use the render slot for the routed content.

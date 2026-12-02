@@ -10,7 +10,10 @@ import type { Button } from "./frames";
 import { readLayoutValue } from "./layout-view";
 import { api, isSecret, reveal } from "./native";
 import { createProtectedLayoutUpdate } from "./protected-layout";
+import { hookScript } from "./native-hooks";
 import { readableApi } from "./readable-api";
+import { setRawField } from "./lua-table";
+import { positiveInteger } from "./secure-transaction";
 
 type Receive = (this: void) => Result<boolean> | void;
 type DropButton = Button & {
@@ -241,4 +244,122 @@ export function bindButtonMove(button: Button, scope: RuntimeScope,
         button.SetScript("OnDragStop", undefined);
     });
     return cleanup.ok ? undefined : cleanup;
+}
+
+// A generous bound above the client's highest action slot that still rejects garbage values.
+const highestActionSlot = 1000;
+const pagingHandler = "_childupdate-actionpage";
+
+function validActionSlot(slot: unknown): slot is number {
+    return positiveInteger(slot) && slot <= highestActionSlot;
+}
+
+/** The client's Lock Action Bars setting keeps actions in place unless the pickup modifier is held. */
+function canPickUpAction() {
+    if (!unlockedActionSlot()) return false;
+    return reveal(api.C_CVar?.GetCVarBool("lockActionBars")) !== true || api.IsModifiedClick?.("PICKUPACTION") === true;
+}
+
+/**
+ * Turn a secure button into an action bar button for one slot. Without a valid slot the button has no action type,
+ * so a click can never fall back to slot 1. Once `secureActionPaging` owns the button, the paging moves its slot and
+ * the binding must stay unchanged. Pickup and placement run outside combat.
+ */
+export function bindSecureActionSlot(button: Button, scope: RuntimeScope, source: Binding<number | undefined>): Failure | undefined {
+    const target = button as SecureButton & { GetAttribute(this: object, key: string): unknown };
+    target.SetAttribute("checkselfcast", true);
+    target.SetAttribute("checkfocuscast", true);
+    target.SetAttribute("checkmouseovercast", true);
+    // Addon buttons never receive the client's mouse-press flag (Blizzard_FrameXML/SecureTemplates.xml), so an unset
+    // useOnKeyDown would follow the key-down CVar and act on the press, casting on every drag. Act on release instead.
+    // Key-down binds use a named button with secureOverrideBindings and secureKeyPress.
+    target.SetAttribute("useOnKeyDown", false);
+    button.RegisterForClicks("AnyUp");
+    button.RegisterForDrag("LeftButton", "RightButton");
+
+    let current: number | undefined;
+    let pending: number | undefined;
+    let hovering = false;
+
+    function apply(): Failure | undefined {
+        const next = pending;
+        const assigned = reveal(target.GetAttribute("action"));
+        // A paged button keeps its slot; the change applies when the paging releases the button.
+        if (target.GetAttribute(pagingHandler) !== undefined) return undefined;
+        const type = reveal(target.GetAttribute("type"));
+        if (assigned === next && (next === undefined ? type === undefined : type === "action")) return undefined;
+        if (next === undefined) {
+            target.SetAttribute("type", undefined);
+            target.SetAttribute("typerelease", undefined);
+            target.SetAttribute("action", undefined);
+            return undefined;
+        }
+        target.SetAttribute("action", next);
+        target.SetAttribute("typerelease", "actionrelease");
+        target.SetAttribute("type", "action");
+        return undefined;
+    }
+    const write = createProtectedLayoutUpdate(apply, { scope, label: "Secure action slot" });
+    if (!write.ok) return write;
+
+    function tooltip(this: void) {
+        const gameTooltip = api.GameTooltip;
+        if (!hovering || gameTooltip?.SetAction === undefined) return;
+        const anchor = api.GameTooltip_SetDefaultAnchor;
+        if (anchor !== undefined && reveal(api.C_CVar?.GetCVarBool("UberTooltips")) === true) anchor(gameTooltip, button);
+        else gameTooltip.SetOwner(button, "ANCHOR_RIGHT");
+        if (current !== undefined && gameTooltip.SetAction(current) === true) gameTooltip.Show();
+        else gameTooltip.Hide();
+    }
+
+    const hooks = [
+        hookScript(button, "OnAttributeChanged", (_self, name, value) => {
+            // A released paging hands the slot back to the binding, which may have changed meanwhile.
+            if (name === pagingHandler && value === undefined && reveal(target.GetAttribute("action")) !== pending) {
+                const retried = write.value.request();
+                if (!retried.ok) report(retried);
+                return;
+            }
+            if (name !== "action") return;
+            const slot = reveal(value);
+            current = validActionSlot(slot) ? slot : undefined;
+            tooltip();
+        }, scope),
+        hookScript(button, "OnEnter", () => {
+            hovering = true;
+            // The client's tooltip refreshes an owner's UpdateTooltip while it stays hovered, as on Blizzard's buttons.
+            setRawField(button, "UpdateTooltip", tooltip);
+            tooltip();
+        }, scope),
+        hookScript(button, "OnLeave", () => {
+            if (!hovering) return;
+            hovering = false;
+            setRawField(button, "UpdateTooltip", undefined);
+            api.GameTooltip?.Hide();
+        }, scope),
+    ];
+    for (const hook of hooks) if (!hook.ok) return hook;
+    button.SetScript("OnDragStart", () => {
+        if (scope.isActive() && current !== undefined && canPickUpAction()) api.PickupAction?.(current);
+    });
+    target.SetScript("OnReceiveDrag", () => {
+        if (scope.isActive() && current !== undefined && unlockedActionSlot()) api.PlaceAction?.(current);
+    });
+    const cleanup = scope.onDispose(() => {
+        if (hovering) api.GameTooltip?.Hide();
+        hovering = false;
+        setRawField(button, "UpdateTooltip", undefined);
+        button.SetScript("OnDragStart", undefined);
+        target.SetScript("OnReceiveDrag", undefined);
+    });
+    if (!cleanup.ok) return cleanup;
+
+    return bindValue(scope, source, value => {
+        if (isSecret(value)) return;
+        pending = validActionSlot(value) ? value : undefined;
+        // Buttons mount outside combat, so the first slot is in place before paging captures it.
+        // The attribute hook moves `current`, so the tooltip and pickup never run ahead of a deferred write.
+        const result = unlockedActionSlot() ? apply() : write.value.request();
+        if (result !== undefined && !result.ok) report(result);
+    }, (previous, next) => !isSecret(previous) && !isSecret(next) && previous === next);
 }

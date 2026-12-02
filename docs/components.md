@@ -43,10 +43,10 @@ Rules for every component:
 | --- | --- |
 | `div` (or `box`) | A frame for layout. Takes classes, `shown`, `opacity`, `anchor` and events. |
 | `span` (or `text`, `h1`–`h3`) | Text. Set the text with `value` or children. |
-| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions, and `secureUnit` for native targeting. `secureUnitMenu` enables the unit menu and `secureUnitPing` enables the native ping binding on that unit. |
+| `button` | A clickable frame. `onClick`, `checked`, `disabled`, `secureAction` for protected actions, `secureActionSlot` for action bar slots, and `secureUnit` for native targeting. `secureUnitMenu` enables the unit menu and `secureUnitPing` enables the native ping binding on that unit. |
 | `image` | Packed artwork: an imported PNG or a file in `Assets`. |
 | `texture` | A texture from the game, such as an icon FileID, that can change. |
-| `cooldown` | A cooldown swipe for a timing value. |
+| `cooldown` | A cooldown swipe for a timing value or a boxed client duration. `countdown` shows the client's numbers, `edge` and `swipe` shape a recharge timer. |
 | `input` | `type="text"`, `"search"`, `"checkbox"` or `"range"`. |
 | `select` / `option` | A dropdown list. |
 | `scrollview` | A scrolling area. |
