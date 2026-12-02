@@ -285,6 +285,85 @@ export interface AnimationRef<Target> extends AnimationPlayback {
 
 const notMounted = fail("The animated element is not mounted");
 
+class AnimationRefState {
+    private mounted: Result<AnimationControl> = notMounted;
+    private pending: PlayOptions | true | undefined;
+    private speed: number | undefined;
+
+    constructor(private current: AnimationSpec, private readonly options: AnimationRefOptions) {
+        this.pending = options.autoplay ? true : undefined;
+        this.speed = options.speed;
+    }
+
+    attach(target?: AnimationTarget): void {
+        if (this.mounted.ok) this.mounted.value.dispose();
+        if (target === undefined) {
+            this.mounted = notMounted;
+            this.pending = this.options.autoplay ? true : undefined;
+            return;
+        }
+        // The renderer clears the ref when it releases the element.
+        const mounted = build(target, this.current, { ...this.options as OwnedRecord<AnimationRefOptions>, speed: this.speed }, undefined);
+        this.mounted = mounted;
+        if (!mounted.ok) return;
+        const pending = this.pending;
+        if (pending !== undefined) mounted.value.play(pending === true ? undefined : pending);
+        this.pending = this.options.autoplay ? true : undefined;
+    }
+
+    play(options?: PlayOptions): void {
+        if (this.mounted.ok) this.mounted.value.play(options);
+        else this.pending = options ?? true;
+    }
+
+    control(): Result<AnimationControl> {
+        return this.mounted;
+    }
+
+    resume(): void {
+        if (this.mounted.ok) this.mounted.value.resume();
+        else this.pending ??= true;
+    }
+
+    pause(): void {
+        if (this.mounted.ok) this.mounted.value.pause();
+    }
+
+    stop(): void {
+        if (this.mounted.ok) this.mounted.value.stop();
+        else this.pending = undefined;
+    }
+
+    isPlaying(): boolean {
+        return this.mounted.ok && this.mounted.value.isPlaying();
+    }
+
+    set(id: string, patch: StepPatch): Result<void> {
+        if (this.mounted.ok) {
+            const changed = this.mounted.value.set(id, patch);
+            if (!changed.ok) return changed;
+        }
+        const current = this.current;
+        const patched = patchSteps(current.steps, id, patch);
+        if (!patched.ok) return patched;
+        const next = { ...current as OwnedRecord<AnimationSpec>, steps: patched.value.steps };
+        const valid = planAnimation(next);
+        if (!valid.ok) return valid;
+        this.current = next;
+        return ok(undefined);
+    }
+
+    setSpeed(multiplier: number): void {
+        if (!Number.isFinite(multiplier) || multiplier <= 0) return;
+        this.speed = multiplier;
+        if (this.mounted.ok) this.mounted.value.setSpeed(multiplier);
+    }
+
+    length(): number {
+        return this.mounted.ok ? this.mounted.value.length() : lengthOf(this.current);
+    }
+}
+
 /**
  * Animate a JSX element through its `ref`. On a frame the animation moves, scales and fades everything inside it.
  *
@@ -295,77 +374,51 @@ const notMounted = fail("The animated element is not mounted");
  */
 export function useAnimation<const Step extends AnimationStep>(this: void, spec: AnimationSpec<Step>,
     options: AnimationRefOptions = {}): AnimationRef<TargetOf<Step>> {
-    let current: AnimationSpec = spec;
-    let control: Result<AnimationControl> = notMounted;
-    let pending: PlayOptions | true | undefined = options.autoplay ? true : undefined;
-    let speed = options.speed;
-
-    function attach(target: AnimationTarget) {
-        if (control.ok) control.value.dispose();
-        // The element's mount owns the animation: the renderer calls the ref again with nothing on release.
-        control = build(target, current, { ...options as OwnedRecord<NativeAnimationOptions>, speed }, undefined);
-        if (!control.ok) return;
-        if (pending !== undefined) control.value.play(pending === true ? undefined : pending);
-        pending = options.autoplay ? true : undefined;
-    }
-
+    const state = new AnimationRefState(spec, options);
     return {
-        ref: target => {
-            if (target === undefined) {
-                if (control.ok) control.value.dispose();
-                control = notMounted;
-                pending = options.autoplay ? true : undefined;
-            } else {
-                attach(target as AnimationTarget);
-            }
-        },
-        control: () => control,
-        play: playOptions => {
-            if (control.ok) control.value.play(playOptions);
-            else pending = playOptions ?? true;
-        },
-        resume: () => {
-            if (control.ok) control.value.resume();
-            else pending ??= true;
-        },
-        pause: () => { if (control.ok) control.value.pause(); },
-        stop: () => {
-            if (control.ok) control.value.stop();
-            else pending = undefined;
-        },
-        isPlaying: () => control.ok && control.value.isPlaying(),
-        set: (id, patch) => {
-            if (control.ok) {
-                const changed = control.value.set(id, patch);
-                if (!changed.ok) return changed;
-            }
-            const patched = patchSteps(current.steps, id, patch);
-            if (!patched.ok) return patched;
-            const next = { ...current as OwnedRecord<AnimationSpec>, steps: patched.value.steps };
-            const valid = planAnimation(next);
-            if (!valid.ok) return valid;
-            current = next;
-            return ok(undefined);
-        },
-        setSpeed: multiplier => {
-            if (!Number.isFinite(multiplier) || multiplier <= 0) return;
-            speed = multiplier;
-            if (control.ok) control.value.setSpeed(multiplier);
-        },
-        length: () => control.ok ? control.value.length() : lengthOf(current),
+        ref: target => state.attach(target as AnimationTarget | undefined),
+        control: () => state.control(),
+        play: options => state.play(options),
+        resume: () => state.resume(),
+        pause: () => state.pause(),
+        stop: () => state.stop(),
+        isPlaying: () => state.isPlaying(),
+        set: (id, patch) => state.set(id, patch),
+        setSpeed: multiplier => state.setSpeed(multiplier),
+        length: () => state.length(),
     };
 }
 
 /** Play a decorative animation while active, and hide its element when motion is reduced. */
 export function useAnimationWhile<const Step extends AnimationStep>(this: void, spec: AnimationSpec<Step>,
     active: (this: void) => boolean, offset?: number) {
-    const animation = useAnimation(spec);
+    let target: AnimationTarget | undefined;
+    let control: AnimationControl | undefined;
+    let playing = false;
+    const playOptions = offset === undefined ? undefined : { offset };
     const visible = () => active() && !isReducedMotion();
-    watch(visible, playing => {
-        if (playing) animation.play(offset === undefined ? undefined : { offset });
-        else animation.stop();
+
+    function play(region: AnimationTarget) {
+        if (control === undefined) {
+            const created = build(region, spec, {}, undefined);
+            if (!created.ok) return;
+            control = created.value;
+        }
+        control.play(playOptions);
+    }
+
+    watch(visible, enabled => {
+        playing = enabled;
+        if (!enabled) control?.stop();
+        else if (target !== undefined) play(target);
     }, { immediate: true });
-    return { ref: animation.ref, shown: computed(visible) };
+    function ref(this: void, region?: TargetOf<Step>) {
+        control?.dispose();
+        control = undefined;
+        target = region as AnimationTarget | undefined;
+        if (target !== undefined && playing) play(target);
+    }
+    return { ref, shown: computed(visible) };
 }
 
 function lengthOf(spec: AnimationSpec) {

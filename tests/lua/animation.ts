@@ -3,11 +3,14 @@ import { createRuntime } from "../../src/runtime";
 import { finalAlpha, planAnimation, type RegionAnimation } from "../../animation/spec";
 import { cycleAnimation, scaleFactors } from "../../animation/cycle";
 import { easeProgress } from "../../animation/ease";
-import { createAnimation, createTicker, playWhileVisible, useAnimation, type AnimationTarget } from "../../wow/animation";
+import { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation, useAnimationWhile,
+    type AnimationTarget } from "../../wow/animation";
 import * as presets from "../../animation/presets";
 import { createElement } from "../../src/elements";
 import { jsxMap } from "../../src/keyed-list";
+import type { OwnedRecord } from "../../src/owned-collections";
 import { ref as signal } from "../../src/reactivity";
+import { withReactiveScope } from "../../src/reactive-scope";
 import type { Job } from "../../src/scheduler";
 import { mountNative } from "../../wow/view";
 import { api } from "../../wow/native";
@@ -367,11 +370,63 @@ early.ref(asTarget(target));
 check(target.groups.length === 1 && target.groups[0].playing, "pending play runs on mount");
 early.ref(undefined);
 check(!target.groups[0].playing && !early.control().ok, "release disposes");
+const detachedStop = early.stop;
+check(detachedStop === early.stop, "an animation method keeps its callback identity");
+const callbacks = Object.keys(early as OwnedRecord<typeof early>);
+check(callbacks.includes("ref") && callbacks.includes("stop") && callbacks.includes("control"),
+    "animation callbacks remain own enumerable properties");
+let intercepted = 0;
+early.stop = () => {
+    intercepted++;
+    detachedStop();
+};
+early.play();
+early.stop();
+const stopped = new MockRegion();
+early.ref(asTarget(stopped));
+check(intercepted === 1 && stopped.groups.length === 1 && !stopped.groups[0].playing,
+    "a replacement callback can call detached stop to cancel pending play");
+early.ref();
 const named = useAnimation({ steps: [{ id: "show", alpha: [0, 1], duration: 0.2 }] });
 check(named.set("show", { delay: 0.5 }).ok, "set before mount");
+named.setSpeed(2);
 const later = new MockRegion();
 named.ref(asTarget(later));
 check(near(later.groups[0].animations[0].last("SetStartDelay")?.[1] as number, 0.5), "mount uses the changed spec");
+const remounted = new MockRegion();
+named.ref(asTarget(remounted));
+check(describe(remounted.groups[0].calls).includes("SetSpeed 2")
+    && near(remounted.groups[0].animations[0].last("SetStartDelay")?.[1] as number, 0.5), "remount keeps the changed spec and speed");
+named.ref();
+
+const pulseScope = runtime.scope();
+const pulsing = signal(true);
+const reducedMotion = signal(true);
+configureAnimations({ motion: () => reducedMotion.value ? "reduced" : "full" });
+const lazy = withReactiveScope(pulseScope, () => useAnimationWhile(presets.pulse(), () => pulsing.value, 0.1));
+check(lazy.ok, "create a conditional animation");
+if (lazy.ok) {
+    const decorative = new MockRegion();
+    lazy.value.ref(asTarget(decorative));
+    check(decorative.groups.length === 0, "reduced motion needs no native animation group");
+    reducedMotion.value = false;
+    runtime.frameJobs.step(true);
+    check(decorative.groups.length === 1 && decorative.groups[0].playing, "first activation creates and plays the group");
+    pulsing.value = false;
+    runtime.frameJobs.step(true);
+    check(!decorative.groups[0].playing, "deactivation stops the group");
+    pulsing.value = true;
+    runtime.frameJobs.step(true);
+    check(decorative.groups.length === 1 && decorative.groups[0].playing, "reactivation reuses the group");
+    const replacement = new MockRegion();
+    lazy.value.ref(asTarget(replacement));
+    check(!decorative.groups[0].playing && replacement.groups.length === 1 && replacement.groups[0].playing,
+        "an active decoration plays on its replacement region");
+    lazy.value.ref();
+    check(!replacement.groups[0].playing, "clearing the ref releases the replacement group");
+}
+pulseScope.dispose();
+configureAnimations({});
 
 // 10. The renderer passes the frame to the ref; children are created inside it and travel with it.
 class MockText extends MockRegion {
