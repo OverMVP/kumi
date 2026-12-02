@@ -321,7 +321,8 @@ impl<'a> Emitter<'a> {
                 if local || simple_path(&receiver) {
                     Ok(format!("({receiver} and {receiver}[{key}])"))
                 } else {
-                    Ok(format!("(function() local target = {receiver}; if target ~= nil then return target[{key}] end; return nil end)()"))
+                    self.tables = true;
+                    Ok(format!("fieldOf({receiver}, {key})"))
                 }
             }
             ("array-index", []) => {
@@ -376,7 +377,8 @@ impl<'a> Emitter<'a> {
                 if simple_path(&target) && (simple_path(&key) || simple_literal(&key)) {
                     return Ok(format!("({target} and {target}[{key}])"));
                 }
-                Ok(format!("(function() local target = {target}; if target ~= nil then return target[{key}] end; return nil end)()"))
+                self.tables = true;
+                Ok(format!("fieldOf({target}, {key})"))
             }
             ("object-keys", []) => {
                 self.tables = true;
@@ -532,6 +534,10 @@ impl<'a> Emitter<'a> {
             ("nullish", []) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
+                if simple_path(&right) || simple_literal(&right) || matches!(right.as_str(), "true" | "false" | "nil") {
+                    self.tables = true;
+                    return Ok(format!("nullishOr({left}, {right})"));
+                }
                 Ok(format!("(function() local value = {left}; if value == nil then return {right} end; return value end)()"))
             }
             ("nullish-or", []) => {
@@ -663,18 +669,26 @@ impl<'a> Emitter<'a> {
         {
             return Ok(format!("copyFields({{}}, {source})"));
         }
-        let mut out = String::from("(function() local object = {}; ");
-        for part in parts {
-            match part {
-                ObjectPart::Field(key, value) => write!(out, "object[{key}] = {value}; ")?,
-                ObjectPart::Spread { source, mode } => match mode {
-                    SpreadMode::Present => write!(out, "copyFields(object, {source}); ")?,
-                    SpreadMode::Nullable => write!(out, "do local source = {source}; if source ~= nil then copyFields(object, source) end end; ")?,
-                    SpreadMode::Structural => write!(out, "copyStructuralFields(object, {source}); ")?,
-                },
+        // Leading fields start the table; each later part wraps it in a helper call. Lua evaluates the arguments left
+        // to right, so the parts keep their source order, and later parts overwrite earlier keys as a spread does.
+        let mut parts = parts.into_iter().peekable();
+        let mut leading = Vec::new();
+        while let Some(ObjectPart::Field(..)) = parts.peek() {
+            if let Some(ObjectPart::Field(key, value)) = parts.next() {
+                leading.push(format!("[{key}] = {value}"));
             }
         }
-        out.push_str("return object end)()");
+        let mut out = if leading.is_empty() { "{}".to_string() } else { format!("{{ {} }}", leading.join(", ")) };
+        for part in parts {
+            out = match part {
+                ObjectPart::Field(key, value) => format!("setField({out}, {key}, {value})"),
+                ObjectPart::Spread { source, mode } => match mode {
+                    SpreadMode::Present => format!("copyFields({out}, {source})"),
+                    SpreadMode::Nullable => format!("copyNullableFields({out}, {source})"),
+                    SpreadMode::Structural => format!("copyStructuralFields({out}, {source})"),
+                },
+            };
+        }
         Ok(out)
     }
 
@@ -1043,13 +1057,13 @@ impl<'a> Emitter<'a> {
         Ok(Some(format!("({} and {path})", guards.join(" and "))))
     }
 
-    fn optional_chain_closure(&mut self, steps: usize, indent: usize) -> Compile<String> {
+    fn optional_chain_steps(&mut self, steps: usize, indent: usize, exit: &str) -> Compile<String> {
         let target = self.expression(indent)?;
-        let mut out = format!("(function() local target = {target}; ");
+        let mut out = format!("local target = {target}; ");
         for _ in 0..steps {
             let (tag, args) = self.record()?;
             if args.first() == Some(&"1") {
-                out.push_str("if target == nil then return nil end; ");
+                write!(out, "if target == nil then {exit} end; ")?;
             }
             match (tag, args.as_slice()) {
                 ("chain-field", ["0" | "1", key]) => {
@@ -1081,7 +1095,7 @@ impl<'a> Emitter<'a> {
                     };
                     write!(out, "local callback = target[{key}]; ")?;
                     if *guard == "1" {
-                        out.push_str("if callback == nil then return nil end; ");
+                        write!(out, "if callback == nil then {exit} end; ")?;
                     }
                     let mut args = self.arguments(count.parse()?, indent)?;
                     if *convention == "self" {
@@ -1092,8 +1106,41 @@ impl<'a> Emitter<'a> {
                 _ => return Err("Invalid native optional chain step".into()),
             }
         }
-        out.push_str("return target end)()");
         Ok(out)
+    }
+
+    fn optional_chain_closure(&mut self, steps: usize, indent: usize) -> Compile<String> {
+        let body = self.optional_chain_steps(steps, indent, "return nil")?;
+        Ok(format!("(function() {body}return target end)()"))
+    }
+
+    /// An optional chain that is a whole statement value: closure-free when the path allows, otherwise a `repeat`
+    /// block that breaks out on a missing step.
+    fn optional_chain_value(&mut self, steps: usize, indent: usize, out: &mut String, target: Option<&str>) -> Compile<()> {
+        let pad = "    ".repeat(indent);
+        let start = self.position();
+        let base = self.expression(indent)?;
+        if simple_path(&base) {
+            if let Some(direct) = self.direct_optional_chain(&base, steps, indent)? {
+                match target {
+                    Some(target) => writeln!(out, "{pad}{target} = {direct}")?,
+                    None => writeln!(out, "{pad}do return {direct} end")?,
+                }
+                return Ok(());
+            }
+        }
+        self.rewind(start);
+        match target {
+            Some(target) => {
+                let body = self.optional_chain_steps(steps, indent + 1, "break")?;
+                writeln!(out, "{pad}do local optionalResult; repeat {body}optionalResult = target until true; {target} = optionalResult end")?;
+            }
+            None => {
+                let body = self.optional_chain_steps(steps, indent + 1, "return nil")?;
+                writeln!(out, "{pad}do {body}return target end")?;
+            }
+        }
+        Ok(())
     }
 
     fn chain_index(&mut self, kind: &str, indent: usize) -> Compile<String> {
@@ -1158,7 +1205,7 @@ impl<'a> Emitter<'a> {
     fn has_scalar_branch(&self) -> bool {
         matches!(
             self.next_opcode(),
-            Some("nullish" | "select" | "optional-call" | "optional-member-call")
+            Some("nullish" | "select" | "optional-call" | "optional-member-call" | "optional-chain")
         )
     }
 
@@ -1213,6 +1260,13 @@ impl<'a> Emitter<'a> {
                         writeln!(out, "{pad}do {setup}return ({call}) end")?;
                     }
                 }
+            }
+            Some("optional-chain") => {
+                let (_, fields) = self.record()?;
+                let [steps] = fields.as_slice() else {
+                    return Err("Invalid native optional chain".into());
+                };
+                self.optional_chain_value(steps.parse()?, indent, out, target)?;
             }
             _ => write_value(out, &pad, &self.expression(indent)?)?,
         }
