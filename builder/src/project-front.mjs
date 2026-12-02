@@ -2526,7 +2526,8 @@ function expression(node) {
         return expression(node.expression);
     }
     if (ts.isConditionalExpression(node)) {
-        emit(luaAlwaysTruthy(checker.getTypeAtLocation(node.whenTrue)) ? "select-truthy" : "select");
+        emit(luaAlwaysTruthy(checker.getTypeAtLocation(node.whenTrue)) ? "select-truthy"
+            : luaAlwaysTruthy(checker.getTypeAtLocation(node.whenFalse)) ? "select-else-truthy" : "select");
         booleanCondition(node.condition);
         expression(node.whenTrue);
         expression(node.whenFalse);
