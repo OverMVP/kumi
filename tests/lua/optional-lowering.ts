@@ -69,3 +69,34 @@ check(jobs?.frameJobs.queue(argument(2)) === 2 && noJobs?.frameJobs.queue(argume
     "A chain ending in a call evaluates it once and skips it with its arguments when the receiver is missing");
 const counterHolder: { counter?: Counter } = { counter: new Counter(4) };
 check(counterHolder.counter?.read() === 4, "A method call in a chain keeps its receiver");
+
+// Object spreads chain helper calls: source order, later keys win, a missing nullable spread adds nothing.
+const order: string[] = [];
+function seen<T>(label: string, value: T): T {
+    order.push(label);
+    return value;
+}
+const baseFields: { a: number; b: number } = seen("init", { a: 1, b: 2 });
+order.length = 0;
+const extra: { c?: number } | undefined = undefined as { c?: number } | undefined;
+const early: { a?: number } = { a: seen("a", 0) };
+const merged = { ...early, z: seen("z", 9), ...seen("base", baseFields), b: seen("b", 5), ...extra, d: seen("d", 4) };
+check(merged.a === 1 && merged.b === 5 && merged.d === 4 && merged.z === 9 && order.join(",") === "a,z,base,b,d",
+    "An object spread keeps evaluation order and lets later parts win");
+
+function placeOf(present: boolean): { x: number } | undefined {
+    return present ? { x: 3 } : undefined;
+}
+function readX(present: boolean) {
+    const value = placeOf(present)?.x;
+    return value;
+}
+check(readX(true) === 3 && readX(false) === undefined, "A statement-level chain on a call result evaluates it once");
+
+check(placeOf(true)?.x === 3 && placeOf(false)?.x === undefined, "Optional access on a call result evaluates the call once");
+let toggles = 0;
+function flagOf(value: boolean | undefined) {
+    toggles++;
+    return value;
+}
+check((flagOf(false) ?? true) === false && (flagOf(undefined) ?? true) === true && toggles === 2, "A nullish fallback with a literal keeps false");
