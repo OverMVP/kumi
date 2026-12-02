@@ -198,6 +198,8 @@ interface NativeProps {
     };
     cooldown: NativeLayout & {
         value?: Binding<CooldownValue | NativeCooldown | undefined>;
+        /** Defer an out-of-flow, addon-owned cooldown without a ref until its first usable timing. */
+        deferMount?: true;
         /** Custom texture for the swipe. With this option the swipe is the sole timer visual unless `countdown` is set. */
         swipeTexture?: string;
         reverse?: boolean;
