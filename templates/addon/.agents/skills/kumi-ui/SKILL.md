@@ -37,13 +37,19 @@ Widgets read stores and compose components:
 export function LootPanel() {
     const loot = useLootStore();
     const { gained } = storeToRefs(loot);
-    return <LootRow label="Gold" value={computed(() => formatMoney(gained.value))} />;
+    return <LootRow label="Gold" value={() => formatMoney(gained.value)} />;
 }
 ```
 
 - On screen all the time: list it in the module's `views`.
 - As a window page: create `src/app/routes/(window)/<name>/page.tsx` with `export const title = "..."` and `export default function Page() { return <LootPanel />; }`.
 - As a plugin page: list `{ path, title, component }` in the module's `pages`.
+
+## Bindings
+
+- Pass changing data as bindings: a ref, a store field from `storeToRefs`, or a getter such as `value={() => formatMoney(gained.value)}`. Never read `.value` once in setup: the value would not update.
+- A getter or an inline `computed(() => …)` in a JSX attribute becomes a light `derived` getter ref. Keep `computed` in a variable only when several readers share it.
+- Mount a rarely shown part only while it is needed, with a keyed list of zero or one item: a hidden element still costs memory.
 
 ## Styles
 
