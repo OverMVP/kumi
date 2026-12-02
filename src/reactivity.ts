@@ -359,6 +359,23 @@ function refreshEffect(node: EffectNode): Failure | undefined {
     return undefined;
 }
 
+/**
+ * A read-only ref over a getter, without a cache: every read runs the getter and tracks what it reads. It suits a
+ * value with one reader, such as a JSX binding, where a computed's node, versions and Result would only add memory.
+ */
+class Derived<T> implements ReadonlyRef<T> {
+    constructor(readonly read: (this: void) => T) {}
+
+    get value(): T {
+        return this.read();
+    }
+}
+
+/** Bind a getter where a ref is expected. Use `computed` for a value several readers share. */
+export function derived<T>(this: void, read: (this: void) => T): ReadonlyRef<T> {
+    return new Derived(read);
+}
+
 export function setupRefKind(value: unknown): "signal" | "computed" | undefined {
     if (value == null || typeof value !== "object") return undefined;
     if (signalFactory.owns(value)) return "signal";
@@ -376,7 +393,8 @@ export function registerRefView<View extends ReadonlyRef<unknown>>(view: View): 
 
 /** @internal Recognize Kumi refs and their views without reading the current value. */
 export function isReactiveRef(value: unknown): value is ReadonlyRef<unknown> {
-    return value !== null && typeof value === "object" && (refViews.has(value) || setupRefKind(value) !== undefined);
+    return value !== null && typeof value === "object"
+        && (value instanceof Derived || refViews.has(value) || setupRefKind(value) !== undefined);
 }
 
 function cleanupFailure(value: unknown): Failure | undefined {
