@@ -1,6 +1,6 @@
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createFrameDriver, createFrameScheduler, type FrameDriver, type FrameLimits, type FrameScheduler } from "./frame-scheduler";
-import type { OwnedReadonlyArray } from "./owned-collections";
+import { ownedArray, type OwnedReadonlyArray } from "./owned-collections";
 import type { ComputedEquality } from "./reactivity";
 
 export type Cancel = (this: void) => void;
@@ -13,6 +13,10 @@ export interface Scheduler {
     frames: FrameScheduler;
     queue: (this: void, job: Job) => void;
     cancel: (this: void, job: Job) => void;
+    /** @internal Queue a reactive task that carries its own queue state. Reactivity uses it to avoid lookups. */
+    enqueue: (this: void, task: ReactiveTask) => void;
+    /** @internal Drop a queued reactive task. */
+    dequeue: (this: void, task: ReactiveTask) => void;
     /** Runs after pending reactive work and the updates it schedules. */
     nextTick: (this: void, job: Job) => void;
 }
@@ -23,20 +27,21 @@ export interface SchedulerOptions extends FrameLimits {
     computedEquals?: ComputedEquality;
 }
 
-interface ReactiveJob {
+/**
+ * A reactive effect as the queue sees it. The queue state lives on the task, so queueing allocates nothing; only a
+ * cascade from inside a running task records a cause for cycle detection.
+ */
+export interface ReactiveTask {
     readonly run: Job;
-    queued?: ReactiveRun;
+    /** @internal */ queued?: boolean;
+    /** @internal */ cause?: ReactiveCause;
+    /** @internal */ batch?: ReactiveBatch;
 }
 interface ReactiveCause {
-    readonly effect: ReactiveJob;
-    readonly previous?: ReactiveCause;
+    readonly task: ReactiveTask;
+    readonly previous: ReactiveCause | undefined;
     readonly attempts: number;
     reported?: true;
-}
-interface ReactiveRun {
-    callback: Job;
-    cause: ReactiveCause;
-    batch: ReactiveBatch;
 }
 interface ReactiveBatch {
     readonly order: number;
@@ -44,81 +49,149 @@ interface ReactiveBatch {
     closed?: { next: ReactiveBatch; callback: Job };
 }
 
-const reaction = { label: "Reactive update" };
+const flushJob = { lane: "user" as const, label: "Reactive flush" };
 const tick = { label: "Next tick" };
 const timerJob = { label: "Scheduled timer" };
+const settleLimit = 100;
+// The time budget is checked after this many tasks: a clock read costs more than a small binding update.
+const budgetStride = 16;
 
 export function createScheduler(clock: Clock, onError?: (this: void, error: Failure) => void, protect: Protect = direct,
     options: SchedulerOptions = {}): Scheduler {
     const frames = createFrameScheduler(options.driver ?? createFrameDriver(clock), options, onError, protect);
-    const effects = new WeakMap<Job, ReactiveJob>();
+    const tasks = new WeakMap<Job, ReactiveTask>();
+    const pending = ownedArray<ReactiveTask>();
+    let head = 0;
+    let flushQueued = false;
     let openBatch: ReactiveBatch = { order: 0, pending: 0 };
     let firstBatch = openBatch;
-    let active: ReactiveRun | undefined;
+    let activeTask: ReactiveTask | undefined;
+    let activeCause: ReactiveCause | undefined;
+    let activeBatch: ReactiveBatch | undefined;
 
     function releaseCallbacks() {
-        while (firstBatch.pending === 0 && firstBatch.closed) {
+        while (firstBatch.pending === 0 && firstBatch.closed !== undefined) {
             const closed = firstBatch.closed;
             firstBatch = closed.next;
             frames.queue(closed, closed.callback, tick);
         }
     }
 
-    function queue(job: Job) {
-        let effect = effects.get(job);
-        if (!effect) {
-            let entry: ReactiveJob;
-            function run(this: void) {
-                const queued = entry.queued;
-                if (!queued) return;
-                entry.queued = undefined;
-                const previous = active;
-                active = queued;
-                const result = protect(queued.callback);
-                active = previous;
-                queued.batch.pending--;
-                releaseCallbacks();
-                return result.ok ? result.value : result;
+    function runTask(task: ReactiveTask): Failure | undefined {
+        if (task.queued !== true) return;
+        task.queued = false;
+        const batch = task.batch as ReactiveBatch;
+        const previousTask = activeTask;
+        const previousCause = activeCause;
+        const previousBatch = activeBatch;
+        activeTask = task;
+        activeCause = task.cause;
+        activeBatch = batch;
+        task.cause = undefined;
+        const result = protect(task.run);
+        activeTask = previousTask;
+        activeCause = previousCause;
+        activeBatch = previousBatch;
+        batch.pending--;
+        releaseCallbacks();
+        if (!result.ok) return result;
+        const value = result.value;
+        return value === undefined ? undefined : value;
+    }
+
+    function flush(): true | void {
+        let count = 0;
+        while (head < pending.length) {
+            const task = pending[head];
+            head++;
+            const failure = runTask(task);
+            if (failure !== undefined) onError?.(failure);
+            count++;
+            if (count >= budgetStride) {
+                count = 0;
+                if (head < pending.length && frames.remainingMs() <= 0) {
+                    compact();
+                    return true;
+                }
             }
-            entry = { run };
-            effects.set(job, entry);
-            effect = entry;
         }
-        const batch = active?.batch ?? openBatch;
-        if (effect.queued) {
-            // An external invalidation refreshes the cause without moving the queued job.
-            if (!active && effect.queued.cause.previous) effect.queued.cause = { effect, attempts: 1 };
-            if (batch.order < effect.queued.batch.order) {
-                // An older batch now also depends on this already queued job.
-                effect.queued.batch.pending--;
-                effect.queued.batch = batch;
+        pending.length = 0;
+        head = 0;
+        flushQueued = false;
+    }
+
+    function compact() {
+        const remaining = pending.length - head;
+        for (let index = 0; index < remaining; index++) pending[index] = pending[head + index];
+        pending.length = remaining;
+        head = 0;
+    }
+
+    function enqueue(task: ReactiveTask) {
+        const batch = activeBatch === undefined ? openBatch : activeBatch;
+        if (task.queued === true) {
+            // An external invalidation restarts the cause of a task that is already waiting.
+            if (activeTask === undefined) task.cause = undefined;
+            const current = task.batch as ReactiveBatch;
+            if (batch.order < current.order) {
+                // An older batch now also depends on this already queued task.
+                current.pending--;
+                task.batch = batch;
                 batch.pending++;
             }
             return;
         }
-        // Count returns to this effect along the causal chain, including across frames.
-        let previous = active?.cause;
-        while (previous && previous.effect !== effect) previous = previous.previous;
-        if (previous?.attempts === 100) {
-            if (!previous.reported) {
-                previous.reported = true;
-                onError?.(fail("Reactive updates did not settle"));
+        if (activeTask !== undefined) {
+            // Count returns to this task along the causal chain, including across frames.
+            if (activeCause === undefined) activeCause = { task: activeTask, previous: undefined, attempts: 1 };
+            let previous: ReactiveCause | undefined = activeCause;
+            while (previous !== undefined && previous.task !== task) previous = previous.previous;
+            const attempts = previous === undefined ? 1 : previous.attempts + 1;
+            if (previous !== undefined && previous.attempts >= settleLimit) {
+                if (previous.reported !== true) {
+                    previous.reported = true;
+                    onError?.(fail("Reactive updates did not settle"));
+                }
+                return;
             }
-            return;
-        }
-        effect.queued = { callback: job, cause: { effect, previous: active?.cause, attempts: (previous?.attempts ?? 0) + 1 }, batch };
+            task.cause = { task, previous: activeCause, attempts };
+        } else task.cause = undefined;
+        task.queued = true;
+        task.batch = batch;
         batch.pending++;
-        frames.queue(effect.run, effect.run, reaction);
+        pending.push(task);
+        if (!flushQueued) {
+            flushQueued = true;
+            frames.queue(flush, flush, flushJob);
+        }
+    }
+
+    function dequeue(task: ReactiveTask) {
+        if (task.queued !== true) return;
+        task.queued = false;
+        task.cause = undefined;
+        (task.batch as ReactiveBatch).pending--;
+        releaseCallbacks();
+    }
+
+    function taskOf(job: Job): ReactiveTask {
+        let task = tasks.get(job);
+        if (task === undefined) {
+            task = { run: job };
+            tasks.set(job, task);
+        }
+        return task;
+    }
+
+    function queue(job: Job) {
+        enqueue(taskOf(job));
     }
 
     function cancel(job: Job) {
-        const effect = effects.get(job);
-        effects.delete(job);
-        if (!effect?.queued) return;
-        effect.queued.batch.pending--;
-        effect.queued = undefined;
-        frames.cancel(effect.run);
-        releaseCallbacks();
+        const task = tasks.get(job);
+        if (task === undefined) return;
+        tasks.delete(job);
+        dequeue(task);
     }
 
     function after(seconds: number, job: Job) {
@@ -137,7 +210,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         releaseCallbacks();
     }
 
-    return { after, protect, frames, queue, cancel, nextTick };
+    return { after, protect, frames, queue, cancel, enqueue, dequeue, nextTick };
 }
 
 export type RoutineStep = Job | { wait: number };
