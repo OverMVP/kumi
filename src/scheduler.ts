@@ -46,6 +46,7 @@ interface ReactiveBatch {
 
 const reaction = { label: "Reactive update" };
 const tick = { label: "Next tick" };
+const timerJob = { label: "Scheduled timer" };
 
 export function createScheduler(clock: Clock, onError?: (this: void, error: Failure) => void, protect: Protect = direct,
     options: SchedulerOptions = {}): Scheduler {
@@ -122,7 +123,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
 
     function after(seconds: number, job: Job) {
         const key = {};
-        const timer = clock(seconds, () => { frames.queue(key, job); });
+        const timer = clock(seconds, () => { frames.queue(key, job, timerJob); });
         return () => {
             timer();
             frames.cancel(key);
