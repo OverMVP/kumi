@@ -4,6 +4,7 @@ const MAX_UPVALUES: usize = 60;
 const MAX_LOCALS: usize = 200;
 const MAX_REGISTERS: usize = 250;
 pub const LIFTED_OPERAND_PREFIX: &str = "__op";
+pub const INLINE_OPERAND_PREFIX: &str = "(select(1, (";
 
 fn is_lifted_operand(name: &str) -> bool {
     name.strip_prefix(LIFTED_OPERAND_PREFIX)
@@ -200,6 +201,7 @@ struct Function {
     locals: usize,
     operands: usize,
     nested_tokens: usize,
+    inline_operands: usize,
 }
 
 impl Function {
@@ -210,6 +212,7 @@ impl Function {
             locals: 0,
             operands: 0,
             nested_tokens: 0,
+            inline_operands: 0,
         }
     }
 }
@@ -227,6 +230,8 @@ struct BudgetSnapshot {
     cursor: usize,
     locals: usize,
     nested_tokens: usize,
+    inline_operands: usize,
+    has_lifted_operand: bool,
 }
 
 struct Parser<'a> {
@@ -339,18 +344,21 @@ impl<'a> Parser<'a> {
 
     fn budget_snapshot(&self, declaring_operand: bool) -> Option<BudgetSnapshot> {
         let function = self.functions.last().expect("active function");
-        (self.check_operand_budget && (declaring_operand || function.operands != 0)).then_some(
-            BudgetSnapshot {
-                cursor: self.cursor,
-                locals: function.locals,
-                nested_tokens: function.nested_tokens,
-            },
-        )
+        self.check_operand_budget.then_some(BudgetSnapshot {
+            cursor: self.cursor,
+            locals: function.locals,
+            nested_tokens: function.nested_tokens,
+            inline_operands: function.inline_operands,
+            has_lifted_operand: declaring_operand || function.operands != 0,
+        })
     }
 
     fn check_budget(&mut self, before: Option<BudgetSnapshot>) {
         if let Some(before) = before {
             let function = self.functions.last().expect("active function");
+            if !before.has_lifted_operand && before.inline_operands == function.inline_operands {
+                return;
+            }
             let tokens =
                 self.cursor - before.cursor - (function.nested_tokens - before.nested_tokens);
             // Count all syntax in the current expression as potential register use, including
@@ -640,6 +648,20 @@ impl<'a> Parser<'a> {
             self.expect(")")?;
         } else {
             let name = self.name()?;
+            if self.check_operand_budget
+                && name == "select"
+                && matches!(
+                    self.tokens.get(self.cursor..self.cursor + 7),
+                    Some([open, index, comma, value_open, name, value_close, close])
+                        if [open.text, index.text, comma.text, value_open.text, value_close.text, close.text]
+                            == ["(", "1", ",", "(", ")", ")"] && name.kind == Kind::Name && name.text.starts_with("v_")
+                )
+            {
+                self.functions
+                    .last_mut()
+                    .expect("active function")
+                    .inline_operands += 1;
+            }
             self.reference(name)?;
         }
         loop {
@@ -713,6 +735,21 @@ mod tests {
             );
             assert_eq!(fits_operand_budget(&lua, 0), count == 194);
         }
+    }
+
+    #[test]
+    fn operand_budget_counts_enclosing_call_for_inline_snapshot() {
+        let locals = names(198).join(", ");
+        let arguments = vec!["0"; 28].join(", ");
+        let unsafe_lua =
+            format!("local v_value, {locals}\nreturn sink({arguments}, (select(1, (v_value))))");
+        let legacy_lua = format!("local v_value, {locals}\nreturn sink({arguments}, v_value)");
+        assert!(!fits_operand_budget(&unsafe_lua, 0));
+        assert!(fits_operand_budget(&legacy_lua, 0));
+        assert!(fits_operand_budget(
+            "local v_value\nreturn sink((select(1, (v_value))))",
+            0
+        ));
     }
 
     #[test]
