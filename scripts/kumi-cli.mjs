@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { constants, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -49,7 +49,23 @@ function init(destination) {
     }
     mkdirSync(target);
     copy(template, target);
+    linkClaudeSkills(target);
     console.log(`Created ${addon}. Run npm install, then npm run check and npm run build from its directory.`);
+}
+
+/** `.agents/skills` is the project's one skills folder; Claude Code finds it through a `.claude/skills` link. */
+function linkClaudeSkills(project) {
+    const skills = join(project, ".agents", "skills");
+    if (!existsSync(skills)) return;
+    const link = join(project, ".claude", "skills");
+    if (existsSync(link)) return;
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    try {
+        if (process.platform === "win32") symlinkSync(skills, link, "junction");
+        else symlinkSync(join("..", ".agents", "skills"), link, "dir");
+    } catch (error) {
+        console.warn(`Could not link .claude/skills to .agents/skills (${error.message}). Create the link by hand to use the skills in Claude Code.`);
+    }
 }
 
 function run(command, args, env) {

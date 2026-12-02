@@ -47,4 +47,4 @@ Code in a feature depends in one direction: `ui/widgets → model → services �
 ## Learn more
 
 - [Kumi guides](https://github.com/OverMVP/kumi/tree/main/docs)
-- `AGENTS.md` and `.claude/skills/` for AI coding agents
+- `AGENTS.md` and `.agents/skills/` for AI coding agents
