@@ -21,6 +21,7 @@ Animate text with alpha: `fadeIn`, `flash`, `pulse`, `glimmer`. Scale presets su
 `useAnimation(spec)` returns a `ref` for the element and `play()`. Pass `{ autoplay: true }` to play when the element mounts.
 
 Use `useAnimationWhile(spec, active)` from `@kumi/wow` for decorative motion controlled by reactive state. Pass its `ref` and `shown` to the same JSX element. It stops the animation and hides that element when `active()` returns false or Reduce Motion is enabled.
+The native animation group is created on first play and reused while the element stays mounted.
 
 ## Sliding between positions
 
