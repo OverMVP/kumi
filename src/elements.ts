@@ -259,6 +259,11 @@ interface NativeProps {
          */
         secureActionSlot?: Binding<number | undefined>;
         /**
+         * The global name of a secure button that receives this button's clicks with the same mouse button, such as a
+         * hidden Blizzard pet or stance button. The target must exist when the button mounts.
+         */
+        secureClickTarget?: string;
+        /**
          * A global frame name, for click bindings such as `SetOverrideBindingClick` and `secureOverrideBindings`.
          * Keep it unique to the addon; the client points the name at the newest frame that takes it.
          */

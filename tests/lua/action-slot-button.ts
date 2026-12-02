@@ -2,13 +2,14 @@ import { ref } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
-import { bindSecureActionSlot } from "../../wow/action-button";
+import { bindSecureActionSlot, bindSecureClickTarget } from "../../wow/action-button";
 import type { Button } from "../../wow/frames";
 import { hookSecureFunction } from "../../wow/native-hooks";
 
 declare function loadstring(this: void, code: string): (this: void) => SlotMock;
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
+declare const _G: object;
 
 interface SlotMock {
     button: Button;
@@ -211,4 +212,10 @@ const picked = mock.picked();
 mock.page(30);
 mock.fire("OnDragStart", "LeftButton");
 check(pressed === 12 && mock.picked() === picked, "A disposed scope stops its hooks and drag handling");
+(_G as Record<string, unknown>).PetActionButton1 = {};
+const forwarded = mock.button;
+check(bindSecureClickTarget(forwarded, "MissingPetButton") !== undefined, "A missing click target fails at mount");
+check(bindSecureClickTarget(forwarded, "PetActionButton1") === undefined && mock.attribute("type") === "click"
+    && mock.attribute("clickbutton") === (_G as Record<string, unknown>).PetActionButton1 && mock.clicks() === "AnyUp",
+    "A click target forwards release clicks to the named button");
 print("action-slot-button: " + checks + " checks passed");
