@@ -46,6 +46,7 @@ Call hooks during the setup of a component or a store. They stop when the compon
 | `useFramePixel(readScale)` | Returns `{ pixel, bind, refresh }`. Pass `bind` as the owned frame's ref and read its reactive scale in `readScale`. |
 | `useSlashCommand(["/myaddon"], handler)` | Registers a slash command. |
 | `useHotkeys(actions, options)` | Runs shortcuts for a visible frame or listens for player-assigned WoW binding commands. |
+| `useKeyCapture(onKey, options)` | Receives every key, mouse button and wheel step on a shown frame as a binding chord, for a quick keybind mode. |
 | `onCleanup(fn)` | Runs `fn` when the component or store goes away. |
 | `useWindow()` | Opens, closes and navigates the addon window. |
 | `usePlugins()` | Lists plugins and turns them on or off. |

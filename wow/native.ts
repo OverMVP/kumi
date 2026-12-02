@@ -42,6 +42,7 @@ interface LegacyGlobals {
         SetItemByID(this: object, itemId: number): void;
         SetSpellByID(this: object, spellId: number): void;
         SetToyByItemID?(this: object, itemId: number): boolean;
+        SetAction?(this: object, slot: number): boolean;
         SetText(this: object, text: string): void;
         Show(this: object): void;
         Hide(this: object): void;
@@ -120,6 +121,20 @@ interface LegacyGlobals {
     RegisterStateDriver(this: void, frame: SecureFrame, state: string, macroCondition: string): void;
     UnregisterStateDriver(this: void, frame: SecureFrame, state: string): void;
     SetOverrideBindingClick(this: void, owner: SecureFrame, priority: boolean, key: string, button: string, mouseButton?: string): void;
+    SetOverrideBinding?(this: void, owner: SecureFrame, priority: boolean, key: string, command?: string): void;
+    // Action slots and key bindings. The client restricts several of these in combat.
+    PickupAction?(this: void, slot: number): void;
+    PlaceAction?(this: void, slot: number): void;
+    GetActionInfo?(this: void, slot: number): LuaMultiReturn<[kind?: string | SecretValue<string>, id?: number | string | SecretValue<number | string>, subType?: string]>;
+    IsModifiedClick?(this: void, action?: string): boolean;
+    GetBindingKey?(this: void, command: string): LuaMultiReturn<[...keys: string[]]>;
+    GetBindingAction?(this: void, key: string, checkOverride?: boolean): string;
+    GetBindingText?(this: void, key: string, prefix?: string | boolean, abbreviate?: boolean): string;
+    SetBinding?(this: void, key: string, command?: string, mode?: number): boolean;
+    SaveBindings?(this: void, which: number): void;
+    LoadBindings?(this: void, which: number): void;
+    GetCurrentBindingSet?(this: void): number;
+    GameTooltip_SetDefaultAnchor?(this: void, tooltip: object, parent: FrameParent): void;
     ClearOverrideBindings(this: void, owner: SecureFrame): void;
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }

@@ -12,6 +12,7 @@ import { protectNative } from "./protect";
 type Callback = (this: void, self: Frame, ...args: unknown[]) => void;
 type Install = (this: void, dispatch: Callback) => void;
 type SecureHook = (this: void, frame: Frame, method: string, dispatch: Callback) => void;
+type GlobalHook = (this: void, name: string, dispatch: Callback) => void;
 type MethodKeys<Native> = {
     [Key in keyof Native]-?: NonNullable<Native[Key]> extends (this: infer Receiver, ...args: never[]) => unknown
         ? Receiver extends object ? Key : never
@@ -38,6 +39,7 @@ declare function setmetatable<T extends object>(this: void, table: T, metatable:
 
 const scripts = weakKeys({});
 const methods = weakKeys({});
+const functions: Slots = {};
 
 function nativeFailure(problem: unknown) {
     const reason = reveal(problem);
@@ -82,50 +84,55 @@ function dispatcher(entry: Entry): Callback {
     };
 }
 
+/** Subscribe to an installed hook or install one native hook that serves every later listener. */
+function attach(slots: Slots, key: string, scope: RuntimeScope, callback: Callback, prepare: (this: void) => Result<Install>): Result<Cancel> {
+    const existing = slots[key];
+    if (existing === false) return fail("An earlier native hook install could not be confirmed");
+    if (existing !== undefined) {
+        if (!existing.installed) return fail("The native hook is being installed");
+        return subscribe(existing, scope, callback);
+    }
+    const prepared = prepare();
+    if (!prepared.ok) return prepared;
+    const entry: Entry = { installed: false, listeners: ownedSet<Listener>() };
+    const registered = subscribe(entry, scope, callback);
+    if (!registered.ok) return registered;
+    slots[key] = entry;
+    const [installed, problem] = protectNative(() => prepared.value(dispatcher(entry)));
+    if (!installed) {
+        slots[key] = false;
+        registered.value();
+        return nativeFailure(problem);
+    }
+    entry.installed = true;
+    if (!scope.isActive()) {
+        registered.value();
+        return fail("The hook scope closed during installation");
+    }
+    return registered;
+}
+
 function register(registry: object, frame: Frame, key: string, callback: Callback, scope: RuntimeScope | undefined,
     prepare: (this: void) => Result<Install>): Result<Cancel> {
     if (scope === undefined || !scope.isActive()) return fail("Native hooks require an active scope");
     const [readable, result] = protectNative(() => {
         if (!canAccessRegion(frame)) return fail("Frame is inaccessible");
         let slots = rawget(registry, frame);
-        const existing = slots?.[key];
-        if (existing === false) return fail("An earlier native hook install could not be confirmed");
-        if (existing !== undefined) {
-            if (!existing.installed) return fail("The native hook is being installed");
-            return subscribe(existing, scope, callback);
-        }
-
-        const lockdown = reveal(api.InCombatLockdown());
-        const [protectedState] = frame.IsProtected();
-        const protectedFrame = reveal(protectedState);
-        if (typeof lockdown !== "boolean" || typeof protectedFrame !== "boolean") {
-            return fail("Frame protection or combat lockdown is unreadable");
-        }
-        if (lockdown && protectedFrame) return fail("Cannot install a hook on a protected frame in combat; retry out of combat");
-
-        const prepared = prepare();
-        if (!prepared.ok) return prepared;
-        const entry: Entry = { installed: false, listeners: ownedSet<Listener>() };
-        const registered = subscribe(entry, scope, callback);
-        if (!registered.ok) return registered;
         if (slots === undefined) {
             // The native hook owns the live entry. A listener may itself close over the frame.
             slots = setmetatable<Slots>({}, { __mode: "v" });
             rawset(registry, frame, slots);
         }
-        slots[key] = entry;
-        const [installed, problem] = protectNative(() => prepared.value(dispatcher(entry)));
-        if (!installed) {
-            slots[key] = false;
-            registered.value();
-            return nativeFailure(problem);
-        }
-        entry.installed = true;
-        if (!scope.isActive()) {
-            registered.value();
-            return fail("The hook scope closed during installation");
-        }
-        return registered;
+        return attach(slots, key, scope, callback, () => {
+            const lockdown = reveal(api.InCombatLockdown());
+            const [protectedState] = frame.IsProtected();
+            const protectedFrame = reveal(protectedState);
+            if (typeof lockdown !== "boolean" || typeof protectedFrame !== "boolean") {
+                return fail("Frame protection or combat lockdown is unreadable");
+            }
+            if (lockdown && protectedFrame) return fail("Cannot install a hook on a protected frame in combat; retry out of combat");
+            return prepare();
+        });
     });
     return readable ? result : nativeFailure(result);
 }
@@ -146,6 +153,7 @@ export function hookScript(this: void, frame: Frame, script: keyof CommonScripts
     });
 }
 
+/** Run after a native button's click script, with the mouse button and press phase, while its owner scope is active. */
 export function hookButtonClick(this: void, button: Button,
     callback: (this: void, self: Button, button: string, down: boolean) => void, scope: RuntimeScope): Result<Cancel> {
     return register(scripts, button, "OnClick", callback as Callback, scope, () => {
@@ -165,4 +173,20 @@ export function hookSecureMethod<Native extends Frame, Method extends MethodKeys
         if (typeof reveal(frame[method]) !== "function") return fail("Frame does not support the method");
         return ok<Install>(dispatch => hook(frame, method, dispatch));
     });
+}
+
+/**
+ * Observe a global function after it runs without changing its results, such as the client's action binding
+ * handlers. The callback receives the function's arguments. One native hook serves every listener.
+ */
+export function hookSecureFunction(this: void, name: string, callback: (this: void, ...args: unknown[]) => void,
+    ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
+    if (ownerScope === undefined || !ownerScope.isActive()) return fail("Native hooks require an active scope");
+    const [readable, result] = protectNative(() => attach(functions, name, ownerScope, callback as Callback, () => {
+        const hook = reveal(rawField<GlobalHook>(api, "hooksecurefunc"));
+        if (typeof hook !== "function") return fail("hooksecurefunc is unavailable");
+        if (typeof reveal(rawField(api, name)) !== "function") return fail("Global function is unavailable: " + name);
+        return ok<Install>(dispatch => hook(name, dispatch));
+    }));
+    return readable ? result : nativeFailure(result);
 }
