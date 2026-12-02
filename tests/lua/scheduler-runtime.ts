@@ -1,4 +1,4 @@
-import { createFrameScheduler, type FrameStep } from "../../src/frame-scheduler";
+import { createFrameScheduler, type FrameDriver, type FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
 import { fail, ok, type Protect } from "../../src/result";
 import { createScheduler, type Job } from "../../src/scheduler";
@@ -283,6 +283,26 @@ function checkInheritedFrameBudget() {
     check(Number.isNaN(frames.remainingMs()), "An invalid parent clock remains invalid");
 }
 
+const protect: Protect = run => ok(run());
+
+function checkRuntimeFrameLimits() {
+    let step: FrameStep | undefined;
+    const driver: FrameDriver = {
+        nowMs: () => 0,
+        start(next: FrameStep) {
+            step = next;
+            return () => { step = undefined; };
+        },
+    };
+    const runtime = createRuntime(() => () => undefined, () => undefined, protect, { driver, maxJobs: 20 });
+    let runs = 0;
+    for (let index = 0; index < 30; index++) runtime.frameJobs.queue(index, () => { runs++; });
+    step?.();
+    check(runs === 20 && runtime.frameLimits.maxJobs === 20, "A runtime runs its configured jobs per frame and exposes its limits");
+    const fallback = createRuntime(() => () => undefined, () => undefined, protect, { driver });
+    check(fallback.frameLimits.maxJobs === undefined, "A runtime without limits keeps the scheduler defaults");
+}
+
 function checkFaultyFrameObservers() {
     const observed: string[] = [];
     let runs = 0;
@@ -320,3 +340,4 @@ checkTickOrder();
 checkCycles();
 checkSharedFrameBudget();
 checkInheritedFrameBudget();
+checkRuntimeFrameLimits();

@@ -67,7 +67,10 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
             };
         },
     };
-    const runtime = createRuntime(clock, report, protect, { driver, computedEquals: secretSafeEquals });
+    // The view's own scheduler runs inside one host job, with the host's per-frame limits.
+    const runtime = createRuntime(clock, report, protect, {
+        ...host.frameLimits as OwnedRecord<typeof host.frameLimits>, driver, computedEquals: secretSafeEquals,
+    });
 
     function refreshMounted(mounted: Mount) {
         if (measure) {
