@@ -13,6 +13,8 @@ npm run link -- "<game>/_forever_/Interface/AddOns"   # once
 
 Then `/reload` in the game. Lua errors appear in BugSack or the default error frame.
 
+The build compiles the `kumi-pack` compiler with Cargo the first time. If `cargo` is missing, install Rust or add `~/.cargo/bin` to `PATH`.
+
 ## Reading errors
 
 Errors name `file:line:column`. Fix the first one and rerun.
