@@ -29,7 +29,7 @@ export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Bind
     let previous: T | undefined;
     let initialized = false;
     // The effect run is already protected: apply runs untracked inside it, so an update allocates no closure.
-    const subscription = scope.watchEffect(() => {
+    const failure = scope.bindEffect(() => {
         const next = ref.value;
         let current: T;
         if (typeof next === "object" && "ok" in next) {
@@ -51,5 +51,5 @@ export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Bind
         }
         resumeTracking(outer);
     });
-    return subscription.ok ? undefined : subscription;
+    return failure;
 }

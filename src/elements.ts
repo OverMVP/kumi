@@ -7,7 +7,7 @@ import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
-import type { ReadonlyRef } from "./reactivity";
+import { derived, type ReadonlyRef } from "./reactivity";
 import type { Failure, Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import type { StyleVariables } from "./style-variables";
@@ -367,7 +367,19 @@ type WithStyleClasses<Props> = Props extends { className?: string }
     ? Omit<Props, "className"> & { className?: ClassNames }
     : Props;
 
-export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: WithStyleClasses<IntrinsicProps[Tag]> & { key?: ElementKey } };
+/** A bindable prop also takes a getter, as in `width={() => size()}`. createElement wraps it with `derived`. */
+type GetterOf<Value> = [Extract<Value, ReadonlyRef<unknown>>] extends [never] ? never
+    : (this: void) => Exclude<Value, ReadonlyRef<unknown> | ((...args: never[]) => unknown)>;
+type AcceptsGetters<Props> = Props extends unknown
+    ? { [Name in keyof Props]: Name extends GetterProp ? Props[Name] | GetterOf<Props[Name]> : Props[Name] }
+    : never;
+type GetterProp = "anchor" | "width" | "height" | "opacity" | "shown" | "nativeScale" | "nativeImageLayers" | "nativeDesaturated"
+    | "verticalGradient" | "src" | "value" | "color" | "fontSize" | "disabled" | "checked" | "secureAction" | "secureActionSlot"
+    | "countdown" | "min" | "max";
+
+export type NativeIntrinsicElements = {
+    [Tag in keyof IntrinsicProps]: AcceptsGetters<WithStyleClasses<IntrinsicProps[Tag]>> & { key?: ElementKey }
+};
 export type NativeTag = keyof NativeIntrinsicElements;
 export type NativeKind<Tag extends NativeTag> = Tag extends "box" | "div" ? "frame"
     : Tag extends HeadingTag | "span" ? "text"
@@ -479,6 +491,18 @@ function optionLabel(nodes: OwnedReadonlyArray<UIElement>): string {
     return text;
 }
 
+const getterProps = ["anchor", "width", "height", "opacity", "shown", "nativeScale", "nativeImageLayers", "nativeDesaturated",
+    "verticalGradient", "src", "value", "color", "fontSize", "disabled", "checked", "secureAction", "secureActionSlot", "countdown",
+    "min", "max"] as unknown as OwnedReadonlyArray<string>;
+
+/** Turn getter props of a native element into getter refs. JSX props are a fresh table, so they change in place. */
+function wrapGetters(props: Record<string, unknown>) {
+    for (const name of getterProps) {
+        const value = props[name];
+        if (typeof value === "function") props[name] = derived(value as (this: void) => unknown);
+    }
+}
+
 export function createElement<K extends IntrinsicTag>(
     this: void, component: K, props: IntrinsicElements[K] | (K extends NativeTag ? undefined : never), ...children: UINode[]
 ): Element<IntrinsicKind<K>>;
@@ -507,6 +531,7 @@ export function createElement<P>(
     }
     const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
+        wrapGetters(inputs as Record<string, unknown>);
         const { className, style } = inputs as { className?: ClassNames; style?: NativeStyle };
         if (className !== undefined && typeof className !== "string") {
             inputs = { ...inputs as OwnedRecord<P & object>, ...resolveStyleClasses(className, style) };
