@@ -206,9 +206,46 @@ function sizeValue(binding: Binding<number>): Result<number | undefined> {
     return value.ok && isSecret(value.value) ? ok(undefined) : value;
 }
 
+function positiveSize(value: number | undefined): number | undefined {
+    const size = reveal(value);
+    return size !== undefined && Number.isFinite(size) && size > 0 ? size : undefined;
+}
+
+function bindExplicitFontSize(text: FontString, scope: RuntimeScope, source: Exclude<Binding<number>, number>,
+    justify: TextProps["align"], host: NativeTextHost,
+    onMetrics?: (this: void) => void): Failure | undefined {
+    let previous: number | undefined;
+    function apply(this: void) {
+        if (justify !== undefined) {
+            text.SetJustifyH(justify);
+            justify = undefined;
+        }
+        const sizing = sizeValue(source);
+        if (!sizing.ok) return sizing;
+        const size = positiveSize(sizing.value);
+        if (previous === size) return;
+        if (size !== undefined) {
+            if (host.fontSize !== undefined) host.fontSize(text, size);
+            else text.SetTextHeight(size);
+            onMetrics?.();
+        }
+        previous = size;
+    }
+    return scope.bindEffect(apply);
+}
+
 /** Apply typography separately from text, paint transitions, and layout. */
 export function bindTextTypography(this: void, text: FontString, scope: RuntimeScope, props: TextProps,
     style: NativeTextStyle | undefined, host: NativeTextHost, onMetrics?: (this: void) => void): Failure | undefined {
+    const explicitSize = props.fontSize;
+    const align = style && style.textAlign;
+    if (typeof explicitSize === "object" && typeof align !== "function"
+        && (style === undefined || style.fontWeight === undefined && style.textShadow === undefined)) {
+        let justify = props.align;
+        if (justify === undefined && align !== undefined) justify = alignment[align];
+        return bindExplicitFontSize(text, scope, explicitSize, justify, host, onMetrics);
+    }
+
     let previousSize: number | undefined;
     let previousFile: string | undefined;
     let previousAlign: TextProps["align"];
@@ -224,8 +261,7 @@ export function bindTextTypography(this: void, text: FontString, scope: RuntimeS
         const sizing = props.fontSize === undefined ? ok(read(style?.fontSize)
             ?? (props.heading === undefined ? undefined : headingSizes[props.heading - 1])) : sizeValue(props.fontSize);
         if (!sizing.ok) return sizing;
-        const value = reveal(sizing.value);
-        const size = value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
+        const size = positiveSize(sizing.value);
         const weight = props.font === undefined ? read(style?.fontWeight) : undefined;
         const file = weight === undefined ? undefined : host.fontFile?.(weight);
         if (previousSize !== size || previousFile !== file) {
