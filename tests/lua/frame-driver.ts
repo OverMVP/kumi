@@ -31,6 +31,12 @@ native.C_Timer = {
     },
 };
 
+function fireTimer() {
+    const callback = pendingTimer;
+    pendingTimer = undefined;
+    callback?.();
+}
+
 let steps = 0;
 let next: number | undefined = 0;
 const cancel = frameDriver.start(() => {
@@ -45,7 +51,7 @@ next = 5;
 update?.();
 check(steps === 3 && update === undefined && timers === 1, "A long wait clears OnUpdate and uses one timer");
 next = undefined;
-pendingTimer?.();
+fireTimer();
 check(update !== undefined, "The timer resumes OnUpdate");
 update?.();
 check(steps === 4 && update === undefined, "Finished work clears OnUpdate");
@@ -53,3 +59,26 @@ cancel();
 const stop = frameDriver.start(() => { steps++; return 0; }, 0);
 stop();
 check(update === undefined, "Cancelling the driver clears OnUpdate");
+
+let primarySteps = 0;
+let concurrentSteps = 0;
+const stopPrimary = frameDriver.start(() => { primarySteps++; return 0; }, 0);
+const stopConcurrent = frameDriver.start(() => { concurrentSteps++; return 0; }, 0);
+update?.();
+fireTimer();
+check(primarySteps === 1 && concurrentSteps === 1, "Concurrent requests both get a turn");
+stopConcurrent();
+update?.();
+check(primarySteps === 2 && pendingTimer === undefined, "Cancelling a concurrent request leaves OnUpdate active");
+frameDriver.start(() => { concurrentSteps++; return undefined; }, 0);
+stopPrimary();
+fireTimer();
+check(update === undefined && concurrentSteps === 2, "Cancelling OnUpdate leaves a concurrent timer active");
+
+function once(this: void) { return undefined; }
+const stopped = frameDriver.start(once, 0);
+update?.();
+frameDriver.start(once, 0);
+stopped();
+check(update !== undefined, "An old cancellation cannot cancel a later request with the same callback");
+update?.();
