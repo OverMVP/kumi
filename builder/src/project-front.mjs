@@ -100,7 +100,19 @@ async function checkedProgram() {
         const source = transformSecureSnippets(ts, path, file.text, { program: original, isMarkerSymbol: secureSnippetMarker });
         if (source !== undefined) changes.set(canonical(path), source);
     }
-    const secured = changes.size ? ts.createProgram(paths, options, host) : original;
+    const firstSecured = changes.size ? ts.createProgram(paths, options, host) : original;
+    // Inline computed bindings become getter refs while the type checker still matches the source text.
+    const { transformJsxGetters } = await frontend("jsx-getters");
+    let derivedBindings = false;
+    for (const path of candidates) {
+        const file = firstSecured.getSourceFile(path);
+        if (file === undefined) continue;
+        const source = transformJsxGetters(ts, path, file.text, { program: firstSecured, isComputedSymbol: computedMarker });
+        if (source === undefined) continue;
+        derivedBindings = true;
+        changes.set(canonical(path), source);
+    }
+    const secured = derivedBindings ? ts.createProgram(paths, options, host) : firstSecured;
     let rewritten = false;
     for (const path of candidates) {
         const file = secured.getSourceFile(path);
@@ -116,6 +128,12 @@ async function checkedProgram() {
     const lowered = rewritten ? ts.createProgram(paths, options, host) : secured;
     if (lowered !== original) diagnostics(ts.getPreEmitDiagnostics(lowered));
     return lowered;
+}
+
+function computedMarker(symbol) {
+    const declaration = symbol?.valueDeclaration;
+    return symbol?.name === "computed" && declaration && ts.isFunctionDeclaration(declaration)
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/reactive-scope.ts";
 }
 
 function secureSnippetMarker(symbol) {

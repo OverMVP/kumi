@@ -1,4 +1,5 @@
-import type { Anchor, Binding, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
+import type { Anchor, Binding, Cancel, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
+import { scopeWith } from "../src/runtime";
 import { bindValue, isBindingRef } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
@@ -1822,20 +1823,25 @@ function manualBindings(scope: RuntimeScope) {
     let flushing = false;
     // Keep host commits in mount order and let an interaction refresh only its control subtree.
     function bindingScope(batches?: Batches): RuntimeScope {
-        return {
-            ...scope as OwnedRecord<RuntimeScope>,
-            watchEffect(this: void, effect: Job) {
-                const first = scope.protect(effect);
-                if (!first.ok) return first;
-                if (first.value) return first.value;
-                effects.add(effect);
-                if (batches !== undefined) for (const batch of batches) batch.add(effect);
-                return ok(() => {
-                    effects.delete(effect);
-                    if (batches !== undefined) for (const batch of batches) batch.delete(effect);
-                });
+        function watchEffect(this: void, effect: Job): Result<Cancel> {
+            const first = scope.protect(effect);
+            if (!first.ok) return first;
+            if (first.value) return first.value;
+            effects.add(effect);
+            if (batches !== undefined) for (const batch of batches) batch.add(effect);
+            return ok(() => {
+                effects.delete(effect);
+                if (batches !== undefined) for (const batch of batches) batch.delete(effect);
+            });
+        }
+        return scopeWith(scope, {
+            watchEffect,
+            // Bindings register through bindEffect; manual mode captures them like any other effect.
+            bindEffect(this: void, effect: Job) {
+                const registered = watchEffect(effect);
+                return registered.ok ? undefined : registered;
             },
-        };
+        });
     }
     const owner = bindingScope();
     scope.onDispose(() => effects.clear());

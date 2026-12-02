@@ -54,13 +54,15 @@ function isStoreRef(ts, type) {
 
 function argumentContext(ts, checker, call, index) {
     const declaration = checker.getResolvedSignature(call)?.declaration;
-    if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.name) return;
+    // Scope methods are declared on the ReactiveScope interface; the free functions are declarations.
+    if (!declaration || !(ts.isFunctionDeclaration(declaration) || ts.isMethodSignature(declaration))
+        || !declaration.name || !ts.isIdentifier(declaration.name)) return;
     const name = declaration.name.text;
     if ((name === "jsxMap" || name === "jsxList") && sameFile(ts, declaration, keyedList)) {
         if (name === "jsxMap" && index === 2) return "row";
         if (index < (name === "jsxMap" ? 2 : 1)) return "binding";
     }
-    if (index === 0 && ["computed", "computedResult", "watch", "watchEffect"].includes(name)
+    if (index === 0 && ["computed", "computedResult", "watch", "watchEffect", "bindEffect", "derived"].includes(name)
         && (sameFile(ts, declaration, reactivity) || sameFile(ts, declaration, reactiveScope))) return "binding";
 }
 

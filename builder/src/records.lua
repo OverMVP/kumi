@@ -46,6 +46,32 @@ local function copyStructuralFields(target, source)
     if type(source) == "table" then
         for key in pairs(source) do target[key] = source[key] end
     end
+    return target
+end
+
+-- Object literals with spreads chain these instead of building the object in a closure.
+local function copyNullableFields(target, source)
+    if source ~= nil then
+        for key, value in pairs(source) do target[key] = value end
+    end
+    return target
+end
+
+local function setField(target, key, value)
+    target[key] = value
+    return target
+end
+
+-- Optional access on a value that cannot be read twice, such as a call result, without a closure.
+local function fieldOf(target, key)
+    if target ~= nil then return target[key] end
+    return nil
+end
+
+-- `??` whose fallback is a literal or a plain path, which may be evaluated eagerly.
+local function nullishOr(value, fallback)
+    if value == nil then return fallback end
+    return value
 end
 
 local function copyStructuralSources(target, ...)
