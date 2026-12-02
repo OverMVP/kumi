@@ -82,6 +82,10 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     let activeCause: ReactiveCause | undefined;
     let activeBatch: ReactiveBatch | undefined;
 
+    function report(failure: Failure) {
+        if (onError !== undefined) protect(() => onError(failure));
+    }
+
     function releaseCallbacks() {
         while (firstBatch.pending === 0 && firstBatch.closed !== undefined) {
             const closed = firstBatch.closed;
@@ -121,7 +125,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
             const task = pending[head];
             head++;
             const failure = runTask(task);
-            if (failure !== undefined) onError?.(failure);
+            if (failure !== undefined) report(failure);
             count++;
             if (count >= budgetStride) {
                 count = 0;
@@ -166,7 +170,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
             if (previous !== undefined && previous.attempts >= settleLimit) {
                 if (previous.reported !== true) {
                     previous.reported = true;
-                    onError?.(fail("Reactive updates did not settle"));
+                    report(fail("Reactive updates did not settle"));
                 }
                 return;
             }
