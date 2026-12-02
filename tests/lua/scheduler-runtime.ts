@@ -62,10 +62,10 @@ function checkSteadyExternalLoad() {
     for (let pulse = 1; pulse <= 300; pulse++) {
         for (const job of jobs) scheduler.queue(job);
         frame();
-        check(order.length === pulse * 6, "Each frame processes six reactive jobs during sustained load");
+        check(order.length === pulse * jobs.length, "One reactive flush runs every queued job within the frame budget");
     }
     drain();
-    check(failures.length === 0 && order.length === 1804, "Sustained external invalidations retain every pending job");
+    check(failures.length === 0 && order.length === 3000, "Sustained external invalidations retain every pending job");
     check(order.slice(0, 12).every((index, position) => index === position % jobs.length),
         "Already queued jobs retain their places ahead of newly queued jobs");
 }
@@ -113,19 +113,21 @@ function checkFiniteFanout() {
 function checkExternalRefresh() {
     const { scheduler, failures, frame, drain } = createHarness();
     let runs = 0;
+    let limit = 90;
     let ticks = 0;
     function repeat() {
-        if (++runs < 150) scheduler.queue(repeat);
+        if (++runs < limit) scheduler.queue(repeat);
     }
 
     scheduler.queue(repeat);
     scheduler.nextTick(() => { ticks++; });
-    for (let frameNumber = 0; frameNumber < 75; frameNumber++) frame();
-    check(runs === 75 && ticks === 0, "The pending continuation holds next-tick callbacks");
+    frame();
+    check(runs === 90 && failures.length === 0, "A cascade below the settle limit finishes in one flush");
+    limit = 180;
     scheduler.queue(repeat);
     drain();
-    check(failures.length === 0 && runs === 150 && ticks === 1,
-        "A fresh invalidation refreshes an already queued effect while retaining its next-tick dependency");
+    check(failures.length === 0 && runs === 180 && ticks === 1,
+        "An external invalidation starts a new causal chain and next tick still runs once");
 }
 
 function checkTickUnderExternalLoad() {

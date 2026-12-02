@@ -331,11 +331,30 @@ function luaAlwaysTruthy(input) {
         || type.getCallSignatures().length > 0;
 }
 
+function secretBranded(type) {
+    return type.getProperties().some(property => String(property.escapedName).startsWith("__@secret"));
+}
+
+/** Tables and functions are never false in Lua. `{}` and `Object` admit booleans, and a secret value may be one. */
+function luaTableValue(type) {
+    if (!(type.flags & (T.Object | T.NonPrimitive)) || secretBranded(type)) return false;
+    const name = checker.typeToString(type);
+    if (name === "{}" || name === "Object") return false;
+    return type.getProperties().length > 0 || type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0
+        || checker.isArrayType(type) || checker.isTupleType(type) || Boolean(type.flags & T.NonPrimitive);
+}
+
 function luaNullishOr(type) {
     if (type.isUnion()) return type.types.every(luaNullishOr);
-    // Keep branded/opaque, generic and false-capable types on the nil-check path.
+    if (type.isIntersection()) return !type.types.some(secretBranded) && type.types.some(luaNullishOr);
+    if (type.flags & T.TypeParameter) {
+        const constraint = checker.getBaseConstraintOfType(type);
+        return constraint !== undefined && constraint !== type && luaNullishOr(constraint);
+    }
+    // Keep opaque, unconstrained generic and false-capable types on the nil-check path.
     return Boolean(type.flags & (T.NumberLike | T.StringLike | T.Null | T.Undefined | T.Void))
-        || type.flags === T.BooleanLiteral && type.intrinsicName === "true";
+        || type.flags === T.BooleanLiteral && type.intrinsicName === "true"
+        || luaTableValue(type);
 }
 
 function luaTruthValue(input) {

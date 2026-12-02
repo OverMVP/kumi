@@ -1,6 +1,6 @@
 import type { ActionSlot, Anchor, Binding, CooldownValue, NativeCooldown } from "./elements";
 import type { ImageVerticalGradient } from "./images";
-import { isReactiveRef, runUntracked, type ReadonlyRef } from "./reactivity";
+import { isReactiveRef, pauseTracking, resumeTracking, runUntracked, type ReadonlyRef } from "./reactivity";
 import type { RuntimeScope } from "./runtime";
 import type { Failure, Result } from "./result";
 import { TextBinding } from "./text-children";
@@ -28,19 +28,28 @@ export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Bind
     const ref = value as ReadonlyRef<T | Result<T>>;
     let previous: T | undefined;
     let initialized = false;
+    // The effect run is already protected: apply runs untracked inside it, so an update allocates no closure.
     const subscription = scope.watchEffect(() => {
         const next = ref.value;
-        if (typeof next === "object" && "ok" in next && !next.ok) return next;
-        const current = typeof next === "object" && "ok" in next ? next.value : next;
-        const applied = runUntracked(() => {
-            const failure = validate?.(current);
-            if (failure !== undefined) return failure;
-            if (initialized && equals(previous, current)) return;
+        let current: T;
+        if (typeof next === "object" && "ok" in next) {
+            if (!next.ok) return next;
+            current = next.value;
+        } else current = next;
+        const outer = pauseTracking();
+        if (validate !== undefined) {
+            const failure = validate(current);
+            if (failure !== undefined) {
+                resumeTracking(outer);
+                return failure;
+            }
+        }
+        if (!initialized || !equals(previous, current)) {
             apply(current);
             previous = current;
             initialized = true;
-        }, scope.protect);
-        return applied.ok ? applied.value : applied;
+        }
+        resumeTracking(outer);
     });
     return subscription.ok ? undefined : subscription;
 }
