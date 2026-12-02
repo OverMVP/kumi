@@ -71,4 +71,4 @@ Run `npm run check`, `npm run test:unit` and `npm run test:lua -- --require-lua`
 
 ## Skills
 
-Task guides for agents are in `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex): adding a WoW adapter, changing the compiler, testing, checking the starter, releasing.
+Task guides for agents are in `.agents/skills/`: adding a WoW adapter, changing the compiler, testing, checking the starter, releasing. It is the only skills folder. For Claude Code, `.claude/skills` is a local link to it that stays out of git: `New-Item -ItemType Junction -Path .claude\skills -Target .agents\skills` (PowerShell) or `ln -s ../.agents/skills .claude/skills`.

@@ -11,6 +11,8 @@ description: Change Kumi's TypeScript-to-Lua compiler - the frontend in builder/
 - `builder/src/compiler.rs`: turns records into Lua. `expression()` handles value records, the statement loop handles statement records.
 - `builder/css-v1.mjs`: CSS declarations to native style objects; `builder/style-modules.mjs` compiles CSS and Sass modules.
 - `builder/link-addon-package.mjs`: links per-part fragments, shares modules through `KumiShared.lua`.
+- Source transforms before the frontend: `builder/jsx-lists.mjs` (keyed lists), `builder/jsx-getters.mjs` (inline `computed` in JSX attributes to `derived`), `builder/jsx-form.mjs`.
+- Lua runtime embedded with `include_str!`: `collections.lua`, `classes.lua`, `records.lua`, `arrays.lua`; the signal cell is emitted by `native_signal.rs`. A change to any of them needs a rebuild of `kumi-pack`.
 
 ## Workflow
 
@@ -21,4 +23,11 @@ description: Change Kumi's TypeScript-to-Lua compiler - the frontend in builder/
 5. Run `npm run test:lua -- --require-lua`, `npm run test:unit`, `cargo fmt --manifest-path builder/Cargo.toml` and `cargo clippy --manifest-path builder/Cargo.toml`.
 6. Build a fresh starter and run it (kumi-sdk-starter skill).
 
-Watch hot paths: avoid closures per call in generated code. `tests/lua/style-states.ts` asserts zero allocations for paint transitions.
+Watch hot paths: avoid closures per call in generated code. `tests/lua/style-states.ts` asserts zero allocations for paint transitions, `tests/lua/optional-lowering.ts` checks the closure-free forms and their evaluation order, and `tests/lua/reactive-bench.ts` prints memory and garbage for a HUD-shaped workload.
+
+Lowering rules (see `docs/compiler.md`):
+
+- Prefer an existing closure-free form: `luaNullishOr` (`a or b`), `simple_path` guards for `?.`, `fieldOf`, `nullishOr`, `setField`/`copyFields`, `select-else-truthy`, statement forms in `scalar_value`.
+- A lookahead that may fall back must `rewind` to a `position()` taken before it read any record.
+- Never repeat an expression that can have side effects; repeat only simple paths.
+- Expression statements must be calls in Lua: an `and` expression needs `local _ = …`.
