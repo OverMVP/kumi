@@ -343,28 +343,28 @@ function reference(symbol, node) {
 function luaAlwaysTruthy(input) {
     const type = nativeBase(input);
     if (type.isUnion()) return type.types.every(luaAlwaysTruthy);
-    if (type.isIntersection()) return type.types.some(luaAlwaysTruthy);
+    if (type.isIntersection()) {
+        return !type.types.some(part => part.flags & T.BooleanLike) && type.types.some(luaAlwaysTruthy);
+    }
     if (type.flags & (T.Any | T.Unknown | T.Null | T.Undefined | T.Void | T.Never | T.BooleanLike | T.TypeParameter)) return false;
-    return Boolean(type.flags & (T.NumberLike | T.StringLike | T.BigIntLike | T.ESSymbolLike | T.Object | T.NonPrimitive))
-        || type.getCallSignatures().length > 0;
+    return Boolean(type.flags & (T.NumberLike | T.StringLike | T.BigIntLike | T.ESSymbolLike)) || luaTableValue(type);
 }
 
 function secretBranded(type) {
     return type.getProperties().some(property => String(property.escapedName).startsWith("__@secret"));
 }
 
-/** Tables and functions are never false in Lua. `{}` and `Object` admit booleans, and a secret value may be one. */
+/** Structural object types can include booleans through shared methods such as toString. */
 function luaTableValue(type) {
-    if (!(type.flags & (T.Object | T.NonPrimitive)) || secretBranded(type)) return false;
-    const name = checker.typeToString(type);
-    if (name === "{}" || name === "Object") return false;
-    return type.getProperties().length > 0 || type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0
-        || checker.isArrayType(type) || checker.isTupleType(type) || Boolean(type.flags & T.NonPrimitive);
+    return Boolean(type.flags & (T.Object | T.NonPrimitive)) && !secretBranded(type)
+        && !checker.isTypeAssignableTo(checker.getFalseType(), type);
 }
 
 function luaNullishOr(type) {
     if (type.isUnion()) return type.types.every(luaNullishOr);
-    if (type.isIntersection()) return !type.types.some(secretBranded) && type.types.some(luaNullishOr);
+    if (type.isIntersection()) {
+        return !type.types.some(part => (part.flags & T.BooleanLike) || secretBranded(part)) && type.types.some(luaNullishOr);
+    }
     if (type.flags & T.TypeParameter) {
         const constraint = checker.getBaseConstraintOfType(type);
         return constraint !== undefined && constraint !== type && luaNullishOr(constraint);
