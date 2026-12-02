@@ -315,13 +315,14 @@ function checkFaultyFrameObservers() {
             return fail(String(reason));
         }
     };
+    function report(failure: { reason: string }) {
+        observed.push(failure.reason);
+        throw new Error("broken reporting");
+    }
     const frames = createFrameScheduler({
         start: () => () => {},
         onJob: () => { throw new Error("broken measurements"); },
-    }, {}, failure => {
-        observed.push(failure.reason);
-        throw new Error("broken reporting");
-    }, protect);
+    }, {}, report, protect);
     frames.queue("failure", () => fail("failed task"));
     frames.queue("success", () => { runs++; });
     check(frames.step() === 0 && runs === 1, "Faulty diagnostics do not interrupt other jobs in a frame");
@@ -329,6 +330,20 @@ function checkFaultyFrameObservers() {
     check(frames.step() === 0 && runs === 2, "The scheduler still dispatches the next frame after a diagnostic failure");
     check(observed[0] === "failed task" && observed[1]?.includes("broken measurements"),
         "The original error and the diagnostic error reach the reporter");
+
+    const reactiveErrorsAt = observed.length;
+    const scheduler = createScheduler(() => () => {}, report, protect);
+    let completed = 0;
+    scheduler.queue(() => fail("failed reactive task"));
+    scheduler.queue(() => { completed++; });
+    scheduler.nextTick(() => { completed++; });
+    scheduler.frames.step();
+    scheduler.frames.step();
+    check(completed === 2 && observed[reactiveErrorsAt] === "failed reactive task",
+        "A throwing reporter leaves remaining reactive work and nextTick runnable");
+    scheduler.queue(() => { completed++; });
+    scheduler.frames.step();
+    check(completed === 3, "The scheduler still queues a new reactive flush");
 }
 
 checkScopeDisposal();
