@@ -1,5 +1,6 @@
 import type { Anchor, Binding, Cancel, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
 import { scopeWith } from "../src/runtime";
+import { bindingJob, type BindingState } from "../src/reactivity";
 import { bindValue, isBindingRef } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
@@ -244,9 +245,11 @@ function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptio
     return result;
 }
 
+const sameReadable = (previous: unknown, current: unknown) => !isSecret(previous) && !isSecret(current) && previous === current;
+
 function bind<T extends string | boolean | number | Anchor | undefined>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void, validate?: (this: void, value: T) => Failure | undefined) {
-    return bindValue(scope, value, apply, (previous, current) => !isSecret(previous) && !isSecret(current) && previous === current, validate);
+    return bindValue(scope, value, apply, sameReadable, validate);
 }
 
 /** Apply a readable, positive scale to an existing native frame. */
@@ -1906,8 +1909,8 @@ function manualBindings(scope: RuntimeScope) {
         return scopeWith(scope, {
             watchEffect,
             // Bindings register through bindEffect; manual mode captures them like any other effect.
-            bindEffect(this: void, effect: Job) {
-                const registered = watchEffect(effect);
+            bindEffect(this: void, effect: Job | BindingState) {
+                const registered = watchEffect(typeof effect === "function" ? effect : bindingJob(effect));
                 return registered.ok ? undefined : registered;
             },
         });
