@@ -17,6 +17,8 @@ export interface FrameTiming {
     remainingMs?: (this: void) => number;
     /** Diagnostics: called after each job with its label and how long it ran (only when set; costs a clock read). */
     onJob?: (this: void, label: string, elapsedMs: number) => void;
+    /** Diagnostics: wraps measured synchronous work, such as mounting a module view, for example to sample memory. */
+    measure?<Value>(this: void, label: string, run: (this: void) => Value): Value;
 }
 
 export interface FrameDriver extends FrameTiming {
@@ -340,9 +342,10 @@ export function createFrameScheduler(
 
     function measure<Value>(this: void, label: string, run: (this: void) => Value): Value {
         const observe = driver.onJob;
-        if (observe === undefined) return run();
+        const wrap = driver.measure;
+        if (observe === undefined) return wrap === undefined ? run() : wrap(label, run);
         const started = now();
-        const value = run();
+        const value = wrap === undefined ? run() : wrap(label, run);
         emitTiming(observe, label, started);
         return value;
     }
