@@ -501,6 +501,29 @@ function nativeCooldowns() {
     check(mounted.dispose().ok && test.failures.length === 0, "Dispose duration cooldowns");
 }
 
+function deferredCooldownBindings() {
+    const test = scene();
+    const timing = ref<CooldownValue | undefined>(undefined);
+    const render = () => createElement("div", { width: 12, height: 12 },
+        createElement("cooldown", { value: timing, deferMount: true, width: 8, height: 8 }));
+    const dials = () => test.metrics.created.filter(frame => frame.GetObjectType() === "Cooldown");
+    const deferred = value(mountNative(test.nativeParent, test.runtime, render));
+    check(dials().length === 0 && deferred.dispose().ok, "A waiting cooldown can be disposed before it creates a frame");
+    timing.value = { start: 5, duration: 10, rate: 1 };
+    test.drain();
+    check(dials().length === 0, "Disposed cooldown does not mount on a later update");
+
+    timing.value = undefined;
+    const manual = value(mountNative(test.nativeParent, test.runtime, render, { bindings: "manual" }));
+    const dial = defined(dials()[0], "Manual bindings create the frame on mount");
+    const flush = defined(manual.flushBindings, "Manual view exposes a commit");
+    timing.value = { start: 5, duration: 10, rate: 1 };
+    test.drain();
+    check(dial.cooldownWrites === 0, "Manual cooldown waits for an explicit commit");
+    check(flush().ok && dial.cooldownWrites === 1, "Manual commit updates the cooldown");
+    check(manual.dispose().ok && test.failures.length === 0, "Dispose manual cooldown bindings");
+}
+
 function namedButtons() {
     const test = scene();
     const named = (name: string) => mountNative(test.nativeParent, test.runtime, () =>
@@ -561,6 +584,7 @@ fontRetry();
 protectedBoundaries();
 optionalCooldowns();
 nativeCooldowns();
+deferredCooldownBindings();
 namedButtons();
 sidebarLinks();
 

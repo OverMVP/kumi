@@ -1534,7 +1534,54 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     return failure;
 }
 
+function deferCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+    motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle): Failure | undefined {
+    type Timing = CooldownValue | NativeCooldown | undefined;
+    const value = node.props.value;
+    const source = isBindingRef(value) ? value as ReadonlyRef<Timing | Result<Timing>> : undefined;
+    let active = false;
+    let cancel: Cancel | undefined;
+    const observed = scope.watchEffect(() => {
+        const current = source === undefined ? value as Timing : source.value;
+        if (isSecret(current)) return;
+        let timing: Timing;
+        if (typeof current === "object" && current !== null && "ok" in current) {
+            if (!current.ok) return current;
+            timing = current.value;
+        } else timing = current;
+        if (isSecret(timing) || readNativeCooldown(timing) === undefined && !usableCooldown(timing)) return;
+        if (!canAccessRegion(parent) || !unprotected(parent)) return fail("Deferred cooldown parent is inaccessible or protected");
+
+        const owner = scope.fork();
+        const prepared = runUntracked(() => mountElementNow(parent, node, owner, options, group, motion, inherited, flow, typography),
+            scope.protect);
+        const failure = prepared.ok ? prepared.value : prepared;
+        if (failure !== undefined) {
+            owner.dispose();
+            return failure;
+        }
+        active = true;
+        cancel?.();
+    });
+    if (!observed.ok) return observed;
+    cancel = observed.value;
+    if (active) cancel();
+}
+
 function mountElement(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+    motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
+    rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
+    if (node.kind === "cooldown" && node.props.deferMount === true && node.props.ref === undefined
+        && options.regionsOnly !== "native-owned" && options.bindings !== "manual"
+        && (flow === undefined || node.props.anchor !== undefined || node.props.style?.position === "absolute"
+            && node.props.style.mediaStyles === undefined && node.props.style.styleTokens === undefined)
+        && canAccessRegion(parent) && unprotected(parent)) {
+        return deferCooldown(parent, node, scope, options, group, motion, inherited, flow, typography);
+    }
+    return mountElementNow(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
+}
+
+function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
     const denied = rejectProtectedElement(node, options);
