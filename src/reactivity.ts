@@ -466,6 +466,8 @@ function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<
         stop();
         return failure;
     }
+    // An effect that read nothing reactive never runs again: release it and what its closures hold.
+    if (node.deps === undefined) stop();
     return ok(stop);
 }
 
@@ -473,7 +475,7 @@ function bindScopeEffect(scope: Scope, effect: Job): Failure | undefined {
     if (scope.disposed) return closed;
     const node = createEffect(scope, effect, false);
     const failure = runEffect(node, effect);
-    if (failure !== undefined) {
+    if (failure !== undefined || node.deps === undefined) {
         stopEffect(node);
         scope.cleanup.delete(node);
     }
