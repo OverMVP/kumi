@@ -448,7 +448,37 @@ function portalTree() {
         && test.failures.length === 0, "A protected portal target fails mount and releases earlier node refs");
 }
 
+function reactiveTextureSize() {
+    const test = fixture();
+    const width = ref<number | "auto">(0);
+    const height = ref(24);
+    let texture: NativeRegion | undefined;
+    const capturedTexture = () => texture;
+    const mount = () => mountNative(test.parent, test.runtime, () => createElement("div", {},
+        createElement("texture", { src: 1, style: { width, height }, ref: next => { texture = next as unknown as NativeRegion | undefined; } }),
+    ));
+    const invalid = mount();
+    check(!invalid.ok && invalid.reason === "Image requires positive dimensions" && capturedTexture() === undefined,
+        "An invalid initial dimension fails before publishing the native texture");
+    width.value = 18;
+    const mounted = value(mount());
+    check(texture !== undefined && texture.width === 18 && texture.height === 24, "Reactive dimensions size a texture without intrinsic size");
+    width.value = 0;
+    test.runtime.frameJobs.step(true);
+    check(texture.width === 18 && test.failures[0] === "Image requires positive dimensions",
+        "A zero reactive dimension fails before the native write");
+    width.value = "auto";
+    test.runtime.frameJobs.step(true);
+    check(texture.width === 18 && test.failures[1] === "Image requires positive dimensions",
+        "A texture without intrinsic size rejects a reactive auto size");
+    width.value = 32;
+    test.runtime.frameJobs.step(true);
+    check(Number(texture.width) === 32, "A later valid value still resizes the texture");
+    mounted.dispose();
+}
+
 logicalTree();
 nativeFocus();
 portalTree();
+reactiveTextureSize();
 print("mounted element nodes: refs, selectors, keyed order, secret geometry, focus, and logical portal hits");
