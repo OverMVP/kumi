@@ -87,7 +87,7 @@ A scope creates its methods, such as `watch` or `onDispose`, the first time they
 
 Reactive updates share one frame job, the reactive flush. It runs every queued effect in order, including effects that earlier effects queue, so a chain from an event to a native write lands in the same frame. The flush stops at the frame's time budget, 4 ms or 2 ms in combat, and continues in the next frame. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
 
-`frameLimits` on `startAddon` sets the frame budget for other frame jobs, such as layout and staged mounting. Views that modules mount inherit it. `maxJobs` counts those jobs, not reactive updates:
+`frameLimits` on `startAddon` sets the budget inherited by module views. `maxJobs` counts scheduled jobs, including layout, staged mounts and the reactive flush. The flush checks the remaining time every 16 reactive tasks.
 
 ```ts
 startAddon(AppModule, { frameLimits: { maxJobs: 16, budgetMs: 4 } });
