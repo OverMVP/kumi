@@ -62,8 +62,8 @@ function runJob(this: void, task: ReactiveTask): void | Failure {
 const tick = { label: "Next tick" };
 const timerJob = { label: "Scheduled timer" };
 const settleLimit = 100;
-// The time budget is checked after this many tasks: a clock read costs more than a small binding update.
-const budgetStride = 16;
+const initialBudgetStride = 4;
+const maxBudgetStride = 16;
 
 export function createScheduler(clock: Clock, onError?: (this: void, error: Failure) => void, protect: Protect = direct,
     options: SchedulerOptions = {}): Scheduler {
@@ -117,18 +117,27 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
 
     function flush(): true | void {
         let count = 0;
+        let stride = initialBudgetStride;
+        let previousBudget = pending.length - head > stride ? frames.remainingMs() : undefined;
         while (head < pending.length) {
             const task = pending[head];
             head++;
             const failure = runTask(task);
             if (failure !== undefined) report(failure);
             count++;
-            if (count >= budgetStride) {
-                count = 0;
-                if (head < pending.length && frames.remainingMs() <= 0) {
+            if (count === stride && head < pending.length) {
+                const remaining = frames.remainingMs();
+                if (remaining <= 0) {
                     compact();
                     return true;
                 }
+                // Cheap bindings can still run in groups. Expensive batches need earlier checks.
+                if (previousBudget !== undefined) {
+                    const spent = previousBudget - remaining;
+                    stride = spent > 0 ? Math.max(1, Math.min(maxBudgetStride, Math.floor(remaining * count / spent))) : maxBudgetStride;
+                }
+                previousBudget = remaining;
+                count = 0;
             }
         }
         pending.length = 0;
