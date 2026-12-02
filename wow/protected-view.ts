@@ -39,11 +39,12 @@ function canUpdateInCombat(frame: Frame): boolean {
 /** Mount and dispose out of combat. An opted-in visual view can update while its root stays unprotected. */
 export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScope,
     render: (this: void, scope: RuntimeScope, refresh: ProtectedView["refresh"], pixel: ReadonlyRef<number>) => UIElement,
-    options: ProtectedViewOptions = {}): Result<ProtectedView> {
+    options: ProtectedViewOptions = {}, label = "Protected JSX view"): Result<ProtectedView> {
     type Mount = Extract<ReturnType<typeof mountNative>, { ok: true }>["value"];
     let view: Mount | undefined;
     const pixel = ref(physicalPixel(api.UIParent as Frame));
     const key = {};
+    const updateJob = { label };
     let measure = false;
     let flush = false;
     let refreshingInCombat = false;
@@ -58,7 +59,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         nowMs: frameTiming.nowMs,
         remainingMs: owner.frameJobs.remainingMs,
         start: (_step, delay) => {
-            const enqueue = () => { if (owner.isActive()) owner.frameJobs.queue(key, drive); };
+            const enqueue = () => { if (owner.isActive()) owner.frameJobs.queue(key, drive, updateJob); };
             const cancel = delay > 0 ? clock(delay, enqueue) : undefined;
             if (cancel === undefined) enqueue();
             return () => {
@@ -96,7 +97,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         const frame = view.frame as Frame;
         frame.SetClampedToScreen(true);
         pixel.value = physicalPixel(frame);
-    }, { scope: owner, label: "Protected JSX view" });
+    }, { scope: owner, label: updateJob.label });
     if (!guarded.ok) return guarded;
     const update = guarded.value;
 
@@ -107,7 +108,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
             return update.request();
         }
         if (refreshingInCombat) {
-            owner.frameJobs.queue(key, drive);
+            owner.frameJobs.queue(key, drive, updateJob);
             return ok(undefined);
         }
         refreshingInCombat = true;

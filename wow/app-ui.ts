@@ -284,18 +284,22 @@ export function useViewHost(this: void): ViewHost {
     return host;
 }
 
-function mountView(context: AppContext, { component, strata = "MEDIUM", combatUpdates }: ModuleView, scope: RuntimeScope): Result<void> {
+function mountView(context: AppContext, { component, strata = "MEDIUM", combatUpdates }: ModuleView, scope: RuntimeScope,
+    label: string): Result<void> {
     const mounted = mountProtectedView(context.runtime, scope, (_view, refresh, pixel) => {
         const rendered = viewContext.run({ refresh, pixel }, () => createElement(component, {}), scope.protect);
         if (!rendered.ok) throw new Error(formatFailure(rendered));
         return rendered.value;
-    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates });
+    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates }, "Update " + label);
     return mounted.ok ? ok(undefined) : mounted;
 }
 
 function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<ViewComponent | ModuleView>, scope: RuntimeScope): Result<void> {
-    for (const view of views) {
-        const mounted = mountView(context, typeof view === "function" ? { component: view } : view, scope);
+    for (let index = 0; index < views.length; index++) {
+        const view = views[index]!;
+        const label = id + " view " + String(index + 1);
+        const mount = () => mountView(context, typeof view === "function" ? { component: view } : view, scope, label);
+        const mounted = scope.frameJobs.measure?.("Mount " + label, mount) ?? mount();
         if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
     }
     return ok(undefined);
