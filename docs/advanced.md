@@ -80,3 +80,5 @@ Reactive updates run as frame jobs too. By default a frame runs at most 6 jobs w
 ```ts
 startAddon(AppModule, { frameLimits: { maxJobs: 256 } });
 ```
+
+Development builds can pass `eventTiming` to `startAddon` to measure deliveries on the default native dispatcher. Set `events` to the event names to observe. Return a timestamp from `begin(event)`, then record it in `end(event, startedAt)`. Clear `begin` to pause measurements. The hooks receive the event name and timing. The dispatcher isolates hook failures from the handlers and applies timing in place without forwarding another copy of the arguments.

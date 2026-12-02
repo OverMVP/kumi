@@ -47,7 +47,7 @@ export { asTexture, canAccessRegion, readFontPath, readFrameHeight, readFrameSca
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { createEvents } from "./events";
-export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
+export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
 export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";

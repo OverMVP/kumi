@@ -6,7 +6,7 @@ import { fail, formatFailure, ok, type Failure, type Result } from "../src/resul
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
 import { clock } from "./clock";
 import type { EventApi } from "./contract";
-import { createEventDispatcher } from "./event-dispatcher";
+import { createEventDispatcher, type EventDispatchTiming } from "./event-dispatcher";
 import { rawField } from "./lua-table";
 import { moduleEvents } from "./module-events";
 import { api, reveal } from "./native";
@@ -37,6 +37,8 @@ export interface AddonStartOptions {
     readonly phase?: "PLAYER_LOGIN" | "immediate";
     readonly modules?: ModuleContainer;
     readonly driver?: FrameDriver;
+    /** Observe native deliveries on the addon's default event dispatcher. */
+    readonly eventTiming?: EventDispatchTiming;
     readonly prepare?: (this: void, context: AddonContext) => void;
     readonly onError?: (this: void, failure: Failure) => void;
     /**
@@ -84,7 +86,7 @@ export function startAddon<Exports extends object>(this: void,
         };
     }
     const registered = modules.resolve(moduleEvents);
-    const events = registered.ok ? registered.value : createEventDispatcher();
+    const events = registered.ok ? registered.value : createEventDispatcher(undefined, options.eventTiming);
     const context = { runtime, scope, modules, events };
     installAppUi(runtime, scope, events, options.theme ?? {});
     const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
