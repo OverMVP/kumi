@@ -9,7 +9,7 @@ import { createEventDispatcher } from "./event-dispatcher";
 import type { Button } from "./frames";
 import { readLayoutValue } from "./layout-view";
 import { api, isSecret, reveal } from "./native";
-import { createProtectedLayoutUpdate } from "./protected-layout";
+import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./protected-layout";
 import { hookScript } from "./native-hooks";
 import { readableApi } from "./readable-api";
 import { rawField, setRawField } from "./lua-table";
@@ -312,8 +312,15 @@ export function bindSecureActionSlot(button: Button, scope: RuntimeScope, source
         target.SetAttribute("type", "action");
         return undefined;
     }
-    const write = createProtectedLayoutUpdate(apply, { scope, label: "Secure action slot" });
-    if (!write.ok) return write;
+    let protectedWrite: ProtectedLayoutUpdate | undefined;
+    function requestProtectedWrite(): Result<void> {
+        if (protectedWrite === undefined) {
+            const created = createProtectedLayoutUpdate(apply, { scope, label: "Secure action slot" });
+            if (!created.ok) return created;
+            protectedWrite = created.value;
+        }
+        return protectedWrite.request();
+    }
 
     function tooltip(this: void) {
         const gameTooltip = api.GameTooltip;
@@ -329,7 +336,7 @@ export function bindSecureActionSlot(button: Button, scope: RuntimeScope, source
         hookScript(button, "OnAttributeChanged", (_self, name, value) => {
             // A released paging hands the slot back to the binding, which may have changed meanwhile.
             if (name === pagingHandler && value === undefined && reveal(target.GetAttribute("action")) !== pending) {
-                const retried = write.value.request();
+                const retried = requestProtectedWrite();
                 if (!retried.ok) report(retried);
                 return;
             }
@@ -372,7 +379,7 @@ export function bindSecureActionSlot(button: Button, scope: RuntimeScope, source
         pending = validActionSlot(value) ? value : undefined;
         // Buttons mount outside combat, so the first slot is in place before paging captures it.
         // The attribute hook moves `current`, so the tooltip and pickup never run ahead of a deferred write.
-        const result = unlockedActionSlot() ? apply() : write.value.request();
+        const result = unlockedActionSlot() ? apply() : requestProtectedWrite();
         if (result !== undefined && !result.ok) report(result);
     }, (previous, next) => !isSecret(previous) && !isSecret(next) && previous === next);
 }
