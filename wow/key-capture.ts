@@ -2,7 +2,7 @@ import { currentScope } from "../src/reactive-scope";
 import type { RuntimeScope } from "../src/runtime";
 import { createEventDispatcher } from "./event-dispatcher";
 import { canAccessRegion } from "./frame-access";
-import type { Frame } from "./frames";
+import { createFrame, type Frame } from "./frames";
 import { chord } from "./hotkeys";
 import { hookScript } from "./native-hooks";
 import { api, reveal } from "./native";
@@ -41,6 +41,7 @@ export function useKeyCapture(this: void, onKey: (this: void, chord: string) => 
     const scope = current;
     let attachment: RuntimeScope | undefined;
     let target: Frame | undefined;
+    let listener: Frame | undefined;
 
     const enabled = () => options.enabled?.() !== false;
     function shown() {
@@ -49,19 +50,45 @@ export function useKeyCapture(this: void, onKey: (this: void, chord: string) => 
     function capturing() {
         return shown() && unlocked() && enabled();
     }
+    function onKeyDown(this: void, frame: Frame, input: string) {
+        if (!unlocked()) return;
+        const key = reveal(input);
+        const take = typeof key === "string" && !modifierKeys.has(key) && shown() && enabled();
+        frame.SetPropagateKeyboardInput(!take);
+        if (take) deliver(key);
+    }
+
+    function prepareListener() {
+        if (listener !== undefined) return listener;
+        // A separate frame can be hidden during lockdown without changing protected keyboard focus.
+        const frame = createFrame("Frame", undefined, api.UIParent);
+        frame.Hide();
+        frame.EnableMouse(false);
+        frame.EnableKeyboard(true);
+        frame.SetScript("OnKeyDown", onKeyDown);
+        listener = frame;
+        return frame;
+    }
+
     function refresh() {
         const frame = target;
-        if (frame === undefined || !canAccessRegion(frame) || !unlocked()) return;
-        const active = capturing();
-        frame.EnableKeyboard(shown());
-        frame.SetPropagateKeyboardInput(!active);
-        frame.EnableMouseWheel(active);
+        if (frame === undefined || !capturing()) {
+            release();
+            return;
+        }
+        const keyboard = prepareListener();
+        const strata = reveal(frame.GetFrameStrata());
+        const level = reveal(frame.GetFrameLevel());
+        if (strata !== undefined) keyboard.SetFrameStrata(strata);
+        if (level !== undefined) keyboard.SetFrameLevel(level);
+        keyboard.SetPropagateKeyboardInput(false);
+        keyboard.Show();
+        frame.EnableMouseWheel(true);
     }
     function release() {
+        listener?.Hide();
         const frame = target;
         if (frame === undefined || !canAccessRegion(frame) || !unlocked()) return;
-        frame.EnableKeyboard(false);
-        frame.SetPropagateKeyboardInput(true);
         frame.EnableMouseWheel(false);
     }
     function deliver(key: string) {
@@ -71,7 +98,7 @@ export function useKeyCapture(this: void, onKey: (this: void, chord: string) => 
     }
 
     const combat = events.on(scope, "PLAYER_REGEN_DISABLED", () => {
-        const wasCapturing = capturing();
+        const wasCapturing = listener !== undefined && reveal(listener.IsShown()) === true;
         release();
         if (wasCapturing) options.onCombat?.();
     });
@@ -80,7 +107,12 @@ export function useKeyCapture(this: void, onKey: (this: void, chord: string) => 
     if (!peace.ok) throw new Error(peace.reason);
     const watched = scope.watch(enabled, refresh);
     if (!watched.ok) throw new Error(watched.reason);
-    const cleanup = scope.onDispose(release);
+    const cleanup = scope.onDispose(() => {
+        release();
+        listener?.SetScript("OnKeyDown");
+        listener = undefined;
+        target = undefined;
+    });
     if (!cleanup.ok) throw new Error(cleanup.reason);
 
     return frame => {
@@ -95,13 +127,6 @@ export function useKeyCapture(this: void, onKey: (this: void, chord: string) => 
         const hooks = [
             hookScript(target, "OnShow", refresh, own),
             hookScript(target, "OnHide", release, own),
-            hookScript(target, "OnKeyDown", (self, input) => {
-                const key = reveal(input);
-                const take = typeof key === "string" && !modifierKeys.has(key) && capturing();
-                // Decide for this key, as useHotkeys does, so a disabled capture never swallows input.
-                if (unlocked()) self.SetPropagateKeyboardInput(!take);
-                if (take) deliver(key);
-            }, own),
             hookScript(target, "OnMouseDown", (_self, input) => {
                 const key = mouseKeys[reveal(input) ?? ""];
                 if (key !== undefined && capturing()) deliver(key);

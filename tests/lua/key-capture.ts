@@ -24,6 +24,7 @@ interface CaptureMock {
 const mock = loadstring(`
 local combat, alt, ctrl, shift = false, false, false, false
 local eventFrames = {}
+local keyboard
 function InCombatLockdown() return combat end
 function issecretvalue() return false end
 function geterrorhandler() return error end
@@ -32,41 +33,56 @@ function IsControlKeyDown() return ctrl end
 function IsShiftKeyDown() return shift end
 function IsMetaKeyDown() return false end
 function CreateFrame()
-    local frame = { events = {} }
-    function frame:SetScript(name, callback) self.script = callback end
+    local frame = { events = {}, scripts = {}, shown = true, propagate = true }
+    function frame:SetScript(name, callback) self.scripts[name] = callback end
     function frame:RegisterEvent(event) self.events[event] = true; return true end
     function frame:UnregisterEvent(event) self.events[event] = nil end
     function frame:IsEventRegistered(event) return self.events[event] == true end
+    function frame:Hide() self.shown = false end
+    function frame:Show() self.shown = true end
+    function frame:IsShown() return self.shown end
+    function frame:EnableMouse() end
+    function frame:EnableKeyboard(enabled)
+        assert(not combat, "keyboard changed in combat")
+        if enabled then keyboard = self elseif keyboard == self then keyboard = nil end
+    end
+    function frame:SetPropagateKeyboardInput(propagate)
+        assert(not combat, "propagation changed in combat")
+        self.propagate = propagate
+    end
+    function frame:SetFrameStrata() end
+    function frame:SetFrameLevel() end
     eventFrames[#eventFrames + 1] = frame
     return frame
 end
-local layer = { shown = false, hooks = {}, keyboard = false, propagate = true }
+local layer = { shown = false, hooks = {} }
 local function fire(name, ...) for _, hook in ipairs(layer.hooks[name] or {}) do hook(layer, ...) end end
 function layer:HookScript(name, hook) self.hooks[name] = self.hooks[name] or {}; table.insert(self.hooks[name], hook) end
 function layer:HasScript() return true end
 function layer:IsForbidden() return false end
 function layer:IsProtected() return false, false end
 function layer:IsVisible() return self.shown end
-function layer:EnableKeyboard(enabled) assert(not combat, "keyboard changed in combat"); self.keyboard = enabled end
-function layer:SetPropagateKeyboardInput(propagate) assert(not combat); self.propagate = propagate end
+function layer:GetFrameStrata() return "FULLSCREEN_DIALOG" end
+function layer:GetFrameLevel() return 1 end
 function layer:EnableMouseWheel() end
 return {
     layer = layer,
     show = function(shown) layer.shown = shown; fire(shown and "OnShow" or "OnHide") end,
-    key = function(key) fire("OnKeyDown", key) end,
+    key = function(key)
+        if keyboard and keyboard.shown and keyboard.scripts.OnKeyDown then keyboard.scripts.OnKeyDown(keyboard, key) end
+    end,
     mouse = function(button) fire("OnMouseDown", button) end,
     wheel = function(delta) fire("OnMouseWheel", delta) end,
     modifiers = function(a, c, s) alt, ctrl, shift = a, c, s end,
     combat = function(active)
         local event = active and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED"
-        if not active then combat = false end
-        for _, frame in ipairs(eventFrames) do
-            if frame.events[event] and frame.script then frame.script(frame, event) end
-        end
         combat = active
+        for _, frame in ipairs(eventFrames) do
+            if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event) end
+        end
     end,
-    keyboard = function() return layer.keyboard end,
-    propagates = function() return layer.propagate end,
+    keyboard = function() return keyboard ~= nil and keyboard.shown end,
+    propagates = function() return keyboard == nil or not keyboard.shown or keyboard.propagate end,
 }
 `)();
 
