@@ -70,6 +70,30 @@ function checkSteadyExternalLoad() {
         "Already queued jobs retain their places ahead of newly queued jobs");
 }
 
+function checkExpensiveReactiveBatch(cascade: boolean) {
+    let now = 0;
+    let finished = false;
+    const order: number[] = [];
+    const scheduler = createScheduler(() => () => {}, undefined, undefined, {
+        maxJobs: 512,
+        driver: { start: () => () => {}, nowMs: () => now, inCombat: () => true },
+    });
+    const queueBatch = () => {
+        for (let index = 0; index < 24; index++) scheduler.queue(() => {
+            order.push(index);
+            now += 0.25;
+        });
+    };
+    if (cascade) scheduler.queue(queueBatch);
+    else queueBatch();
+    scheduler.nextTick(() => { finished = true; });
+    scheduler.frames.step();
+    check(order.length === 8 && now === 2 && !finished, "Expensive bindings yield at the combat budget");
+    for (let frame = 0; frame < 4; frame++) scheduler.frames.step();
+    check(finished && order.length === 24 && order.every((value, index) => value === index),
+        "A sliced batch preserves update order and releases nextTick after the last binding");
+}
+
 function checkSteadyDerivedLoad() {
     const { scheduler, failures, frame, drain } = createHarness();
     const observed: number[] = [];
@@ -349,6 +373,8 @@ function checkFaultyFrameObservers() {
 checkScopeDisposal();
 checkFaultyFrameObservers();
 checkSteadyExternalLoad();
+checkExpensiveReactiveBatch(false);
+checkExpensiveReactiveBatch(true);
 checkSteadyDerivedLoad();
 checkFiniteFanout();
 checkExternalRefresh();
