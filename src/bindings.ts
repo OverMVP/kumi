@@ -1,6 +1,6 @@
 import type { ActionSlot, Anchor, Binding, CooldownValue, NativeCooldown } from "./elements";
 import type { ImageVerticalGradient } from "./images";
-import { isReactiveRef, pauseTracking, resumeTracking, runUntracked, type ReadonlyRef } from "./reactivity";
+import { isReactiveRef, runUntracked, type BindingState, type ReadonlyRef } from "./reactivity";
 import type { RuntimeScope } from "./runtime";
 import type { Failure, Result } from "./result";
 import { TextBinding } from "./text-children";
@@ -13,9 +13,11 @@ export function isBindingRef(value: unknown): value is ReadonlyRef<unknown> {
 }
 
 /** Apply a static property once or subscribe to one reactive property for the mount's lifetime. */
+const sameValue = (previous: unknown, current: unknown) => previous === current;
+
 export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void,
-    equals: (this: void, previous: T | undefined, current: T) => boolean = (previous, current) => previous === current,
+    equals: (this: void, previous: T | undefined, current: T) => boolean = sameValue,
     validate?: (this: void, value: T) => Failure | undefined): Failure | undefined {
     if (!isBindingRef(value)) {
         const applied = runUntracked(() => {
@@ -25,31 +27,9 @@ export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Bind
         }, scope.protect);
         return applied.ok ? applied.value : applied;
     }
-    const ref = value as ReadonlyRef<T | Result<T>>;
-    let previous: T | undefined;
-    let initialized = false;
-    // The effect run is already protected: apply runs untracked inside it, so an update allocates no closure.
-    const failure = scope.bindEffect(() => {
-        const next = ref.value;
-        let current: T;
-        if (typeof next === "object" && "ok" in next) {
-            if (!next.ok) return next;
-            current = next.value;
-        } else current = next;
-        const outer = pauseTracking();
-        if (validate !== undefined) {
-            const failure = validate(current);
-            if (failure !== undefined) {
-                resumeTracking(outer);
-                return failure;
-            }
-        }
-        if (!initialized || !equals(previous, current)) {
-            apply(current);
-            previous = current;
-            initialized = true;
-        }
-        resumeTracking(outer);
-    });
-    return failure;
+    // The binding's state lives in one tuple on its effect node: no closures per binding.
+    const state: BindingState = [value as ReadonlyRef<unknown>, apply as (this: void, value: never) => void,
+        equals as (this: void, previous: never, current: never) => boolean, validate as ((this: void, value: never) => Failure | undefined) | undefined,
+        undefined, false];
+    return scope.bindEffect(state);
 }

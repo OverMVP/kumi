@@ -119,7 +119,7 @@ const headingScope: RuntimeScope = scopeWith(labelScope, {
         subscriptions++;
         return labelScope.watchEffect(effect);
     },
-    bindEffect: effect => {
+    bindEffect: (effect: Parameters<RuntimeScope["bindEffect"]>[0]) => {
         subscriptions++;
         return labelScope.bindEffect(effect);
     },

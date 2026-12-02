@@ -32,7 +32,8 @@ export interface SchedulerOptions extends FrameLimits {
  * cascade from inside a running task records a cause for cycle detection.
  */
 export interface ReactiveTask {
-    readonly run: Job;
+    /** A function shared by every task of a kind: the task is its argument, so a task needs no closure of its own. */
+    readonly execute: (this: void, task: ReactiveTask) => void | Failure;
     /** @internal A queued task holds the batch it belongs to; a task outside the queue holds none. */
     batch?: ReactiveBatch;
     /** @internal */ cause?: ReactiveCause;
@@ -50,6 +51,18 @@ interface ReactiveBatch {
 }
 
 const flushJob = { lane: "user" as const, label: "Reactive flush" };
+
+// One protected call reads the running task from here, so tasks pass through protect without a closure each.
+let running: ReactiveTask | undefined;
+
+function runCurrent(this: void): void | Failure {
+    const task = running as ReactiveTask;
+    return task.execute(task);
+}
+
+function runJob(this: void, task: ReactiveTask): void | Failure {
+    return (task as ReactiveTask & { readonly job: Job }).job();
+}
 const tick = { label: "Next tick" };
 const timerJob = { label: "Scheduled timer" };
 const settleLimit = 100;
@@ -88,7 +101,10 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         activeCause = task.cause;
         activeBatch = batch;
         task.cause = undefined;
-        const result = protect(task.run);
+        const previousRunning = running;
+        running = task;
+        const result = protect(runCurrent);
+        running = previousRunning;
         activeTask = previousTask;
         activeCause = previousCause;
         activeBatch = previousBatch;
@@ -177,7 +193,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     function taskOf(job: Job): ReactiveTask {
         let task = tasks.get(job);
         if (task === undefined) {
-            task = { run: job };
+            task = { execute: runJob, job } as ReactiveTask;
             tasks.set(job, task);
         }
         return task;
