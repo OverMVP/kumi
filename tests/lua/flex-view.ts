@@ -1,4 +1,4 @@
-import { Fragment, createElement, jsxMap, ref, type CooldownValue, type NativeCooldown, type Result, type StyleClass } from "../../src";
+import { Fragment, createElement, jsxMap, ref, type CooldownValue, type KumiNode, type NativeCooldown, type Result, type StyleClass } from "../../src";
 import { Link, withNavigation } from "../../router";
 import { computed, defineStore, readonly, storeToRefs } from "../../state";
 import type { FrameDriver, FrameStep } from "../../src/frame-scheduler";
@@ -7,7 +7,7 @@ import type { FrameParent } from "../../wow/frames";
 import { api, type LuaMultiReturn } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { cooldownDuration } from "../../wow/cooldown-duration";
-import { mountNative } from "../../wow/view";
+import { mountNative, mountNativeArtwork } from "../../wow/view";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -524,6 +524,47 @@ function deferredCooldownBindings() {
     check(manual.dispose().ok && test.failures.length === 0, "Dispose manual cooldown bindings");
 }
 
+function nativeArtwork() {
+    const test = scene();
+    const refs = handles();
+    const width = ref(26);
+    const text = () => createElement("text", { value: "2", width, ref: refs.capture("count"),
+        style: { position: "absolute", right: 3, bottom: 4, height: 12 } });
+    const snapshot = value(mountNativeArtwork(test.nativeParent, test.runtime, () => createElement(Fragment, {},
+        createElement("image", { src: { path: "Fixture.tga" }, ref: refs.capture("icon"),
+            style: { position: "absolute", left: 1, right: 2, top: 3, bottom: 4 } }), text())));
+    const icon = refs.read("icon");
+    const count = refs.read("count");
+    check(icon.point?.point === "BOTTOMRIGHT" && icon.point.parent === test.parent && icon.point.x === -2 && icon.point.y === 4,
+        "Literal aura artwork anchors both insets to the native parent");
+    check(count.width === 26 && count.height === 12 && count.text === "2" && count.point?.point === "BOTTOMRIGHT",
+        "A bound width is resolved for the initial aura art without changing anchor placement");
+    width.value = 34;
+    test.drain();
+    check(count.width === 26, "Aura art snapshots only the initial width");
+    check(snapshot.dispose().ok && !refs.has("icon") && !refs.has("count") && icon.shown && count.shown,
+        "Dispose clears aura artwork refs while its native owner keeps the art");
+
+    const live = value(mountNative(test.nativeParent, test.runtime, text, { regionsOnly: "native-owned" }));
+    width.value = 38;
+    test.drain();
+    check(refs.read("count").width === 38 && live.dispose().ok, "Regular borrowed artwork retains live bindings");
+
+    let node: KumiNode<"frame"> | undefined;
+    const queried = value(mountNativeArtwork(test.nativeParent, test.runtime, () => createElement("div", {
+        nodeRef: next => { node = next; }, style: { position: "absolute", left: 0, top: 0 },
+    }, text())));
+    check(node?.firstChild?.kind === "text" && node.firstChild.native !== undefined,
+        "A node ref preserves the logical tree for native artwork");
+    check(queried.dispose().ok && node === undefined && test.failures.length === 0, "Dispose the logical artwork tree");
+
+    const failed = mountNativeArtwork(test.nativeParent, test.runtime, () => createElement(Fragment, {},
+        createElement("image", { src: { path: "Fixture.tga" }, ref: refs.capture("icon") }),
+        createElement("text", { value: () => error("Unreadable aura label") })));
+    check(!failed.ok && failed.reason.includes("Unreadable aura label") && !refs.has("icon"),
+        "A throwing snapshot binding fails through the host boundary and clears earlier refs");
+}
+
 function namedButtons() {
     const test = scene();
     const named = (name: string) => mountNative(test.nativeParent, test.runtime, () =>
@@ -585,6 +626,7 @@ protectedBoundaries();
 optionalCooldowns();
 nativeCooldowns();
 deferredCooldownBindings();
+nativeArtwork();
 namedButtons();
 sidebarLinks();
 

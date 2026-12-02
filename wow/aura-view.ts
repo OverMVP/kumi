@@ -1,5 +1,4 @@
 import type { ElementRef, UIElement } from "../src/elements";
-import type { OwnedRecord } from "../src/owned-collections";
 import { fail, ok } from "../src/result";
 import { appContext } from "./app-ui";
 import { configureAuraMouse } from "./aura-button";
@@ -7,7 +6,7 @@ import type { AuraButton } from "./aura-container";
 import { bindAuraDurationText, bindAuraStackText, type AuraDurationTextOptions } from "./aura-countdown";
 import type { FontString, FrameMap, Texture } from "./frames";
 import { protect } from "./protect";
-import { mountNative, type NativeViewOptions } from "./view";
+import { mountNativeArtwork } from "./view";
 
 export interface AuraButtonRegions {
     readonly icon: ElementRef<"image">;
@@ -39,12 +38,12 @@ export function mountAuraButton(this: void, button: AuraButton, size: number | A
     let count: FontString | undefined;
     let duration: FontString | undefined;
     let cooldown: FrameMap["Cooldown"] | undefined;
-    const mounted = mountNative(button, context.runtime, () => render({
+    const mounted = mountNativeArtwork(button, context.runtime, () => render({
         icon: region => { icon = region; },
         count: region => { count = region; },
         duration: region => { duration = region; },
         cooldown: region => { cooldown = region; },
-    }), { ...context.theme as OwnedRecord<NativeViewOptions>, regionsOnly: "native-owned" });
+    }), context.theme);
     if (!mounted.ok) return mounted;
     const image = icon, stack = count, clock = duration, swipe = cooldown;
     // Stop JSX bindings while the regions are still readable. Native updates own them from here.

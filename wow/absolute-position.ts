@@ -5,7 +5,7 @@ import type { RuntimeScope } from "../src/runtime";
 import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, FrameParent } from "./frames";
 import { readLayoutValue, validateLayoutParent } from "./layout-view";
-import { isSecret, reveal } from "./native";
+import { isSecret, reveal, type LuaMultiReturn } from "./native";
 
 type Position = Pick<NativeStyle, "left" | "right" | "top" | "bottom" | "autoMargin">;
 type Size = NativeStyle["width"];
@@ -25,6 +25,46 @@ export interface NativeEndTarget {
 
 function finiteInset(value: number | undefined): boolean {
     return value === undefined || Number.isFinite(value);
+}
+
+type Points = LuaMultiReturn<[Anchor["point"], Anchor["point"] | undefined, number, number, number, number]>;
+
+function absolutePoints(left: number | undefined, right: number | undefined, top: number | undefined, bottom: number | undefined,
+    width: number | string | undefined, height: number | string | undefined, fullWidth: boolean | undefined, shift: number,
+    auto?: readonly [boolean, boolean, boolean, boolean]): Points {
+    const centerX = fullWidth !== true && auto?.[1] === true && auto[3] === true && left !== undefined && right !== undefined;
+    const centerY = auto?.[0] === true && auto[2] === true && top !== undefined && bottom !== undefined;
+    const fillX = !centerX && (fullWidth === true || (width === undefined || width === "auto") && left !== undefined && right !== undefined);
+    const fillY = !centerY && (height === undefined || height === "auto") && top !== undefined && bottom !== undefined;
+    const side = centerX ? "" : fillX || left !== undefined || right === undefined ? "LEFT" : "RIGHT";
+    const edge = centerY ? "" : top !== undefined || bottom === undefined ? "TOP" : "BOTTOM";
+    const joined = `${edge}${side}`;
+    const point = (joined === "" ? "CENTER" : joined) as Anchor["point"];
+    const second = fillX || fillY ? `${fillY ? "BOTTOM" : edge}${fillX ? "RIGHT" : side}` as Anchor["point"] : undefined;
+    const x = centerX ? ((left ?? 0) - (right ?? 0)) / 2 : side === "LEFT" ? left ?? 0 : -(right ?? 0);
+    const y = (centerY ? ((bottom ?? 0) - (top ?? 0)) / 2 : edge === "TOP" ? -(top ?? 0) : bottom ?? 0) + shift;
+    return $multi(point, second, x, y, fillX ? -(right ?? 0) : x, fillY ? (bottom ?? 0) + shift : y);
+}
+
+function staticInset(value: unknown): value is number | undefined {
+    return !isSecret(value) && (value === undefined || typeof value === "number" && Number.isFinite(value));
+}
+
+function staticSize(value: unknown): value is number | "auto" | undefined {
+    return typeof value === "string" ? !isSecret(value) && value === "auto" : staticInset(value);
+}
+
+/** Write literal artwork anchors once. A binding or special layout feature uses the regular placement path. */
+export function placeAbsoluteArtwork(this: void, region: Region, parent: FrameParent, style: Position,
+    width: Size, height: Size, fullWidth?: boolean): false | Failure | undefined {
+    const { left, right, top, bottom, autoMargin } = style;
+    if (autoMargin !== undefined || !staticInset(left) || !staticInset(right) || !staticInset(top) || !staticInset(bottom)
+        || !staticSize(width) || !staticSize(height) || isSecret(fullWidth)) return false;
+    const safe = validateLayoutParent(region, parent, "absolute");
+    if (!safe.ok) return safe;
+    const [point, second, x, y, secondX, secondY] = absolutePoints(left, right, top, bottom, width, height, fullWidth, 0);
+    region.SetPoint(point, safe.value, point, x, y);
+    if (second !== undefined) region.SetPoint(second, safe.value, second, secondX, secondY);
 }
 
 export function bindAbsolutePosition(this: void, region: Region, parent: FrameParent, scope: RuntimeScope, style: Position,
@@ -56,18 +96,8 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         if (!finiteInset(left.value) || !finiteInset(right.value) || !finiteInset(top.value) || !finiteInset(bottom.value)) {
             return fail("Invalid CSS absolute inset");
         }
-        // Auto margins between two insets center the box on that axis (CSS `inset` + `margin: auto`), at its own size.
-        const auto = margins.value;
-        const centerX = fullWidth !== true && auto?.[1] === true && auto[3] === true && left.value !== undefined && right.value !== undefined;
-        const centerY = auto?.[0] === true && auto[2] === true && top.value !== undefined && bottom.value !== undefined;
-        const fillX = !centerX && (fullWidth === true || (w.value === undefined || w.value === "auto") && left.value !== undefined && right.value !== undefined);
-        const fillY = !centerY && (h.value === undefined || h.value === "auto") && top.value !== undefined && bottom.value !== undefined;
-        const side = centerX ? "" : fillX || left.value !== undefined || right.value === undefined ? "LEFT" : "RIGHT";
-        const edge = centerY ? "" : top.value !== undefined || bottom.value === undefined ? "TOP" : "BOTTOM";
-        // An explicit check: an empty string is truthy in Lua, so `|| "CENTER"` would pass "" to SetPoint.
-        const joined = `${edge}${side}`;
-        const next = (joined === "" ? "CENTER" : joined) as Anchor["point"];
-        const second = fillX || fillY ? `${fillY ? "BOTTOM" : edge}${fillX ? "RIGHT" : side}` as Anchor["point"] : undefined;
+        const [next, second, nextX, nextY, anotherX, anotherY] = absolutePoints(left.value, right.value, top.value, bottom.value,
+            w.value, h.value, fullWidth, shift.value ?? 0, margins.value);
         if (startAfter?.kind === "text" && (next !== "LEFT" || second !== "RIGHT")) {
             return fail("A native text start target requires centered CSS text stretched between left and right insets");
         }
@@ -86,11 +116,6 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         }
         if (endBefore !== undefined && isSecret(before)) return fail("The native end target is unreadable");
         const another = endBefore !== undefined && before === undefined ? undefined : second;
-        const moving = shift.value ?? 0;
-        const nextX = centerX ? ((left.value ?? 0) - (right.value ?? 0)) / 2 : side === "LEFT" ? left.value ?? 0 : -(right.value ?? 0);
-        const nextY = (centerY ? ((bottom.value ?? 0) - (top.value ?? 0)) / 2 : edge === "TOP" ? -(top.value ?? 0) : bottom.value ?? 0) + moving;
-        const anotherX = fillX ? -(right.value ?? 0) : nextX;
-        const anotherY = fillY ? (bottom.value ?? 0) + moving : nextY;
         if (!needsRepair && point === next && opposite === another && x === nextX && y === nextY && oppositeX === anotherX && oppositeY === anotherY
             && previousStart === after && previousEnd === before) return;
         const permitted = validateLayoutParent(region, parent, "absolute");
