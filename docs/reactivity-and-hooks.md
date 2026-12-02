@@ -25,7 +25,9 @@ A native prop takes a ref, a computed value or a getter. A getter is the lightes
 
 The compiler turns an inline `computed(() => ...)` in a JSX attribute into a getter ref (`derived`) when the attribute also takes the plain value, so existing code gets the saving without changes. A computed kept in a variable stays a computed: its cache is shared by every reader. Use `derived(() => ...)` to pass a getter where a component expects a ref.
 
-Kumi runs watchers on the next frame, together, so several changes in a row cause one update.
+Kumi runs watchers together in one reactive flush per frame, after the events of that frame and before it is drawn. Several changes in a row cause one update, and a chain of updates, such as a watcher that writes another ref, finishes in the same flush. A watcher that read no ref during its first run can never run again, so Kumi releases it right away.
+
+Every update path is free of temporary tables: changing a ref that drives a binding allocates nothing in Lua, so the garbage collector has no work from ordinary UI updates.
 Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
 
 ## Reactive JSX checks

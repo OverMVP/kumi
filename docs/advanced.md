@@ -71,6 +71,16 @@ Elements also take `tooltip`, `onClickOutside` and `onDismiss`. For these, creat
 
 Native input cleanup can continue after the event coordinator closes. Kumi restores protected frame input through a live scope and waits until combat ends when needed.
 
+## Scope objects
+
+A scope creates its methods, such as `watch` or `onDispose`, the first time they are read, and each method stays bound to its scope. Pass them around detached as before. Do not copy a scope with object spread, which would miss the methods it has not created yet. Use `scopeWith(scope, overrides)` to make a scope object with some members replaced.
+
+## Memory diagnostics
+
+`setMountProfiler({ count, record })` receives every mounted element's kind, class and the heap growth of its own mount, without its children. A frame driver's `measure(label, run)` wraps view mounts and native replacement adapters. Together they show which views and which element classes allocate the most. Both cost heap reads per element, so install them only while measuring.
+
+`tests/lua/reactive-bench.ts` mounts 150 action-button-shaped elements on WoW mocks and prints retained memory, mount garbage and the frames each update needs. Run it before and after a change to the reactive core or the view.
+
 ## Scheduling
 
 `scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame.
