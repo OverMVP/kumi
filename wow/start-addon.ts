@@ -1,4 +1,5 @@
-import { createFrameDriver, type FrameDriver } from "../src/frame-scheduler";
+import { createFrameDriver, type FrameDriver, type FrameLimits } from "../src/frame-scheduler";
+import type { OwnedRecord } from "../src/owned-collections";
 import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleInput, type ModuleReference } from "../src/module";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
@@ -45,6 +46,11 @@ export interface AddonStartOptions {
     readonly savedVariables?: { readonly account?: string; readonly character?: string };
     /** Textures, fonts, control skins and breakpoints for every view and window Kumi mounts. */
     readonly theme?: AppTheme;
+    /**
+     * How much queued work, including reactive updates, runs per frame. Views mounted by modules inherit these limits.
+     * The time budgets still bound each frame; raise `maxJobs` when views update many small bindings at once.
+     */
+    readonly frameLimits?: FrameLimits;
 }
 
 export interface AddonStart<Exports extends object> extends AddonContext {
@@ -60,7 +66,9 @@ export function startAddon<Exports extends object>(this: void,
     const existing = options.modules;
     if (existing !== undefined && existing.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
     const report = options.onError ?? (failure => api.geterrorhandler()(formatFailure(failure)));
-    const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver, computedEquals: secretSafeEquals });
+    const runtime = createRuntime(clock, report, protect, {
+        ...options.frameLimits as OwnedRecord<FrameLimits> | undefined, driver: options.driver ?? frameDriver, computedEquals: secretSafeEquals,
+    });
     const scope = runtime.scope();
     const modules = options.modules ?? createModuleContainer(protect, { forkScope: scope.fork });
     activateStoreHost(modules.stores);

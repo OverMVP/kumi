@@ -74,3 +74,9 @@ Native input cleanup can continue after the event coordinator closes. Kumi resto
 ## Scheduling
 
 `scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame.
+
+Reactive updates run as frame jobs too. By default a frame runs at most 6 jobs within 4 ms, or 2 ms in combat. Pass `frameLimits` to `startAddon` to change this. Views that modules mount inherit the limits. Raise `maxJobs` when a view updates many small bindings together, such as a grid of buttons. The time budgets still bound each frame:
+
+```ts
+startAddon(AppModule, { frameLimits: { maxJobs: 256 } });
+```
