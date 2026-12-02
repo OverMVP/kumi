@@ -515,6 +515,13 @@ impl<'a> Emitter<'a> {
                 let else_value = self.expression(indent)?;
                 Ok(format!("(function() if {condition} then return {then_value} else return {else_value} end end)()"))
             }
+            // The frontend proved the second branch is never nil or false: swap the branches around `not`.
+            ("select-else-truthy", []) => {
+                let condition = self.expression(indent)?;
+                let then_value = self.expression(indent)?;
+                let else_value = self.expression(indent)?;
+                Ok(format!("((not ({condition})) and ({else_value}) or ({then_value}))"))
+            }
             // The frontend proved the first branch is never nil or false, so `and`/`or` keeps lazy evaluation.
             ("select-truthy", []) => {
                 let condition = self.expression(indent)?;
@@ -963,6 +970,80 @@ impl<'a> Emitter<'a> {
     }
 
     fn optional_chain(&mut self, steps: usize, indent: usize) -> Compile<String> {
+        let start = self.position();
+        let target = self.expression(indent)?;
+        if simple_path(&target) {
+            if let Some(direct) = self.direct_optional_chain(&target, steps, indent)? {
+                return Ok(direct);
+            }
+        }
+        self.rewind(start);
+        self.optional_chain_closure(steps, indent)
+    }
+
+    /// A chain of field and simple index steps on a simple path lowers to `and` guards at its optional steps.
+    /// Optional steps only apply to tables, which are never false, so `and` matches the nil checks.
+    fn direct_optional_chain(&mut self, target: &str, steps: usize, indent: usize) -> Compile<Option<String>> {
+        let checkpoint = self.position();
+        let mut path = target.to_string();
+        let mut guards: Vec<String> = Vec::new();
+        // After a call the path holds a call result: it may appear once, never in a guard or as a receiver.
+        let mut called = false;
+        for _ in 0..steps {
+            let (tag, args) = self.record()?;
+            if args.first() == Some(&"1") {
+                if called {
+                    self.rewind(checkpoint);
+                    return Ok(None);
+                }
+                guards.push(path.clone());
+            }
+            match (tag, args.as_slice()) {
+                ("chain-field", ["0" | "1", key]) => {
+                    path = format!("{path}[{}]", quote(&decode(key)?));
+                }
+                ("chain-index", ["0" | "1", kind @ ("array" | "table")]) => {
+                    let key = self.expression(indent)?;
+                    if !(simple_path(&key) || simple_literal(&key)) {
+                        self.rewind(checkpoint);
+                        return Ok(None);
+                    }
+                    path = if *kind == "array" { format!("{path}[({key}) + 1]") } else { format!("{path}[{key}]") };
+                }
+                ("chain-call", ["0" | "1", count]) => {
+                    let args = self.arguments(count.parse()?, indent)?.join(", ");
+                    path = format!("({path}({args}))");
+                    called = true;
+                }
+                ("chain-member", ["0" | "1", guard @ ("0" | "1"), convention @ ("self" | "free"), count, key]) => {
+                    if called {
+                        self.rewind(checkpoint);
+                        return Ok(None);
+                    }
+                    let member = format!("{path}[{}]", quote(&decode(key)?));
+                    if *guard == "1" {
+                        guards.push(member.clone());
+                    }
+                    let mut args = self.arguments(count.parse()?, indent)?;
+                    if *convention == "self" {
+                        args.insert(0, path.clone());
+                    }
+                    path = format!("({member}({}))", args.join(", "));
+                    called = true;
+                }
+                _ => {
+                    self.rewind(checkpoint);
+                    return Ok(None);
+                }
+            }
+        }
+        if guards.is_empty() {
+            return Ok(Some(path));
+        }
+        Ok(Some(format!("({} and {path})", guards.join(" and "))))
+    }
+
+    fn optional_chain_closure(&mut self, steps: usize, indent: usize) -> Compile<String> {
         let target = self.expression(indent)?;
         let mut out = format!("(function() local target = {target}; ");
         for _ in 0..steps {
@@ -1480,6 +1561,10 @@ impl<'a> Emitter<'a> {
                         let (setup, call) =
                             self.optional_call(operation, &operands, indent + 1, "break")?;
                         writeln!(out, "{pad}repeat {setup}{call} until true")?;
+                    } else if operation == "optional-chain" {
+                        // A closure-free chain is an `and` expression, which Lua does not accept as a statement.
+                        let value = self.call(operation, &operands, indent + 1)?;
+                        writeln!(out, "{pad}do local _ = {value} end")?;
                     } else {
                         writeln!(
                             out,

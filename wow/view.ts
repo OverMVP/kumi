@@ -1804,6 +1804,10 @@ function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["sr
     width: Binding<number | "auto"> | undefined,
     height: Binding<number | "auto"> | undefined,
     fillsWidth: boolean, fillsHeight: boolean) {
+    // A texture has no intrinsic size: explicit dimensions bind straight to the region, without derived values.
+    if (src.width === undefined && src.height === undefined && typeof width === "object" && typeof height === "object") {
+        return ok({ width: fillsWidth ? undefined : width as Binding<number>, height: fillsHeight ? undefined : height as Binding<number> });
+    }
     const size = bindImageSize(scope, src, width, height);
     const w = fillsWidth ? ok(undefined) : positiveImageDimension(scope, size.width);
     if (!w.ok) return w;
