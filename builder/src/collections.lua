@@ -31,12 +31,6 @@ do
         self.tail = entry
         self.entries[index] = entry
         self.size = self.size + 1
-        -- Iteration that has yielded the old tail can see a later insertion.
-        if self.cursors then
-            for cursor in pairs(self.cursors) do
-                if cursor.pending == nil then cursor.pending = entry end
-            end
-        end
         return self
     end
 
@@ -48,21 +42,20 @@ do
         local previous, following = entry.previous, entry.following
         if previous then previous.following = following else self.head = following end
         if following then following.previous = previous else self.tail = previous end
-        if self.cursors then
-            for cursor in pairs(self.cursors) do
-                if cursor.pending == entry then cursor.pending = following end
-            end
-        end
+        -- The entry keeps its links, so an iteration standing on it can step back to a live neighbour.
+        entry.removed = true
         self.entries[index] = nil
         self.size = self.size - 1
         return true
     end
 
     local function clear(self)
-        self.entries, self.head, self.tail, self.size = {}, nil, nil, 0
-        if self.cursors then
-            for cursor in pairs(self.cursors) do cursor.pending = nil end
+        local entry = self.head
+        while entry do
+            entry.removed = true
+            entry = entry.following
         end
+        self.entries, self.head, self.tail, self.size = {}, nil, nil, 0
     end
 
     local map = { __index = { get = get, has = has, set = put, delete = delete, clear = clear } }
@@ -96,24 +89,39 @@ do
         end,
     } }
 
-    local function step(cursor)
-        local entry = cursor.pending
-        if not entry then
-            cursor.owner.cursors[cursor] = nil
-            return
+    -- Stateless iteration: the loop's control value is the entry itself, so a loop allocates nothing. An entry
+    -- deleted during the loop steps back to the nearest live predecessor; entries added later are reached because
+    -- the next entry is read only when the loop asks for it.
+    local function advance(owner, entry)
+        local following
+        if entry == nil then
+            following = owner.head
+        else
+            while entry and entry.removed do entry = entry.previous end
+            if entry == nil then following = owner.head else following = entry.following end
         end
-        cursor.pending = entry.following
-        return entry, entry.key, entry.value
+        if following then return following, following.key, following.value end
     end
 
-    local function stepEntry(cursor)
-        local entry, key, value = step(cursor)
-        if entry then return entry, { key, value } end
+    local function nextRecord(iterator)
+        local entry = advance(iterator.owner, iterator.entry)
+        iterator.entry = entry
+        return entry
+    end
+
+    local function stepIterator(iterator)
+        local entry = nextRecord(iterator)
+        if entry then return entry, entry.key, entry.value end
+    end
+
+    local function stepEntry(iterator)
+        local entry = nextRecord(iterator)
+        if entry then return entry, { entry.key, entry.value } end
     end
 
     local function nextEntry(iterator)
-        local entry, record = stepEntry(iterator.cursor)
-        if entry then return { done = false, value = record } end
+        local entry = nextRecord(iterator)
+        if entry then return { done = false, value = { entry.key, entry.value } } end
         return { done = true }
     end
 
@@ -132,10 +140,7 @@ do
             return values
         end,
         iterate = function(owner)
-            if not owner.cursors then owner.cursors = setmetatable({}, weakKeys) end
-            local cursor = { owner = owner, pending = owner.head }
-            owner.cursors[cursor] = true
-            return step, cursor
+            return advance, owner, nil
         end,
         mapToArray = function(owner, mapValue, mapEntries)
             local result, index = {}, 0
@@ -148,11 +153,10 @@ do
             return result
         end,
         entryIterator = function(owner)
-            local _, cursor = collections.iterate(owner)
-            return { cursor = cursor, next = nextEntry }
+            return { owner = owner, entry = nil, next = nextEntry }
         end,
-        iterateEntries = function(iterator) return step, iterator.cursor end,
-        iterateEntryRecords = function(iterator) return stepEntry, iterator.cursor end,
+        iterateEntries = function(iterator) return stepIterator, iterator end,
+        iterateEntryRecords = function(iterator) return stepEntry, iterator end,
         values = function(owner)
             if getmetatable(owner) == set then return collections.iterate(owner) end
             return ipairs(owner)

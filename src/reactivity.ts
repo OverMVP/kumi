@@ -1,7 +1,7 @@
-import type { Cancel, Job, Scheduler } from "./scheduler";
+import type { Cancel, Job, ReactiveTask, Scheduler } from "./scheduler";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
-import { ownedArray, ownedSet, ownedWeakMap, type OwnedArray, type OwnedSet } from "./owned-collections";
+import { ownedArray, ownedSet, ownedWeakMap } from "./owned-collections";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -34,28 +34,59 @@ export interface WatchOptions<T> {
     equals?: Equality<T>;
 }
 
-interface Dependency {
-    readonly id: number;
-    readonly observers: OwnedSet<Observer>;
-    readonly refresh?: (this: void) => void;
+/*
+ * The reactive graph uses alien-signals style links: every dependency edge is one link object that sits in two lists,
+ * the subscriber's dependencies (singly linked, in read order) and the dependency's subscribers (doubly linked).
+ * A rerun reuses links in read order, so a steady effect or computed allocates nothing when it updates, and the
+ * version a subscriber last saw lives on its link. Hot paths avoid `??`, `?.` and value ternaries, which the Lua
+ * backend lowers to closures.
+ */
+interface Link {
+    readonly dep: Dependency;
+    readonly sub: Subscriber;
     version: number;
-}
-type Cleanup = (this: void) => unknown;
-interface Observer {
-    dependencies: OwnedArray<Dependency>;
-    seen: Record<number, number | undefined>;
-    versions: Record<number, number | undefined>;
-    revision: number;
-    invalidate(this: void, force: boolean): void;
+    nextDep: Link | undefined;
+    prevSub: Link | undefined;
+    nextSub: Link | undefined;
 }
 
-let active: Observer | undefined;
-let lastDependencyId = 0;
+/** A signal cell's subscribers, or a computed value's. */
+interface Dependency {
+    subs: Link | undefined;
+    subsTail: Link | undefined;
+    version: number;
+    /** Computed values carry their kind: reading one as a dependency refreshes it first. */
+    readonly reactiveKind?: number;
+}
+
+const computedKind = 1;
+const effectKind = 2;
+
+interface Subscriber {
+    readonly reactiveKind: number;
+    deps: Link | undefined;
+    depsTail: Link | undefined;
+}
+
+interface EffectNode extends Subscriber, ReactiveTask {
+    readonly scheduler: Scheduler;
+    readonly effect: Job;
+    readonly protect: Protect;
+    readonly every: boolean;
+    stopped: boolean;
+    forced: boolean;
+}
+
+type Cleanup = (this: void) => unknown;
+
+let activeSub: Subscriber | undefined;
 const computations = ownedArray<{ readonly name?: string }>();
 const closed = fail("The reactive scope has been disposed");
+// A dependency read out of order is looked up among the links already read this run, up to this many.
+const duplicateScan = 32;
 
-function createDependency(refresh?: Dependency["refresh"]): Dependency {
-    return { id: ++lastDependencyId, observers: ownedSet<Observer>(), version: 0, refresh };
+function createDependency(): Dependency {
+    return { subs: undefined, subsTail: undefined, version: 0 };
 }
 
 function circularDependency(target: { readonly name?: string }): Failure {
@@ -68,79 +99,138 @@ function circularDependency(target: { readonly name?: string }): Failure {
     return fail(path + (target.name ?? "<computed>"));
 }
 
-function createObserver(invalidate: Observer["invalidate"]): Observer {
-    return { dependencies: ownedArray(), seen: {}, versions: {}, revision: 0, invalidate };
-}
-
-function track(dependency: Dependency) {
-    const observer = active;
-    if (!observer) return;
-    const { seen, revision } = observer;
-    const id = dependency.id;
-    const visited = seen[id];
-    if (visited === revision) return;
-    if (visited === undefined) {
-        dependency.observers.add(observer);
-        observer.dependencies.push(dependency);
+/** Link the running subscriber to a dependency, reusing the link at the same read position when it matches. */
+function track(dep: Dependency): Link | undefined {
+    const sub = activeSub;
+    if (sub === undefined) return undefined;
+    const tail = sub.depsTail;
+    let candidate: Link | undefined;
+    if (tail === undefined) candidate = sub.deps;
+    else {
+        if (tail.dep === dep) return tail;
+        candidate = tail.nextDep;
     }
-    seen[id] = revision;
-    observer.versions[id] = dependency.version;
-    return observer;
+    if (candidate !== undefined && candidate.dep === dep) {
+        candidate.version = dep.version;
+        sub.depsTail = candidate;
+        return candidate;
+    }
+    if (tail !== undefined) {
+        let seen = sub.deps;
+        let scanned = 0;
+        while (seen !== undefined && scanned < duplicateScan) {
+            if (seen.dep === dep) return seen;
+            if (seen === tail) break;
+            seen = seen.nextDep;
+            scanned++;
+        }
+    }
+    const last = dep.subsTail;
+    const link: Link = { dep, sub, version: dep.version, nextDep: candidate, prevSub: last, nextSub: undefined };
+    if (last === undefined) dep.subs = link;
+    else last.nextSub = link;
+    dep.subsTail = link;
+    if (tail === undefined) sub.deps = link;
+    else tail.nextDep = link;
+    sub.depsTail = link;
+    return link;
 }
 
-function invalidate(dependency: Dependency, force: boolean) {
-    // Invalidation marks computed values dirty and queues observers. Reads collect dependencies later.
-    for (const observer of dependency.observers) observer.invalidate(force);
+function unlinkSub(link: Link) {
+    const dep = link.dep;
+    const previous = link.prevSub;
+    const next = link.nextSub;
+    if (previous === undefined) dep.subs = next;
+    else previous.nextSub = next;
+    if (next === undefined) dep.subsTail = previous;
+    else next.prevSub = previous;
 }
 
-function publish(dependency: Dependency, force = false) {
-    dependency.version++;
-    invalidate(dependency, force);
+/** Drop the links a run stopped reading: everything after the last link it tracked. */
+function finishTracking(sub: Subscriber) {
+    const tail = sub.depsTail;
+    let stale: Link | undefined;
+    if (tail === undefined) {
+        stale = sub.deps;
+        sub.deps = undefined;
+    } else {
+        stale = tail.nextDep;
+        tail.nextDep = undefined;
+    }
+    while (stale !== undefined) {
+        const next = stale.nextDep;
+        unlinkSub(stale);
+        stale = next;
+    }
 }
 
-function hasChanges(observer: Observer): boolean {
-    for (const dependency of observer.dependencies) {
-        dependency.refresh?.();
-        if (observer.versions[dependency.id] !== dependency.version) return true;
+function unlinkAll(sub: Subscriber) {
+    let link = sub.deps;
+    sub.deps = undefined;
+    sub.depsTail = undefined;
+    while (link !== undefined) {
+        const next = link.nextDep;
+        unlinkSub(link);
+        link = next;
+    }
+}
+
+function collect<T>(sub: Subscriber, read: (this: void) => T, protect: Protect): Result<T> {
+    const previous = activeSub;
+    activeSub = sub;
+    sub.depsTail = undefined;
+    const result = protect(read);
+    activeSub = previous;
+    finishTracking(sub);
+    return result;
+}
+
+function hasChanges(sub: Subscriber): boolean {
+    let link = sub.deps;
+    while (link !== undefined) {
+        const dep = link.dep;
+        if (dep.reactiveKind === computedKind) refreshComputed(dep as unknown as Computed<unknown>);
+        if (link.version !== dep.version) return true;
+        link = link.nextDep;
     }
     return false;
 }
 
-function unlink(observer: Observer) {
-    for (const dependency of observer.dependencies) dependency.observers.delete(observer);
-    observer.dependencies.length = 0;
-    observer.seen = {};
-    observer.versions = {};
+function propagate(dep: Dependency, force: boolean) {
+    // Invalidation marks computed values dirty and queues effects. Reads collect dependencies later.
+    let link = dep.subs;
+    while (link !== undefined) {
+        const next = link.nextSub;
+        const sub = link.sub;
+        if (sub.reactiveKind === computedKind) invalidateComputed(sub as unknown as Computed<unknown>, force);
+        else invalidateEffect(sub as EffectNode, force);
+        link = next;
+    }
 }
 
-function collect<T>(observer: Observer, read: (this: void) => T, protect: Protect): Result<T> {
-    const previous = active;
-    active = observer;
-    const revision = ++observer.revision;
-    const result = protect(read);
-    active = previous;
-    // Keep stable subscriptions and remove only dependencies the latest run stopped reading.
-    const { dependencies, seen } = observer;
-    let retained = 0;
-    for (const dependency of dependencies) {
-        const id = dependency.id;
-        if (seen[id] === revision) dependencies[retained++] = dependency;
-        else {
-            dependency.observers.delete(observer);
-            delete seen[id];
-            delete observer.versions[id];
-        }
-    }
-    dependencies.length = retained;
-    return result;
+function publish(dep: Dependency, force = false) {
+    dep.version++;
+    propagate(dep, force);
+}
+
+/** @internal Pause tracking around side effects inside a tracked run. Restore with the returned value. */
+export function pauseTracking(this: void): Subscriber | undefined {
+    const previous = activeSub;
+    activeSub = undefined;
+    return previous;
+}
+
+/** @internal */
+export function resumeTracking(this: void, previous: Subscriber | undefined): void {
+    activeSub = previous;
 }
 
 /** @internal Keep side effects from subscribing the caller to incidental reads. */
 export function runUntracked<T>(this: void, read: (this: void) => T, protect: Protect): Result<T> {
-    const previous = active;
-    active = undefined;
+    const previous = activeSub;
+    activeSub = undefined;
     const result = protect(read);
-    active = previous;
+    activeSub = previous;
     return result;
 }
 
@@ -150,72 +240,123 @@ const newSignal = signalFactory.create;
 export const guardSetupSignal = signalFactory.guard;
 
 export function ref<T>(value: T, options?: RefOptions<T>): SignalRef<T> {
-    return newSignal(value, options?.equals) as SignalRef<T>;
+    if (options === undefined) return newSignal(value) as SignalRef<T>;
+    return newSignal(value, options.equals) as SignalRef<T>;
 }
 
 export type ComputedEquality = (this: void, previous: unknown, next: unknown) => boolean;
 const equalValue: ComputedEquality = (previous, next) => previous === next;
 
 class Computed<T> implements ReadonlyRef<Result<T>> {
-    private readonly observers = createDependency(() => { if (this.dirty && !this.evaluating && !this.stopped) this.evaluate(); });
-    private readonly observer = createObserver(force => {
-        if (this.stopped || this.dirty && (!force || this.forced)) return;
-        this.dirty = true;
-        if (force) this.forced = true;
-        invalidate(this.observers, force);
-    });
-    private dirty = true;
-    private forced = false;
-    private evaluating = false;
-    private stopped = false;
-    private cached: Result<T> = closed;
+    readonly reactiveKind = computedKind;
+    subs: Link | undefined = undefined;
+    subsTail: Link | undefined = undefined;
+    version = 0;
+    deps: Link | undefined = undefined;
+    depsTail: Link | undefined = undefined;
+    dirty = true;
+    forced = false;
+    evaluating = false;
+    stopped = false;
+    cached: Result<T> = closed;
+    /** Reads and keeps the cached result when the host rule finds the value equal. Runs inside the protected read. */
+    readonly readCompared: (this: void) => Result<T>;
 
-    constructor(private readonly read: (this: void) => Result<T>, private readonly protect: Protect,
-        private readonly equals: ComputedEquality, readonly name?: string) {}
-
-    private readonly readCompared = () => {
-        const next = this.read();
-        const previous = this.cached;
-        return previous.ok && next.ok && this.equals(previous.value, next.value) ? previous : next;
-    };
+    constructor(readonly read: (this: void) => Result<T>, readonly protect: Protect,
+        readonly equals: ComputedEquality, readonly name?: string) {
+        this.readCompared = () => compareRead(this);
+    }
 
     get value(): Result<T> {
-        // Keep even the closing edge so either side of a failed cycle can invalidate it.
-        if (this.stopped) return closed;
-        const observer = track(this.observers);
-        if (this.evaluating) return circularDependency(this);
-        if (this.dirty) this.evaluate();
-        if (observer !== undefined) observer.versions[this.observers.id] = this.observers.version;
-        return this.cached;
+        return readComputed(this);
     }
+}
 
-    private evaluate() {
-        this.dirty = false;
-        const forced = this.forced;
-        this.forced = false;
-        this.evaluating = true;
-        computations.push(this);
-        if (forced || !this.cached.ok || hasChanges(this.observer)) {
-            const result = collect(this.observer, forced ? this.read : this.readCompared, this.protect);
-            const next = this.stopped ? closed : result.ok ? result.value : result;
-            if (forced || !next.ok || this.cached !== next) {
-                this.cached = next;
-                this.observers.version++;
-            }
+function readComputed<T>(computed: Computed<T>): Result<T> {
+    // Keep even the closing edge so either side of a failed cycle can invalidate it.
+    if (computed.stopped) return closed;
+    const link = track(computed);
+    if (computed.evaluating) return circularDependency(computed);
+    if (computed.dirty) evaluate(computed);
+    if (link !== undefined) link.version = computed.version;
+    return computed.cached;
+}
+
+function compareRead<T>(computed: Computed<T>): Result<T> {
+    const next = computed.read();
+    const previous = computed.cached;
+    if (previous.ok && next.ok && computed.equals(previous.value, next.value)) return previous;
+    return next;
+}
+
+function refreshComputed<T>(computed: Computed<T>) {
+    if (computed.dirty && !computed.evaluating && !computed.stopped) evaluate(computed);
+}
+
+function evaluate<T>(computed: Computed<T>) {
+    computed.dirty = false;
+    const forced = computed.forced;
+    computed.forced = false;
+    computed.evaluating = true;
+    computations.push(computed);
+    const previous = computed.cached;
+    if (forced || !previous.ok || hasChanges(computed)) {
+        let read = computed.readCompared;
+        if (forced) read = computed.read;
+        const result = collect(computed, read, computed.protect);
+        let next: Result<T> = closed;
+        if (!computed.stopped) {
+            if (result.ok) next = result.value;
+            else next = result;
         }
-        computations.pop();
-        this.evaluating = false;
-        if (this.stopped) unlink(this.observer);
+        if (forced || !next.ok || previous !== next) {
+            computed.cached = next;
+            computed.version++;
+        }
     }
+    computations.pop();
+    computed.evaluating = false;
+    if (computed.stopped) unlinkAll(computed);
+}
 
-    stop() {
-        if (this.stopped) return;
-        this.stopped = true;
-        this.cached = closed;
-        unlink(this.observer);
-        publish(this.observers, true);
-        this.observers.observers.clear();
-    }
+function invalidateComputed<T>(computed: Computed<T>, force: boolean) {
+    if (computed.stopped) return;
+    if (computed.dirty && (!force || computed.forced)) return;
+    computed.dirty = true;
+    if (force) computed.forced = true;
+    propagate(computed, force);
+}
+
+function stopComputed<T>(computed: Computed<T>) {
+    if (computed.stopped) return;
+    computed.stopped = true;
+    computed.cached = closed;
+    unlinkAll(computed);
+    publish(computed, true);
+}
+
+function invalidateEffect(node: EffectNode, force: boolean) {
+    if (node.stopped) return;
+    if (force) node.forced = true;
+    node.scheduler.enqueue(node);
+}
+
+function runEffect(node: EffectNode): Failure | undefined {
+    if (node.stopped) return undefined;
+    const result = collect(node, node.effect, node.protect);
+    if (node.stopped) unlinkAll(node);
+    if (!result.ok) return result;
+    const value = result.value;
+    if (value === undefined) return undefined;
+    return value;
+}
+
+function refreshEffect(node: EffectNode): Failure | undefined {
+    if (node.stopped) return undefined;
+    const force = node.forced;
+    node.forced = false;
+    if (force || node.every || hasChanges(node)) return runEffect(node);
+    return undefined;
 }
 
 export function setupRefKind(value: unknown): "signal" | "computed" | undefined {
@@ -259,7 +400,7 @@ export function createScope(scheduler: Scheduler, equals: ComputedEquality = equ
     function computedResult<T>(read: (this: void) => Result<T>, name?: string): ComputedRef<T> {
         if (disposed) return ref<Result<T>>(closed) as unknown as ComputedRef<T>;
         const value = new Computed(read, protect, equals, name);
-        cleanup.add(() => value.stop());
+        cleanup.add(() => stopComputed(value));
         return value as unknown as ComputedRef<T>;
     }
 
@@ -273,39 +414,23 @@ export function createScope(scheduler: Scheduler, equals: ComputedEquality = equ
 
     function observe(effect: Job, everyInvalidation: boolean): Result<Cancel> {
         if (disposed) return closed;
-        let stopped = false;
-        let observer: Observer;
-        let forced = false;
-
-        function run() {
-            if (stopped) return;
-            const result = collect(observer, effect, protect);
-            if (stopped) unlink(observer);
-            return result.ok ? result.value : result;
-        }
+        const node = {
+            reactiveKind: effectKind, deps: undefined, depsTail: undefined, scheduler, effect, protect, every: everyInvalidation,
+            stopped: false, forced: false, queued: false, cause: undefined, batch: undefined,
+        } as unknown as EffectNode & { run: Job };
+        node.run = () => refreshEffect(node);
 
         function stop() {
-            stopped = true;
-            scheduler.cancel(refresh);
-            unlink(observer);
+            node.stopped = true;
+            scheduler.dequeue(node);
+            unlinkAll(node);
             cleanup.delete(stop);
         }
-
-        function refresh() {
-            if (stopped) return;
-            const force = forced;
-            forced = false;
-            if (force || everyInvalidation || hasChanges(observer)) return run();
-        }
-        observer = createObserver(force => {
-            if (force) forced = true;
-            scheduler.queue(refresh);
-        });
         cleanup.add(stop);
-        const result = run();
-        if (result) {
+        const failure = runEffect(node);
+        if (failure !== undefined) {
             stop();
-            return result;
+            return failure;
         }
         return ok(stop);
     }
@@ -340,8 +465,12 @@ export function createScope(scheduler: Scheduler, equals: ComputedEquality = equ
             previous = value;
             initialized = true;
             if (!notifyChange) return;
-            const result = runUntracked(() => change(value, before), protect);
-            return result.ok ? result.value : result;
+            // The run is already protected; a throw restores tracking when collect returns.
+            const previousSub = activeSub;
+            activeSub = undefined;
+            const outcome = change(value, before);
+            activeSub = previousSub;
+            return outcome;
         }, equals === false);
     }
 
