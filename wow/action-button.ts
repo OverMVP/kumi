@@ -12,7 +12,7 @@ import { api, isSecret, reveal } from "./native";
 import { createProtectedLayoutUpdate } from "./protected-layout";
 import { hookScript } from "./native-hooks";
 import { readableApi } from "./readable-api";
-import { setRawField } from "./lua-table";
+import { rawField, setRawField } from "./lua-table";
 import { positiveInteger } from "./secure-transaction";
 
 type Receive = (this: void) => Result<boolean> | void;
@@ -244,6 +244,19 @@ export function bindButtonMove(button: Button, scope: RuntimeScope,
         button.SetScript("OnDragStop", undefined);
     });
     return cleanup.ok ? undefined : cleanup;
+}
+
+/** Forward hardware clicks to a named secure button, keeping the mouse button. Source: SecureTemplates.lua "click". */
+export function bindSecureClickTarget(button: Button, name: string): Failure | undefined {
+    const target = reveal(rawField<Button>(api, name));
+    if (target === undefined || typeof target !== "object") return fail("No secure button is named " + name);
+    // The secure template reads the clicked frame itself from this attribute.
+    const secure = button as SecureButton & { SetAttribute(this: object, key: string, value: unknown): void };
+    secure.SetAttribute("useOnKeyDown", false);
+    secure.SetAttribute("clickbutton", target);
+    secure.SetAttribute("type", "click");
+    button.RegisterForClicks("AnyUp");
+    return undefined;
 }
 
 // A generous bound above the client's highest action slot that still rejects garbage values.
