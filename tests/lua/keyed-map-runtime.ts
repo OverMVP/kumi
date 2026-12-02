@@ -6,12 +6,31 @@ import { ref } from "../../src/reactivity";
 import { fail, ok } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
 import type { Job } from "../../src/scheduler";
-import { extendStyleEnvironment } from "../../src/style-variables";
+import { extendStyleEnvironment, resolveStyleValue } from "../../src/style-variables";
 
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
 }
 
+function localStyleVariables() {
+    const restricted = (value: unknown) => value === "restricted";
+    const inherited = extendStyleEnvironment(undefined, { "--tint": "#0000ff", "--base": "#000000" }, restricted);
+    const tint = ref("#ff0000");
+    const vars = { "--tint": tint, "--alias": "var(--tint)", "--cycle": "var(--cycle, var(--alias))" };
+    const lookup = extendStyleEnvironment(inherited, vars, restricted);
+    const before = lookup?.("--cycle");
+    check(before?.ok && before.value === "#ff0000", "CSS alias resolves a local ref through a cycle's fallback");
+    vars["--tint"] = ref("#00ff00");
+    const after = lookup?.("--cycle");
+    const base = lookup?.("--base");
+    check(after?.ok && after.value === "#00ff00" && base?.ok && base.value === "#000000",
+        "CSS variables read the current local binding and inherit absent values");
+    vars["--tint"].value = "restricted";
+    const hidden = resolveStyleValue("var(--tint, #ffffff)", lookup);
+    check(hidden.ok && hidden.value === "#ffffff", "A restricted local value shadows inheritance and uses the authored fallback");
+}
+
+localStyleVariables();
 const queued = new Set<Job>();
 const failures: string[] = [];
 const runtime = createRuntime((_, job) => {
