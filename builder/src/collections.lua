@@ -104,8 +104,12 @@ do
     end
 
     local function nextRecord(iterator)
-        local entry = advance(iterator.owner, iterator.entry)
+        local owner = iterator.owner
+        if not owner then return end
+
+        local entry = advance(owner, iterator.entry)
         iterator.entry = entry
+        if not entry then iterator.owner = nil end
         return entry
     end
 
