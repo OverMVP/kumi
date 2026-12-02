@@ -1,6 +1,18 @@
 
 # Changelog
 
+## 0.7.0
+
+- **Allocation-free reactivity.** The reactive core links dependencies alien-signals style, with the seen version on each link, and reuses links in read order. Updating a ref that drives a binding allocates no Lua tables. Effects and bindings run without closures of their own, and a watcher that reads nothing reactive is released after its first run.
+- **One reactive flush per frame.** Updates, including the updates they cause, run together after the frame's events and before it is drawn, within the frame's time budget. `frameLimits` on `startAddon` sets the budget for other frame jobs, and views that modules mount inherit it. The frame driver steps from one `OnUpdate` handler.
+- **Getter bindings.** Native JSX props take getters such as `width={() => size.value}`. `derived(read)` is a light getter ref. The compiler turns an inline `computed(() => …)` in a JSX attribute into `derived` when the attribute also takes the plain value.
+- **Leaner Lua.** `??`, optional chaining, object spreads and some ternaries compile without closures. Classes without accessors index their methods table directly, and instances are created with room for their fields. `Map` and `Set` iterate without cursor objects. A colored region with one authored color keeps no paint machinery.
+- **Breaking: scope objects.** Scopes create their methods on first use. Copy a scope with `scopeWith(scope, overrides)` instead of object spread. The scheduler no longer limits reactive updates by job count; `maxJobs` applies to layout, staged mounting and timers.
+- **Action bars.** `secureActionSlot` binds secure action buttons with paging, `secureClickTarget` forwards clicks to a named button, `cooldownDuration` passes secret-capable cooldowns to JSX cooldowns, and `useKeyCapture` drives a quick keybind mode.
+- **Diagnostics.** `setMountProfiler` reports each mounted element's own allocations, and a frame driver's `measure` wraps view mounts. Development builds can observe selected native event durations and label HUD mount and replacement timings. `tests/lua/reactive-bench.ts` measures memory and garbage for a HUD-shaped workload.
+- **Native auras and nameplates.** Native aura visibility animations, exact aura slots that clear before an owner handoff, fixed aura slots initialized on visible hosts, abbreviated countdowns that round up, and guarded nameplate reparenting.
+- **Tooling.** A development-only addon entry (`devEntry`). Color pickers can commit on close. Projects keep one skills folder in `.agents/skills`, and `kumi init` links `.claude/skills` to it.
+
 ## 0.6.0
 
 - **Routed views.** Wrap a route in `Suspense` to stage the first mount, show a fallback for at least `minLoadingTime`, and revisit cached pages without replaying the loader. Scroll viewports stage their contents and support smooth wheel scrolling.
