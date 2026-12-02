@@ -64,11 +64,8 @@ const everyKind = 3;
 /** Added to an effect's kind while a forced invalidation is pending, so the flag takes no field of its own. */
 const forcedKind = 10;
 
-interface Subscriber {
-    reactiveKind: number;
-    deps: Link | undefined;
-    depsTail: Link | undefined;
-}
+type Subscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, ...payload: unknown[]];
+type ComputedSubscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, owner: Computed<unknown>];
 
 /** What every effect of a scope shares, so an effect node keeps one reference instead of several. */
 interface EffectContext {
@@ -76,19 +73,16 @@ interface EffectContext {
     readonly protect: Protect;
 }
 
-// Eight fields fill one Lua hash part of eight nodes. Stopped, every-invalidation and forced runs are kinds.
-interface EffectNode extends Subscriber, ReactiveTask {
-    readonly context: EffectContext;
-    /** The effect function, or a binding's state for the shared binding run. */
-    readonly effect: Job | BindingState;
-}
+// First the subscriber links, then the scheduler's fields, then the effect's scope context and work.
+type EffectNode = [kind: number, deps: Link | undefined, depsTail: Link | undefined, execute: ReactiveTask[3],
+    batch: ReactiveTask[4], cause: ReactiveTask[5], context: EffectContext, effect: Job | BindingState];
 
 /** A binding's state: 0 source ref, 1 apply, 2 equality, 3 validation, 4 previous value, 5 applied once. */
 export type BindingState = [ReadonlyRef<unknown>, (this: void, value: never) => void,
     (this: void, previous: never, current: never) => boolean, ((this: void, value: never) => Failure | undefined) | undefined,
     unknown, boolean];
 
-type OwnedNode = EffectNode | Computed<unknown>;
+type OwnedNode = EffectNode | ComputedSubscriber;
 
 type Cleanup = (this: void) => unknown;
 
@@ -116,20 +110,20 @@ function circularDependency(target: { readonly name?: string }): Failure {
 function track(dep: Dependency): Link | undefined {
     const sub = activeSub;
     if (sub === undefined) return undefined;
-    const tail = sub.depsTail;
+    const tail = sub[2];
     let candidate: Link | undefined;
-    if (tail === undefined) candidate = sub.deps;
+    if (tail === undefined) candidate = sub[1];
     else {
         if (tail[0] === dep) return tail;
         candidate = tail[3];
     }
     if (candidate !== undefined && candidate[0] === dep) {
         candidate[2] = dep.version;
-        sub.depsTail = candidate;
+        sub[2] = candidate;
         return candidate;
     }
     if (tail !== undefined) {
-        let seen = sub.deps;
+        let seen = sub[1];
         let scanned = 0;
         while (seen !== undefined && scanned < duplicateScan) {
             if (seen[0] === dep) return seen;
@@ -143,9 +137,9 @@ function track(dep: Dependency): Link | undefined {
     if (last === undefined) dep.subs = link;
     else last[5] = link;
     dep.subsTail = link;
-    if (tail === undefined) sub.deps = link;
+    if (tail === undefined) sub[1] = link;
     else tail[3] = link;
-    sub.depsTail = link;
+    sub[2] = link;
     return link;
 }
 
@@ -161,11 +155,11 @@ function unlinkSub(link: Link) {
 
 /** Drop the links a run stopped reading: everything after the last link it tracked. */
 function finishTracking(sub: Subscriber) {
-    const tail = sub.depsTail;
+    const tail = sub[2];
     let stale: Link | undefined;
     if (tail === undefined) {
-        stale = sub.deps;
-        sub.deps = undefined;
+        stale = sub[1];
+        sub[1] = undefined;
     } else {
         stale = tail[3];
         tail[3] = undefined;
@@ -178,9 +172,9 @@ function finishTracking(sub: Subscriber) {
 }
 
 function unlinkAll(sub: Subscriber) {
-    let link = sub.deps;
-    sub.deps = undefined;
-    sub.depsTail = undefined;
+    let link = sub[1];
+    sub[1] = undefined;
+    sub[2] = undefined;
     while (link !== undefined) {
         const next = link[3];
         unlinkSub(link);
@@ -191,7 +185,7 @@ function unlinkAll(sub: Subscriber) {
 function collect<T>(sub: Subscriber, read: (this: void) => T, protect: Protect): Result<T> {
     const previous = activeSub;
     activeSub = sub;
-    sub.depsTail = undefined;
+    sub[2] = undefined;
     const result = protect(read);
     activeSub = previous;
     finishTracking(sub);
@@ -199,7 +193,7 @@ function collect<T>(sub: Subscriber, read: (this: void) => T, protect: Protect):
 }
 
 function hasChanges(sub: Subscriber): boolean {
-    let link = sub.deps;
+    let link = sub[1];
     while (link !== undefined) {
         const dep = link[0];
         if (dep.reactiveKind === computedKind) refreshComputed(dep as unknown as Computed<unknown>);
@@ -215,7 +209,7 @@ function propagate(dep: Dependency, force: boolean) {
     while (link !== undefined) {
         const next = link[5];
         const sub = link[1];
-        if (sub.reactiveKind === computedKind) invalidateComputed(sub as unknown as Computed<unknown>, force);
+        if (sub[0] === computedKind) invalidateComputed((sub as ComputedSubscriber)[3], force);
         else invalidateEffect(sub as EffectNode, force);
         link = next;
     }
@@ -265,8 +259,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
     subs: Link | undefined = undefined;
     subsTail: Link | undefined = undefined;
     version = 0;
-    deps: Link | undefined = undefined;
-    depsTail: Link | undefined = undefined;
+    readonly subscriber: ComputedSubscriber;
     dirty = true;
     forced = false;
     evaluating = false;
@@ -277,6 +270,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
 
     constructor(readonly read: (this: void) => Result<T>, readonly protect: Protect,
         readonly equals: ComputedEquality, readonly name?: string) {
+        this.subscriber = [computedKind, undefined, undefined, this];
         this.readCompared = () => compareRead(this);
     }
 
@@ -313,10 +307,10 @@ function evaluate<T>(computed: Computed<T>) {
     computed.evaluating = true;
     computations.push(computed);
     const previous = computed.cached;
-    if (forced || !previous.ok || hasChanges(computed)) {
+    if (forced || !previous.ok || hasChanges(computed.subscriber)) {
         let read = computed.readCompared;
         if (forced) read = computed.read;
-        const result = collect(computed, read, computed.protect);
+        const result = collect(computed.subscriber, read, computed.protect);
         let next: Result<T> = closed;
         if (!computed.stopped) {
             if (result.ok) next = result.value;
@@ -329,7 +323,7 @@ function evaluate<T>(computed: Computed<T>) {
     }
     computations.pop();
     computed.evaluating = false;
-    if (computed.stopped) unlinkAll(computed);
+    if (computed.stopped) unlinkAll(computed.subscriber);
 }
 
 function invalidateComputed<T>(computed: Computed<T>, force: boolean) {
@@ -344,22 +338,21 @@ function stopComputed<T>(computed: Computed<T>) {
     if (computed.stopped) return;
     computed.stopped = true;
     computed.cached = closed;
-    unlinkAll(computed);
+    unlinkAll(computed.subscriber);
     publish(computed, true);
 }
 
 function invalidateEffect(node: EffectNode, force: boolean) {
-    const kind = node.reactiveKind;
+    const kind = node[0];
     if (kind === stoppedKind) return;
-    if (force && kind < forcedKind) node.reactiveKind = kind + forcedKind;
-    node.context.scheduler.enqueue(node);
+    if (force && kind < forcedKind) node[0] = kind + forcedKind;
+    node[6].scheduler.enqueue(node);
 }
 
-let bindingNode: EffectNode | undefined;
+let currentBinding: BindingState | undefined;
 
 /** The run of every binding: read the source, compare, and apply untracked. Its state is on the running node. */
-function runBinding(this: void): void | Failure {
-    const state = (bindingNode as EffectNode).effect as BindingState;
+function runBinding(this: void, state = currentBinding as BindingState): void | Failure {
     const next = state[0].value as unknown;
     let current: unknown;
     if (typeof next === "object" && next !== null && "ok" in next) {
@@ -387,37 +380,30 @@ function runBinding(this: void): void | Failure {
 
 /** @internal A function that runs a binding's state, for hosts that capture effects as functions. */
 export function bindingJob(this: void, state: BindingState): Job {
-    const node = { effect: state } as unknown as EffectNode;
-    return () => {
-        const outer = bindingNode;
-        bindingNode = node;
-        const result = runBinding();
-        bindingNode = outer;
-        return result;
-    };
+    return () => runBinding(state);
 }
 
 /** @internal Paint only the initial binding value, without leaving an observer or a current binding behind. */
 export function snapshotBinding(this: void, state: BindingState, protect: Protect): Result<void | Failure> {
-    const outer = bindingNode;
-    bindingNode = { effect: state } as unknown as EffectNode;
+    const outer = currentBinding;
+    currentBinding = state;
     const applied = runUntracked(runBinding, protect);
-    bindingNode = outer;
+    currentBinding = outer;
     return applied;
 }
 
 function runEffect(node: EffectNode): Failure | undefined {
-    if (node.reactiveKind === stoppedKind) return undefined;
-    const effect = node.effect;
+    if (node[0] === stoppedKind) return undefined;
+    const effect = node[7];
     let result: Result<void | Failure>;
-    if (typeof effect === "function") result = collect(node, effect, node.context.protect);
+    if (typeof effect === "function") result = collect(node, effect, node[6].protect);
     else {
-        const outer = bindingNode;
-        bindingNode = node;
-        result = collect(node, runBinding, node.context.protect);
-        bindingNode = outer;
+        const outer = currentBinding;
+        currentBinding = effect;
+        result = collect(node, runBinding, node[6].protect);
+        currentBinding = outer;
     }
-    if (node.reactiveKind === stoppedKind) unlinkAll(node);
+    if (node[0] === stoppedKind) unlinkAll(node);
     if (!result.ok) return result;
     const value = result.value;
     if (value === undefined) return undefined;
@@ -426,20 +412,20 @@ function runEffect(node: EffectNode): Failure | undefined {
 
 function executeEffect(this: void, task: ReactiveTask): Failure | undefined {
     const node = task as EffectNode;
-    let kind = node.reactiveKind;
+    let kind = node[0];
     if (kind === stoppedKind) return undefined;
     const force = kind >= forcedKind;
     if (force) {
         kind = kind - forcedKind;
-        node.reactiveKind = kind;
+        node[0] = kind;
     }
     if (force || kind === everyKind || hasChanges(node)) return runEffect(node);
     return undefined;
 }
 
 function stopEffect(node: EffectNode) {
-    node.reactiveKind = stoppedKind;
-    node.context.scheduler.dequeue(node);
+    node[0] = stoppedKind;
+    node[6].scheduler.dequeue(node);
     unlinkAll(node);
 }
 
@@ -508,17 +494,14 @@ export interface ReactiveScope {
 function scopeComputedResult<T>(scope: Scope, read: (this: void) => Result<T>, name?: string): ComputedRef<T> {
     if (scope.disposed) return ref<Result<T>>(closed) as unknown as ComputedRef<T>;
     const value = new Computed(read, scope.context.protect, scope.equals, name);
-    scope.nodes.push(value as Computed<unknown>);
+    scope.nodes.push(value.subscriber);
     return value as unknown as ComputedRef<T>;
 }
 
 function createEffect(scope: Scope, effect: Job | BindingState, everyInvalidation: boolean): EffectNode {
     let kind = effectKind;
     if (everyInvalidation) kind = everyKind;
-    const node = {
-        reactiveKind: kind, deps: undefined, depsTail: undefined, context: scope.context, effect,
-        cause: undefined, batch: undefined, execute: executeEffect,
-    } as unknown as EffectNode;
+    const node: EffectNode = [kind, undefined, undefined, executeEffect, undefined, undefined, scope.context, effect];
     scope.nodes.push(node);
     return node;
 }
@@ -527,7 +510,7 @@ function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<
     if (scope.disposed) return closed;
     const node = createEffect(scope, effect, everyInvalidation);
     function stop() {
-        if (node.reactiveKind === stoppedKind) return;
+        if (node[0] === stoppedKind) return;
         stopEffect(node);
         releaseNode(scope, node);
     }
@@ -537,7 +520,7 @@ function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<
         return failure;
     }
     // An effect that read nothing reactive never runs again: release it and what its closures hold.
-    if (node.deps === undefined) stop();
+    if (node[1] === undefined) stop();
     return ok(stop);
 }
 
@@ -545,7 +528,7 @@ function bindScopeEffect(scope: Scope, effect: Job | BindingState): Failure | un
     if (scope.disposed) return closed;
     const node = createEffect(scope, effect, false);
     const failure = runEffect(node);
-    if (failure !== undefined || node.deps === undefined) {
+    if (failure !== undefined || node[1] === undefined) {
         stopEffect(node);
         releaseNode(scope, node);
     }
@@ -564,7 +547,7 @@ function releaseNode(scope: Scope, node: OwnedNode) {
     let kept = 0;
     for (let index = 0; index < nodes.length; index++) {
         const owned = nodes[index];
-        if (owned.reactiveKind !== stoppedKind) {
+        if (owned[0] !== stoppedKind) {
             nodes[kept] = owned;
             kept++;
         }
@@ -581,8 +564,8 @@ function disposeScope(scope: Scope): Result<void> {
     const nodes = scope.nodes;
     for (let index = 0; index < nodes.length; index++) {
         const owned = nodes[index];
-        if (owned.reactiveKind === computedKind) stopComputed(owned as Computed<unknown>);
-        else if (owned.reactiveKind !== stoppedKind) stopEffect(owned as EffectNode);
+        if (owned[0] === computedKind) stopComputed((owned as ComputedSubscriber)[3]);
+        else if (owned[0] !== stoppedKind) stopEffect(owned as EffectNode);
     }
     nodes.length = 0;
     const cleanup = scope.cleanup;
