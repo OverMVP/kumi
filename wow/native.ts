@@ -134,6 +134,15 @@ interface LegacyGlobals {
     SaveBindings?(this: void, which: number): void;
     LoadBindings?(this: void, which: number): void;
     GetCurrentBindingSet?(this: void): number;
+    // Pet and stance bars.
+    GetPetActionInfo?(this: void, index: number): LuaMultiReturn<[name?: string, texture?: string | number, isToken?: boolean, isActive?: boolean,
+        autoCastAllowed?: boolean, autoCastEnabled?: boolean, spellID?: number]>;
+    GetPetActionCooldown?(this: void, index: number): LuaMultiReturn<[start?: number | SecretValue<number>, duration?: number | SecretValue<number>, enabled?: number]>;
+    GetPetActionSlotUsable?(this: void, index: number): boolean;
+    PetHasActionBar?(this: void): boolean;
+    GetNumShapeshiftForms?(this: void): number;
+    GetShapeshiftFormInfo?(this: void, index: number): LuaMultiReturn<[icon?: number | string, isActive?: boolean, isCastable?: boolean, spellID?: number]>;
+    GetShapeshiftFormCooldown?(this: void, index: number): LuaMultiReturn<[start?: number | SecretValue<number>, duration?: number | SecretValue<number>, enabled?: number]>;
     GameTooltip_SetDefaultAnchor?(this: void, tooltip: object, parent: FrameParent): void;
     ClearOverrideBindings(this: void, owner: SecureFrame): void;
     geterrorhandler(this: void): (this: void, error: unknown) => void;
