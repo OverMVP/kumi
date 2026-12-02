@@ -4,7 +4,7 @@ import { Fragment, jsx, jsxs } from "../../src/jsx-runtime";
 import { jsxMap } from "../../src/keyed-list";
 import { ref, type ReadonlyRef } from "../../src/reactivity";
 import { fail, ok, type Failure } from "../../src/result";
-import { createRuntime, type RuntimeScope } from "../../src/runtime";
+import { createRuntime, scopeWith, type RuntimeScope } from "../../src/runtime";
 import type { Job } from "../../src/scheduler";
 
 function check(condition: unknown, message: string) {
@@ -114,13 +114,16 @@ check(select.props.items?.[0].label === "3" && select.props.items[1].label === "
 
 let subscriptions = 0;
 const labelScope = scope.fork();
-const headingScope: RuntimeScope = {
-    ...labelScope,
+const headingScope: RuntimeScope = scopeWith(labelScope, {
     watchEffect: effect => {
         subscriptions++;
         return labelScope.watchEffect(effect);
     },
-};
+    bindEffect: effect => {
+        subscriptions++;
+        return labelScope.bindEffect(effect);
+    },
+});
 const headingWrites: string[] = [];
 check(!bindValue(headingScope, heading.props.value, value => headingWrites.push(value)), "Mount the heading value binding");
 check(subscriptions === 1 && ownReads === 1 && inheritedReads === 1 && computedReads === 1 && headingWrites[0] === "Rook ×3 online total",

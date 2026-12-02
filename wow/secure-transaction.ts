@@ -1,7 +1,7 @@
 import type { OwnedArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
-import type { RuntimeScope } from "../src/runtime";
+import { scopeWith, type RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import type { Button, Frame } from "./frames";
 import { luaString } from "./lua-string";
@@ -261,8 +261,7 @@ export function installSecure<T extends SecureInstallation>(
         let detach: Cancel | undefined;
         // Cleanup can outlive the view. It borrows the selected frame budget
         // and releases its own pending job once it has retired the native state.
-        const cleanupOwner: RuntimeScope = {
-            ...budget as OwnedRecord<RuntimeScope>,
+        const cleanupOwner: RuntimeScope = scopeWith(budget, {
             isActive: () => !finished,
             onDispose: cancel => {
                 stopWaiting = cancel;
@@ -272,7 +271,7 @@ export function installSecure<T extends SecureInstallation>(
                     return waiting;
                 });
             },
-        };
+        });
         const retry = createProtectedLayoutUpdate(() => {
             const result = release();
             if (!result.ok) return result;

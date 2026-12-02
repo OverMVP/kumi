@@ -59,23 +59,31 @@ interface Dependency {
     readonly reactiveKind?: number;
 }
 
+const stoppedKind = 0;
 const computedKind = 1;
 const effectKind = 2;
+/** An effect that runs on every invalidation, without comparing versions. */
+const everyKind = 3;
 
 interface Subscriber {
-    readonly reactiveKind: number;
+    reactiveKind: number;
     deps: Link | undefined;
     depsTail: Link | undefined;
 }
 
-interface EffectNode extends Subscriber, ReactiveTask {
+/** What every effect of a scope shares, so an effect node keeps one reference instead of several. */
+interface EffectContext {
     readonly scheduler: Scheduler;
-    readonly effect: Job;
     readonly protect: Protect;
-    readonly every: boolean;
-    stopped: boolean;
+}
+
+// Eight fields fill one Lua hash part of eight nodes. Stopped and every-invalidation effects are kinds.
+interface EffectNode extends Subscriber, ReactiveTask {
+    readonly context: EffectContext;
     forced: boolean;
 }
+
+type Owned = Cleanup | EffectNode | Computed<unknown>;
 
 type Cleanup = (this: void) => unknown;
 
@@ -336,27 +344,33 @@ function stopComputed<T>(computed: Computed<T>) {
 }
 
 function invalidateEffect(node: EffectNode, force: boolean) {
-    if (node.stopped) return;
+    if (node.reactiveKind === stoppedKind) return;
     if (force) node.forced = true;
-    node.scheduler.enqueue(node);
+    node.context.scheduler.enqueue(node);
 }
 
-function runEffect(node: EffectNode): Failure | undefined {
-    if (node.stopped) return undefined;
-    const result = collect(node, node.effect, node.protect);
-    if (node.stopped) unlinkAll(node);
+function runEffect(node: EffectNode, effect: Job): Failure | undefined {
+    if (node.reactiveKind === stoppedKind) return undefined;
+    const result = collect(node, effect, node.context.protect);
+    if (node.reactiveKind === stoppedKind) unlinkAll(node);
     if (!result.ok) return result;
     const value = result.value;
     if (value === undefined) return undefined;
     return value;
 }
 
-function refreshEffect(node: EffectNode): Failure | undefined {
-    if (node.stopped) return undefined;
+function refreshEffect(node: EffectNode, effect: Job): Failure | undefined {
+    if (node.reactiveKind === stoppedKind) return undefined;
     const force = node.forced;
     node.forced = false;
-    if (force || node.every || hasChanges(node)) return runEffect(node);
+    if (force || node.reactiveKind === everyKind || hasChanges(node)) return runEffect(node, effect);
     return undefined;
+}
+
+function stopEffect(node: EffectNode) {
+    node.reactiveKind = stoppedKind;
+    node.context.scheduler.dequeue(node);
+    unlinkAll(node);
 }
 
 /**
@@ -404,93 +418,227 @@ function cleanupFailure(value: unknown): Failure | undefined {
     return candidate as Failure;
 }
 
-export function createScope(scheduler: Scheduler, equals: ComputedEquality = equalValue) {
-    const { protect } = scheduler;
-    const cleanup = ownedSet<Cleanup>();
-    let disposed = false;
+/** The reactive part of a scope: what it owns and how it creates values and effects. */
+export interface ReactiveScope {
+    computed<T>(this: void, read: (this: void) => T, name?: string): ComputedRef<T>;
+    computedResult<T>(this: void, read: (this: void) => Result<T>, name?: string): ComputedRef<T>;
+    watchEffect(this: void, effect: Job): Result<Cancel>;
+    /** @internal An effect owned by the scope alone: no cancel function and no Result on success. */
+    bindEffect(this: void, effect: Job): Failure | undefined;
+    watch<T>(this: void, read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
+        options?: boolean | WatchOptions<T>): Result<Cancel>;
+    onDispose(this: void, stop: Cleanup): Result<(this: void) => boolean>;
+    dispose(this: void): Result<void>;
+    /** The scope's boundary for user code. A host may replace it; values the scope creates keep the original. */
+    protect: Protect;
+    isActive(this: void): boolean;
+}
 
-    function onDispose(stop: Cleanup) {
-        if (disposed) return closed;
-        cleanup.add(stop);
-        return ok(() => cleanup.delete(stop));
+function scopeComputedResult<T>(scope: Scope, read: (this: void) => Result<T>, name?: string): ComputedRef<T> {
+    if (scope.disposed) return ref<Result<T>>(closed) as unknown as ComputedRef<T>;
+    const value = new Computed(read, scope.context.protect, scope.equals, name);
+    scope.cleanup.add(value as Computed<unknown>);
+    return value as unknown as ComputedRef<T>;
+}
+
+function createEffect(scope: Scope, effect: Job, everyInvalidation: boolean): EffectNode {
+    let kind = effectKind;
+    if (everyInvalidation) kind = everyKind;
+    const node = {
+        reactiveKind: kind, deps: undefined, depsTail: undefined, context: scope.context, forced: false,
+        cause: undefined, batch: undefined, run: undefined,
+    } as unknown as EffectNode & { run: Job };
+    node.run = () => refreshEffect(node, effect);
+    scope.cleanup.add(node);
+    return node;
+}
+
+function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<Cancel> {
+    if (scope.disposed) return closed;
+    const node = createEffect(scope, effect, everyInvalidation);
+    const cleanup = scope.cleanup;
+    function stop() {
+        stopEffect(node);
+        cleanup.delete(node);
     }
-
-    function computedResult<T>(read: (this: void) => Result<T>, name?: string): ComputedRef<T> {
-        if (disposed) return ref<Result<T>>(closed) as unknown as ComputedRef<T>;
-        const value = new Computed(read, protect, equals, name);
-        cleanup.add(() => stopComputed(value));
-        return value as unknown as ComputedRef<T>;
+    const failure = runEffect(node, effect);
+    if (failure !== undefined) {
+        stop();
+        return failure;
     }
+    return ok(stop);
+}
 
-    function computed<T>(read: (this: void) => T, name?: string): ComputedRef<T> {
-        return computedResult(() => ok(read()), name);
+function bindScopeEffect(scope: Scope, effect: Job): Failure | undefined {
+    if (scope.disposed) return closed;
+    const node = createEffect(scope, effect, false);
+    const failure = runEffect(node, effect);
+    if (failure !== undefined) {
+        stopEffect(node);
+        scope.cleanup.delete(node);
     }
+    return failure;
+}
 
-    function watchEffect(effect: Job): Result<Cancel> {
-        return observe(effect, false);
-    }
-
-    function observe(effect: Job, everyInvalidation: boolean): Result<Cancel> {
-        if (disposed) return closed;
-        const node = {
-            reactiveKind: effectKind, deps: undefined, depsTail: undefined, scheduler, effect, protect, every: everyInvalidation,
-            stopped: false, forced: false, queued: false, cause: undefined, batch: undefined,
-        } as unknown as EffectNode & { run: Job };
-        node.run = () => refreshEffect(node);
-
-        function stop() {
-            node.stopped = true;
-            scheduler.dequeue(node);
-            unlinkAll(node);
-            cleanup.delete(stop);
-        }
-        cleanup.add(stop);
-        const failure = runEffect(node);
-        if (failure !== undefined) {
-            stop();
-            return failure;
-        }
-        return ok(stop);
-    }
-
-    function dispose(): Result<void> {
-        if (disposed) return ok(undefined);
-        disposed = true;
-        let failure: Failure | undefined;
-        for (const stop of [...cleanup]) {
-            const result = protect(stop);
-            failure ??= result.ok ? cleanupFailure(result.value) : result;
-        }
-        cleanup.clear();
-        return failure ?? ok(undefined);
-    }
-
-    function watch<T>(read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
-        options: boolean | WatchOptions<T> = false): Result<Cancel> {
-        const immediate = typeof options === "boolean" ? options : options.immediate;
-        const equals = typeof options === "boolean" ? undefined : options.equals;
-        let initialized = false;
-        let previous: T | undefined;
-        return observe(() => {
-            const value = read();
-            if (initialized) {
-                if (equals === undefined) {
-                    if (value === previous) return;
-                } else if (equals !== false && equals(previous as T, value)) return;
+function disposeScope(scope: Scope): Result<void> {
+    if (scope.disposed) return ok(undefined);
+    scope.disposed = true;
+    let failure: Failure | undefined;
+    const cleanup = scope.cleanup;
+    for (const owned of [...cleanup]) {
+        if (typeof owned === "function") {
+            const result = scope.context.protect(owned);
+            if (failure === undefined) {
+                if (result.ok) failure = cleanupFailure(result.value);
+                else failure = result;
             }
-            const notifyChange = initialized || immediate;
-            const before = previous;
-            previous = value;
-            initialized = true;
-            if (!notifyChange) return;
-            // The run is already protected; a throw restores tracking when collect returns.
-            const previousSub = activeSub;
-            activeSub = undefined;
-            const outcome = change(value, before);
-            activeSub = previousSub;
-            return outcome;
-        }, equals === false);
+        } else if (owned.reactiveKind === computedKind) stopComputed(owned as Computed<unknown>);
+        else stopEffect(owned as EffectNode);
+    }
+    cleanup.clear();
+    if (failure === undefined) return ok(undefined);
+    return failure;
+}
+
+function scopeWatch<T>(scope: Scope, read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
+    options: boolean | WatchOptions<T> = false): Result<Cancel> {
+    const immediate = typeof options === "boolean" ? options : options.immediate;
+    const equals = typeof options === "boolean" ? undefined : options.equals;
+    let initialized = false;
+    let previous: T | undefined;
+    return observe(scope, () => {
+        const value = read();
+        if (initialized) {
+            if (equals === undefined) {
+                if (value === previous) return;
+            } else if (equals !== false && equals(previous as T, value)) return;
+        }
+        const notifyChange = initialized || immediate;
+        const before = previous;
+        previous = value;
+        initialized = true;
+        if (!notifyChange) return;
+        // The run is already protected; a throw restores tracking when collect returns.
+        const previousSub = activeSub;
+        activeSub = undefined;
+        const outcome = change(value, before);
+        activeSub = previousSub;
+        return outcome;
+    }, equals === false);
+}
+
+/**
+ * A scope keeps its state in fields and creates each method on first use: most scopes, such as a keyed row's, call
+ * only a few of them. The methods are bound to the scope, so they can be passed around detached.
+ * @internal
+ */
+export class Scope {
+    readonly cleanup = ownedSet<Owned>();
+    readonly context: EffectContext;
+    protect: Protect;
+    disposed = false;
+    boundComputed?: ReactiveScope["computed"];
+    boundComputedResult?: ReactiveScope["computedResult"];
+    boundWatchEffect?: ReactiveScope["watchEffect"];
+    boundBindEffect?: ReactiveScope["bindEffect"];
+    boundWatch?: ReactiveScope["watch"];
+    boundOnDispose?: ReactiveScope["onDispose"];
+    boundDispose?: ReactiveScope["dispose"];
+    boundIsActive?: ReactiveScope["isActive"];
+
+    constructor(readonly scheduler: Scheduler, readonly equals: ComputedEquality) {
+        this.protect = scheduler.protect;
+        this.context = { scheduler, protect: scheduler.protect };
     }
 
-    return { computed, computedResult, watchEffect, watch, onDispose, dispose, protect, isActive: () => !disposed };
+    get computed(): ReactiveScope["computed"] {
+        let bound = this.boundComputed;
+        if (bound === undefined) {
+            bound = <T>(read: (this: void) => T, name?: string) => scopeComputedResult(this, () => ok(read()), name);
+            this.boundComputed = bound;
+        }
+        return bound;
+    }
+
+    get computedResult(): ReactiveScope["computedResult"] {
+        let bound = this.boundComputedResult;
+        if (bound === undefined) {
+            bound = <T>(read: (this: void) => Result<T>, name?: string) => scopeComputedResult(this, read, name);
+            this.boundComputedResult = bound;
+        }
+        return bound;
+    }
+
+    /** A host may replace watch and watchEffect for a while, as store hydration does to defer watchers. */
+    set watchEffect(value: ReactiveScope["watchEffect"]) {
+        this.boundWatchEffect = value;
+    }
+
+    get watchEffect(): ReactiveScope["watchEffect"] {
+        let bound = this.boundWatchEffect;
+        if (bound === undefined) {
+            bound = (effect: Job) => observe(this, effect, false);
+            this.boundWatchEffect = bound;
+        }
+        return bound;
+    }
+
+    get bindEffect(): ReactiveScope["bindEffect"] {
+        let bound = this.boundBindEffect;
+        if (bound === undefined) {
+            bound = (effect: Job) => bindScopeEffect(this, effect);
+            this.boundBindEffect = bound;
+        }
+        return bound;
+    }
+
+    set watch(value: ReactiveScope["watch"]) {
+        this.boundWatch = value;
+    }
+
+    get watch(): ReactiveScope["watch"] {
+        let bound = this.boundWatch;
+        if (bound === undefined) {
+            bound = <T>(read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
+                options?: boolean | WatchOptions<T>) => scopeWatch(this, read, change, options);
+            this.boundWatch = bound;
+        }
+        return bound;
+    }
+
+    get onDispose(): ReactiveScope["onDispose"] {
+        let bound = this.boundOnDispose;
+        if (bound === undefined) {
+            bound = (stop: Cleanup) => {
+                if (this.disposed) return closed;
+                const cleanup = this.cleanup;
+                cleanup.add(stop);
+                return ok(() => cleanup.delete(stop));
+            };
+            this.boundOnDispose = bound;
+        }
+        return bound;
+    }
+
+    get dispose(): ReactiveScope["dispose"] {
+        let bound = this.boundDispose;
+        if (bound === undefined) {
+            bound = () => disposeScope(this);
+            this.boundDispose = bound;
+        }
+        return bound;
+    }
+
+    get isActive(): ReactiveScope["isActive"] {
+        let bound = this.boundIsActive;
+        if (bound === undefined) {
+            bound = () => !this.disposed;
+            this.boundIsActive = bound;
+        }
+        return bound;
+    }
+}
+
+export function createScope(scheduler: Scheduler, equals: ComputedEquality = equalValue): ReactiveScope {
+    return new Scope(scheduler, equals);
 }
