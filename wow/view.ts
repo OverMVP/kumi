@@ -1500,7 +1500,38 @@ function mountRange(parent: Frame, node: Element<"range">, scope: RuntimeScope, 
         ?? finishViewNode(scope, logical, node.props.nodeRef);
 }
 
+/** Diagnostics for memory: what each mounted element allocates itself, without its children. */
+export interface MountProfiler {
+    /** The Lua heap size in KiB. */
+    count(this: void): number;
+    record(this: void, kind: string, className: string | undefined, selfKib: number): void;
+}
+
+let mountProfiler: MountProfiler | undefined;
+let profiledChildren = 0;
+
+/** Install or clear the mount profiler. It costs two heap reads per element, so use it only while measuring. */
+export function setMountProfiler(this: void, profiler: MountProfiler | undefined): void {
+    mountProfiler = profiler;
+}
+
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+    motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
+    rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
+    const profiler = mountProfiler;
+    if (profiler === undefined) return mountElement(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
+    const outer = profiledChildren;
+    profiledChildren = 0;
+    const start = profiler.count();
+    const failure = mountElement(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
+    const total = profiler.count() - start;
+    const className = (node.props as { className?: unknown }).className;
+    profiler.record(node.kind, typeof className === "string" ? className : undefined, total - profiledChildren);
+    profiledChildren = outer + total;
+    return failure;
+}
+
+function mountElement(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
     const denied = rejectProtectedElement(node, options);
