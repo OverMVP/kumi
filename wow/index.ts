@@ -77,7 +77,7 @@ export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationR
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { statusBarValue } from "./status-bar";
 export { cooldownDuration } from "./cooldown-duration";
-export { applyFrameScale, mountNative, mountNativeRangeArt } from "./view";
+export { applyFrameScale, mountNative, mountNativeRangeArt, setMountProfiler, type MountProfiler } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
 export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";
