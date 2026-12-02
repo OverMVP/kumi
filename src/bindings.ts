@@ -1,11 +1,11 @@
-import type { ActionSlot, Anchor, Binding, CooldownValue } from "./elements";
+import type { ActionSlot, Anchor, Binding, CooldownValue, NativeCooldown } from "./elements";
 import type { ImageVerticalGradient } from "./images";
 import { isReactiveRef, runUntracked, type ReadonlyRef } from "./reactivity";
 import type { RuntimeScope } from "./runtime";
 import type { Failure, Result } from "./result";
 import { TextBinding } from "./text-children";
 
-type BoundValue = string | boolean | number | ActionSlot | Anchor | CooldownValue | ImageVerticalGradient | undefined;
+type BoundValue = string | boolean | number | ActionSlot | Anchor | CooldownValue | NativeCooldown | ImageVerticalGradient | undefined;
 
 /** @internal Recognize reactive values before falling back to structural refs. */
 export function isBindingRef(value: unknown): value is ReadonlyRef<unknown> {

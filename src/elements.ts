@@ -40,6 +40,14 @@ export type TextureCoordinates = readonly [left: number, right: number, bottom: 
 export type ActionSlot = Readonly<{ kind: "item" | "spell" | "toy"; id: number }>;
 export type CooldownValue = Readonly<{ start: number; duration: number; rate: number }>;
 
+declare const nativeCooldownDuration: unique symbol;
+
+/** An opaque client duration object boxed by the platform adapter. The cooldown passes it on without reading it. */
+export type NativeCooldown = {
+    readonly [nativeCooldownDuration]: true;
+    readonly nativeDuration: unknown;
+};
+
 declare const nativeStatusBarValue: unique symbol;
 
 /** A numeric value or an opaque number supplied by a native host. */
@@ -189,10 +197,16 @@ interface NativeProps {
         onSourceChange?(this: void, source: TextureSource): void;
     };
     cooldown: NativeLayout & {
-        value?: Binding<CooldownValue | undefined>;
-        /** Custom texture for the swipe. With this option the swipe is the sole timer visual. */
+        value?: Binding<CooldownValue | NativeCooldown | undefined>;
+        /** Custom texture for the swipe. With this option the swipe is the sole timer visual unless `countdown` is set. */
         swipeTexture?: string;
         reverse?: boolean;
+        /** Show the client's countdown numbers. Defaults to hidden with `swipeTexture` and to the client setting otherwise. */
+        countdown?: Binding<boolean>;
+        /** Draw the bright leading edge, as on a recharging charge. */
+        edge?: boolean;
+        /** Draw the dark swipe. Turn it off for an edge-only recharge timer. */
+        swipe?: boolean;
         ref?: ElementRef<"cooldown">;
     };
     scrollview: ElementLayout<"scrollview"> & {
@@ -239,6 +253,16 @@ interface NativeProps {
         /** Maximum pointer hold in seconds for onClick. Pointer drags also suppress onClick. */
         clickMaxDuration?: number;
         secureAction?: Binding<ActionSlot | undefined>;
+        /**
+         * Use this action bar slot on a hardware click, as the client's action buttons do. Secure paging can move the
+         * button to another page; the binding sets the slot outside combat.
+         */
+        secureActionSlot?: Binding<number | undefined>;
+        /**
+         * A global frame name, for click bindings such as `SetOverrideBindingClick` and `secureOverrideBindings`.
+         * Keep it unique to the addon; the client points the name at the newest frame that takes it.
+         */
+        name?: string;
         /** Macro text run by a hardware click. Use this in place of `secureAction`. */
         secureMacro?: Binding<string | undefined>;
         /** Select this unit on a left click. The client tracks unit visibility through combat. */
