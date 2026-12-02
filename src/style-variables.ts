@@ -29,25 +29,25 @@ export function resolveStyleValue(value: string, lookup?: StyleEnvironment): Res
     return comma < 0 ? ok(undefined) : resolveStyleValue(argument.slice(comma + 1).trim(), lookup);
 }
 
+function readStyleVariable(parent: StyleEnvironment | undefined, variables: StyleVariables, restricted: RestrictedValue,
+    name: StyleVariable, resolving?: OwnedSet<StyleVariable>): Result<string | undefined> {
+    const binding = variables[name];
+    if (restricted(binding)) return ok(undefined);
+    if (binding === undefined) return parent?.(name) ?? ok(undefined);
+    if (resolving !== undefined && resolving.has(name)) return ok(undefined);
+    const value = styleValue(binding, restricted);
+    if (!value.ok || value.value === undefined) return value;
+    if (!value.value.startsWith("var(") || !value.value.endsWith(")")) return value;
+    const chain = resolving ?? ownedSet<StyleVariable>();
+    chain.add(name);
+    const result = resolveStyleValue(value.value, next => readStyleVariable(parent, variables, restricted, next, chain));
+    chain.delete(name);
+    return result;
+}
+
 /** Extend the inherited variable lookup for a single element and its descendants. */
 export function extendStyleEnvironment(parent: StyleEnvironment | undefined, variables: StyleVariables | undefined,
     restricted: RestrictedValue): StyleEnvironment | undefined {
     if (variables === undefined) return parent;
-
-    function read(name: StyleVariable, resolving?: OwnedSet<StyleVariable>): Result<string | undefined> {
-        const binding = variables?.[name];
-        if (restricted(binding)) return ok(undefined);
-        if (binding === undefined) return parent?.(name) ?? ok(undefined);
-        if (resolving !== undefined && resolving.has(name)) return ok(undefined);
-        const value = styleValue(binding, restricted);
-        if (!value.ok || value.value === undefined) return value;
-        if (!value.value.startsWith("var(") || !value.value.endsWith(")")) return value;
-        const chain = resolving ?? ownedSet<StyleVariable>();
-        chain.add(name);
-        const result = resolveStyleValue(value.value, next => read(next, chain));
-        chain.delete(name);
-        return result;
-    }
-
-    return name => read(name);
+    return name => readStyleVariable(parent, variables, restricted, name);
 }
