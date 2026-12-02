@@ -61,6 +61,8 @@ const computedKind = 1;
 const effectKind = 2;
 /** An effect that runs on every invalidation, without comparing versions. */
 const everyKind = 3;
+/** Added to an effect's kind while a forced invalidation is pending, so the flag takes no field of its own. */
+const forcedKind = 10;
 
 interface Subscriber {
     reactiveKind: number;
@@ -74,11 +76,17 @@ interface EffectContext {
     readonly protect: Protect;
 }
 
-// Eight fields fill one Lua hash part of eight nodes. Stopped and every-invalidation effects are kinds.
+// Eight fields fill one Lua hash part of eight nodes. Stopped, every-invalidation and forced runs are kinds.
 interface EffectNode extends Subscriber, ReactiveTask {
     readonly context: EffectContext;
-    forced: boolean;
+    /** The effect function, or a binding's state for the shared binding run. */
+    readonly effect: Job | BindingState;
 }
+
+/** A binding's state: 0 source ref, 1 apply, 2 equality, 3 validation, 4 previous value, 5 applied once. */
+export type BindingState = [ReadonlyRef<unknown>, (this: void, value: never) => void,
+    (this: void, previous: never, current: never) => boolean, ((this: void, value: never) => Failure | undefined) | undefined,
+    unknown, boolean];
 
 type OwnedNode = EffectNode | Computed<unknown>;
 
@@ -341,14 +349,65 @@ function stopComputed<T>(computed: Computed<T>) {
 }
 
 function invalidateEffect(node: EffectNode, force: boolean) {
-    if (node.reactiveKind === stoppedKind) return;
-    if (force) node.forced = true;
+    const kind = node.reactiveKind;
+    if (kind === stoppedKind) return;
+    if (force && kind < forcedKind) node.reactiveKind = kind + forcedKind;
     node.context.scheduler.enqueue(node);
 }
 
-function runEffect(node: EffectNode, effect: Job): Failure | undefined {
+let bindingNode: EffectNode | undefined;
+
+/** The run of every binding: read the source, compare, and apply untracked. Its state is on the running node. */
+function runBinding(this: void): void | Failure {
+    const state = (bindingNode as EffectNode).effect as BindingState;
+    const next = state[0].value as unknown;
+    let current: unknown;
+    if (typeof next === "object" && next !== null && "ok" in next) {
+        const result = next as Result<unknown>;
+        if (!result.ok) return result;
+        current = result.value;
+    } else current = next;
+    const outer = activeSub;
+    activeSub = undefined;
+    const validate = state[3];
+    if (validate !== undefined) {
+        const failure = validate(current as never);
+        if (failure !== undefined) {
+            activeSub = outer;
+            return failure;
+        }
+    }
+    if (!state[5] || !state[2](state[4] as never, current as never)) {
+        state[1](current as never);
+        state[4] = current;
+        state[5] = true;
+    }
+    activeSub = outer;
+}
+
+/** @internal A function that runs a binding's state, for hosts that capture effects as functions. */
+export function bindingJob(this: void, state: BindingState): Job {
+    const node = { effect: state } as unknown as EffectNode;
+    return () => {
+        const outer = bindingNode;
+        bindingNode = node;
+        const result = runBinding();
+        bindingNode = outer;
+        return result;
+    };
+}
+
+function runEffect(node: EffectNode): Failure | undefined {
     if (node.reactiveKind === stoppedKind) return undefined;
-    const result = collect(node, effect, node.context.protect);
+    const effect = node.effect;
+    let result: Result<void | Failure>;
+    if (typeof effect === "function") result = collect(node, effect, node.context.protect);
+    else {
+        const outer = bindingNode;
+        bindingNode = node;
+        result = collect(node, runBinding, node.context.protect);
+        bindingNode = outer;
+    }
     if (node.reactiveKind === stoppedKind) unlinkAll(node);
     if (!result.ok) return result;
     const value = result.value;
@@ -356,11 +415,16 @@ function runEffect(node: EffectNode, effect: Job): Failure | undefined {
     return value;
 }
 
-function refreshEffect(node: EffectNode, effect: Job): Failure | undefined {
-    if (node.reactiveKind === stoppedKind) return undefined;
-    const force = node.forced;
-    node.forced = false;
-    if (force || node.reactiveKind === everyKind || hasChanges(node)) return runEffect(node, effect);
+function executeEffect(this: void, task: ReactiveTask): Failure | undefined {
+    const node = task as EffectNode;
+    let kind = node.reactiveKind;
+    if (kind === stoppedKind) return undefined;
+    const force = kind >= forcedKind;
+    if (force) {
+        kind = kind - forcedKind;
+        node.reactiveKind = kind;
+    }
+    if (force || kind === everyKind || hasChanges(node)) return runEffect(node);
     return undefined;
 }
 
@@ -420,8 +484,9 @@ export interface ReactiveScope {
     computed<T>(this: void, read: (this: void) => T, name?: string): ComputedRef<T>;
     computedResult<T>(this: void, read: (this: void) => Result<T>, name?: string): ComputedRef<T>;
     watchEffect(this: void, effect: Job): Result<Cancel>;
-    /** @internal An effect owned by the scope alone: no cancel function and no Result on success. */
-    bindEffect(this: void, effect: Job): Failure | undefined;
+    /** @internal An effect owned by the scope alone: no cancel function and no Result on success. A binding passes
+     * its state instead of a function, which keeps the binding free of closures. */
+    bindEffect(this: void, effect: Job | BindingState): Failure | undefined;
     watch<T>(this: void, read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
         options?: boolean | WatchOptions<T>): Result<Cancel>;
     onDispose(this: void, stop: Cleanup): Result<(this: void) => boolean>;
@@ -438,14 +503,13 @@ function scopeComputedResult<T>(scope: Scope, read: (this: void) => Result<T>, n
     return value as unknown as ComputedRef<T>;
 }
 
-function createEffect(scope: Scope, effect: Job, everyInvalidation: boolean): EffectNode {
+function createEffect(scope: Scope, effect: Job | BindingState, everyInvalidation: boolean): EffectNode {
     let kind = effectKind;
     if (everyInvalidation) kind = everyKind;
     const node = {
-        reactiveKind: kind, deps: undefined, depsTail: undefined, context: scope.context, forced: false,
-        cause: undefined, batch: undefined, run: undefined,
-    } as unknown as EffectNode & { run: Job };
-    node.run = () => refreshEffect(node, effect);
+        reactiveKind: kind, deps: undefined, depsTail: undefined, context: scope.context, effect,
+        cause: undefined, batch: undefined, execute: executeEffect,
+    } as unknown as EffectNode;
     scope.nodes.push(node);
     return node;
 }
@@ -458,7 +522,7 @@ function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<
         stopEffect(node);
         releaseNode(scope, node);
     }
-    const failure = runEffect(node, effect);
+    const failure = runEffect(node);
     if (failure !== undefined) {
         stop();
         return failure;
@@ -468,10 +532,10 @@ function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<
     return ok(stop);
 }
 
-function bindScopeEffect(scope: Scope, effect: Job): Failure | undefined {
+function bindScopeEffect(scope: Scope, effect: Job | BindingState): Failure | undefined {
     if (scope.disposed) return closed;
     const node = createEffect(scope, effect, false);
-    const failure = runEffect(node, effect);
+    const failure = runEffect(node);
     if (failure !== undefined || node.deps === undefined) {
         stopEffect(node);
         releaseNode(scope, node);
@@ -613,7 +677,7 @@ export class Scope {
     get bindEffect(): ReactiveScope["bindEffect"] {
         let bound = this.boundBindEffect;
         if (bound === undefined) {
-            bound = (effect: Job) => bindScopeEffect(this, effect);
+            bound = (effect: Job | BindingState) => bindScopeEffect(this, effect);
             this.boundBindEffect = bound;
         }
         return bound;
