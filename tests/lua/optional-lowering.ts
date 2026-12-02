@@ -43,3 +43,29 @@ flag = undefined;
 check((flag ?? true) === true, "Nullish fallback replaces a missing boolean");
 const list: number[] | undefined = [5];
 check((list ?? [])[0] === 5, "Nullish fallback for arrays");
+
+interface Nested { inner?: { deep?: { label: string }; list: number[] } }
+const nested: Nested = { inner: { deep: { label: "x" }, list: [4, 5] } };
+const hollow: Nested = { inner: { list: [] } };
+const missing: Nested = {};
+check(nested.inner?.deep?.label === "x" && hollow.inner?.deep?.label === undefined && missing.inner?.deep?.label === undefined,
+    "An optional chain checks each optional step");
+check(nested.inner?.list[1] === 5 && missing.inner?.list[0] === undefined, "An optional chain keeps array indexes");
+
+function pick(flag: boolean, value: number | undefined) {
+    return flag ? value : 7;
+}
+check(pick(true, undefined) === undefined && pick(true, 3) === 3 && pick(false, 3) === 7,
+    "A ternary with a truthy else branch keeps an empty then branch");
+
+interface Jobs { frameJobs: { queue(this: void, value: number): number } }
+let queued = 0;
+function jobsOf(present: boolean): Jobs | undefined {
+    return present ? { frameJobs: { queue: value => { queued += value; return queued; } } } : undefined;
+}
+const jobs = jobsOf(true);
+const noJobs = jobsOf(false);
+check(jobs?.frameJobs.queue(argument(2)) === 2 && noJobs?.frameJobs.queue(argument(9)) === undefined && calls === 2,
+    "A chain ending in a call evaluates it once and skips it with its arguments when the receiver is missing");
+const counterHolder: { counter?: Counter } = { counter: new Counter(4) };
+check(counterHolder.counter?.read() === 4, "A method call in a chain keeps its receiver");
