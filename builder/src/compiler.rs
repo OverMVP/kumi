@@ -330,7 +330,10 @@ impl<'a> Emitter<'a> {
             }
             (
                 "primitive-type-test",
-                [op @ ("==" | "~="), kind @ ("boolean" | "number" | "string" | "nil")],
+                [
+                    op @ ("==" | "~="),
+                    kind @ ("boolean" | "number" | "string" | "nil" | "table"),
+                ],
             ) => {
                 let value = self.expression(indent)?;
                 Ok(format!("(type(({value})) {op} {kind:?})"))
@@ -448,6 +451,7 @@ impl<'a> Emitter<'a> {
                 | "optional-member-call"
                 | "optional-chain"
                 | "array-push"
+                | "array-push-present"
                 | "array-pop",
                 _,
             ) => Ok(format!("({})", self.call(tag, &args, indent)?)),
@@ -926,10 +930,13 @@ impl<'a> Emitter<'a> {
         if let ("optional-chain", [steps]) = (tag, args) {
             return self.optional_chain(steps.parse()?, indent);
         }
-        if matches!((tag, args), ("array-push" | "array-pop", [])) {
+        if matches!(
+            (tag, args),
+            ("array-push" | "array-push-present" | "array-pop", [])
+        ) {
             self.arrays = true;
             let array = self.expression(indent)?;
-            return if tag == "array-push" {
+            return if tag != "array-pop" {
                 Ok(format!(
                     "arrays.push({array}, {})",
                     self.expression(indent)?
@@ -1271,6 +1278,34 @@ impl<'a> Emitter<'a> {
         let pad = "    ".repeat(indent);
         writeln!(setup, "{pad}local {name} = {value}")?;
         Ok(name)
+    }
+
+    fn plan_dense_push(&mut self, indent: usize, keep_length: bool) -> Compile<ScalarPlan> {
+        let array = self.plan_scalar(indent)?;
+        let item = self.plan_scalar(indent)?;
+        let mut setup = array.setup;
+        let array = self.save_operand(&mut setup, &array.value, indent)?;
+        setup.push_str(&item.setup);
+
+        // The pushed value may change the array or its length while it is evaluated.
+        let item = if simple_literal(&item.value) || matches!(item.value.as_str(), "true" | "false")
+        {
+            item.value
+        } else {
+            self.save_operand(&mut setup, &item.value, indent)?
+        };
+        let length = format!("#{array} + 1");
+        let index = if keep_length {
+            self.save_operand(&mut setup, &length, indent)?
+        } else {
+            length
+        };
+        let pad = "    ".repeat(indent);
+        writeln!(setup, "{pad}{array}[{index}] = {item}")?;
+        Ok(ScalarPlan {
+            setup,
+            value: index,
+        })
     }
 
     fn snapshot_before_inline_setup(&self, first: &mut String, next: &str) {
@@ -1720,6 +1755,13 @@ impl<'a> Emitter<'a> {
                 plan.value = format!("({})", plan.value);
                 Ok(plan)
             }
+            Some("array-push-present") => {
+                let (_, fields) = self.record()?;
+                if !fields.is_empty() {
+                    return Err("Invalid array push".into());
+                }
+                self.plan_dense_push(indent, true)
+            }
             Some("assignment" | "nullish-assignment" | "logical-assignment" | "compound") => {
                 let (tag, fields) = self.record()?;
                 self.plan_assignment(tag, &fields, indent)
@@ -1774,6 +1816,7 @@ impl<'a> Emitter<'a> {
                     "call"
                         | "method"
                         | "method-index"
+                        | "array-push-present"
                         | "object"
                         | "array"
                         | "assignment"
@@ -2257,6 +2300,12 @@ impl<'a> Emitter<'a> {
                         // A closure-free chain is an `and` expression, which Lua does not accept as a statement.
                         let value = self.call(operation, &operands, indent + 1)?;
                         writeln!(out, "{pad}do local _ = {value} end")?;
+                    } else if self.lift_operands
+                        && operation == "array-push-present"
+                        && operands.is_empty()
+                    {
+                        let plan = self.plan_dense_push(indent + 1, false)?;
+                        writeln!(out, "{pad}do\n{}{pad}end", plan.setup)?;
                     } else if self.lift_operands
                         && matches!(operation, "call" | "method" | "method-index")
                     {

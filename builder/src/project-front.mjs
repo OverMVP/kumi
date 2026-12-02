@@ -1113,6 +1113,59 @@ function knownPresent(type) {
     return alternatives.every(value => !(value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter | T.Void)));
 }
 
+function precedingConstInitializer(node) {
+    if (!ts.isIdentifier(node)) return undefined;
+    const declaration = valueSymbol(node)?.valueDeclaration;
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)
+        || !declaration.initializer || !ts.isVariableDeclarationList(declaration.parent)
+        || !(declaration.parent.flags & ts.NodeFlags.Const)) return undefined;
+    const statement = declaration.parent.parent;
+    if (!ts.isVariableStatement(statement)) return undefined;
+    const block = statement.parent;
+    if (!ts.isBlock(block) && !ts.isSourceFile(block)) return undefined;
+    // A closure can run before an earlier textual initializer. Follow only reads dominated by it.
+    for (let ancestor = node; ancestor.parent; ancestor = ancestor.parent) {
+        if (ts.isFunctionLike(ancestor)) return undefined;
+        if (ancestor.parent === block) {
+            return statement.end <= ancestor.getStart() ? declaration.initializer : undefined;
+        }
+    }
+}
+
+const luaValueIsPresent = 1;
+const luaValueIsNotClass = 2;
+const ordinaryLuaValue = luaValueIsPresent | luaValueIsNotClass;
+const knownLuaValues = new WeakMap();
+
+function luaValueFacts(node) {
+    const known = knownLuaValues.get(node);
+    if (known !== undefined) return known;
+    const facts = computeLuaValueFacts(node);
+    knownLuaValues.set(node, facts);
+    return facts;
+}
+
+function computeLuaValueFacts(node) {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
+        || ts.isSatisfiesExpression(node)) return luaValueFacts(node.expression);
+    if (ts.isNumericLiteral(node) || ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)
+        || ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)
+        || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isTypeOfExpression(node)
+        || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return ordinaryLuaValue;
+    if (node.kind === K.NullKeyword || node.kind === K.VoidExpression) return luaValueIsNotClass;
+    if (ts.isPrefixUnaryExpression(node) && (node.operator === K.ExclamationToken
+        || node.operator === K.MinusToken && ts.isNumericLiteral(node.operand))) return ordinaryLuaValue;
+    if (ts.isConditionalExpression(node)) {
+        const thenFacts = luaValueFacts(node.whenTrue);
+        return thenFacts === 0 ? 0 : thenFacts & luaValueFacts(node.whenFalse);
+    }
+    if (ts.isNewExpression(node) && (rawTableConstruction(node) || collectionConstructor(node))) return ordinaryLuaValue;
+    if (ts.isCallExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain) && node.arguments.length === 1
+        && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return ordinaryLuaValue;
+    const initializer = precedingConstInitializer(node);
+    return initializer ? luaValueFacts(initializer) : 0;
+}
+
 function nativeMultiCall(node) {
     return ts.isCallExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)
         && hasNativeMultiReturn(node, checker.getTypeAtLocation(node));
@@ -1823,10 +1876,11 @@ function call(node, mode = "scalar") {
                 expression(target);
                 return expression(source);
             }
-            denseValue(node.arguments[0]);
-            emit("array-push");
+            const value = node.arguments[0];
+            denseValue(value);
+            emit(luaValueFacts(value) & luaValueIsPresent ? "array-push-present" : "array-push");
             expression(target);
-            return expression(node.arguments[0]);
+            return expression(value);
         }
         if (method === "push" && node.arguments.every(argument => !ts.isSpreadElement(argument))) {
             for (const argument of node.arguments) denseValue(argument);
@@ -2616,10 +2670,17 @@ function expression(node) {
             const comparison = op === K.EqualsEqualsEqualsToken ? "==" : "~=";
             const typeOf = ts.isTypeOfExpression(node.left) ? node.left : node.right;
             const name = typeOf === node.left ? node.right : node.left;
-            if (ts.isTypeOfExpression(typeOf) && ts.isStringLiteralLike(name)
-                && ["boolean", "number", "string", "undefined"].includes(name.text)) {
-                emit("primitive-type-test", comparison, name.text === "undefined" ? "nil" : name.text);
-                return expression(typeOf.expression);
+            if (ts.isTypeOfExpression(typeOf) && ts.isStringLiteralLike(name)) {
+                const operand = typeOf.expression;
+                if (["boolean", "number", "string", "undefined"].includes(name.text)) {
+                    emit("primitive-type-test", comparison, name.text === "undefined" ? "nil" : name.text);
+                    return expression(operand);
+                }
+                // Structural annotations can also describe the static members of a compiled class table.
+                if (name.text === "object" && (luaValueFacts(operand) & luaValueIsNotClass)) {
+                    emit("primitive-type-test", comparison, "table");
+                    return expression(operand);
+                }
             }
             emit("binary", comparison);
         } else if ([K.MinusToken, K.AsteriskToken, K.AsteriskAsteriskToken, K.SlashToken, K.PercentToken, K.LessThanToken,
