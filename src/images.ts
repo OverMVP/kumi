@@ -1,4 +1,5 @@
 import type { Binding } from "./elements";
+import { derived } from "./reactivity";
 import { fail, ok, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import type { RGBA } from "../utils/colors";
@@ -65,15 +66,15 @@ export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: S
     return { width: dimension("width"), height: dimension("height") };
 }
 
-export function positiveImageDimension(scope: RuntimeScope, dimension: Binding<number> | undefined): Result<Binding<number>> {
-    function validate(value: number) {
-        return Number.isFinite(value) && value > 0 ? ok(value) : fail("Image requires positive dimensions");
+export function positiveImageDimension(scope: RuntimeScope | undefined, dimension: SizeBinding | undefined): Result<Binding<number>> {
+    function validate(value: number | "auto" | undefined) {
+        return typeof value === "number" && Number.isFinite(value) && value > 0 ? ok(value) : fail("Image requires positive dimensions");
     }
-    if (dimension === undefined) return fail("Image requires positive dimensions");
-    if (typeof dimension === "number") return validate(dimension);
-    return ok(scope.computedResult(() => {
+    if (typeof dimension !== "object") return validate(dimension);
+    const read = () => {
         const current = dimension.value;
-        if (typeof current === "number") return validate(current);
+        if (typeof current !== "object") return validate(current);
         return current.ok ? validate(current.value) : current;
-    }));
+    };
+    return ok(scope === undefined ? derived(read) : scope.computedResult(read));
 }

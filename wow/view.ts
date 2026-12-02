@@ -1877,14 +1877,13 @@ function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["sr
     width: Binding<number | "auto"> | undefined,
     height: Binding<number | "auto"> | undefined,
     fillsWidth: boolean, fillsHeight: boolean) {
-    // A texture has no intrinsic size: explicit dimensions bind straight to the region, without derived values.
-    if (src.width === undefined && src.height === undefined && typeof width === "object" && typeof height === "object") {
-        return ok({ width: fillsWidth ? undefined : width as Binding<number>, height: fillsHeight ? undefined : height as Binding<number> });
-    }
-    const size = bindImageSize(scope, src, width, height);
-    const w = fillsWidth ? ok(undefined) : positiveImageDimension(scope, size.width);
+    // Independent dimensions need validation but no shared computation to resolve the intrinsic ratio.
+    const direct = src.width === undefined && src.height === undefined && typeof width === "object" && typeof height === "object";
+    const size = direct ? { width, height } : bindImageSize(scope, src, width, height);
+    const validationScope = direct ? undefined : scope;
+    const w = fillsWidth ? ok(undefined) : positiveImageDimension(validationScope, size.width);
     if (!w.ok) return w;
-    const h = fillsHeight ? ok(undefined) : positiveImageDimension(scope, size.height);
+    const h = fillsHeight ? ok(undefined) : positiveImageDimension(validationScope, size.height);
     return h.ok ? ok({ width: w.value, height: h.value }) : h;
 }
 
