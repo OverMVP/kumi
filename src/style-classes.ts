@@ -31,6 +31,23 @@ export function clsx(this: void, ...values: readonly ClassValue[]): readonly (st
 }
 
 export function resolveStyleClasses(this: void, classes: Exclude<ClassNames, string>, inline?: NativeStyle) {
+    if (inline === undefined && !Array.isArray(classes)) {
+        // Use the rest object as the resolved style. Each element keeps its own copy.
+        const { className, stateStyles, mediaStyles, ...base } = classes as OwnedRecord<StyleClass>;
+        const style: NativeStyle = base;
+        style.styleTokens = base.styleTokens;
+        if (stateStyles !== undefined) {
+            const states: StateStyleVariant[] = [];
+            for (const state of stateStyles as OwnedReadonlyArray<StateStyleVariant>) states.push(state);
+            if (states.length > 0) style.stateStyles = states;
+        }
+        if (mediaStyles !== undefined) {
+            const media = ownedArray<MediaStyleVariant>();
+            for (const variant of mediaStyles as OwnedReadonlyArray<MediaStyleVariant>) media.push(variant);
+            style.mediaStyles = media;
+        }
+        return { className, style };
+    }
     const list: readonly (string | StyleClass)[] = Array.isArray(classes) ? classes : [classes as StyleClass];
     const entries = list as OwnedReadonlyArray<string | StyleClass>;
     const names: string[] = [];
