@@ -22,6 +22,7 @@ export type CommonScripts = {
     OnKeyUp: [key: string];
     OnDragStart: [button: string];
     OnDragStop: [];
+    OnAttributeChanged: [name: string, value: unknown];
 };
 
 type ButtonScripts = CommonScripts & {

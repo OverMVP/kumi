@@ -48,7 +48,8 @@ const held = ownedSet<string>();
 const consumed = ownedSet<string>();
 let listener: Frame | undefined;
 
-function chord(key: string, alt: boolean, ctrl: boolean, shift: boolean, meta: boolean): string {
+/** Join a key with its held modifiers in the client's binding order, for example `ALT-CTRL-SHIFT-Q`. */
+export function chord(key: string, alt: boolean, ctrl: boolean, shift: boolean, meta: boolean): string {
     return (alt ? "ALT-" : "") + (ctrl ? "CTRL-" : "") + (shift ? "SHIFT-" : "") + (meta ? "META-" : "") + key;
 }
 

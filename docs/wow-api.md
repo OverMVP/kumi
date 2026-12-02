@@ -55,7 +55,7 @@ Some actions, such as using an item or casting a spell, need a protected button 
 
 Use `secureMacro` on a button for text that must run from its hardware click, such as an item followed by the inventory slot it targets. Macro changes wait for the end of combat. A `cooldown` can take a `swipeTexture` for a custom dial, with CSS `color` as its tint.
 
-`<button secureUnit="target" secureUnitMenu />` targets an existing unit on left click and opens the client's unit menu on a hardware right click. Kumi configures the native `togglemenu` action outside combat at mount. The client chooses the menu and applies its restrictions to menu actions such as Set Focus. Omit `secureUnitMenu` for a button that only targets. Put the button in a protected view and keep combat-updating visuals in a separate view. A button accepts one of `secureUnit`, `secureAction` or `secureMacro`. The visibility driver owns the `shown` state of a secure unit button.
+`<button secureUnit="target" secureUnitMenu />` targets an existing unit on left click and opens the client's unit menu on a hardware right click. Kumi configures the native `togglemenu` action outside combat at mount. The client chooses the menu and applies its restrictions to menu actions such as Set Focus. Omit `secureUnitMenu` for a button that only targets. Put the button in a protected view and keep combat-updating visuals in a separate view. A button accepts one of `secureUnit`, `secureAction`, `secureActionSlot` or `secureMacro`. The visibility driver owns the `shown` state of a secure unit button.
 
 Add `secureUnitPing` to a secure unit button to let the client's native ping binding target the unit under the pointer. The client handles the hardware input and the ping type. Incoming `UNIT_PING_PIN_ADDED` and `UNIT_PING_PIN_REMOVED` notifications are reserved for Blizzard's secure UI.
 
@@ -68,6 +68,23 @@ Use `rounded.bindStatusBarFill(bar, fill, { preserveTexture: true })` with an ex
 `renderUnitHealthTextSlot(fontString, unit, mode)` renders one native amount or percentage label on a caller-owned font string. This lets a layout place the two labels independently.
 
 Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
+
+### Action bar buttons
+
+`<button secureActionSlot={slot} />` uses an action bar slot, as the client's action buttons do. Kumi sets the `action` type with the self, focus and mouseover cast checks. A slot of `undefined` clears the action type, so the button does nothing. Clicks act on release, so pressing to drag never casts. `typerelease` is set but stays inert without a `pressAndHoldAction`. Dragging picks up the action outside combat and honours the Lock Action Bars setting with its pickup modifier. Dropping an action places it. Hovering shows the action tooltip and keeps it current.
+
+Put the buttons in a `secureStateHandler` frame and page them with `secureActionPaging(header, { buttons, slotsPerPage, macroCondition, onPage })`. The driver sets each button's slot to its position plus the page offset, also in combat, and the button's tooltip and pickup follow it. A paged button needs a valid slot when it mounts and keeps that binding while paged; a change made meanwhile applies when the paging is released. `onPage` reports the selected page so a separate unprotected view can paint the same slots:
+
+```tsx
+const page = ref(1);
+secureActionPaging(header, { buttons, slotsPerPage: 12, macroCondition: "[bonusbar:1] 7; 1", onPage: next => { page.value = next; } });
+```
+
+Keep icons, cooldowns and text in a `combatUpdates: true` view on the same geometry. For a cooldown the client may report as secret, box the client's duration object with `cooldownDuration` and pass it to `<cooldown value={duration} countdown />`. Publish a new box on each client event; the element compares boxes by identity, so each event allocates one small box per changed button. `edge` and `swipe={false}` draw an edge-only recharge timer.
+
+Give a button a `name` when a key must click it: a Lua identifier that no other global uses. Two live buttons must not share a name: the client points the name at the newer one. Bind it with `secureOverrideBindings` and the `"Keybind"` mouse button, and add `secureKeyPress(button, { keyDown, clicks: ["AnyUp"] })` to act on key press while mouse clicks keep acting on release. An action bar can also leave the player's keys on the client's own commands such as `ACTIONBUTTON1`: they press Blizzard's hidden button for the same slot with Blizzard's paging, so a custom `macroCondition` can make the key and the shown slot differ. Use `hookSecureFunction("ActionButtonDown", handler)` to observe those handlers after they run, for example to flash the matching button. One native hook serves every listener and each listener stops with its scope.
+
+`useKeyCapture(onKey, options)` returns a ref for a full-screen frame that receives every key, mouse button 3–5 and wheel step as a binding chord such as `SHIFT-F`, `ALT-BUTTON4` or `MOUSEWHEELUP`. Mouse buttons need mouse input on that frame. Captured keys do not reach the game while the frame is shown and `enabled` holds. Escape arrives as `ESCAPE` and bypasses the shared dismissal stack. Write a chord with `SetBinding` and keep it with `SaveBindings(GetCurrentBindingSet())`; both are blocked in combat. Combat releases the keyboard and calls `onCombat`, and the capture resumes afterwards while the frame stays shown.
 
 ## Combat
 
