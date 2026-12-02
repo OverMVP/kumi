@@ -49,8 +49,8 @@ export interface AddonStartOptions {
     /** Textures, fonts, control skins and breakpoints for every view and window Kumi mounts. */
     readonly theme?: AppTheme;
     /**
-     * How much queued work, including reactive updates, runs per frame. Views mounted by modules inherit these limits.
-     * The time budgets still bound each frame; raise `maxJobs` when views update many small bindings at once.
+     * Frame job and time limits inherited by module views.
+     * A reactive flush counts as one job and yields between batches according to the time budget.
      */
     readonly frameLimits?: FrameLimits;
 }
