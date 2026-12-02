@@ -4,13 +4,13 @@ pub fn emit(ir: SignalFactory) -> String {
     // Missing current falls through the non-value branch of __index.
     // A first write to that slot falls through to rawset in __newindex.
     format!(
-        r#"-- kumi-native-1 / SignalFactoryV3 / {source}
+        r#"-- kumi-native-1 / SignalFactoryV4 / {source}
 local module = {{}}
 function module.createSignalFactory(track, notify, makeDependency)
     local meta = {{}}
     meta.__index = function(cell, key)
         if key == "value" then
-            track(cell.observers)
+            track(cell)
             return cell.current
         end
         return nil
@@ -28,15 +28,18 @@ function module.createSignalFactory(track, notify, makeDependency)
             return
         end
         cell.current = next
-        notify(cell.observers, equals == false)
+        notify(cell, equals == false)
     end
     return {{
         create = function(initial, equals)
             if equals == nil then equals = true end
+            -- The cell is its own dependency: the graph links live in subs, subsTail and version.
             local cell = {{
                 current = initial,
                 equals = equals,
-                observers = makeDependency(),
+                subs = nil,
+                subsTail = nil,
+                version = 0,
             }}
             return (setmetatable(cell, meta))
         end,
@@ -63,7 +66,7 @@ function module.createSignalFactory(track, notify, makeDependency)
                     end
                     before(next)
                     signal.current = next
-                    notify(signal.observers, equals == false)
+                    notify(signal, equals == false)
                 end,
             }}
             setmetatable(cell, guarded)

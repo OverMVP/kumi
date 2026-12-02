@@ -2025,6 +2025,7 @@ impl<'a> Emitter<'a> {
             let base = self.expression(1)?;
             writeln!(out, "    local base = {base}\n    local basePrototype = assert(classPrototypes[base], 'Expected a compiled Kumi base class')")?;
         }
+        let mut accessors = false;
         for _ in 0..count.parse::<usize>()? {
             let (kind, member) = self.record()?;
             let table = match kind {
@@ -2034,6 +2035,9 @@ impl<'a> Emitter<'a> {
                 "setter" => "setters",
                 _ => return Err("Invalid native class member".into()),
             };
+            if table == "getters" || table == "setters" {
+                accessors = true;
+            }
             let [key, params @ ..] = member.as_slice() else {
                 return Err("Missing class member name".into());
             };
@@ -2062,24 +2066,27 @@ impl<'a> Emitter<'a> {
         writeln!(out, "    local function construct({params})")?;
         out.push_str(&prologue);
         out.push_str(&self.block(2)?);
-        out.push_str("        if self == nil then self = setmetatable({}, prototype) end\n");
+        let mut base_init = String::new();
         if derived {
             let (opcode, operands) = self.record()?;
             match (opcode, operands.as_slice()) {
                 ("super-forward", []) => {
-                    out.push_str("        basePrototype.kumiConstruct(self, ...)\n")
+                    base_init.push_str("        basePrototype.kumiConstruct(self, ...)\n")
                 }
                 ("super-init", [count]) => {
                     let arguments = self.arguments(count.parse()?, 2)?.join(", ");
                     let separator = if arguments.is_empty() { "" } else { ", " };
                     writeln!(
-                        out,
+                        base_init,
                         "        basePrototype.kumiConstruct(self{separator}{arguments})"
                     )?;
                 }
                 _ => return Err("Expected native base class initialization".into()),
             }
         }
+        // Fields are collected first so a new instance's table is created with room for all of them.
+        let mut keys: Vec<String> = Vec::new();
+        let mut field_lines = String::new();
         for _ in 0..fields.parse::<usize>()? {
             let (operation @ ("class-field" | "define-class-field"), field) = self.record()? else {
                 return Err("Expected native instance field".into());
@@ -2089,12 +2096,22 @@ impl<'a> Emitter<'a> {
             };
             let value = self.expression(2)?;
             let key = quote(&decode(key)?);
-            if operation == "define-class-field" {
-                writeln!(out, "        rawset(self, {key}, {value})")?;
+            // A declared field has no accessor of its name, so with accessors present it skips __newindex.
+            if operation == "define-class-field" || (accessors && !derived) {
+                writeln!(field_lines, "        rawset(self, {key}, {value})")?;
             } else {
-                writeln!(out, "        self[{key}] = {value}")?;
+                writeln!(field_lines, "        self[{key}] = {value}")?;
             }
+            keys.push(key);
         }
+        if derived || keys.is_empty() {
+            out.push_str("        if self == nil then self = setmetatable({}, prototype) end\n");
+        } else {
+            let slots = keys.iter().map(|key| format!("[{key}] = nil")).collect::<Vec<_>>().join(", ");
+            writeln!(out, "        if self == nil then self = setmetatable({{ {slots} }}, prototype) end")?;
+        }
+        out.push_str(&base_init);
+        out.push_str(&field_lines);
         out.push_str(&self.block(2)?);
         out.push_str("        return self\n    end\n");
         let base_value = if derived { ", base" } else { "" };

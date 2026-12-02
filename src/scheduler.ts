@@ -33,9 +33,9 @@ export interface SchedulerOptions extends FrameLimits {
  */
 export interface ReactiveTask {
     readonly run: Job;
-    /** @internal */ queued?: boolean;
+    /** @internal A queued task holds the batch it belongs to; a task outside the queue holds none. */
+    batch?: ReactiveBatch;
     /** @internal */ cause?: ReactiveCause;
-    /** @internal */ batch?: ReactiveBatch;
 }
 interface ReactiveCause {
     readonly task: ReactiveTask;
@@ -78,9 +78,9 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     }
 
     function runTask(task: ReactiveTask): Failure | undefined {
-        if (task.queued !== true) return;
-        task.queued = false;
-        const batch = task.batch as ReactiveBatch;
+        const batch = task.batch;
+        if (batch === undefined) return;
+        task.batch = undefined;
         const previousTask = activeTask;
         const previousCause = activeCause;
         const previousBatch = activeBatch;
@@ -129,10 +129,10 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
 
     function enqueue(task: ReactiveTask) {
         const batch = activeBatch === undefined ? openBatch : activeBatch;
-        if (task.queued === true) {
+        const current = task.batch;
+        if (current !== undefined) {
             // An external invalidation restarts the cause of a task that is already waiting.
             if (activeTask === undefined) task.cause = undefined;
-            const current = task.batch as ReactiveBatch;
             if (batch.order < current.order) {
                 // An older batch now also depends on this already queued task.
                 current.pending--;
@@ -156,7 +156,6 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
             }
             task.cause = { task, previous: activeCause, attempts };
         } else task.cause = undefined;
-        task.queued = true;
         task.batch = batch;
         batch.pending++;
         pending.push(task);
@@ -167,10 +166,11 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     }
 
     function dequeue(task: ReactiveTask) {
-        if (task.queued !== true) return;
-        task.queued = false;
+        const batch = task.batch;
+        if (batch === undefined) return;
+        task.batch = undefined;
         task.cause = undefined;
-        (task.batch as ReactiveBatch).pending--;
+        batch.pending--;
         releaseCallbacks();
     }
 
