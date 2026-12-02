@@ -23,44 +23,47 @@ interface Counters { regions: number; writes: number }
 
 type Region = Record<string, unknown>;
 
+// One shared method table: per-region state lives in fields, so the mock adds little to the measured memory.
+let activeCounters: Counters = { regions: 0, writes: 0 };
+const write = () => { activeCounters.writes++; };
+const methods: Record<string, unknown> = {
+    GetObjectType: (self: Region) => self.kind,
+    GetParent: (self: Region) => self.parent,
+    IsForbidden: () => false,
+    IsProtected: (): LuaMultiReturn<[boolean, boolean]> => $multi(false, false),
+    HasScript: () => true,
+    HookScript: noop,
+    SetScript: noop,
+    GetEffectiveScale: () => 1,
+    GetScale: () => 1,
+    GetAlpha: () => 1,
+    GetWidth: (self: Region) => self.width,
+    GetHeight: (self: Region) => self.height,
+    GetSize: (self: Region): LuaMultiReturn<[number, number]> => $multi(self.width as number, self.height as number),
+    IsRectValid: () => true,
+    IsShown: (self: Region) => self.shown,
+    IsVisible: (self: Region) => self.shown,
+    SetShown: (self: Region, value: boolean) => { self.shown = value; write(); },
+    Show: (self: Region) => { self.shown = true; write(); },
+    Hide: (self: Region) => { self.shown = false; write(); },
+    SetSize: (self: Region, w: number, h: number) => { self.width = w; self.height = h; write(); },
+    SetWidth: (self: Region, w: number) => { self.width = w; write(); },
+    SetHeight: (self: Region, h: number) => { self.height = h; write(); },
+    GetStringWidth: () => 10,
+    GetStringHeight: () => 10,
+    GetFont: (): LuaMultiReturn<[string, number, string]> => $multi("Fixture.ttf", 10, ""),
+    IsMouseEnabled: () => false,
+    CreateTexture: (owner: Region) => region(activeCounters, "Texture", owner),
+    CreateFontString: (owner: Region) => region(activeCounters, "FontString", owner),
+    CreateMaskTexture: (owner: Region) => region(activeCounters, "MaskTexture", owner),
+};
+// Every other native call is a counted write.
+const regionMeta = { __index: (_: Region, key: string) => methods[key] ?? write };
+
 function region(counters: Counters, kind: string, parent?: Region): Region {
+    activeCounters = counters;
     counters.regions++;
-    let shown = true;
-    let width = 36;
-    let height = 36;
-    const self: Region = {
-        GetObjectType: () => kind,
-        GetParent: () => parent,
-        IsForbidden: () => false,
-        IsProtected: (): LuaMultiReturn<[boolean, boolean]> => $multi(false, false),
-        HasScript: () => true,
-        HookScript: noop,
-        SetScript: noop,
-        GetEffectiveScale: () => 1,
-        GetScale: () => 1,
-        GetAlpha: () => 1,
-        GetWidth: () => width,
-        GetHeight: () => height,
-        GetSize: (): LuaMultiReturn<[number, number]> => $multi(width, height),
-        IsRectValid: () => true,
-        IsShown: () => shown,
-        IsVisible: () => shown,
-        SetShown: (_: Region, value: boolean) => { shown = value; counters.writes++; },
-        Show: () => { shown = true; counters.writes++; },
-        Hide: () => { shown = false; counters.writes++; },
-        SetSize: (_: Region, w: number, h: number) => { width = w; height = h; counters.writes++; },
-        SetWidth: (_: Region, w: number) => { width = w; counters.writes++; },
-        SetHeight: (_: Region, h: number) => { height = h; counters.writes++; },
-        GetStringWidth: () => 10,
-        GetStringHeight: () => 10,
-        GetFont: (): LuaMultiReturn<[string, number, string]> => $multi("Fixture.ttf", 10, ""),
-        IsMouseEnabled: () => false,
-        CreateTexture: (owner: Region) => region(counters, "Texture", owner),
-        CreateFontString: (owner: Region) => region(counters, "FontString", owner),
-        CreateMaskTexture: (owner: Region) => region(counters, "MaskTexture", owner),
-    };
-    // Every other native call is a counted write.
-    return setmetatable(self, { __index: () => () => { counters.writes++; } });
+    return setmetatable({ kind, parent, shown: true, width: 36, height: 36 } as Region, regionMeta);
 }
 
 const native = api as unknown as {
