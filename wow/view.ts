@@ -613,6 +613,37 @@ function captureStatusBarTint(bar: StatusBar) {
     return () => bar.SetStatusBarColor(red, green, blue, alpha);
 }
 
+function bindPlainTint(scope: RuntimeScope, authored: Binding<string>, environment: StyleEnvironment | undefined,
+    setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined): Failure | undefined {
+    let previous: string | undefined;
+    let restore: ((this: void) => void) | undefined;
+    function paint(literal: string | undefined): Failure | undefined {
+        if (restore !== undefined && literal === previous) return undefined;
+        let next: ReturnType<typeof readCssColor> = undefined;
+        if (literal !== undefined) next = readCssColor(literal);
+        if (next === undefined) {
+            if (restore !== undefined) restore();
+            restore = undefined;
+            previous = undefined;
+            return undefined;
+        }
+        if (restore === undefined) restore = captureTint();
+        if (restore === undefined) return undefined;
+        setTint(next[0], next[1], next[2], next[3]);
+        previous = literal;
+        return undefined;
+    }
+    if (typeof authored === "string" && !authored.includes("var(")) return paint(authored);
+    return scope.bindEffect(() => {
+        const value = styleValue(authored, isSecret);
+        if (!value.ok) return value;
+        if (value.value === undefined) return paint(undefined);
+        const resolved = resolveStyleValue(value.value, environment);
+        if (!resolved.ok) return resolved;
+        return paint(reveal(resolved.value));
+    });
+}
+
 function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
     setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined,
     motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, inheritedColor?: NativeTextStyle["color"],
@@ -620,6 +651,13 @@ function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: Nati
     const hasColor = inheritedColor !== undefined || style?.color !== undefined || paint?.usesColor === true
         || mediaPaint(style, "color");
     if (!hasColor) return;
+    const authored = style?.color;
+    // Most regions paint one authored color: without states, transitions, inheritance or media rules it needs no
+    // paint machinery, only a write, or one effect when the color reads variables.
+    if (authored !== undefined && paint?.usesColor !== true && inheritedColor === undefined && motion === undefined
+        && buttonTiming === undefined && liveStyle === undefined && !mediaPaint(style, "color")) {
+        return bindPlainTint(scope, authored, environment, setTint, captureTint);
+    }
 
     let restoreTint: ((this: void) => void) | undefined;
     return bindStatePaint(scope, paint, { environment, motion, reduceMotion: options.reduceMotion, buttonTiming, visible }, undefined, {
