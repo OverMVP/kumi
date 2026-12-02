@@ -1,5 +1,10 @@
 # Kumi
 
+[![npm](https://img.shields.io/npm/v/@overmvp/kumi?color=2f6fdd&label=npm)](https://www.npmjs.com/package/@overmvp/kumi)
+[![license](https://img.shields.io/npm/l/@overmvp/kumi?color=2f6fdd)](LICENSE)
+[![node](https://img.shields.io/node/v/@overmvp/kumi?color=2f6fdd)](https://nodejs.org)
+![Lua 5.1](https://img.shields.io/badge/output-Lua%205.1-2f6fdd)
+
 **Write World of Warcraft addons in TypeScript and TSX, the way you would write a web app with Vue or React.**
 
 Kumi compiles your code to plain Lua 5.1 that the game runs. There is no interpreter and no JavaScript engine inside the client: components, stores and bindings become Lua functions and native frames.
