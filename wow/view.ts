@@ -1,6 +1,6 @@
 import type { Anchor, Binding, Cancel, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
 import { scopeWith } from "../src/runtime";
-import { bindingJob, type BindingState } from "../src/reactivity";
+import { bindingJob, snapshotBinding, type BindingState } from "../src/reactivity";
 import { bindValue, isBindingRef } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
@@ -14,7 +14,7 @@ import type { StateStyleVariant, StyleState } from "../src/style-states";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
 import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
-import { bindAbsolutePosition, type NativeEndTarget, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
+import { bindAbsolutePosition, placeAbsoluteArtwork, type NativeEndTarget, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
 import { createAuraFollowerFrame } from "./aura-follower";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
@@ -210,6 +210,7 @@ export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
 }
 
 type MountOptions = NativeViewOptions & {
+    skipArtworkNodes?: true;
     newEventScope(this: void): RuntimeScope;
     manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
@@ -300,14 +301,14 @@ function drawOrder(order: number): number {
 
 function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
     scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent, paint?: NativePaintState,
-    startAfter?: NativeStartTarget, endBefore?: NativeEndTarget) {
+    startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean) {
     const order = skipStyleLevel ? undefined : props.style?.zIndex;
     if (order !== undefined && Number.isInteger(order)) {
         const owner = parent as FrameParent & Partial<Pick<Frame, "GetFrameLevel">>;
         const level = reveal(owner.GetFrameLevel?.());
         if (level !== undefined) frame.SetFrameLevel(Math.max(0, Math.min(maximumFrameLevel, level + 1 + order)));
     }
-    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore);
+    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore, nativeArtwork);
 }
 
 function boundSize(scope: RuntimeScope, size: NativeStyle["width"], min: NativeStyle["minWidth"], max: NativeStyle["maxWidth"]): NativeStyle["width"] {
@@ -353,9 +354,32 @@ function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle[
     }));
 }
 
+function placeNativeArtwork(region: Region, parent: FrameParent, props: Layout): false | Failure | undefined {
+    const { anchor, style, shown, fullWidth } = props;
+    if (anchor !== undefined || style === undefined || style.position !== "absolute" || style.minWidth !== undefined
+        || style.maxWidth !== undefined || style.minHeight !== undefined || style.maxHeight !== undefined) return false;
+    const opacity = props.opacity ?? style.opacity;
+    if (isSecret(opacity) || opacity !== undefined && typeof opacity !== "number"
+        || isSecret(shown) || shown !== undefined && typeof shown !== "boolean") return false;
+    const width = props.width ?? style.width;
+    const height = props.height ?? style.height;
+    const placed = placeAbsoluteArtwork(region, parent, style, width, height, fullWidth);
+    if (placed !== undefined) return placed;
+    if (typeof width === "number" && fullWidth !== true) region.SetWidth(width);
+    if (typeof height === "number") region.SetHeight(height);
+    if (opacity !== undefined) region.SetAlpha(opacity);
+    if (style.display === "none") region.SetShown(false);
+    else if (shown !== undefined) region.SetShown(shown);
+}
+
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
-    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget) {
+    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean) {
+    if (nativeArtwork === true && motion === undefined && flex === undefined && paint?.usesOpacity !== true
+        && afterWidth === undefined && startAfter === undefined && endBefore === undefined) {
+        const placed = placeNativeArtwork(region, parent, props);
+        if (placed !== false) return placed;
+    }
     const absolute = props.anchor === undefined && props.style?.position === "absolute";
     if (startAfter !== undefined && !absolute) return fail("A native start target requires absolute CSS positioning");
     if (endBefore !== undefined && !absolute) return fail("A native end target requires absolute CSS positioning");
@@ -518,12 +542,12 @@ function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope
 }
 
 function bindRegionEvents(parent: Frame, region: Region, props: Element<"text" | "image" | "texture">["props"],
-    scope: RuntimeScope, options: MountOptions, logical: LogicalNode, paint?: NativePaintState) {
+    scope: RuntimeScope, options: MountOptions, logical: LogicalNode | undefined, paint?: NativePaintState) {
     if (!hasElementInput(props) && paint?.needs("hover") !== true && paint?.needs("active") !== true) return;
     if (options.regionsOnly) return fail("Native region mounts do not create input frames");
     const input = createFrame("Frame", undefined, parent);
     input.SetAllPoints(region);
-    logical.hitTarget = input;
+    if (logical !== undefined) logical.hitTarget = input;
     scope.onDispose(() => input.Hide());
     const { shown } = props;
     if (shown !== undefined) {
@@ -836,11 +860,11 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     if (flex?.ok === false) return flex;
     const endBefore = options.frameEndBefore?.(parent, node.props);
     const placed = placeFrame(frame, parent, geometry, scope, motion, skipStyleLevel, flex?.value, paint, undefined,
-        endBefore === undefined ? undefined : { kind: "frame", target: endBefore })
+        endBefore === undefined ? undefined : { kind: "frame", target: endBefore }, options.regionsOnly === "native-owned")
         ?? bindFramePaint(frame, style, paint, scope, options, motion, environment, liveStyle, undefined, node.props.nativeRoundedArt);
     if (placed) return placed;
     options?.frame?.(frame, node.props, scope);
-    const logical = mountViewNode(scope, group, "frame", frame, node.props);
+    const logical = options.skipArtworkNodes === true ? undefined : mountViewNode(scope, group, "frame", frame, node.props);
     const appearance = inheritTextStyle(typography, style, environment, paint, undefined, liveStyle);
     let childParent = frame;
     let childrenLayout = container ? flex?.value.group : undefined;
@@ -857,9 +881,9 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     const childOptions = container && options.media !== undefined ? { ...options as OwnedRecord<MountOptions>, mediaContainer: frame } : options;
     const finish = () => attachRef(scope, node.props.ref, frame)
         ?? bindElementEvents(frame, node.props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint)
-        ?? finishViewNode(scope, logical, node.props.nodeRef);
+        ?? (logical === undefined ? undefined : finishViewNode(scope, logical, node.props.nodeRef));
     return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
-        child => mountChild(childParent, child, scope, childOptions, logical, undefined, environment, childrenLayout, appearance), finish);
+        child => mountChild(childParent, child, scope, childOptions, logical ?? group, undefined, environment, childrenLayout, appearance), finish);
 }
 
 function imageFillsAxis(length: NativeStyle["width"], start: NativeStyle["left"], end: NativeStyle["right"]): boolean {
@@ -892,9 +916,9 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
     const endBefore = options.textEndBefore?.(parent, node.props);
     const placed = place(text, parent, node.props, scope, motion, flow, measure, minimum, paint, content?.width,
         startAfter === undefined ? undefined : { kind: "text", target: startAfter },
-        endBefore === undefined ? undefined : { kind: "text", target: endBefore });
+        endBefore === undefined ? undefined : { kind: "text", target: endBefore }, options.regionsOnly === "native-owned");
     if (placed) return placed;
-    const logical = mountViewNode(scope, group, "text", text, node.props);
+    const logical = options.skipArtworkNodes === true ? undefined : mountViewNode(scope, group, "text", text, node.props);
     options?.text?.(text, node.props, scope);
     function changedMetrics(this: void) {
         content?.refresh();
@@ -927,7 +951,7 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
             if (measure !== undefined) flow?.enqueue();
         }, next => isSecret(next) || typeof next === "string" ? undefined : fail("Native text requires a string value"))
         ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options, logical, paint)
-        ?? finishViewNode(scope, logical, node.props.nodeRef);
+        ?? (logical === undefined ? undefined : finishViewNode(scope, logical, node.props.nodeRef));
 }
 
 const noIntrinsicImage: Element<"image">["props"]["src"] = { path: "" };
@@ -984,9 +1008,9 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         automatic ? width => {
             const natural = imageSize(src, width);
             return { width: natural.width ?? 0, height: natural.height ?? 0 };
-        } : undefined, undefined, paint);
+        } : undefined, undefined, paint, undefined, undefined, undefined, options.regionsOnly === "native-owned");
     if (placed) return placed;
-    const logical = mountViewNode(scope, group, "image", texture, node.props);
+    const logical = options.skipArtworkNodes === true ? undefined : mountViewNode(scope, group, "image", texture, node.props);
     if (style?.maskImage !== undefined) {
         const applied = mountImageMask(scope, parent, texture, style.maskImage, options.regionsOnly === "native-owned");
         if (!applied.ok) return applied;
@@ -1012,7 +1036,7 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         node.props.cssVars, inherited?.buttonTiming, inherited?.buttonTiming === undefined ? undefined : () => reveal(texture.IsVisible()) === true)
         ?? bindRegionPaint(parent, texture, style, paint, scope, options, motion, environment, liveStyle)
         ?? attachRef(scope, node.props.ref, texture) ?? bindRegionEvents(parent, texture, node.props, scope, options, logical, paint)
-        ?? finishViewNode(scope, logical, node.props.nodeRef);
+        ?? (logical === undefined ? undefined : finishViewNode(scope, logical, node.props.nodeRef));
 }
 
 function hasInteractivePaint(style: NativeStyle | undefined, kind: UIElement["kind"]) {
@@ -1208,7 +1232,7 @@ function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeS
         if (typeof shown === "boolean") cooldown.SetHideCountdownNumbers(!shown);
     });
     if (countdown !== undefined) return countdown;
-    const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow);
+    const placed = placeFrame(cooldown, parent, node.props, scope, motion, false, flow, undefined, undefined, undefined, nativeOwned);
     if (placed !== undefined) return placed;
     if (nativeOwned) return attachRef(scope, node.props.ref, cooldown);
     return bindValue(scope, node.props.value, timing => {
@@ -1992,6 +2016,22 @@ function manualBindings(scope: RuntimeScope) {
     return { scope: owner, flush: () => flush(), control };
 }
 
+const noArtworkSubscription = ok<Cancel>(() => {});
+
+/** Aura artwork is initialized once, then its native owner updates it. Keep cleanup for refs and host callbacks. */
+function artworkBindings(scope: RuntimeScope): RuntimeScope {
+    function bindEffect(this: void, effect: Job | BindingState): Failure | undefined {
+        if (!scope.isActive()) return fail("The reactive scope has been disposed");
+        const applied = typeof effect === "function" ? runUntracked(effect, scope.protect) : snapshotBinding(effect, scope.protect);
+        if (!applied.ok) return applied;
+        if (applied.value !== undefined) return applied.value;
+    }
+    return scopeWith(scope, {
+        bindEffect,
+        watchEffect(effect) { return bindEffect(effect) ?? noArtworkSubscription; },
+    });
+}
+
 /** Mount decorative art on a host-owned horizontal slider. The host owns the native input. */
 export function mountNativeRangeArt(this: void, slider: FrameMap["Slider"], owner: RuntimeScope, thumbSize: number,
     render: NativeRangeSkin["render"], options?: NativeRangeArtOptions) {
@@ -2090,6 +2130,13 @@ function isNativeRegionTree(tree: UIElement, nativeOwned: boolean): boolean {
     return (tree.kind === "text" || tree.kind === "image" || tree.kind === "texture") && children.length === 0;
 }
 
+function artworkNeedsLiveMount(tree: UIElement): boolean {
+    if (tree.mediaReads !== undefined || "nodeRef" in tree.props && tree.props.nodeRef !== undefined
+        || "style" in tree.props && tree.props.style?.mediaStyles !== undefined) return true;
+    for (const child of tree.children as NativeChildren) if (artworkNeedsLiveMount(child)) return true;
+    return false;
+}
+
 function commitInitialLayout(initial: ReturnType<typeof initialLayoutQueue>) {
     const result = protect(() => {
         for (;;) {
@@ -2104,6 +2151,17 @@ function commitInitialLayout(initial: ReturnType<typeof initialLayoutQueue>) {
 /** Mount a WoW frame tree, an unstyled control, or scoped regions on a borrowed frame. */
 export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
     options?: NativeViewOptions) {
+    return mountNativeView(parent, runtime, render, options);
+}
+
+/** @internal Initialize native-owned aura art without retaining observers for its initial writes. */
+export function mountNativeArtwork(this: void, parent: FrameParent, runtime: Runtime,
+    render: (this: void, scope: RuntimeScope) => UIElement, options?: Omit<NativeViewOptions, "bindings" | "regionsOnly">) {
+    return mountNativeView(parent, runtime, render, { ...options as OwnedRecord<NativeViewOptions> | undefined, regionsOnly: "native-owned" }, true);
+}
+
+function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
+    options?: NativeViewOptions, snapshotArtwork = false) {
     if (options?.unprotectedOnly === true && options.regionsOnly) return fail("Combat-updating views require an owned root");
     const requestedLayer = options?.rootLayer;
     const checkedLayer = requestedLayer === undefined ? undefined : readRootLayer(requestedLayer);
@@ -2144,7 +2202,13 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
                 return fail("Native region mounts require a frame parent");
             }
             const theme = rootStyleEnvironment(options.theme);
-            const failure = mountChild(frame, tree, owner, mountedOptions, { scope: owner }, undefined, theme);
+            let bindings = owner;
+            if (snapshotArtwork && (tree.kind !== "fragment" || (tree.children as NativeChildren).length !== 0)
+                && options.frame === undefined && options.text === undefined && !artworkNeedsLiveMount(tree)) {
+                bindings = artworkBindings(owner);
+                mountedOptions.skipArtworkNodes = true;
+            }
+            const failure = mountChild(frame, tree, bindings, mountedOptions, { scope: bindings }, undefined, theme);
             if (failure !== undefined) return failure;
             mountedTree = true;
             return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
