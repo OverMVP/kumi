@@ -75,10 +75,12 @@ Native input cleanup can continue after the event coordinator closes. Kumi resto
 
 `scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame.
 
-Reactive updates run as frame jobs too. By default a frame runs at most 6 jobs within 4 ms, or 2 ms in combat. Pass `frameLimits` to `startAddon` to change this. Views that modules mount inherit the limits. Raise `maxJobs` when a view updates many small bindings together, such as a grid of buttons. The time budgets still bound each frame:
+Reactive updates share one frame job, the reactive flush. It runs every queued effect in order, including effects that earlier effects queue, so a chain from an event to a native write lands in the same frame. The flush stops at the frame's time budget, 4 ms or 2 ms in combat, and continues in the next frame. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
+
+`frameLimits` on `startAddon` sets the frame budget for other frame jobs, such as layout and staged mounting. Views that modules mount inherit it. `maxJobs` counts those jobs, not reactive updates:
 
 ```ts
-startAddon(AppModule, { frameLimits: { maxJobs: 256 } });
+startAddon(AppModule, { frameLimits: { maxJobs: 16, budgetMs: 4 } });
 ```
 
 Development builds can pass `eventTiming` to `startAddon` to measure deliveries on the default native dispatcher. Set `events` to the event names to observe. Return a timestamp from `begin(event)`, then record it in `end(event, startedAt)`. Clear `begin` to pause measurements. The hooks receive the event name and timing. The dispatcher isolates hook failures from the handlers and applies timing in place without forwarding another copy of the arguments.

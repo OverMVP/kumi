@@ -113,6 +113,16 @@ enum ArrayPart {
 }
 
 impl<'a> Emitter<'a> {
+    /// A point in the record stream to come back to after a lookahead. Flags an expression sets on the way only add
+    /// runtime helpers, so rewinding keeps the output correct.
+    fn position(&self) -> std::str::Lines<'a> {
+        self.records.clone()
+    }
+
+    fn rewind(&mut self, position: std::str::Lines<'a>) {
+        self.records = position;
+    }
+
     fn record(&mut self) -> Compile<(&'a str, Vec<&'a str>)> {
         let mut parts = self
             .records
@@ -308,7 +318,7 @@ impl<'a> Emitter<'a> {
                     .is_some_and(|record| record.starts_with("ref\t"));
                 let receiver = self.expression(indent)?;
                 let key = quote(&decode(key)?);
-                if local {
+                if local || simple_path(&receiver) {
                     Ok(format!("({receiver} and {receiver}[{key}])"))
                 } else {
                     Ok(format!("(function() local target = {receiver}; if target ~= nil then return target[{key}] end; return nil end)()"))
@@ -362,6 +372,9 @@ impl<'a> Emitter<'a> {
                 let mut key = self.expression(indent)?;
                 if tag == "optional-array-index" {
                     key = format!("({key}) + 1");
+                }
+                if simple_path(&target) && (simple_path(&key) || simple_literal(&key)) {
+                    return Ok(format!("({target} and {target}[{key}])"));
                 }
                 Ok(format!("(function() local target = {target}; if target ~= nil then return target[{key}] end; return nil end)()"))
             }
@@ -810,6 +823,9 @@ impl<'a> Emitter<'a> {
             };
         }
         if matches!(tag, "optional-call" | "optional-member-call") {
+            if let Some(direct) = self.direct_optional_call(tag, args, indent)? {
+                return Ok(direct);
+            }
             let (setup, call) = self.optional_call(tag, args, indent, "return nil")?;
             return Ok(format!("(function() {setup}return ({call}) end)()"));
         }
@@ -862,6 +878,45 @@ impl<'a> Emitter<'a> {
             Ok(format!("({receiver}):{method}({arguments})"))
         } else {
             Ok(format!("({receiver})({arguments})"))
+        }
+    }
+
+    /// An optional call on a simple path needs no closure: the path is read again instead of cached in a local.
+    /// Returns None, consuming nothing, when the target is not a simple path.
+    fn direct_optional_call(&mut self, tag: &str, fields: &[&str], indent: usize) -> Compile<Option<String>> {
+        let checkpoint = self.position();
+        match (tag, fields) {
+            ("optional-call", [count]) => {
+                let callback = self.expression(indent)?;
+                if !simple_path(&callback) {
+                    self.rewind(checkpoint);
+                    return Ok(None);
+                }
+                let args = self.arguments(count.parse()?, indent)?.join(", ");
+                Ok(Some(format!("({callback} and {callback}({args}))")))
+            }
+            (
+                "optional-member-call",
+                [count, key, convention @ ("self" | "free"), mode @ ("receiver" | "member" | "both")],
+            ) => {
+                let receiver = self.expression(indent)?;
+                if !simple_path(&receiver) {
+                    self.rewind(checkpoint);
+                    return Ok(None);
+                }
+                let member = format!("{receiver}[{}]", quote(&decode(key)?));
+                let mut args = self.arguments(count.parse()?, indent)?;
+                if *convention == "self" {
+                    args.insert(0, receiver.clone());
+                }
+                let call = format!("{member}({})", args.join(", "));
+                Ok(Some(match *mode {
+                    "receiver" => format!("({receiver} and {call})"),
+                    "member" => format!("({member} and {call})"),
+                    _ => format!("({receiver} and {member} and {call})"),
+                }))
+            }
+            _ => Ok(None),
         }
     }
 
@@ -2429,4 +2484,85 @@ pub fn emit_native(input: &Path, output: &Path) -> Compile<()> {
     crate::lua_upvalues::validate(&lua)?;
     fs::write(output, lua)?;
     Ok(())
+}
+
+/// A side-effect-free Lua path that may be evaluated twice: a name, optionally parenthesized, followed by string,
+/// number or name keys. Optional access on such a path lowers to `and` instead of a closure.
+fn simple_path(expression: &str) -> bool {
+    let bytes = expression.as_bytes();
+    let mut index = 0;
+    let parenthesized = bytes.first() == Some(&b'(');
+    if parenthesized {
+        index = 1;
+    }
+    let start = index;
+    while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') {
+        index += 1;
+    }
+    if index == start || bytes[start].is_ascii_digit() {
+        return false;
+    }
+    let name = &expression[start..index];
+    if matches!(name, "nil" | "true" | "false" | "not" | "and" | "or" | "function") {
+        return false;
+    }
+    if parenthesized {
+        if bytes.get(index) != Some(&b')') {
+            return false;
+        }
+        index += 1;
+    }
+    while index < bytes.len() {
+        match bytes[index] {
+            b'.' => {
+                index += 1;
+                let field = index;
+                while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') {
+                    index += 1;
+                }
+                if index == field {
+                    return false;
+                }
+            }
+            b'[' => {
+                index += 1;
+                if bytes.get(index) == Some(&b'"') {
+                    index += 1;
+                    while index < bytes.len() && bytes[index] != b'"' {
+                        if bytes[index] == b'\\' {
+                            return false;
+                        }
+                        index += 1;
+                    }
+                    index += 1;
+                } else {
+                    let digits = index;
+                    while index < bytes.len() && bytes[index].is_ascii_digit() {
+                        index += 1;
+                    }
+                    if index == digits {
+                        return false;
+                    }
+                }
+                if bytes.get(index) != Some(&b']') {
+                    return false;
+                }
+                index += 1;
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// A number or plain string literal.
+fn simple_literal(expression: &str) -> bool {
+    let bytes = expression.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    if bytes[0] == b'"' {
+        return bytes.len() >= 2 && bytes[bytes.len() - 1] == b'"' && !expression[1..bytes.len() - 1].contains(['"', '\\']);
+    }
+    expression.parse::<f64>().is_ok()
 }
