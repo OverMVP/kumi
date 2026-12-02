@@ -141,3 +141,66 @@ function brandedFalse(value: BrandedBoolean | undefined) {
     return value ?? true;
 }
 check(brandedFalse(false as BrandedBoolean) === false, "Nullish fallback keeps false in a branded boolean");
+
+let callback = (before: number, flag: boolean, after: number) => before + after + (flag ? 10 : 0);
+function replaceCallback(): boolean {
+    order.push("replace");
+    callback = () => -1;
+    return false;
+}
+order.length = 0;
+function callWithStagedArgument() {
+    return callback(seen("before", 1), flagOf(undefined) ?? replaceCallback(), seen("after", 3));
+}
+const called = callWithStagedArgument();
+check(called === 4 && callback(0, false, 0) === -1 && order.join(",") === "before,replace,after",
+    "Staged arguments keep the original callable, scalar false, and left-to-right argument order");
+
+class Receiver {
+    constructor(readonly label: string) {}
+    describe(before: number, flag: boolean, after: number) {
+        return this.label + before + (flag ? "T" : "F") + after;
+    }
+}
+let receiver = new Receiver("old");
+function replaceReceiver(): boolean {
+    receiver = new Receiver("new");
+    return false;
+}
+function describeWithStagedArgument() {
+    const result = receiver.describe(1, flagOf(undefined) ?? replaceReceiver(), 2);
+    return result;
+}
+const resultOfMethod = describeWithStagedArgument();
+check(resultOfMethod === "old1F2" && receiver.label === "new", "A staged method call keeps its original receiver");
+
+const spreadSource = { before: 1, after: 2 };
+let fieldName = "initial";
+function changeFields(): boolean {
+    order.push("field");
+    spreadSource.before = 7;
+    spreadSource.after = 8;
+    fieldName = "changed";
+    return false;
+}
+order.length = 0;
+function makeOrderedFields(): { before: number; after: number; last: number; initial?: boolean; changed?: boolean } {
+    return {
+        ...spreadSource,
+        [seen("key", fieldName)]: flagOf(undefined) ?? changeFields(),
+        last: seen("last", spreadSource.after),
+    };
+}
+const ordered = makeOrderedFields();
+check(ordered.before === 1 && ordered.after === 2 && ordered.initial === false && ordered.changed === undefined
+    && ordered.last === 8 && order.join(",") === "key,field,last", "Object initialization snapshots spreads and evaluates a computed key before its value");
+
+function forwardTail(flag: boolean, first: number, second: number) { return flag ? 0 : first * 10 + second; }
+const tail = [2, 3] as const;
+function forwardTailAfterStagedArgument() {
+    return forwardTail(flagOf(undefined) ?? replaceCallback(), ...tail);
+}
+check(forwardTailAfterStagedArgument() === 23, "Staged calls preserve every element of a tail spread");
+const beforeLazy = order.length;
+check((flagOf(false) && forwardTail(flagOf(undefined) ?? replaceCallback(), ...tail)) === false && order.length === beforeLazy,
+    "A short-circuit operand keeps lifted work inside its branch");

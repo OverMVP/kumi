@@ -94,11 +94,22 @@ struct Emitter<'a> {
     fragments: bool,
     addon_globals: BTreeSet<&'a str>,
     loop_wrappers: Vec<bool>,
+    temporary: usize,
+    lift_operands: bool,
 }
 
-enum ObjectPart {
-    Field(String, String),
-    Spread { source: String, mode: SpreadMode },
+enum ObjectPart<Value = String> {
+    Field(Value, Value),
+    Spread { source: Value, mode: SpreadMode },
+}
+
+impl ObjectPart<ScalarPlan> {
+    fn needs_setup(&self) -> bool {
+        match self {
+            Self::Field(key, value) => !key.setup.is_empty() || !value.setup.is_empty(),
+            Self::Spread { source, .. } => !source.setup.is_empty(),
+        }
+    }
 }
 
 enum SpreadMode {
@@ -110,6 +121,27 @@ enum SpreadMode {
 enum ArrayPart {
     Value(String),
     Spread(String),
+}
+
+struct ScalarPlan {
+    setup: String,
+    value: String,
+}
+
+impl ScalarPlan {
+    fn inline(value: String) -> Self {
+        Self {
+            setup: String::new(),
+            value,
+        }
+    }
+
+    fn write_nested_setup(&self, out: &mut String) -> Compile<()> {
+        for line in self.setup.lines() {
+            writeln!(out, "    {line}")?;
+        }
+        Ok(())
+    }
 }
 
 impl<'a> Emitter<'a> {
@@ -646,6 +678,10 @@ impl<'a> Emitter<'a> {
                 _ => return Err("Expected object field".into()),
             }
         }
+        self.render_object(parts, spread)
+    }
+
+    fn render_object(&mut self, parts: Vec<ObjectPart>, spread: bool) -> Compile<String> {
         if !spread {
             let fields = parts
                 .into_iter()
@@ -863,34 +899,7 @@ impl<'a> Emitter<'a> {
         let receiver = self.expression(indent)?;
         let arguments = self.arguments(count.parse()?, indent)?.join(", ");
         if let Some(method) = method {
-            identifier(&method)?;
-            // WoW's typed native methods have identifier names. Reject Lua keywords.
-            if matches!(
-                method.as_str(),
-                "and"
-                    | "break"
-                    | "do"
-                    | "else"
-                    | "elseif"
-                    | "end"
-                    | "false"
-                    | "for"
-                    | "function"
-                    | "if"
-                    | "in"
-                    | "local"
-                    | "nil"
-                    | "not"
-                    | "or"
-                    | "repeat"
-                    | "return"
-                    | "then"
-                    | "true"
-                    | "until"
-                    | "while"
-            ) {
-                return Err("Invalid native method name in compiler input".into());
-            }
+            validate_method(&method)?;
             Ok(format!("({receiver}):{method}({arguments})"))
         } else {
             Ok(format!("({receiver})({arguments})"))
@@ -1184,11 +1193,259 @@ impl<'a> Emitter<'a> {
         Ok(vec![spread])
     }
 
+    fn temporary(&mut self) -> String {
+        self.temporary += 1;
+        format!(
+            "{}{number}",
+            crate::lua_upvalues::LIFTED_OPERAND_PREFIX,
+            number = self.temporary
+        )
+    }
+
+    fn save_operand(&mut self, setup: &mut String, value: &str, indent: usize) -> Compile<String> {
+        let name = self.temporary();
+        let pad = "    ".repeat(indent);
+        writeln!(setup, "{pad}local {name} = {value}")?;
+        Ok(name)
+    }
+
+    /// Evaluate each argument once, before any statements needed by later arguments. A tail spread keeps its arity.
+    fn ordered_operands(
+        &mut self,
+        setup: &mut String,
+        operands: Vec<ScalarPlan>,
+        indent: usize,
+    ) -> Compile<Vec<String>> {
+        let last_setup = operands
+            .iter()
+            .rposition(|operand| !operand.setup.is_empty());
+        let mut values = Vec::with_capacity(operands.len());
+        for (index, operand) in operands.into_iter().enumerate() {
+            setup.push_str(&operand.setup);
+            if last_setup.is_some_and(|last| index < last) {
+                values.push(self.save_operand(setup, &operand.value, indent)?);
+            } else {
+                values.push(operand.value);
+            }
+        }
+        Ok(values)
+    }
+
+    fn plan_arguments(&mut self, count: usize, indent: usize) -> Compile<Vec<ScalarPlan>> {
+        let start = self.position();
+        let mut arguments = Vec::new();
+        for index in 0..count {
+            if matches!(
+                self.next_opcode(),
+                Some("spread-array" | "spread-native" | "spread-varargs" | "spread-rest")
+            ) {
+                if index + 1 == count {
+                    arguments.extend(
+                        self.arguments(1, indent)?
+                            .into_iter()
+                            .map(ScalarPlan::inline),
+                    );
+                    break;
+                }
+                // The existing packer snapshots and expands interior spreads in source order.
+                self.rewind(start);
+                return Ok(self
+                    .arguments(count, indent)?
+                    .into_iter()
+                    .map(ScalarPlan::inline)
+                    .collect());
+            }
+            arguments.push(self.plan_scalar(indent)?);
+        }
+        Ok(arguments)
+    }
+
+    fn plan_call(&mut self, tag: &str, fields: &[&str], indent: usize) -> Compile<ScalarPlan> {
+        let (count, method) = match (tag, fields) {
+            ("call" | "method-index", [count]) => (*count, None),
+            ("method", [count, key]) => {
+                let method = decode(key)?;
+                validate_method(&method)?;
+                (*count, Some(method))
+            }
+            _ => return Err("Expected a call instruction".into()),
+        };
+        let receiver = self.plan_scalar(indent)?;
+        let key = if tag == "method-index" {
+            Some(self.plan_scalar(indent)?)
+        } else {
+            None
+        };
+        let arguments = self.plan_arguments(count.parse()?, indent)?;
+        let mut setup = receiver.setup;
+        if key.is_none() && arguments.iter().all(|argument| argument.setup.is_empty()) {
+            let arguments = arguments
+                .into_iter()
+                .map(|operand| operand.value)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let receiver = receiver.value;
+            let value = match method {
+                Some(method) => format!("({receiver}):{method}({arguments})"),
+                None => format!("({receiver})({arguments})"),
+            };
+            return Ok(ScalarPlan { setup, value });
+        }
+
+        let receiver = self.save_operand(&mut setup, &receiver.value, indent)?;
+        let is_method = key.is_some() || method.is_some();
+        let callback = if let Some(key) = key {
+            setup.push_str(&key.setup);
+            self.save_operand(&mut setup, &format!("{receiver}[{}]", key.value), indent)?
+        } else if let Some(method) = method {
+            self.save_operand(
+                &mut setup,
+                &format!("{receiver}[{}]", quote(&method)),
+                indent,
+            )?
+        } else {
+            receiver.clone()
+        };
+        let mut arguments = self.ordered_operands(&mut setup, arguments, indent)?;
+        if is_method {
+            arguments.insert(0, receiver);
+        }
+        Ok(ScalarPlan {
+            setup,
+            value: format!("{callback}({})", arguments.join(", ")),
+        })
+    }
+
+    fn plan_object(&mut self, count: usize, indent: usize) -> Compile<ScalarPlan> {
+        let mut parts = Vec::with_capacity(count);
+        let mut spread = false;
+        for _ in 0..count {
+            let (tag, args) = self.record()?;
+            let part = match (tag, args.as_slice()) {
+                ("field", [key]) => ObjectPart::Field(
+                    ScalarPlan::inline(quote(&decode(key)?)),
+                    self.plan_scalar(indent)?,
+                ),
+                ("computed-field", []) => {
+                    ObjectPart::Field(self.plan_scalar(indent)?, self.plan_scalar(indent)?)
+                }
+                ("spread-fields", [mode @ ("present" | "nullable" | "structural")]) => {
+                    spread = true;
+                    ObjectPart::Spread {
+                        source: self.plan_scalar(indent)?,
+                        mode: match *mode {
+                            "present" => SpreadMode::Present,
+                            "nullable" => SpreadMode::Nullable,
+                            _ => SpreadMode::Structural,
+                        },
+                    }
+                }
+                _ => return Err("Expected object field".into()),
+            };
+            parts.push(part);
+        }
+        if !parts.iter().any(ObjectPart::needs_setup) {
+            let parts = parts
+                .into_iter()
+                .map(|part| match part {
+                    ObjectPart::Field(key, value) => ObjectPart::Field(key.value, value.value),
+                    ObjectPart::Spread { source, mode } => ObjectPart::Spread {
+                        source: source.value,
+                        mode,
+                    },
+                })
+                .collect();
+            return Ok(ScalarPlan::inline(self.render_object(parts, spread)?));
+        }
+        let pad = "    ".repeat(indent);
+        let mut setup = String::new();
+        let table = self.save_operand(&mut setup, "{}", indent)?;
+        for part in parts {
+            let scoped = part.needs_setup();
+            if scoped {
+                writeln!(setup, "{pad}do")?;
+            }
+            match part {
+                ObjectPart::Field(key, value) => {
+                    setup.push_str(&key.setup);
+                    let key = if value.setup.is_empty() || simple_literal(&key.value) {
+                        key.value
+                    } else {
+                        self.save_operand(&mut setup, &key.value, indent)?
+                    };
+                    setup.push_str(&value.setup);
+                    writeln!(setup, "{pad}{table}[{key}] = {}", value.value)?;
+                }
+                ObjectPart::Spread { source, mode } => {
+                    self.tables = true;
+                    let helper = match mode {
+                        SpreadMode::Present => "copyFields",
+                        SpreadMode::Nullable => "copyNullableFields",
+                        SpreadMode::Structural => "copyStructuralFields",
+                    };
+                    setup.push_str(&source.setup);
+                    writeln!(setup, "{pad}{helper}({table}, {})", source.value)?;
+                }
+            }
+            if scoped {
+                writeln!(setup, "{pad}end")?;
+            }
+        }
+        Ok(ScalarPlan {
+            setup,
+            value: table,
+        })
+    }
+
+    /// Only statement-capable contexts ask for this plan; short-circuit operands keep their own boundaries.
+    fn plan_scalar(&mut self, indent: usize) -> Compile<ScalarPlan> {
+        if !self.lift_operands {
+            return Ok(ScalarPlan::inline(self.expression(indent)?));
+        }
+        match self.next_opcode() {
+            Some("call" | "method" | "method-index") => {
+                let (tag, args) = self.record()?;
+                let mut plan = self.plan_call(tag, &args, indent)?;
+                plan.value = format!("({})", plan.value);
+                Ok(plan)
+            }
+            Some("object") => {
+                let (_, args) = self.record()?;
+                let [count] = args.as_slice() else {
+                    return Err("Invalid object field count".into());
+                };
+                self.plan_object(count.parse()?, indent)
+            }
+            _ if self.has_scalar_branch() => {
+                let start = self.position();
+                let fallback = self.expression(indent)?;
+                if !fallback.trim_start_matches('(').starts_with("function(") {
+                    return Ok(ScalarPlan::inline(fallback));
+                }
+                self.rewind(start);
+                let pad = "    ".repeat(indent);
+                let value = self.temporary();
+                let mut setup = format!("{pad}local {value}\n");
+                self.scalar_value(indent, &mut setup, Some(&value))?;
+                Ok(ScalarPlan { setup, value })
+            }
+            _ => Ok(ScalarPlan::inline(self.expression(indent)?)),
+        }
+    }
+
     fn has_scalar_branch(&self) -> bool {
         matches!(
             self.next_opcode(),
             Some("nullish" | "select" | "optional-call" | "optional-member-call" | "optional-chain")
         )
+    }
+
+    fn can_plan_scalar(&self) -> bool {
+        self.lift_operands
+            && matches!(
+                self.next_opcode(),
+                Some("call" | "method" | "method-index" | "object")
+            )
     }
 
     fn next_opcode(&self) -> Option<&str> {
@@ -1250,7 +1507,17 @@ impl<'a> Emitter<'a> {
                 };
                 self.optional_chain_value(steps.parse()?, indent, out, target)?;
             }
-            _ => write_value(out, &pad, &self.expression(indent)?)?,
+            _ => {
+                let plan = self.plan_scalar(indent)?;
+                if plan.setup.is_empty() {
+                    write_value(out, &pad, &plan.value)?;
+                } else {
+                    writeln!(out, "{pad}do")?;
+                    plan.write_nested_setup(out)?;
+                    write_value(out, &format!("{pad}    "), &plan.value)?;
+                    writeln!(out, "{pad}end")?;
+                }
+            }
         }
         Ok(())
     }
@@ -1350,12 +1617,17 @@ impl<'a> Emitter<'a> {
                         .collect::<Compile<Vec<_>>>()?;
                     writeln!(out, "{pad}local {}", names.join(", "))?;
                 }
-                ("local", [name]) if !self.has_scalar_branch() => writeln!(
-                    out,
-                    "{pad}local {} = {}",
-                    identifier(name)?,
-                    self.expression(indent)?
-                )?,
+                ("local", [name]) if !self.has_scalar_branch() => {
+                    let name = identifier(name)?;
+                    let plan = self.plan_scalar(indent)?;
+                    if plan.setup.is_empty() {
+                        writeln!(out, "{pad}local {name} = {}", plan.value)?;
+                    } else {
+                        writeln!(out, "{pad}local {name}\n{pad}do")?;
+                        plan.write_nested_setup(&mut out)?;
+                        writeln!(out, "{pad}    {name} = {}\n{pad}end", plan.value)?;
+                    }
+                }
                 ("local" | "local-initializer", [name]) => {
                     let name = identifier(name)?;
                     writeln!(out, "{pad}local {name}")?;
@@ -1566,7 +1838,7 @@ impl<'a> Emitter<'a> {
                 ("write", [key]) => {
                     let receiver = self.expression(indent + 1)?;
                     let key = quote(&decode(key)?);
-                    if self.has_scalar_branch() {
+                    if self.has_scalar_branch() || self.can_plan_scalar() {
                         writeln!(out, "{pad}do")?;
                         writeln!(out, "{pad}    local target = {receiver}")?;
                         self.scalar_value(indent + 1, &mut out, Some(&format!("target[{key}]")))?;
@@ -1601,6 +1873,17 @@ impl<'a> Emitter<'a> {
                         // A closure-free chain is an `and` expression, which Lua does not accept as a statement.
                         let value = self.call(operation, &operands, indent + 1)?;
                         writeln!(out, "{pad}do local _ = {value} end")?;
+                    } else if self.lift_operands
+                        && matches!(operation, "call" | "method" | "method-index")
+                    {
+                        let plan = self.plan_call(operation, &operands, indent + 1)?;
+                        if plan.setup.is_empty() {
+                            writeln!(out, "{pad}do {} end", plan.value)?;
+                        } else {
+                            writeln!(out, "{pad}do")?;
+                            out.push_str(&plan.setup);
+                            writeln!(out, "{pad}    do {} end\n{pad}end", plan.value)?;
+                        }
                     } else {
                         writeln!(
                             out,
@@ -1919,6 +2202,30 @@ impl<'a> Emitter<'a> {
     }
 
     fn module(&mut self, id: usize, dependencies: &mut Vec<usize>) -> Compile<String> {
+        // The linker compares factory bytes across independently compiled chunks.
+        self.temporary = 0;
+        let start = self.position();
+        let first_dependency = dependencies.len();
+        let output = self.module_body(id, dependencies)?;
+        let factory_locals = if self.fragments {
+            2 + self.addon_globals.len()
+        } else {
+            0
+        };
+        if self.temporary == 0 || crate::lua_upvalues::fits_operand_budget(&output, factory_locals)
+        {
+            return Ok(output);
+        }
+
+        self.rewind(start);
+        dependencies.truncate(first_dependency);
+        self.lift_operands = false;
+        let output = self.module_body(id, dependencies);
+        self.lift_operands = true;
+        output
+    }
+
+    fn module_body(&mut self, id: usize, dependencies: &mut Vec<usize>) -> Compile<String> {
         let mut locals = Vec::new();
         let mut exports = String::new();
         let mut declarations = String::new();
@@ -2596,6 +2903,8 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         fragments,
         addon_globals: BTreeSet::new(),
         loop_wrappers: Vec::new(),
+        temporary: 0,
+        lift_operands: true,
     }
     .project(workspace, addon, link, plugin)?;
     if fs::read(output).ok().as_deref() != Some(&lua) {
@@ -2621,6 +2930,38 @@ pub fn emit_native(input: &Path, output: &Path) -> Compile<()> {
     let lua = crate::native_signal::emit(ir);
     crate::lua_upvalues::validate(&lua)?;
     fs::write(output, lua)?;
+    Ok(())
+}
+
+fn validate_method(method: &str) -> Compile<()> {
+    identifier(method)?;
+    // WoW's typed native methods have identifier names. Reject Lua keywords.
+    if matches!(
+        method,
+        "and"
+            | "break"
+            | "do"
+            | "else"
+            | "elseif"
+            | "end"
+            | "false"
+            | "for"
+            | "function"
+            | "if"
+            | "in"
+            | "local"
+            | "nil"
+            | "not"
+            | "or"
+            | "repeat"
+            | "return"
+            | "then"
+            | "true"
+            | "until"
+            | "while"
+    ) {
+        return Err("Invalid native method name in compiler input".into());
+    }
     Ok(())
 }
 
