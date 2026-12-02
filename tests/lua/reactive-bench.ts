@@ -28,7 +28,7 @@ let activeCounters: Counters = { regions: 0, writes: 0 };
 const write = () => { activeCounters.writes++; };
 const methods: Record<string, unknown> = {
     GetObjectType: (self: Region) => self.kind,
-    GetParent: (self: Region) => self.parent,
+    GetParent: (self: Region) => self.owner === false ? undefined : self.owner,
     IsForbidden: () => false,
     IsProtected: (): LuaMultiReturn<[boolean, boolean]> => $multi(false, false),
     HasScript: () => true,
@@ -53,6 +53,8 @@ const methods: Record<string, unknown> = {
     GetStringHeight: () => 10,
     GetFont: (): LuaMultiReturn<[string, number, string]> => $multi("Fixture.ttf", 10, ""),
     IsMouseEnabled: () => false,
+    IsAnchoringRestricted: () => false,
+    GetNumPoints: () => 1,
     CreateTexture: (owner: Region) => region(activeCounters, "Texture", owner),
     CreateFontString: (owner: Region) => region(activeCounters, "FontString", owner),
     CreateMaskTexture: (owner: Region) => region(activeCounters, "MaskTexture", owner),
@@ -63,7 +65,8 @@ const regionMeta = { __index: (_: Region, key: string) => methods[key] ?? write 
 function region(counters: Counters, kind: string, parent?: Region): Region {
     activeCounters = counters;
     counters.regions++;
-    return setmetatable({ kind, parent, shown: true, width: 36, height: 36 } as Region, regionMeta);
+    // A missing field would fall through to the write stub, so a root region stores false as its owner.
+    return setmetatable({ kind, owner: parent ?? false, shown: true, width: 36, height: 36 } as Region, regionMeta);
 }
 
 const native = api as unknown as {
