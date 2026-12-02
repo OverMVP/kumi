@@ -1,6 +1,6 @@
 import type { FrameStep } from "../../src/frame-scheduler";
 import { ref } from "../../src/reactivity";
-import { ok } from "../../src/result";
+import { ok, type Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
 import type { NativeStyle } from "../../src/elements";
 import { bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost } from "../../wow/css-text";
@@ -132,6 +132,29 @@ check(bindTextTypography(overridden.native(), scope, { font: "CustomTemplate", a
 "Explicit child props bind separately from inherited typography");
 check(overridden.file === "regular.ttf" && overridden.height === 13 && overridden.align === "RIGHT" && overridden.color.join(",") === "0,1,1,1",
     "Explicit font template, size, alignment, and color take precedence");
+
+const explicitSize = ref<Result<number>>(ok(14));
+const sized = new TextRegion();
+let sizeMetrics = 0;
+check(bindTextTypography(sized.native(), scope, { fontSize: explicitSize }, { textAlign: "right" },
+    { fontSize: (text, size) => text.SetTextHeight(size + 1) }, () => { sizeMetrics++; }) === undefined,
+    "An explicit bound font size with static alignment installs");
+check(sized.align === "RIGHT" && sized.height === 15 && sizeMetrics === 1, "The font host and metrics run on the initial size");
+explicitSize.value = ok(14);
+flush();
+check(sized.fontWrites === 1 && sizeMetrics === 1, "An equivalent size does not rewrite text geometry");
+explicitSize.value = ok(secretWidth as unknown as number);
+flush();
+check(sized.fontWrites === 1 && sized.height === 15, "An opaque size leaves native text height alone");
+explicitSize.value = ok(14);
+flush();
+check(sized.fontWrites === 2 && sizeMetrics === 2, "Readable sizing resumes after an opaque size");
+const closedScope = runtime.scope();
+closedScope.dispose();
+const closedText = new TextRegion();
+const closedBinding = bindTextTypography(closedText.native(), closedScope, { fontSize: explicitSize }, { textAlign: "right" }, {});
+check(closedBinding?.ok === false && closedText.align === "LEFT" && closedText.fontWrites === 0,
+    "A closed scope cannot write alignment or size");
 
 parentState?.set("hover", true);
 flush();
