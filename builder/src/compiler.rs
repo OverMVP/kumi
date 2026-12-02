@@ -2880,8 +2880,8 @@ impl<'a> Emitter<'a> {
                 _ => return Err("Expected native base class initialization".into()),
             }
         }
-        // Fields are collected first so a new instance's table is created with room for all of them.
-        let mut keys: Vec<String> = Vec::new();
+        let mut keys = Vec::new();
+        let mut literal_initializers = true;
         let mut field_lines = String::new();
         for _ in 0..fields.parse::<usize>()? {
             let (operation @ ("class-field" | "define-class-field"), field) = self.record()? else {
@@ -2890,7 +2890,10 @@ impl<'a> Emitter<'a> {
             let [key] = field.as_slice() else {
                 return Err("Invalid native instance field".into());
             };
+            let literal = matches!(self.next_opcode(), Some("number" | "string"));
             let value = self.expression(2)?;
+            let populated = literal || matches!(value.as_str(), "true" | "false");
+            literal_initializers &= populated || value == "nil";
             let key = quote(&decode(key)?);
             // A declared field has no accessor of its name, so with accessors present it skips __newindex.
             if operation == "define-class-field" || (accessors && !derived) {
@@ -2898,12 +2901,21 @@ impl<'a> Emitter<'a> {
             } else {
                 writeln!(field_lines, "        self[{key}] = {value}")?;
             }
-            keys.push(key);
+            keys.push((key, populated));
         }
         if derived || keys.is_empty() {
             out.push_str("        if self == nil then self = setmetatable({}, prototype) end\n");
         } else {
-            let slots = keys.iter().map(|key| format!("[{key}] = nil")).collect::<Vec<_>>().join(", ");
+            let reserve = literal_initializers && keys.iter().any(|(_, populated)| *populated);
+            // Within the allocation branch self is nil. A runtime nil operand retains
+            // constructor capacity in LuaJIT, including when all resulting slots are absent.
+            let empty = if reserve { "self" } else { "nil" };
+            let slots = keys
+                .iter()
+                .filter(|(_, populated)| !reserve || *populated)
+                .map(|(key, _)| format!("[{key}] = {empty}"))
+                .collect::<Vec<_>>()
+                .join(", ");
             writeln!(out, "        if self == nil then self = setmetatable({{ {slots} }}, prototype) end")?;
         }
         out.push_str(&base_init);
