@@ -288,9 +288,27 @@ function expose<Kind extends MountedElementKind>(node: LogicalNode<Kind>): Nativ
     return view;
 }
 
+const noMetadata: Metadata = {};
+
+/**
+ * Keep only what node queries read: id, part, class and data attributes. Holding the element's props would keep its
+ * merged style, CSS variables and callbacks alive for the view's lifetime.
+ */
+function slimMetadata(props: Metadata): Metadata {
+    let slim: Metadata | undefined;
+    const { id, part, className, data } = props;
+    if (id !== undefined || part !== undefined || className !== undefined || data !== undefined) slim = { id, part, className, data };
+    for (const key of Object.keys(props)) {
+        if (!key.startsWith("data-")) continue;
+        if (slim === undefined) slim = {};
+        slim[key as `data-${string}`] = props[key as `data-${string}`];
+    }
+    return slim ?? noMetadata;
+}
+
 export function mountViewNode<Kind extends MountedElementKind>(this: void, scope: RuntimeScope, group: LogicalGroup,
-    kind: Kind, region: FrameParent, metadata: Metadata): LogicalNode<Kind> {
-    const node: LogicalNode<Kind> = { scope, parent: logicalParent(group), kind, region, metadata };
+    kind: Kind, region: FrameParent, props: Metadata): LogicalNode<Kind> {
+    const node: LogicalNode<Kind> = { scope, parent: logicalParent(group), kind, region, metadata: slimMetadata(props) };
     append(group, node);
     return node;
 }
