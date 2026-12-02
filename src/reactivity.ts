@@ -41,14 +41,11 @@ export interface WatchOptions<T> {
  * version a subscriber last saw lives on its link. Hot paths avoid `??`, `?.` and value ternaries, which the Lua
  * backend lowers to closures.
  */
-interface Link {
-    readonly dep: Dependency;
-    readonly sub: Subscriber;
-    version: number;
-    nextDep: Link | undefined;
-    prevSub: Link | undefined;
-    nextSub: Link | undefined;
-}
+/**
+ * One edge, in two lists. A tuple uses the Lua array part, 16 bytes a slot instead of 40 for a named field:
+ * 0 dep, 1 sub, 2 version the subscriber saw, 3 nextDep, 4 prevSub, 5 nextSub.
+ */
+type Link = [Dependency, Subscriber, number, Link | undefined, Link | undefined, Link | undefined];
 
 /** A signal cell's subscribers, or a computed value's. */
 interface Dependency {
@@ -83,7 +80,7 @@ interface EffectNode extends Subscriber, ReactiveTask {
     forced: boolean;
 }
 
-type Owned = Cleanup | EffectNode | Computed<unknown>;
+type OwnedNode = EffectNode | Computed<unknown>;
 
 type Cleanup = (this: void) => unknown;
 
@@ -115,11 +112,11 @@ function track(dep: Dependency): Link | undefined {
     let candidate: Link | undefined;
     if (tail === undefined) candidate = sub.deps;
     else {
-        if (tail.dep === dep) return tail;
-        candidate = tail.nextDep;
+        if (tail[0] === dep) return tail;
+        candidate = tail[3];
     }
-    if (candidate !== undefined && candidate.dep === dep) {
-        candidate.version = dep.version;
+    if (candidate !== undefined && candidate[0] === dep) {
+        candidate[2] = dep.version;
         sub.depsTail = candidate;
         return candidate;
     }
@@ -127,31 +124,31 @@ function track(dep: Dependency): Link | undefined {
         let seen = sub.deps;
         let scanned = 0;
         while (seen !== undefined && scanned < duplicateScan) {
-            if (seen.dep === dep) return seen;
+            if (seen[0] === dep) return seen;
             if (seen === tail) break;
-            seen = seen.nextDep;
+            seen = seen[3];
             scanned++;
         }
     }
     const last = dep.subsTail;
-    const link: Link = { dep, sub, version: dep.version, nextDep: candidate, prevSub: last, nextSub: undefined };
+    const link: Link = [dep, sub, dep.version, candidate, last, undefined];
     if (last === undefined) dep.subs = link;
-    else last.nextSub = link;
+    else last[5] = link;
     dep.subsTail = link;
     if (tail === undefined) sub.deps = link;
-    else tail.nextDep = link;
+    else tail[3] = link;
     sub.depsTail = link;
     return link;
 }
 
 function unlinkSub(link: Link) {
-    const dep = link.dep;
-    const previous = link.prevSub;
-    const next = link.nextSub;
+    const dep = link[0];
+    const previous = link[4];
+    const next = link[5];
     if (previous === undefined) dep.subs = next;
-    else previous.nextSub = next;
+    else previous[5] = next;
     if (next === undefined) dep.subsTail = previous;
-    else next.prevSub = previous;
+    else next[4] = previous;
 }
 
 /** Drop the links a run stopped reading: everything after the last link it tracked. */
@@ -162,11 +159,11 @@ function finishTracking(sub: Subscriber) {
         stale = sub.deps;
         sub.deps = undefined;
     } else {
-        stale = tail.nextDep;
-        tail.nextDep = undefined;
+        stale = tail[3];
+        tail[3] = undefined;
     }
     while (stale !== undefined) {
-        const next = stale.nextDep;
+        const next = stale[3];
         unlinkSub(stale);
         stale = next;
     }
@@ -177,7 +174,7 @@ function unlinkAll(sub: Subscriber) {
     sub.deps = undefined;
     sub.depsTail = undefined;
     while (link !== undefined) {
-        const next = link.nextDep;
+        const next = link[3];
         unlinkSub(link);
         link = next;
     }
@@ -196,10 +193,10 @@ function collect<T>(sub: Subscriber, read: (this: void) => T, protect: Protect):
 function hasChanges(sub: Subscriber): boolean {
     let link = sub.deps;
     while (link !== undefined) {
-        const dep = link.dep;
+        const dep = link[0];
         if (dep.reactiveKind === computedKind) refreshComputed(dep as unknown as Computed<unknown>);
-        if (link.version !== dep.version) return true;
-        link = link.nextDep;
+        if (link[2] !== dep.version) return true;
+        link = link[3];
     }
     return false;
 }
@@ -208,8 +205,8 @@ function propagate(dep: Dependency, force: boolean) {
     // Invalidation marks computed values dirty and queues effects. Reads collect dependencies later.
     let link = dep.subs;
     while (link !== undefined) {
-        const next = link.nextSub;
-        const sub = link.sub;
+        const next = link[5];
+        const sub = link[1];
         if (sub.reactiveKind === computedKind) invalidateComputed(sub as unknown as Computed<unknown>, force);
         else invalidateEffect(sub as EffectNode, force);
         link = next;
@@ -286,7 +283,7 @@ function readComputed<T>(computed: Computed<T>): Result<T> {
     const link = track(computed);
     if (computed.evaluating) return circularDependency(computed);
     if (computed.dirty) evaluate(computed);
-    if (link !== undefined) link.version = computed.version;
+    if (link !== undefined) link[2] = computed.version;
     return computed.cached;
 }
 
@@ -437,7 +434,7 @@ export interface ReactiveScope {
 function scopeComputedResult<T>(scope: Scope, read: (this: void) => Result<T>, name?: string): ComputedRef<T> {
     if (scope.disposed) return ref<Result<T>>(closed) as unknown as ComputedRef<T>;
     const value = new Computed(read, scope.context.protect, scope.equals, name);
-    scope.cleanup.add(value as Computed<unknown>);
+    scope.nodes.push(value as Computed<unknown>);
     return value as unknown as ComputedRef<T>;
 }
 
@@ -449,17 +446,17 @@ function createEffect(scope: Scope, effect: Job, everyInvalidation: boolean): Ef
         cause: undefined, batch: undefined, run: undefined,
     } as unknown as EffectNode & { run: Job };
     node.run = () => refreshEffect(node, effect);
-    scope.cleanup.add(node);
+    scope.nodes.push(node);
     return node;
 }
 
 function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<Cancel> {
     if (scope.disposed) return closed;
     const node = createEffect(scope, effect, everyInvalidation);
-    const cleanup = scope.cleanup;
     function stop() {
+        if (node.reactiveKind === stoppedKind) return;
         stopEffect(node);
-        cleanup.delete(node);
+        releaseNode(scope, node);
     }
     const failure = runEffect(node, effect);
     if (failure !== undefined) {
@@ -477,25 +474,51 @@ function bindScopeEffect(scope: Scope, effect: Job): Failure | undefined {
     const failure = runEffect(node, effect);
     if (failure !== undefined || node.deps === undefined) {
         stopEffect(node);
-        scope.cleanup.delete(node);
+        releaseNode(scope, node);
     }
     return failure;
+}
+
+/** A node stopped before its scope: drop it at once when it is the newest, otherwise count it for compaction. */
+function releaseNode(scope: Scope, node: OwnedNode) {
+    const nodes = scope.nodes;
+    if (nodes.length > 0 && nodes[nodes.length - 1] === node) {
+        nodes.pop();
+        return;
+    }
+    scope.stale++;
+    if (scope.stale < 32 || scope.stale * 2 < nodes.length) return;
+    let kept = 0;
+    for (let index = 0; index < nodes.length; index++) {
+        const owned = nodes[index];
+        if (owned.reactiveKind !== stoppedKind) {
+            nodes[kept] = owned;
+            kept++;
+        }
+    }
+    nodes.length = kept;
+    scope.stale = 0;
 }
 
 function disposeScope(scope: Scope): Result<void> {
     if (scope.disposed) return ok(undefined);
     scope.disposed = true;
     let failure: Failure | undefined;
+    // Values and effects stop first, so cleanup callbacks run without waking them.
+    const nodes = scope.nodes;
+    for (let index = 0; index < nodes.length; index++) {
+        const owned = nodes[index];
+        if (owned.reactiveKind === computedKind) stopComputed(owned as Computed<unknown>);
+        else if (owned.reactiveKind !== stoppedKind) stopEffect(owned as EffectNode);
+    }
+    nodes.length = 0;
     const cleanup = scope.cleanup;
     for (const owned of [...cleanup]) {
-        if (typeof owned === "function") {
-            const result = scope.context.protect(owned);
-            if (failure === undefined) {
-                if (result.ok) failure = cleanupFailure(result.value);
-                else failure = result;
-            }
-        } else if (owned.reactiveKind === computedKind) stopComputed(owned as Computed<unknown>);
-        else stopEffect(owned as EffectNode);
+        const result = scope.context.protect(owned);
+        if (failure === undefined) {
+            if (result.ok) failure = cleanupFailure(result.value);
+            else failure = result;
+        }
     }
     cleanup.clear();
     if (failure === undefined) return ok(undefined);
@@ -535,7 +558,9 @@ function scopeWatch<T>(scope: Scope, read: (this: void) => T, change: (this: voi
  * @internal
  */
 export class Scope {
-    readonly cleanup = ownedSet<Owned>();
+    readonly cleanup = ownedSet<Cleanup>();
+    readonly nodes = ownedArray<OwnedNode>();
+    stale = 0;
     readonly context: EffectContext;
     protect: Protect;
     disposed = false;
