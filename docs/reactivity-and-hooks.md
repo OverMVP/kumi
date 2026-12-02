@@ -15,6 +15,16 @@ count.value = 5;                              // label updates
 - `watch(() => source, next => { ... })` runs code after the source changes.
 - `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
 
+### Bindings in JSX
+
+A native prop takes a ref, a computed value or a getter. A getter is the lightest: the binding runs it on each update and keeps no separate cache.
+
+```tsx
+<texture width={() => size.value} src={() => icon.value} />
+```
+
+The compiler turns an inline `computed(() => ...)` in a JSX attribute into a getter ref (`derived`) when the attribute also takes the plain value, so existing code gets the saving without changes. A computed kept in a variable stays a computed: its cache is shared by every reader. Use `derived(() => ...)` to pass a getter where a component expects a ref.
+
 Kumi runs watchers on the next frame, together, so several changes in a row cause one update.
 Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
 
