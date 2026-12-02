@@ -100,3 +100,44 @@ function flagOf(value: boolean | undefined) {
     return value;
 }
 check((flagOf(false) ?? true) === false && (flagOf(undefined) ?? true) === true && toggles === 2, "A nullish fallback with a literal keeps false");
+
+function listOf(present: boolean): number[] | undefined {
+    return present ? [5] : undefined;
+}
+const beforeIndex = calls;
+check(listOf(false)?.[argument(0)] === undefined && calls === beforeIndex, "A missing array skips the optional index");
+check(listOf(true)?.[argument(0)] === 5 && calls === beforeIndex + 1, "An optional index evaluates its key once");
+
+let indexed = listOf(true);
+function reassignIndexed() {
+    indexed = undefined;
+    return 0;
+}
+check(indexed?.[reassignIndexed()] === 5 && indexed === undefined, "An optional index saves its receiver before evaluating the key");
+
+class GetterHolder {
+    reads = 0;
+    get item(): { count: number } | undefined {
+        this.reads++;
+        return this.reads === 1 ? { count: 8 } : undefined;
+    }
+}
+const getter = new GetterHolder();
+check(getter.item?.count === 8 && getter.reads === 1, "An optional guard reads a getter once");
+const unused = new GetterHolder();
+check((flagOf(false) ?? unused.item) === false && unused.reads === 0, "A present left value skips a fallback getter");
+
+function preserveBoolean(value: { toString(): string } | undefined) {
+    return value ?? "fallback";
+}
+function selectBoolean(condition: boolean, value: {}) {
+    return condition ? undefined : value;
+}
+check(preserveBoolean(false) === false, "Nullish fallback keeps false in a structural object type");
+check(selectBoolean(false, false) === false, "A conditional result keeps false in a structural object type");
+
+type BrandedBoolean = boolean & { readonly brand: "flag" };
+function brandedFalse(value: BrandedBoolean | undefined) {
+    return value ?? true;
+}
+check(brandedFalse(false as BrandedBoolean) === false, "Nullish fallback keeps false in a branded boolean");

@@ -19,11 +19,11 @@ The generated Lua avoids closures and temporary tables on the paths that run oft
 | --- | --- |
 | `a ?? b` with a number, string, table, array, function or class instance on the left | `a or b` |
 | `a ?? literal` when `false` is possible on the left | `nullishOr(a, literal)` |
-| `x?.y`, `x?.[k]`, `x?.y?.z`, `x?.y.f()` on a name and field path | `and` guards that read the path again |
+| `x?.y`, `x?.[k]`, `x?.y.f()` guarded only by a bare name | an `and` guard that reads the name again |
 | `f()?.x` | `fieldOf(f(), "x")` |
 | `cond ? a : b` when `b` is never `nil` or `false` | `(not cond and b or a)` |
 | `{ ...a, b: 1 }` | `setField(copyFields({}, a), "b", 1)`, arguments in source order |
-| an optional chain as a whole `local`, assignment or `return` value | statements with an early `break` |
+| an optional chain as a whole `local`, assignment or `return` value | statements that save intermediate values and exit early |
 
 Secret values, `{}` and `Object` keep the nil check, since they can hold `false`. The remaining closures come from ternaries whose branches can both be empty, array spreads, multi-step chains on a call result and `++` inside an expression.
 

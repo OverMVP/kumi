@@ -311,14 +311,9 @@ impl<'a> Emitter<'a> {
                 quote(&decode(key)?)
             )),
             ("optional-property", [key]) => {
-                let local = self
-                    .records
-                    .clone()
-                    .next()
-                    .is_some_and(|record| record.starts_with("ref\t"));
                 let receiver = self.expression(indent)?;
                 let key = quote(&decode(key)?);
-                if local || simple_path(&receiver) {
+                if simple_name(&receiver) {
                     Ok(format!("({receiver} and {receiver}[{key}])"))
                 } else {
                     self.tables = true;
@@ -371,14 +366,14 @@ impl<'a> Emitter<'a> {
             ("optional-index" | "optional-array-index", []) => {
                 let target = self.expression(indent)?;
                 let mut key = self.expression(indent)?;
+                let stable_key = simple_name(&key) || simple_literal(&key);
                 if tag == "optional-array-index" {
                     key = format!("({key}) + 1");
                 }
-                if simple_path(&target) && (simple_path(&key) || simple_literal(&key)) {
+                if stable_key && simple_name(&target) {
                     return Ok(format!("({target} and {target}[{key}])"));
                 }
-                self.tables = true;
-                Ok(format!("fieldOf({target}, {key})"))
+                Ok(format!("(function(indexedTarget) if indexedTarget ~= nil then return indexedTarget[{key}] end end)({target})"))
             }
             ("object-keys", []) => {
                 self.tables = true;
@@ -534,7 +529,7 @@ impl<'a> Emitter<'a> {
             ("nullish", []) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
-                if simple_path(&right) || simple_literal(&right) || matches!(right.as_str(), "true" | "false" | "nil") {
+                if simple_name(&right) || simple_literal(&right) || matches!(right.as_str(), "true" | "false" | "nil") {
                     self.tables = true;
                     return Ok(format!("nullishOr({left}, {right})"));
                 }
@@ -903,13 +898,13 @@ impl<'a> Emitter<'a> {
     }
 
     /// An optional call on a simple path needs no closure: the path is read again instead of cached in a local.
-    /// Returns None, consuming nothing, when the target is not a simple path.
+    /// Only a binding can be read again after the guard. Member lookups may invoke getters.
     fn direct_optional_call(&mut self, tag: &str, fields: &[&str], indent: usize) -> Compile<Option<String>> {
         let checkpoint = self.position();
         match (tag, fields) {
             ("optional-call", [count]) => {
                 let callback = self.expression(indent)?;
-                if !simple_path(&callback) {
+                if !simple_name(&callback) {
                     self.rewind(checkpoint);
                     return Ok(None);
                 }
@@ -918,10 +913,10 @@ impl<'a> Emitter<'a> {
             }
             (
                 "optional-member-call",
-                [count, key, convention @ ("self" | "free"), mode @ ("receiver" | "member" | "both")],
+                [count, key, convention @ ("self" | "free"), "receiver"],
             ) => {
                 let receiver = self.expression(indent)?;
-                if !simple_path(&receiver) {
+                if !simple_name(&receiver) {
                     self.rewind(checkpoint);
                     return Ok(None);
                 }
@@ -930,12 +925,7 @@ impl<'a> Emitter<'a> {
                 if *convention == "self" {
                     args.insert(0, receiver.clone());
                 }
-                let call = format!("{member}({})", args.join(", "));
-                Ok(Some(match *mode {
-                    "receiver" => format!("({receiver} and {call})"),
-                    "member" => format!("({member} and {call})"),
-                    _ => format!("({receiver} and {member} and {call})"),
-                }))
+                Ok(Some(format!("({receiver} and {member}({}))", args.join(", "))))
             }
             _ => Ok(None),
         }
@@ -986,7 +976,7 @@ impl<'a> Emitter<'a> {
     fn optional_chain(&mut self, steps: usize, indent: usize) -> Compile<String> {
         let start = self.position();
         let target = self.expression(indent)?;
-        if simple_path(&target) {
+        if simple_name(&target) {
             if let Some(direct) = self.direct_optional_chain(&target, steps, indent)? {
                 return Ok(direct);
             }
@@ -995,22 +985,19 @@ impl<'a> Emitter<'a> {
         self.optional_chain_closure(steps, indent)
     }
 
-    /// A chain of field and simple index steps on a simple path lowers to `and` guards at its optional steps.
-    /// Optional steps only apply to tables, which are never false, so `and` matches the nil checks.
+    /// A guard on the initial binding can use `and`. Any later guard must save the preceding lookup or call.
     fn direct_optional_chain(&mut self, target: &str, steps: usize, indent: usize) -> Compile<Option<String>> {
         let checkpoint = self.position();
         let mut path = target.to_string();
-        let mut guards: Vec<String> = Vec::new();
-        // After a call the path holds a call result: it may appear once, never in a guard or as a receiver.
-        let mut called = false;
-        for _ in 0..steps {
+        let mut guarded = false;
+        for index in 0..steps {
             let (tag, args) = self.record()?;
             if args.first() == Some(&"1") {
-                if called {
+                if index != 0 {
                     self.rewind(checkpoint);
                     return Ok(None);
                 }
-                guards.push(path.clone());
+                guarded = true;
             }
             match (tag, args.as_slice()) {
                 ("chain-field", ["0" | "1", key]) => {
@@ -1018,7 +1005,7 @@ impl<'a> Emitter<'a> {
                 }
                 ("chain-index", ["0" | "1", kind @ ("array" | "table")]) => {
                     let key = self.expression(indent)?;
-                    if !(simple_path(&key) || simple_literal(&key)) {
+                    if !(simple_name(&key) || simple_literal(&key)) {
                         self.rewind(checkpoint);
                         return Ok(None);
                     }
@@ -1027,23 +1014,18 @@ impl<'a> Emitter<'a> {
                 ("chain-call", ["0" | "1", count]) => {
                     let args = self.arguments(count.parse()?, indent)?.join(", ");
                     path = format!("({path}({args}))");
-                    called = true;
                 }
                 ("chain-member", ["0" | "1", guard @ ("0" | "1"), convention @ ("self" | "free"), count, key]) => {
-                    if called {
+                    if *guard == "1" || (*convention == "self" && index != 0) {
                         self.rewind(checkpoint);
                         return Ok(None);
                     }
                     let member = format!("{path}[{}]", quote(&decode(key)?));
-                    if *guard == "1" {
-                        guards.push(member.clone());
-                    }
                     let mut args = self.arguments(count.parse()?, indent)?;
                     if *convention == "self" {
                         args.insert(0, path.clone());
                     }
                     path = format!("({member}({}))", args.join(", "));
-                    called = true;
                 }
                 _ => {
                     self.rewind(checkpoint);
@@ -1051,10 +1033,10 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
-        if guards.is_empty() {
-            return Ok(Some(path));
+        if guarded {
+            path = format!("({target} and {path})");
         }
-        Ok(Some(format!("({} and {path})", guards.join(" and "))))
+        Ok(Some(path))
     }
 
     fn optional_chain_steps(&mut self, steps: usize, indent: usize, exit: &str) -> Compile<String> {
@@ -1120,7 +1102,7 @@ impl<'a> Emitter<'a> {
         let pad = "    ".repeat(indent);
         let start = self.position();
         let base = self.expression(indent)?;
-        if simple_path(&base) {
+        if simple_name(&base) {
             if let Some(direct) = self.direct_optional_chain(&base, steps, indent)? {
                 match target {
                     Some(target) => writeln!(out, "{pad}{target} = {direct}")?,
@@ -2642,73 +2624,12 @@ pub fn emit_native(input: &Path, output: &Path) -> Compile<()> {
     Ok(())
 }
 
-/// A side-effect-free Lua path that may be evaluated twice: a name, optionally parenthesized, followed by string,
-/// number or name keys. Optional access on such a path lowers to `and` instead of a closure.
-fn simple_path(expression: &str) -> bool {
-    let bytes = expression.as_bytes();
-    let mut index = 0;
-    let parenthesized = bytes.first() == Some(&b'(');
-    if parenthesized {
-        index = 1;
-    }
-    let start = index;
-    while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') {
-        index += 1;
-    }
-    if index == start || bytes[start].is_ascii_digit() {
-        return false;
-    }
-    let name = &expression[start..index];
-    if matches!(name, "nil" | "true" | "false" | "not" | "and" | "or" | "function") {
-        return false;
-    }
-    if parenthesized {
-        if bytes.get(index) != Some(&b')') {
-            return false;
-        }
-        index += 1;
-    }
-    while index < bytes.len() {
-        match bytes[index] {
-            b'.' => {
-                index += 1;
-                let field = index;
-                while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') {
-                    index += 1;
-                }
-                if index == field {
-                    return false;
-                }
-            }
-            b'[' => {
-                index += 1;
-                if bytes.get(index) == Some(&b'"') {
-                    index += 1;
-                    while index < bytes.len() && bytes[index] != b'"' {
-                        if bytes[index] == b'\\' {
-                            return false;
-                        }
-                        index += 1;
-                    }
-                    index += 1;
-                } else {
-                    let digits = index;
-                    while index < bytes.len() && bytes[index].is_ascii_digit() {
-                        index += 1;
-                    }
-                    if index == digits {
-                        return false;
-                    }
-                }
-                if bytes.get(index) != Some(&b']') {
-                    return false;
-                }
-                index += 1;
-            }
-            _ => return false,
-        }
-    }
-    true
+/// A bare Lua name can be read more than once without invoking a getter or another metamethod.
+fn simple_name(expression: &str) -> bool {
+    let mut bytes = expression.bytes();
+    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && !matches!(expression, "nil" | "true" | "false")
 }
 
 /// A number or plain string literal.
