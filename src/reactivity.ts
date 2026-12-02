@@ -71,7 +71,7 @@ const dirtyEpoch = -2;
 
 type Subscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, ...payload: unknown[]];
 type ComputedSubscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, owner: Computed<unknown>,
-    notifiedAfterPromotion?: true];
+    validation?: true | "rechecked"];
 
 /** What every effect of a scope shares, so an effect node keeps one reference instead of several. */
 interface EffectContext {
@@ -391,7 +391,8 @@ function evaluate<T>(computed: Computed<T>) {
     computed.evaluating = true;
     const checked = computed.checkedEpoch;
     const sub = computed.subscriber;
-    if (sub[4] === true) sub[4] = undefined;
+    const rechecked = sub[4] === "rechecked";
+    if (sub[4] !== undefined) sub[4] = undefined;
     if (sub[0] === unobservedComputedKind) computed.checkedEpoch = writeEpoch;
     else computed.checkedEpoch = cleanEpoch;
     computations.push(computed);
@@ -414,6 +415,10 @@ function evaluate<T>(computed: Computed<T>) {
             computed.cached = next;
             computed.version++;
         }
+    } else if (sub[0] === unobservedComputedKind && sub[1] !== undefined) {
+        // Repeated reads between unrelated writes are cheaper with dependency invalidation.
+        if (rechecked) observeComputed(computed);
+        else sub[4] = "rechecked";
     }
     computations.pop();
     computed.evaluating = false;

@@ -90,6 +90,16 @@ function testDetachedComputed() {
     check(observed.length === 2 && observed[0] === false && observed[1] === false,
         "Observation catches up stale dependencies and continues delivering forced versions");
 
+    const changed = ref(3);
+    const cached = scope.computed(() => changed.value);
+    const cachedBeforeWrites = cached.value;
+    for (let index = 0; index < 3; index++) {
+        unrelated.value++;
+        check(cached.value === cachedBeforeWrites, "Repeated validation preserves the cached result");
+    }
+    changed.value = 4;
+    check(value(cached.value) === 4, "An imperative computed still receives dependency changes after repeated validation");
+
     const source = ref(0);
     const duringRead = scope.computed(() => {
         const current = source.value;
