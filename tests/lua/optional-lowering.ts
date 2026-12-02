@@ -1,6 +1,7 @@
 // Optional access and nullish fallback on simple paths lower to `and`/`or` instead of closures; their results and
 // evaluation order must match the closure form.
 declare function error(this: void, message: string): never;
+declare function select(this: void, index: "#", ...values: unknown[]): number;
 
 function check(condition: unknown, message: string) {
     if (!condition) error(message);
@@ -141,3 +142,210 @@ function brandedFalse(value: BrandedBoolean | undefined) {
     return value ?? true;
 }
 check(brandedFalse(false as BrandedBoolean) === false, "Nullish fallback keeps false in a branded boolean");
+
+let callback = (before: number, flag: boolean, after: number) => before + after + (flag ? 10 : 0);
+function replaceCallback(): boolean {
+    order.push("replace");
+    callback = () => -1;
+    return false;
+}
+order.length = 0;
+function callWithStagedArgument() {
+    return callback(seen("before", 1), flagOf(undefined) ?? replaceCallback(), seen("after", 3));
+}
+const called = callWithStagedArgument();
+check(called === 4 && callback(0, false, 0) === -1 && order.join(",") === "before,replace,after",
+    "Staged arguments keep the original callable, scalar false, and left-to-right argument order");
+
+class Receiver {
+    constructor(readonly label: string) {}
+    describe(before: number, flag: boolean, after: number) {
+        return this.label + before + (flag ? "T" : "F") + after;
+    }
+}
+let receiver = new Receiver("old");
+function replaceReceiver(): boolean {
+    receiver = new Receiver("new");
+    return false;
+}
+function describeWithStagedArgument() {
+    const result = receiver.describe(1, flagOf(undefined) ?? replaceReceiver(), 2);
+    return result;
+}
+const resultOfMethod = describeWithStagedArgument();
+check(resultOfMethod === "old1F2" && receiver.label === "new", "A staged method call keeps its original receiver");
+
+const spreadSource = { before: 1, after: 2 };
+let fieldName = "initial";
+function changeFields(): boolean {
+    order.push("field");
+    spreadSource.before = 7;
+    spreadSource.after = 8;
+    fieldName = "changed";
+    return false;
+}
+order.length = 0;
+function makeOrderedFields(): { before: number; after: number; last: number; initial?: boolean; changed?: boolean } {
+    return {
+        ...spreadSource,
+        [seen("key", fieldName)]: flagOf(undefined) ?? changeFields(),
+        last: seen("last", spreadSource.after),
+    };
+}
+const ordered = makeOrderedFields();
+check(ordered.before === 1 && ordered.after === 2 && ordered.initial === false && ordered.changed === undefined
+    && ordered.last === 8 && order.join(",") === "key,field,last", "Object initialization snapshots spreads and evaluates a computed key before its value");
+
+function forwardTail(flag: boolean, first: number, second: number) { return flag ? 0 : first * 10 + second; }
+const tail = [2, 3] as const;
+function forwardTailAfterStagedArgument() {
+    return forwardTail(flagOf(undefined) ?? replaceCallback(), ...tail);
+}
+check(forwardTailAfterStagedArgument() === 23, "Staged calls preserve every element of a tail spread");
+const beforeLazy = order.length;
+check((flagOf(false) && forwardTail(flagOf(undefined) ?? replaceCallback(), ...tail)) === false && order.length === beforeLazy,
+    "A short-circuit operand keeps lifted work inside its branch");
+
+let compared = 1;
+const changing: { read?: (this: void, label: string) => number } = {
+    read: label => {
+        order.push(label);
+        compared = 4;
+        return 1;
+    },
+};
+
+function compareBeforeOptionalCall() {
+    return compared === changing.read?.("compare");
+}
+function compareWhenEnabled(enabled: boolean) {
+    return enabled && changing.read?.("and") === 1;
+}
+function compareWhenDisabled(enabled: boolean) {
+    return enabled || changing.read?.("or") === 1;
+}
+function chooseOptionalCall(flag: boolean) {
+    return flag ? changing.read?.("then") : changing.read?.("else");
+}
+order.length = 0;
+check(compareBeforeOptionalCall() && compared === 4, "An eager binary operator snapshots its left operand before the right setup");
+check(compareWhenEnabled(false) === false && compareWhenDisabled(true) && order.join(",") === "compare",
+    "Lazy boolean operators skip setup in the unused operand");
+check(compareWhenEnabled(true) && compareWhenDisabled(false) && chooseOptionalCall(false) === 1
+    && order.join(",") === "compare,and,or,else", "Only the selected ternary branch runs its optional call");
+
+const loopGuard: { visit?: (this: void, value: number) => boolean } = {
+    visit: value => {
+        order.push("check" + value);
+        return value < 3;
+    },
+};
+function withLoopGuards() {
+    let index = 0;
+    while (loopGuard.visit?.(index) === true) {
+        index++;
+        if (index === 1) continue;
+        order.push("while" + index);
+    }
+    let next = 0;
+    do {
+        next++;
+        if (next === 1) continue;
+        order.push("repeat" + next);
+    } while (loopGuard.visit?.(next) === true);
+    for (let step = 0; loopGuard.visit?.(step) === true; step++) {
+        if (step === 1) continue;
+        if (step === 2) break;
+        order.push("for" + step);
+    }
+}
+order.length = 0;
+withLoopGuards();
+check(order.join(",") === "check0,check1,while2,check2,while3,check3,check1,repeat2,check2,repeat3,check3,check0,for0,check1,check2",
+    "Lifted loop conditions run at the original check point across continue and break");
+
+const spreadItems: [number, number] = [2, 3];
+function replaceSpreadItem() {
+    spreadItems[0] = 9;
+    return 7;
+}
+function spreadWithBetweenValue() {
+    return [...spreadItems, replaceSpreadItem(), ...spreadItems];
+}
+check(spreadWithBetweenValue().join(",") === "2,3,7,9,3", "An interior spread copies before the next operand mutates its source");
+
+let updateTarget = { amount: 2 };
+const previousTarget = updateTarget;
+function replaceUpdateTarget(): "amount" {
+    updateTarget = { amount: 99 };
+    return "amount";
+}
+function postIncrement() {
+    return updateTarget[replaceUpdateTarget()]++;
+}
+check(postIncrement() === 2 && previousTarget.amount === 3 && updateTarget.amount === 99,
+    "An indexed postfix update uses the original receiver and returns the old value");
+
+let assigned: boolean | undefined = false;
+let assignments = 0;
+function initialAssignment() {
+    assignments++;
+    return true;
+}
+function assignWhenMissing() {
+    return assigned ??= initialAssignment();
+}
+check(assignWhenMissing() === false && assignments === 0, "A lifted nullish assignment preserves a present false");
+assigned = undefined;
+check(assignWhenMissing() && assignments === 1 && assigned === true, "A lifted nullish assignment returns the value it wrote");
+
+let keyReads = 0;
+function countedKey() {
+    keyReads++;
+    return "key";
+}
+function optionalIndexInStatement(target: Record<string, number> | undefined) {
+    return select("#", target?.[countedKey()]);
+}
+function optionalIndexInExpression(target: Record<string, number> | undefined) {
+    return `${select("#", target?.[countedKey()])}`;
+}
+check(optionalIndexInStatement(undefined) === 1 && optionalIndexInExpression(undefined) === "1" && keyReads === 0,
+    "An absent optional index contributes one scalar nil even in a tail argument");
+check(optionalIndexInStatement({ key: 9 }) === 1 && optionalIndexInExpression({ key: 9 }) === "1" && keyReads === 2,
+    "A present optional index evaluates its key exactly once");
+
+function localMutationInStatement() {
+    let value = 1;
+    return value + value++;
+}
+function localMutationInExpression() {
+    let value = 1;
+    return `${value + value++}`;
+}
+check(localMutationInStatement() === 2 && localMutationInExpression() === "2",
+    "An expression snapshots a local before a nested update, including without statement lowering");
+
+function receiverMutationInExpression() {
+    let record = { field: 1 };
+    let key: "field" | undefined;
+    function replaceRecord(): "field" {
+        record = { field: 9 };
+        return "field";
+    }
+    return `${record[key ??= replaceRecord()]}`;
+}
+function readBefore(record: Record<string, number>) {
+    return record.before ?? 0;
+}
+function fieldKeyMutationInExpression() {
+    let key = "before";
+    let field: number | undefined;
+    function renameField() {
+        key = "after";
+        return 7;
+    }
+    return `${readBefore({ [key]: field ??= renameField() })}`;
+}
+check(receiverMutationInExpression() === "1" && fieldKeyMutationInExpression() === "7",
+    "An expression snapshots an indexed receiver and a computed field name before nested setup");
