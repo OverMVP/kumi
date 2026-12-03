@@ -423,7 +423,10 @@ function runComputed(this: void): void {
     if (sub[10]) {
         const value = sub[9]();
         if (compare && previous.ok && sub[11].computedEquals(previous.value, value)) evaluated = previous;
-        else evaluated = ok(value);
+        else if (compare) evaluated = ok(value);
+        // A forced read publishes a distinct result even for a shared value such as `ok(true)`, so readers that
+        // compare results by identity still see the forced update.
+        else evaluated = { ok: true, value };
         return;
     }
     const next = sub[9]() as Result<unknown>;
