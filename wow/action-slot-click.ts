@@ -29,6 +29,7 @@ const selectSlotClick = `
     local slot = tonumber(self:GetAttribute("action"))
     if not slot then return end
     local kind, id = GetActionInfo(slot)
+    if kind == "flyout" and self:GetAttribute("kumi-stock-flyout") and PlayerInCombat() then return false end
     if kind == "outfit" then
         local index = GetTransmogOutfitIndex and type(id) == "number" and id > 0 and GetTransmogOutfitIndex(id)
         if type(index) ~= "number" or index < 1 then return false end
