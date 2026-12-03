@@ -1,6 +1,6 @@
 {
   "name": "@overmvp/kumi",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Write World of Warcraft addons in TypeScript and TSX: components, stores and modules compiled to allocation-free Lua 5.1 for Retail and Forever clients",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
