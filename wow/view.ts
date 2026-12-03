@@ -264,7 +264,17 @@ function bindFrameScale(frame: Frame, scope: RuntimeScope, value: Binding<number
     return bind(scope, value, next => applyFrameScale(frame, next));
 }
 
-function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope): Failure | undefined {
+function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope, hint?: FontString): Failure | undefined {
+    function placeHint(left: number, right: number, top: number, bottom: number) {
+        if (hint === undefined) return;
+        hint.ClearAllPoints();
+        hint.SetPoint("TOPLEFT", edit, "TOPLEFT", left, -top);
+        hint.SetPoint("BOTTOMRIGHT", edit, "BOTTOMRIGHT", -right, bottom);
+    }
+    if (hint !== undefined) {
+        const [left, right, top, bottom] = edit.GetTextInsets();
+        placeHint(left, right, top, bottom);
+    }
     if (padding === undefined) return;
     type Insets = readonly [number, number, number, number];
     let original: Insets | undefined;
@@ -276,6 +286,7 @@ function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding
         if (value === undefined) {
             if (original === undefined) return;
             edit.SetTextInsets(...original);
+            placeHint(...original);
             original = undefined;
             previous = undefined;
             return;
@@ -290,6 +301,7 @@ function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding
             original = [nativeLeft, nativeRight, nativeTop, nativeBottom];
         }
         edit.SetTextInsets(left, right, top, bottom);
+        placeHint(left, right, top, bottom);
         previous = insets;
     });
     return observed.ok ? undefined : observed;
@@ -1267,14 +1279,11 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
     if (type === "password") edit.SetPassword(true);
     if (maxLetters !== undefined) edit.SetMaxLetters(maxLetters);
     const hint = placeholder !== undefined || skinnedHint ? edit.CreateFontString(undefined, "OVERLAY", "GameFontDisableSmall") : undefined;
-    if (hint !== undefined) {
-        if (styledInput?.unstyled !== true || styledInput.caption.position !== "absolute") {
-            hint.SetPoint("LEFT", edit, "LEFT", 5, 0);
-            hint.SetPoint("RIGHT", edit, "RIGHT", -5, 0);
-            hint.SetJustifyH("LEFT");
-        }
-        hint.SetText(placeholder ?? "");
-    }
+    const insetHint = styledInput?.caption.position === "absolute" ? undefined : hint;
+    insetHint?.SetJustifyH("LEFT");
+    insetHint?.SetJustifyV("MIDDLE");
+    insetHint?.SetWordWrap(false);
+    hint?.SetText(placeholder ?? "");
     let enabled = true;
     const bound = bind(scope, value, next => {
         if (isSecret(next)) return;
@@ -1360,7 +1369,7 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
             styledInput === undefined ? undefined : { parent: edit });
         if (styled !== undefined) return styled;
     }
-    const insets = unstyled || styledInput !== undefined ? bindEditInsets(edit, style?.padding, scope) : undefined;
+    const insets = bindEditInsets(edit, unstyled || styledInput !== undefined ? style?.padding : undefined, scope, insetHint);
     if (insets !== undefined) return insets;
     const alignment = bindEditTextAlign(edit, scope, style, liveStyle);
     if (alignment !== undefined) return alignment;
