@@ -44,5 +44,7 @@ function captureFailure(this: void, error: unknown): Failure {
 
 export function protect<T>(run: (this: void) => T): Result<T> {
     const [success, value] = xpcall(run, captureFailure);
-    return success ? ok(value) : value;
+    if (!success) return value;
+    // The portable success factory compares scalar values to reuse common results.
+    return isSecret(value) ? { ok: true, value } : ok(value);
 }

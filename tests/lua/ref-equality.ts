@@ -24,6 +24,7 @@ function harness() {
     let step: FrameStep | undefined;
     const failures: string[] = [];
     const runtime = createRuntime(() => () => {}, failure => failures.push(failure.reason), protect, {
+        computedEquals: secretSafeEquals,
         driver: {
             start(next) {
                 step = next;
@@ -85,6 +86,31 @@ function checkWatchOptions() {
     check(latestPrevious === 0, "comparator and callback keep the last observed change");
     check(failures.length === 0 && scope.dispose().ok, "ordinary watchers leave no errors");
 }
+
+function checkProtectedResult() {
+    const previousIsSecret = _G.issecretvalue;
+    const ordinary = protect(() => false);
+    _G.issecretvalue = value => rawequal(value, false);
+    const opaque = protect(() => false);
+    const { scope } = harness();
+    const readCount = ref(0);
+    const computed = scope.computed(() => readCount.value === 0 ? false : readCount.value === 1);
+    const first = computed.value;
+    readCount.value = 1;
+    const second = computed.value;
+    readCount.value = 2;
+    const third = computed.value;
+    _G.issecretvalue = previousIsSecret;
+    check(ordinary.ok && opaque.ok && rawequal(opaque.value, false), "protect preserves native returns");
+    check(!rawequal(opaque, ordinary), "a marked native scalar never enters the portable result cache");
+    check(rawequal(protect(() => false), ordinary), "plain false keeps the cached result");
+    check(first.ok && rawequal(first.value, false) && !rawequal(first, ordinary), "computed accepts an opaque first read");
+    check(second.ok && rawequal(second.value, true), "computed accepts a readable update");
+    check(third.ok && rawequal(third.value, false) && !rawequal(third, ordinary), "computed accepts an opaque update");
+    check(scope.dispose().ok, "release the native computed scope");
+}
+
+checkProtectedResult();
 
 function checkSecretRef() {
     const { scope, flush, failures } = harness();
