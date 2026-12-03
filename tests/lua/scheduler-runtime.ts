@@ -26,6 +26,37 @@ function checkScopeDisposal() {
     check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
 }
 
+function checkScopeOwnership() {
+    const runtime = createRuntime(() => () => {});
+    const parent = runtime.scope();
+    const order: string[] = [];
+    parent.onDispose(() => { order.push("first"); });
+    const child = parent.fork();
+    child.onDispose(() => { order.push("child"); });
+    const early = parent.fork();
+    early.onDispose(() => { order.push("early"); });
+    const removed = parent.onDispose(() => { order.push("removed"); });
+    parent.onDispose(() => { order.push("last"); });
+    check(early.dispose().ok && order.join(",") === "early", "A child disposed first runs only its own cleanups");
+    check(removed.ok && removed.value() && !removed.value(), "A cleanup is removed once");
+    check(parent.dispose().ok && order.join(",") === "early,first,child,last",
+        "A parent runs its cleanups and disposes its children in the order they were added");
+    check(!child.isActive() && !child.fork().isActive(), "A disposed parent closes its children and later forks");
+
+    const host = runtime.scope();
+    for (let index = 0; index < 200; index++) host.fork().dispose();
+    const kept = host.fork();
+    let keptRuns = 0;
+    kept.onDispose(() => { keptRuns++; });
+    const churn: ReturnType<typeof host.fork>[] = [];
+    for (let index = 0; index < 100; index++) churn.push(host.fork());
+    let movedRuns = 0;
+    churn[99].onDispose(() => { movedRuns++; });
+    for (let index = 0; index < 99; index++) churn[index].dispose();
+    check(churn[99].dispose().ok && movedRuns === 1, "A child moved by compaction still leaves its parent");
+    check(host.dispose().ok && keptRuns === 1 && movedRuns === 1, "Compaction keeps each child once");
+}
+
 function createHarness() {
     let step: FrameStep | undefined;
     const failures: string[] = [];
@@ -371,6 +402,7 @@ function checkFaultyFrameObservers() {
 }
 
 checkScopeDisposal();
+checkScopeOwnership();
 checkFaultyFrameObservers();
 checkSteadyExternalLoad();
 checkExpensiveReactiveBatch(false);

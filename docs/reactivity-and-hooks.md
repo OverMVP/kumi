@@ -30,6 +30,8 @@ Kumi runs watchers together in one reactive flush per frame, after the events of
 Every update path is free of temporary tables: changing a ref that drives a binding allocates nothing in Lua, so the garbage collector has no work from ordinary UI updates.
 Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
 
+A computed value that no watcher or binding reads is not notified of writes. When code reads it, it checks whether any of its refs changed since the last read, and recomputes only then. A computed that loses its last watcher returns to this mode, so a store getter costs nothing on writes while no view shows it. Recomputing a value that turns out equal allocates nothing.
+
 ## Reactive JSX checks
 
 `kumi check` reports `KUMI001` on eager ref reads in JSX. It also checks the setup of components reached from reactive keyed rows, including direct reads of reactive store fields and local parameterless selectors. Keep the list source reactive and bind the individual field inside each row.
