@@ -12,6 +12,7 @@ declare function setmetatable(this: void, value: object, meta: { __eq: (this: vo
 declare function rawequal(this: void, previous: unknown, next: unknown): boolean;
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
+declare function collectgarbage(this: void, action: "collect" | "stop" | "restart" | "count"): number;
 
 let checks = 0;
 function check(condition: boolean, message: string) {
@@ -114,6 +115,28 @@ function checkSecretRef() {
     check(failures.length === 0 && scope.dispose().ok, "native refs and watchers avoid secret comparison");
 }
 
+/** A signal cell keeps its value in the array part and reserves its four graph keys, so writes never rehash it. */
+function checkCellShape() {
+    const count = 1000;
+    const cells: { value: number }[] = [];
+    collectgarbage("collect");
+    const empty = collectgarbage("count");
+    for (let index = 0; index < count; index++) cells.push(ref(index));
+    collectgarbage("collect");
+    const bytes = (collectgarbage("count") - empty) * 1024 / count;
+    check(bytes < 260, "A signal cell stays within one small hash part");
+    const { scope } = harness();
+    for (const cell of cells) scope.watchEffect(() => { cell.value; });
+    collectgarbage("collect");
+    collectgarbage("stop");
+    const before = collectgarbage("count");
+    for (let round = 1; round <= 3; round++) for (const cell of cells) cell.value = cell.value + round;
+    const grown = collectgarbage("count") - before;
+    collectgarbage("restart");
+    check(grown < 64, "The first writes to observed signal cells do not rehash them");
+}
+
 checkWatchOptions();
 checkSecretRef();
+checkCellShape();
 print(checks + " checks, 0 failed");
