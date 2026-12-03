@@ -1,9 +1,7 @@
 import type { FrameLimits, FrameScheduler } from "./frame-scheduler";
-import { Scope, ref, type ComputedEquality, type ReactiveScope, type ReadonlyRef } from "./reactivity";
+import { Scope, adoptChild, boundMethods, ref, type ReactiveScope, type ReadonlyRef } from "./reactivity";
 import { direct, fail, type Failure, type Protect, type Result } from "./result";
-import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep, type Scheduler, type SchedulerOptions } from "./scheduler";
-
-const defaultEquals: ComputedEquality = (previous, next) => previous === next;
+import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep, type SchedulerOptions } from "./scheduler";
 
 export interface RuntimeScope extends ReactiveScope {
     /** @internal The owning frame budget for scoped platform integrations. */
@@ -42,54 +40,46 @@ export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<Ru
 
 /** A runtime scope: the reactive scope plus frame work, created lazily like its reactive methods. */
 class RuntimeScopeValue extends Scope {
-    readonly frameJobs: FrameScheduler;
-    boundFork?: RuntimeScope["fork"];
-    boundNextTick?: RuntimeScope["nextTick"];
-    boundCreateRoutine?: RuntimeScope["createRoutine"];
-
-    constructor(scheduler: Scheduler, equals: ComputedEquality, readonly create: (this: void) => RuntimeScope) {
-        super(scheduler, equals);
-        this.frameJobs = scheduler.frames;
+    get frameJobs(): FrameScheduler {
+        return this.scheduler.frames;
     }
 
     get fork(): RuntimeScope["fork"] {
-        let bound = this.boundFork;
-        if (bound === undefined) {
-            bound = () => {
-                const child = this.create();
-                const linked = this.onDispose(child.dispose);
-                if (linked.ok) child.onDispose(linked.value);
-                else child.dispose();
-                return child;
-            };
-            this.boundFork = bound;
+        const bound = boundMethods(this);
+        let method = bound.fork as RuntimeScope["fork"] | undefined;
+        if (method === undefined) {
+            // The parent owns the child directly: no cleanup callbacks or removal functions link the two.
+            method = () => adoptChild(this, new RuntimeScopeValue(this.scheduler)) as unknown as RuntimeScope;
+            bound.fork = method;
         }
-        return bound;
+        return method;
     }
 
     get nextTick(): RuntimeScope["nextTick"] {
-        let bound = this.boundNextTick;
-        if (bound === undefined) {
-            bound = (job: Job) => this.scheduler.nextTick(() => { if (!this.disposed) return job(); });
-            this.boundNextTick = bound;
+        const bound = boundMethods(this);
+        let method = bound.nextTick as RuntimeScope["nextTick"] | undefined;
+        if (method === undefined) {
+            method = (job: Job) => this.scheduler.nextTick(() => { if (this.stale >= 0) return job(); });
+            bound.nextTick = method;
         }
-        return bound;
+        return method;
     }
 
     get createRoutine(): RuntimeScope["createRoutine"] {
-        let bound = this.boundCreateRoutine;
-        if (bound === undefined) {
-            bound = (steps: readonly RoutineStep[]): Routine => {
+        const bound = boundMethods(this);
+        let method = bound.createRoutine as RuntimeScope["createRoutine"] | undefined;
+        if (method === undefined) {
+            method = (steps: readonly RoutineStep[]): Routine => {
                 const routine = createRoutine(this.scheduler, steps);
                 this.onDispose(routine.cancel);
                 return {
-                    start: () => !this.disposed ? routine.start() : fail("The reactive scope has been disposed"),
+                    start: () => this.stale >= 0 ? routine.start() : fail("The reactive scope has been disposed"),
                     cancel: routine.cancel,
                 };
             };
-            this.boundCreateRoutine = bound;
+            bound.createRoutine = method;
         }
-        return bound;
+        return method;
     }
 }
 
@@ -102,7 +92,7 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
     }, protect, options);
 
     function scope(): RuntimeScope {
-        return new RuntimeScopeValue(scheduler, options?.computedEquals ?? defaultEquals, scope) as unknown as RuntimeScope;
+        return new RuntimeScopeValue(scheduler) as unknown as RuntimeScope;
     }
 
     const limits: FrameLimits = {

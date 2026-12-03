@@ -9,6 +9,8 @@ import { protect } from "../../wow/protect";
 import { secretSafeEquals } from "../../wow/secret-ref";
 
 declare function error(this: void, message: string): never;
+declare function collectgarbage(this: void, action: "collect"): number;
+declare function setmetatable<T extends object>(this: void, table: T, meta: object): T;
 
 function check(condition: boolean, label: string) {
     if (!condition) error(label);
@@ -209,6 +211,39 @@ function testDetachedComputed() {
     value(scope.dispose());
 }
 
+function testUnobservedAfterLastSubscriber() {
+    const runtime = createRuntime(() => () => {}, undefined, protect);
+    const scope = runtime.scope();
+    const source = ref(1);
+    let reads = 0;
+    const doubled = scope.computed(() => { reads++; return source.value * 2; });
+    const seen: number[] = [];
+    const stop = value(scope.watchEffect(() => { seen.push(value(doubled.value)); }));
+    source.value = 2;
+    runtime.frameJobs.step(true);
+    check(seen.length === 2 && seen[1] === 4 && reads === 2, "An observed computed updates its effect");
+    stop();
+    source.value = 3;
+    check(value(doubled.value) === 6 && reads === 3, "A computed left by its last subscriber refreshes on read");
+    check(value(doubled.value) === 6 && reads === 3, "A detached computed caches between writes");
+    value(scope.watchEffect(() => { seen.push(value(doubled.value)); }));
+    source.value = 4;
+    runtime.frameJobs.step(true);
+    check(seen[seen.length - 1] === 8, "A computed observed again receives invalidations");
+
+    const retained = setmetatable({} as { computed?: unknown }, { __mode: "v" });
+    const attach = () => {
+        const owner = runtime.scope();
+        const cell = owner.computed(() => source.value);
+        value(owner.watchEffect(() => { cell.value; }))();
+        retained.computed = cell;
+    };
+    attach();
+    collectgarbage("collect");
+    check(retained.computed === undefined, "A source does not keep a computed alive after its last subscriber stops");
+    value(scope.dispose());
+}
+
 function testBinding() {
     const runtime = createRuntime(() => () => {}, undefined, protect);
     const scope = runtime.scope();
@@ -287,6 +322,7 @@ function testRouteActivity() {
 }
 testVersions();
 testDetachedComputed();
+testUnobservedAfterLastSubscriber();
 testBinding();
 testFailedComparison();
 testRouteActivity();
