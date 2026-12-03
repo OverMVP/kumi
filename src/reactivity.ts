@@ -94,14 +94,16 @@ type EffectNode = [kind: number, deps: Link | undefined, depsTail: Link | undefi
     batch: ReactiveTask[4], cause: ReactiveTask[5], scheduler: Scheduler, effect: Job];
 
 /**
- * A binding: an effect node whose work is a source, an apply function, an equality, an optional validation and the
- * last applied value. The scheduler slot is filled when a scope owns it; a host may instead run it as a job.
+ * A binding: an effect node whose work is a source, an apply function, an equality, an optional validation, the
+ * last applied value and an optional target passed to apply. A shared apply function with a target, such as the
+ * region it writes, needs no closure per binding. The scheduler slot is filled when a scope owns it; a host may
+ * instead run it as a job.
  */
 export type BindingState = [kind: number, deps: Link | undefined, depsTail: Link | undefined, execute: ReactiveTask[3],
     batch: ReactiveTask[4], cause: ReactiveTask[5], scheduler: Scheduler | undefined,
-    source: ReadonlyRef<unknown> | ((this: void) => unknown), apply: (this: void, value: never) => void,
+    source: ReadonlyRef<unknown> | ((this: void) => unknown), apply: (this: void, value: never, target: never) => void,
     equals: (this: void, previous: never, current: never) => boolean,
-    validate: ((this: void, value: never) => Failure | undefined) | undefined, previous: unknown];
+    validate: ((this: void, value: never) => Failure | undefined) | undefined, previous: unknown, target?: unknown];
 
 type ReactiveNode = EffectNode | BindingState;
 
@@ -532,7 +534,7 @@ function runBinding(this: void, state = currentBinding as BindingState): void | 
     }
     const previous = state[11];
     if (previous === unapplied || !state[9](previous as never, current as never)) {
-        state[8](current as never);
+        state[8](current as never, state[12] as never);
         state[11] = current;
     }
     activeSub = outer;
@@ -543,13 +545,16 @@ function runBinding(this: void, state = currentBinding as BindingState): void | 
  * accessor on every run and leaves the ref object to the garbage collector.
  */
 export function createBinding(this: void, source: ReadonlyRef<unknown>, apply: BindingState[8], equals: BindingState[9],
-    validate: BindingState[10]): BindingState {
+    validate: BindingState[10], target?: unknown): BindingState {
+    let kind = bindingKind;
+    let read: BindingState[7] = source;
     if (source instanceof Derived) {
-        return [getterBindingKind, undefined, undefined, executeEffect, undefined, undefined, undefined, source.read, apply,
-            equals, validate, unapplied];
+        kind = getterBindingKind;
+        read = source.read;
     }
-    return [bindingKind, undefined, undefined, executeEffect, undefined, undefined, undefined, source, apply, equals,
-        validate, unapplied];
+    // A binding without a target keeps twelve slots.
+    if (target === undefined) return [kind, undefined, undefined, executeEffect, undefined, undefined, undefined, read, apply, equals, validate, unapplied];
+    return [kind, undefined, undefined, executeEffect, undefined, undefined, undefined, read, apply, equals, validate, unapplied, target];
 }
 
 /** @internal A function that runs a binding's state, for hosts that capture effects as functions. */

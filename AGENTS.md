@@ -49,6 +49,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Use `secureActionSlot` for action bar buttons and `secureActionPaging` with `onPage` for paged bars. Keep their icons and cooldowns in a separate `combatUpdates: true` view, and pass secret-capable cooldowns as `cooldownDuration` boxes.
 - Use `useKeyCapture` for a full-screen quick keybind mode. It releases the keyboard on hide and in combat.
 - Do not copy a scope with object spread: its methods are created on first use. Use `scopeWith(scope, overrides)`.
+- Bind native properties with a shared apply function and a `target` (`bindValue(scope, value, apply, equals, validate, target)`) instead of a closure per element.
 - Keep reactive hot paths free of per-update tables and closures. Measure changes to `src/reactivity.ts`, `src/scheduler.ts`, `src/bindings.ts` or `wow/view.ts` with `tests/lua/reactive-bench.ts`.
 - Bind native JSX props with a getter (`width={() => size.value}`) or an inline `computed`, which the compiler lowers to a `derived` getter ref. Keep `computed` for a value several readers share.
 - Use frame-scoped `useHotkeys` for passive UI shortcuts, `Bindings.xml` for player-assigned commands, and secure binding APIs for protected actions. Keep Escape on the shared dismissal stack.

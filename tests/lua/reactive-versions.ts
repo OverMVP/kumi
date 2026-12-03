@@ -1,6 +1,6 @@
 import { bindValue } from "../../src/bindings";
 import { createElement } from "../../src/elements";
-import { ref, runUntracked, type ComputedRef } from "../../src/reactivity";
+import { derived, ref, runUntracked, type ComputedRef } from "../../src/reactivity";
 import { withReactiveScope } from "../../src/reactive-scope";
 import { fail, ok, type Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
@@ -244,6 +244,26 @@ function testUnobservedAfterLastSubscriber() {
     value(scope.dispose());
 }
 
+function testBindingTarget() {
+    const runtime = createRuntime(() => () => {}, undefined, protect);
+    const scope = runtime.scope();
+    const writes: string[] = [];
+    const sink = { label: "sink" };
+    const apply = (value: number, target: { label: string }) => { writes.push(target.label + "=" + String(value)); };
+    check(bindValue(scope, 1, apply, undefined, undefined, sink) === undefined && writes[0] === "sink=1",
+        "A static binding passes its target to apply");
+    const source = ref(2);
+    check(bindValue(scope, source, apply, undefined, undefined, sink) === undefined && writes[1] === "sink=2",
+        "A reactive binding passes its target on the first run");
+    source.value = 3;
+    runtime.frameJobs.step(true);
+    check(writes[2] === "sink=3", "A reactive binding passes its target on later runs");
+    const doubled = derived(() => source.value * 2);
+    check(bindValue(scope, doubled, apply, undefined, undefined, sink) === undefined && writes[3] === "sink=6",
+        "A getter binding passes its target");
+    value(scope.dispose());
+}
+
 function testBinding() {
     const runtime = createRuntime(() => () => {}, undefined, protect);
     const scope = runtime.scope();
@@ -323,6 +343,7 @@ function testRouteActivity() {
 testVersions();
 testDetachedComputed();
 testUnobservedAfterLastSubscriber();
+testBindingTarget();
 testBinding();
 testFailedComparison();
 testRouteActivity();
