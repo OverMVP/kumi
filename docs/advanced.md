@@ -77,6 +77,18 @@ A scope creates its methods, such as `watch` or `onDispose`, the first time they
 
 A scope keeps what it owns in one list: computed values, effects, `onDispose` callbacks and the scopes `fork()` creates, in the order they were added. Disposing a scope first stops its values and effects, then runs the callbacks and disposes the child scopes in that order. A child disposed first leaves its parent's list. Each `onDispose` call adds an entry, so a function registered twice runs twice.
 
+## Native property bindings
+
+`bindValue(scope, value, apply, equals?, validate?, target?)` writes a static value once or keeps a reactive one applied. Pass the native object as `target` and `apply` receives it as its second argument, so one shared function serves every element and no closure is created per binding:
+
+```ts
+function applyAlpha(this: void, alpha: number, region: Texture) {
+    region.SetAlpha(alpha);
+}
+
+bindValue(scope, opacity, applyAlpha, undefined, undefined, texture);
+```
+
 ## Memory diagnostics
 
 `setMountProfiler({ count, record })` receives every mounted element's kind, class and the heap growth of its own mount, without its children. A frame driver's `measure(label, run)` wraps view mounts and native replacement adapters. Together they show which views and which element classes allocate the most. Both cost heap reads per element, so install them only while measuring.
