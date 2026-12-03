@@ -3,6 +3,8 @@ import { createRuntime } from "../../src/runtime";
 import { fail, ok, type Protect } from "../../src/result";
 import { createScheduler, type Job } from "../../src/scheduler";
 
+declare function collectgarbage(this: void, action: "collect" | "stop" | "restart" | "count"): number;
+
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
 }
@@ -55,6 +57,40 @@ function checkScopeOwnership() {
     for (let index = 0; index < 99; index++) churn[index].dispose();
     check(churn[99].dispose().ok && movedRuns === 1, "A child moved by compaction still leaves its parent");
     check(host.dispose().ok && keptRuns === 1 && movedRuns === 1, "Compaction keeps each child once");
+}
+
+function checkRetainedJobs() {
+    let step: FrameStep | undefined;
+    const stop = () => { step = undefined; };
+    const frames = createFrameScheduler({ start(next) { step = next; return stop; } });
+    let runs = 0;
+    const job = () => { runs++; };
+    const options = { label: "Retained", retain: true };
+    frames.queue("retained", job, options);
+    check(frames.queued("retained") === "normal", "A retained job is queued");
+    check(frames.step() === 0 && runs === 1 && frames.queued("retained") === undefined,
+        "A retained job runs and leaves no queued work");
+    frames.queue("retained", job, options);
+    check(frames.step() === 0 && runs === 2, "A retained job runs again from its kept entry");
+    frames.queue("retained", job, options);
+    frames.cancel("retained");
+    check(frames.step() === 0 && runs === 2 && frames.inspect().jobs.length === 0, "Cancelling a retained job drops it");
+    frames.queue("retained", () => { runs++; return true; }, options);
+    check(frames.step() === 1 && runs === 3, "A sliced retained job stays queued");
+    frames.cancel("retained");
+
+    frames.queue("retained", job, options);
+    step?.();
+    collectgarbage("collect");
+    collectgarbage("stop");
+    const before = collectgarbage("count");
+    for (let index = 0; index < 200; index++) {
+        frames.queue("retained", job, options);
+        step?.();
+    }
+    const grown = collectgarbage("count") - before;
+    collectgarbage("restart");
+    check(runs === 204 && grown < 1, "A retained job queued by the driver again and again allocates nothing");
 }
 
 function createHarness() {
@@ -403,6 +439,7 @@ function checkFaultyFrameObservers() {
 
 checkScopeDisposal();
 checkScopeOwnership();
+checkRetainedJobs();
 checkFaultyFrameObservers();
 checkSteadyExternalLoad();
 checkExpensiveReactiveBatch(false);

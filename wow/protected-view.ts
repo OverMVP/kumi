@@ -44,7 +44,8 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     let view: Mount | undefined;
     const pixel = ref(physicalPixel(api.UIParent as Frame));
     const key = {};
-    const updateJob = { label };
+    // The view's host job comes back with every update burst: keep its entry in the host queue.
+    const updateJob = { label, retain: true };
     let measure = false;
     let flush = false;
     let refreshingInCombat = false;
@@ -55,17 +56,22 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         if (!updated.ok) return updated;
     }
 
+    // The driver's callbacks are shared by every start, so an update burst after an idle period allocates nothing.
+    let cancelWait: (() => void) | undefined;
+    const enqueue = () => { if (owner.isActive()) owner.frameJobs.queue(key, drive, updateJob); };
+    const cancelDrive = () => {
+        const waiting = cancelWait;
+        cancelWait = undefined;
+        if (waiting !== undefined) waiting();
+        owner.frameJobs.cancel(key);
+    };
     const driver: FrameDriver = {
         nowMs: frameTiming.nowMs,
         remainingMs: owner.frameJobs.remainingMs,
         start: (_step, delay) => {
-            const enqueue = () => { if (owner.isActive()) owner.frameJobs.queue(key, drive, updateJob); };
-            const cancel = delay > 0 ? clock(delay, enqueue) : undefined;
-            if (cancel === undefined) enqueue();
-            return () => {
-                cancel?.();
-                owner.frameJobs.cancel(key);
-            };
+            if (delay > 0) cancelWait = clock(delay, enqueue);
+            else enqueue();
+            return cancelDrive;
         },
     };
     // The view's own scheduler runs inside one host job, with the host's per-frame limits.
