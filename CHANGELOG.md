@@ -4,6 +4,7 @@
 ## Unreleased
 
 - **Smaller reactive core.** A computed value takes about 480 bytes instead of 1.1 KB, a scope 224 bytes instead of 1.1 KB, and `fork()` about 400 bytes instead of 2 KB. Recomputing a computed whose value compares equal allocates nothing. A binding over a `derived` getter calls the getter directly, and a binding updated by a ref skips the dependency check.
+- **Smaller refs.** A signal cell takes about 232 bytes instead of 376: its value sits in the array part and the default equality rule takes no field.
 - **Detached computed values.** A computed that loses its last watcher stops receiving invalidations until something watches it again. Disposing a scope no longer forces a check of every detached computed.
 - **Garbage-free update frames.** The reactive flush and protected view updates keep their frame queue entries, and the frame scheduler restarts its driver without new callbacks or Results. A frame with a reactive update allocated about 1 KB in the scheduler before; now it allocates nothing there. `ok(true)` and `ok(false)` share one value each.
 - **Scope ownership.** A scope keeps its values, effects, cleanups and child scopes in one list. A function passed to `onDispose` twice now runs twice.
