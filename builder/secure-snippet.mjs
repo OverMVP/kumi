@@ -10,7 +10,7 @@ const eventParameters = new Map([
 ]);
 
 const handleMethods = new Set([
-    "GetFrameRef", "GetAttribute", "SetAttribute", "Show", "Hide", "IsShown", "GetName", "GetParent", "Raise",
+    "GetFrameRef", "GetAttribute", "SetAttribute", "Show", "Hide", "IsShown", "IsUnderMouse", "GetName", "GetParent", "Raise",
     "SetBindingClick", "SetBinding", "ClearBindings", "SetHeight", "ClearAllPoints", "SetPoint", "ChildUpdate",
 ]);
 const globalFunctions = new Set(["format", "newtable"]);

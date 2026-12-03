@@ -64,9 +64,18 @@ end
 function InCombatLockdown() return lockdown end
 function issecretvalue(value) return value == opaque end
 function geterrorhandler() return function(problem) error(problem) end end
+function GetActionInfo(slot)
+    if slot == 1 then return "item", 56225 end
+    if slot == 13 then return "outfit", 8501 end
+    return "spell", 1234
+end
+local function outfitIndex(id) if id == 8501 then return 3 end end
 
 local function compile(body, arguments, owner)
-    local env = setmetatable({ type = type, control = owner.handle }, {
+    assert(not body:match("function"), "The function keyword is not permitted")
+    assert(not body:match("[{}]"), "Direct table creation is not permitted")
+    local env = setmetatable({ type = type, tonumber = tonumber, control = owner.handle,
+        GetActionInfo = GetActionInfo, GetTransmogOutfitIndex = outfitIndex }, {
         __index = function(_, key) error("unexpected restricted global: " .. key) end,
         __newindex = function(_, key) error("unexpected restricted assignment: " .. key) end,
     })
@@ -579,15 +588,30 @@ const slotButton = mock.frame("SlotButton", slotHeader);
 const slotChoice = ref<number | undefined>(1);
 const slotScope = owner.fork();
 check(bindSecureActionSlot(slotButton as unknown as Button, slotScope, slotChoice) === undefined, "An action slot button binds before its paging");
+const slotPress = get(secureKeyPress(slotButton, { keyDown: false, scope: slotScope }));
+mock.click(slotButton, "RightButton", false);
+check(slotButton.GetAttribute("*type2") === "item" && slotButton.GetAttribute("*item2") === "item:56225",
+    "A slot routes right-click on an inventory item and composes with key press routing");
 const slotPaging = get(secureActionPaging(slotHeader, { scope: slotScope, cleanupScope: owner, buttons: [slotButton], slotsPerPage: 12, macroCondition: "2" }));
 check(slotButton.GetAttribute("action") === 13, "Paging moves the action slot button");
+mock.combat(true);
+mock.click(slotButton, "RightButton", false);
+check(slotButton.GetAttribute("*type2") === "outfit" && slotButton.GetAttribute("*outfit-index2") === 3
+    && slotButton.GetAttribute("*item2") === undefined && slotButton.GetAttribute("*checkmouseovercast2") === false,
+    "A paged outfit resolves the new slot in combat and skips mouseover targeting");
+regen();
 slotChoice.value = 37;
 regen();
 check(slotButton.GetAttribute("action") === 13, "A paged action slot button keeps the paging's slot");
 get(slotPaging.dispose());
 regen();
 check(slotButton.GetAttribute("action") === 37, "A released paging hands over the slot the binding chose meanwhile");
-check(slotScope.dispose().ok, "Dispose the action slot button scope");
+mock.click(slotButton, "RightButton", false);
+check(slotButton.GetAttribute("*type2") === undefined && slotButton.GetAttribute("*outfit-index2") === undefined
+    && slotButton.GetAttribute("*checkmouseovercast2") === undefined && slotButton.GetAttribute("checkmouseovercast") === true,
+    "A regular slot clears attributes owned by the previous outfit");
+get(slotPress.dispose());
+check(slotScope.dispose().ok && mock.depth(slotButton, "OnClick") === 0, "Dispose both action slot click handlers");
 
 const visibilityFrame = mock.frame("Visibility");
 const visibility = get(stateDriver(visibilityFrame, "visibility", "[combat] hide; show", { scope: owner }));

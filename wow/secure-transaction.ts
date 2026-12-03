@@ -169,14 +169,15 @@ export class SecureTransaction {
         return !result.ok ? result : owned === undefined ? fail("Could not set the secure frame reference: " + name) : result;
     }
 
-    wrap(this: SecureTransaction, frame: SecureFrame, script: SecureScript, header: SecureFrame, before: string, after?: string): Result<void> {
+    wrap(this: SecureTransaction, frame: SecureFrame, script: SecureScript, header: SecureFrame, before: string, after?: string,
+        ownership: string = script): Result<void> {
         if (!(frame as SecureFrame & FrameScripts).HasScript(script)) return fail("Frame does not support " + script);
-        const reserved = this.claim(frame, script);
+        const reserved = this.claim(frame, ownership);
         if (!reserved.ok) return reserved;
 
         // A native wrap can be covered by another addon's wrap. Disable our own
         // body on release even when the client can only unwrap the top script.
-        const marker = "kumi-secure-" + script;
+        const marker = "kumi-secure-" + ownership;
         const token = ++generation;
         const installed = this.write(frame, marker, token);
         if (!installed.ok) return installed;
