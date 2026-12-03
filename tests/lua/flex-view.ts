@@ -559,7 +559,7 @@ function nativeArtwork() {
     check(queried.dispose().ok && node === undefined && test.failures.length === 0, "Dispose the logical artwork tree");
 
     const failed = mountNativeArtwork(test.nativeParent, test.runtime, () => createElement(Fragment, {},
-        createElement("image", { src: { path: "Fixture.tga" }, ref: refs.capture("icon") }),
+        createElement("image", { src: { path: "Fixture.tga" }, ref: refs.capture("icon"), width: 10, height: 10 }),
         createElement("text", { value: () => error("Unreadable aura label") })));
     check(!failed.ok && failed.reason.includes("Unreadable aura label") && !refs.has("icon"),
         "A throwing snapshot binding fails through the host boundary and clears earlier refs");
