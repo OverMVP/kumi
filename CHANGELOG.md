@@ -12,6 +12,8 @@
 - **Steady frame driver.** The addon's frame driver keeps `OnUpdate` for 500 ms after the last job instead of clearing and setting it around every burst. `FrameDriver.keepAliveMs` enables this for custom drivers. The frame statistics reuse their two counters.
 - **Scope ownership.** A scope keeps its values, effects, cleanups and child scopes in one list. A function passed to `onDispose` twice now runs twice.
 
+- **Protected WoW results preserve secret values.** Native calls and computed values can return secret booleans without comparing them in the success wrapper.
+
 ## 0.7.0
 
 - **Allocation-free reactivity.** The reactive core links dependencies alien-signals style, with the seen version on each link, and reuses links in read order. Updating a ref that drives a binding allocates no Lua tables. Effects and bindings run without closures of their own, and a watcher that reads nothing reactive is released after its first run.
