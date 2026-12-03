@@ -1,79 +1,95 @@
 use crate::native_ir::SignalFactory;
 
 pub fn emit(ir: SignalFactory) -> String {
-    // Missing current falls through the non-value branch of __index.
-    // A first write to that slot falls through to rawset in __newindex.
+    // The array part holds the current value and a custom comparison. The hash part has room for exactly four keys:
+    // `version`, `subs`, `subsTail` and `value`. Lua 5.1 inserts a missing key before it calls __newindex, so every
+    // written cell gains a nil `value` key; reserving it keeps the first write from rehashing the cell. The equality
+    // rule is the metatable, so the default identity rule takes no slot. Reading `value` falls through to __index, and
+    // the first write to a missing field falls through to rawset in __newindex.
     format!(
-        r#"-- kumi-native-1 / SignalFactoryV4 / {source}
+        r#"-- kumi-native-1 / SignalFactoryV5 / {source}
 local module = {{}}
 function module.createSignalFactory(track, notify, makeDependency)
-    local meta = {{}}
-    meta.__index = function(cell, key)
+    local function index(cell, key)
         if key == "value" then
             track(cell)
-            return cell.current
+            return cell[1]
         end
         return nil
     end
-    meta.__newindex = function(cell, key, next)
+    local identity = {{ __index = index }}
+    identity.__newindex = function(cell, key, next)
         if key ~= "value" then
             rawset(cell, key, next)
             return
         end
-        local current = cell.current
-        local equals = cell.equals
-        if equals == true then
-            if next == current then return end
-        elseif equals ~= false and equals(current, next) then
+        if next == cell[1] then return end
+        cell[1] = next
+        notify(cell, false)
+    end
+    local always = {{ __index = index }}
+    always.__newindex = function(cell, key, next)
+        if key ~= "value" then
+            rawset(cell, key, next)
             return
         end
-        cell.current = next
-        notify(cell, equals == false)
+        cell[1] = next
+        notify(cell, true)
+    end
+    local custom = {{ __index = index }}
+    custom.__newindex = function(cell, key, next)
+        if key ~= "value" then
+            rawset(cell, key, next)
+            return
+        end
+        if cell[2](cell[1], next) then return end
+        cell[1] = next
+        notify(cell, false)
+    end
+    local rules = {{ [identity] = true, [always] = true, [custom] = true }}
+    local function unchanged(rule, cell, next)
+        if rule == identity then return next == cell[1] end
+        if rule == always then return false end
+        return cell[2](cell[1], next)
     end
     return {{
         create = function(initial, equals)
-            if equals == nil then equals = true end
             -- The cell is its own dependency: the graph links live in subs, subsTail and version.
-            local cell = {{
-                current = initial,
-                equals = equals,
-                subs = nil,
-                subsTail = nil,
-                version = 0,
-            }}
-            return (setmetatable(cell, meta))
+            if equals == nil or equals == true then
+                return (setmetatable({{ initial, version = 0, subs = nil, subsTail = nil, value = nil }}, identity))
+            end
+            if equals == false then
+                return (setmetatable({{ initial, version = 0, subs = nil, subsTail = nil, value = nil }}, always))
+            end
+            return (setmetatable({{ initial, equals, version = 0, subs = nil, subsTail = nil, value = nil }}, custom))
         end,
         owns = function(value)
             local owner = getmetatable(value)
-            return owner == meta or type(owner) == "table" and rawget(owner, "signal") == meta
+            if owner == nil then return false end
+            return rules[owner] == true or type(owner) == "table" and rules[rawget(owner, "signal")] == true
         end,
         guard = function(cell, before)
-            if getmetatable(cell) ~= meta then return nil end
+            local rule = getmetatable(cell)
+            if rule == nil or rules[rule] ~= true then return nil end
             local guarded = {{
-                signal = meta,
-                __index = meta.__index,
+                signal = rule,
+                __index = index,
                 __newindex = function(signal, key, next)
                     if key ~= "value" then
                         rawset(signal, key, next)
                         return
                     end
-                    local current = signal.current
-                    local equals = signal.equals
-                    if equals == true then
-                        if next == current then return end
-                    elseif equals ~= false and equals(current, next) then
-                        return
-                    end
+                    if unchanged(rule, signal, next) then return end
                     before(next)
-                    signal.current = next
-                    notify(signal, equals == false)
+                    signal[1] = next
+                    notify(signal, rule == always)
                 end,
             }}
             setmetatable(cell, guarded)
             return {{
-                peek = function() return cell.current end,
+                peek = function() return cell[1] end,
                 detach = function()
-                    if getmetatable(cell) == guarded then setmetatable(cell, meta) end
+                    if getmetatable(cell) == guarded then setmetatable(cell, rule) end
                 end,
             }}
         end,
