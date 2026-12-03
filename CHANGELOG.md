@@ -9,6 +9,7 @@
 - **Direct writes.** A property or literal tuple slot written from a name or literal compiles to a direct store instead of a `do local target … end` block.
 - **Detached computed values.** A computed that loses its last watcher stops receiving invalidations until something watches it again. Disposing a scope no longer forces a check of every detached computed.
 - **Garbage-free update frames.** The reactive flush and protected view updates keep their frame queue entries, and the frame scheduler restarts its driver without new callbacks or Results. A frame with a reactive update allocated about 1 KB in the scheduler before; now it allocates nothing there. `ok(true)` and `ok(false)` share one value each.
+- **Steady frame driver.** The addon's frame driver keeps `OnUpdate` for 500 ms after the last job instead of clearing and setting it around every burst. `FrameDriver.keepAliveMs` enables this for custom drivers. The frame statistics reuse their two counters.
 - **Scope ownership.** A scope keeps its values, effects, cleanups and child scopes in one list. A function passed to `onDispose` twice now runs twice.
 
 ## 0.7.0
