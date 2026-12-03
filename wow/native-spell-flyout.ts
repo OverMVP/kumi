@@ -5,16 +5,14 @@ import { canAccessRegion } from "./frame-access";
 import type { Button, Frame, Texture } from "./frames";
 import { rawField, setRawField } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
+import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./protected-layout";
 import { hookScript } from "./native-hooks";
 import { installSecure, type SecureFrame, type SecureInstallation } from "./secure-transaction";
 
-interface FlyoutHost {
-    SetPopup(this: object, popup: Frame): void;
-    TogglePopup(this: object): void;
-    HasPopup(this: object): boolean;
-    IsPopupOpen(this: object): boolean;
-    ClosePopup(this: object): void;
-    OnPopupHidden(this: object): void;
+interface StockFlyout extends Frame {
+    AttachToButton(this: object, button: Button): void;
+    DetatchFromButton(this: object): void;
+    IsAttachedToButton(this: object, button: Button): boolean;
 }
 
 export interface NativeSpellFlyoutSlot {
@@ -35,24 +33,66 @@ export interface NativeSpellFlyout {
     detach(this: void, button: Button): Result<void>;
 }
 
-function ignoreStockArrow(this: void): void {}
-
-/** Connect owned secure action buttons to Blizzard's shared flyout and observe its visible slots for styling. */
+/** Connect owned secure action buttons to Blizzard?s shared flyout and observe its visible slots for styling. */
 export function bindNativeSpellFlyout(this: void, scope: RuntimeScope, options: NativeSpellFlyoutOptions = {}):
     Result<NativeSpellFlyout | undefined> {
-    const stockPopup = reveal(rawField<Frame>(api, "SpellFlyout"));
-    const methods = reveal(rawField<FlyoutHost>(api, "FlyoutButtonMixin"));
-    const mixin = reveal(rawField<(this: void, button: Button, methods: object) => Button>(api, "Mixin"));
-    if (!canAccessRegion(stockPopup) || methods === undefined || typeof mixin !== "function"
-        || typeof methods.SetPopup !== "function" || typeof methods.TogglePopup !== "function"
-        || typeof methods.HasPopup !== "function" || typeof methods.IsPopupOpen !== "function"
-        || typeof methods.ClosePopup !== "function" || typeof methods.OnPopupHidden !== "function") return ok(undefined);
+    const stockPopup = reveal(rawField<StockFlyout>(api, "SpellFlyout"));
+    if (!canAccessRegion(stockPopup) || stockPopup === undefined
+        || typeof stockPopup.AttachToButton !== "function" || typeof stockPopup.DetatchFromButton !== "function"
+        || typeof stockPopup.IsAttachedToButton !== "function") return ok(undefined);
 
-    const popup = stockPopup;
+    const popup: StockFlyout = stockPopup;
+    let closing = false;
+    let attached: Button | undefined;
+    let deferredClose: ProtectedLayoutUpdate | undefined;
+    let pendingOwner: Button | undefined;
+    function isOpen(this: Button) {
+        return reveal(popup.IsAttachedToButton(this)) === true;
+    }
+    function close(this: Button) {
+        if (closing || !isOpen.call(this)) return;
+        if (reveal(api.InCombatLockdown()) !== false) {
+            if (!scope.isActive()) return;
+            if (deferredClose === undefined) {
+                const ready = createProtectedLayoutUpdate(() => {
+                    const owner = pendingOwner;
+                    pendingOwner = undefined;
+                    if (owner !== undefined && owner === attached) close.call(owner);
+                }, { scope, label: "Close native spell flyout" });
+                if (!ready.ok) {
+                    scope.nextTick(() => ready);
+                    return;
+                }
+                deferredClose = ready.value;
+            }
+            pendingOwner = this;
+            const queued = deferredClose.request();
+            if (!queued.ok) scope.nextTick(() => queued);
+            return;
+        }
+        closing = true;
+        try {
+            popup.DetatchFromButton();
+            if (attached === this) attached = undefined;
+            if (pendingOwner === this) pendingOwner = undefined;
+        } finally {
+            closing = false;
+        }
+    }
+    function toggle(this: Button) {
+        if (reveal(api.InCombatLockdown()) !== false) return;
+        if (attached !== undefined && reveal(popup.IsShown()) === false) close.call(attached);
+        if (isOpen.call(this)) close.call(this);
+        else {
+            popup.AttachToButton(this);
+            attached = this;
+        }
+    }
+    // SecureTemplates resolves self.popup for every action, including ordinary spells.
+    // Keep that field untouched so those clicks use the client-owned global SpellFlyout.
     const hostMethods = {
-        SetPopup: methods.SetPopup, TogglePopup: methods.TogglePopup, HasPopup: methods.HasPopup,
-        IsPopupOpen: methods.IsPopupOpen, ClosePopup: methods.ClosePopup, OnPopupHidden: methods.OnPopupHidden,
-        UpdateArrowShown: ignoreStockArrow, OnPopupToggled: ignoreStockArrow, GetPopupDirection: () => options.direction ?? "UP",
+        TogglePopup: toggle, HasPopup: () => true, IsPopupOpen: isOpen, ClosePopup: close,
+        GetPopupDirection: () => options.direction ?? "UP",
         popupOffset: options.offset ?? -3, popupCrossAxisSize: options.crossAxisSize ?? 38,
     };
     const keys = Object.keys(hostMethods) as OwnedArray<keyof typeof hostMethods>;
@@ -69,9 +109,9 @@ export function bindNativeSpellFlyout(this: void, scope: RuntimeScope, options: 
         clear();
         const owner = reveal(popup.GetParent()) as Button | undefined;
         if (owner === undefined || !owners.has(owner)) return;
+        presented = owner;
         const buttons = reveal(rawField<OwnedReadonlyArray<Button>>(popup, "buttons"));
         if (buttons === undefined) return;
-        presented = owner;
         const slots = ownedArray<NativeSpellFlyoutSlot>();
         for (const button of buttons) {
             if (!canAccessRegion(button) || reveal(button.IsShown()) !== true) continue;
@@ -81,7 +121,10 @@ export function bindNativeSpellFlyout(this: void, scope: RuntimeScope, options: 
         options.onShow?.(owner, slots);
     }
 
-    const hidden = hookScript(popup, "OnHide", clear, scope);
+    const hidden = hookScript(popup, "OnHide", () => {
+        if (attached !== undefined) close.call(attached);
+        clear();
+    }, scope);
     if (!hidden.ok) return hidden;
     const shown = hookScript(popup, "OnShow", show, scope);
     if (!shown.ok) { hidden.value(); return shown; }
@@ -99,22 +142,20 @@ export function bindNativeSpellFlyout(this: void, scope: RuntimeScope, options: 
                     if (isSecret(value)) return fail("Spell flyout owner data is unreadable");
                     previous[key] = value;
                 }
-                const previousPopup = rawField(button, "popup");
-                if (isSecret(previousPopup)) return fail("Spell flyout popup is unreadable");
+
                 transaction.defer(() => {
-                    if (reveal(popup.GetParent()) === button && reveal(popup.IsShown()) === true) return fail("Spell flyout is still open");
+                    if (isOpen.call(button)) return fail("Spell flyout is still attached");
                     for (const key of keys) {
                         const current = rawField(button, key);
                         if (!isSecret(current) && current === hostMethods[key]) setRawField(button, key, previous[key]);
                     }
-                    const current = rawField(button, "popup");
-                    if (!isSecret(current) && current === popup) setRawField(button, "popup", previousPopup);
                 });
-                const host = mixin(button, hostMethods) as Button & FlyoutHost;
-                transaction.defer(() => {
-                    if (reveal(popup.GetParent()) === button && reveal(popup.IsShown()) === true) host.ClosePopup();
-                });
-                host.SetPopup(popup);
+                const target = button as Button & SecureFrame;
+                const captured = transaction.capture(target, "kumi-stock-flyout");
+                if (!captured.ok) return captured;
+                target.SetAttribute("kumi-stock-flyout", "outside-combat");
+                for (const key of keys) setRawField(button, key, hostMethods[key]);
+                transaction.defer(() => close.call(button));
                 return ok({ dispose });
             });
             if (!installed.ok) return installed;
