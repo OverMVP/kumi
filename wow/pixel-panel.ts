@@ -1,0 +1,140 @@
+import { ownedArray, type OwnedArray } from "../src/owned-collections";
+import type { RGB } from "../utils";
+import type { Frame, Texture } from "./frames";
+import { physicalPixel, snapPixel } from "./pixel";
+import { setTextureFill } from "./texture-fill";
+
+export interface PixelPanelCorner {
+    readonly fill: string | number;
+    readonly outline: string | number;
+    /** Fraction of the atlas edge occupied by the top-left corner. */
+    readonly extent: number;
+}
+
+export interface PixelPanelStyle {
+    readonly width: number;
+    readonly height: number;
+    readonly radius?: number;
+    /** Local units per physical pixel. Defaults to the frame's effective display scale. */
+    readonly pixel?: number;
+    readonly fill: RGB;
+    readonly border: RGB;
+    readonly opacity?: number;
+}
+
+const corners = [
+    { right: false, bottom: false }, { right: true, bottom: false },
+    { right: false, bottom: true }, { right: true, bottom: true },
+] as const;
+
+function layer(this: void, frame: Frame, stroke: boolean): Texture {
+    const region = frame.CreateTexture(undefined, stroke ? "BORDER" : "BACKGROUND");
+    region.SetSnapToPixelGrid?.(true);
+    region.SetTexelSnappingBias?.(0);
+    region.Hide();
+    return region;
+}
+
+function place(this: void, region: Texture, host: Frame, x: number, y: number, width: number, height: number) {
+    region.ClearAllPoints();
+    region.SetPoint("TOPLEFT", host, "TOPLEFT", x, -y);
+    if (width <= 0 || height <= 0) {
+        region.Hide();
+        return;
+    }
+    region.SetSize(width, height);
+    region.Show();
+}
+
+/** Separate solid strips from the four small corner patches so the client never stretches the stroke. */
+export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
+    let disposed = false;
+    const body = layer(host, false);
+    const edges = ownedArray<Texture>();
+    for (let index = 0; index < 4; index += 1) edges.push(layer(host, true));
+    let rounded: { readonly bands: OwnedArray<Texture>; readonly fill: OwnedArray<Texture>; readonly outline: OwnedArray<Texture> } | undefined;
+
+    function solid(this: void, texture: Texture, color: RGB, opacity: number, x: number, y: number, width: number, height: number) {
+        texture.SetColorTexture(color[0], color[1], color[2], opacity);
+        place(texture, host, x, y, width, height);
+    }
+
+    function apply(this: void, options: PixelPanelStyle) {
+        if (disposed) return;
+        const { width, height, radius = 0, pixel = physicalPixel(host), fill, border, opacity = 1 } = options;
+        if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(pixel) || !Number.isFinite(radius)
+            || !Number.isFinite(opacity) || width <= 0 || height <= 0 || pixel <= 0 || radius < 0) {
+            hide();
+            return;
+        }
+        const alpha = Math.max(0, Math.min(1, opacity));
+        const w = snapPixel(width, pixel);
+        const h = snapPixel(height, pixel);
+        const deviceRadius = Math.min(Math.floor(Math.min(w, h) / (2 * pixel)), Math.round(radius / pixel));
+        const cornerArt = deviceRadius > 0 ? resolveCorner?.(deviceRadius) : undefined;
+        const r = cornerArt === undefined ? 0 : deviceRadius * pixel;
+        const spanX = w - 2 * r;
+        const spanY = h - 2 * r;
+        solid(body, fill, alpha, 0, r, w, spanY);
+        solid(edges[0], border, alpha, r, 0, spanX, pixel);
+        solid(edges[1], border, alpha, r, h - pixel, spanX, pixel);
+        const insetY = Math.max(pixel, r);
+        solid(edges[2], border, alpha, 0, insetY, pixel, h - 2 * insetY);
+        solid(edges[3], border, alpha, w - pixel, insetY, pixel, h - 2 * insetY);
+
+        if (cornerArt === undefined) {
+            if (rounded !== undefined) {
+                for (const texture of rounded.bands) texture.Hide();
+                for (const texture of rounded.fill) texture.Hide();
+                for (const texture of rounded.outline) texture.Hide();
+            }
+            return;
+        }
+        if (rounded === undefined) {
+            const bands = ownedArray<Texture>();
+            const cornerFill = ownedArray<Texture>();
+            const outline = ownedArray<Texture>();
+            bands.push(layer(host, false), layer(host, false));
+            for (let index = 0; index < corners.length; index += 1) {
+                cornerFill.push(layer(host, false));
+                outline.push(layer(host, true));
+            }
+            rounded = { bands, fill: cornerFill, outline };
+        }
+        solid(rounded.bands[0], fill, alpha, r, 0, spanX, r);
+        solid(rounded.bands[1], fill, alpha, r, h - r, spanX, r);
+        const uv = cornerArt.extent;
+        for (let index = 0; index < corners.length; index += 1) {
+            const corner = corners[index];
+            const x = corner.right ? w - r : 0;
+            const y = corner.bottom ? h - r : 0;
+            const fillPiece = rounded.fill[index];
+            const linePiece = rounded.outline[index];
+            setTextureFill(fillPiece, cornerArt.fill);
+            setTextureFill(linePiece, cornerArt.outline);
+            for (const piece of [fillPiece, linePiece]) {
+                piece.SetTexCoord(corner.right ? uv : 0, corner.right ? 0 : uv, corner.bottom ? uv : 0, corner.bottom ? 0 : uv);
+                place(piece, host, x, y, r, r);
+            }
+            fillPiece.SetVertexColor(fill[0], fill[1], fill[2], alpha);
+            linePiece.SetVertexColor(border[0], border[1], border[2], alpha);
+        }
+    }
+
+    function hide(this: void) {
+        body.Hide();
+        for (const edge of edges) edge.Hide();
+        if (rounded !== undefined) {
+            for (const part of rounded.bands) part.Hide();
+            for (const part of rounded.fill) part.Hide();
+            for (const part of rounded.outline) part.Hide();
+        }
+    }
+
+    function dispose(this: void) {
+        hide();
+        disposed = true;
+    }
+
+    return { apply, dispose };
+}

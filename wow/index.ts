@@ -25,6 +25,7 @@ export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } fr
 export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,
     SecureFlyoutSide, SecureKeyPressInstallation, SecureKeyPressOptions, SecureKeyPressSettings, SecureToggleOptions } from "./secure-clicks";
 export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
+export { bindNativeSpellFlyout, type NativeSpellFlyout, type NativeSpellFlyoutOptions, type NativeSpellFlyoutSlot } from "./native-spell-flyout";
 export { createSecureGroupHeader, type SecureGroupHeader, type SecureGroupLayout } from "./secure-group-header";
 export { secureOverrideBindings, type SecureOverrideBindingInstallation, type SecureOverrideClick } from "./secure-bindings";
 export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
@@ -35,6 +36,7 @@ export { mountProtectedView, type ProtectedViewOptions } from "./protected-view"
 export { useActionBarLayout, type ActionBarLayoutOptions, type ActionBarPosition } from "./action-bar-layout";
 export { createNativePanel } from "./panel-host";
 export { scheduleVisibleFrameUpdate } from "./visible-frame-job";
+export { createFrameTicker, type FrameTicker } from "./frame-ticker";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
 export { createCastClock, type CastClockOptions } from "./cast-clock";
@@ -50,7 +52,7 @@ export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
-export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";
+export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod, watchFrameExtent } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
 export type { ElementTooltipPort, NativeElementEventHost } from "./element-events";
@@ -81,11 +83,13 @@ export { applyFrameScale, mountNative, mountNativeRangeArt, setMountProfiler, ty
 export type { NativeRootLayer, NativeViewOptions } from "./view";
 export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";
-export { setScrollOffset, type CreateScrollArea, type ScrollArea } from "./scroll-view";
+export { setScrollOffset, watchScrollRange, type CreateScrollArea, type ScrollArea } from "./scroll-view";
+export { readPopoverPlacement, readScrollViewportSpace, type PopoverPlacementOptions, type PopoverTrigger } from "./scroll-geometry";
 export { createScrollMotion, type ScrollMotionOptions } from "./scroll-motion";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
+export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";

@@ -4,7 +4,7 @@ import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import { canAccessRegion } from "./frame-access";
-import type { Button, CommonScripts, Frame } from "./frames";
+import type { Button, CommonScripts, Frame, FrameMap } from "./frames";
 import { rawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
 import { protectNative } from "./protect";
@@ -189,4 +189,30 @@ export function hookSecureFunction(this: void, name: string, callback: (this: vo
         return ok<Install>(dispatch => hook(name, dispatch));
     }));
     return readable ? result : nativeFailure(result);
+}
+
+export function hookScrollRange(this: void, frame: FrameMap["ScrollFrame"], callback: (this: void) => void, scope: RuntimeScope): Result<Cancel> {
+    return register(scripts, frame as unknown as Frame, "OnScrollRangeChanged", callback, scope, () => {
+        if (reveal(frame.HasScript("OnScrollRangeChanged")) !== true) return fail("Scroll frame has no range change script");
+        return ok<Install>(dispatch => frame.HookScript("OnScrollRangeChanged", () => dispatch(frame as unknown as Frame)));
+    });
+}
+
+/** Report a readable frame dimension on mount, show, and resize. */
+export function watchFrameExtent(this: void, frame: Frame, scope: RuntimeScope, axis: "width" | "height",
+    change: (this: void, extent: number) => void) {
+    const read = () => {
+        const extent = reveal(axis === "width" ? frame.GetWidth() : frame.GetHeight());
+        if (extent !== undefined && Number.isFinite(extent)) change(Math.max(0, extent));
+    };
+    const sized = hookScript(frame, "OnSizeChanged", read, scope);
+    if (!sized.ok) return sized;
+    const shown = hookScript(frame, "OnShow", read, scope);
+    if (!shown.ok) {
+        sized.value(); return shown;
+    }
+    read();
+    return ok(() => {
+        sized.value(); shown.value();
+    });
 }
