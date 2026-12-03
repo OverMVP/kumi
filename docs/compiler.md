@@ -27,6 +27,8 @@ The generated Lua avoids closures and temporary tables on the paths that run oft
 
 Secret values, `{}` and `Object` keep the nil check, since they can hold `false`. The remaining closures come from ternaries whose branches can both be empty, array spreads, multi-step chains on a call result and `++` inside an expression.
 
+A property or tuple write keeps JavaScript's order by evaluating the target before the value, which takes a temporary local. When the target is a bare name, the tuple index a literal, and the value a name or literal that runs no code, the backend writes directly, as in `node[3] = link`.
+
 Classes without accessors index their methods table directly, and a new instance's table is created with room for its declared fields. Classes with getters or setters use an index function and write declared fields with `rawset`.
 
 `Map` and `Set` iterate without cursor objects: the loop's control value is the entry itself, and an entry deleted during the loop steps back to its nearest live predecessor (`builder/src/collections.lua`). The native signal cell is its own dependency node (`builder/src/native_signal.rs`). It keeps its value, and a custom comparison, in the array part, picks its equality rule by metatable, and reserves four hash keys: `version`, `subs`, `subsTail` and `value`. Lua 5.1 inserts a missing key before it calls `__newindex`, so the reserved `value` key keeps the first write from rehashing the cell.
