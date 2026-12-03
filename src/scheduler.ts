@@ -19,6 +19,8 @@ export interface Scheduler {
     dequeue: (this: void, task: ReactiveTask) => void;
     /** Runs after pending reactive work and the updates it schedules. */
     nextTick: (this: void, job: Job) => void;
+    /** @internal Host rule for comparing the readable payload of two computed results. */
+    computedEquals: ComputedEquality;
 }
 
 export interface SchedulerOptions extends FrameLimits {
@@ -59,6 +61,7 @@ function runCurrent(this: void): void | Failure {
 function runJob(this: void, task: ReactiveTask): void | Failure {
     return (task[6] as Job)();
 }
+const sameValue: ComputedEquality = (previous, next) => previous === next;
 const tick = { label: "Next tick" };
 const timerJob = { label: "Scheduled timer" };
 const settleLimit = 100;
@@ -235,7 +238,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         releaseCallbacks();
     }
 
-    return { after, protect, frames, queue, cancel, enqueue, dequeue, nextTick };
+    return { after, protect, frames, queue, cancel, enqueue, dequeue, nextTick, computedEquals: options.computedEquals ?? sameValue };
 }
 
 export type RoutineStep = Job | { wait: number };

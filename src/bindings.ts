@@ -1,6 +1,6 @@
 import type { ActionSlot, Anchor, Binding, CooldownValue, NativeCooldown } from "./elements";
 import type { ImageVerticalGradient } from "./images";
-import { isReactiveRef, runUntracked, type BindingState, type ReadonlyRef } from "./reactivity";
+import { bindOwnedEffect, createBinding, isReactiveRef, runUntracked, type ReadonlyRef } from "./reactivity";
 import type { RuntimeScope } from "./runtime";
 import type { Failure, Result } from "./result";
 import { TextBinding } from "./text-children";
@@ -27,9 +27,8 @@ export function bindValue<T extends BoundValue>(scope: RuntimeScope, value: Bind
         }, scope.protect);
         return applied.ok ? applied.value : applied;
     }
-    // The binding's state lives in one tuple on its effect node: no closures per binding.
-    const state: BindingState = [value as ReadonlyRef<unknown>, apply as (this: void, value: never) => void,
-        equals as (this: void, previous: never, current: never) => boolean, validate as ((this: void, value: never) => Failure | undefined) | undefined,
-        undefined, false];
-    return scope.bindEffect(state);
+    // The binding is one tuple that becomes its own effect node: no closures per binding.
+    return bindOwnedEffect(scope, createBinding(value as ReadonlyRef<unknown>, apply as (this: void, value: never) => void,
+        equals as (this: void, previous: never, current: never) => boolean,
+        validate as ((this: void, value: never) => Failure | undefined) | undefined));
 }
