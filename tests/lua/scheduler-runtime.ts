@@ -93,6 +93,51 @@ function checkRetainedJobs() {
     check(runs === 204 && grown < 1, "A retained job queued by the driver again and again allocates nothing");
 }
 
+function checkDriverKeepAlive() {
+    let time = 0;
+    let step: FrameStep | undefined;
+    let starts = 0;
+    const frames = createFrameScheduler({
+        nowMs: () => time,
+        keepAliveMs: 100,
+        start(next) {
+            starts++;
+            step = next;
+            // Like the WoW driver, every start allocates its cancel function.
+            return () => { step = undefined; };
+        },
+    });
+    let runs = 0;
+    const job = () => { runs++; };
+    // The reactive flush is queued like this: a retained key.
+    const options = { retain: true };
+    frames.queue("burst", job, options);
+    check(starts === 1 && step !== undefined, "Work starts the driver");
+    check(step?.() === 0 && runs === 1, "The driver keeps stepping after its last job");
+    time = 50;
+    frames.queue("burst", job, options);
+    check(starts === 1 && step?.() === 0 && runs === 2, "Work within the idle window reuses the running driver");
+    time = 120;
+    check(step?.() === 0, "Each job restarts the idle window");
+    time = 200;
+    check(step?.() === undefined, "The driver stops once the idle window passes");
+    frames.queue("burst", job, options);
+    check(starts === 2, "Later work starts the driver again");
+    step?.();
+
+    collectgarbage("collect");
+    collectgarbage("stop");
+    const before = collectgarbage("count");
+    for (let burst = 0; burst < 200; burst++) {
+        time += 16;
+        frames.queue("burst", job, options);
+        step?.();
+    }
+    const grown = collectgarbage("count") - before;
+    collectgarbage("restart");
+    check(starts === 2 && grown < 1, "Bursts a frame apart keep one driver and allocate nothing");
+}
+
 function createHarness() {
     let step: FrameStep | undefined;
     const failures: string[] = [];
@@ -440,6 +485,7 @@ function checkFaultyFrameObservers() {
 checkScopeDisposal();
 checkScopeOwnership();
 checkRetainedJobs();
+checkDriverKeepAlive();
 checkFaultyFrameObservers();
 checkSteadyExternalLoad();
 checkExpensiveReactiveBatch(false);

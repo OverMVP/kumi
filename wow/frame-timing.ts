@@ -21,6 +21,8 @@ type UpdateFrame = {
  * The first active scheduler runs from OnUpdate while work is due, so a busy frame allocates no timer. Longer waits
  * and concurrent schedulers use independent C_Timer requests.
  */
+const keepAliveMs = 500;
+
 function createOnUpdateDriver(): FrameDriver {
     const concurrent = createFrameDriver(clock, frameTiming);
     let frame: UpdateFrame | undefined;
@@ -69,6 +71,8 @@ function createOnUpdateDriver(): FrameDriver {
     return {
         nowMs: frameTiming.nowMs,
         inCombat: frameTiming.inCombat,
+        // Bursts of game events a few frames apart keep one OnUpdate handler instead of setting it each frame.
+        keepAliveMs: keepAliveMs,
         start(step, delaySeconds) {
             if (current !== undefined) return concurrent.start(step, delaySeconds);
             const request = ++generation;
