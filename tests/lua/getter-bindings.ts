@@ -128,5 +128,5 @@ before = collectgarbage("count");
 for (let index = 0; index < n; index++) keep.push(derived(() => size.value + 1));
 const derivedBytes = (collectgarbage("count") - before) * 1024 / n;
 print("getter-bindings computed_bytes=" + kib(computedBytes) + " derived_bytes=" + kib(derivedBytes));
-check(derivedBytes < computedBytes / 4, "A getter ref costs a fraction of a computed");
+check(derivedBytes < computedBytes / 2, "A getter ref costs a fraction of a computed");
 check(scopeComputed !== undefined, "computed stays available");

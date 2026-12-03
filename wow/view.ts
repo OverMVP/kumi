@@ -6,7 +6,7 @@ import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
 import { attachMediaReads, markMediaReads, type MediaRead } from "../src/media-query";
 import { ownedArray, ownedMap, ownedSet, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
-import { ref, runUntracked } from "../src/reactivity";
+import { derived, ref, runUntracked } from "../src/reactivity";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import { resolveStyleClasses } from "../src/style-classes";
@@ -253,6 +253,50 @@ function bind<T extends string | boolean | number | Anchor | undefined>(scope: R
     return bindValue(scope, value, apply, sameReadable, validate);
 }
 
+/** Bind through a shared apply function that receives its native object as the target: no closure per element. */
+function bindOn<T extends string | boolean | number | Anchor | undefined, Target>(scope: RuntimeScope, value: Binding<T>,
+    target: Target, apply: (this: void, value: T, target: Target) => void, validate?: (this: void, value: T) => Failure | undefined) {
+    return bindValue(scope, value, apply, sameReadable, validate, target);
+}
+
+function applyWidth(this: void, value: unknown, region: Region) {
+    if (typeof value === "number") region.SetWidth(value);
+}
+
+function applyHeight(this: void, value: unknown, region: Region) {
+    if (typeof value === "number") region.SetHeight(value);
+}
+
+function applySquareSize(this: void, value: unknown, region: Region) {
+    if (typeof value !== "number") return;
+    if (!isSecret(value) && Number.isFinite(value) && value >= 0) region.SetSize(value, value);
+    else {
+        region.SetWidth(value);
+        region.SetHeight(value);
+    }
+}
+
+function applyRegionShown(this: void, shown: boolean, region: Region) {
+    region.SetShown(shown);
+}
+
+function applyText(this: void, next: string, text: FontString) {
+    text.SetText(next);
+}
+
+function applyTextureSource(this: void, value: string | number | undefined, texture: Texture) {
+    if (isSecret(value)) return;
+    texture.SetTexture(value);
+}
+
+function applyDesaturated(this: void, value: boolean, texture: Texture) {
+    texture.SetDesaturated(value);
+}
+
+function validateNativeText(this: void, next: unknown): Failure | undefined {
+    return isSecret(next) || typeof next === "string" ? undefined : fail("Native text requires a string value");
+}
+
 /** Apply a readable, positive scale to an existing native frame. */
 export function applyFrameScale(this: void, frame: Frame, value: number): void {
     const scale = reveal(value);
@@ -264,7 +308,17 @@ function bindFrameScale(frame: Frame, scope: RuntimeScope, value: Binding<number
     return bind(scope, value, next => applyFrameScale(frame, next));
 }
 
-function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope): Failure | undefined {
+function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope, hint?: FontString): Failure | undefined {
+    function placeHint(left: number, right: number, top: number, bottom: number) {
+        if (hint === undefined) return;
+        hint.ClearAllPoints();
+        hint.SetPoint("TOPLEFT", edit, "TOPLEFT", left, -top);
+        hint.SetPoint("BOTTOMRIGHT", edit, "BOTTOMRIGHT", -right, bottom);
+    }
+    if (hint !== undefined) {
+        const [left, right, top, bottom] = edit.GetTextInsets();
+        placeHint(left, right, top, bottom);
+    }
     if (padding === undefined) return;
     type Insets = readonly [number, number, number, number];
     let original: Insets | undefined;
@@ -276,6 +330,7 @@ function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding
         if (value === undefined) {
             if (original === undefined) return;
             edit.SetTextInsets(...original);
+            placeHint(...original);
             original = undefined;
             previous = undefined;
             return;
@@ -290,6 +345,7 @@ function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding
             original = [nativeLeft, nativeRight, nativeTop, nativeBottom];
         }
         edit.SetTextInsets(left, right, top, bottom);
+        placeHint(left, right, top, bottom);
         previous = insets;
     });
     return observed.ok ? undefined : observed;
@@ -333,25 +389,18 @@ function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle[
             return;
         }
         if (typeof width === "object" && !isSecret(width) && !isSecret(height) && rawequal(width, height)) {
-            return bind(scope, width, value => {
-                if (typeof value !== "number") return;
-                if (!isSecret(value) && Number.isFinite(value) && value >= 0) region.SetSize(value, value);
-                else {
-                    region.SetWidth(value);
-                    region.SetHeight(value);
-                }
-            });
+            return bindOn(scope, width, region, applySquareSize);
         }
     }
     // A percent size needs a flow to resolve against; out of flow it is an auto size.
-    return (width === undefined ? undefined : bind(scope, width, value => {
-        if (typeof value !== "number") return;
-        region.SetWidth(value);
-        const plain = reveal(value);
-        if (plain !== undefined) afterWidth?.(plain);
-    })) ?? (height === undefined ? undefined : bind(scope, height, value => {
-        if (typeof value === "number") region.SetHeight(value);
-    }));
+    const widthFailure = width === undefined ? undefined : afterWidth === undefined ? bindOn(scope, width, region, applyWidth)
+        : bind(scope, width, value => {
+            if (typeof value !== "number") return;
+            region.SetWidth(value);
+            const plain = reveal(value);
+            if (plain !== undefined) afterWidth(plain);
+        });
+    return widthFailure ?? (height === undefined ? undefined : bindOn(scope, height, region, applyHeight));
 }
 
 function placeNativeArtwork(region: Region, parent: FrameParent, props: Layout): false | Failure | undefined {
@@ -447,14 +496,19 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         });
         if (!opacityPaint.ok) return opacityPaint;
     }
-    const applyShown = (shown: boolean) => {
-        if (item === undefined) region.SetShown(shown);
-        else if (!isSecret(shown)) item.visibility(shown);
-    };
     if (props.style?.display === "none") {
         region.SetShown(false);
         return;
     }
+    if (!motion) {
+        // Without motion a region's visibility is one shared write; a layout item reports its own visibility.
+        if (item === undefined && props.shown !== undefined) return bindOn(scope, props.shown, region, applyRegionShown);
+        return;
+    }
+    const applyShown = (shown: boolean) => {
+        if (item === undefined) region.SetShown(shown);
+        else if (!isSecret(shown)) item.visibility(shown);
+    };
     const visibilityTarget = motion && (baseOpacity !== undefined || drawAlpha !== undefined || item !== undefined) ? {
         SetShown(this: object, shown: boolean) { applyShown(shown); },
         SetAlpha(this: object, alpha: number) {
@@ -463,15 +517,15 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
             else drawAlpha();
         },
     } : region;
-    const show = motion ? animateVisibility(visibilityTarget, parent, scope, motion, offset => {
+    const show = animateVisibility(visibilityTarget, parent, scope, motion, offset => {
         if (absoluteOffset !== undefined) {
             absoluteOffset.value = offset;
             return;
         }
         motionOffset = offset;
         if (!skipAnchor) anchor(point ?? "CENTER", x, y + offset);
-    }) : applyShown;
-    if (motion || (item === undefined && props.shown !== undefined)) return bind(scope, props.shown ?? true, show);
+    });
+    return bind(scope, props.shown ?? true, show);
 }
 
 function bindColor(scope: RuntimeScope, color: Binding<string>, environment: StyleEnvironment | undefined,
@@ -640,35 +694,49 @@ function captureStatusBarTint(bar: StatusBar) {
     return () => bar.SetStatusBarColor(red, green, blue, alpha);
 }
 
+/** A plain tint's paint state: 0 write, 1 capture, 2 the painted literal, 3 the restore function once captured. */
+type PlainTint = [NativeStateColor["write"], (this: void) => (() => void) | undefined, string | undefined,
+    ((this: void) => void) | undefined];
+
+function paintPlainTint(this: void, literal: string | undefined, state: PlainTint): void {
+    let restore = state[3];
+    if (restore !== undefined && literal === state[2]) return;
+    let next: ReturnType<typeof readCssColor> = undefined;
+    if (literal !== undefined) next = readCssColor(literal);
+    if (next === undefined) {
+        if (restore !== undefined) restore();
+        state[3] = undefined;
+        state[2] = undefined;
+        return;
+    }
+    if (restore === undefined) restore = state[1]();
+    state[3] = restore;
+    if (restore === undefined) return;
+    state[0](next[0], next[1], next[2], next[3]);
+    state[2] = literal;
+}
+
+function readPlainTint(authored: Binding<string>, environment: StyleEnvironment | undefined): Result<string | undefined> | string | undefined {
+    const value = styleValue(authored, isSecret);
+    if (!value.ok || value.value === undefined) return value;
+    const resolved = resolveStyleValue(value.value, environment);
+    if (!resolved.ok) return resolved;
+    return reveal(resolved.value);
+}
+
+// The paint state decides whether a literal changed, so the binding applies on every run.
+const paintEveryRun = () => false;
+
 function bindPlainTint(scope: RuntimeScope, authored: Binding<string>, environment: StyleEnvironment | undefined,
     setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined): Failure | undefined {
-    let previous: string | undefined;
-    let restore: ((this: void) => void) | undefined;
-    function paint(literal: string | undefined): Failure | undefined {
-        if (restore !== undefined && literal === previous) return undefined;
-        let next: ReturnType<typeof readCssColor> = undefined;
-        if (literal !== undefined) next = readCssColor(literal);
-        if (next === undefined) {
-            if (restore !== undefined) restore();
-            restore = undefined;
-            previous = undefined;
-            return undefined;
-        }
-        if (restore === undefined) restore = captureTint();
-        if (restore === undefined) return undefined;
-        setTint(next[0], next[1], next[2], next[3]);
-        previous = literal;
-        return undefined;
+    const state: PlainTint = [setTint, captureTint, undefined, undefined];
+    if (typeof authored === "string" && !authored.includes("var(")) {
+        paintPlainTint(authored, state);
+        return;
     }
-    if (typeof authored === "string" && !authored.includes("var(")) return paint(authored);
-    return scope.bindEffect(() => {
-        const value = styleValue(authored, isSecret);
-        if (!value.ok) return value;
-        if (value.value === undefined) return paint(undefined);
-        const resolved = resolveStyleValue(value.value, environment);
-        if (!resolved.ok) return resolved;
-        return paint(reveal(resolved.value));
-    });
+    // The getter resolves variables while tracked; the shared paint function runs untracked with the state.
+    const source = derived(() => readPlainTint(authored, environment)) as unknown as Binding<string | undefined>;
+    return bindValue(scope, source, paintPlainTint, paintEveryRun, undefined, state);
 }
 
 function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
@@ -945,11 +1013,12 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
             : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
                 write: (r, g, b, a) => text.SetTextColor(r, g, b, a) })
         ?? content?.watchTransform(scope, changedMetrics)
-        ?? bind(scope, value, next => {
-            if (content === undefined) text.SetText(next);
-            else content.set(next);
-            if (measure !== undefined) flow?.enqueue();
-        }, next => isSecret(next) || typeof next === "string" ? undefined : fail("Native text requires a string value"))
+        ?? (content === undefined && measure === undefined ? bindOn(scope, value, text, applyText, validateNativeText)
+            : bind(scope, value, next => {
+                if (content === undefined) text.SetText(next);
+                else content.set(next);
+                if (measure !== undefined) flow?.enqueue();
+            }, validateNativeText))
         ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options, logical, paint)
         ?? (logical === undefined ? undefined : finishViewNode(scope, logical, node.props.nodeRef));
 }
@@ -989,10 +1058,10 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         const { src: source, texCoords, onSourceChange } = node.props;
         if (texCoords !== undefined) texture.SetTexCoord(...texCoords);
         let mounted = false;
-        const bound = bind(scope, source, value => {
+        const bound = onSourceChange === undefined ? bindOn(scope, source, texture, applyTextureSource) : bind(scope, source, value => {
             if (isSecret(value)) return;
             texture.SetTexture(value);
-            if (mounted) onSourceChange?.(value);
+            if (mounted) onSourceChange(value);
         });
         if (bound !== undefined) return bound;
         mounted = true;
@@ -1016,7 +1085,7 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         if (!applied.ok) return applied;
     }
     if (nativeDesaturated !== undefined) {
-        const desaturated = bind(scope, nativeDesaturated, value => texture.SetDesaturated(value));
+        const desaturated = bindOn(scope, nativeDesaturated, texture, applyDesaturated);
         if (desaturated !== undefined) return desaturated;
     }
     if (verticalGradient !== undefined) {
@@ -1267,14 +1336,11 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
     if (type === "password") edit.SetPassword(true);
     if (maxLetters !== undefined) edit.SetMaxLetters(maxLetters);
     const hint = placeholder !== undefined || skinnedHint ? edit.CreateFontString(undefined, "OVERLAY", "GameFontDisableSmall") : undefined;
-    if (hint !== undefined) {
-        if (styledInput?.unstyled !== true || styledInput.caption.position !== "absolute") {
-            hint.SetPoint("LEFT", edit, "LEFT", 5, 0);
-            hint.SetPoint("RIGHT", edit, "RIGHT", -5, 0);
-            hint.SetJustifyH("LEFT");
-        }
-        hint.SetText(placeholder ?? "");
-    }
+    const insetHint = styledInput?.caption.position === "absolute" ? undefined : hint;
+    insetHint?.SetJustifyH("LEFT");
+    insetHint?.SetJustifyV("MIDDLE");
+    insetHint?.SetWordWrap(false);
+    hint?.SetText(placeholder ?? "");
     let enabled = true;
     const bound = bind(scope, value, next => {
         if (isSecret(next)) return;
@@ -1360,7 +1426,7 @@ function mountEditBox(parent: Frame, node: Element<"editbox">, scope: RuntimeSco
             styledInput === undefined ? undefined : { parent: edit });
         if (styled !== undefined) return styled;
     }
-    const insets = unstyled || styledInput !== undefined ? bindEditInsets(edit, style?.padding, scope) : undefined;
+    const insets = bindEditInsets(edit, unstyled || styledInput !== undefined ? style?.padding : undefined, scope, insetHint);
     if (insets !== undefined) return insets;
     const alignment = bindEditTextAlign(edit, scope, style, liveStyle);
     if (alignment !== undefined) return alignment;

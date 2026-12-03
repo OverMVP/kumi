@@ -4,6 +4,7 @@ import { withReactiveScope } from "../src/reactive-scope";
 import { fail, formatFailure, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
+import { bindActionSlotClick } from "./action-slot-click";
 import { hasCursorAction } from "./cursor";
 import { createEventDispatcher } from "./event-dispatcher";
 import type { Button } from "./frames";
@@ -289,6 +290,8 @@ export function bindSecureActionSlot(button: Button, scope: RuntimeScope, source
     target.SetAttribute("useOnKeyDown", false);
     button.RegisterForClicks("AnyUp");
     button.RegisterForDrag("LeftButton", "RightButton");
+    const click = bindActionSlotClick(target, scope);
+    if (click !== undefined) return click;
 
     let current: number | undefined;
     let pending: number | undefined;

@@ -3,6 +3,8 @@ import { createRuntime } from "../../src/runtime";
 import { fail, ok, type Protect } from "../../src/result";
 import { createScheduler, type Job } from "../../src/scheduler";
 
+declare function collectgarbage(this: void, action: "collect" | "stop" | "restart" | "count"): number;
+
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
 }
@@ -24,6 +26,116 @@ function checkScopeDisposal() {
     const closed = parent.dispose();
     check(!closed.ok && closed.reason === "child cleanup failed", "A parent reports a returned child cleanup failure");
     check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
+}
+
+function checkScopeOwnership() {
+    const runtime = createRuntime(() => () => {});
+    const parent = runtime.scope();
+    const order: string[] = [];
+    parent.onDispose(() => { order.push("first"); });
+    const child = parent.fork();
+    child.onDispose(() => { order.push("child"); });
+    const early = parent.fork();
+    early.onDispose(() => { order.push("early"); });
+    const removed = parent.onDispose(() => { order.push("removed"); });
+    parent.onDispose(() => { order.push("last"); });
+    check(early.dispose().ok && order.join(",") === "early", "A child disposed first runs only its own cleanups");
+    check(removed.ok && removed.value() && !removed.value(), "A cleanup is removed once");
+    check(parent.dispose().ok && order.join(",") === "early,first,child,last",
+        "A parent runs its cleanups and disposes its children in the order they were added");
+    check(!child.isActive() && !child.fork().isActive(), "A disposed parent closes its children and later forks");
+
+    const host = runtime.scope();
+    for (let index = 0; index < 200; index++) host.fork().dispose();
+    const kept = host.fork();
+    let keptRuns = 0;
+    kept.onDispose(() => { keptRuns++; });
+    const churn: ReturnType<typeof host.fork>[] = [];
+    for (let index = 0; index < 100; index++) churn.push(host.fork());
+    let movedRuns = 0;
+    churn[99].onDispose(() => { movedRuns++; });
+    for (let index = 0; index < 99; index++) churn[index].dispose();
+    check(churn[99].dispose().ok && movedRuns === 1, "A child moved by compaction still leaves its parent");
+    check(host.dispose().ok && keptRuns === 1 && movedRuns === 1, "Compaction keeps each child once");
+}
+
+function checkRetainedJobs() {
+    let step: FrameStep | undefined;
+    const stop = () => { step = undefined; };
+    const frames = createFrameScheduler({ start(next) { step = next; return stop; } });
+    let runs = 0;
+    const job = () => { runs++; };
+    const options = { label: "Retained", retain: true };
+    frames.queue("retained", job, options);
+    check(frames.queued("retained") === "normal", "A retained job is queued");
+    check(frames.step() === 0 && runs === 1 && frames.queued("retained") === undefined,
+        "A retained job runs and leaves no queued work");
+    frames.queue("retained", job, options);
+    check(frames.step() === 0 && runs === 2, "A retained job runs again from its kept entry");
+    frames.queue("retained", job, options);
+    frames.cancel("retained");
+    check(frames.step() === 0 && runs === 2 && frames.inspect().jobs.length === 0, "Cancelling a retained job drops it");
+    frames.queue("retained", () => { runs++; return true; }, options);
+    check(frames.step() === 1 && runs === 3, "A sliced retained job stays queued");
+    frames.cancel("retained");
+
+    frames.queue("retained", job, options);
+    step?.();
+    collectgarbage("collect");
+    collectgarbage("stop");
+    const before = collectgarbage("count");
+    for (let index = 0; index < 200; index++) {
+        frames.queue("retained", job, options);
+        step?.();
+    }
+    const grown = collectgarbage("count") - before;
+    collectgarbage("restart");
+    check(runs === 204 && grown < 1, "A retained job queued by the driver again and again allocates nothing");
+}
+
+function checkDriverKeepAlive() {
+    let time = 0;
+    let step: FrameStep | undefined;
+    let starts = 0;
+    const frames = createFrameScheduler({
+        nowMs: () => time,
+        keepAliveMs: 100,
+        start(next) {
+            starts++;
+            step = next;
+            // Like the WoW driver, every start allocates its cancel function.
+            return () => { step = undefined; };
+        },
+    });
+    let runs = 0;
+    const job = () => { runs++; };
+    // The reactive flush is queued like this: a retained key.
+    const options = { retain: true };
+    frames.queue("burst", job, options);
+    check(starts === 1 && step !== undefined, "Work starts the driver");
+    check(step?.() === 0 && runs === 1, "The driver keeps stepping after its last job");
+    time = 50;
+    frames.queue("burst", job, options);
+    check(starts === 1 && step?.() === 0 && runs === 2, "Work within the idle window reuses the running driver");
+    time = 120;
+    check(step?.() === 0, "Each job restarts the idle window");
+    time = 200;
+    check(step?.() === undefined, "The driver stops once the idle window passes");
+    frames.queue("burst", job, options);
+    check(starts === 2, "Later work starts the driver again");
+    step?.();
+
+    collectgarbage("collect");
+    collectgarbage("stop");
+    const before = collectgarbage("count");
+    for (let burst = 0; burst < 200; burst++) {
+        time += 16;
+        frames.queue("burst", job, options);
+        step?.();
+    }
+    const grown = collectgarbage("count") - before;
+    collectgarbage("restart");
+    check(starts === 2 && grown < 1, "Bursts a frame apart keep one driver and allocate nothing");
 }
 
 function createHarness() {
@@ -371,6 +483,9 @@ function checkFaultyFrameObservers() {
 }
 
 checkScopeDisposal();
+checkScopeOwnership();
+checkRetainedJobs();
+checkDriverKeepAlive();
 checkFaultyFrameObservers();
 checkSteadyExternalLoad();
 checkExpensiveReactiveBatch(false);

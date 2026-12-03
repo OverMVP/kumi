@@ -75,6 +75,20 @@ Native input cleanup can continue after the event coordinator closes. Kumi resto
 
 A scope creates its methods, such as `watch` or `onDispose`, the first time they are read, and each method stays bound to its scope. Pass them around detached as before. Do not copy a scope with object spread, which would miss the methods it has not created yet. Use `scopeWith(scope, overrides)` to make a scope object with some members replaced.
 
+A scope keeps what it owns in one list: computed values, effects, `onDispose` callbacks and the scopes `fork()` creates, in the order they were added. Disposing a scope first stops its values and effects, then runs the callbacks and disposes the child scopes in that order. A child disposed first leaves its parent's list. Each `onDispose` call adds an entry, so a function registered twice runs twice.
+
+## Native property bindings
+
+`bindValue(scope, value, apply, equals?, validate?, target?)` writes a static value once or keeps a reactive one applied. Pass the native object as `target` and `apply` receives it as its second argument, so one shared function serves every element and no closure is created per binding:
+
+```ts
+function applyAlpha(this: void, alpha: number, region: Texture) {
+    region.SetAlpha(alpha);
+}
+
+bindValue(scope, opacity, applyAlpha, undefined, undefined, texture);
+```
+
 ## Memory diagnostics
 
 `setMountProfiler({ count, record })` receives every mounted element's kind, class and the heap growth of its own mount, without its children. A frame driver's `measure(label, run)` wraps view mounts and native replacement adapters. Together they show which views and which element classes allocate the most. Both cost heap reads per element, so install them only while measuring.
@@ -85,7 +99,7 @@ A scope creates its methods, such as `watch` or `onDispose`, the first time they
 
 `scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame.
 
-Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
+Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing, and neither does the frame job that runs the flush: it keeps its queue entry between frames, and the frame scheduler restarts its driver with the same step after an idle period. The addon's frame driver keeps its `OnUpdate` handler for half a second after the last job, so updates a few frames apart, as in combat, reuse one running driver. A custom driver opts in with `keepAliveMs`; an idle step only reads the clock. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
 
 `frameLimits` on `startAddon` sets the budget inherited by module views. `maxJobs` counts scheduled jobs, including layout, staged mounts and the reactive flush. The flush starts by checking after four tasks and adjusts the interval between one and 16 tasks based on the time the latest group took.
 

@@ -71,7 +71,7 @@ Use `secureStateHandler` on a JSX frame to host a callback installed through `se
 
 ### Action bar buttons
 
-`<button secureActionSlot={slot} />` uses an action bar slot, as the client's action buttons do. Kumi sets the `action` type with the self, focus and mouseover cast checks. A slot of `undefined` clears the action type, so the button does nothing. Clicks act on release, so pressing to drag never casts. `typerelease` is set but stays inert without a `pressAndHoldAction`. Dragging picks up the action outside combat and honours the Lock Action Bars setting with its pickup modifier. Dropping an action places it. Hovering shows the action tooltip and keeps it current.
+`<button secureActionSlot={slot} />` uses an action bar slot, as the client's action buttons do. Kumi sets the `action` type with the self, focus and mouseover cast checks. A slot of `undefined` clears the action type, so the button does nothing. Clicks act on release, so pressing to drag never casts. `typerelease` is set but stays inert without a `pressAndHoldAction`. Dragging picks up the action outside combat and honours the Lock Action Bars setting with its pickup modifier. Dropping an action places it. Hovering shows the action tooltip and keeps it current. On clients that expose the action kind to restricted handlers, Kumi routes right-clicks on inventory items and clicks on saved transmog outfits through their native secure actions. The handler reads the current slot after paging.
 
 Put the buttons in a `secureStateHandler` frame and page them with `secureActionPaging(header, { buttons, slotsPerPage, macroCondition, onPage })`. The driver sets each button's slot to its position plus the page offset, also in combat, and the button's tooltip and pickup follow it. A paged button needs a valid slot when it mounts and keeps that binding while paged; a change made meanwhile applies when the paging is released. `onPage` reports the selected page so a separate unprotected view can paint the same slots:
 
@@ -139,3 +139,13 @@ Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the c
 ## Color Picker
 
 Use `openColorPicker({ value, onChange, commitOnClose: true })` when accepting a color would recreate a native display. Kumi commits the last swatch on ordinary close. Cancel or opening another picker discards the pending color. `onPreview` can paint a temporary sample and receives the original color when the pending color is discarded. Without `commitOnClose`, Kumi debounces swatch changes and sends the accepted color when the picker closes.
+
+### Native flyouts, panels, and popover placement
+
+Use `bindNativeSpellFlyout(scope, { direction, offset, crossAxisSize, onShow, onHide })` with owned action-slot buttons. It connects them to the shared client popup. Style the visible slots exposed to `onShow` and release any temporary art in `onHide`. The result can contain no controller on a client without the supported native popup.
+
+Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
+
+Use `createFrameTicker(frame, scope, tick)` when an owned frame needs the client's elapsed time on every visible frame. Set it active only during the effect. It releases its script on scope disposal and refuses to replace a different frame script.
+
+Use `readPopoverPlacement(trigger, { contentHeight, borderHeight, gap, screenMargin })` to size a trigger-width popup and flip it within the screen and its nearest scroll viewport. The returned anchor is relative to the trigger. `readScrollViewportSpace` gives the available vertical space in the control's units. `watchScrollRange` tracks content fit, releases the wheel when it fits, and clamps a stale offset after a resize.

@@ -22,6 +22,7 @@ export interface SecureFrameHandle {
     Show(this: object): void;
     Hide(this: object): void;
     IsShown(this: object): boolean;
+    IsUnderMouse(this: object, recursive?: boolean): boolean;
     GetName(this: object): string | undefined;
     GetParent(this: object): SecureFrameHandle | undefined;
     Raise(this: object): void;

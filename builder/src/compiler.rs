@@ -2272,10 +2272,15 @@ impl<'a> Emitter<'a> {
                         writeln!(out, "{pad}end")?;
                     } else {
                         let value = self.expression(indent + 1)?;
-                        writeln!(
-                            out,
-                            "{pad}do local target = {receiver}; target[{key}] = {value} end"
-                        )?;
+                        if simple_name(&receiver) && plain_value(&value) {
+                            // Neither side can run code, so the target needs no snapshot before the value.
+                            writeln!(out, "{pad}{receiver}[{key}] = {value}")?;
+                        } else {
+                            writeln!(
+                                out,
+                                "{pad}do local target = {receiver}; target[{key}] = {value} end"
+                            )?;
+                        }
                     }
                 }
                 ("table-write", []) => {
@@ -2288,7 +2293,13 @@ impl<'a> Emitter<'a> {
                     let target = self.expression(indent + 1)?;
                     let offset = self.expression(indent + 1)?;
                     let value = self.expression(indent + 1)?;
-                    writeln!(out, "{pad}do local target = {target}; local index = ({offset}) + 1; target[index] = {value} end")?;
+                    match offset.parse::<u32>() {
+                        // A literal slot of a named tuple written from a name or literal: a direct store.
+                        Ok(slot) if simple_name(&target) && plain_value(&value) => {
+                            writeln!(out, "{pad}{target}[{}] = {value}", u64::from(slot) + 1)?;
+                        }
+                        _ => writeln!(out, "{pad}do local target = {target}; local index = ({offset}) + 1; target[index] = {value} end")?,
+                    }
                 }
                 ("effect", []) => {
                     let (operation, operands) = self.record()?;
@@ -3466,6 +3477,13 @@ fn simple_name(expression: &str) -> bool {
     bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         && !matches!(expression, "nil" | "true" | "false")
+}
+
+/// A value whose evaluation runs no code: a bare name, a literal, nil or a boolean.
+fn plain_value(expression: &str) -> bool {
+    simple_name(expression)
+        || simple_literal(expression)
+        || matches!(expression, "nil" | "true" | "false")
 }
 
 /// A number or plain string literal.
