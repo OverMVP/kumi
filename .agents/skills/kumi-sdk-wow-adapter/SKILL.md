@@ -13,3 +13,5 @@ description: Add or change a WoW-facing API in the Kumi SDK - a readable operati
 6. Write it in the compiler's subset. Iterate owned collections; cast metadata arrays to `OwnedReadonlyArray`; no RegExp; no circular imports (`start-addon.ts` must not be imported by modules it imports).
 7. Add a Lua fixture under `tests/lua` with mocks for the game calls (kumi-sdk-test skill).
 8. Document it in `docs/` and use it in the starter if it replaces hand-written code there.
+
+Keep per-element and per-update costs low: bind values with `bindValue` (it registers through `scope.bindEffect` and keeps its state in a tuple), avoid closures and tables created on every update, and do not copy a scope with object spread (`scopeWith`). Check memory with `tests/lua/reactive-bench.ts` when the adapter runs per region.

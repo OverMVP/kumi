@@ -1,9 +1,29 @@
+-- A class without accessors, whose ancestors have none either, indexes its methods table directly: a method call is
+-- a table lookup and a field write is a raw write. Accessors need the functions below.
+local function plainPrototype(prototype)
+    return prototype ~= nil and type(prototype.__index) == "table"
+end
+
+local function baseIndex(base, self, key)
+    local index = base.__index
+    if type(index) == "table" then return index[key] end
+    return index(self, key)
+end
+
+local function baseNewIndex(base, self, key, value)
+    local write = base.__newindex
+    if write then write(self, key, value) else rawset(self, key, value) end
+end
+
 local classPrototype = function(methods, getters, setters, base)
+    local plain = next(getters) == nil and next(setters) == nil
     if base then
         local ancestors = { [base] = true }
         if base.kumiAncestors then
             for ancestor in pairs(base.kumiAncestors) do ancestors[ancestor] = true end
         end
+        -- The methods table inherits the base methods through its metatable (see classValue).
+        if plain and plainPrototype(base) then return { kumiAncestors = ancestors, __index = methods } end
         return {
             kumiAncestors = ancestors,
             __index = function(self, key)
@@ -11,7 +31,7 @@ local classPrototype = function(methods, getters, setters, base)
                 if getter then return (getter(self)) end
                 local method = rawget(methods, key)
                 if method ~= nil or setters[key] ~= nil then return method end
-                return base.__index(self, key)
+                return baseIndex(base, self, key)
             end,
             __newindex = function(self, key, value)
                 local setter = setters[key]
@@ -22,11 +42,12 @@ local classPrototype = function(methods, getters, setters, base)
                 elseif rawget(methods, key) ~= nil then
                     rawset(self, key, value)
                 else
-                    base.__newindex(self, key, value)
+                    baseNewIndex(base, self, key, value)
                 end
             end,
         }
     end
+    if plain then return { __index = methods } end
     return {
         __index = function(self, key)
             local getter = getters[key]

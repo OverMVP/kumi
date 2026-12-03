@@ -65,7 +65,8 @@ export function mountModuleReplacements(this: void, runtime: Runtime, owner: Run
         for (const adapter of adapters) {
             if (!owner.isActive()) break;
             const index = attempted++;
-            const disabled = runAdapter(id, index, "disable", adapter.disable);
+            const disable = () => runAdapter(id, index, "disable", adapter.disable);
+            const disabled = owner.frameJobs.measure?.("Disable native " + id + " adapter " + String(index + 1), disable) ?? disable();
             if (!disabled.ok) return disabled;
         }
         return result;

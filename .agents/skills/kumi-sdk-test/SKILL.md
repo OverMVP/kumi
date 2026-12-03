@@ -12,7 +12,9 @@ npm run test:lua -- --require-lua              # every fixture in tests/lua
 npm run test:lua -- --require-lua tests/lua/setup-store.ts   # one fixture
 ```
 
-Lua needs `lua5.1`, `luajit`, or Python with lupa (`KUMI_PYLIBS` points to its folder).
+Lua needs `lua5.1`, `luajit`, or Python with lupa (`KUMI_PYLIBS` points to its folder). The runner rebuilds `kumi-pack` with Cargo; after a change in `builder/src`, make sure that rebuild ran before trusting the results.
+
+Performance fixtures print numbers instead of failing: `tests/lua/reactive-bench.ts` (retained memory, mount garbage, frames per update), `tests/lua/getter-bindings.ts`, `tests/lua/element-node-budget.ts`, `tests/lua/layout-budget.ts`. Compare them before and after a change to the reactive core, the scheduler or the view.
 
 ## Write a Lua fixture
 
@@ -39,7 +41,8 @@ print("topic: " + checks + " checks passed");
 ```
 
 - In test mode every `declare function`/`declare const` in the test file binds to a Lua global. Define mocks with `loadstring`.
-- Reactive work runs on the frame driver. Pass a driver to `createRuntime` and step it to flush watchers (see `tests/lua/setup-store.ts`).
+- Reactive work runs on the frame driver in one flush per frame. Pass a driver to `createRuntime` and step it to flush watchers (see `tests/lua/setup-store.ts`).
+- Mock WoW regions with one shared method table and per-region fields (see `tests/lua/reactive-bench.ts`), so the mock does not dominate memory numbers.
 - Write the fixture in the compiler's subset: top-level classes, owned collections, no RegExp.
 
 ## Unit tests

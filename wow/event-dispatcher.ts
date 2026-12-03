@@ -22,6 +22,14 @@ export type EventDispatcherFrame = Pick<Frame, "IsEventRegistered" | "Unregister
         event: WoWEvent, ...payload: unknown[]) => void): void;
 };
 
+export interface EventDispatchTiming {
+    /** Restrict the measured deliveries by their registered event names. */
+    readonly events?: Readonly<Partial<Record<WoWEvent, true>>>;
+    /** Return a timestamp to measure a delivery, or undefined to leave it unmeasured. */
+    begin?(this: void, event: WoWEvent): number | undefined;
+    end(this: void, event: WoWEvent, startedAt: number): void;
+}
+
 interface Listener {
     dispatch?: Dispatch;
 }
@@ -40,13 +48,19 @@ function report(problem: unknown) {
     protectNative(() => api.geterrorhandler()(problem));
 }
 
-function createChannel(makeFrame: (this: void) => EventDispatcherFrame): Result<Channel> {
+function createChannel(makeFrame: (this: void) => EventDispatcherFrame, timing?: EventDispatchTiming): Result<Channel> {
     const listeners = new Map<WoWEvent, OwnedSet<Listener>>() as OwnedMap<WoWEvent, OwnedSet<Listener>>;
     const [success, frame] = protectNative(() => {
         const native = makeFrame();
         native.SetScript("OnEvent", (_, event, ...payload) => {
             const list = listeners.get(event);
             if (list === undefined || list.size === 0) return;
+            const begin = timing?.begin;
+            let startedAt: number | undefined;
+            if (begin !== undefined && (timing?.events === undefined || timing.events[event] === true)) {
+                const [measured, start] = protectNative(begin, event);
+                if (measured) startedAt = start;
+            }
             const single = list.size === 1;
             const delivery: Iterable<Listener> = single ? list : [...list];
             for (const listener of delivery) {
@@ -58,6 +72,7 @@ function createChannel(makeFrame: (this: void) => EventDispatcherFrame): Result<
                 // New listeners join the next native delivery, even when the first callback adds one.
                 if (single) break;
             }
+            if (timing !== undefined && startedAt !== undefined) protectNative(timing.end, event, startedAt);
         });
         return native;
     });
@@ -113,7 +128,8 @@ function groupUnits(options?: EventOptions): Result<OwnedArray<OwnedArray<string
  * Host profiling labels and coalesced payloads remain features of the legacy adapter.
  */
 export function createEventDispatcher(this: void,
-    makeFrame: (this: void) => EventDispatcherFrame = () => createFrame("Frame") as Frame & EventDispatcherFrame): EventApi {
+    makeFrame: (this: void) => EventDispatcherFrame = () => createFrame("Frame") as Frame & EventDispatcherFrame,
+    timing?: EventDispatchTiming): EventApi {
     const channels = new Map<string, Channel>();
     return createScopedEvents(<E extends WoWEvent>(_owner: EventScope, event: E,
         handler: (this: void, event: E, ...payload: WoWEventMap[E]) => void, options?: EventOptions): Result<Cancel> => {
@@ -137,7 +153,7 @@ export function createEventDispatcher(this: void,
             const key = units.length === 0 ? "" : `${units[0].length}:${units.join("")}`;
             let channel = channels.get(key);
             if (channel === undefined) {
-                const created = createChannel(makeFrame);
+                const created = createChannel(makeFrame, timing);
                 if (!created.ok) {
                     cancel();
                     return created;

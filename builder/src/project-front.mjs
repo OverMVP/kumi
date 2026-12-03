@@ -100,7 +100,19 @@ async function checkedProgram() {
         const source = transformSecureSnippets(ts, path, file.text, { program: original, isMarkerSymbol: secureSnippetMarker });
         if (source !== undefined) changes.set(canonical(path), source);
     }
-    const secured = changes.size ? ts.createProgram(paths, options, host) : original;
+    const firstSecured = changes.size ? ts.createProgram(paths, options, host) : original;
+    // Inline computed bindings become getter refs while the type checker still matches the source text.
+    const { transformJsxGetters } = await frontend("jsx-getters");
+    let derivedBindings = false;
+    for (const path of candidates) {
+        const file = firstSecured.getSourceFile(path);
+        if (file === undefined) continue;
+        const source = transformJsxGetters(ts, path, file.text, { program: firstSecured, isComputedSymbol: computedMarker });
+        if (source === undefined) continue;
+        derivedBindings = true;
+        changes.set(canonical(path), source);
+    }
+    const secured = derivedBindings ? ts.createProgram(paths, options, host) : firstSecured;
     let rewritten = false;
     for (const path of candidates) {
         const file = secured.getSourceFile(path);
@@ -116,6 +128,12 @@ async function checkedProgram() {
     const lowered = rewritten ? ts.createProgram(paths, options, host) : secured;
     if (lowered !== original) diagnostics(ts.getPreEmitDiagnostics(lowered));
     return lowered;
+}
+
+function computedMarker(symbol) {
+    const declaration = symbol?.valueDeclaration;
+    return symbol?.name === "computed" && declaration && ts.isFunctionDeclaration(declaration)
+        && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "src/reactive-scope.ts";
 }
 
 function secureSnippetMarker(symbol) {
@@ -325,17 +343,36 @@ function reference(symbol, node) {
 function luaAlwaysTruthy(input) {
     const type = nativeBase(input);
     if (type.isUnion()) return type.types.every(luaAlwaysTruthy);
-    if (type.isIntersection()) return type.types.some(luaAlwaysTruthy);
+    if (type.isIntersection()) {
+        return !type.types.some(part => part.flags & T.BooleanLike) && type.types.some(luaAlwaysTruthy);
+    }
     if (type.flags & (T.Any | T.Unknown | T.Null | T.Undefined | T.Void | T.Never | T.BooleanLike | T.TypeParameter)) return false;
-    return Boolean(type.flags & (T.NumberLike | T.StringLike | T.BigIntLike | T.ESSymbolLike | T.Object | T.NonPrimitive))
-        || type.getCallSignatures().length > 0;
+    return Boolean(type.flags & (T.NumberLike | T.StringLike | T.BigIntLike | T.ESSymbolLike)) || luaTableValue(type);
+}
+
+function secretBranded(type) {
+    return type.getProperties().some(property => String(property.escapedName).startsWith("__@secret"));
+}
+
+/** Structural object types can include booleans through shared methods such as toString. */
+function luaTableValue(type) {
+    return Boolean(type.flags & (T.Object | T.NonPrimitive)) && !secretBranded(type)
+        && !checker.isTypeAssignableTo(checker.getFalseType(), type);
 }
 
 function luaNullishOr(type) {
     if (type.isUnion()) return type.types.every(luaNullishOr);
-    // Keep branded/opaque, generic and false-capable types on the nil-check path.
+    if (type.isIntersection()) {
+        return !type.types.some(part => (part.flags & T.BooleanLike) || secretBranded(part)) && type.types.some(luaNullishOr);
+    }
+    if (type.flags & T.TypeParameter) {
+        const constraint = checker.getBaseConstraintOfType(type);
+        return constraint !== undefined && constraint !== type && luaNullishOr(constraint);
+    }
+    // Keep opaque, unconstrained generic and false-capable types on the nil-check path.
     return Boolean(type.flags & (T.NumberLike | T.StringLike | T.Null | T.Undefined | T.Void))
-        || type.flags === T.BooleanLiteral && type.intrinsicName === "true";
+        || type.flags === T.BooleanLiteral && type.intrinsicName === "true"
+        || luaTableValue(type);
 }
 
 function luaTruthValue(input) {
@@ -1076,6 +1113,59 @@ function knownPresent(type) {
     return alternatives.every(value => !(value.flags & (T.Null | T.Undefined | T.Any | T.Unknown | T.TypeParameter | T.Void)));
 }
 
+function precedingConstInitializer(node) {
+    if (!ts.isIdentifier(node)) return undefined;
+    const declaration = valueSymbol(node)?.valueDeclaration;
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)
+        || !declaration.initializer || !ts.isVariableDeclarationList(declaration.parent)
+        || !(declaration.parent.flags & ts.NodeFlags.Const)) return undefined;
+    const statement = declaration.parent.parent;
+    if (!ts.isVariableStatement(statement)) return undefined;
+    const block = statement.parent;
+    if (!ts.isBlock(block) && !ts.isSourceFile(block)) return undefined;
+    // A closure can run before an earlier textual initializer. Follow only reads dominated by it.
+    for (let ancestor = node; ancestor.parent; ancestor = ancestor.parent) {
+        if (ts.isFunctionLike(ancestor)) return undefined;
+        if (ancestor.parent === block) {
+            return statement.end <= ancestor.getStart() ? declaration.initializer : undefined;
+        }
+    }
+}
+
+const luaValueIsPresent = 1;
+const luaValueIsNotClass = 2;
+const ordinaryLuaValue = luaValueIsPresent | luaValueIsNotClass;
+const knownLuaValues = new WeakMap();
+
+function luaValueFacts(node) {
+    const known = knownLuaValues.get(node);
+    if (known !== undefined) return known;
+    const facts = computeLuaValueFacts(node);
+    knownLuaValues.set(node, facts);
+    return facts;
+}
+
+function computeLuaValueFacts(node) {
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
+        || ts.isSatisfiesExpression(node)) return luaValueFacts(node.expression);
+    if (ts.isNumericLiteral(node) || ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)
+        || ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)
+        || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isTypeOfExpression(node)
+        || node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) return ordinaryLuaValue;
+    if (node.kind === K.NullKeyword || node.kind === K.VoidExpression) return luaValueIsNotClass;
+    if (ts.isPrefixUnaryExpression(node) && (node.operator === K.ExclamationToken
+        || node.operator === K.MinusToken && ts.isNumericLiteral(node.operand))) return ordinaryLuaValue;
+    if (ts.isConditionalExpression(node)) {
+        const thenFacts = luaValueFacts(node.whenTrue);
+        return thenFacts === 0 ? 0 : thenFacts & luaValueFacts(node.whenFalse);
+    }
+    if (ts.isNewExpression(node) && (rawTableConstruction(node) || collectionConstructor(node))) return ordinaryLuaValue;
+    if (ts.isCallExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain) && node.arguments.length === 1
+        && ["keys", "entries", "values"].some(name => standardMember(node.expression, "Object", name))) return ordinaryLuaValue;
+    const initializer = precedingConstInitializer(node);
+    return initializer ? luaValueFacts(initializer) : 0;
+}
+
 function nativeMultiCall(node) {
     return ts.isCallExpression(node) && !(node.flags & ts.NodeFlags.OptionalChain)
         && hasNativeMultiReturn(node, checker.getTypeAtLocation(node));
@@ -1786,10 +1876,11 @@ function call(node, mode = "scalar") {
                 expression(target);
                 return expression(source);
             }
-            denseValue(node.arguments[0]);
-            emit("array-push");
+            const value = node.arguments[0];
+            denseValue(value);
+            emit(luaValueFacts(value) & luaValueIsPresent ? "array-push-present" : "array-push");
             expression(target);
-            return expression(node.arguments[0]);
+            return expression(value);
         }
         if (method === "push" && node.arguments.every(argument => !ts.isSpreadElement(argument))) {
             for (const argument of node.arguments) denseValue(argument);
@@ -2507,7 +2598,8 @@ function expression(node) {
         return expression(node.expression);
     }
     if (ts.isConditionalExpression(node)) {
-        emit(luaAlwaysTruthy(checker.getTypeAtLocation(node.whenTrue)) ? "select-truthy" : "select");
+        emit(luaAlwaysTruthy(checker.getTypeAtLocation(node.whenTrue)) ? "select-truthy"
+            : luaAlwaysTruthy(checker.getTypeAtLocation(node.whenFalse)) ? "select-else-truthy" : "select");
         booleanCondition(node.condition);
         expression(node.whenTrue);
         expression(node.whenFalse);
@@ -2578,10 +2670,17 @@ function expression(node) {
             const comparison = op === K.EqualsEqualsEqualsToken ? "==" : "~=";
             const typeOf = ts.isTypeOfExpression(node.left) ? node.left : node.right;
             const name = typeOf === node.left ? node.right : node.left;
-            if (ts.isTypeOfExpression(typeOf) && ts.isStringLiteralLike(name)
-                && ["boolean", "number", "string", "undefined"].includes(name.text)) {
-                emit("primitive-type-test", comparison, name.text === "undefined" ? "nil" : name.text);
-                return expression(typeOf.expression);
+            if (ts.isTypeOfExpression(typeOf) && ts.isStringLiteralLike(name)) {
+                const operand = typeOf.expression;
+                if (["boolean", "number", "string", "undefined"].includes(name.text)) {
+                    emit("primitive-type-test", comparison, name.text === "undefined" ? "nil" : name.text);
+                    return expression(operand);
+                }
+                // Structural annotations can also describe the static members of a compiled class table.
+                if (name.text === "object" && (luaValueFacts(operand) & luaValueIsNotClass)) {
+                    emit("primitive-type-test", comparison, "table");
+                    return expression(operand);
+                }
             }
             emit("binary", comparison);
         } else if ([K.MinusToken, K.AsteriskToken, K.AsteriskAsteriskToken, K.SlashToken, K.PercentToken, K.LessThanToken,

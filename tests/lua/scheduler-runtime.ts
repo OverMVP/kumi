@@ -1,4 +1,4 @@
-import { createFrameScheduler, type FrameStep } from "../../src/frame-scheduler";
+import { createFrameScheduler, type FrameDriver, type FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
 import { fail, ok, type Protect } from "../../src/result";
 import { createScheduler, type Job } from "../../src/scheduler";
@@ -62,12 +62,36 @@ function checkSteadyExternalLoad() {
     for (let pulse = 1; pulse <= 300; pulse++) {
         for (const job of jobs) scheduler.queue(job);
         frame();
-        check(order.length === pulse * 6, "Each frame processes six reactive jobs during sustained load");
+        check(order.length === pulse * jobs.length, "One reactive flush runs every queued job within the frame budget");
     }
     drain();
-    check(failures.length === 0 && order.length === 1804, "Sustained external invalidations retain every pending job");
+    check(failures.length === 0 && order.length === 3000, "Sustained external invalidations retain every pending job");
     check(order.slice(0, 12).every((index, position) => index === position % jobs.length),
         "Already queued jobs retain their places ahead of newly queued jobs");
+}
+
+function checkExpensiveReactiveBatch(cascade: boolean) {
+    let now = 0;
+    let finished = false;
+    const order: number[] = [];
+    const scheduler = createScheduler(() => () => {}, undefined, undefined, {
+        maxJobs: 512,
+        driver: { start: () => () => {}, nowMs: () => now, inCombat: () => true },
+    });
+    const queueBatch = () => {
+        for (let index = 0; index < 24; index++) scheduler.queue(() => {
+            order.push(index);
+            now += 0.25;
+        });
+    };
+    if (cascade) scheduler.queue(queueBatch);
+    else queueBatch();
+    scheduler.nextTick(() => { finished = true; });
+    scheduler.frames.step();
+    check(order.length === 8 && now === 2 && !finished, "Expensive bindings yield at the combat budget");
+    for (let frame = 0; frame < 4; frame++) scheduler.frames.step();
+    check(finished && order.length === 24 && order.every((value, index) => value === index),
+        "A sliced batch preserves update order and releases nextTick after the last binding");
 }
 
 function checkSteadyDerivedLoad() {
@@ -113,19 +137,21 @@ function checkFiniteFanout() {
 function checkExternalRefresh() {
     const { scheduler, failures, frame, drain } = createHarness();
     let runs = 0;
+    let limit = 90;
     let ticks = 0;
     function repeat() {
-        if (++runs < 150) scheduler.queue(repeat);
+        if (++runs < limit) scheduler.queue(repeat);
     }
 
     scheduler.queue(repeat);
     scheduler.nextTick(() => { ticks++; });
-    for (let frameNumber = 0; frameNumber < 75; frameNumber++) frame();
-    check(runs === 75 && ticks === 0, "The pending continuation holds next-tick callbacks");
+    frame();
+    check(runs === 90 && failures.length === 0, "A cascade below the settle limit finishes in one flush");
+    limit = 180;
     scheduler.queue(repeat);
     drain();
-    check(failures.length === 0 && runs === 150 && ticks === 1,
-        "A fresh invalidation refreshes an already queued effect while retaining its next-tick dependency");
+    check(failures.length === 0 && runs === 180 && ticks === 1,
+        "An external invalidation starts a new causal chain and next tick still runs once");
 }
 
 function checkTickUnderExternalLoad() {
@@ -283,6 +309,26 @@ function checkInheritedFrameBudget() {
     check(Number.isNaN(frames.remainingMs()), "An invalid parent clock remains invalid");
 }
 
+const protect: Protect = run => ok(run());
+
+function checkRuntimeFrameLimits() {
+    let step: FrameStep | undefined;
+    const driver: FrameDriver = {
+        nowMs: () => 0,
+        start(next: FrameStep) {
+            step = next;
+            return () => { step = undefined; };
+        },
+    };
+    const runtime = createRuntime(() => () => undefined, () => undefined, protect, { driver, maxJobs: 20 });
+    let runs = 0;
+    for (let index = 0; index < 30; index++) runtime.frameJobs.queue(index, () => { runs++; });
+    step?.();
+    check(runs === 20 && runtime.frameLimits.maxJobs === 20, "A runtime runs its configured jobs per frame and exposes its limits");
+    const fallback = createRuntime(() => () => undefined, () => undefined, protect, { driver });
+    check(fallback.frameLimits.maxJobs === undefined, "A runtime without limits keeps the scheduler defaults");
+}
+
 function checkFaultyFrameObservers() {
     const observed: string[] = [];
     let runs = 0;
@@ -293,13 +339,14 @@ function checkFaultyFrameObservers() {
             return fail(String(reason));
         }
     };
+    function report(failure: { reason: string }) {
+        observed.push(failure.reason);
+        throw new Error("broken reporting");
+    }
     const frames = createFrameScheduler({
         start: () => () => {},
         onJob: () => { throw new Error("broken measurements"); },
-    }, {}, failure => {
-        observed.push(failure.reason);
-        throw new Error("broken reporting");
-    }, protect);
+    }, {}, report, protect);
     frames.queue("failure", () => fail("failed task"));
     frames.queue("success", () => { runs++; });
     check(frames.step() === 0 && runs === 1, "Faulty diagnostics do not interrupt other jobs in a frame");
@@ -307,11 +354,27 @@ function checkFaultyFrameObservers() {
     check(frames.step() === 0 && runs === 2, "The scheduler still dispatches the next frame after a diagnostic failure");
     check(observed[0] === "failed task" && observed[1]?.includes("broken measurements"),
         "The original error and the diagnostic error reach the reporter");
+
+    const reactiveErrorsAt = observed.length;
+    const scheduler = createScheduler(() => () => {}, report, protect);
+    let completed = 0;
+    scheduler.queue(() => fail("failed reactive task"));
+    scheduler.queue(() => { completed++; });
+    scheduler.nextTick(() => { completed++; });
+    scheduler.frames.step();
+    scheduler.frames.step();
+    check(completed === 2 && observed[reactiveErrorsAt] === "failed reactive task",
+        "A throwing reporter leaves remaining reactive work and nextTick runnable");
+    scheduler.queue(() => { completed++; });
+    scheduler.frames.step();
+    check(completed === 3, "The scheduler still queues a new reactive flush");
 }
 
 checkScopeDisposal();
 checkFaultyFrameObservers();
 checkSteadyExternalLoad();
+checkExpensiveReactiveBatch(false);
+checkExpensiveReactiveBatch(true);
 checkSteadyDerivedLoad();
 checkFiniteFanout();
 checkExternalRefresh();
@@ -320,3 +383,4 @@ checkTickOrder();
 checkCycles();
 checkSharedFrameBudget();
 checkInheritedFrameBudget();
+checkRuntimeFrameLimits();

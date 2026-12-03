@@ -91,3 +91,18 @@ test("packages native binding commands at the addon root", async t => {
     await buildProject(workspace, config, "16001", pack);
     assert.equal(existsSync(output), false);
 });
+
+test("uses the dev entry only when building in dev mode", async t => {
+    const workspace = mkdtempSync(join(tmpdir(), "kumi-dev-entry-"));
+    t.after(() => rmSync(workspace, { recursive: true, force: true }));
+    const config = { ...project, plugins: [], devEntry: join(workspace, "src", "app", "main.dev.ts") };
+    const output = join(workspace, "build", "addons", project.name, project.name + ".lua");
+    const pack = args => writeFileSync(join(workspace, args[args.indexOf("--compile-output") + 1]), args[1]);
+
+    await buildProject(workspace, config, "16001", pack, "dev");
+    assert.equal(readFileSync(output, "utf8"), "src/app/main.dev.ts");
+    await buildProject(workspace, config, "16001", pack);
+    assert.equal(readFileSync(output, "utf8"), "src/app/main.ts");
+    await assert.rejects(() => buildProject(workspace, { ...config, devEntry: undefined }, "16001", pack, "dev"), /set devEntry/u);
+    assert.equal(readFileSync(output, "utf8"), "src/app/main.ts");
+});

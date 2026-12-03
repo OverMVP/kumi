@@ -1,6 +1,7 @@
-import { createElement, jsxMap, ref, type Result } from "../../src";
+import { createElement, jsxMap, ref, type Result, type StyleClass } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
+import { resolveStyleClasses } from "../../src/style-classes";
 import { createEvents } from "../../wow/events";
 import type { FrameParent } from "../../wow/frames";
 import { api, type LuaMultiReturn } from "../../wow/native";
@@ -219,6 +220,25 @@ function summarize(stages: readonly Stage[], read: (this: void, sample: Stage) =
     return rounded(values[Math.floor(values.length / 2)]) + " min=" + rounded(values[0]) + " max=" + rounded(values[values.length - 1]);
 }
 
+function directStyleClasses() {
+    const tile: StyleClass = {
+        className: "tile", width: 20,
+        stateStyles: [{ when: ["hover"], paint: { opacity: 0.8 } }],
+        mediaStyles: [{ when: { minWidth: "400px" }, style: { width: 40 } }],
+    };
+    const first = resolveStyleClasses(tile);
+    tile.width = 30;
+    const second = resolveStyleClasses(tile);
+    first.style.width = 10;
+    check(second.className === "tile" && second.style.width === 30 && tile.width === 30,
+        "Single-class resolution sees current input and isolates the result per element");
+    check(second.style.stateStyles !== tile.stateStyles && second.style.stateStyles?.[0] === tile.stateStyles?.[0],
+        "Single-class resolution copies the state array but retains its variants");
+    check(second.style.mediaStyles !== tile.mediaStyles && second.style.mediaStyles?.[0] === tile.mediaStyles?.[0],
+        "Single-class resolution copies the media array but retains its variants");
+}
+
+directStyleClasses();
 for (let pass = 0; pass < warmups; pass++) run();
 const timings = Array.from({ length: samples }, () => run());
 print("element-node-budget elements=" + elements + " keyed=" + keyedCount + " nested_leaves=" + nestedLeaves

@@ -86,13 +86,15 @@ export async function checkAddon(workspace, args, pack, run) {
 }
 
 export async function buildAddon(workspace, args, pack) {
-    const { values } = parseArgs({ args, options: { target: { type: "string" }, toc: { type: "string" } } });
+    const { values } = parseArgs({ args, options: { target: { type: "string" }, toc: { type: "string" }, mode: { type: "string" } } });
     const target = values.target ?? "retail";
+    const mode = values.mode ?? "release";
     if (target !== "retail" && target !== "forever") throw new Error("Expected --target retail or --target forever");
+    if (mode !== "dev" && mode !== "release") throw new Error("Expected --mode dev or --mode release");
     if (values.toc !== undefined && (!/^[1-9][0-9]*$/u.test(values.toc) || !Number.isSafeInteger(Number(values.toc)))) {
         throw new Error("Expected a positive interface number after --toc");
     }
     const project = await readProject(workspace);
     const styles = prepareProject(workspace, project, pack);
-    await buildProject(workspace, { ...project, ...styles }, interfaceFor(project, target, values.toc), pack);
+    await buildProject(workspace, { ...project, ...styles }, interfaceFor(project, target, values.toc), pack, mode);
 }

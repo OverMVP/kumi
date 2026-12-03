@@ -25,7 +25,7 @@ For protected UI beyond a single `secureAction` button, `@kumi/wow` has builders
 | `secureClickPassthrough(button, options)` | Forward a click once. |
 | `stateDriver(frame, state, macroCondition)` | Show, hide or switch state with a macro condition such as `[combat]`. |
 | `createSecureGroupHeader(parent, layout)` | Prepare native party, raid or party-pet buttons outside combat. Read visible unit tokens in native slot order while the client manages roster changes in combat. |
-| `secureActionPaging(header, options)` | Page an action bar. |
+| `secureActionPaging(header, options)` | Page an action bar. `onPage` reports the selected page for unprotected visuals. |
 | `secureOverrideBindings(owner, clicks)` | Bind keys to buttons. |
 | `secureSnippet(body, options)` | A restricted Lua snippet, compiled at build time. |
 
@@ -43,9 +43,9 @@ Each returns a `Result` with `dispose()`.
 
 ## Native hooks
 
-Use `attachNameplateVisual(frame, unit, carrier)` to parent a mounted `nativeRelativeLayout` root to the carrier the client currently reports for that unit. An addon can then set its own anchor with `anchorNativeRegion` without measuring the native carrier. The client can refuse the move. Keep the stock layer available until attachment and replacement paint both succeed.
+Use `attachNameplateVisual(frame, unit, carrier)` to parent a mounted `nativeRelativeLayout` root to the carrier the client currently reports for that unit. An addon can then set its own anchor with `anchorNativeRegion` without measuring the native carrier. Reparenting preserves the levels of readable, unprotected descendants and leaves inaccessible descendants to the client. Use `isNameplateVisualAvailable(frame)` to check a pooled visual after an attachment failure. Keep the stock layer available until attachment and replacement paint both succeed.
 
-`hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. They stop with the scope.
+`hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. `hookSecureFunction("ActionButtonDown", handler)` observes a global function. They stop with the scope.
 
 ## Unit cast identity
 
@@ -71,6 +71,28 @@ Elements also take `tooltip`, `onClickOutside` and `onDismiss`. For these, creat
 
 Native input cleanup can continue after the event coordinator closes. Kumi restores protected frame input through a live scope and waits until combat ends when needed.
 
+## Scope objects
+
+A scope creates its methods, such as `watch` or `onDispose`, the first time they are read, and each method stays bound to its scope. Pass them around detached as before. Do not copy a scope with object spread, which would miss the methods it has not created yet. Use `scopeWith(scope, overrides)` to make a scope object with some members replaced.
+
+## Memory diagnostics
+
+`setMountProfiler({ count, record })` receives every mounted element's kind, class and the heap growth of its own mount, without its children. A frame driver's `measure(label, run)` wraps view mounts and native replacement adapters. Together they show which views and which element classes allocate the most. Both cost heap reads per element, so install them only while measuring.
+
+`tests/lua/reactive-bench.ts` mounts 150 action-button-shaped elements on WoW mocks and prints retained memory, mount garbage and the frames each update needs. Run it before and after a change to the reactive core or the view.
+
 ## Scheduling
 
 `scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame.
+
+Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
+
+`frameLimits` on `startAddon` sets the budget inherited by module views. `maxJobs` counts scheduled jobs, including layout, staged mounts and the reactive flush. The flush starts by checking after four tasks and adjusts the interval between one and 16 tasks based on the time the latest group took.
+
+```ts
+startAddon(AppModule, { frameLimits: { maxJobs: 16, budgetMs: 4 } });
+```
+
+Development builds can pass `eventTiming` to `startAddon` to measure deliveries on the default native dispatcher. Set `events` to the event names to observe. Return a timestamp from `begin(event)`, then record it in `end(event, startedAt)`. Clear `begin` to pause measurements. The hooks receive the event name and timing. The dispatcher isolates hook failures from the handlers and applies timing in place without forwarding another copy of the arguments.
+
+A driver's optional `measure(label, run)` wraps the same spans, for example to sample memory around each view mount. The frame driver's optional `onJob` observer also receives time spent mounting module views and applying native replacement adapters. Module IDs and manifest positions identify these spans. View refresh jobs report the same module and view identifiers. These measurements may be nested inside event or frame job timings.

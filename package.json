@@ -1,10 +1,12 @@
 {
   "name": "@overmvp/kumi",
-  "version": "0.6.0",
-  "description": "TypeScript and TSX framework with a native Lua 5.1 compiler for World of Warcraft Retail addons",
+  "version": "0.7.0",
+  "description": "Write World of Warcraft addons in TypeScript and TSX: components, stores and modules compiled to allocation-free Lua 5.1 for Retail and Forever clients",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
-  "keywords": ["world-of-warcraft", "wow-addon", "typescript", "tsx", "lua"],
+  "homepage": "https://github.com/OverMVP/kumi#readme",
+  "bugs": { "url": "https://github.com/OverMVP/kumi/issues" },
+  "keywords": ["world-of-warcraft", "wow", "wow-addon", "addon", "typescript", "tsx", "jsx", "lua", "lua51", "compiler", "reactivity", "signals", "ui-framework"],
   "engines": { "node": ">=24" },
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [

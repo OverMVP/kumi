@@ -15,7 +15,19 @@ count.value = 5;                              // label updates
 - `watch(() => source, next => { ... })` runs code after the source changes.
 - `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
 
-Kumi runs watchers on the next frame, together, so several changes in a row cause one update.
+### Bindings in JSX
+
+A native prop takes a ref, a computed value or a getter. A getter is the lightest: the binding runs it on each update and keeps no separate cache.
+
+```tsx
+<texture width={() => size.value} src={() => icon.value} />
+```
+
+The compiler turns an inline `computed(() => ...)` in a JSX attribute into a getter ref (`derived`) when the attribute also takes the plain value, so existing code gets the saving without changes. A computed kept in a variable stays a computed: its cache is shared by every reader. Use `derived(() => ...)` to pass a getter where a component expects a ref.
+
+Kumi runs watchers together in one reactive flush per frame, after the events of that frame and before it is drawn. Several changes in a row cause one update, and a chain of updates, such as a watcher that writes another ref, finishes in the same flush. A watcher that read no ref during its first run can never run again, so Kumi releases it right away.
+
+Every update path is free of temporary tables: changing a ref that drives a binding allocates nothing in Lua, so the garbage collector has no work from ordinary UI updates.
 Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
 
 ## Reactive JSX checks
@@ -46,6 +58,7 @@ Call hooks during the setup of a component or a store. They stop when the compon
 | `useFramePixel(readScale)` | Returns `{ pixel, bind, refresh }`. Pass `bind` as the owned frame's ref and read its reactive scale in `readScale`. |
 | `useSlashCommand(["/myaddon"], handler)` | Registers a slash command. |
 | `useHotkeys(actions, options)` | Runs shortcuts for a visible frame or listens for player-assigned WoW binding commands. |
+| `useKeyCapture(onKey, options)` | Receives every key, mouse button and wheel step on a shown frame as a binding chord, for a quick keybind mode. |
 | `onCleanup(fn)` | Runs `fn` when the component or store goes away. |
 | `useWindow()` | Opens, closes and navigates the addon window. |
 | `usePlugins()` | Lists plugins and turns them on or off. |

@@ -1,6 +1,17 @@
 use std::collections::{HashMap, HashSet};
 
 const MAX_UPVALUES: usize = 60;
+const MAX_LOCALS: usize = 200;
+const MAX_REGISTERS: usize = 250;
+pub const LIFTED_OPERAND_PREFIX: &str = "__op";
+pub const INLINE_OPERAND_PREFIX: &str = "(select(1, (";
+
+fn is_lifted_operand(name: &str) -> bool {
+    name.strip_prefix(LIFTED_OPERAND_PREFIX)
+        .is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -19,16 +30,14 @@ struct Token<'a> {
 }
 
 pub fn validate(source: &str) -> Result<(), String> {
-    let tokens = tokenize(source);
-    let mut parser = Parser {
-        tokens,
-        cursor: 0,
-        scopes: vec![HashMap::new()],
-        functions: vec![Function::new(1)],
-        next_binding: 0,
-    };
+    let mut parser = Parser::new(source, None);
     parser.block()?;
     parser.expect("")
+}
+
+pub fn fits_operand_budget(source: &str, factory_locals: usize) -> bool {
+    let mut parser = Parser::new(source, Some(factory_locals));
+    parser.block().is_ok() && parser.expect("").is_ok() && !parser.operand_budget_exceeded
 }
 
 fn long_bracket(input: &[u8], start: usize) -> Option<(usize, usize)> {
@@ -189,6 +198,10 @@ struct Binding {
 struct Function {
     line: usize,
     upvalues: HashSet<usize>,
+    locals: usize,
+    operands: usize,
+    nested_tokens: usize,
+    inline_operands: usize,
 }
 
 impl Function {
@@ -196,21 +209,60 @@ impl Function {
         Self {
             line,
             upvalues: HashSet::new(),
+            locals: 0,
+            operands: 0,
+            nested_tokens: 0,
+            inline_operands: 0,
         }
     }
 }
 
 type Parse = Result<(), String>;
 
+#[derive(Default)]
+struct Scope<'a> {
+    bindings: HashMap<&'a str, Binding>,
+    locals: usize,
+    operands: usize,
+}
+
+struct BudgetSnapshot {
+    cursor: usize,
+    locals: usize,
+    nested_tokens: usize,
+    inline_operands: usize,
+    has_lifted_operand: bool,
+}
+
 struct Parser<'a> {
     tokens: Vec<Token<'a>>,
     cursor: usize,
-    scopes: Vec<HashMap<&'a str, Binding>>,
+    scopes: Vec<Scope<'a>>,
     functions: Vec<Function>,
     next_binding: usize,
+    check_operand_budget: bool,
+    operand_budget_exceeded: bool,
 }
 
 impl<'a> Parser<'a> {
+    fn new(source: &'a str, factory_locals: Option<usize>) -> Self {
+        let locals = factory_locals.unwrap_or_default();
+        let mut function = Function::new(1);
+        function.locals = locals;
+        Self {
+            tokens: tokenize(source),
+            cursor: 0,
+            scopes: vec![Scope {
+                locals,
+                ..Scope::default()
+            }],
+            functions: vec![function],
+            next_binding: 0,
+            check_operand_budget: factory_locals.is_some(),
+            operand_budget_exceeded: locals > MAX_LOCALS,
+        }
+    }
+
     fn peek(&self) -> Token<'a> {
         self.tokens[self.cursor]
     }
@@ -265,14 +317,63 @@ impl<'a> Parser<'a> {
             function: self.functions.len() - 1,
         };
         self.next_binding += 1;
+        self.add_locals(1, is_lifted_operand(name) as usize);
         self.scopes
             .last_mut()
             .expect("active scope")
+            .bindings
             .insert(name, binding);
     }
 
+    fn add_locals(&mut self, locals: usize, operands: usize) {
+        let scope = self.scopes.last_mut().expect("active scope");
+        scope.locals += locals;
+        scope.operands += operands;
+        let function = self.functions.last_mut().expect("active function");
+        function.locals += locals;
+        function.operands += operands;
+        self.operand_budget_exceeded |= function.locals > MAX_LOCALS;
+    }
+
+    fn exit_scope(&mut self) {
+        let scope = self.scopes.pop().expect("active scope");
+        let function = self.functions.last_mut().expect("active function");
+        function.locals -= scope.locals;
+        function.operands -= scope.operands;
+    }
+
+    fn budget_snapshot(&self, declaring_operand: bool) -> Option<BudgetSnapshot> {
+        let function = self.functions.last().expect("active function");
+        self.check_operand_budget.then_some(BudgetSnapshot {
+            cursor: self.cursor,
+            locals: function.locals,
+            nested_tokens: function.nested_tokens,
+            inline_operands: function.inline_operands,
+            has_lifted_operand: declaring_operand || function.operands != 0,
+        })
+    }
+
+    fn check_budget(&mut self, before: Option<BudgetSnapshot>) {
+        if let Some(before) = before {
+            let function = self.functions.last().expect("active function");
+            if !before.has_lifted_operand && before.inline_operands == function.inline_operands {
+                return;
+            }
+            let tokens =
+                self.cursor - before.cursor - (function.nested_tokens - before.nested_tokens);
+            // Count all syntax in the current expression as potential register use, including
+            // argument/result slots. Allow room for the callee and VM bookkeeping.
+            self.operand_budget_exceeded |= before.locals + tokens + 4 >= MAX_REGISTERS;
+        }
+    }
+
     fn reference(&mut self, name: &str) -> Parse {
-        if let Some(binding) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
+        if let Some(binding) = self
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.bindings.get(name))
+        {
             // Lua passes a captured local through every intervening closure.
             for function in &mut self.functions[binding.function + 1..] {
                 function.upvalues.insert(binding.id);
@@ -300,18 +401,24 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn scoped_block(&mut self, locals: &[&'a str]) -> Parse {
-        self.scopes.push(HashMap::new());
+    fn scoped_block(&mut self, locals: &[&'a str], hidden: usize) -> Parse {
+        self.scopes.push(Scope::default());
+        self.add_locals(hidden, 0);
         for &name in locals {
             self.declare(name);
         }
         self.block()?;
-        self.scopes.pop();
+        self.exit_scope();
         Ok(())
     }
 
     fn statement(&mut self) -> Parse {
         let token = self.peek();
+        let budget = match token.text {
+            "do" | "while" | "repeat" | "if" | "for" | "function" => None,
+            "local" => self.budget_snapshot(is_lifted_operand(self.tokens[self.cursor + 1].text)),
+            _ => self.budget_snapshot(false),
+        };
         match token.text {
             ";" | "break" => {
                 self.take();
@@ -327,23 +434,23 @@ impl<'a> Parser<'a> {
             }
             "do" => {
                 self.take();
-                self.scoped_block(&[])?;
+                self.scoped_block(&[], 0)?;
                 self.expect("end")
             }
             "while" => {
                 self.take();
                 self.expression()?;
                 self.expect("do")?;
-                self.scoped_block(&[])?;
+                self.scoped_block(&[], 0)?;
                 self.expect("end")
             }
             "repeat" => {
                 self.take();
-                self.scopes.push(HashMap::new());
+                self.scopes.push(Scope::default());
                 self.block()?;
                 self.expect("until")?;
                 self.expression()?;
-                self.scopes.pop();
+                self.exit_scope();
                 Ok(())
             }
             "if" => {
@@ -371,20 +478,22 @@ impl<'a> Parser<'a> {
                 }
                 Ok(())
             }
-        }
+        }?;
+        self.check_budget(budget);
+        Ok(())
     }
 
     fn conditional(&mut self) -> Parse {
         loop {
             self.expression()?;
             self.expect("then")?;
-            self.scoped_block(&[])?;
+            self.scoped_block(&[], 0)?;
             if !self.eat("elseif") {
                 break;
             }
         }
         if self.eat("else") {
-            self.scoped_block(&[])?;
+            self.scoped_block(&[], 0)?;
         }
         self.expect("end")
     }
@@ -404,7 +513,8 @@ impl<'a> Parser<'a> {
         }
         self.expression_list()?;
         self.expect("do")?;
-        self.scoped_block(&names)?;
+        // Lua reserves three control variables for both forms of for.
+        self.scoped_block(&names, 3)?;
         self.expect("end")
     }
 
@@ -439,8 +549,9 @@ impl<'a> Parser<'a> {
     }
 
     fn function(&mut self, line: usize, method: bool) -> Parse {
+        let start = self.cursor;
         self.functions.push(Function::new(line));
-        self.scopes.push(HashMap::new());
+        self.scopes.push(Scope::default());
         if method {
             self.declare("self");
         }
@@ -448,6 +559,8 @@ impl<'a> Parser<'a> {
         if !self.is(")") {
             loop {
                 if self.eat("...") {
+                    // Lua 5.1 can reserve an implicit arg local in variadic functions.
+                    self.add_locals(1, 0);
                     break;
                 }
                 let name = self.name()?;
@@ -460,20 +573,27 @@ impl<'a> Parser<'a> {
         self.expect(")")?;
         self.block()?;
         self.expect("end")?;
-        self.scopes.pop();
+        self.exit_scope();
         self.functions.pop();
+        self.functions
+            .last_mut()
+            .expect("outer function")
+            .nested_tokens += self.cursor - start;
         Ok(())
     }
 
     fn expression_list(&mut self) -> Parse {
+        let budget = self.budget_snapshot(false);
         self.expression()?;
         while self.eat(",") {
             self.expression()?;
         }
+        self.check_budget(budget);
         Ok(())
     }
 
     fn expression(&mut self) -> Parse {
+        let budget = self.budget_snapshot(false);
         self.term()?;
         while matches!(self.peek().kind, Kind::Other)
             && matches!(
@@ -497,6 +617,7 @@ impl<'a> Parser<'a> {
             self.take();
             self.term()?;
         }
+        self.check_budget(budget);
         Ok(())
     }
 
@@ -527,6 +648,20 @@ impl<'a> Parser<'a> {
             self.expect(")")?;
         } else {
             let name = self.name()?;
+            if self.check_operand_budget
+                && name == "select"
+                && matches!(
+                    self.tokens.get(self.cursor..self.cursor + 7),
+                    Some([open, index, comma, value_open, name, value_close, close])
+                        if [open.text, index.text, comma.text, value_open.text, value_close.text, close.text]
+                            == ["(", "1", ",", "(", ")", ")"] && name.kind == Kind::Name && name.text.starts_with("v_")
+                )
+            {
+                self.functions
+                    .last_mut()
+                    .expect("active function")
+                    .inline_operands += 1;
+            }
             self.reference(name)?;
         }
         loop {
@@ -589,6 +724,32 @@ mod tests {
 
     fn names(count: usize) -> Vec<String> {
         (1..=count).map(|index| format!("value{index}")).collect()
+    }
+
+    #[test]
+    fn operand_budget_counts_loop_and_variadic_locals() {
+        for count in [194, 195] {
+            let locals = names(count).join(", ");
+            let lua = format!(
+                "return function(...)\nlocal {locals}\nfor index = 1, 1 do\nlocal __op1 = 1\nend\nend"
+            );
+            assert_eq!(fits_operand_budget(&lua, 0), count == 194);
+        }
+    }
+
+    #[test]
+    fn operand_budget_counts_enclosing_call_for_inline_snapshot() {
+        let locals = names(198).join(", ");
+        let arguments = vec!["0"; 28].join(", ");
+        let unsafe_lua =
+            format!("local v_value, {locals}\nreturn sink({arguments}, (select(1, (v_value))))");
+        let legacy_lua = format!("local v_value, {locals}\nreturn sink({arguments}, v_value)");
+        assert!(!fits_operand_budget(&unsafe_lua, 0));
+        assert!(fits_operand_budget(&legacy_lua, 0));
+        assert!(fits_operand_budget(
+            "local v_value\nreturn sink((select(1, (v_value))))",
+            0
+        ));
     }
 
     #[test]

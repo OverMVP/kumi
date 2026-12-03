@@ -4,6 +4,9 @@ import { createRuntime } from "../../src/runtime";
 import { createFrame, type Frame } from "../../wow/frames";
 import { secureOverrideBindings } from "../../wow/secure-bindings";
 import { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "../../wow/secure-clicks";
+import { ref } from "../../src";
+import { bindSecureActionSlot } from "../../wow/action-button";
+import type { Button } from "../../wow/frames";
 import { secureActionPaging, stateDriver } from "../../wow/secure-state";
 import { secureTargetVisibility } from "../../wow/secure-target-visibility";
 import type { SecureButton } from "../../wow/secure-transaction";
@@ -91,14 +94,24 @@ function methods:IsForbidden() return self.forbidden == true end
 function methods:HasAccessConstraints() return false end
 function methods:HasAnyForbiddenAspects() return false end
 function methods:GetParent() return self.parent end
-function methods:HasScript(script) return script == "OnClick" or script == "OnShow" or script == "OnHide" end
+function methods:HasScript(script)
+    return script == "OnClick" or script == "OnShow" or script == "OnHide" or script == "OnAttributeChanged" or script == "OnEnter" or script == "OnLeave"
+end
+function methods:SetScript(script, handler) self.scripts[script] = handler end
+function methods:RegisterForDrag() end
 function methods:GetScript(script) return self.scripts[script] end
 function methods:GetAttribute(key) return self.attrs[key] end
 function methods:SetAttribute(key, value)
     write()
     self.attrs[key] = value
     if self.scripts.OnAttributeChanged then self.scripts.OnAttributeChanged(self, key, value) end
+    for _, hook in ipairs(self.hooks and self.hooks.OnAttributeChanged or {}) do hook(self, key, value) end
     reject("attribute " .. key)
+end
+function methods:HookScript(script, hook)
+    self.hooks = self.hooks or {}
+    self.hooks[script] = self.hooks[script] or {}
+    table.insert(self.hooks[script], hook)
 end
 function methods:IsShown() return self.shown end
 function methods:Show()
@@ -539,7 +552,10 @@ mock.set(a, "action", 73);
 mock.set(b, "action", 74);
 mock.set(a, "index", 51);
 mock.set(header, "state-page", 2);
-const paging = get(secureActionPaging(header, { scope: owner, buttons: [a, b], slotsPerPage: 12, macroCondition: "[bar:3] 3; 2" }));
+const pages: number[] = [];
+const paging = get(secureActionPaging(header, { scope: owner, buttons: [a, b], slotsPerPage: 12, macroCondition: "[bar:3] 3; 2",
+    onPage: page => { pages.push(page); } }));
+check(pages.length === 1 && pages[0] === 2, "Paging reports the initial page once");
 mock.attributeGolden(header, "_onstate-page", 'if type(newstate) == "number" and newstate > 0 then control:ChildUpdate("actionpage", newstate) end');
 mock.attributeGolden(a, "_childupdate-actionpage", 'self:SetAttribute("action", self:GetAttribute("index") + (message - 1) * 12)');
 check(a.GetAttribute("action") === 13 && b.GetAttribute("action") === 14 && a.GetAttribute("index") === 1,
@@ -547,6 +563,7 @@ check(a.GetAttribute("action") === 13 && b.GetAttribute("action") === 14 && a.Ge
 mock.combat(true);
 mock.state(header, "page", "3");
 check(a.GetAttribute("action") === 25 && b.GetAttribute("action") === 26, "Native state updates page secure children in combat");
+check(pages.length === 2 && pages[1] === 3, "Paging reports a page change made by the driver in combat");
 regen();
 get(paging.update("4"));
 check(a.GetAttribute("action") === 37, "Paging can replace macro conditions");
@@ -554,6 +571,23 @@ get(paging.dispose());
 check(a.GetAttribute("index") === 51 && a.GetAttribute("action") === 73 && b.GetAttribute("action") === 74
     && mock.driver(header, "page") === undefined && header.GetAttribute("_onstate-page") === undefined,
     "Paging restores the static action, position and prior handler state on release");
+mock.set(header, "state-page", 5);
+check(pages.length === 3, "A released paging installation stops reporting pages");
+
+const slotHeader = mock.frame("SlotHeader", undefined, true);
+const slotButton = mock.frame("SlotButton", slotHeader);
+const slotChoice = ref<number | undefined>(1);
+const slotScope = owner.fork();
+check(bindSecureActionSlot(slotButton as unknown as Button, slotScope, slotChoice) === undefined, "An action slot button binds before its paging");
+const slotPaging = get(secureActionPaging(slotHeader, { scope: slotScope, cleanupScope: owner, buttons: [slotButton], slotsPerPage: 12, macroCondition: "2" }));
+check(slotButton.GetAttribute("action") === 13, "Paging moves the action slot button");
+slotChoice.value = 37;
+regen();
+check(slotButton.GetAttribute("action") === 13, "A paged action slot button keeps the paging's slot");
+get(slotPaging.dispose());
+regen();
+check(slotButton.GetAttribute("action") === 37, "A released paging hands over the slot the binding chose meanwhile");
+check(slotScope.dispose().ok, "Dispose the action slot button scope");
 
 const visibilityFrame = mock.frame("Visibility");
 const visibility = get(stateDriver(visibilityFrame, "visibility", "[combat] hide; show", { scope: owner }));

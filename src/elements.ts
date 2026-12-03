@@ -7,7 +7,7 @@ import type { LayoutStyle } from "./flex-layout";
 import type { MountKeyedList } from "./keyed-list";
 import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
-import type { ReadonlyRef } from "./reactivity";
+import { derived, type ReadonlyRef } from "./reactivity";
 import type { Failure, Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import type { StyleVariables } from "./style-variables";
@@ -39,6 +39,14 @@ export type TextureSource = string | number | undefined;
 export type TextureCoordinates = readonly [left: number, right: number, bottom: number, top: number];
 export type ActionSlot = Readonly<{ kind: "item" | "spell" | "toy"; id: number }>;
 export type CooldownValue = Readonly<{ start: number; duration: number; rate: number }>;
+
+declare const nativeCooldownDuration: unique symbol;
+
+/** An opaque client duration object boxed by the platform adapter. The cooldown passes it on without reading it. */
+export type NativeCooldown = {
+    readonly [nativeCooldownDuration]: true;
+    readonly nativeDuration: unknown;
+};
 
 declare const nativeStatusBarValue: unique symbol;
 
@@ -189,10 +197,18 @@ interface NativeProps {
         onSourceChange?(this: void, source: TextureSource): void;
     };
     cooldown: NativeLayout & {
-        value?: Binding<CooldownValue | undefined>;
-        /** Custom texture for the swipe. With this option the swipe is the sole timer visual. */
+        value?: Binding<CooldownValue | NativeCooldown | undefined>;
+        /** Defer an out-of-flow, addon-owned cooldown without a ref until its first usable timing. */
+        deferMount?: true;
+        /** Custom texture for the swipe. With this option the swipe is the sole timer visual unless `countdown` is set. */
         swipeTexture?: string;
         reverse?: boolean;
+        /** Show the client's countdown numbers. Defaults to hidden with `swipeTexture` and to the client setting otherwise. */
+        countdown?: Binding<boolean>;
+        /** Draw the bright leading edge, as on a recharging charge. */
+        edge?: boolean;
+        /** Draw the dark swipe. Turn it off for an edge-only recharge timer. */
+        swipe?: boolean;
         ref?: ElementRef<"cooldown">;
     };
     scrollview: ElementLayout<"scrollview"> & {
@@ -239,6 +255,21 @@ interface NativeProps {
         /** Maximum pointer hold in seconds for onClick. Pointer drags also suppress onClick. */
         clickMaxDuration?: number;
         secureAction?: Binding<ActionSlot | undefined>;
+        /**
+         * Use this action bar slot on a hardware click, as the client's action buttons do. Secure paging can move the
+         * button to another page; the binding sets the slot outside combat.
+         */
+        secureActionSlot?: Binding<number | undefined>;
+        /**
+         * The global name of a secure button that receives this button's clicks with the same mouse button, such as a
+         * hidden Blizzard pet or stance button. The target must exist when the button mounts.
+         */
+        secureClickTarget?: string;
+        /**
+         * A global frame name, for click bindings such as `SetOverrideBindingClick` and `secureOverrideBindings`.
+         * Keep it unique to the addon; the client points the name at the newest frame that takes it.
+         */
+        name?: string;
         /** Macro text run by a hardware click. Use this in place of `secureAction`. */
         secureMacro?: Binding<string | undefined>;
         /** Select this unit on a left click. The client tracks unit visibility through combat. */
@@ -338,7 +369,19 @@ type WithStyleClasses<Props> = Props extends { className?: string }
     ? Omit<Props, "className"> & { className?: ClassNames }
     : Props;
 
-export type NativeIntrinsicElements = { [Tag in keyof IntrinsicProps]: WithStyleClasses<IntrinsicProps[Tag]> & { key?: ElementKey } };
+/** A bindable prop also takes a getter, as in `width={() => size()}`. createElement wraps it with `derived`. */
+type GetterOf<Value> = [Extract<Value, ReadonlyRef<unknown>>] extends [never] ? never
+    : (this: void) => Exclude<Value, ReadonlyRef<unknown> | ((...args: never[]) => unknown)>;
+type AcceptsGetters<Props> = Props extends unknown
+    ? { [Name in keyof Props]: Name extends GetterProp ? Props[Name] | GetterOf<Props[Name]> : Props[Name] }
+    : never;
+type GetterProp = "anchor" | "width" | "height" | "opacity" | "shown" | "nativeScale" | "nativeImageLayers" | "nativeDesaturated"
+    | "verticalGradient" | "src" | "value" | "color" | "fontSize" | "disabled" | "checked" | "secureAction" | "secureActionSlot"
+    | "countdown" | "min" | "max";
+
+export type NativeIntrinsicElements = {
+    [Tag in keyof IntrinsicProps]: AcceptsGetters<WithStyleClasses<IntrinsicProps[Tag]>> & { key?: ElementKey }
+};
 export type NativeTag = keyof NativeIntrinsicElements;
 export type NativeKind<Tag extends NativeTag> = Tag extends "box" | "div" ? "frame"
     : Tag extends HeadingTag | "span" ? "text"
@@ -450,6 +493,18 @@ function optionLabel(nodes: OwnedReadonlyArray<UIElement>): string {
     return text;
 }
 
+const getterProps = ["anchor", "width", "height", "opacity", "shown", "nativeScale", "nativeImageLayers", "nativeDesaturated",
+    "verticalGradient", "src", "value", "color", "fontSize", "disabled", "checked", "secureAction", "secureActionSlot", "countdown",
+    "min", "max"] as unknown as OwnedReadonlyArray<string>;
+
+/** Turn getter props of a native element into getter refs. JSX props are a fresh table, so they change in place. */
+function wrapGetters(props: Record<string, unknown>) {
+    for (const name of getterProps) {
+        const value = props[name];
+        if (typeof value === "function") props[name] = derived(value as (this: void) => unknown);
+    }
+}
+
 export function createElement<K extends IntrinsicTag>(
     this: void, component: K, props: IntrinsicElements[K] | (K extends NativeTag ? undefined : never), ...children: UINode[]
 ): Element<IntrinsicKind<K>>;
@@ -478,6 +533,7 @@ export function createElement<P>(
     }
     const nodes = normalizeChildren(hasChildren ? children as UINode[] : supplied as UINode);
     if (typeof component === "string") {
+        wrapGetters(inputs as Record<string, unknown>);
         const { className, style } = inputs as { className?: ClassNames; style?: NativeStyle };
         if (className !== undefined && typeof className !== "string") {
             inputs = { ...inputs as OwnedRecord<P & object>, ...resolveStyleClasses(className, style) };

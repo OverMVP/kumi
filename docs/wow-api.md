@@ -55,7 +55,7 @@ Some actions, such as using an item or casting a spell, need a protected button 
 
 Use `secureMacro` on a button for text that must run from its hardware click, such as an item followed by the inventory slot it targets. Macro changes wait for the end of combat. A `cooldown` can take a `swipeTexture` for a custom dial, with CSS `color` as its tint.
 
-`<button secureUnit="target" secureUnitMenu />` targets an existing unit on left click and opens the client's unit menu on a hardware right click. Kumi configures the native `togglemenu` action outside combat at mount. The client chooses the menu and applies its restrictions to menu actions such as Set Focus. Omit `secureUnitMenu` for a button that only targets. Put the button in a protected view and keep combat-updating visuals in a separate view. A button accepts one of `secureUnit`, `secureAction` or `secureMacro`. The visibility driver owns the `shown` state of a secure unit button.
+`<button secureUnit="target" secureUnitMenu />` targets an existing unit on left click and opens the client's unit menu on a hardware right click. Kumi configures the native `togglemenu` action outside combat at mount. The client chooses the menu and applies its restrictions to menu actions such as Set Focus. Omit `secureUnitMenu` for a button that only targets. Put the button in a protected view and keep combat-updating visuals in a separate view. A button accepts one of `secureUnit`, `secureAction`, `secureActionSlot`, `secureClickTarget` or `secureMacro`. The visibility driver owns the `shown` state of a secure unit button.
 
 Add `secureUnitPing` to a secure unit button to let the client's native ping binding target the unit under the pointer. The client handles the hardware input and the ping type. Incoming `UNIT_PING_PIN_ADDED` and `UNIT_PING_PIN_REMOVED` notifications are reserved for Blizzard's secure UI.
 
@@ -68,6 +68,27 @@ Use `rounded.bindStatusBarFill(bar, fill, { preserveTexture: true })` with an ex
 `renderUnitHealthTextSlot(fontString, unit, mode)` renders one native amount or percentage label on a caller-owned font string. This lets a layout place the two labels independently.
 
 Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
+
+### Action bar buttons
+
+`<button secureActionSlot={slot} />` uses an action bar slot, as the client's action buttons do. Kumi sets the `action` type with the self, focus and mouseover cast checks. A slot of `undefined` clears the action type, so the button does nothing. Clicks act on release, so pressing to drag never casts. `typerelease` is set but stays inert without a `pressAndHoldAction`. Dragging picks up the action outside combat and honours the Lock Action Bars setting with its pickup modifier. Dropping an action places it. Hovering shows the action tooltip and keeps it current.
+
+Put the buttons in a `secureStateHandler` frame and page them with `secureActionPaging(header, { buttons, slotsPerPage, macroCondition, onPage })`. The driver sets each button's slot to its position plus the page offset, also in combat, and the button's tooltip and pickup follow it. A paged button needs a valid slot when it mounts and keeps that binding while paged; a change made meanwhile applies when the paging is released. `onPage` reports the selected page so a separate unprotected view can paint the same slots:
+
+```tsx
+const page = ref(1);
+secureActionPaging(header, { buttons, slotsPerPage: 12, macroCondition: "[bonusbar:1] 7; 1", onPage: next => { page.value = next; } });
+```
+
+Keep icons, cooldowns and text in a `combatUpdates: true` view on the same geometry. For a cooldown the client may report as secret, box the client's duration object with `cooldownDuration` and pass it to `<cooldown value={duration} countdown />`. Publish a new box on each client event; the element compares boxes by identity, so each event allocates one small box per changed button. `edge` and `swipe={false}` draw an edge-only recharge timer.
+
+Use `deferMount` on an out-of-flow cooldown under an accessible, unprotected frame in a view with automatic bindings when it has no native ref. The timing binding creates the frame on the first usable value. Later timing changes clear or update the same native frame.
+
+`<button secureClickTarget="PetActionButton1" />` forwards each click, with its mouse button, to another secure button, such as a hidden Blizzard pet or stance button. Right clicks keep their meaning there, for example pet autocast. The target must exist when the button mounts.
+
+Give a button a `name` when a key must click it: a Lua identifier that no other global uses. Two live buttons must not share a name: the client points the name at the newer one. Bind it with `secureOverrideBindings` and the `"Keybind"` mouse button, and add `secureKeyPress(button, { keyDown, clicks: ["AnyUp"] })` to act on key press while mouse clicks keep acting on release. An action bar can also leave the player's keys on the client's own commands such as `ACTIONBUTTON1`: they press Blizzard's hidden button for the same slot with Blizzard's paging, so a custom `macroCondition` can make the key and the shown slot differ. Use `hookSecureFunction("ActionButtonDown", handler)` to observe those handlers after they run, for example to flash the matching button. One native hook serves every listener and each listener stops with its scope.
+
+`useKeyCapture(onKey, options)` returns a ref for a full-screen frame that receives every key, mouse button 3–5 and wheel step as a binding chord such as `SHIFT-F`, `ALT-BUTTON4` or `MOUSEWHEELUP`. Mouse buttons need mouse input on that frame. Captured keys do not reach the game while the frame is shown and `enabled` holds. Escape arrives as `ESCAPE` and bypasses the shared dismissal stack. Write a chord with `SetBinding` and keep it with `SaveBindings(GetCurrentBindingSet())`; both are blocked in combat. Combat releases the keyboard and calls `onCombat`, and the capture resumes afterwards while the frame stays shown.
 
 ## Combat
 
@@ -99,8 +120,22 @@ Pass `true` as the third argument to `rebind(unit, filters, true)` when an appea
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
 
+Pass `{ width, height, icon: false }` in place of `size` to mount custom artwork with the native stack and countdown labels. Set `count: false` or `duration: false` when the authored layout omits that label. Set `duration: { format: "abbreviated" }` to configure the native formatter during the initial bind.
+
+For an active aura effect, prepare the loop on a descendant region within the initializer. Call `createAnimation(art, spec, { scope: false })` with a looping spec and pass the successful result's `group` to `bindAuraShownAnimation(button, group)`. Blizzard plays and stops the group with aura visibility. Keep static artwork if the client declines the binding. Omit scripts and further playback calls after binding, and recreate the slot outside combat for changes such as Reduce Motion.
+
+For an exact `createAuraSlot` bound to a mutable unit token such as `target`, pass `clearBeforeRebind: true`. The client clears the current assignment before rebinding and when `disable()` runs. Prepare the slot outside combat. Call `activate(unit)` on owner changes, even when the token value stays the same, and `disable()` when the unit disappears. Hide the owned host if the client declines activation. The client decides which exact filters are permitted for the bound unit. [Forever filter rules](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_AuraContainer/Blizzard_AuraContainerUtil.lua#L46-L100)
+
+Anchor the slot button to the addon-owned host inside `initializeFrame`. The native container owns aura assignment and can resize during its flow layout. Return a failed `Result` from the initializer if artwork or placement fails.
+
+For a fixed unit such as `player`, mount the visible host first and pass `initialUnit` to `createAuraSlot`. Kumi loads the native aura-container addon, declares the slot, binds the unit and requests a refresh. For pooled or hidden hosts, leave `initialUnit` unset and activate the slot when the host is ready.
+
 For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
 
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
 
-Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then whole minutes, hours, or days with `M`, `H`, or `D`. The same format works with `setAuraCountdownFormat` on cooldowns. The formatter uses whole units and leaves aura timing with the client.
+Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then round up to whole minutes, hours, or days with `M`, `H`, or `D`. For example, 2:59 displays as `3M` and 0:59 displays as `59`. The same format works with `setAuraCountdownFormat` on cooldowns and leaves aura timing with the client.
+
+## Color Picker
+
+Use `openColorPicker({ value, onChange, commitOnClose: true })` when accepting a color would recreate a native display. Kumi commits the last swatch on ordinary close. Cancel or opening another picker discards the pending color. `onPreview` can paint a temporary sample and receives the original color when the pending color is discarded. Without `commitOnClose`, Kumi debounces swatch changes and sends the accepted color when the picker closes.

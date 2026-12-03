@@ -9,7 +9,27 @@ Kumi compiles TypeScript to Lua 5.1 in two steps:
 
 `kumi-pack` is the Rust binary. `kumi build` builds it with Cargo the first time and calls it once per addon part.
 
-The frontend selects a shorter Lua form for nullish expressions whose left type excludes `false` and opaque native values. Simple optional calls in statement positions use local guards. Rest parameters used only in proven terminal forwarding stay as Lua varargs. More general calls and records keep their existing checks and evaluation order.
+Before the records, the frontend rewrites an inline `computed(() => ...)` in a JSX attribute to the `derived` getter ref when the attribute also takes the plain value (`builder/jsx-getters.mjs`).
+
+## Lua shape
+
+The generated Lua avoids closures and temporary tables on the paths that run often. A construct that would need a temporary value is lowered without an immediately invoked function where its semantics allow:
+
+| TypeScript | Lua |
+| --- | --- |
+| `a ?? b` with a number, string, table, array, function or class instance on the left | `a or b` |
+| `a ?? literal` when `false` is possible on the left | `nullishOr(a, literal)` |
+| `x?.y`, `x?.[k]`, `x?.y.f()` guarded only by a bare name | an `and` guard that reads the name again |
+| `f()?.x` | `fieldOf(f(), "x")` |
+| `cond ? a : b` when `b` is never `nil` or `false` | `(not cond and b or a)` |
+| `{ ...a, b: 1 }` | `setField(copyFields({}, a), "b", 1)`, arguments in source order |
+| an optional chain as a whole `local`, assignment or `return` value | statements that save intermediate values and exit early |
+
+Secret values, `{}` and `Object` keep the nil check, since they can hold `false`. The remaining closures come from ternaries whose branches can both be empty, array spreads, multi-step chains on a call result and `++` inside an expression.
+
+Classes without accessors index their methods table directly, and a new instance's table is created with room for its declared fields. Classes with getters or setters use an index function and write declared fields with `rawset`.
+
+`Map` and `Set` iterate without cursor objects: the loop's control value is the entry itself, and an entry deleted during the loop steps back to its nearest live predecessor (`builder/src/collections.lua`). The native signal cell is its own dependency node (`builder/src/native_signal.rs`).
 
 ## Linking
 
@@ -24,4 +44,4 @@ An addon with plugins is compiled per part. `builder/link-addon-package.mjs` mov
 - `npm run test:lua` compiles each file in `tests/lua` with `kumi-pack --test-entry` and runs it in Lua 5.1. In test mode, `declare function` mocks in a test file bind to Lua globals the test defines.
 - `npm run test:unit` runs the Node tests of the builder, the CSS compiler and the build scripts.
 
-When you change code generation, add or extend a fixture in `tests/lua` and check allocation-sensitive fixtures such as `style-states.ts`.
+When you change code generation, add or extend a fixture in `tests/lua` and check allocation-sensitive fixtures such as `style-states.ts` and `reactive-bench.ts`. `optional-lowering.ts` covers the closure-free forms above, including evaluation order.

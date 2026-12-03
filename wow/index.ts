@@ -14,7 +14,7 @@ export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { setTextureAtlas, setTextureFill } from "./texture-fill";
-export { attachNameplateVisual, reparentFrame } from "./reparent-frame";
+export { attachNameplateVisual, isNameplateVisualAvailable, reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
 export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, readNativeAnchor, restoreNativeAnchors,
@@ -47,18 +47,18 @@ export { asTexture, canAccessRegion, readFontPath, readFrameHeight, readFrameSca
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { createEvents } from "./events";
-export { createEventDispatcher, type EventDispatcherFrame } from "./event-dispatcher";
+export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
-export { hookScript, hookSecureMethod } from "./native-hooks";
+export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
 export type { ElementTooltipPort, NativeElementEventHost } from "./element-events";
 export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
-export { bindAuraDispelTexture, configureAuraMouse } from "./aura-button";
+export { bindAuraDispelTexture, bindAuraShownAnimation, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
 export { createAuraContainer } from "./aura-container";
-export { mountAuraButton, type AuraButtonRegions } from "./aura-view";
+export { mountAuraButton, type AuraButtonLayout, type AuraButtonRegions } from "./aura-view";
 export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type AuraDurationTextOptions, type AuraStackTextOptions } from "./aura-countdown";
 export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";
 export { createHealPrediction, type HealPrediction, type HealPredictionLook, type HealPredictionOptions, type HealPredictionStyle } from "./heal-prediction";
@@ -76,7 +76,8 @@ export { configureAnimations, createAnimation, createTicker, playWhileVisible, u
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { statusBarValue } from "./status-bar";
-export { applyFrameScale, mountNative, mountNativeRangeArt } from "./view";
+export { cooldownDuration } from "./cooldown-duration";
+export { applyFrameScale, mountNative, mountNativeRangeArt, setMountProfiler, type MountProfiler } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
 export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";
@@ -94,6 +95,7 @@ export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type Plug
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
 export { onCleanup, tryUseEvent, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
 export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
+export { useKeyCapture, type KeyCaptureOptions } from "./key-capture";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
 
 declare const DoReadyCheck: ((this: void) => void) | undefined;

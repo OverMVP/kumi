@@ -1,6 +1,6 @@
 import { bindValue } from "../../src/bindings";
 import { createElement } from "../../src/elements";
-import { ref } from "../../src/reactivity";
+import { ref, runUntracked, type ComputedRef } from "../../src/reactivity";
 import { withReactiveScope } from "../../src/reactive-scope";
 import { fail, ok, type Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
@@ -64,6 +64,148 @@ function testVersions() {
     available.value = true;
     runtime.frameJobs.step(true);
     check(seen === 5, "recovery should reach dependents");
+    value(scope.dispose());
+}
+
+function testDetachedComputed() {
+    const runtime = createRuntime(() => () => {}, undefined, protect);
+    const scope = runtime.scope();
+    const pulse = ref(0, { equals: false });
+    const unrelated = ref(0);
+    let runs = 0;
+    const inner = scope.computed(() => pulse.value >= 0);
+    const outer = scope.computed(() => { runs++; return value(inner.value); });
+    const initial = outer.value;
+    unrelated.value++;
+    check(outer.value === initial && runs === 1, "A detached cache skips an unrelated write");
+    pulse.value = 0;
+    check(outer.value !== initial && value(outer.value) === true && runs === 2,
+        "A forced version survives two detached computed reads");
+
+    pulse.value = -1;
+    const observed: boolean[] = [];
+    value(scope.watchEffect(() => { observed.push(value(outer.value)); }));
+    pulse.value = -1;
+    runtime.frameJobs.step(true);
+    check(observed.length === 2 && observed[0] === false && observed[1] === false,
+        "Observation catches up stale dependencies and continues delivering forced versions");
+
+    const changed = ref(3);
+    const cached = scope.computed(() => changed.value);
+    const cachedBeforeWrites = cached.value;
+    for (let index = 0; index < 3; index++) {
+        unrelated.value++;
+        check(cached.value === cachedBeforeWrites, "Repeated validation preserves the cached result");
+    }
+    changed.value = 4;
+    check(value(cached.value) === 4, "An imperative computed still receives dependency changes after repeated validation");
+
+    const source = ref(0);
+    const duringRead = scope.computed(() => {
+        const current = source.value;
+        if (current === 0) source.value = 1;
+        return current;
+    });
+    check(value(duringRead.value) === 0 && value(duringRead.value) === 1,
+        "A write during detached evaluation invalidates the sampled epoch");
+
+    const recurse = ref(true);
+    let right: ComputedRef<number> | undefined;
+    const left = scope.computedResult(() => recurse.value && right !== undefined ? right.value : ok(8));
+    right = scope.computedResult(() => left.value);
+    const cycle = left.value;
+    check(!cycle.ok && cycle.reason.includes("Circular computed dependency"), "Read-on-demand computeds detect a cycle");
+    recurse.value = false;
+    check(value(right.value) === 8, "A failed cycle can reconnect and recover after an invalidation");
+
+    let fallbackRight: ComputedRef<number> | undefined;
+    let firstFallback = true;
+    const fallbackLeft = scope.computedResult(() => {
+        const other = fallbackRight?.value;
+        return ok(other?.ok ? other.value + 1 : 0);
+    });
+    fallbackRight = scope.computedResult(() => {
+        if (firstFallback) {
+            firstFallback = false;
+            unrelated.value = 11;
+        }
+        const other = fallbackLeft.value;
+        return ok(other.ok ? other.value + 1 : 0);
+    });
+    check(value(fallbackLeft.value) === 1 && value(fallbackRight.value) === 0,
+        "A write to an unrelated ref during a circular read does not invalidate its fallback");
+    unrelated.value++;
+    check(value(fallbackRight.value) === 0, "An unrelated epoch does not resample a cycle fallback");
+
+    const failing = scope.computedResult(() => {
+        unrelated.value = 13;
+        return fail("expected failure");
+    });
+    const firstFailure = failing.value;
+    check(!firstFailure.ok && failing.value === firstFailure, "An unrelated write in a failed read leaves the cached failure intact");
+
+    let untrackedRight: ComputedRef<number> | undefined;
+    const untrackedLeft = scope.computedResult(() => {
+        const other = runUntracked(() => untrackedRight?.value, scope.protect);
+        return ok(other.ok && other.value?.ok ? other.value.value + 1 : 0);
+    });
+    untrackedRight = scope.computedResult(() => {
+        const other = untrackedLeft.value;
+        return ok(other.ok ? other.value + 1 : 0);
+    });
+    check(value(untrackedLeft.value) === 1 && value(untrackedRight.value) === 0, "A circular fallback can cross an untracked read");
+    unrelated.value++;
+    check(value(untrackedRight.value) === 0, "Untracked callers keep their cycle fallback after unrelated writes");
+
+    const joinCycle = ref(false);
+    let derivedRight: ComputedRef<number> | undefined;
+    const derivedLeft = scope.computedResult(() => {
+        if (!joinCycle.value || derivedRight === undefined) return ok(0);
+        return ok(value(derivedRight.value) + 1);
+    });
+    derivedRight = scope.computedResult(() => ok(value(derivedLeft.value) + 1));
+    check(value(derivedRight.value) === 1, "A branch can leave a cached dependency before forming a cycle");
+    joinCycle.value = true;
+    check(value(derivedLeft.value) === 2, "A closing version check can reuse the previous cached value");
+    unrelated.value++;
+    check(value(derivedRight.value) === 1, "An unrelated write cannot turn the new cycle's cached result into an input change");
+
+    const otherScope = runtime.scope();
+    const disposable = otherScope.computed(() => true);
+    const consumer = scope.computedResult(() => disposable.value);
+    check(value(consumer.value), "A detached dependency can cross scope boundaries");
+    value(otherScope.dispose());
+    check(!consumer.value.ok, "Disposal invalidates a detached consumer");
+
+    const branch = ref(true);
+    let childReads = 0;
+    const child = scope.computed(() => { childReads++; return source.value; });
+    const select = scope.computedResult(() => branch.value ? child.value : ok(-1));
+    check(value(select.value) === 1 && childReads === 1, "A detached branch caches its first read");
+    pulse.value = -1;
+    branch.value = false;
+    source.value = 2;
+    check(value(select.value) === -1 && childReads === 1, "A forced write elsewhere does not evaluate a discarded branch");
+
+    let memo: ComputedRef<number> | undefined;
+    let first = true;
+    let delivered = -1;
+    memo = scope.computed(() => {
+        const sampled = source.value;
+        if (first) {
+            first = false;
+            unrelated.value = 9;
+            value(scope.watchEffect(() => {
+                const current = memo?.value;
+                if (current?.ok) delivered = current.value;
+            }));
+        }
+        return sampled;
+    });
+    check(value(memo.value) === 2, "A computed can become observed during its first read");
+    source.value = 3;
+    runtime.frameJobs.step(true);
+    check(delivered === 3, "A stale promotion does not swallow the first observed invalidation");
     value(scope.dispose());
 }
 
@@ -144,6 +286,7 @@ function testRouteActivity() {
     value(scope.dispose());
 }
 testVersions();
+testDetachedComputed();
 testBinding();
 testFailedComparison();
 testRouteActivity();

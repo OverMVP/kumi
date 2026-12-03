@@ -26,12 +26,12 @@ const formatters: Record<CountdownStyle, Partial<Record<number, NumericFormatter
     seconds: {},
 };
 
-function abbreviatedRules(rounding: Rule["rounding"]): Rule[] {
+function abbreviatedRules(roundSeconds: Rule["rounding"], roundLargerUnits: Rule["rounding"]): Rule[] {
     return [
-        { threshold: 0, format: "%d", rounding, step: 1 },
-        { threshold: 60, format: "%dM", rounding, step: 60, components: [{ div: 60 }] },
-        { threshold: 3600, format: "%dH", rounding, step: 3600, components: [{ div: 3600 }] },
-        { threshold: 86400, format: "%dD", rounding, step: 86400, components: [{ div: 86400 }] },
+        { threshold: 0, format: "%d", rounding: roundSeconds, step: 1 },
+        { threshold: 60, format: "%dM", rounding: roundLargerUnits, step: 60, components: [{ div: 60 }] },
+        { threshold: 3600, format: "%dH", rounding: roundLargerUnits, step: 3600, components: [{ div: 3600 }] },
+        { threshold: 86400, format: "%dD", rounding: roundLargerUnits, step: 86400, components: [{ div: 86400 }] },
     ];
 }
 
@@ -59,8 +59,8 @@ function countdownFormatter(decimals?: number, style?: string): NumericFormatter
 
     const rounding = api.Enum?.NumericRuleFormatRounding;
     if (format === "abbreviated") {
-        if (rounding?.Down === undefined) return undefined;
-        const formatter = createRuleFormatter(abbreviatedRules(rounding.Down));
+        if (rounding?.Down === undefined || rounding.Up === undefined) return undefined;
+        const formatter = createRuleFormatter(abbreviatedRules(rounding.Down, rounding.Up));
         if (formatter !== undefined) byPrecision[precision] = formatter;
         return formatter;
     }

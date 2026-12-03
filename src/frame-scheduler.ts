@@ -17,6 +17,8 @@ export interface FrameTiming {
     remainingMs?: (this: void) => number;
     /** Diagnostics: called after each job with its label and how long it ran (only when set; costs a clock read). */
     onJob?: (this: void, label: string, elapsedMs: number) => void;
+    /** Diagnostics: wraps measured synchronous work, such as mounting a module view, for example to sample memory. */
+    measure?<Value>(this: void, label: string, run: (this: void) => Value): Value;
 }
 
 export interface FrameDriver extends FrameTiming {
@@ -38,6 +40,8 @@ export interface FrameScheduler {
     queued(this: void, key: FrameKey): FrameLane | undefined;
     remainingMs(this: void): number;
     combatChanged(this: void): void;
+    /** @internal Include synchronous runtime work in the driver's diagnostics. */
+    measure?<Value>(this: void, label: string, run: (this: void) => Value): Value;
     /** @internal Runs an explicit diagnostic frame. Nested calls do not dispatch. */
     step(this: void, unlimited?: boolean): number;
     /** @internal Inspect queued work and counters without scheduling anything. */
@@ -260,10 +264,7 @@ export function createFrameScheduler(
             }
             const failure = result.ok ? result.value : result;
             if (typeof failure === "object") report(failure, entry.label);
-            if (observe !== undefined) {
-                const measured = protect(() => observe(entry.label, now() - started));
-                if (!measured.ok) report(fail("Frame job diagnostics: " + measured.reason), entry.label);
-            }
+            if (observe !== undefined) emitTiming(observe, entry.label, started);
         }
         deadline = undefined;
         running = false;
@@ -334,5 +335,20 @@ export function createFrameScheduler(
         wake();
     }
 
-    return { nowMs: driver.nowMs, queue, cancel, remainingMs, queued: key => byKey.get(key)?.lane, combatChanged: wake, step, inspect };
+    function emitTiming(observe: NonNullable<FrameTiming["onJob"]>, label: string, started: number) {
+        const measured = protect(() => observe(label, now() - started));
+        if (!measured.ok) report(fail("Frame job diagnostics: " + measured.reason), label);
+    }
+
+    function measure<Value>(this: void, label: string, run: (this: void) => Value): Value {
+        const observe = driver.onJob;
+        const wrap = driver.measure;
+        if (observe === undefined) return wrap === undefined ? run() : wrap(label, run);
+        const started = now();
+        const value = wrap === undefined ? run() : wrap(label, run);
+        emitTiming(observe, label, started);
+        return value;
+    }
+
+    return { nowMs: driver.nowMs, queue, cancel, remainingMs, queued: key => byKey.get(key)?.lane, combatChanged: wake, step, inspect, measure };
 }

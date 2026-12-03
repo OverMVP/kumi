@@ -1,11 +1,12 @@
-import { createFrameDriver, type FrameDriver } from "../src/frame-scheduler";
+import { createFrameDriver, type FrameDriver, type FrameLimits } from "../src/frame-scheduler";
+import type { OwnedRecord } from "../src/owned-collections";
 import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleInput, type ModuleReference } from "../src/module";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
 import { clock } from "./clock";
 import type { EventApi } from "./contract";
-import { createEventDispatcher } from "./event-dispatcher";
+import { createEventDispatcher, type EventDispatchTiming } from "./event-dispatcher";
 import { rawField } from "./lua-table";
 import { moduleEvents } from "./module-events";
 import { api, reveal } from "./native";
@@ -36,6 +37,8 @@ export interface AddonStartOptions {
     readonly phase?: "PLAYER_LOGIN" | "immediate";
     readonly modules?: ModuleContainer;
     readonly driver?: FrameDriver;
+    /** Observe native deliveries on the addon's default event dispatcher. */
+    readonly eventTiming?: EventDispatchTiming;
     readonly prepare?: (this: void, context: AddonContext) => void;
     readonly onError?: (this: void, failure: Failure) => void;
     /**
@@ -45,6 +48,11 @@ export interface AddonStartOptions {
     readonly savedVariables?: { readonly account?: string; readonly character?: string };
     /** Textures, fonts, control skins and breakpoints for every view and window Kumi mounts. */
     readonly theme?: AppTheme;
+    /**
+     * Frame job and time limits inherited by module views.
+     * A reactive flush counts as one job and yields between batches according to the time budget.
+     */
+    readonly frameLimits?: FrameLimits;
 }
 
 export interface AddonStart<Exports extends object> extends AddonContext {
@@ -60,7 +68,9 @@ export function startAddon<Exports extends object>(this: void,
     const existing = options.modules;
     if (existing !== undefined && existing.resolve(addonRuntime).ok === true) return fail("The module container already has an addon runtime");
     const report = options.onError ?? (failure => api.geterrorhandler()(formatFailure(failure)));
-    const runtime = createRuntime(clock, report, protect, { driver: options.driver ?? frameDriver, computedEquals: secretSafeEquals });
+    const runtime = createRuntime(clock, report, protect, {
+        ...options.frameLimits as OwnedRecord<FrameLimits> | undefined, driver: options.driver ?? frameDriver, computedEquals: secretSafeEquals,
+    });
     const scope = runtime.scope();
     const modules = options.modules ?? createModuleContainer(protect, { forkScope: scope.fork });
     activateStoreHost(modules.stores);
@@ -76,7 +86,7 @@ export function startAddon<Exports extends object>(this: void,
         };
     }
     const registered = modules.resolve(moduleEvents);
-    const events = registered.ok ? registered.value : createEventDispatcher();
+    const events = registered.ok ? registered.value : createEventDispatcher(undefined, options.eventTiming);
     const context = { runtime, scope, modules, events };
     installAppUi(runtime, scope, events, options.theme ?? {});
     const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
