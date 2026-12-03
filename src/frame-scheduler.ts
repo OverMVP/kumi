@@ -25,6 +25,11 @@ export interface FrameTiming {
 
 export interface FrameDriver extends FrameTiming {
     start(this: void, step: FrameStep, delaySeconds: number): Cancel;
+    /**
+     * Keep stepping this long after the last job before stopping, so the next burst of work reuses the running
+     * driver instead of starting it again. An idle step only reads the clock. Needs `nowMs`.
+     */
+    readonly keepAliveMs?: number;
 }
 
 export interface FrameLimits {
@@ -128,6 +133,8 @@ export function createFrameScheduler(
     const normalBudget = nonnegative(limits.budgetMs, 4);
     const combatBudget = nonnegative(limits.combatBudgetMs, 2);
     const idleWait = nonnegative(limits.idleWaitMs, 5000);
+    const keepAlive = driver.nowMs === undefined ? 0 : nonnegative(driver.keepAliveMs, 0);
+    let lastWorkAt = 0;
     let serial = 0;
     let cancelDriver: Cancel | undefined;
     let due: number | undefined;
@@ -212,7 +219,8 @@ export function createFrameScheduler(
         const delay = delayMs();
         if (delay === undefined) {
             nextLane = 0;
-            if (cancelDriver !== undefined) stopWake();
+            // A kept-alive driver stops on its own once the idle window passes.
+            if (cancelDriver !== undefined && keepAlive === 0) stopWake();
             return;
         }
         const startAt = now() + delay;
@@ -244,8 +252,15 @@ export function createFrameScheduler(
 
     function roll(time: number) {
         if (time - secondStart < 1000) return;
-        last = current;
-        current = statistics();
+        // Swap the two counters instead of allocating one each second; inspect() returns copies.
+        const finished = current;
+        current = last;
+        last = finished;
+        current.ran = 0;
+        current.batched = 0;
+        current.sliced = 0;
+        current.deferred = 0;
+        current.worstMs = 0;
         secondStart = time;
     }
 
@@ -296,6 +311,7 @@ export function createFrameScheduler(
         }
         deadline = undefined;
         busy = false;
+        if (count > 0) lastWorkAt = time;
         current.ran += count;
         current.worstMs = Math.max(current.worstMs, now() - time);
         if (live > 0) current.deferred++;
@@ -304,9 +320,23 @@ export function createFrameScheduler(
 
     drive = () => {
         if (busy) return;
+        if (live === 0 && keepAlive > 0) {
+            // Nothing queued: tick idle through the window so the next burst finds the driver running.
+            const time = now();
+            if (time - lastWorkAt < keepAlive) {
+                due = time;
+                return 0;
+            }
+            cancelDriver = due = undefined;
+            return;
+        }
         runFrame(false);
         const delay = delayMs();
         if (delay === undefined) {
+            if (keepAlive > 0) {
+                due = now();
+                return 0;
+            }
             cancelDriver = due = undefined;
             return;
         }
