@@ -9,6 +9,8 @@ export type FrameStep = (this: void) => number | undefined;
 export interface FrameJobOptions {
     lane?: FrameLane;
     label?: string;
+    /** @internal Keep the key's entry after it runs, so a job queued again and again allocates nothing. */
+    retain?: boolean;
 }
 
 export interface FrameTiming {
@@ -48,17 +50,21 @@ export interface FrameScheduler {
     inspect(this: void): FrameDiagnostics;
 }
 
+// Eight fields fill one Lua hash part of eight nodes.
 interface Entry {
     key: FrameKey;
     run: FrameJob;
     lane: FrameLane;
     label: string;
     queuedAt: number;
+    /** Queue position while queued, `running` while it runs, `idle` for a retained entry between runs. */
     order: number;
-    previous?: Entry;
-    next?: Entry;
-    running: boolean;
+    previous: Entry | undefined;
+    next: Entry | undefined;
 }
+
+const running = 0;
+const idle = -1;
 
 interface Queue { head?: Entry; tail?: Entry }
 const lanes: readonly FrameLane[] = ["user", "normal", "idle"];
@@ -114,6 +120,9 @@ export function createFrameScheduler(
 ): FrameScheduler {
     const queues: Record<FrameLane, Queue> = { user: {}, normal: {}, idle: {} };
     const byKey = new Map<FrameKey, Entry>();
+    // Keys whose entries stay in byKey between runs, and how many entries are queued or running.
+    const retained = new Set<FrameKey>();
+    let live = 0;
     const now = driver.nowMs ?? (() => 0);
     const maxJobs = Math.max(1, Math.floor(nonnegative(limits.maxJobs, 6)));
     const normalBudget = nonnegative(limits.budgetMs, 4);
@@ -122,10 +131,15 @@ export function createFrameScheduler(
     let serial = 0;
     let cancelDriver: Cancel | undefined;
     let due: number | undefined;
-    let running = false;
+    let busy = false;
     let deadline: number | undefined;
     let nextLane = 0;
     let generation = 0;
+    // The step handed to the driver. A new one is made only when an active driver is replaced, so a stale driver
+    // callback stays inert while an ordinary restart after an idle period allocates nothing.
+    let driveStep: FrameStep | undefined;
+    let stepGeneration = -1;
+    let startDelay = 0;
     let secondStart = now();
     let current = statistics();
     let last = statistics();
@@ -159,6 +173,13 @@ export function createFrameScheduler(
         entry.previous = entry.next = undefined;
     }
 
+    /** An entry that left the queue for good: keep a retained one for its next run. */
+    function finish(entry: Entry) {
+        live--;
+        if (retained.has(entry.key)) entry.order = idle;
+        else byKey.delete(entry.key);
+    }
+
     function idleDelayMs() {
         let entry = queues.idle.head;
         if (!entry) return undefined;
@@ -182,28 +203,36 @@ export function createFrameScheduler(
         cancelDriver = due = undefined;
     }
 
+    function startDriver(this: void): void {
+        cancelDriver = driver.start(driveStep as FrameStep, startDelay);
+    }
+
     function wake() {
-        if (running) return;
+        if (busy) return;
         const delay = delayMs();
         if (delay === undefined) {
             nextLane = 0;
-            stopWake();
+            if (cancelDriver !== undefined) stopWake();
             return;
         }
         const startAt = now() + delay;
         if (due !== undefined && due <= startAt) return;
-        stopWake();
-        const request = generation;
-        const result = protect(() => driver.start(() => {
-            if (request === generation) return drive();
-        }, delay / 1000));
+        if (cancelDriver !== undefined) stopWake();
+        if (stepGeneration !== generation) {
+            const request = generation;
+            stepGeneration = request;
+            driveStep = () => {
+                if (request === generation) return drive();
+            };
+        }
+        startDelay = delay / 1000;
+        const result = protect(startDriver);
         if (!result.ok) {
             cancelDriver = due = undefined;
             report(result, "Frame scheduler");
             return;
         }
         due = startAt;
-        cancelDriver = result.value;
     }
 
     function remainingMs() {
@@ -231,7 +260,7 @@ export function createFrameScheduler(
     }
 
     function runFrame(unlimited: boolean) {
-        running = true;
+        busy = true;
         const time = now();
         const inCombat = fighting();
         roll(time);
@@ -251,31 +280,30 @@ export function createFrameScheduler(
             }
             if (!entry) break;
             count++;
-            entry.running = true;
+            entry.order = running;
             const observe = driver.onJob;
             const started = observe === undefined ? 0 : now();
             const result = protect(entry.run);
-            entry.running = false;
             if (byKey.get(entry.key) === entry) {
                 if (result.ok && result.value === true) {
                     current.sliced++;
                     append(entry);
-                } else byKey.delete(entry.key);
-            }
+                } else finish(entry);
+            } else if (entry.order === running) entry.order = idle;
             const failure = result.ok ? result.value : result;
             if (typeof failure === "object") report(failure, entry.label);
             if (observe !== undefined) emitTiming(observe, entry.label, started);
         }
         deadline = undefined;
-        running = false;
+        busy = false;
         current.ran += count;
         current.worstMs = Math.max(current.worstMs, now() - time);
-        if (byKey.size > 0) current.deferred++;
+        if (live > 0) current.deferred++;
         else nextLane = 0;
     }
 
     drive = () => {
-        if (running) return;
+        if (busy) return;
         runFrame(false);
         const delay = delayMs();
         if (delay === undefined) {
@@ -287,11 +315,12 @@ export function createFrameScheduler(
     };
 
     function step(unlimited = false) {
-        if (running) return 0;
-        stopWake();
+        if (busy) return 0;
+        if (cancelDriver !== undefined) stopWake();
+        else due = undefined;
         runFrame(unlimited);
         wake();
-        return byKey.size;
+        return live;
     }
 
     function inspect(): FrameDiagnostics {
@@ -309,7 +338,15 @@ export function createFrameScheduler(
     function queue(key: FrameKey, run: FrameJob, options?: FrameJobOptions) {
         const lane = options?.lane ?? "normal";
         const pending = byKey.get(key);
-        if (pending && !pending.running) {
+        if (pending !== undefined && pending.order === idle) {
+            // A retained entry between runs queues again in place.
+            pending.run = run;
+            pending.lane = lane;
+            pending.label = options?.label ?? pending.label;
+            pending.queuedAt = now();
+            live++;
+            append(pending);
+        } else if (pending !== undefined && pending.order !== running) {
             roll(now());
             current.batched++;
             pending.run = run;
@@ -320,8 +357,13 @@ export function createFrameScheduler(
                 append(pending);
             }
         } else {
-            const entry = { key, run, lane, label: options?.label ?? "Frame job", queuedAt: now(), order: 0, running: false };
+            const entry: Entry = {
+                key, run, lane, label: options?.label ?? "Frame job", queuedAt: now(), order: 0, previous: undefined, next: undefined,
+            };
+            // A job queued while its previous entry runs replaces that entry, which then finishes uncounted.
+            if (pending === undefined) live++;
             byKey.set(key, entry);
+            if (options?.retain === true) retained.add(key);
             append(entry);
         }
         wake();
@@ -331,7 +373,10 @@ export function createFrameScheduler(
         const entry = byKey.get(key);
         if (!entry) return;
         byKey.delete(key);
-        if (!entry.running) remove(entry);
+        retained.delete(key);
+        if (entry.order === idle) return;
+        live--;
+        if (entry.order !== running) remove(entry);
         wake();
     }
 
@@ -350,5 +395,11 @@ export function createFrameScheduler(
         return value;
     }
 
-    return { nowMs: driver.nowMs, queue, cancel, remainingMs, queued: key => byKey.get(key)?.lane, combatChanged: wake, step, inspect, measure };
+    function queued(this: void, key: FrameKey): FrameLane | undefined {
+        const entry = byKey.get(key);
+        if (entry === undefined || entry.order === idle) return undefined;
+        return entry.lane;
+    }
+
+    return { nowMs: driver.nowMs, queue, cancel, remainingMs, queued, combatChanged: wake, step, inspect, measure };
 }

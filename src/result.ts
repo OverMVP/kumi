@@ -12,10 +12,14 @@ export interface Success<Value> {
 export type Result<Value> = Success<Value> | Failure;
 
 const success = { ok: true, value: undefined } as const;
+const successTrue = { ok: true, value: true } as const;
+const successFalse = { ok: true, value: false } as const;
 
-/** A success. Results are immutable, so every `ok(undefined)` shares one value and allocates nothing. */
+/** A success. Results are immutable, so `ok(undefined)`, `ok(true)` and `ok(false)` each share one value. */
 export function ok<Value>(value: Value): Success<Value> {
     if (value === undefined) return success as unknown as Success<Value>;
+    if (value === true) return successTrue as unknown as Success<Value>;
+    if (value === false) return successFalse as unknown as Success<Value>;
     return { ok: true, value };
 }
 

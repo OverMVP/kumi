@@ -48,7 +48,7 @@ interface ReactiveBatch {
     closed?: { next: ReactiveBatch; callback: Job };
 }
 
-const flushJob = { lane: "user" as const, label: "Reactive flush" };
+const flushJob = { lane: "user" as const, label: "Reactive flush", retain: true };
 
 // One protected call reads the running task from here, so tasks pass through protect without a closure each.
 let running: ReactiveTask | undefined;
