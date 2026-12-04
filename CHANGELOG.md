@@ -3,7 +3,8 @@
 
 ## Unreleased
 
-- **Writes to borrowed frames.** `canWriteRegion(frame)` tells an adapter whether it can move, resize, show or hide a Blizzard frame now: outside combat lockdown, or an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part. Protected views and special windows use the same checks.
+- **Writes to borrowed frames.** `canWriteRegion(frame)` tells an adapter whether it can move, resize, show or hide a Blizzard frame now: outside combat lockdown, or an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, and `isProtectedRegion(frame)` confirms a protected frame. `isCombatLocked()` reports lockdown and counts an unreadable state as locked. `fillNativeRegion(region, target)` makes a region cover another. Protected views and special windows use the same checks.
+- **Breaking: SDK boundary rules.** The ESLint preset reports `SetAllPoints`, `HookScript`, `IsProtected`, `InCombatLockdown`, `hooksecurefunc` and `issecretvalue` in addon code, the `api/` layer included, and names the SDK helper to use. A `rawField` lookup of these globals is reported too.
 - **Pixel panel outline opacity.** `attachPixelPanel` takes `borderOpacity` for the outline, separate from the fill's `opacity`.
 - **Edit box hooks.** `hookScript` accepts an edit box's own scripts, such as `OnEditFocusGained` and `OnEnterPressed`.
 - **Chat declarations.** The native declarations include the optional `ChangeChatColor` and `SetChatWindowShown`.

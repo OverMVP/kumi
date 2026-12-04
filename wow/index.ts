@@ -17,7 +17,7 @@ export { setTextureAtlas, setTextureFill } from "./texture-fill";
 export { attachNameplateVisual, isNameplateVisualAvailable, reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
-export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, readNativeAnchor, restoreNativeAnchors,
+export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, fillNativeRegion, readNativeAnchor, restoreNativeAnchors,
     type NativeAnchor, type NativeAnchorPoint, type NativeAnchorRegion } from "./native-placement";
 export { mountNativeWidthReserve, setNativeRightInset } from "./width-reserve";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
@@ -46,7 +46,7 @@ export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./
 export { renderUnitHealthText, renderUnitHealthTextSlot, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
-export { asTexture, canAccessRegion, canWriteRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth,
+export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth,
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { createEvents } from "./events";

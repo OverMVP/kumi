@@ -96,9 +96,11 @@ Use `secureWindowShortcut({ scope })` for a temporary key that presses a button 
 
 During combat the game blocks changes to protected frames. `useCombat()` tells you when combat is on, so you can disable buttons. Loading a demand plugin waits for the end of combat.
 
-Before an adapter moves, resizes, shows or hides a borrowed Blizzard frame, check `canWriteRegion(frame)`. It is true outside combat lockdown and for an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, for example to decide whether an opted-in visual can keep updating in combat. Both treat forbidden frames and unreadable protection as not writable.
+Before an adapter moves, resizes, shows or hides a borrowed Blizzard frame, check `canWriteRegion(frame)`. It is true outside combat lockdown and for an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, for example to decide whether an opted-in visual can keep updating in combat. Both treat forbidden frames and unreadable protection as not writable. `isProtectedRegion(frame)` is true only when the client confirms the frame protected, for code that looks for secure frames.
 
-Save a borrowed frame's anchors with `captureNativeAnchors(frame)` before you move it, and put them back with `restoreNativeAnchors(frame, anchors)`. The capture returns `undefined` when an anchor cannot be read. Leave such a frame where the client put it, because the adapter could not restore it.
+An adapter that must not run in combat, with no frame to check, asks `isCombatLocked()`. It counts an unreadable lockdown state as locked. Stores and components use `useCombat()`. The ESLint preset reports `InCombatLockdown`, `IsProtected`, `HookScript`, `SetAllPoints`, `hooksecurefunc` and `issecretvalue` in addon code, the `api/` layer included, and names the helper to use.
+
+Set one anchor with `anchorNativeRegion(region, point, target, relative, x, y)`, or make a region cover another with `fillNativeRegion(region, target)`. Save a borrowed frame's anchors with `captureNativeAnchors(frame)` before you move it, and put them back with `restoreNativeAnchors(frame, anchors)`. The capture returns `undefined` when an anchor cannot be read. Leave such a frame where the client put it, because the adapter could not restore it.
 
 ## Assets and fonts
 

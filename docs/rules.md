@@ -26,6 +26,7 @@ export default kumiRules({ parser, plugin: ts });
 | No deep imports of the Kumi package. Use the `@kumi/*` paths. | Deep imports would skip these rules. |
 | Modules are declared with `@Module`, services with `@Injectable`. | One way to declare them. |
 | No `SetPoint`, `SetScript`, `CreateTexture` and similar calls. | Frames and scripts come from JSX and the SDK. |
+| No `SetAllPoints`, `HookScript`, `IsProtected`, `InCombatLockdown`, `hooksecurefunc` or `issecretvalue`, in `api/` as well. Use `fillNativeRegion`, `hookScript`, `canWriteRegion`, `isProtectedRegion`, `isUnprotectedRegion`, `isCombatLocked` and `isSecret` from `@kumi/wow`. | The SDK keeps combat, protection, hook lifetimes and secret values in one place. Hand-written copies drift apart: some treat an unreadable state as locked, others as free. |
 
 ## The compiler's TypeScript
 
