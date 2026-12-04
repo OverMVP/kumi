@@ -65,6 +65,20 @@ function watchCombat(): Result<void> {
     return ok(undefined);
 }
 
+/** Complete native restoration even if the scope requesting it has been disposed. */
+export function finishProtectedRestore(this: void, restore: (this: void) => Result<boolean>): Result<void> {
+    const result = restore();
+    if (!result.ok) return result;
+    if (result.value) return ok(undefined);
+    const listening = watchCombat();
+    if (!listening.ok) return listening;
+    waiting.add(() => {
+        const restored = finishProtectedRestore(restore);
+        if (!restored.ok) protectNative(() => api.geterrorhandler()(restored.reason));
+    });
+    return ok(undefined);
+}
+
 /** Reconcile protected layout with current state on the owning runtime's frame budget. */
 export function createProtectedLayoutUpdate(this: void, commit: Job,
     { scope = currentScope(), label = "Protected layout", prewarm = false }: ProtectedLayoutOptions = {}): Result<ProtectedLayoutUpdate> {

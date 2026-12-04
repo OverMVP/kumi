@@ -53,6 +53,12 @@ export { readBagContainer, readBagItemDetails, readBagSlot, readCharacterBankBag
     requestBagItemDetails, type BagContainer, type BagItemDetails, type BagItemSlot, type BagSlot } from "./bag-containers";
 export { createBagSlotInputPool, type BagSlotInputPool } from "./bag-slot-inputs";
 export { attachStockBagWindow, setStockBagsOpen, type BagWindowLease } from "./bag-window";
+export { attachStockCharacterBank, canViewCharacterBank, closeCharacterBank } from "./character-bank-window";
+export { isBagCursorEmpty } from "./bag-containers";
+export { canUseCharacterBank, requestPhysicalBagSort } from "./bag-operations";
+export { observeBagItemTooltip } from "./bag-tooltip";
+export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVendorSoldCount, readJunkVendorOffers, sellBagVendorOffer,
+    type BagVendorOffer } from "./bag-merchant";
 export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
