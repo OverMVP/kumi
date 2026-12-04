@@ -1,6 +1,7 @@
 import type { Frame } from "../../wow/frames";
 import { canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion } from "../../wow/frame-access";
 import { fillNativeRegion } from "../../wow/native-placement";
+import { setAuraFollowerCeiling } from "../../wow/aura-follower";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -9,6 +10,7 @@ declare function loadstring(this: void, code: string): (this: void) => void;
 type RegionMode = "plain" | "protected" | "forbidden" | "secret";
 declare function setLockdown(this: void, state: boolean | "secret"): void;
 declare function makeRegion(this: void, mode: RegionMode): Frame;
+declare function clampMatches(this: void, frame: Frame, enabled: boolean, top: number): boolean;
 
 loadstring(`
     local lockdown, secret = false, {}
@@ -24,7 +26,15 @@ loadstring(`
                 if mode == "secret" then return secret, false end
                 return mode == "protected", false
             end,
+            SetClampedToScreen = function(self, enabled) self.clamped = enabled end,
+            SetClampRectInsets = function(self, left, right, top, bottom)
+                self.insets = { left, right, top, bottom }
+            end,
         }
+    end
+    function clampMatches(frame, enabled, top)
+        local insets = frame.insets
+        return frame.clamped == enabled and insets[1] == 0 and insets[2] == 0 and insets[3] == top and insets[4] == top
     end
 `)();
 
@@ -60,6 +70,10 @@ check(isCombatLocked(), "Lockdown is on in combat");
 check(canWriteRegion(plain), "An unprotected region stays writable in combat");
 check(!canWriteRegion(guarded), "A protected region waits for combat to end");
 check(!canWriteRegion(opaque), "Unreadable protection waits for combat to end");
+check(setAuraFollowerCeiling(plain, 240).ok && clampMatches(plain, true, 240), "A writable carrier translates its clamp rect up in combat");
+check(!setAuraFollowerCeiling(guarded, 240).ok, "A protected carrier cannot change its clamp in combat");
+check(!setAuraFollowerCeiling(plain, -1).ok && clampMatches(plain, true, 240), "Invalid ceiling leaves an applied clamp intact");
+check(setAuraFollowerCeiling(plain).ok && clampMatches(plain, false, 0), "Releasing a ceiling disables the clamp and clears its insets");
 
 setLockdown("secret");
 check(isCombatLocked(), "Unreadable lockdown counts as locked");
