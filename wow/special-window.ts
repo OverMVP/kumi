@@ -5,7 +5,7 @@ import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import { clock } from "./clock";
-import { canAccessRegion } from "./frame-access";
+import { isUnprotectedRegion } from "./frame-access";
 import { createFrame, type Frame } from "./frames";
 import { rawField, setRawField } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
@@ -90,12 +90,6 @@ function queueRemoval(registration: Registration): void {
     });
 }
 
-function isUnprotected(frame: Frame): boolean {
-    if (!canAccessRegion(frame)) return false;
-    const [protectedState] = frame.IsProtected();
-    return reveal(protectedState) === false;
-}
-
 function bind(registration: Registration, initialOwner: RuntimeScope): Result<SpecialWindowProxy> {
     const { list, name, frame } = registration;
     let owner: RuntimeScope | undefined;
@@ -144,7 +138,7 @@ function bind(registration: Registration, initialOwner: RuntimeScope): Result<Sp
 
     function apply(): Result<void> {
         if (!ownsRegistration(registration)) return fail("Special window registration was replaced");
-        if (!isUnprotected(frame)) return fail("Special window frame is protected or inaccessible");
+        if (!isUnprotectedRegion(frame)) return fail("Special window frame is protected or inaccessible");
         const found = findRow(list, name);
         if (!found.ok) return found;
         if (registered) {
@@ -242,7 +236,7 @@ export function createSpecialWindowProxy(this: void, parent: Frame | undefined, 
     const [ran, result] = protectNative(() => {
         const list = readList();
         if (list === undefined) return fail("UISpecialFrames is unavailable");
-        if (isSecret(parent) || parent !== undefined && !isUnprotected(parent)) return fail("Special window parent is protected or inaccessible");
+        if (isSecret(parent) || parent !== undefined && !isUnprotectedRegion(parent)) return fail("Special window parent is protected or inaccessible");
 
         const name = prefix + "_" + ++sequence;
         if (occupied(rawField(api, name))) return fail("Special window global name already exists");
@@ -251,7 +245,7 @@ export function createSpecialWindowProxy(this: void, parent: Frame | undefined, 
         if (found.value !== undefined) return fail("Special window name is already registered");
 
         const frame = createFrame("Frame", name, parent);
-        if (!isUnprotected(frame)) return fail("Special window frame is protected or inaccessible");
+        if (!isUnprotectedRegion(frame)) return fail("Special window frame is protected or inaccessible");
         if (reveal(frame.GetName()) !== name || reveal(rawField(api, name)) !== frame) {
             return fail("Special window frame identity could not be confirmed");
         }

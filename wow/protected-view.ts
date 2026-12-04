@@ -6,7 +6,7 @@ import { formatFailure, ok, type Failure, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
 import { unlockedActionSlot } from "./action-button";
 import { clock } from "./clock";
-import { canAccessRegion } from "./frame-access";
+import { isUnprotectedRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { api, reveal } from "./native";
 import { physicalPixel } from "./pixel";
@@ -28,12 +28,6 @@ export interface ProtectedViewOptions extends Omit<NativeViewOptions, "unprotect
 
 function report(error: Failure) {
     api.geterrorhandler()(formatFailure(error));
-}
-
-function canUpdateInCombat(frame: Frame): boolean {
-    if (!canAccessRegion(frame)) return false;
-    const [state] = frame.IsProtected();
-    return reveal(state) === false;
 }
 
 /** Mount and dispose out of combat. An opted-in visual view can update while its root stays unprotected. */
@@ -110,7 +104,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     function requestUpdate(): Result<void> {
         const mounted = view;
         if (!owner.isActive() || mounted === undefined || options.combatUpdates !== true
-            || reveal(api.InCombatLockdown()) !== true || !canUpdateInCombat(mounted.frame as Frame)) {
+            || reveal(api.InCombatLockdown()) !== true || !isUnprotectedRegion(mounted.frame as Frame)) {
             return update.request();
         }
         if (refreshingInCombat) {

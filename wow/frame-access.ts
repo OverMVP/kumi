@@ -1,13 +1,27 @@
 import { fail, ok, type Result } from "../src/result";
 import type { FontString, Frame, FrameEventRegistration, FrameMap, Region, Texture } from "./frames";
-import { reveal, type SecretValue } from "./native";
+import { api, reveal, type SecretValue } from "./native";
 import { protect } from "./protect";
 
 type NativeRegion = Pick<Frame, "IsForbidden">;
+type ProtectionRegion = Pick<Frame, "IsForbidden" | "IsProtected">;
 
 export function canAccessRegion<T extends NativeRegion>(region: T | SecretValue<T> | undefined): region is T {
     const readable = reveal(region);
     return readable !== undefined && reveal(readable.IsForbidden()) === false;
+}
+
+/** Whether the region is accessible and the client reports it unprotected, so addon code may change it during combat. */
+export function isUnprotectedRegion(this: void, region: ProtectionRegion | undefined): boolean {
+    if (!canAccessRegion(region)) return false;
+    const [state] = region.IsProtected();
+    return reveal(state) === false;
+}
+
+/** Whether addon code may move, resize, show or hide the region now: outside combat lockdown, or an unprotected region. */
+export function canWriteRegion(this: void, region: ProtectionRegion | undefined): boolean {
+    if (!canAccessRegion(region)) return false;
+    return reveal(api.InCombatLockdown()) === false || isUnprotectedRegion(region);
 }
 
 export function readFrameWidth(this: void, region: Pick<Frame, "GetWidth">): number | undefined {
