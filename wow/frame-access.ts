@@ -11,6 +11,11 @@ export function canAccessRegion<T extends NativeRegion>(region: T | SecretValue<
     return readable !== undefined && reveal(readable.IsForbidden()) === false;
 }
 
+/** Whether combat lockdown is on. An unreadable state counts as locked, so code that must wait for combat to end waits. */
+export function isCombatLocked(this: void): boolean {
+    return reveal(api.InCombatLockdown()) !== false;
+}
+
 /** Whether the region is accessible and the client reports it unprotected, so addon code may change it during combat. */
 export function isUnprotectedRegion(this: void, region: ProtectionRegion | undefined): boolean {
     if (!canAccessRegion(region)) return false;
@@ -18,10 +23,17 @@ export function isUnprotectedRegion(this: void, region: ProtectionRegion | undef
     return reveal(state) === false;
 }
 
+/** Whether the region is accessible and the client confirms it protected. Unreadable protection is neither confirmed state. */
+export function isProtectedRegion(this: void, region: ProtectionRegion | undefined): boolean {
+    if (!canAccessRegion(region)) return false;
+    const [state] = region.IsProtected();
+    return reveal(state) === true;
+}
+
 /** Whether addon code may move, resize, show or hide the region now: outside combat lockdown, or an unprotected region. */
 export function canWriteRegion(this: void, region: ProtectionRegion | undefined): boolean {
     if (!canAccessRegion(region)) return false;
-    return reveal(api.InCombatLockdown()) === false || isUnprotectedRegion(region);
+    return !isCombatLocked() || isUnprotectedRegion(region);
 }
 
 export function readFrameWidth(this: void, region: Pick<Frame, "GetWidth">): number | undefined {

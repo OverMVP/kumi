@@ -1,5 +1,6 @@
 import type { Frame } from "../../wow/frames";
-import { canWriteRegion, isUnprotectedRegion } from "../../wow/frame-access";
+import { canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion } from "../../wow/frame-access";
+import { fillNativeRegion } from "../../wow/native-placement";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -43,19 +44,31 @@ check(!isUnprotectedRegion(guarded), "A protected region is not unprotected");
 check(!isUnprotectedRegion(forbidden), "A forbidden region is not unprotected");
 check(!isUnprotectedRegion(opaque), "Unreadable protection counts as protected");
 check(!isUnprotectedRegion(undefined), "A missing region is not unprotected");
+check(isProtectedRegion(guarded), "A readable protected region is protected");
+check(!isProtectedRegion(plain), "An unprotected region is not protected");
+check(!isProtectedRegion(forbidden), "A forbidden region is not confirmed protected");
+check(!isProtectedRegion(opaque), "Unreadable protection is not confirmed protected");
 
 setLockdown(false);
+check(!isCombatLocked(), "Lockdown is off outside combat");
 check(canWriteRegion(plain) && canWriteRegion(guarded), "Any accessible region is writable outside combat");
 check(!canWriteRegion(forbidden), "A forbidden region is never writable");
 check(!canWriteRegion(undefined), "A missing region is never writable");
 
 setLockdown(true);
+check(isCombatLocked(), "Lockdown is on in combat");
 check(canWriteRegion(plain), "An unprotected region stays writable in combat");
 check(!canWriteRegion(guarded), "A protected region waits for combat to end");
 check(!canWriteRegion(opaque), "Unreadable protection waits for combat to end");
 
 setLockdown("secret");
+check(isCombatLocked(), "Unreadable lockdown counts as locked");
 check(canWriteRegion(plain), "An unprotected region is writable while lockdown is unreadable");
 check(!canWriteRegion(guarded), "A protected region is not writable while lockdown is unreadable");
+
+const filled: { target?: unknown } = {};
+const host = makeRegion("plain");
+fillNativeRegion({ SetAllPoints: (_self: object, target: unknown) => { filled.target = target; } } as never, host);
+check(filled.target === host, "fillNativeRegion anchors the region to its target");
 
 print("frame-write-access: " + checks + " checks passed");

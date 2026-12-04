@@ -10,7 +10,32 @@ const sdkPackage = JSON.parse(readFileSync(new URL("./package.json", import.meta
 
 const NATIVE_NAMES = ["api", "readableApi", "rawField", "setRawField", "createFrame", "reveal", "isSecret", "savedVariablesStorage"];
 const GAME_GLOBALS = ["_G", "CreateFrame", "UIParent", "GameTooltip", "InCombatLockdown", "GetTime", "GetMoney", "GetCursorInfo",
-    "ClearCursor", "C_Container", "C_Item", "C_Spell", "C_SpellBook", "C_ToyBox", "C_AddOns", "C_Timer", "SlashCmdList", "geterrorhandler"];
+    "ClearCursor", "C_Container", "C_Item", "C_Spell", "C_SpellBook", "C_ToyBox", "C_AddOns", "C_Timer", "SlashCmdList", "geterrorhandler",
+    "hooksecurefunc", "issecretvalue"];
+
+const method = names => "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(" + names + ")$/]";
+const member = names => "MemberExpression[property.name=/^(" + names + ")$/]";
+const combat = "Use canWriteRegion(frame) before writing to a frame, isCombatLocked() for the lockdown state, "
+    + "or useCombat() in stores and components. They come from @kumi/wow and treat unreadable states the same way.";
+
+/**
+ * Native calls the SDK wraps. Addon code, the api layer included, calls the wrapper, so combat, protection, scope and
+ * secret handling stay in one place. A rawField lookup of the same name is reported too.
+ */
+const SDK_WRAPPED = [
+    { selector: method("CreateFrame|CreateTexture|SetTexture|SetAttribute|SetVertexColor|SetPoint|SetScript"),
+        message: "Declare frames, textures and scripts in JSX, or use a typed SDK helper." },
+    { selector: method("SetAllPoints"), message: "Use fillNativeRegion(region, target) from @kumi/wow." },
+    { selector: method("HookScript"),
+        message: "Use hookScript(frame, script, handler, scope) from @kumi/wow. It stops with the scope and accepts edit box scripts." },
+    { selector: method("IsProtected"),
+        message: "Use canWriteRegion(frame) before writing to a frame, or isProtectedRegion / isUnprotectedRegion from @kumi/wow." },
+    { selector: member("InCombatLockdown"), message: combat },
+    { selector: member("hooksecurefunc"), message: "Use hookSecureFunction or hookSecureMethod from @kumi/wow with the owning scope." },
+    { selector: member("issecretvalue"), message: "Use isSecret, reveal or readableApi from @kumi/wow." },
+    { selector: "CallExpression[callee.name=/^(rawField|setRawField)$/] > Literal[value=/^(InCombatLockdown|hooksecurefunc|issecretvalue)$/]",
+        message: "Use the SDK wrapper for this function instead of a raw lookup." },
+];
 
 const messages = {
     deep: "Import Kumi through its @kumi/* paths. Deep package imports skip the project's rules.",
@@ -63,10 +88,7 @@ export function kumiRules({ parser, plugin, files = ["src/**/*.{ts,tsx}"] }) {
             "no-debugger": "error",
             "no-restricted-globals": ["error", ...GAME_GLOBALS.map(name => ({ name, message: messages.native }))],
             "no-restricted-imports": restrict([otherFeatureDeep], false),
-            "no-restricted-syntax": ["error", {
-                selector: "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(CreateFrame|CreateTexture|SetTexture|SetAttribute|SetVertexColor|SetPoint|SetScript)$/]",
-                message: "Declare frames, textures and scripts in JSX, or use a typed SDK helper.",
-            }],
+            "no-restricted-syntax": ["error", ...SDK_WRAPPED],
             "@typescript-eslint/consistent-type-imports": "error",
         },
     },
