@@ -27,6 +27,7 @@ Errors name `file:line:column`. Fix the first one and rerun.
 | `Array length requires a proven dense representation` | The array comes from outside; build your own array, or use a typed list from the SDK. |
 | `Destructure native multiple results from calls` | Write `const [a, b] = api.F()` in one statement. |
 | `Circular runtime import` | Two files import each other. Move the shared part into a third file. |
+| `Lua 5.1 function at generated line N captures more than 60 upvalues` | One function and its nested functions use more than 60 imports and module-level names. Move self-contained parts into module-level functions or their own file. |
 | `Method signatures require an explicit this type` | Often a RegExp or a library method. Use string methods instead of regular expressions. |
 | `inject(X) works only inside the setup of a store listed in a module's stores` | List the store in its module's `stores`, and call `inject` at the top of setup. |
 | `Store X persists fields but has no storage` | Set `addon.savedVariables` in `kumi.config.ts`. |

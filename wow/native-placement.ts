@@ -36,6 +36,11 @@ export function anchorNativeRegion(this: void, region: NativeAnchorRegion | Expl
     else writer.SetPoint(point, target as NativeAnchor["target"], relative as NativeAnchor["relative"], x, y);
 }
 
+/** Make a caller-owned native region cover `target`, replacing its anchors. */
+export function fillNativeRegion(this: void, region: Pick<Frame, "SetAllPoints">, target: FrameParent | string): void {
+    region.SetAllPoints(target);
+}
+
 export function readNativeAnchor(this: void, region: ReadableAnchors, index: number): NativeAnchor | undefined {
     const [rawPoint, target, relative, x, y] = region.GetPoint(index);
     const point = reveal(rawPoint);

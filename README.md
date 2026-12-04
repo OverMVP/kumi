@@ -33,7 +33,7 @@ export function CounterButton() {
 | **Windows and pages** | A routed settings window built from files in `src/app/routes`. |
 | **Plugins** | Optional parts that players turn on or off in the AddOns list. |
 | **Styles, forms, animation** | CSS modules with design tokens, form state, and native animation groups. |
-| **A typed WoW API** | Generated declarations, secret-value handling, secure buttons and Blizzard frame takeovers. |
+| **A typed WoW API** | Generated declarations, secret-value handling, secure buttons, Blizzard frame takeovers and combat-safe changes to borrowed frames. |
 | **Rules you can rely on** | ESLint, `kumi check` and the compiler tell you when code is in the wrong place. |
 
 ## Built for the game client

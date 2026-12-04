@@ -62,15 +62,35 @@ export function rgbaToHex(this: void, red: number, green: number, blue: number, 
     return alpha === 1 ? color : color + toHexChannel(alpha);
 }
 
+/** The channel at `index` of lowercase hex digits, from 0 to 1, or undefined for a non-hex digit. */
+function hexChannel(hex: string, index: number): number | undefined {
+    const high = hexDigits.indexOf(hex.charAt(index * 2));
+    const low = hexDigits.indexOf(hex.charAt(index * 2 + 1));
+    return high < 0 || low < 0 ? undefined : (high * 16 + low) / 255;
+}
+
+function hexBody(value: string): string {
+    return (value.startsWith("#") ? value.slice(1) : value).toLowerCase();
+}
+
 export function hexToRGB(this: void, value: string): RGB | undefined {
-    const hex = (value.startsWith("#") ? value.slice(1) : value).toLowerCase();
+    const hex = hexBody(value);
     if (hex.length !== 6) return undefined;
     const channels: RGB = [0, 0, 0];
     for (let index = 0; index < 3; index++) {
-        const high = hexDigits.indexOf(hex.charAt(index * 2));
-        const low = hexDigits.indexOf(hex.charAt(index * 2 + 1));
-        if (high < 0 || low < 0) return undefined;
-        channels[index] = (high * 16 + low) / 255;
+        const channel = hexChannel(hex, index);
+        if (channel === undefined) return undefined;
+        channels[index] = channel;
     }
     return channels;
+}
+
+/** Reads `#rrggbb` or `#rrggbbaa`. A color without an alpha channel is opaque. */
+export function hexToRGBA(this: void, value: string): RGBA | undefined {
+    const hex = hexBody(value);
+    if (hex.length !== 6 && hex.length !== 8) return undefined;
+    const rgb = hexToRGB(hex.slice(0, 6));
+    const alpha = hex.length === 8 ? hexChannel(hex, 3) : 1;
+    if (rgb === undefined || alpha === undefined) return undefined;
+    return [rgb[0], rgb[1], rgb[2], alpha];
 }

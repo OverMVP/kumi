@@ -34,7 +34,7 @@ type ButtonScripts = CommonScripts & {
     OnDoubleClick: [button: string];
 };
 
-type EditBoxScripts = CommonScripts & {
+export type EditBoxScripts = CommonScripts & {
     OnTextChanged: [userInput: boolean];
     OnEnterPressed: [];
     OnEscapePressed: [];
