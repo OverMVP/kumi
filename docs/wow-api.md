@@ -126,6 +126,10 @@ Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only 
 
 To keep the visual below a second edge, put it on a plain, unprotected 1 × 1 child of the follower. Call `setAuraFollowerCeiling` on that child with the distance from the screen top to the highest permitted child top, in the child's own scaled units. The native clamp can move the child below this ceiling while its existing anchor follows the auras. Pass `undefined` when the obstacle disappears or the child is released.
 
+## Inventory container reads
+
+`readBagContainer(bagID)` returns the readable dimensions and a dense slot array. Each slot distinguishes an empty slot, a readable item and an unavailable slot. An opaque item remains unavailable, so it cannot be selected as a destination for an item move. Use `readBagSlot(bagID, slotID)` to revalidate the live data before handling an item. Callers track which bank session and containers are available to read.
+
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.

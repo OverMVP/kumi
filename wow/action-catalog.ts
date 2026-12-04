@@ -1,4 +1,4 @@
-import { api, reveal, type SecretValue } from "./native";
+import { api, reveal, revealTable, type SecretValue } from "./native";
 
 type VisitAction = (this: void, id: number, label?: string) => boolean;
 
@@ -9,15 +9,6 @@ function validId(id: number | undefined): id is number {
 function readCount(value: number | SecretValue<number> | undefined): number {
     const count = reveal(value);
     return typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
-}
-
-function readTable<Table extends object>(input: Table | SecretValue<Table> | undefined): Table | undefined {
-    const table = reveal(input);
-    if (table === undefined || typeof table !== "object") return undefined;
-    const canAccess = api.canaccesstable;
-    if (canAccess !== undefined) return canAccess(table) ? table : undefined;
-    const isRestricted = api.issecrettable;
-    return isRestricted !== undefined && isRestricted(table) ? undefined : table;
 }
 
 /** Resolve an item without loading uncached item details. */
@@ -34,7 +25,7 @@ export function visitBagItems(this: void, visit: (this: void, id: number, link?:
     for (let bag = 0; bag <= lastBag; bag += 1) {
         const slots = readCount(containers.GetContainerNumSlots(bag));
         for (let slot = 1; slot <= slots; slot += 1) {
-            const item = readTable(containers.GetContainerItemInfo(bag, slot));
+            const item = revealTable(containers.GetContainerItemInfo(bag, slot));
             if (item === undefined) continue;
             const id = reveal(item.itemID);
             if (validId(id) && !visit(id, reveal(item.hyperlink))) return;
@@ -78,12 +69,12 @@ export function visitPlayerSpells(this: void, visit: VisitAction): void {
     const types = api.Enum.SpellBookItemType;
     const lines = readCount(book.GetNumSpellBookSkillLines());
     for (let line = 1; line <= lines; line += 1) {
-        const info = readTable(book.GetSpellBookSkillLineInfo(line));
+        const info = revealTable(book.GetSpellBookSkillLineInfo(line));
         if (info === undefined || reveal(info.shouldHide) === true) continue;
         const offset = reveal(info.itemIndexOffset) ?? 0;
         const count = readCount(info.numSpellBookItems);
         for (let index = 1; index <= count; index += 1) {
-            const entry = readTable(book.GetSpellBookItemInfo(offset + index, bank));
+            const entry = revealTable(book.GetSpellBookItemInfo(offset + index, bank));
             if (entry === undefined || reveal(entry.isOffSpec) === true || reveal(entry.isPassive) === true) continue;
             const type = reveal(entry.itemType);
             if (type === types.Spell) {
