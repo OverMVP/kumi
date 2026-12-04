@@ -23,7 +23,7 @@ export function readMoney(): number {
 
 Prefer `readableApi` when it has the function. Use the result as a normal value.
 
-The optional `api.UnitHasIncomingResurrection` signature covers clients that expose this legacy global. Use `reveal(api.UnitHasIncomingResurrection?.(unit))` to distinguish a readable status from an unavailable one.
+The optional `api.UnitHasIncomingResurrection` signature covers clients that expose this legacy global. Use `reveal(api.UnitHasIncomingResurrection?.(unit))` to distinguish a readable status from an unavailable one. The chat window functions `api.ChangeChatColor?.(chatType, r, g, b)` and `api.SetChatWindowShown?.(id, shown)` are optional in the same way.
 
 ## Multiple results
 
@@ -96,6 +96,12 @@ Use `secureWindowShortcut({ scope })` for a temporary key that presses a button 
 
 During combat the game blocks changes to protected frames. `useCombat()` tells you when combat is on, so you can disable buttons. Loading a demand plugin waits for the end of combat.
 
+Before an adapter moves, resizes, shows or hides a borrowed Blizzard frame, check `canWriteRegion(frame)`. It is true outside combat lockdown and for an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, for example to decide whether an opted-in visual can keep updating in combat. Both treat forbidden frames and unreadable protection as not writable. `isProtectedRegion(frame)` is true only when the client confirms the frame protected, for code that looks for secure frames.
+
+An adapter that must not run in combat, with no frame to check, asks `isCombatLocked()`. It counts an unreadable lockdown state as locked. Stores and components use `useCombat()`. The ESLint preset reports `InCombatLockdown`, `IsProtected`, `HookScript`, `SetAllPoints`, `hooksecurefunc` and `issecretvalue` in addon code, the `api/` layer included, and names the helper to use.
+
+Set one anchor with `anchorNativeRegion(region, point, target, relative, x, y)`, or make a region cover another with `fillNativeRegion(region, target)`. Save a borrowed frame's anchors with `captureNativeAnchors(frame)` before you move it, and put them back with `restoreNativeAnchors(frame, anchors)`. The capture returns `undefined` when an anchor cannot be read. Leave such a frame where the client put it, because the adapter could not restore it.
+
 ## Assets and fonts
 
 `createRoundedTextures` and `createLocaleFont` from `@kumi/wow` build the theme's textures and fonts. See `src/shared/api/native-art.ts` in a new project.
@@ -146,7 +152,7 @@ Use `openColorPicker({ value, onChange, commitOnClose: true })` when accepting a
 
 Use `bindNativeSpellFlyout(scope, { direction, offset, crossAxisSize, onShow, onHide })` with owned action-slot buttons. It connects them to the shared client popup. Style the visible slots exposed to `onShow` and release any temporary art in `onHide`. The result can contain no controller on a client without the supported native popup.
 
-Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
+Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. `borderOpacity` sets the outline's opacity separately and defaults to `opacity`. For a `#rrggbbaa` design token, `hexToRGBA` from `@kumi/utils` returns its color and alpha, so the outline can use the token's own alpha. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
 
 Use `createFrameTicker(frame, scope, tick)` when an owned frame needs the client's elapsed time on every visible frame. Set it active only during the effect. It releases its script on scope disposal and refuses to replace a different frame script.
 

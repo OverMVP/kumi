@@ -8,6 +8,7 @@ description: Add or change a WoW-facing API in the Kumi SDK - a readable operati
 1. Decide the layer. Code that calls the game, reads secret values or writes protected frames goes in `wow/`. Portable logic goes in `src/`, `state/` or `router/`.
 2. Check the client API in `build/types/wow-api.d.ts`. Optional functions (`api.C_X?.F`) may be missing on some clients; guard them.
 3. Read results through `reveal` and return plain values. A result that can be secret returns `undefined` when hidden. Keep `0` and `false`.
+   Before writing to a Blizzard frame, check `canWriteRegion(frame)`, or `isUnprotectedRegion(frame)` when only protection matters. Do not repeat the combat and protection checks by hand.
 4. Bind lifetimes to a scope: hooks use `currentScope()` and clean up in `onDispose`. Stores use `defineStore` with an `kumi/...` ID.
 5. Export it from `wow/index.ts` with a short documentation comment.
 6. Write it in the compiler's subset. Iterate owned collections; cast metadata arrays to `OwnedReadonlyArray`; no RegExp; no circular imports (`start-addon.ts` must not be imported by modules it imports).

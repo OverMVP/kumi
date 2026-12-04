@@ -31,4 +31,4 @@ Run `npm run format` to apply the shared TypeScript and TSX layout fixes. Run `n
 
 ## Skills
 
-Step-by-step guides for common tasks are in `.agents/skills/`: a new feature, a store, UI, a plugin, a WoW call, and fixing a failed build. `kumi init` links `.claude/skills` to the same folder for Claude Code; the link stays out of git. In a fresh clone, recreate it with `New-Item -ItemType Junction -Path .claude\skills -Target .agents\skills` (PowerShell) or `ln -s ../.agents/skills .claude/skills`.
+Step-by-step guides for common tasks are in `.agents/skills/`: a new feature, a store, UI, a plugin, a WoW call, and fixing a failed build. `kumi-review` is a strict review of a change before it merges: run `/kumi-review`, or `/kumi-review session` for a dedicated reviewer. `kumi init` links `.claude/skills` to the same folder for Claude Code; the link stays out of git. In a fresh clone, recreate it with `New-Item -ItemType Junction -Path .claude\skills -Target .agents\skills` (PowerShell) or `ln -s ../.agents/skills .claude/skills`.

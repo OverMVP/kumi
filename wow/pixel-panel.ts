@@ -20,6 +20,8 @@ export interface PixelPanelStyle {
     readonly fill: RGB;
     readonly border: RGB;
     readonly opacity?: number;
+    /** Opacity of the one-pixel outline. Defaults to `opacity`. */
+    readonly borderOpacity?: number;
 }
 
 const corners = [
@@ -62,12 +64,14 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
     function apply(this: void, options: PixelPanelStyle) {
         if (disposed) return;
         const { width, height, radius = 0, pixel = physicalPixel(host), fill, border, opacity = 1 } = options;
+        const borderOpacity = options.borderOpacity ?? opacity;
         if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(pixel) || !Number.isFinite(radius)
-            || !Number.isFinite(opacity) || width <= 0 || height <= 0 || pixel <= 0 || radius < 0) {
+            || !Number.isFinite(opacity) || !Number.isFinite(borderOpacity) || width <= 0 || height <= 0 || pixel <= 0 || radius < 0) {
             hide();
             return;
         }
         const alpha = Math.max(0, Math.min(1, opacity));
+        const lineAlpha = Math.max(0, Math.min(1, borderOpacity));
         const w = snapPixel(width, pixel);
         const h = snapPixel(height, pixel);
         const deviceRadius = Math.min(Math.floor(Math.min(w, h) / (2 * pixel)), Math.round(radius / pixel));
@@ -76,11 +80,11 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
         const spanX = w - 2 * r;
         const spanY = h - 2 * r;
         solid(body, fill, alpha, 0, r, w, spanY);
-        solid(edges[0], border, alpha, r, 0, spanX, pixel);
-        solid(edges[1], border, alpha, r, h - pixel, spanX, pixel);
+        solid(edges[0], border, lineAlpha, r, 0, spanX, pixel);
+        solid(edges[1], border, lineAlpha, r, h - pixel, spanX, pixel);
         const insetY = Math.max(pixel, r);
-        solid(edges[2], border, alpha, 0, insetY, pixel, h - 2 * insetY);
-        solid(edges[3], border, alpha, w - pixel, insetY, pixel, h - 2 * insetY);
+        solid(edges[2], border, lineAlpha, 0, insetY, pixel, h - 2 * insetY);
+        solid(edges[3], border, lineAlpha, w - pixel, insetY, pixel, h - 2 * insetY);
 
         if (cornerArt === undefined) {
             if (rounded !== undefined) {
@@ -117,7 +121,7 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
                 place(piece, host, x, y, r, r);
             }
             fillPiece.SetVertexColor(fill[0], fill[1], fill[2], alpha);
-            linePiece.SetVertexColor(border[0], border[1], border[2], alpha);
+            linePiece.SetVertexColor(border[0], border[1], border[2], lineAlpha);
         }
     }
 

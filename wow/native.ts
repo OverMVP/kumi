@@ -92,6 +92,10 @@ interface LegacyGlobals {
     SetLFGRoles?(this: void, leader: boolean, tank: boolean, healer: boolean, damage: boolean): void;
     SetPVPRoles?(this: void, tank: boolean, healer: boolean, damage: boolean): void;
     IsGuildMember?(this: void, guid: string): boolean;
+    /** Sets the color of a chat type, such as `"WHISPER"`. The client updates `ChatTypeInfo` and fires `UPDATE_CHAT_COLOR`. */
+    ChangeChatColor?(this: void, chatType: string, red: number, green: number, blue: number): void;
+    /** Saves whether a chat window (by `ChatFrame` ID) is shown in the character's chat settings. */
+    SetChatWindowShown?(this: void, windowId: number, shown: boolean): void;
     AcceptGroup?(this: void): void;
     CancelDuel?(this: void): void;
     CanCancelScene?(this: void): boolean;
