@@ -68,7 +68,7 @@ export { createHealPrediction, type HealPrediction, type HealPredictionLook, typ
 export { openColorPicker, type ColorPickerOptions } from "./color-picker";
 export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraFlowLayout,
     AuraGroupFilter, AuraGroupSort } from "./aura-container";
-export { anchorAuraFollower } from "./aura-follower";
+export { anchorAuraFollower, setAuraFollowerCeiling } from "./aura-follower";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";

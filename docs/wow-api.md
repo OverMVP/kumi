@@ -124,6 +124,8 @@ Use `setFlowWidth(width)` on a mounted grouped display when a visual obstacle ch
 
 Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only region that must follow the bottom-left edge of a native aura container. After the JSX ref and native flow are ready, call `anchorAuraFollower` outside combat with the authored margin and fallback anchor. The result indicates `native` or `fallback` placement. The client resolves the restricted aura height internally. Keep geometry observers and protected inputs outside this frame, and use an ordinary parent for its authored layout.
 
+To keep the visual below a second edge, put it on a plain, unprotected 1 × 1 child of the follower. Call `setAuraFollowerCeiling` on that child with the distance from the screen top to the highest permitted child top, in the child's own scaled units. The native clamp can move the child below this ceiling while its existing anchor follows the auras. Pass `undefined` when the obstacle disappears or the child is released.
+
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.

@@ -1,6 +1,7 @@
 import type { Anchor } from "../src/elements";
 import { fail, ok, type Result } from "../src/result";
 import type { AuraContainer } from "./aura-container";
+import { canWriteRegion } from "./frame-access";
 import { createFrame, type Frame, type FrameParent } from "./frames";
 import { api, reveal } from "./native";
 import { protect } from "./protect";
@@ -28,5 +29,21 @@ export function anchorAuraFollower(this: void, frame: Frame, container: AuraCont
         frame.ClearAllPoints();
         frame.SetPoint(fallback.point, parent, fallback.point, fallback.x ?? 0, fallback.y ?? 0);
         return "fallback" as const;
+    });
+}
+
+/** Limit an owned, one-unit-square aura follower child in its local coordinate units. */
+export function setAuraFollowerCeiling(this: void, frame: Frame, topInset?: number): Result<void> {
+    if (!canWriteRegion(frame)) return fail("Aura follower clamp requires a writable frame");
+    if (topInset !== undefined && (!Number.isFinite(topInset) || topInset < 0)) return fail("Invalid aura follower ceiling");
+    return protect(() => {
+        if (topInset === undefined) {
+            frame.SetClampedToScreen(false);
+            frame.SetClampRectInsets(0, 0, 0, 0);
+            return;
+        }
+        // Move the clamp rect up without expanding it, so any correction moves the follower down.
+        frame.SetClampRectInsets(0, 0, topInset, topInset);
+        frame.SetClampedToScreen(true);
     });
 }
