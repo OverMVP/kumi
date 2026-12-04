@@ -8,6 +8,8 @@ loadstring(`
     local secret, inaccessible = {}, {}
     function issecretvalue(value) return value == secret end
     function canaccesstable(value) return value ~= inaccessible end
+    Enum = { BagIndex = { Keyring = -2 } }
+    function GetKeyRingSize() return 2 end
     C_Container = {
         GetContainerNumSlots = function(bag)
             if bag == 4 then return secret end
@@ -52,4 +54,8 @@ check(closed.ok && closed.value === undefined, "Opaque container capacity does n
 const outside = readBagSlot(0, 6);
 check(outside.ok && outside.value.kind === "unavailable", "An invalidated slot cannot be used as an empty destination");
 check(!readBagSlot(0, 0).ok, "Malformed slots fail before a game read");
+const keys = readBagContainer(-2);
+check(keys.ok && keys.value?.slots.length === 2, "Keyring exposes only the client's unlocked slots");
+const lockedKey = readBagSlot(-2, 3);
+check(lockedKey.ok && lockedKey.value.kind === "unavailable", "A locked keyring slot is unavailable for input");
 print("bag-containers: " + checks + " checks passed");

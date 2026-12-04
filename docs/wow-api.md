@@ -136,6 +136,10 @@ Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` 
 
 `attachStockBagWindow(scope, onOpenChanged)` parks Blizzard's combined and individual bag windows outside combat. Their local visibility continues to drive the stock commands and key bindings. Observe the settled state in the callback and use `setStockBagsOpen(open)` to run a stock command. The returned lease restores the original parents on disable. Retry restoration after combat if it returns false.
 
+`attachStockCharacterBank(scope, onStockClose)` parks the stock bank while closed. It defers when the bank is visible, since the stock hide script ends the interaction. The active bank can be viewed and written according to `canViewCharacterBank()` and `canUseCharacterBank()`. Use `closeCharacterBank()` to end the interaction.
+
+`requestPhysicalBagSort("bags" | "bank")` checks the cursor, combat and slot locks before asking Blizzard to organize the chosen storage. Track the operation with bag updates. For vendor actions, get a current quote with `readBagVendorOffer()` or collect eligible junk with `readJunkVendorOffers()`. `sellBagVendorOffer()` checks the merchant and revalidates the quoted item before sending one action. `readBagVendorSoldCount()` reports how much of the original stack cleared.
+
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
 Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.

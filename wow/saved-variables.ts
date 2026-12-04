@@ -54,7 +54,13 @@ function copySaved(value: unknown, depth: number): SavedValue | undefined {
 function sameShape(value: unknown, fallback: unknown) {
     if (typeof value !== typeof fallback) return false;
     if (typeof value === "number") return Number.isFinite(value);
-    if (typeof value === "object") return Array.isArray(value) === Array.isArray(fallback);
+    if (typeof value === "object") {
+        // SavedVariables use the same Lua representation for an empty list and an empty record.
+        // Match their contents once both sides contain enough data to identify the shape.
+        if (Array.isArray(value) === Array.isArray(fallback)) return true;
+        return Object.keys(value as Record<string, unknown>).length === 0 ||
+            Object.keys(fallback as Record<string, unknown>).length === 0;
+    }
     return true;
 }
 

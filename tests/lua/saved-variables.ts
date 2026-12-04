@@ -59,6 +59,13 @@ if (first?.ok === true) first.value();
 const again = savedVariablesStorage({ global: "TestDB", key: "session", defaults }).claim?.("copy");
 check(again?.ok === true, "Releasing the claim lets another store use the record");
 
+
+const rules = savedVariablesStorage({ global: "TestDB", key: "rules", defaults: { pins: {} as Record<string, boolean> } });
+check(rules.write({ pins: { "99": true } }).ok, "An empty default map accepts a populated saved map");
+const pinned = rules.read();
+check(pinned.ok && pinned.value?.pins?.["99"] === true, "Populated records restore against an empty default");
+check(rules.write({ pins: {} }).ok, "Removing the last value still produces a readable empty Lua table");
+
 setSavedTable(5);
 const broken = storage.read();
 check(!broken.ok && broken.reason.includes("Invalid SavedVariables table"), "A non-table global is reported");

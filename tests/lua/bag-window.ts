@@ -1,6 +1,7 @@
 import { createRuntime, scopeWith } from "../../src/runtime";
 import type { Job } from "../../src/scheduler";
 import { attachStockBagWindow, setStockBagsOpen } from "../../wow/bag-window";
+import { attachStockCharacterBank, closeCharacterBank } from "../../wow/character-bank-window";
 import { protect } from "../../wow/protect";
 
 declare function error(this: void, message: string): never;
@@ -10,10 +11,16 @@ declare function mockOwners(this: void, parked: boolean): boolean;
 declare function mockCombat(this: void, locked: boolean): void;
 declare function mockToggle(this: void): void;
 declare function mockOtherAddon(this: void): void;
+declare function mockBank(this: void, shown: boolean): void;
+declare function mockHideBank(this: void): void;
+declare function mockBankRoot(this: void): boolean;
+declare function mockBankCloses(this: void): number;
+declare function mockRegen(this: void): void;
 
 loadstring(`
     local locked, parking = false, nil
     local hooks = {}
+    local onRegen
     local function frame(parent)
         return {
             parent = parent, shown = false,
@@ -26,6 +33,9 @@ loadstring(`
             end,
             Hide = function(self) self.shown = false end,
             SetAllPoints = function() end,
+            SetScript = function(_, _, callback) onRegen = callback end,
+            RegisterEvent = function() end,
+            UnregisterEvent = function() end,
         }
     end
     UIParent = frame()
@@ -38,6 +48,7 @@ loadstring(`
     end
     function InCombatLockdown() return locked end
     function mockCombat(value) locked = value end
+    function mockRegen() locked = false; if onRegen then onRegen() end end
     function hooksecurefunc(name, cb) hooks[name] = cb end
     function OpenAllBags()
         ContainerFrameCombinedBags.shown = true
@@ -60,6 +71,21 @@ loadstring(`
         end
         return ContainerFrameCombinedBags.parent == UIParent and ContainerFrame1.parent == foreign
     end
+    local bankCloses, viewing = 0, false
+    BankFrame = frame(UIParent)
+    Enum = { BankType = { Character = 0 } }
+    C_Bank = {
+        CanViewBank = function() return viewing end,
+        CloseBankFrame = function() bankCloses = bankCloses + 1; viewing = false end,
+    }
+    function mockBank(shown) BankFrame.shown = shown; viewing = shown end
+    function mockBankRoot() return BankFrame.parent == UIParent end
+    function mockBankCloses() return bankCloses end
+    function HideUIPanel(panel)
+        panel:Hide()
+        if hooks.HideUIPanel then hooks.HideUIPanel(panel) end
+    end
+    function mockHideBank() HideUIPanel(BankFrame) end
 `)();
 
 let pending: Job | undefined;
@@ -112,4 +138,30 @@ check(restored.ok && restored.value && mockOwners(false), "Restoration respects 
 mockToggle();
 tick();
 check(calls === 3, "Restoration cancels the observation");
-print("bag-window: 10 checks passed");
+
+mockBank(true);
+const displayed = attachStockCharacterBank(owner, closeCharacterBank);
+check(displayed.ok && displayed.value === undefined && mockBankRoot(),
+    "An active bank is left with Blizzard so parking cannot fire OnHide");
+mockBank(false);
+const bank = attachStockCharacterBank(owner, closeCharacterBank);
+if (!bank.ok || bank.value === undefined) error("Bank did not attach");
+check(!mockBankRoot() && mockBankCloses() === 0, "A closed bank can be parked without closing any interaction");
+mockBank(true);
+check(mockBankCloses() === 0, "The client can open a fresh banking session under the parked wrapper");
+mockHideBank();
+tick();
+check(mockBankCloses() === 1, "The stock close request ends the character-bank interaction exactly once");
+mockHideBank();
+tick();
+check(mockBankCloses() === 1, "A repeated hide does not close an inactive bank");
+const bankRestored = bank.value.restore();
+check(bankRestored.ok && bankRestored.value && mockBankRoot(), "The bank can be handed back to its stock parent");
+const disposable = runtime.scope();
+const ownedBank = attachStockCharacterBank(disposable, closeCharacterBank);
+check(ownedBank.ok && ownedBank.value !== undefined && !mockBankRoot(), "The bank can be leased again");
+mockCombat(true);
+check(disposable.dispose().ok && !mockBankRoot(), "Disposal defers a protected restore while in combat");
+mockRegen();
+check(mockBankRoot(), "The stock bank is restored after combat even though its module scope is gone");
+print("bag-window: 19 checks passed");

@@ -7,6 +7,7 @@ import { rawField } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
 import { hookSecureFunction } from "./native-hooks";
 import { protect } from "./protect";
+import { finishProtectedRestore } from "./protected-layout";
 
 type BagCommand = (this: void) => void;
 
@@ -63,6 +64,7 @@ export function attachStockBagWindow(this: void, scope: RuntimeScope,
     parked.Hide();
     const stops = ownedArray<() => void>();
     let active = true;
+    let unbind: (() => void) | undefined;
     let queued = false;
     let previous: boolean | undefined;
 
@@ -98,6 +100,8 @@ export function attachStockBagWindow(this: void, scope: RuntimeScope,
         });
         if (!result.ok) return result;
         active = false;
+        unbind?.();
+        unbind = undefined;
         for (const stop of stops) stop();
         return ok(true);
     }
@@ -118,5 +122,11 @@ export function attachStockBagWindow(this: void, scope: RuntimeScope,
         return result;
     }
     schedule();
+    const lifetime = scope.onDispose(() => finishProtectedRestore(restore));
+    if (!lifetime.ok) {
+        finishProtectedRestore(restore);
+        return lifetime;
+    }
+    unbind = lifetime.value;
     return ok({ restore });
 }

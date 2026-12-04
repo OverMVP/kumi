@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- **SavedVariables with empty defaults.** An empty Lua table can hydrate a persisted record such as item protection or an inventory archive. Nonempty lists and records still have distinct shapes.
+- **Inventory adapters.** Read bags, keyring and personal bank slots, use pooled native item buttons, and park and restore the stock bag windows. New bag operations validate the live slot, cursor and merchant before organizing inventory or selling an item.
+
 - **Writes to borrowed frames.** `canWriteRegion(frame)` tells an adapter whether it can move, resize, show or hide a Blizzard frame now: outside combat lockdown, or an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, and `isProtectedRegion(frame)` confirms a protected frame. `isCombatLocked()` reports lockdown and counts an unreadable state as locked. `fillNativeRegion(region, target)` makes a region cover another. Protected views and special windows use the same checks.
 - **Breaking: SDK boundary rules.** The ESLint preset reports `SetAllPoints`, `HookScript`, `IsProtected`, `InCombatLockdown`, `hooksecurefunc` and `issecretvalue` in addon code, the `api/` layer included, and names the SDK helper to use. A `rawField` lookup of these globals is reported too.
 - **Pixel panel outline opacity.** `attachPixelPanel` takes `borderOpacity` for the outline, separate from the fill's `opacity`.
