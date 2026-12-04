@@ -3,7 +3,7 @@ import { withReactiveScope } from "../../src/reactive-scope";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
 import type { Cancel } from "../../src/scheduler";
-import type { Frame } from "../../wow/frames";
+import type { Frame, FrameMap } from "../../wow/frames";
 import { hookScript, hookSecureMethod } from "../../wow/native-hooks";
 import { protect } from "../../wow/protect";
 
@@ -173,6 +173,17 @@ value(hookScript(ticks, "OnUpdate", (self, elapsed) => {
 ticks.Emit("OnUpdate", 1);
 check(updates.join(",") === "first:1,first:2,added:2", "a sole listener's addition joins the nested event only");
 tickOwner.dispose();
+
+const input = makeHookFrame() as FixtureFrame & FrameMap["EditBox"];
+const inputOwner = runtime.scope();
+let focusEvents = 0;
+value(hookScript(input, "OnEditFocusGained", self => {
+    if (self === input) focusEvents++;
+}, inputOwner));
+input.Emit("OnEditFocusGained");
+inputOwner.dispose();
+input.Emit("OnEditFocusGained");
+check(focusEvents === 1, "an edit box focus hook runs until its owner scope closes");
 
 const methodOwner = runtime.scope();
 let methodCalls = 0;
