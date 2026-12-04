@@ -153,6 +153,7 @@ type NativeFrame<T, Scripts extends { [K in keyof Scripts]: unknown[] }> =
 export interface FrameMap {
     Frame: NativeFrame<SimpleFrame, CommonScripts>;
     Button: NativeFrame<NativeButton, ButtonScripts>;
+    ItemButton: NativeFrame<NativeButton, ButtonScripts>;
     CheckButton: NativeFrame<SimpleCheckbox, ButtonScripts>;
     DropdownButton: NativeFrame<DropdownButton, ButtonScripts>;
     EditBox: NativeFrame<SimpleEditBox, EditBoxScripts>;
