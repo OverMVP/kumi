@@ -1,5 +1,6 @@
 import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, type Result } from "../src/result";
+import { rawField } from "./lua-table";
 import { api, isSecret, reveal, revealTable } from "./native";
 import { protect } from "./protect";
 
@@ -30,6 +31,17 @@ export interface BagContainer {
     readonly family?: number;
     readonly name?: string;
     readonly slots: OwnedReadonlyArray<BagSlot>;
+}
+
+export interface BagItemDetails {
+    readonly name: string;
+    readonly level?: number;
+    readonly equipmentSlot?: string;
+    readonly itemClass?: number;
+    readonly subclass?: number;
+    readonly expansion?: number;
+    readonly vendorValue?: number;
+    readonly craftingReagent?: boolean;
 }
 
 function whole(this: void, value: number): boolean {
@@ -74,4 +86,60 @@ export function readBagContainer(this: void, bag: number): Result<BagContainer |
         return { id: bag, size, free: reveal(free), family: reveal(family),
             name: reveal(api.C_Container.GetBagName(bag)), slots };
     });
+}
+
+/** Snapshot the player's equipped bag indices, including the reagent bag where available. */
+export function readEquippedBagIds(this: void): OwnedReadonlyArray<number> {
+    const ids = ownedArray<number>();
+    const first = reveal(api.Enum.BagIndex.Backpack) ?? 0;
+    const last = reveal(api.NUM_TOTAL_EQUIPPED_BAG_SLOTS) ?? reveal(api.Enum.BagIndex.ReagentBag) ?? first + 4;
+    for (let id = first; id <= last; id += 1) ids.push(id);
+    return ids;
+}
+
+/** Read the client's keyring container ID on game variants that provide one. */
+export function readKeyringBagId(this: void): number | undefined {
+    return reveal(api.Enum.BagIndex.Keyring);
+}
+
+/** Read personal bank tabs only while the client exposes the current banking session. */
+export function readCharacterBankBagIds(this: void): Result<OwnedReadonlyArray<number> | undefined> {
+    return protect(() => {
+        const bankType = api.Enum.BankType.Character;
+        if (reveal(api.C_Bank?.CanViewBank?.(bankType)) !== true) return;
+        const ids = ownedArray<number>();
+        const purchased = revealTable(api.C_Bank.FetchPurchasedBankTabIDs?.(bankType));
+        if (purchased !== undefined) {
+            for (const raw of purchased as unknown as OwnedReadonlyArray<number>) {
+                const id = reveal(raw);
+                if (typeof id === "number" && whole(id)) ids.push(id);
+            }
+        } else {
+            const indices = api.Enum.BagIndex;
+            for (let tab = 1; tab <= 9; tab += 1) {
+                const id = reveal(rawField<number>(indices, "CharacterBankTab_" + String(tab)));
+                if (id !== undefined && (reveal(api.C_Container.GetContainerNumSlots(id)) ?? 0) > 0) ids.push(id);
+            }
+        }
+        return ids;
+    });
+}
+
+/** Look up cached item details without waiting for a client data load. */
+export function readBagItemDetails(this: void, item: number | string): Result<BagItemDetails | undefined> {
+    if (isSecret(item)) return fail("Item is unavailable");
+    return protect(() => {
+        const [name, , , level, , , , , equipmentSlot, , vendorValue, itemClass, subclass, , expansion, , craftingReagent] =
+            api.C_Item.GetItemInfo(item);
+        const title = reveal(name);
+        if (title === undefined) return;
+        return { name: title, level: reveal(level), equipmentSlot: reveal(equipmentSlot), vendorValue: reveal(vendorValue),
+            itemClass: reveal(itemClass), subclass: reveal(subclass), expansion: reveal(expansion), craftingReagent: reveal(craftingReagent) };
+    });
+}
+
+/** Ask the client to populate the item cache. Observe ITEM_DATA_LOAD_RESULT for completion. */
+export function requestBagItemDetails(this: void, id: number): Result<void> {
+    if (!whole(id) || id <= 0) return fail("Invalid item ID");
+    return protect(() => api.C_Item.RequestLoadItemDataByID(id));
 }

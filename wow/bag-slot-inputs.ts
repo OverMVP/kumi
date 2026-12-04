@@ -1,0 +1,149 @@
+import { ownedArray, ownedMap, type OwnedArray } from "../src/owned-collections";
+import { fail, ok, type Result } from "../src/result";
+import { canAccessRegion, canWriteRegion, isCombatLocked } from "./frame-access";
+import { createFrame, type Frame, type FrameMap } from "./frames";
+import { isSecret, reveal } from "./native";
+import { fillNativeRegion } from "./native-placement";
+import { protect } from "./protect";
+
+type ContainerItemButton = FrameMap["ItemButton"] & {
+    SetHasItem(this: object, hasItem: boolean): void;
+};
+
+interface SlotInput {
+    readonly button: ContainerItemButton;
+    host?: Frame;
+    hasItem?: boolean;
+    actions?: boolean;
+}
+
+interface BagInput {
+    readonly parent: Frame;
+    readonly slots: OwnedArray<SlotInput>;
+    size: number;
+}
+
+export interface BagSlotInputPool {
+    /** The number of prepared inputs currently available for a container. */
+    capacity(this: void, bag: number): number;
+    /** Prepare the slots outside combat. False means the caller should retry after unlock. */
+    warm(this: void, bag: number, size: number, budget?: number): Result<boolean>;
+    /** Place a prepared native input over its visual host. False means placement is deferred. */
+    place(this: void, bag: number, slot: number, host: Frame, hasItem: boolean, actions?: boolean): Result<boolean>;
+    /** Hide this host's input without disturbing another host that already owns it. */
+    hide(this: void, bag: number, slot: number, host: Frame): Result<boolean>;
+    /** Hide every input and release its host once layout writes are available. */
+    clear(this: void): Result<boolean>;
+}
+
+function whole(this: void, value: number): boolean {
+    return !isSecret(value) && Number.isFinite(value) && Math.floor(value) === value;
+}
+
+function hideInput(this: void, input: SlotInput, canUnanchor: boolean) {
+    input.button.Hide();
+    input.host = undefined;
+    if (canUnanchor) input.button.ClearAllPoints();
+}
+
+/**
+ * Native ContainerFrameItemButtonTemplate inputs keep fixed bag and slot IDs.
+ * Their parent has zero alpha so the caller can draw the visual in JSX while
+ * the Blizzard template owns clicks, drag and drop, modified clicks and tooltips.
+ */
+export function createBagSlotInputPool(this: void, parent: Frame): BagSlotInputPool {
+    const bags = ownedMap<number, BagInput>();
+
+    function createBag(bag: number): BagInput {
+        const holder = createFrame("Frame", undefined, parent);
+        holder.SetID(bag);
+        holder.SetAlpha(0);
+        const input = { parent: holder, slots: ownedArray<SlotInput>(), size: 0 };
+        bags.set(bag, input);
+        return input;
+    }
+
+    function warm(this: void, bag: number, size: number, budget = size): Result<boolean> {
+        if (!whole(bag) || !whole(size) || size < 0 || !whole(budget) || budget < 0) return fail("Invalid bag capacity");
+        const current = bags.get(bag);
+        if (current?.size === size || current === undefined && size === 0) return ok(true);
+        if (isCombatLocked()) return ok(false);
+        if (!canAccessRegion(parent)) return fail("Bag input parent is inaccessible");
+        return protect(() => {
+            const input = current ?? createBag(bag);
+            const slots = input.slots;
+            const prepared = Math.min(size, slots.length + budget);
+            for (let index = slots.length; index < prepared; index += 1) {
+                // Blizzard's template reads the bag from its parent when no
+                // explicit bag attribute is set. The parent never changes IDs.
+                const button = createFrame("ItemButton", undefined, input.parent,
+                    "ContainerFrameItemButtonTemplate", index + 1) as ContainerItemButton;
+                slots.push({ button });
+            }
+            for (let index = size; index < input.size; index += 1) {
+                const entry = slots[index];
+                if (entry.host !== undefined) hideInput(entry, true);
+            }
+            input.size = prepared;
+            return prepared === size;
+        });
+    }
+
+    function place(this: void, bag: number, slot: number, host: Frame,
+        hasItem: boolean, actions = true): Result<boolean> {
+        if (!whole(bag) || !whole(slot) || slot < 1) return fail("Invalid bag slot");
+        const input = bags.get(bag);
+        if (input === undefined || slot > input.size) return ok(false);
+        const entry = input.slots[slot - 1];
+        if (entry.host === host && entry.hasItem === hasItem && entry.actions === actions) return ok(true);
+        if (isCombatLocked()) return ok(false);
+        const button = entry.button;
+        if (!canAccessRegion(host) || !canAccessRegion(button)) return fail("Bag slot is inaccessible");
+        return protect(() => {
+            if (entry.host !== host) {
+                if (entry.host !== undefined) hideInput(entry, true);
+                else button.ClearAllPoints();
+                fillNativeRegion(button, host);
+                const level = reveal(host.GetFrameLevel());
+                if (level !== undefined) button.SetFrameLevel(level + 1);
+            }
+            if (entry.hasItem !== hasItem) {
+                button.SetHasItem(hasItem);
+                entry.hasItem = hasItem;
+            }
+            if (entry.actions !== actions) {
+                button.SetMouseClickEnabled(actions);
+                button.SetMouseMotionEnabled(true);
+                entry.actions = actions;
+            }
+            button.Show();
+            entry.host = host;
+            return true;
+        });
+    }
+
+    function hide(this: void, bag: number, slot: number, host: Frame): Result<boolean> {
+        if (!whole(bag) || !whole(slot) || slot < 1) return fail("Invalid bag slot");
+        const entry = bags.get(bag)?.slots[slot - 1];
+        if (entry === undefined || entry.host !== host) return ok(true);
+        if (!canWriteRegion(entry.button)) return ok(false);
+        return protect(() => {
+            hideInput(entry, !isCombatLocked());
+            return true;
+        });
+    }
+
+    function clear(this: void): Result<boolean> {
+        if (isCombatLocked()) return ok(false);
+        return protect(() => {
+            for (const [, input] of bags) {
+                for (const entry of input.slots) {
+                    hideInput(entry, true);
+                }
+            }
+            return true;
+        });
+    }
+
+    return { capacity: bag => bags.get(bag)?.size ?? 0, warm, place, hide, clear };
+}

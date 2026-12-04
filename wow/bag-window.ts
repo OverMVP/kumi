@@ -1,0 +1,122 @@
+import { ownedArray } from "../src/owned-collections";
+import { fail, ok, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import { canAccessRegion, isCombatLocked, readFrameShown } from "./frame-access";
+import { createFrame, type Frame } from "./frames";
+import { rawField } from "./lua-table";
+import { api, isSecret, reveal } from "./native";
+import { hookSecureFunction } from "./native-hooks";
+import { protect } from "./protect";
+
+type BagCommand = (this: void) => void;
+
+interface StockBagFrame {
+    readonly frame: Frame;
+    readonly parent: Frame;
+}
+
+export interface BagWindowLease {
+    /** Restore the original parents. False means to retry after combat. */
+    restore(this: void): Result<boolean>;
+}
+
+const bagCommands = [
+    "OpenBag", "CloseBag", "OpenBackpack", "CloseBackpack",
+    "OpenAllBags", "CloseAllBags", "ToggleAllBags", "ToggleBackpack", "ToggleBag",
+] as const;
+
+function command(this: void, name: string) {
+    return reveal(rawField<BagCommand>(api, name));
+}
+
+/** Route window commands through Blizzard so key bindings, merchants and Escape share its open state. */
+export function setStockBagsOpen(this: void, open: boolean): Result<void> {
+    const handler = command(open ? "OpenAllBags" : "CloseAllBags");
+    if (handler === undefined) return fail("The client's bag window commands are unavailable");
+    return protect(handler);
+}
+
+/** Park the stock windows while preserving their local IsShown state and native commands. */
+export function attachStockBagWindow(this: void, scope: RuntimeScope,
+    changed: (this: void, shown: boolean) => void): Result<BagWindowLease | undefined> {
+    if (isCombatLocked()) return ok(undefined);
+    const root = reveal(rawField<Frame>(api, "ContainerFrameContainer"));
+    if (!canAccessRegion(root)) return fail("The client's bag container is unavailable");
+    const originalRoot: Frame = root;
+    const screen = api.UIParent as Frame;
+    const frames = ownedArray<StockBagFrame>();
+    function collect(name: string) {
+        const frame = reveal(rawField<Frame>(api, name));
+        if (!canAccessRegion(frame)) return;
+        const parent = frame.GetParent();
+        if (isSecret(parent)) return;
+        if (parent === originalRoot) frames.push({ frame, parent: originalRoot });
+        else if (parent === screen) frames.push({ frame, parent: screen });
+    }
+
+    collect("ContainerFrameCombinedBags");
+    for (let index = 1; index <= 16; index += 1) collect("ContainerFrame" + String(index));
+    if (frames.length === 0) return fail("No stock bag windows could be reached");
+
+    const parked = createFrame("Frame", undefined, root);
+    parked.SetAllPoints(root);
+    parked.Hide();
+    const stops = ownedArray<() => void>();
+    let active = true;
+    let queued = false;
+    let previous: boolean | undefined;
+
+    function read(this: void) {
+        if (!active) return;
+        let shown = false;
+        for (const { frame } of frames) {
+            if (readFrameShown(frame) === true) {
+                shown = true;
+                break;
+            }
+        }
+        if (shown === previous) return;
+        previous = shown;
+        changed(shown);
+    }
+
+    function schedule(this: void) {
+        if (queued || !active) return;
+        queued = true;
+        scope.nextTick(() => {
+            queued = false;
+            read();
+        });
+    }
+
+    function restore(this: void): Result<boolean> {
+        if (isCombatLocked()) return ok(false);
+        const result = protect(() => {
+            for (const { frame, parent } of frames) {
+                if (reveal(frame.GetParent()) === parked) frame.SetParent(parent);
+            }
+        });
+        if (!result.ok) return result;
+        active = false;
+        for (const stop of stops) stop();
+        return ok(true);
+    }
+
+    for (const name of bagCommands) {
+        const hook = hookSecureFunction(name, schedule, scope);
+        if (hook.ok) stops.push(hook.value);
+        else if (name === "OpenAllBags" || name === "CloseAllBags") {
+            restore();
+            return hook;
+        }
+    }
+    const result = protect(() => {
+        for (const { frame } of frames) frame.SetParent(parked);
+    });
+    if (!result.ok) {
+        restore();
+        return result;
+    }
+    schedule();
+    return ok({ restore });
+}
