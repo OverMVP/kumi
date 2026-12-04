@@ -95,7 +95,7 @@ export function scriptOf(frame: SecureFrame, script: SecureScript | "OnAttribute
     return (frame as SecureFrame & FrameScripts).GetScript(script);
 }
 
-function setAttribute(frame: SecureFrame, name: string, value?: unknown): void {
+export function setAttribute(frame: SecureFrame, name: string, value?: unknown): void {
     (frame as SecureFrame & AttributeFrame).SetAttribute(name, value);
 }
 

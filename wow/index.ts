@@ -27,7 +27,8 @@ export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAtt
 export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
 export { bindNativeSpellFlyout, type NativeSpellFlyout, type NativeSpellFlyoutOptions, type NativeSpellFlyoutSlot } from "./native-spell-flyout";
 export { createSecureGroupHeader, type SecureGroupHeader, type SecureGroupLayout } from "./secure-group-header";
-export { secureOverrideBindings, type SecureOverrideBindingInstallation, type SecureOverrideClick } from "./secure-bindings";
+export { secureOverrideBindings, secureWindowShortcut, type SecureOverrideBindingInstallation, type SecureOverrideClick,
+    type SecureWindowClick, type SecureWindowShortcut } from "./secure-bindings";
 export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
