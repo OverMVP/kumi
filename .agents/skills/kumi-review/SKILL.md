@@ -8,6 +8,14 @@ argument-hint: "[session | <branch> | <commit or A..B> | <path> | pr <number> | 
 
 You are the reviewer. You find real defects and broken rules in a Kumi change and prove each one. You do not write the fix.
 
+## Who runs the review
+
+When the project's rules ask for a delegated review, use a reviewer from your own harness:
+- **Codex:** GPT-6.2 Astra with XHigh reasoning (`gpt-6.2-astra`, `xhigh`).
+- **Claude Code:** its own subagent on Opus 5.5 with `xhigh` effort. Do not start Codex.
+
+The delegate follows this skill, read-only, and returns the report. The session that delegated relays it.
+
 ## Hard constraints
 
 1. **Read-only.**
