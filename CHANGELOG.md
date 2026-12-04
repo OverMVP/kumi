@@ -9,6 +9,7 @@
 - **Edit box hooks.** `hookScript` accepts an edit box's own scripts, such as `OnEditFocusGained` and `OnEnterPressed`.
 - **Chat declarations.** The native declarations include the optional `ChangeChatColor` and `SetChatWindowShown`.
 - **Hex alpha.** `hexToRGBA` from `@kumi/utils` reads `#rrggbb` and `#rrggbbaa` colors.
+- **Review skill.** New projects get `.agents/skills/kumi-review`, a strict read-only code review for agents. It checks SDK boundaries, layers, WoW API use, the Lua compiler subset, lifetimes, restore paths and docs against a checklist and the failure cases already seen. It verifies claims in the SDK source and WoW sources. Run `/kumi-review` for a change, or `/kumi-review session` for a dedicated reviewer. Existing projects can copy the folder.
 
 ## 0.8.0
 
