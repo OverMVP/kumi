@@ -1,6 +1,14 @@
 
 # Changelog
 
+## Unreleased
+
+- **Writes to borrowed frames.** `canWriteRegion(frame)` tells an adapter whether it can move, resize, show or hide a Blizzard frame now: outside combat lockdown, or an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part. Protected views and special windows use the same checks.
+- **Pixel panel outline opacity.** `attachPixelPanel` takes `borderOpacity` for the outline, separate from the fill's `opacity`.
+- **Edit box hooks.** `hookScript` accepts an edit box's own scripts, such as `OnEditFocusGained` and `OnEnterPressed`.
+- **Chat declarations.** The native declarations include the optional `ChangeChatColor` and `SetChatWindowShown`.
+- **Hex alpha.** `hexToRGBA` from `@kumi/utils` reads `#rrggbb` and `#rrggbbaa` colors.
+
 ## 0.8.0
 
 - **Smaller reactive core.** A computed value takes about 480 bytes instead of 1.1 KB, a scope 224 bytes instead of 1.1 KB, and `fork()` about 400 bytes instead of 2 KB. Recomputing a computed whose value compares equal allocates nothing. A binding over a `derived` getter calls the getter directly, and a binding updated by a ref skips the dependency check.

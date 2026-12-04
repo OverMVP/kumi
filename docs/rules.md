@@ -37,5 +37,6 @@ Kumi's compiler supports the TypeScript you write in an addon, and turns it into
 - **No circular imports** between files.
 - **Classes**: declare them at the top level of a file. Services are classes; components are functions.
 - **Conditions**: in Lua, `0` and `""` are true. Write `count > 0` and `text !== ""` instead of `if (count)`.
+- **At most 60 outer names per function.** Lua 5.1 lets a function capture 60 upvalues. A function captures every import and module-level name that it or its nested functions use, so a large factory with many nested helpers can go over. Move self-contained parts into module-level functions or their own file.
 
-If the compiler stops with a message, it names the file, line and column, and what to write instead.
+If the compiler stops with a message, it names the file, line and column, and what to write instead. The upvalue check runs on the generated Lua and names the generated line: look for the function with the most imports and nested functions in the chunk it names.
