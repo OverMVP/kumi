@@ -180,3 +180,13 @@ export function isSecret(value: unknown): boolean {
 export function reveal<T>(value: T | SecretValue<T> | undefined): T | undefined {
     return isSecret(value) ? undefined : value as T;
 }
+
+/** Read a client table only when both the value and the table contents are accessible. */
+export function revealTable<Table extends object>(this: void, value: Table | SecretValue<Table> | undefined): Table | undefined {
+    const table = reveal(value);
+    if (table === undefined || typeof table !== "object") return;
+    const canAccess = api.canaccesstable;
+    if (canAccess !== undefined) return canAccess(table) ? table : undefined;
+    const isRestricted = api.issecrettable;
+    return isRestricted !== undefined && isRestricted(table) ? undefined : table;
+}
