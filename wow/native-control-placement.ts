@@ -1,7 +1,7 @@
 import { ownedMap, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
 import { canWriteRegion, readFrameHeight, readFrameWidth } from "./frame-access";
-import type { Frame } from "./frames";
+import type { Frame, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { captureNativeAnchors, restoreNativeAnchors, type NativeAnchor } from "./native-placement";
 import { protect } from "./protect";
@@ -11,6 +11,8 @@ export interface NativeControlPlacement {
     readonly height?: number;
     readonly anchor?: NativeAnchor & { readonly target: Frame };
 }
+
+type ControlRegion = Frame | Texture;
 
 interface Geometry {
     readonly width: number;
@@ -25,7 +27,7 @@ interface Placement {
 
 const owners = weakKeys({});
 
-function readGeometry(control: Frame): Geometry | undefined {
+function readGeometry(control: ControlRegion): Geometry | undefined {
     const width = readFrameWidth(control);
     const height = readFrameHeight(control);
     if (width === undefined || height === undefined || !Number.isFinite(width) || !Number.isFinite(height)) return;
@@ -46,7 +48,7 @@ function sameAnchor(geometry: Geometry, wanted: NativeAnchor) {
         sameNumber(current.x ?? 0, wanted.x ?? 0) && sameNumber(current.y ?? 0, wanted.y ?? 0);
 }
 
-function writeGeometry(control: Frame, current: Geometry, anchors: readonly NativeAnchor[] | undefined,
+function writeGeometry(control: ControlRegion, current: Geometry, anchors: readonly NativeAnchor[] | undefined,
     width: number, height: number): Result<void> {
     const changeWidth = !sameNumber(current.width, width);
     const changeHeight = !sameNumber(current.height, height);
@@ -67,13 +69,13 @@ function writeGeometry(control: Frame, current: Geometry, anchors: readonly Nati
 }
 
 /** Reposition a borrowed native control and compare its live geometry before restoring it. */
-export function createNativeControlPlacement(this: void) {
+export function createNativeControlPlacement(this: void, canPlace: (this: void, region: ControlRegion) => boolean) {
     const owner = {};
-    const placements = ownedMap<Frame, Placement>();
+    const placements = ownedMap<ControlRegion, Placement>();
 
-    function place(this: void, control: Frame, placement: NativeControlPlacement): Result<boolean> {
+    function place(this: void, control: ControlRegion, placement: NativeControlPlacement): Result<boolean> {
         const placed = protect(() => {
-            if (!canWriteRegion(control)) return ok(false);
+            if (!canPlace(control)) return ok(false);
             const currentOwner = rawField(owners, control);
             if (currentOwner !== undefined && currentOwner !== owner) return ok(false);
             const { width, height, anchor } = placement;
@@ -120,7 +122,7 @@ export function createNativeControlPlacement(this: void) {
     function restore(this: void): Result<boolean> {
         let complete = true;
         for (const [control, { original, applied }] of placements) {
-            if (!canWriteRegion(control)) {
+            if (!canPlace(control)) {
                 complete = false;
                 continue;
             }
