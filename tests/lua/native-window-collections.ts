@@ -166,6 +166,7 @@ const drawn = ownedMap<Frame, NativeSkinSurface>();
 let art = 0;
 let tints = 0;
 const skin: NativeWindowSkin = {
+    caption: () => ok(false),
     control: () => ok(false),
     place: () => ok(false),
     panel: (frame, style) => { drawn.set(frame, style); return ok(true); },

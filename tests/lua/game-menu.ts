@@ -227,6 +227,7 @@ let faded = 0;
 let surface: NativeSkinSurface | undefined;
 let tint: NativeSkinText | undefined;
 const skin: NativeWindowSkin = {
+    caption: () => ok(false),
     control: () => ok(false),
     place: () => ok(false),
     iconButton: () => ok(false),

@@ -32,6 +32,8 @@ declare const TestChromeLabel: FontString;
 declare function chromeEvent(this: void, script: string): void;
 declare function chromeDropdown(this: void, opened: boolean): void;
 declare function resizeChromeButton(this: void, width: number): void;
+declare function captionRegion(this: void): FontString;
+declare function captionCount(this: void): number;
 declare const TestDecoration: Texture;
 declare const TestTitle: FontString;
 declare const TestPublicDecoration: Texture;
@@ -48,6 +50,7 @@ declare function hideHeadingColor(this: void, hidden: boolean): void;
 loadstring(`
     local locked, regen, paints, textures = false, nil, 0, 0
     local panelArt = {}
+    local lastCaption, captions = nil, 0
     local secret = {}
     local methods = {}
     local function region(kind, parent, protected)
@@ -82,6 +85,17 @@ loadstring(`
         return unpack(self.ink)
     end
     function methods:GetText() return self.text end
+    function methods:SetText(text) writable(self); self.text = text end
+    function methods:SetJustifyH() end
+    function methods:SetWordWrap() end
+    function methods:CreateFontString()
+        writable(self)
+        lastCaption = region("FontString", self)
+        captions = captions + 1
+        return lastCaption
+    end
+    function captionRegion() return lastCaption end
+    function captionCount() return captions end
     function methods:GetNormalTexture() return self.normal end
     function methods:GetPushedTexture() return self.pushed end
     function methods:GetDisabledTexture() return self.disabled end
@@ -179,7 +193,7 @@ loadstring(`
     TestPublicWindow = region("Frame", nil, false)
     TestPlacementControl = region("Button", TestPublicWindow, true)
     local placementWidth, placementHeight = 28, 30
-    local placementPoint = { "TOPRIGHT", TestPublicWindow, "TOPRIGHT", 0, 3 }
+    local placementPoints = { { "TOPRIGHT", TestPublicWindow, "TOPRIGHT", 0, 3 } }
     function TestPlacementControl:GetWidth() return placementWidth end
     function TestPlacementControl:GetHeight() return placementHeight end
     function TestPlacementControl:SetSize(width, height)
@@ -188,13 +202,17 @@ loadstring(`
     end
     function TestPlacementControl:SetWidth(width) writable(self); placementWidth = width end
     function TestPlacementControl:SetHeight(height) writable(self); placementHeight = height end
-    function TestPlacementControl:GetNumPoints() return placementPoint and 1 or 0 end
-    function TestPlacementControl:GetPoint() return unpack(placementPoint) end
-    function TestPlacementControl:ClearAllPoints() writable(self); placementPoint = nil end
+    function TestPlacementControl:GetNumPoints() return #placementPoints end
+    function TestPlacementControl:GetPoint(index) return unpack(placementPoints[index or 1]) end
+    function TestPlacementControl:ClearAllPoints() writable(self); placementPoints = {} end
     function TestPlacementControl:SetPoint(point, target, relative, x, y)
         writable(self)
         if x == -99 then error("test a rejected control anchor") end
-        placementPoint = { point, target, relative, x, y }
+        local anchor = { point, target, relative, x, y }
+        for index, existing in ipairs(placementPoints) do
+            if existing[1] == point then placementPoints[index] = anchor; return end
+        end
+        table.insert(placementPoints, anchor)
     end
     TestMenuProxy = region("Frame", nil, false)
     TestMenuProxy.isMenuProxy = true
@@ -520,5 +538,27 @@ assert(unchangedHeight.ok && unchangedHeight.value && restoredHeight.ok && resto
     && TestPlacementControl.GetWidth() === 20 && TestPlacementControl.GetHeight() === 24,
     "Release an externally modified dimension even when a remaining dimension needs no write");
 placementScope.dispose();
+const headerScope = runtime.scope();
+const header = createNativeWindowSkin(headerScope);
+if (!header.ok) error(header.reason);
+const top = { point: "TOPLEFT", target: TestPublicWindow, relative: "TOPLEFT", x: 4, y: -64 } as const;
+const bottom = { point: "BOTTOMLEFT", target: TestPublicWindow, relative: "BOTTOMLEFT", x: 4 } as const;
+const repeated = header.value.place(TestPlacementControl, { anchors: [top, top] });
+assert(repeated.ok && !repeated.value && TestPlacementControl.GetNumPoints() === 1,
+    "Reject repeated anchor points before changing the native region");
+const requestedAnchors = [top, bottom];
+const paired = header.value.place(TestPlacementControl, { anchors: requestedAnchors });
+assert(paired.ok && paired.value && TestPlacementControl.GetNumPoints() === 2, "Keep both anchors of a native pane");
+requestedAnchors.push(top);
+const shown = header.value.caption(TestPlacementControl, "Character", { font: "Kumi.ttf" });
+assert(shown.ok && shown.value && captionRegion().IsShown() && captionRegion().GetText() === "Character", "Paint a passive caption");
+const paintedAgain = header.value.caption(TestPlacementControl, "Reputation", { font: "Kumi.ttf" });
+assert(paintedAgain.ok && paintedAgain.value && captionCount() === 1 && captionRegion().GetText() === "Reputation",
+    "Update a caption without allocating another region");
+const headerRestored = header.value.restore();
+const [restoredAnchor] = TestPlacementControl.GetPoint();
+assert(headerRestored.ok && headerRestored.value && !captionRegion().IsShown()
+    && restoredAnchor === "TOPRIGHT" && TestPlacementControl.GetNumPoints() === 1, "Restore the pane and hide its caption");
+headerScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");

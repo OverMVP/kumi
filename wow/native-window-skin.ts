@@ -97,6 +97,7 @@ export interface NativeWindowSkin {
     fade(this: void, art: Frame | Texture): Result<boolean>;
     tint(this: void, art: Texture, color: RGB): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
+    caption(this: void, host: Frame, value: string, style: NativeSkinText): Result<boolean>;
     htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean>;
     restore(this: void): Result<boolean>;
 }
@@ -138,6 +139,8 @@ const textOwners = weakKeys({});
 const tintOwners = weakKeys({});
 const htmlOwners = weakKeys({});
 const buttonGlyphs = weakKeys({});
+const captionLabels = weakKeys({});
+const captionOwners = weakKeys({});
 
 function available(registry: object, target: Region, owner: object) {
     const current = rawField(registry, target);
@@ -218,6 +221,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     let active = true;
     let chrome: ReturnType<typeof createNativeButtonChrome> | undefined;
     let placements: ReturnType<typeof createNativeControlPlacement> | undefined;
+    let captions: OwnedMap<Frame, FontString> | undefined;
 
     function place(this: void, frame: Frame | Texture, geometry: NativeControlPlacement): Result<boolean> {
         if (!active || !scope.isActive()) return ok(false);
@@ -233,6 +237,35 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 owns: art => rawField(artOwners, art) === owner });
         }
         return chrome.paint(button, style, options, selected);
+    }
+
+    /** Paint one centered, passive label on a native control without changing its input. */
+    function caption(this: void, host: Frame, value: string, style: NativeSkinText): Result<boolean> {
+        const painted = protect(() => {
+            if (!active || !canWriteRegion(host) || !available(captionOwners, host, owner)) return ok(false);
+            const proxy = rawField(host, "isMenuProxy");
+            if (isSecret(proxy) || proxy === true) return ok(false);
+            let label = rawField<FontString>(captionLabels, host);
+            if (label === undefined) {
+                label = host.CreateFontString(undefined, "OVERLAY", "GameFontNormalSmall", 7);
+                label.Hide();
+                setRawField(label, "ignoreInLayout", true);
+                label.SetPoint("LEFT", host, "LEFT", 3, 0);
+                label.SetPoint("RIGHT", host, "RIGHT", -3, 0);
+                label.SetJustifyH("CENTER");
+                label.SetWordWrap(false);
+                setRawField(captionLabels, host, label);
+            }
+            captions ??= ownedMap<Frame, FontString>();
+            captions.set(host, label);
+            setRawField(captionOwners, host, owner);
+            const styled = text(label, style);
+            if (!styled.ok || !styled.value) return styled;
+            label.SetText(value);
+            label.Show();
+            return ok(true);
+        });
+        return painted.ok ? painted.value : painted;
     }
 
     function panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean> {
@@ -518,6 +551,12 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 icons.delete(control);
             }
             if (chrome !== undefined && !chrome.restore()) deferred = true;
+            if (captions !== undefined) {
+                for (const [host, label] of captions) {
+                    if (!canWriteRegion(host)) { deferred = true; continue; }
+                    label.Hide();
+                }
+            }
             if (placements !== undefined) {
                 const placed = placements.restore();
                 if (!placed.ok) return placed;
@@ -568,6 +607,10 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             for (const [label] of inks) release(textOwners, label, owner);
             for (const [art] of tints) release(tintOwners, art, owner);
             for (const [html] of htmlInks) release(htmlOwners, html, owner);
+            if (captions !== undefined) {
+                for (const [host] of captions) release(captionOwners, host, owner);
+                captions.clear();
+            }
             alphas.clear();
             fonts.clear();
             inks.clear();
@@ -583,5 +626,5 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, iconButton, control, place, fade, tint, text, htmlText, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, iconButton, control, place, fade, tint, text, caption, htmlText, restore }) : cleanup;
 }
