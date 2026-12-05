@@ -3,7 +3,7 @@ import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { RGB, RGBA } from "../utils";
 import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHeight, readFrameWidth } from "./frame-access";
-import type { Button, FontString, Frame, Region, Texture } from "./frames";
+import type { Button, FontString, Frame, FrameMap, Region, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
 import { physicalPixel } from "./pixel";
@@ -11,25 +11,53 @@ import { reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
 import { protect } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
 
-type NativeSkinTargets = { readonly Frame: Frame; readonly Button: Button; readonly Texture: Texture; readonly FontString: FontString };
+type NativeHtml = FrameMap["SimpleHTML"];
+type NativeSkinTargets = {
+    readonly Frame: Frame;
+    readonly Button: Button;
+    readonly Texture: Texture;
+    readonly FontString: FontString;
+    readonly SimpleHTML: NativeHtml;
+};
 
 /** Look up a documented global or parent-key path and verify the region's native type. */
 export function readNativeSkinRegion<K extends keyof NativeSkinTargets>(this: void, kind: K, path: string, root?: Frame): NativeSkinTargets[K] | undefined {
-    const result = protect(() => {
-        if (root !== undefined && !canAccessRegion(root)) return;
+    const result = lookupRegion(kind, path, root);
+    return result.ok && result.value !== unavailableRegion ? result.value as NativeSkinTargets[K] | undefined : undefined;
+}
+
+/** Separate a missing optional region from an unreadable region before coordinated paint. */
+export function inspectNativeSkinRegion<K extends keyof NativeSkinTargets>(this: void, kind: K, path: string,
+    root?: Frame): Result<NativeSkinTargets[K] | undefined> {
+    const result = lookupRegion(kind, path, root);
+    if (!result.ok) return result;
+    return result.value === unavailableRegion ? unavailableRegion : ok(result.value as NativeSkinTargets[K] | undefined);
+}
+
+const unavailableRegion = fail("Native skin region is inaccessible or unreadable");
+
+function lookupRegion<K extends keyof NativeSkinTargets>(kind: K, path: string, root?: Frame) {
+    return protect(() => {
+        if (root !== undefined && !canAccessRegion(root)) return unavailableRegion;
         let value: unknown = root ?? api;
         for (const key of path.split(".")) {
-            value = reveal(rawField(value, key));
+            const raw = rawField(value, key);
+            if (isSecret(raw)) return unavailableRegion;
+            value = raw;
             if (typeof value !== "object" || value === null) return;
             const candidate = value as Partial<Region>;
             const access = candidate.IsForbidden;
-            if (isSecret(access) || typeof access === "function" && !canAccessRegion(value as Region)) return;
+            if (isSecret(access) || typeof access === "function" && !canAccessRegion(value as Region)) {
+                return unavailableRegion;
+            }
         }
         if (typeof value !== "object") return;
         const region = value as Region;
-        if (canAccessRegion(region) && reveal(region.IsObjectType(kind)) === true) return region as NativeSkinTargets[K];
+        if (!canAccessRegion(region)) return;
+        const matches = reveal(region.IsObjectType(kind));
+        if (matches === undefined) return unavailableRegion;
+        if (matches === true) return region as NativeSkinTargets[K];
     });
-    return result.ok ? result.value : undefined;
 }
 
 export interface NativeSkinSurface {
@@ -52,6 +80,7 @@ export interface NativeWindowSkin {
     fade(this: void, art: Frame | Texture): Result<boolean>;
     tint(this: void, art: Texture, color: RGB): Result<boolean>;
     text(this: void, label: FontString, style: NativeSkinText): Result<boolean>;
+    htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean>;
     restore(this: void): Result<boolean>;
 }
 
@@ -74,10 +103,15 @@ interface PaintChange<T> {
     readonly applied: T;
 }
 
+const htmlTags = ["P", "H1", "H2", "H3"] as const;
+type HtmlTag = (typeof htmlTags)[number];
+type HtmlPaint = Partial<Record<HtmlTag, PaintChange<Readonly<RGBA>>>>;
+
 const panelOwners = weakKeys({});
 const artOwners = weakKeys({});
 const textOwners = weakKeys({});
 const tintOwners = weakKeys({});
+const htmlOwners = weakKeys({});
 
 function available(registry: object, target: Region, owner: object) {
     const current = rawField(registry, target);
@@ -124,6 +158,11 @@ function readInk(label: FontString): RGBA | undefined {
     return readColor(r, g, b, a);
 }
 
+function readHtmlInk(html: NativeHtml, tag: HtmlTag): RGBA | undefined {
+    const [r, g, b, a] = html.GetTextColor(tag);
+    return readColor(r, g, b, a);
+}
+
 function readVertex(art: Texture): RGBA | undefined {
     const [r, g, b, a] = art.GetVertexColor();
     return readColor(r, g, b, a);
@@ -139,7 +178,8 @@ function sameTint(current: RGB | RGBA, previous: RGB | RGBA): boolean {
 
 /** Own explicit paint changes on native windows without changing their anchors, scripts or input. */
 export function createNativeWindowSkin(this: void, scope: RuntimeScope,
-    corners?: (this: void, radius: number) => PixelPanelCorner | undefined): Result<NativeWindowSkin> {
+    corners?: (this: void, radius: number) => PixelPanelCorner | undefined,
+    options?: { readonly restoreDocumentTogether?: true }): Result<NativeWindowSkin> {
     if (!scope.isActive()) return fail("Native window skin requires an active scope");
     const owner = {};
     const panels = ownedMap<Frame, Panel>();
@@ -147,6 +187,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const fonts = ownedMap<FontString, PaintChange<Font>>();
     const inks = ownedMap<FontString, PaintChange<Readonly<RGBA>>>();
     const tints = ownedMap<Texture, PaintChange<RGBA>>();
+    const htmlInks = ownedMap<NativeHtml, HtmlPaint>();
     let active = true;
 
     function panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean> {
@@ -265,8 +306,52 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         return text(title, label);
     }
 
+    /** Keep the native document, font, wrapping and links while recoloring its text roles. */
+    function htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean> {
+        return protect(() => {
+            if (!active || !canWriteRegion(html) || !available(htmlOwners, html, owner)) return false;
+            const current: Partial<Record<HtmlTag, RGBA>> = {};
+            for (const tag of htmlTags) {
+                const ink = readHtmlInk(html, tag);
+                if (ink === undefined) return false;
+                current[tag] = ink;
+            }
+            const changes = htmlInks.get(html) ?? {};
+            for (const tag of htmlTags) {
+                const ink = current[tag];
+                if (ink === undefined || sameInk(ink, color)) continue;
+                const prior = changes[tag];
+                const original = prior !== undefined && sameInk(ink, prior.applied) ? prior.original : ink;
+                setRawField(htmlOwners, html, owner);
+                htmlInks.set(html, changes);
+                changes[tag] = { original, applied: color };
+                html.SetTextColor(tag, color[0], color[1], color[2], color[3]);
+                changes[tag] = { original, applied: readHtmlInk(html, tag) ?? color };
+            }
+            return true;
+        });
+    }
+
+    function canRestoreDocument() {
+        for (const [region] of alphas) {
+            if (rawField(artOwners, region) !== owner) continue;
+            if (!canChange(region) || typeof reveal(region.GetAlpha()) !== "number") return false;
+        }
+        for (const [label] of inks) {
+            if (!canChange(label) || readInk(label) === undefined) return false;
+        }
+        for (const [html, changes] of htmlInks) {
+            if (!canWriteRegion(html)) return false;
+            for (const tag of htmlTags) {
+                if (changes[tag] !== undefined && readHtmlInk(html, tag) === undefined) return false;
+            }
+        }
+        return true;
+    }
+
     function restore(this: void): Result<boolean> {
         return protect(() => {
+            if (options?.restoreDocumentTogether === true && !canRestoreDocument()) return false;
             let deferred = false;
             for (const [host, entry] of panels) {
                 if (entry.style === undefined) continue;
@@ -295,6 +380,19 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 if (current === undefined) { deferred = true; continue; }
                 if (sameInk(current, applied)) label.SetTextColor(original[0], original[1], original[2], original[3]);
             }
+            for (const [html, changes] of htmlInks) {
+                if (!canWriteRegion(html)) { deferred = true; continue; }
+                for (const tag of htmlTags) {
+                    const change = changes[tag];
+                    if (change === undefined) continue;
+                    const current = readHtmlInk(html, tag);
+                    if (current === undefined) { deferred = true; continue; }
+                    if (sameInk(current, change.applied)) {
+                        const original = change.original;
+                        html.SetTextColor(tag, original[0], original[1], original[2], original[3]);
+                    }
+                }
+            }
             for (const [art, { original, applied }] of tints) {
                 if (!canChange(art)) { deferred = true; continue; }
                 const current = readVertex(art);
@@ -307,10 +405,12 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             for (const [label] of fonts) release(textOwners, label, owner);
             for (const [label] of inks) release(textOwners, label, owner);
             for (const [art] of tints) release(tintOwners, art, owner);
+            for (const [html] of htmlInks) release(htmlOwners, html, owner);
             alphas.clear();
             fonts.clear();
             inks.clear();
             tints.clear();
+            htmlInks.clear();
             return true;
         });
     }
@@ -319,5 +419,5 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, fade, tint, text, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, fade, tint, text, htmlText, restore }) : cleanup;
 }

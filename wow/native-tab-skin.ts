@@ -93,40 +93,54 @@ export function paintNativePanelTabs(this: void, frame: Frame, names: readonly s
         if (typeof getSelected !== "function") return;
         const selected = reveal(getSelected(frame));
         if (typeof selected !== "number") return;
+        const panelTabs = reveal(rawField(frame, "Tabs"));
+        const selectedButton = reveal(rawField<Button>(panelTabs, selected));
         for (const name of names as OwnedReadonlyArray<string>) {
             const tab = readNativeSkinRegion("Button", name);
             if (tab === undefined) continue;
-            const id = reveal(tab.GetID());
+            const id = selectedButton === undefined ? reveal(tab.GetID()) : selected;
             if (typeof id !== "number") continue;
-            const failure = paintTab(tab, id === selected, skin, styles, name);
+            const active = selectedButton === undefined ? id === selected : tab === selectedButton;
+            const failure = paintTab(tab, active, skin, styles, name);
             if (failure !== undefined) return failure;
         }
     });
     return painted.ok ? painted.value ?? ok(undefined) : painted;
 }
 
-/** Recolor a native side-tab strip while leaving the icons and native state layers in place. */
-export function paintNativeSideTabs(this: void, strip: Frame, skin: NativeWindowSkin, styles: NativeTabStyles): Result<void> {
+function tintSideTab(tab: Frame, skin: NativeWindowSkin, styles: NativeTabStyles): Failure | undefined {
+    if (!canAccessRegion(tab)) return;
+    const background = readNativeSkinRegion("Texture", "Background", tab);
+    if (background !== undefined) {
+        const result = skin.tint(background, styles.inactive.surface.border);
+        if (!result.ok) return result;
+    }
+    for (const key of sideTabAccent) {
+        const art = readNativeSkinRegion("Texture", key, tab);
+        if (art === undefined) continue;
+        const result = skin.tint(art, styles.active.surface.border);
+        if (!result.ok) return result;
+    }
+}
+
+/** Recolor stock side tabs while leaving their icons, check state and anchors in place. */
+export function paintNativeSideTabs(this: void, strip: Frame, skin: NativeWindowSkin, styles: NativeTabStyles,
+    collection = "Tabs", extra?: string): Result<void> {
     if (!canAccessRegion(strip)) return ok(undefined);
-    const tabs = reveal(rawField(strip, "Tabs"));
+    if (extra !== undefined) {
+        const tab = readNativeSkinRegion("Frame", extra, strip);
+        const failure = tab === undefined ? undefined : tintSideTab(tab, skin, styles);
+        if (failure !== undefined) return failure;
+    }
+    const tabs = reveal(rawField(strip, collection));
     if (typeof tabs !== "object" || tabs === null) return ok(undefined);
     let index = 1;
     while (true) {
         const tab = reveal(rawField<Frame>(tabs, index));
         if (tab === undefined) return ok(undefined);
         index++;
-        if (!canAccessRegion(tab)) continue;
-        const background = readNativeSkinRegion("Texture", "Background", tab);
-        if (background !== undefined) {
-            const result = skin.tint(background, styles.inactive.surface.border);
-            if (!result.ok) return result;
-        }
-        for (const key of sideTabAccent) {
-            const art = readNativeSkinRegion("Texture", key, tab);
-            if (art === undefined) continue;
-            const result = skin.tint(art, styles.active.surface.border);
-            if (!result.ok) return result;
-        }
+        const failure = tintSideTab(tab, skin, styles);
+        if (failure !== undefined) return failure;
     }
 }
 
