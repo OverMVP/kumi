@@ -1,4 +1,4 @@
-import { ownedMap } from "../src/owned-collections";
+import { ownedMap, type OwnedMap } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { RGB, RGBA } from "../utils";
@@ -6,17 +6,20 @@ import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHe
 import type { Button, FontString, Frame, FrameMap, Region, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
+import { hookScript } from "./native-hooks";
 import { physicalPixel } from "./pixel";
 import { reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
 import { protect } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
 
 type NativeHtml = FrameMap["SimpleHTML"];
+type NativeText = FontString | FrameMap["EditBox"];
 type NativeSkinTargets = {
     readonly Frame: Frame;
     readonly Button: Button;
     readonly Texture: Texture;
     readonly FontString: FontString;
+    readonly EditBox: FrameMap["EditBox"];
     readonly SimpleHTML: NativeHtml;
 };
 
@@ -75,12 +78,20 @@ export interface NativeSkinText {
     readonly color?: Readonly<RGBA>;
 }
 
+export interface NativeSkinGlyph {
+    readonly texture: string;
+    readonly color: Readonly<RGB>;
+    readonly disabled: Readonly<RGB>;
+    readonly mirrored?: true;
+}
+
 export interface NativeWindowSkin {
     panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean>;
     button(this: void, control: Button, surface: NativeSkinSurface, label: NativeSkinText): Result<boolean>;
+    iconButton(this: void, control: Button, surface: NativeSkinSurface, glyph: NativeSkinGlyph): Result<boolean>;
     fade(this: void, art: Frame | Texture): Result<boolean>;
     tint(this: void, art: Texture, color: RGB): Result<boolean>;
-    text(this: void, label: FontString, style: NativeSkinText): Result<boolean>;
+    text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
     htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean>;
     restore(this: void): Result<boolean>;
 }
@@ -91,6 +102,14 @@ interface Panel {
     height: number;
     pixel: number;
     style?: NativeSkinSurface;
+}
+
+interface ButtonGlyph {
+    readonly faces: OwnedMap<Texture, true>;
+    readonly image: Texture;
+    readonly scope: RuntimeScope;
+    style: NativeSkinGlyph;
+    pressed: boolean;
 }
 
 interface Font {
@@ -113,6 +132,7 @@ const artOwners = weakKeys({});
 const textOwners = weakKeys({});
 const tintOwners = weakKeys({});
 const htmlOwners = weakKeys({});
+const buttonGlyphs = weakKeys({});
 
 function available(registry: object, target: Region, owner: object) {
     const current = rawField(registry, target);
@@ -129,7 +149,7 @@ function canChange(region: Region) {
     return canWriteRegion(frame);
 }
 
-function readFont(label: FontString): Font | undefined {
+function readFont(label: NativeText): Font | undefined {
     const [rawFile, rawHeight, rawFlags] = label.GetFont();
     const file = reveal(rawFile);
     const height = reveal(rawHeight);
@@ -154,7 +174,7 @@ function readColor(r: unknown, g: unknown, b: unknown, a: unknown): RGBA | undef
     }
 }
 
-function readInk(label: FontString): RGBA | undefined {
+function readInk(label: NativeText): RGBA | undefined {
     const [r, g, b, a] = label.GetTextColor();
     return readColor(r, g, b, a);
 }
@@ -184,9 +204,10 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     if (!scope.isActive()) return fail("Native window skin requires an active scope");
     const owner = {};
     const panels = ownedMap<Frame, Panel>();
+    const icons = ownedMap<Button, ButtonGlyph>();
     const alphas = ownedMap<Frame | Texture, number>();
-    const fonts = ownedMap<FontString, PaintChange<Font>>();
-    const inks = ownedMap<FontString, PaintChange<Readonly<RGBA>>>();
+    const fonts = ownedMap<NativeText, PaintChange<Font>>();
+    const inks = ownedMap<NativeText, PaintChange<Readonly<RGBA>>>();
     const tints = ownedMap<Texture, PaintChange<RGBA>>();
     const htmlInks = ownedMap<NativeHtml, HtmlPaint>();
     let active = true;
@@ -216,16 +237,24 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         });
     }
 
+    function readFadeAlpha(art: Frame | Texture) {
+        if (!active || !canChange(art) || !available(artOwners, art, owner)) return;
+        const alpha = reveal(art.GetAlpha());
+        if (typeof alpha === "number" && Number.isFinite(alpha)) return alpha;
+    }
+
+    function applyFade(art: Frame | Texture, alpha: number) {
+        if (alpha === 0) return;
+        setRawField(artOwners, art, owner);
+        alphas.set(art, alpha);
+        art.SetAlpha(0);
+    }
+
     function fade(this: void, art: Frame | Texture): Result<boolean> {
         return protect(() => {
-            if (!active || !canChange(art) || !available(artOwners, art, owner)) return false;
-            const alpha = reveal(art.GetAlpha());
-            if (typeof alpha !== "number" || !Number.isFinite(alpha)) return false;
-            if (alpha !== 0) {
-                setRawField(artOwners, art, owner);
-                alphas.set(art, alpha);
-                art.SetAlpha(0);
-            }
+            const alpha = readFadeAlpha(art);
+            if (alpha === undefined) return false;
+            applyFade(art, alpha);
             return true;
         });
     }
@@ -247,7 +276,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         });
     }
 
-    function text(this: void, label: FontString, style: NativeSkinText): Result<boolean> {
+    function text(this: void, label: NativeText, style: NativeSkinText): Result<boolean> {
         return protect(() => {
             if (!active || !canChange(label) || !available(textOwners, label, owner)) return false;
             const scale = style.scale ?? 1;
@@ -304,7 +333,97 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             const faded = fade(art);
             if (!faded.ok || !faded.value) return faded;
         }
+        for (const key of ["Left", "Middle", "Right"] as const) {
+            const slice = readNativeSkinRegion("Texture", key, control);
+            if (slice === undefined) continue;
+            const faded = fade(slice);
+            if (!faded.ok || !faded.value) return faded;
+        }
         return text(title, label);
+    }
+
+    function updateGlyph(control: Button, entry: ButtonGlyph) {
+        if (!canWriteRegion(control)) return;
+        const enabled = reveal(control.IsEnabled());
+        if (typeof enabled !== "boolean") return;
+        const color = enabled ? entry.style.color : entry.style.disabled;
+        entry.image.SetVertexColor(color[0], color[1], color[2], 1);
+        entry.image.SetAlpha(enabled && entry.pressed ? 0.65 : 1);
+    }
+
+    function observeGlyph(control: Button, entry: ButtonGlyph): Result<void> {
+        function released(this: void) {
+            entry.pressed = false;
+            updateGlyph(control, entry);
+        }
+        const hooks = [
+            hookScript(control, "OnMouseDown", () => {
+                entry.pressed = true;
+                updateGlyph(control, entry);
+            }, entry.scope),
+            hookScript(control, "OnMouseUp", released, entry.scope),
+            hookScript(control, "OnHide", released, entry.scope),
+            hookScript(control, "OnEnable", released, entry.scope),
+            hookScript(control, "OnDisable", released, entry.scope),
+        ];
+        for (const hook of hooks) {
+            if (!hook.ok) return hook;
+        }
+        return ok(undefined);
+    }
+
+    /** Replace a confirmed icon button's face while keeping its native input and highlight. */
+    function iconButton(this: void, control: Button, surface: NativeSkinSurface, glyph: NativeSkinGlyph): Result<boolean> {
+        const painted = protect(() => {
+            if (!active || !canWriteRegion(control)) return false;
+            const enabled = reveal(control.IsEnabled());
+            const width = readFrameWidth(control);
+            const height = readFrameHeight(control);
+            if (typeof enabled !== "boolean" || width === undefined || height === undefined) return false;
+            const size = Math.min(15, Math.floor(Math.min(width, height) * 0.62));
+            if (size <= 0) return false;
+            const faces = [asTexture(control.GetNormalTexture()) ?? false, asTexture(control.GetPushedTexture()) ?? false,
+                asTexture(control.GetDisabledTexture()) ?? false] as const;
+            const readable = ownedMap<Texture, number>();
+            for (const art of faces) {
+                if (art === false) continue;
+                const alpha = readFadeAlpha(art);
+                if (alpha === undefined) return false;
+                readable.set(art, alpha);
+            }
+            const face = panel(control, surface);
+            if (!face.ok) return face;
+            if (!face.value) return false;
+            let entry = icons.get(control);
+            if (entry === undefined) {
+                let image = rawField<Texture>(buttonGlyphs, control);
+                if (image === undefined) {
+                    image = control.CreateTexture(undefined, "OVERLAY", undefined, 7);
+                    setRawField(image, "ignoreInLayout", true);
+                    image.SetPoint("CENTER", control, "CENTER");
+                    image.Hide();
+                    setRawField(buttonGlyphs, control, image);
+                }
+                entry = { image, scope: scope.fork(), style: glyph, pressed: false, faces: ownedMap<Texture, true>() };
+                const observed = observeGlyph(control, entry);
+                if (!observed.ok) { entry.scope.dispose(); return observed; }
+                icons.set(control, entry);
+            }
+            for (const [art, alpha] of readable) {
+                applyFade(art, alpha);
+                if (rawField(artOwners, art) === owner) entry.faces.set(art, true);
+            }
+            entry.style = glyph;
+            const { image } = entry;
+            image.SetTexture(glyph.texture);
+            image.SetTexCoord(glyph.mirrored === true ? 1 : 0, glyph.mirrored === true ? 0 : 1, 0, 1);
+            image.SetSize(size, size);
+            updateGlyph(control, entry);
+            image.Show();
+            return true;
+        });
+        if (!painted.ok) return painted;
+        return typeof painted.value === "boolean" ? ok(painted.value) : painted.value;
     }
 
     /** Keep the native document, font, wrapping and links while recoloring its text roles. */
@@ -354,13 +473,6 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         return protect(() => {
             if (options?.restoreDocumentTogether === true && !canRestoreDocument()) return false;
             let deferred = false;
-            for (const [host, entry] of panels) {
-                if (entry.style === undefined) continue;
-                if (!canWriteRegion(host)) { deferred = true; continue; }
-                entry.draw.hide();
-                entry.style = undefined;
-                release(panelOwners, host, owner);
-            }
             for (const [region, original] of alphas) {
                 if (rawField(artOwners, region) !== owner) continue;
                 if (!canChange(region)) { deferred = true; continue; }
@@ -368,6 +480,23 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 if (typeof current !== "number" || !Number.isFinite(current)) { deferred = true; continue; }
                 if (current === 0) region.SetAlpha(original);
                 release(artOwners, region, owner);
+            }
+            for (const [control, entry] of icons) {
+                let ready = canWriteRegion(control);
+                for (const [art] of entry.faces) {
+                    if (rawField(artOwners, art) === owner) ready = false;
+                }
+                if (!ready) { deferred = true; continue; }
+                entry.scope.dispose();
+                entry.image.Hide();
+                icons.delete(control);
+            }
+            for (const [host, entry] of panels) {
+                if (entry.style === undefined) continue;
+                if (icons.get(host as Button) !== undefined || !canWriteRegion(host)) { deferred = true; continue; }
+                entry.draw.hide();
+                entry.style = undefined;
+                release(panelOwners, host, owner);
             }
             for (const [label, { original, applied }] of fonts) {
                 if (!canChange(label)) { deferred = true; continue; }
@@ -420,5 +549,5 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, fade, tint, text, htmlText, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, iconButton, fade, tint, text, htmlText, restore }) : cleanup;
 }

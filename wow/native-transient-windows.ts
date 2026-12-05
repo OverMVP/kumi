@@ -2,12 +2,13 @@ import type { LuaMultiReturn } from "@kumi/wow-generated";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { readKeyringBagId } from "./bag-containers";
-import { asTexture, canAccessRegion } from "./frame-access";
+import { canAccessRegion } from "./frame-access";
 import type { FontString, Frame, Texture } from "./frames";
 import { rawField } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
 import { visitNativeFramePool } from "./native-frame-pool";
 import { hookSecureFunction, hookSecureMethod } from "./native-hooks";
+import { visitNativeTextureAtlases } from "./native-window-art";
 import { readNativeSkinRegion } from "./native-window-skin";
 import { protect } from "./protect";
 
@@ -63,18 +64,7 @@ export function observeNativeMenuFrames(this: void, scope: RuntimeScope, shown: 
 
 /** Visit only the stock anonymous backdrop textures attached by MenuStyle1/2. */
 export function visitNativeMenuBackdrops(this: void, frame: Frame, visit: (this: void, texture: Texture) => Failure | void): Result<void> {
-    const walked = protect(() => {
-        if (!canAccessRegion(frame)) return;
-        for (const raw of [...frame.GetRegions()]) {
-            const texture = asTexture(raw);
-            if (texture === undefined) continue;
-            const atlas = reveal(texture.GetAtlas());
-            if (atlas !== "common-dropdown-bg" && atlas !== "common-dropdown-c-bg") continue;
-            const failure = visit(texture);
-            if (failure !== undefined) return failure;
-        }
-    });
-    return walked.ok ? walked.value ?? ok(undefined) : walked;
+    return visitNativeTextureAtlases(frame, ["common-dropdown-bg", "common-dropdown-c-bg"], visit);
 }
 
 /** Read the currently shown native keyring without opening or reparenting a container. */

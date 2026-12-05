@@ -104,8 +104,9 @@ export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
-export { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText,
+export { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinGlyph, type NativeSkinSurface, type NativeSkinText,
     type NativeWindowSkin } from "./native-window-skin";
+export { visitNativeTextureAtlases } from "./native-window-art";
 export { readEquippedItemLevel, readPlayerEquippedItemLevel, readInspectEquippedItemLevel } from "./equipment-item-level";
 export { closeGameMenu, createGameMenuButtonPaint, observeGameMenuLayout, readGameMenuButtonHeight, readGameMenuFooterClearance,
     visitGameMenuButtons, type GameMenuButtonStyles, type PaintGameMenuButtons } from "./game-menu";
