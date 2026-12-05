@@ -106,6 +106,10 @@ export { createNativeWindowSkin, readNativeSkinRegion, type NativeSkinSurface, t
 export { readEquippedItemLevel, readPlayerEquippedItemLevel, readInspectEquippedItemLevel } from "./equipment-item-level";
 export { closeGameMenu, createGameMenuButtonPaint, observeGameMenuLayout, readGameMenuButtonHeight, readGameMenuFooterClearance,
     visitGameMenuButtons, type GameMenuButtonStyles, type PaintGameMenuButtons } from "./game-menu";
+export { observeNativePageRows, observeNativeScrollRows, paintNativeMinimalScrollbar, visitNativePageRows,
+    visitNativeScrollRows } from "./native-scroll-list";
+export { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeTabSystem,
+    paintNativeSideTabs, type NativeTabAppearance, type NativeTabStyles } from "./native-tab-skin";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";

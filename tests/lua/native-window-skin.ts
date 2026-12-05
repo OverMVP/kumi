@@ -63,6 +63,8 @@ loadstring(`
         writable(self)
         self.ink = { r, g, b, a }
     end
+    methods.GetVertexColor = methods.GetTextColor
+    methods.SetVertexColor = methods.SetTextColor
     function methods:CreateTexture()
         writable(self)
         textures = textures + 1
@@ -174,6 +176,15 @@ assert(icon.ok && icon.value === false && TestIconFace.GetAlpha() === 1 && panel
 assert(other.button(TestControl, fill, { font: "Kumi.ttf" }).ok && TestControlFace.GetAlpha() === 0,
     "An explicit text button uses the same shell and alpha primitives");
 assert(other.restore().ok && TestControlFace.GetAlpha() === 1, "Restore the text button's original face");
+
+const tinted = other.tint(TestDecoration, [0.4, 0.5, 0.6]);
+const [tintedRed, , , tintAlpha] = TestDecoration.GetVertexColor();
+assert(tinted.ok && tinted.value && tintedRed === 0.4 && tintAlpha === 1, "Tint native art while preserving vertex alpha");
+TestDecoration.SetVertexColor(0.4, 0.5, 0.6, 0.35);
+const tintRestored = other.restore();
+const [restoredTint, , , restoredTintAlpha] = TestDecoration.GetVertexColor();
+assert(tintRestored.ok && tintRestored.value && restoredTint === 0.8 && restoredTintAlpha === 0.35,
+    "Restore only RGB when native state changes alpha");
 
 assert(other.fade(TestDecoration).ok && other.text(TestTitle, { font: "Kumi.ttf", color: [1, 1, 1, 1] }).ok,
     "Apply a fresh skin after restoration");

@@ -140,7 +140,7 @@ let faded = 0;
 let surface: NativeSkinSurface | undefined;
 let tint: NativeSkinText | undefined;
 const skin: NativeWindowSkin = {
-    panel: () => ok(true), text: () => ok(true), restore: () => ok(true),
+    panel: () => ok(true), text: () => ok(true), tint: () => ok(true), restore: () => ok(true),
     button: (_, nextSurface, nextTint) => {
         surface = nextSurface;
         tint = nextTint;
