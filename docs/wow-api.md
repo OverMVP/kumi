@@ -176,6 +176,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 `readEquippedItemLevel(unit, slot)` reads the effective level from the equipped item link. `readPlayerEquippedItemLevel()` and `readInspectEquippedItemLevel(unit)` read Blizzard's equipped averages. The reads return `undefined` when the client cannot supply a public level. Read inspect data for the unit whose native inspection is open and refresh after `INSPECT_READY` or item data events.
 
+`visitGameMenuButtons(frame, visit)` reads the active Blizzard button pool on the Game Menu. `observeGameMenuLayout(frame, scope, refresh)` invalidates borrowed styling after native setup, layout and gamepad focus changes. `createGameMenuButtonPaint(scope, refresh)` skins the normal, pressed and disabled three-slice faces through a reversible `NativeWindowSkin`. `readGameMenuButtonHeight(frame)` and `readGameMenuFooterClearance(frame)` give a separate shortcut the stock height and room for the visible gamepad legend. `closeGameMenu(frame)` reports whether the visible menu closed through Blizzard's panel path outside combat.
+
 The skin tracks which values it changed and restores them while they still match its paint. `restore()` yields `ok(false)` if protected writes, unreadable properties or a rejected native write still need attention. Retry when the client makes the region accessible or the data readable again. Disposing the scope requests the same restore and will retry on the shared end-of-combat signal when needed.
 
 ```ts
