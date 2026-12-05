@@ -1,4 +1,5 @@
 import type { LuaMultiReturn } from "@kumi/wow-generated";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { RGB } from "../utils";
@@ -6,7 +7,8 @@ import { canAccessRegion, canWriteRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { isSecret, reveal } from "./native";
 import { hookSecureMethod, hookScript } from "./native-hooks";
-import { readNativeSkinRegion, type NativeWindowSkin } from "./native-window-skin";
+import type { NativeButtonChromeStyle } from "./native-button-chrome";
+import { readNativeSkinRegion, type NativeSkinSurface, type NativeWindowSkin } from "./native-window-skin";
 import { protect } from "./protect";
 
 interface ScrollList extends Frame {
@@ -24,7 +26,8 @@ interface PagedList extends Frame {
 }
 
 const trackArt = ["Track.Begin", "Track.Middle", "Track.End"] as const;
-const thumbArt = ["Track.Thumb.Begin", "Track.Thumb.Middle", "Track.Thumb.End", "Back.Texture", "Forward.Texture"] as const;
+const thumbArt = ["Track.Thumb.Begin", "Track.Thumb.Middle", "Track.Thumb.End"] as const;
+const stepperArt = ["Back.Texture", "Forward.Texture"] as const;
 const initializedEvent = "OnInitializedFrame";
 
 /** Visit the realized native rows without reading or changing the data provider. */
@@ -120,19 +123,62 @@ export function observeNativePageRows(this: void, frame: Frame, scope: RuntimeSc
     return ok(true);
 }
 
-/** Tint the named MinimalScrollBar artwork. Keep drag geometry and native state atlases. */
-export function paintNativeMinimalScrollbar(this: void, frame: Frame, skin: NativeWindowSkin, track: RGB, thumb: RGB): Result<void> {
-    for (const key of trackArt) {
+function paintScrollArt(frame: Frame, paths: readonly string[], skin: NativeWindowSkin, color: RGB, replaced = false): Result<void> {
+    for (const key of paths as OwnedReadonlyArray<string>) {
         const art = readNativeSkinRegion("Texture", key, frame);
         if (art === undefined) continue;
-        const painted = skin.tint(art, track);
-        if (!painted.ok) return painted;
-    }
-    for (const key of thumbArt) {
-        const art = readNativeSkinRegion("Texture", key, frame);
-        if (art === undefined) continue;
-        const painted = skin.tint(art, thumb);
+        const painted = replaced ? skin.fade(art) : skin.tint(art, color);
         if (!painted.ok) return painted;
     }
     return ok(undefined);
+}
+
+interface FlatScrollbarStyle {
+    readonly track: NativeSkinSurface;
+    readonly thumb: NativeButtonChromeStyle;
+}
+
+export function observeNativeMinimalScrollbar(this: void, frame: Frame, scope: RuntimeScope,
+    refresh: (this: void) => void): Result<boolean> {
+    const track = readNativeSkinRegion("Frame", "Track", frame);
+    if (track === undefined || !canWriteRegion(track)) return ok(false);
+    const resized = hookScript(track, "OnSizeChanged", refresh, scope);
+    if (!resized.ok) return resized;
+    const thumb = readNativeSkinRegion("Button", "Track.Thumb", frame);
+    if (thumb !== undefined) {
+        const shown = hookScript(thumb, "OnShow", refresh, scope);
+        if (!shown.ok) {
+            resized.value();
+            return shown;
+        }
+    }
+    return ok(true);
+}
+
+/** Replace the artwork while keeping the same track, thumb, stepper and drag behavior. */
+export function paintNativeMinimalScrollbar(this: void, frame: Frame, skin: NativeWindowSkin, track: RGB, thumb: RGB,
+    flat?: FlatScrollbarStyle): Result<void> {
+    let trackReplaced = false;
+    let thumbReplaced = false;
+    if (flat !== undefined) {
+        const trackFrame = readNativeSkinRegion("Frame", "Track", frame);
+        if (trackFrame !== undefined) {
+            const surface = skin.panel(trackFrame, flat.track);
+            if (!surface.ok) return surface;
+            trackReplaced = surface.value;
+        }
+        const thumbFrame = readNativeSkinRegion("Button", "Track.Thumb", frame);
+        if (thumbFrame !== undefined) {
+            const surface = skin.control(thumbFrame, flat.thumb, {});
+            if (!surface.ok) return surface;
+            thumbReplaced = surface.value;
+        }
+    }
+    const trough = paintScrollArt(frame, trackArt, skin, track, trackReplaced);
+    if (!trough.ok) return trough;
+    if (!thumbReplaced) {
+        const handle = paintScrollArt(frame, thumbArt, skin, thumb);
+        if (!handle.ok) return handle;
+    }
+    return paintScrollArt(frame, stepperArt, skin, thumb);
 }
