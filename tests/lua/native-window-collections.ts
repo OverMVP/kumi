@@ -18,6 +18,8 @@ declare const NativeLegacyPanel: Frame;
 declare const NativeFirstTab: Frame;
 declare const NativeSecondTab: Frame;
 declare const NativeLegacyTab: Frame;
+declare const NativeIndexedPanel: Frame;
+declare const NativeIndexedTab: Frame;
 declare const NativeSideTabs: Frame;
 declare function initializeList(this: void): void;
 declare function initializeRow(this: void): void;
@@ -102,6 +104,8 @@ loadstring(`
     function PanelTemplates_GetSelectedTab(panel) return panel.selectedTab end
     function PanelTemplates_SetTab(panel, id) panel.selectedTab = id end
     function changeLegacySelection(other) PanelTemplates_SetTab(other and {} or NativeLegacyPanel, 1) end
+    NativeIndexedTab = tab(0, false, false)
+    NativeIndexedPanel = { Tabs = { NativeIndexedTab }, selectedTab = 1, IsForbidden = function() return false end }
 
     NativeSideTabs = region("Frame", true)
     local sideTab = region("Frame", false)
@@ -164,7 +168,8 @@ let tints = 0;
 const skin: NativeWindowSkin = {
     panel: (frame, style) => { drawn.set(frame, style); return ok(true); },
     fade: () => { art++; return ok(true); },
-    button: () => ok(false), text: () => ok(true), tint: () => { tints++; return ok(true); }, restore: () => ok(true),
+    button: () => ok(false), text: () => ok(true), htmlText: () => ok(true),
+    tint: () => { tints++; return ok(true); }, restore: () => ok(true),
 };
 let tabChanges = 0;
 const modern = observeNativeTabSystem(NativeTabs, scope, () => { tabChanges++; });
@@ -182,6 +187,8 @@ assert(legacy.ok && tabChanges === 1, "Ignore selection from another legacy pane
 changeLegacySelection(false);
 const legacyPaint = paintNativePanelTabs(NativeLegacyPanel, ["NativeLegacyTab"], skin, tabs);
 assert(legacyPaint.ok && tabChanges === 2 && drawn.get(NativeLegacyTab) === tabs.active.surface, "Follow the native panel's selected identifier");
+assert(paintNativePanelTabs(NativeIndexedPanel, ["NativeIndexedTab"], skin, tabs).ok
+    && drawn.get(NativeIndexedTab) === tabs.active.surface, "Follow the native tab array when indexed buttons have no frame ID");
 assert(paintNativeSideTabs(NativeSideTabs, skin, tabs).ok && tints === 2,
     "Tint both state textures of a side tab while preserving its icon and visibility");
 

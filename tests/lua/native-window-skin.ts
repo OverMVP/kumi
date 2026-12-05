@@ -1,6 +1,6 @@
 import { createRuntime } from "../../src/runtime";
-import type { Button, FontString, Frame, Texture } from "../../wow/frames";
-import { createNativeWindowSkin, readNativeSkinRegion, type NativeSkinSurface } from "../../wow/native-window-skin";
+import type { Button, FontString, Frame, FrameMap, Texture } from "../../wow/frames";
+import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -22,6 +22,9 @@ declare const TestControl: Button;
 declare const TestControlFace: Texture;
 declare const TestIcon: Button;
 declare const TestIconFace: Texture;
+declare const TestMailBody: FrameMap["SimpleHTML"];
+declare const TestMailPaper: Texture;
+declare function hideHeadingColor(this: void, hidden: boolean): void;
 
 loadstring(`
     local locked, regen, paints, textures = false, nil, 0, 0
@@ -110,6 +113,19 @@ loadstring(`
     TestIcon = region("Button", TestPublicWindow)
     TestIconFace = region("Texture", TestIcon)
     TestIcon.normal = TestIconFace
+    TestMailBody = region("SimpleHTML", TestPublicWindow)
+    TestMailPaper = region("Texture", TestPublicWindow)
+    local htmlColors = { P = {.1, .2, .3, 1}, H1 = {.2, .3, .4, 1}, H2 = {.2, .3, .4, 1}, H3 = {.2, .3, .4, 1} }
+    local hideHeading = false
+    function hideHeadingColor(hidden) hideHeading = hidden end
+    function TestMailBody:GetTextColor(tag)
+        if tag == "H3" and hideHeading then return secret end
+        return unpack(htmlColors[tag])
+    end
+    function TestMailBody:SetTextColor(tag, r, g, b, a)
+        writable(self)
+        htmlColors[tag] = {r, g, b, a}
+    end
 `)();
 
 function assert(this: void, condition: boolean, problem: string) {
@@ -126,10 +142,41 @@ const fill: NativeSkinSurface = { fill: [0.08, 0.1, 0.12], border: [0.2, 0.4, 0.
 assert(readNativeSkinRegion("Frame", "TestWindow") === TestWindow, "Read the documented native global");
 assert(readNativeSkinRegion("FontString", "Header.Text", TestWindow) === TestTitle, "Read a nested native region");
 assert(readNativeSkinRegion("Texture", "Header.Text", TestWindow) === undefined, "Reject a region of the wrong type");
+assert(readNativeSkinRegion("SimpleHTML", "TestMailBody") === TestMailBody, "Recognize native document regions");
+hideHeadingColor(true);
+const deniedHtml = skin.htmlText(TestMailBody, [1, 1, 1, 1]);
+const [unpaintedParagraph] = TestMailBody.GetTextColor("P");
+assert(deniedHtml.ok && !deniedHtml.value && unpaintedParagraph === 0.1, "Unreadable heading leaves the document intact");
+hideHeadingColor(false);
+const paintedHtml = skin.htmlText(TestMailBody, [1, 1, 1, 1]);
+const [paintedParagraph] = TestMailBody.GetTextColor("P");
+const [paintedHeading] = TestMailBody.GetTextColor("H3");
+assert(paintedHtml.ok && paintedHtml.value && paintedParagraph === 1 && paintedHeading === 1, "Recolor the document's text roles");
+TestMailBody.SetTextColor("H3", 0.3, 0.4, 0.5, 1);
+assert(skin.restore().ok, "Restore the document");
+const [restoredParagraph] = TestMailBody.GetTextColor("P");
+const [restoredHeading] = TestMailBody.GetTextColor("H3");
+assert(restoredParagraph === 0.1 && restoredHeading === 0.3, "Restore only the text roles still owned by the skin");
+const document = createNativeWindowSkin(scope, undefined, { restoreDocumentTogether: true });
+if (!document.ok) error(document.reason);
+assert(document.value.htmlText(TestMailBody, [1, 1, 1, 1]).ok && document.value.fade(TestMailPaper).ok,
+    "Set up readable document ink and paper together");
+hideHeadingColor(true);
+const waitingForDocument = document.value.restore();
+assert(waitingForDocument.ok && !waitingForDocument.value && TestMailPaper.GetAlpha() === 0,
+    "Keep the paper dark if a document text role is temporarily unreadable");
+hideHeadingColor(false);
+const restoredDocument = document.value.restore();
+const [documentParagraph] = TestMailBody.GetTextColor("P");
+assert(restoredDocument.ok && restoredDocument.value && TestMailPaper.GetAlpha() === 1 && documentParagraph === 0.1,
+    "Restore parchment and text on the same pass when both are writable");
 markSecret(TestWindow);
 assert(readNativeSkinRegion("Frame", "Secret.Widget", TestWindow) === undefined, "Do not inspect secret fields");
 blockHeader(true);
 assert(readNativeSkinRegion("FontString", "Header.Text", TestWindow) === undefined, "Do not read an accessible descendant through a forbidden frame");
+assert(!inspectNativeSkinRegion("FontString", "Header.Text", TestWindow).ok, "Treat blocked document roles differently from missing roles");
+const missing = inspectNativeSkinRegion("FontString", "NoSuchLabel", TestWindow);
+assert(missing.ok && missing.value === undefined, "A confirmed absent role can be optional");
 blockHeader(false);
 
 assert(skin.panel(TestWindow, fill).ok && skin.fade(TestDecoration).ok, "Paint the owned chrome and mute the selected decoration");
