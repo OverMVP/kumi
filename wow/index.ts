@@ -107,6 +107,7 @@ export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from ".
 export { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinGlyph, type NativeSkinSurface, type NativeSkinText,
     type NativeWindowSkin } from "./native-window-skin";
 export type { NativeButtonChromeOptions, NativeButtonChromeStyle } from "./native-button-chrome";
+export type { NativeControlPlacement } from "./native-control-placement";
 export { visitNativeFramePool } from "./native-frame-pool";
 export { visitNativeTextureAtlases } from "./native-window-art";
 export { readEquippedItemLevel, readPlayerEquippedItemLevel, readInspectEquippedItemLevel } from "./equipment-item-level";
