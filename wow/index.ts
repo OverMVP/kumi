@@ -114,7 +114,7 @@ export { readEquippedItemLevel, readPlayerEquippedItemLevel, readInspectEquipped
 export { closeGameMenu, createGameMenuButtonPaint, observeGameMenuLayout, readGameMenuButtonHeight, readGameMenuFooterClearance,
     visitGameMenuButtons, type GameMenuButtonStyles, type PaintGameMenuButtons } from "./game-menu";
 export { createNativeGameMenuLayout, markGameMenuDecoration, type GameMenuLayoutOptions, type NativeGameMenuLayout } from "./game-menu-layout";
-export { observeNativePageRows, observeNativeScrollRows, paintNativeMinimalScrollbar, visitNativePageRows,
+export { observeNativePageRows, observeNativeMinimalScrollbar, observeNativeScrollRows, paintNativeMinimalScrollbar, visitNativePageRows,
     visitNativeScrollRows } from "./native-scroll-list";
 export { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeTabSystem,
     paintNativeSideTabs, type NativeTabAppearance, type NativeTabStyles } from "./native-tab-skin";

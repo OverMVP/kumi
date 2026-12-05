@@ -186,6 +186,8 @@ loadstring(`
         writable(self)
         placementWidth, placementHeight = width, height
     end
+    function TestPlacementControl:SetWidth(width) writable(self); placementWidth = width end
+    function TestPlacementControl:SetHeight(height) writable(self); placementHeight = height end
     function TestPlacementControl:GetNumPoints() return placementPoint and 1 or 0 end
     function TestPlacementControl:GetPoint() return unpack(placementPoint) end
     function TestPlacementControl:ClearAllPoints() writable(self); placementPoint = nil end
@@ -499,6 +501,24 @@ const restoredPlacement = placementSkin.value.restore();
 const [, , , nativeX, nativeY] = TestPlacementControl.GetPoint();
 assert(restoredPlacement.ok && restoredPlacement.value && nativeX === -8 && nativeY === 2 &&
     TestPlacementControl.GetWidth() === 28 && TestPlacementControl.GetHeight() === 24, "Restore the latest native geometry");
+const resizedSearch = placementSkin.value.place(TestPlacementControl, { height: 30 });
+const [, , , resizedX, resizedY] = TestPlacementControl.GetPoint();
+assert(resizedSearch.ok && resizedSearch.value && TestPlacementControl.GetWidth() === 28 &&
+    TestPlacementControl.GetHeight() === 30 && resizedX === nativeX && resizedY === nativeY,
+    "Resize only the search field height without changing its native placement");
+TestPlacementControl.SetWidth(34);
+const restoredSearch = placementSkin.value.restore();
+assert(restoredSearch.ok && restoredSearch.value && TestPlacementControl.GetWidth() === 34 &&
+    TestPlacementControl.GetHeight() === 24, "Restore the managed height only");
+const mixedPlacement = placementSkin.value.place(TestPlacementControl, { width: 20, height: 30 });
+assert(mixedPlacement.ok && mixedPlacement.value, "Lease dimensions independently");
+TestPlacementControl.SetWidth(50);
+const unchangedHeight = placementSkin.value.place(TestPlacementControl, { height: 30 });
+TestPlacementControl.SetWidth(20);
+const restoredHeight = placementSkin.value.restore();
+assert(unchangedHeight.ok && unchangedHeight.value && restoredHeight.ok && restoredHeight.value
+    && TestPlacementControl.GetWidth() === 20 && TestPlacementControl.GetHeight() === 24,
+    "Release an externally modified dimension even when a remaining dimension needs no write");
 placementScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");

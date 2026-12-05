@@ -7,9 +7,9 @@ import { captureNativeAnchors, restoreNativeAnchors, type NativeAnchor } from ".
 import { protect } from "./protect";
 
 export interface NativeControlPlacement {
-    readonly width: number;
-    readonly height: number;
-    readonly anchor: NativeAnchor & { readonly target: Frame };
+    readonly width?: number;
+    readonly height?: number;
+    readonly anchor?: NativeAnchor & { readonly target: Frame };
 }
 
 interface Geometry {
@@ -48,15 +48,20 @@ function sameAnchor(geometry: Geometry, wanted: NativeAnchor) {
 
 function writeGeometry(control: Frame, current: Geometry, anchors: readonly NativeAnchor[] | undefined,
     width: number, height: number): Result<void> {
-    const resize = current.width !== width || current.height !== height;
+    const changeWidth = !sameNumber(current.width, width);
+    const changeHeight = !sameNumber(current.height, height);
     const written = protect(() => {
         if (anchors !== undefined) restoreNativeAnchors(control, anchors);
-        if (resize) control.SetSize(width, height);
+        if (changeWidth && changeHeight) control.SetSize(width, height);
+        else if (changeWidth) control.SetWidth(width);
+        else if (changeHeight) control.SetHeight(height);
     });
     if (written.ok) return written;
     const rolledBack = protect(() => {
         if (anchors !== undefined) restoreNativeAnchors(control, current.anchors);
-        if (resize) control.SetSize(current.width, current.height);
+        if (changeWidth && changeHeight) control.SetSize(current.width, current.height);
+        else if (changeWidth) control.SetWidth(current.width);
+        else if (changeHeight) control.SetHeight(current.height);
     });
     return rolledBack.ok ? written : rolledBack;
 }
@@ -66,30 +71,47 @@ export function createNativeControlPlacement(this: void) {
     const owner = {};
     const placements = ownedMap<Frame, Placement>();
 
-    function place(this: void, control: Frame, applied: NativeControlPlacement): Result<boolean> {
+    function place(this: void, control: Frame, placement: NativeControlPlacement): Result<boolean> {
         const placed = protect(() => {
-            if (control === applied.anchor.target || !canWriteRegion(control) || !canWriteRegion(applied.anchor.target)) return ok(false);
+            if (!canWriteRegion(control)) return ok(false);
             const currentOwner = rawField(owners, control);
             if (currentOwner !== undefined && currentOwner !== owner) return ok(false);
-            const { width, height, anchor } = applied;
-            if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return ok(false);
-            if (!Number.isFinite(anchor.x ?? 0) || !Number.isFinite(anchor.y ?? 0)) return ok(false);
+            const { width, height, anchor } = placement;
+            if (width !== undefined && (!Number.isFinite(width) || width <= 0)) return ok(false);
+            if (height !== undefined && (!Number.isFinite(height) || height <= 0)) return ok(false);
+            if (anchor !== undefined && (control === anchor.target || !canWriteRegion(anchor.target)
+                || !Number.isFinite(anchor.x ?? 0) || !Number.isFinite(anchor.y ?? 0))) return ok(false);
             const current = readGeometry(control);
             if (current === undefined) return ok(false);
-            const sameSize = sameNumber(current.width, width) && sameNumber(current.height, height);
-            const samePoint = sameAnchor(current, anchor);
-            if (sameSize && samePoint) return ok(true);
+            const sameWidth = width === undefined || sameNumber(current.width, width);
+            const sameHeight = height === undefined || sameNumber(current.height, height);
+            const samePoint = anchor === undefined || sameAnchor(current, anchor);
             const prior = placements.get(control);
+            if (prior === undefined && sameWidth && sameHeight && samePoint) return ok(true);
+            const old = prior?.applied;
+            const ownsWidth = old?.width !== undefined && sameNumber(current.width, old.width);
+            const ownsHeight = old?.height !== undefined && sameNumber(current.height, old.height);
+            const ownsAnchor = old?.anchor !== undefined && sameAnchor(current, old.anchor);
             const original = prior === undefined ? current : {
-                width: sameNumber(current.width, prior.applied.width) ? prior.original.width : current.width,
-                height: sameNumber(current.height, prior.applied.height) ? prior.original.height : current.height,
-                anchors: sameAnchor(current, prior.applied.anchor) ? prior.original.anchors : current.anchors,
+                width: ownsWidth ? prior.original.width : current.width,
+                height: ownsHeight ? prior.original.height : current.height,
+                anchors: ownsAnchor ? prior.original.anchors : current.anchors,
             };
-            const appliedGeometry = writeGeometry(control, current, samePoint ? undefined : [anchor],
-                sameSize ? current.width : width, sameSize ? current.height : height);
+            const appliedGeometry = writeGeometry(control, current, anchor === undefined || samePoint ? undefined : [anchor],
+                width ?? current.width, height ?? current.height);
             if (!appliedGeometry.ok) return appliedGeometry;
-            setRawField(owners, control, owner);
-            placements.set(control, { original, applied });
+            const applied = {
+                width: !sameWidth ? width : ownsWidth ? old?.width : undefined,
+                height: !sameHeight ? height : ownsHeight ? old?.height : undefined,
+                anchor: !samePoint ? anchor : ownsAnchor ? old?.anchor : undefined,
+            };
+            if (applied.width === undefined && applied.height === undefined && applied.anchor === undefined) {
+                placements.delete(control);
+                setRawField(owners, control, undefined);
+            } else {
+                setRawField(owners, control, owner);
+                placements.set(control, { original, applied });
+            }
             return ok(true);
         });
         return placed.ok ? placed.value : placed;
@@ -107,9 +129,9 @@ export function createNativeControlPlacement(this: void) {
                 complete = false;
                 continue;
             }
-            const width = sameNumber(current.width, applied.width) ? original.width : current.width;
-            const height = sameNumber(current.height, applied.height) ? original.height : current.height;
-            const anchors = sameAnchor(current, applied.anchor) ? original.anchors : undefined;
+            const width = applied.width !== undefined && sameNumber(current.width, applied.width) ? original.width : current.width;
+            const height = applied.height !== undefined && sameNumber(current.height, applied.height) ? original.height : current.height;
+            const anchors = applied.anchor !== undefined && sameAnchor(current, applied.anchor) ? original.anchors : undefined;
             const restored = writeGeometry(control, current, anchors, width, height);
             if (!restored.ok) return restored;
             setRawField(owners, control, undefined);
