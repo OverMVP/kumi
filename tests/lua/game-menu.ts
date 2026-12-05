@@ -1,6 +1,7 @@
 import { createRuntime } from "../../src/runtime";
 import { ok } from "../../src/result";
 import type { Frame } from "../../wow/frames";
+import { createNativeGameMenuLayout, markGameMenuDecoration } from "../../wow/game-menu-layout";
 import {
     closeGameMenu, createGameMenuButtonPaint, observeGameMenuLayout, readGameMenuButtonHeight, readGameMenuFooterClearance,
     visitGameMenuButtons, type GameMenuButtonStyles,
@@ -11,12 +12,18 @@ declare function error(this: void, message: string): never;
 declare function loadstring(this: void, source: string): (this: void) => void;
 declare function print(this: void, message: string): void;
 declare const TestGameMenu: Frame;
+declare const TestLayoutMenu: Frame & { readonly Header: Frame };
+declare function gameMenuPosition(this: void, index: number): number;
+declare function gameMenuButtonWidth(this: void, index: number): number;
+declare function resetStockPosition(this: void): void;
+declare function gameMenuIgnoresDecor(this: void): boolean;
 declare function setGameMenuCombat(this: void, locked: boolean): void;
 declare function rebuildGameMenu(this: void): void;
 declare function layoutGameMenu(this: void): void;
 declare function menuCloses(this: void): number;
 declare function menuHookCount(this: void): number;
 declare function setStockButtonState(this: void, state: string): void;
+declare function hoverStockButton(this: void, hovered: boolean): void;
 declare function showGamepadFooter(this: void, shown: boolean): void;
 
 loadstring(`
@@ -42,6 +49,11 @@ loadstring(`
             GetButtonState = function() return "NORMAL" end,
             IsEnabled = function(self) return self.enabled end,
             UpdateButton = function(self, state) self.enabled = state ~= "DISABLED" end,
+            GetHighlightTexture = function(self) return self.Highlight end,
+            IsMouseOver = function() return false end,
+            HasScript = function() return true end,
+            HookScript = function(self, script, action) self.scripts[script] = action end,
+            Highlight = texture(), scripts = {},
             enabled = true, Left = texture(), Center = texture(), Right = texture(),
         }
         return face
@@ -79,7 +91,42 @@ loadstring(`
         if shown then TestGameMenu:FocusGamepad() else TestGameMenu:UnfocusGamepad() end
     end
     function setStockButtonState(state) stock:UpdateButton(state) end
+    function hoverStockButton(hovered)
+        stock.scripts[hovered and "OnEnter" or "OnLeave"](stock)
+    end
     function HideUIPanel(panel) closes = closes + 1; panel.shown = false end
+
+    local function layoutFrame(width, height, point, relative, relativePoint, y, isButton)
+        local frame = button(height)
+        frame.width, frame.height, frame.point, frame.relative, frame.relativePoint, frame.y = width, height, point, relative, relativePoint, y
+        function frame:IsObjectType(kind) return kind == "Frame" or isButton == true and kind == "Button" end
+        function frame:GetWidth() return self.width end
+        function frame:GetHeight() return self.height end
+        function frame:GetEffectiveScale() return 1 end
+        function frame:SetSize(w, h) self.width, self.height = w, h end
+        function frame:GetTop() return 500 + self.y end
+        function frame:GetNumPoints() return self.point and 1 or 0 end
+        function frame:GetPoint() return self.point, self.relative, self.relativePoint, 0, self.y end
+        function frame:ClearAllPoints() self.point = nil end
+        function frame:SetPoint(a, b, c, _, d) self.point, self.relative, self.relativePoint, self.y = a, b, c, d end
+        return frame
+    end
+    UIParent = layoutFrame(1920, 1080)
+    TestLayoutMenu = layoutFrame(250, 140)
+    function TestLayoutMenu:IsProtected() return true end
+    TestLayoutMenu.Header = layoutFrame(150, 30, "TOP", TestLayoutMenu, "TOP", 8)
+    local first = layoutFrame(200, 30, "TOP", TestLayoutMenu, "TOP", -45, true)
+    local last = layoutFrame(200, 30, "TOP", first, "BOTTOM", -83, true)
+    first.layoutIndex, last.layoutIndex = 1, 4
+    local layoutButtons = { first, last }
+    TestLayoutMenu.buttonPool = { EnumerateActive = function() return pairs({ [last] = {}, [first] = {} }) end }
+    function gameMenuPosition(index) return layoutButtons[index].y end
+    function gameMenuButtonWidth(index) return layoutButtons[index].width end
+    function resetStockPosition()
+        TestLayoutMenu:SetSize(338, 142)
+        first:SetPoint("TOP", TestLayoutMenu, "TOP", 0, -47)
+    end
+    function gameMenuIgnoresDecor() return TestLayoutMenu.Header.ignoreInLayout == true end
 
     function hooksecurefunc(frame, key, observer)
         installs = installs + 1
@@ -94,6 +141,26 @@ function assert(condition: boolean, problem: string) {
 }
 
 const runtime = createRuntime(() => () => {});
+const geometryOwner = runtime.scope();
+const geometry = createNativeGameMenuLayout(TestLayoutMenu, geometryOwner);
+if (!geometry.ok) error(geometry.reason);
+const lacquer = { width: 306, header: 56, inset: 12, verticalPadding: 9, gap: 5, button: 36, footer: 54 };
+const placed = geometry.value.apply(lacquer);
+assert(placed.ok && placed.value && TestLayoutMenu.GetHeight() === 205 && gameMenuPosition(1) === -65
+    && gameMenuPosition(2) === -106 && gameMenuButtonWidth(1) === 282, "Retain order, use a 5 px gap and reserve the in-panel footer");
+markGameMenuDecoration(TestLayoutMenu.Header);
+assert(gameMenuIgnoresDecor(), "Exclude the owned decoration from Blizzard layout");
+resetStockPosition();
+assert(geometry.value.apply(lacquer).ok && gameMenuPosition(1) === -65, "Reapply after Blizzard updates a native anchor");
+setGameMenuCombat(true);
+const deferredLayout = geometry.value.restore();
+assert(deferredLayout.ok && !deferredLayout.value && TestLayoutMenu.GetWidth() === 306, "Keep protected menu geometry during lockdown");
+setGameMenuCombat(false);
+const restoredLayout = geometry.value.restore();
+assert(restoredLayout.ok && restoredLayout.value && TestLayoutMenu.GetWidth() === 250 && TestLayoutMenu.GetHeight() === 142
+    && gameMenuPosition(1) === -47 && gameMenuPosition(2) === -83 && gameMenuButtonWidth(1) === 200,
+    "Restore native size and the latest anchors");
+geometryOwner.dispose();
 let buttonCount = 0;
 const visit = visitGameMenuButtons(TestGameMenu, () => { buttonCount++; });
 assert(visit.ok && buttonCount === 1, "only the readable, active stock button should be visited");
@@ -170,4 +237,18 @@ assert(closed.ok && closed.value && menuCloses() === 1, "the shortcut must use t
 const alreadyClosed = closeGameMenu(TestGameMenu);
 assert(alreadyClosed.ok && !alreadyClosed.value && menuCloses() === 1, "a hidden panel must not be closed again");
 
-print("game-menu: 17 passed, 100 repeated owners");
+showGamepadFooter(false);
+setStockButtonState("NORMAL");
+const hoverStyle: NativeSkinSurface = { ...normal, border: [0.2, 0.8, 0.6] };
+const themedHover = { ...styles, hover: hoverStyle };
+const hoverScope = runtime.scope();
+const hoverPaint = createGameMenuButtonPaint(hoverScope, () => {});
+assert(hoverPaint(TestGameMenu, skin, themedHover).ok && surface === normal, "Apply the normal themed face");
+const fadesBeforeHover = faded;
+hoverStockButton(true);
+assert(hoverPaint(TestGameMenu, skin, themedHover).ok && surface === hoverStyle && faded === fadesBeforeHover + 4,
+    "Show Kumi hover and suppress the native highlight as well as native slices");
+hoverStockButton(false);
+assert(hoverPaint(TestGameMenu, skin, themedHover).ok && surface === normal, "Restore the normal face on leave");
+hoverScope.dispose();
+print("game-menu: placement, hover, protected restore and 100 repeated owners passed");
