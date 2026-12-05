@@ -24,6 +24,13 @@ declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
 declare const TestPublicWindow: Frame;
 declare const TestMenuProxy: Frame;
+declare const TestChromeButton: Button;
+declare const TestChromeFace: Texture;
+declare const TestChromeIcon: Texture;
+declare const TestChromeLabel: FontString;
+declare function chromeEvent(this: void, script: string): void;
+declare function chromeDropdown(this: void, opened: boolean): void;
+declare function resizeChromeButton(this: void, width: number): void;
 declare const TestDecoration: Texture;
 declare const TestTitle: FontString;
 declare const TestPublicDecoration: Texture;
@@ -57,7 +64,7 @@ loadstring(`
         return self.kind == kind or (self.kind == "Button" or self.kind == "EditBox") and kind == "Frame"
     end
     function methods:GetParent() return self.parent end
-    function methods:GetWidth() return 240 end
+    function methods:GetWidth() return self.width or 240 end
     function methods:GetHeight() return 180 end
     function methods:GetEffectiveScale() return 1 end
     function methods:GetAlpha() return self.alphaHidden and secret or self.alpha end
@@ -108,6 +115,9 @@ loadstring(`
     function methods:SetSize() end
     function methods:Show() writable(self); self.shown = true end
     function methods:Hide() writable(self); self.shown = false end
+    function methods:SetShown(shown) if shown then self:Show() else self:Hide() end end
+    function methods:IsShown() return self.shown ~= false end
+    function methods:SetAllPoints() end
     function methods:SetScript(script, action) if script == "OnEvent" then regen = action end end
     function methods:RegisterEvent() end
     function methods:UnregisterEvent() end
@@ -176,6 +186,32 @@ loadstring(`
         return originalIndex[key]
     end })
     TestPublicDecoration = region("Texture", TestPublicWindow)
+    TestChromeButton = region("Button", TestPublicWindow)
+    TestChromeFace = region("Texture", TestChromeButton)
+    TestChromeIcon = region("Texture", TestChromeButton)
+    TestChromeLabel = region("FontString", TestChromeButton)
+    TestChromeButton.Icon = TestChromeIcon
+    TestChromeButton.Text = TestChromeLabel
+    TestChromeButton.regions = { TestChromeFace, TestChromeIcon, TestChromeLabel }
+    function TestChromeButton:IsMenuOpen() return self.open == true end
+    function TestChromeButton:OnMenuOpened() self.open = true end
+    function TestChromeButton:OnMenuClosed() self.open = false end
+    function hooksecurefunc(frame, key, hook)
+        local original = frame[key]
+        frame[key] = function(self, ...) original(self, ...); hook(self, ...) end
+    end
+    function chromeDropdown(opened)
+        if opened then TestChromeButton:OnMenuOpened() else TestChromeButton:OnMenuClosed() end
+    end
+    function chromeEvent(script)
+        if script == "OnDisable" then TestChromeButton.enabled = false end
+        if script == "OnEnable" then TestChromeButton.enabled = true end
+        TestChromeButton.hooks[script](TestChromeButton, "LeftButton")
+    end
+    function resizeChromeButton(width)
+        TestChromeButton.width = width
+        chromeEvent("OnSizeChanged")
+    end
     TestControl = region("Button", TestPublicWindow)
     TestControlFace = region("Texture", TestControl)
     TestControl.normal = TestControlFace
@@ -379,5 +415,42 @@ hideIconAlpha(false);
 assert(controls.value.restore().ok && visibleGlyphs() === 0 && TestIconFace.GetAlpha() === 1 && TestIconDisabledFace.GetAlpha() === 1,
     "Restore native icon states and release the custom glyph");
 controlsScope.dispose();
+const chromeScope = runtime.scope();
+const chrome = createNativeWindowSkin(chromeScope);
+if (!chrome.ok) error(chrome.reason);
+const buttonStyle = {
+    normal: fill, pressed: { ...fill, opacity: 0.75 }, disabled: { ...fill, opacity: 0.5 }, selected: { ...fill, opacity: 0.9 },
+    highlight: [0.2, 0.8, 0.6], label: { color: [1, 1, 1, 1] }, disabledLabel: { color: [0.4, 0.4, 0.4, 1] },
+} as const;
+const appliedChrome = chrome.value.control(TestChromeButton, buttonStyle, { keep: ["Icon"], arrow: "KumiDown.tga", label: true });
+assert(appliedChrome.ok && appliedChrome.value && TestChromeFace.GetAlpha() === 0 && TestChromeIcon.GetAlpha() === 1,
+    "Replace anonymous button art while keeping template-owned capability icons");
+const [buttonFont] = TestChromeLabel.GetFont();
+const [buttonInk] = TestChromeLabel.GetTextColor();
+assert(buttonFont === "Stock.ttf" && buttonInk === 1, "Keep native label widths and color the named fallback text");
+const beforePress = panelPaints();
+chromeEvent("OnMouseDown");
+assert(panelPaints() > beforePress, "A native press applies the themed pressed face");
+chromeEvent("OnMouseUp");
+const beforeOpen = panelPaints();
+chromeDropdown(true);
+assert(panelPaints() > beforeOpen, "A native dropdown keeps an active face while its menu is open");
+const beforeClose = panelPaints();
+chromeDropdown(false);
+assert(panelPaints() > beforeClose, "Closing the menu restores its idle face");
+const beforeResize = panelPaints();
+resizeChromeButton(180);
+assert(panelPaints() === beforeResize, "A native layout notification defers chrome writes");
+chromeScope.frameJobs.step(true);
+assert(panelPaints() > beforeResize, "Refit button chrome to the new width on the next frame");
+chromeEvent("OnDisable");
+const [disabledInk] = TestChromeLabel.GetTextColor();
+assert(disabledInk === 0.4, "A disabled button uses muted ink");
+chromeEvent("OnEnable");
+const restoredChrome = chrome.value.restore();
+const [originalButtonInk] = TestChromeLabel.GetTextColor();
+assert(restoredChrome.ok && restoredChrome.value && TestChromeFace.GetAlpha() === 1 && originalButtonInk === 0.8,
+    "Restore native art and label color when the borrowed control is released");
+chromeScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");
