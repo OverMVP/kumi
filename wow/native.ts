@@ -69,6 +69,8 @@ interface LegacyGlobals {
         current?: number | SecretValue<number>, maximum?: number | SecretValue<number>,
     ]>;
     GetInventoryItemTexture?(this: void, unit: string, slot: number): number | string | SecretValue<number | string> | undefined;
+    GetInventoryItemLink?(this: void, unit: string, slot: number): string | SecretValue<string> | undefined;
+    GetAverageItemLevel?(this: void): LuaMultiReturn<[overall?: number | SecretValue<number>, equipped?: number | SecretValue<number>]>;
     IsInRaid(this: void, category?: number): boolean;
     UnitHasIncomingResurrection?(this: void, unit: string): boolean | SecretValue<boolean>;
     readonly RAID_CLASS_COLORS?: Readonly<Partial<Record<string, { readonly r: number; readonly g: number; readonly b: number }>>>;
