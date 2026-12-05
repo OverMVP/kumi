@@ -102,6 +102,7 @@ export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
+export { createNativeWindowSkin, readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";

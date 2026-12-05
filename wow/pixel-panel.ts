@@ -1,6 +1,7 @@
 import { ownedArray, type OwnedArray } from "../src/owned-collections";
 import type { RGB } from "../utils";
 import type { Frame, Texture } from "./frames";
+import { rawField, setRawField, weakKeys } from "./lua-table";
 import { physicalPixel, snapPixel } from "./pixel";
 import { setTextureFill } from "./texture-fill";
 
@@ -48,13 +49,22 @@ function place(this: void, region: Texture, host: Frame, x: number, y: number, w
     region.Show();
 }
 
-/** Separate solid strips from the four small corner patches so the client never stretches the stroke. */
-export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
-    let disposed = false;
+interface PanelLayers {
+    readonly body: Texture;
+    readonly edges: OwnedArray<Texture>;
+    rounded?: { readonly bands: OwnedArray<Texture>; readonly fill: OwnedArray<Texture>; readonly outline: OwnedArray<Texture> };
+}
+
+function createLayers(host: Frame): PanelLayers {
     const body = layer(host, false);
     const edges = ownedArray<Texture>();
     for (let index = 0; index < 4; index += 1) edges.push(layer(host, true));
-    let rounded: { readonly bands: OwnedArray<Texture>; readonly fill: OwnedArray<Texture>; readonly outline: OwnedArray<Texture> } | undefined;
+    return { body, edges };
+}
+
+function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
+    let disposed = false;
+    const { body, edges } = layers;
 
     function solid(this: void, texture: Texture, color: RGB, opacity: number, x: number, y: number, width: number, height: number) {
         texture.SetColorTexture(color[0], color[1], color[2], opacity);
@@ -86,6 +96,7 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
         solid(edges[2], border, lineAlpha, 0, insetY, pixel, h - 2 * insetY);
         solid(edges[3], border, lineAlpha, w - pixel, insetY, pixel, h - 2 * insetY);
 
+        let rounded = layers.rounded;
         if (cornerArt === undefined) {
             if (rounded !== undefined) {
                 for (const texture of rounded.bands) texture.Hide();
@@ -104,6 +115,7 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
                 outline.push(layer(host, true));
             }
             rounded = { bands, fill: cornerFill, outline };
+            layers.rounded = rounded;
         }
         solid(rounded.bands[0], fill, alpha, r, 0, spanX, r);
         solid(rounded.bands[1], fill, alpha, r, h - r, spanX, r);
@@ -128,6 +140,7 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
     function hide(this: void) {
         body.Hide();
         for (const edge of edges) edge.Hide();
+        const rounded = layers.rounded;
         if (rounded !== undefined) {
             for (const part of rounded.bands) part.Hide();
             for (const part of rounded.fill) part.Hide();
@@ -141,4 +154,21 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
     }
 
     return { apply, hide, dispose };
+}
+
+/** Separate solid strips from the four small corner patches so the client never stretches the stroke. */
+export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
+    return bindLayers(host, createLayers(host), resolveCorner);
+}
+
+const retainedLayers = weakKeys({});
+
+/** Reuse the host's pixels across skin leases. Keep host-capturing closures out of the weak table. */
+export function reusePixelPanel(this: void, host: Frame, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
+    let layers = rawField<PanelLayers>(retainedLayers, host);
+    if (layers === undefined) {
+        layers = createLayers(host);
+        setRawField(retainedLayers, host, layers);
+    }
+    return bindLayers(host, layers, resolveCorner);
 }

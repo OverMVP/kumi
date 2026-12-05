@@ -3,6 +3,7 @@
 
 ## Unreleased
 
+- **Native window paint.** Use a scoped skin for explicitly named Blizzard panels and text buttons. It reuses pixel chrome and restores borrowed decoration, font and text color when the client allows the write.
 - **SavedVariables with empty defaults.** An empty Lua table can hydrate a persisted record such as item protection or an inventory archive. Nonempty lists and records still have distinct shapes.
 - **Inventory adapters.** Read bags, keyring and personal bank slots, use pooled native item buttons, and park and restore the stock bag windows. New bag operations validate the live slot, cursor and merchant before organizing inventory or selling an item.
 

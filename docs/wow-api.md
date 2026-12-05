@@ -172,6 +172,22 @@ Use `bindNativeSpellFlyout(scope, { direction, offset, crossAxisSize, onShow, on
 
 Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. `borderOpacity` sets the outline's opacity separately and defaults to `opacity`. For a `#rrggbbaa` design token, `hexToRGBA` from `@kumi/utils` returns its color and alpha, so the outline can use the token's own alpha. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
 
+`readNativeSkinRegion(kind, path, root?)` resolves a known native global or parent-key path and checks its native type. Use `createNativeWindowSkin(scope, resolveCorner?)` to apply a pixel panel, mute a confirmed decoration, or style a label. The `button` method is for a stock text button with a decorative normal texture. Its hitbox, input and native click scripts stay in place. Keep the same surface object across geometry refreshes to reuse its paint.
+
+The skin tracks which values it changed and restores them while they still match its paint. `restore()` yields `ok(false)` if protected writes, unreadable properties or a rejected native write still need attention. Retry when the client makes the region accessible or the data readable again. Disposing the scope requests the same restore and will retry on the shared end-of-combat signal when needed.
+
+```ts
+const merchant = readNativeSkinRegion("Frame", "MerchantFrame");
+const skin = createNativeWindowSkin(windowScope);
+if (skin.ok && merchant !== undefined) {
+    const painted = skin.value.panel(merchant, windowSurface);
+    if (painted.ok && painted.value) {
+        const trim = readNativeSkinRegion("Frame", "NineSlice", merchant);
+        if (trim !== undefined) skin.value.fade(trim);
+    }
+}
+```
+
 Use `createFrameTicker(frame, scope, tick)` when an owned frame needs the client's elapsed time on every visible frame. Set it active only during the effect. It releases its script on scope disposal and refuses to replace a different frame script.
 
 Use `readPopoverPlacement(trigger, { contentHeight, contentWidth, borderHeight, gap, screenMargin })` to size a popup with a preferred width that defaults to its trigger and flip it within the screen and its nearest scroll viewport. The returned anchor is relative to the trigger. `readScrollViewportSpace` gives the available vertical space in the control's units. `watchScrollRange` tracks content fit, releases the wheel when it fits, and clamps a stale offset after a resize. Its optional reactive callback can also disable wheel input.
