@@ -6,6 +6,7 @@ import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHe
 import type { Button, FontString, Frame, FrameMap, Region, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
+import { createNativeButtonChrome, type NativeButtonChromeOptions, type NativeButtonChromeStyle } from "./native-button-chrome";
 import { hookScript } from "./native-hooks";
 import { physicalPixel } from "./pixel";
 import { reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
@@ -17,6 +18,7 @@ type NativeText = FontString | FrameMap["EditBox"];
 type NativeSkinTargets = {
     readonly Frame: Frame;
     readonly Button: Button;
+    readonly DropdownButton: Button;
     readonly Texture: Texture;
     readonly FontString: FontString;
     readonly EditBox: FrameMap["EditBox"];
@@ -89,6 +91,7 @@ export interface NativeWindowSkin {
     panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean>;
     button(this: void, control: Button, surface: NativeSkinSurface, label: NativeSkinText): Result<boolean>;
     iconButton(this: void, control: Button, surface: NativeSkinSurface, glyph: NativeSkinGlyph): Result<boolean>;
+    control(this: void, control: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions, selected?: boolean): Result<boolean>;
     fade(this: void, art: Frame | Texture): Result<boolean>;
     tint(this: void, art: Texture, color: RGB): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
@@ -211,6 +214,17 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const tints = ownedMap<Texture, PaintChange<RGBA>>();
     const htmlInks = ownedMap<NativeHtml, HtmlPaint>();
     let active = true;
+    let chrome: ReturnType<typeof createNativeButtonChrome> | undefined;
+
+    function control(this: void, button: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions,
+        selected?: boolean): Result<boolean> {
+        if (!active || !scope.isActive()) return ok(false);
+        if (chrome === undefined) {
+            chrome = createNativeButtonChrome(scope, { panel, text, alpha: readFadeAlpha, fade: applyFade,
+                owns: art => rawField(artOwners, art) === owner });
+        }
+        return chrome.paint(button, style, options, selected);
+    }
 
     function panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean> {
         return protect(() => {
@@ -494,9 +508,10 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 entry.image.Hide();
                 icons.delete(control);
             }
+            if (chrome !== undefined && !chrome.restore()) deferred = true;
             for (const [host, entry] of panels) {
                 if (entry.style === undefined) continue;
-                if (icons.get(host as Button) !== undefined || !canWriteRegion(host)) { deferred = true; continue; }
+                if (icons.get(host as Button) !== undefined || chrome?.has(host) === true || !canWriteRegion(host)) { deferred = true; continue; }
                 entry.draw.hide();
                 entry.style = undefined;
                 release(panelOwners, host, owner);
@@ -552,5 +567,5 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, iconButton, fade, tint, text, htmlText, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, iconButton, control, fade, tint, text, htmlText, restore }) : cleanup;
 }
