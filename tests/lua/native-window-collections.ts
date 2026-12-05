@@ -168,7 +168,7 @@ let tints = 0;
 const skin: NativeWindowSkin = {
     panel: (frame, style) => { drawn.set(frame, style); return ok(true); },
     fade: () => { art++; return ok(true); },
-    button: () => ok(false), text: () => ok(true), htmlText: () => ok(true),
+    button: () => ok(false), iconButton: () => ok(false), text: () => ok(true), htmlText: () => ok(true),
     tint: () => { tints++; return ok(true); }, restore: () => ok(true),
 };
 let tabChanges = 0;

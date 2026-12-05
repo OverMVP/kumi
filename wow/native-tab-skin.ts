@@ -108,11 +108,13 @@ export function paintNativePanelTabs(this: void, frame: Frame, names: readonly s
     return painted.ok ? painted.value ?? ok(undefined) : painted;
 }
 
-function tintSideTab(tab: Frame, skin: NativeWindowSkin, styles: NativeTabStyles): Failure | undefined {
+function tintSideTab(tab: Frame, skin: NativeWindowSkin, styles: NativeTabStyles, flat: boolean): Failure | undefined {
     if (!canAccessRegion(tab)) return;
     const background = readNativeSkinRegion("Texture", "Background", tab);
     if (background !== undefined) {
-        const result = skin.tint(background, styles.inactive.surface.border);
+        const face = flat ? skin.panel(tab, styles.inactive.surface) : ok(false);
+        if (!face.ok) return face;
+        const result = face.value ? skin.fade(background) : skin.tint(background, styles.inactive.surface.border);
         if (!result.ok) return result;
     }
     for (const key of sideTabAccent) {
@@ -125,11 +127,11 @@ function tintSideTab(tab: Frame, skin: NativeWindowSkin, styles: NativeTabStyles
 
 /** Recolor stock side tabs while leaving their icons, check state and anchors in place. */
 export function paintNativeSideTabs(this: void, strip: Frame, skin: NativeWindowSkin, styles: NativeTabStyles,
-    collection = "Tabs", extra?: string): Result<void> {
+    collection = "Tabs", extra?: string, flat = false): Result<void> {
     if (!canAccessRegion(strip)) return ok(undefined);
     if (extra !== undefined) {
         const tab = readNativeSkinRegion("Frame", extra, strip);
-        const failure = tab === undefined ? undefined : tintSideTab(tab, skin, styles);
+        const failure = tab === undefined ? undefined : tintSideTab(tab, skin, styles, flat);
         if (failure !== undefined) return failure;
     }
     const tabs = reveal(rawField(strip, collection));
@@ -139,7 +141,7 @@ export function paintNativeSideTabs(this: void, strip: Frame, skin: NativeWindow
         const tab = reveal(rawField<Frame>(tabs, index));
         if (tab === undefined) return ok(undefined);
         index++;
-        const failure = tintSideTab(tab, skin, styles);
+        const failure = tintSideTab(tab, skin, styles, flat);
         if (failure !== undefined) return failure;
     }
 }

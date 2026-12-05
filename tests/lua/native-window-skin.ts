@@ -1,5 +1,6 @@
 import { createRuntime } from "../../src/runtime";
 import type { Button, FontString, Frame, FrameMap, Texture } from "../../wow/frames";
+import { visitNativeTextureAtlases } from "../../wow/native-window-art";
 import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
@@ -11,9 +12,14 @@ declare function fireRegen(this: void): void;
 declare function panelPaints(this: void): number;
 declare function panelTextures(this: void): number;
 declare function measuredPanelTextures(this: void): number;
+declare function visibleGlyphs(this: void): number;
+declare function glyphAlpha(this: void): number;
+declare function glyphRed(this: void): number;
+declare function iconEvent(this: void, script: string): void;
 declare function markSecret(this: void, frame: Frame): void;
 declare function blockHeader(this: void, blocked: boolean): void;
 declare function hidePaintReads(this: void, hidden: boolean): void;
+declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
 declare const TestPublicWindow: Frame;
@@ -24,6 +30,8 @@ declare const TestControl: Button;
 declare const TestControlFace: Texture;
 declare const TestIcon: Button;
 declare const TestIconFace: Texture;
+declare const TestIconDisabledFace: Texture;
+declare const TestSearch: FrameMap["EditBox"];
 declare const TestMailBody: FrameMap["SimpleHTML"];
 declare const TestMailPaper: Texture;
 declare function hideHeadingColor(this: void, hidden: boolean): void;
@@ -44,7 +52,9 @@ loadstring(`
     end
     function methods:IsForbidden() return self.forbidden == true end
     function methods:IsProtected() return self.protected == true end
-    function methods:IsObjectType(kind) return self.kind == kind or self.kind == "Button" and kind == "Frame" end
+    function methods:IsObjectType(kind)
+        return self.kind == kind or (self.kind == "Button" or self.kind == "EditBox") and kind == "Frame"
+    end
     function methods:GetParent() return self.parent end
     function methods:GetWidth() return 240 end
     function methods:GetHeight() return 180 end
@@ -64,6 +74,17 @@ loadstring(`
     end
     function methods:GetText() return self.text end
     function methods:GetNormalTexture() return self.normal end
+    function methods:GetPushedTexture() return self.pushed end
+    function methods:GetDisabledTexture() return self.disabled end
+    function methods:IsEnabled() return self.enabled ~= false end
+    function methods:HasScript() return true end
+    function methods:HookScript(script, action)
+        self.hooks = self.hooks or {}
+        self.hooks[script] = action
+    end
+    function methods:GetRegions() return unpack(self.regions or {}) end
+    function methods:GetChildren() return unpack(self.children or {}) end
+    function methods:GetAtlas() return self.atlas end
     function methods:GetFontString() return self.label end
     function methods:SetTextColor(r, g, b, a)
         writable(self)
@@ -79,6 +100,8 @@ loadstring(`
         return texture
     end
     function methods:SetColorTexture() writable(self); paints = paints + 1 end
+    function methods:SetTexture(asset) writable(self); self.asset = asset end
+    function methods:SetTexCoord() end
     function methods:ClearAllPoints() end
     function methods:SetPoint() end
     function methods:SetSize() end
@@ -103,12 +126,35 @@ loadstring(`
         end
         return count
     end
+    function visibleGlyphs()
+        local count = 0
+        for _, texture in ipairs(panelArt) do
+            if texture.shown and texture.asset == "KumiClose.tga" then count = count + 1 end
+        end
+        return count
+    end
+    function glyphAlpha()
+        for _, texture in ipairs(panelArt) do
+            if texture.shown and texture.asset == "KumiClose.tga" then return texture.alpha end
+        end
+    end
+    function glyphRed()
+        for _, texture in ipairs(panelArt) do
+            if texture.shown and texture.asset == "KumiClose.tga" then return texture.ink[1] end
+        end
+    end
+    function iconEvent(script)
+        if script == "OnDisable" then TestIcon.enabled = false end
+        if script == "OnEnable" then TestIcon.enabled = true end
+        TestIcon.hooks[script](TestIcon, "LeftButton")
+    end
     function markSecret(frame) frame.Secret = secret end
     function blockHeader(value) TestWindow.Header.forbidden = value end
     function hidePaintReads(value)
         TestDecoration.alphaHidden = value
         TestTitle.textHidden = value
     end
+    function hideIconAlpha(value) TestIconFace.alphaHidden = value end
     function refuseFontRestore(value) TestTitle.refuseFont = value end
     TestWindow = region("Frame", nil, true)
     TestDecoration = region("Texture", TestWindow)
@@ -116,6 +162,8 @@ loadstring(`
     TestWindow.Border = TestDecoration
     TestWindow.Header = region("Frame", TestWindow)
     TestWindow.Header.Text = TestTitle
+    TestDecoration.atlas = "confirmed-stock-border"
+    TestWindow.regions = { TestDecoration, region("Texture", TestWindow), TestTitle }
     TestPublicWindow = region("Frame", nil, false)
     TestPublicDecoration = region("Texture", TestPublicWindow)
     TestControl = region("Button", TestPublicWindow)
@@ -125,6 +173,9 @@ loadstring(`
     TestIcon = region("Button", TestPublicWindow)
     TestIconFace = region("Texture", TestIcon)
     TestIcon.normal = TestIconFace
+    TestIconDisabledFace = region("Texture", TestIcon)
+    TestIcon.disabled = TestIconDisabledFace
+    TestSearch = region("EditBox", TestPublicWindow)
     TestMailBody = region("SimpleHTML", TestPublicWindow)
     TestMailPaper = region("Texture", TestPublicWindow)
     local htmlColors = { P = {.1, .2, .3, 1}, H1 = {.2, .3, .4, 1}, H2 = {.2, .3, .4, 1}, H3 = {.2, .3, .4, 1} }
@@ -154,6 +205,12 @@ const fill: NativeSkinSurface = { fill: [0.08, 0.1, 0.12], border: [0.2, 0.4, 0.
 assert(readNativeSkinRegion("Frame", "TestWindow") === TestWindow, "Read the documented native global");
 assert(readNativeSkinRegion("FontString", "Header.Text", TestWindow) === TestTitle, "Read a nested native region");
 assert(readNativeSkinRegion("Texture", "Header.Text", TestWindow) === undefined, "Reject a region of the wrong type");
+let matchedArt = 0;
+const stockArt = visitNativeTextureAtlases(TestWindow, ["confirmed-stock-border"], art => {
+    assert(art === TestDecoration, "Take only the named stock atlas");
+    matchedArt++;
+}, true);
+assert(stockArt.ok && matchedArt === 1, "Leave unrelated regions and controls untouched");
 assert(readNativeSkinRegion("SimpleHTML", "TestMailBody") === TestMailBody, "Recognize native document regions");
 hideHeadingColor(true);
 const deniedHtml = skin.htmlText(TestMailBody, [1, 1, 1, 1]);
@@ -280,5 +337,35 @@ const newStyle: NativeSkinSurface = { ...fill, radius: 4 };
 assert(!rounded.value.panel(TestWindow, newStyle).ok, "Report a transient paint error");
 assert(rounded.value.panel(TestWindow, newStyle).ok && cornerCalls === 2, "Retry an interrupted repaint at the same size");
 print("Native window skin checked: lookup, cached chrome, ownership, combat, font and restoration");
+const controlsScope = runtime.scope();
+const controls = createNativeWindowSkin(controlsScope);
+if (!controls.ok) error(controls.reason);
+const close = { texture: "KumiClose.tga", color: [1, 1, 1], disabled: [0.4, 0.4, 0.4] } as const;
+assert(other.fade(TestIconDisabledFace).ok, "A peer owns the disabled texture");
+const blockedIcon = controls.value.iconButton(TestIcon, fill, close);
+assert(blockedIcon.ok && !blockedIcon.value && TestIconFace.GetAlpha() === 1 && visibleGlyphs() === 0,
+    "A blocked state texture leaves the original button visible");
+assert(other.restore().ok && TestIconDisabledFace.GetAlpha() === 1, "Release the competing texture");
+const skinIcon = controls.value.iconButton(TestIcon, fill, close);
+assert(skinIcon.ok && skinIcon.value && visibleGlyphs() === 1 && TestIconFace.GetAlpha() === 0 && TestIconDisabledFace.GetAlpha() === 0,
+    "Show the glyph and replace known state art, even when a pushed texture is absent");
+iconEvent("OnMouseDown");
+assert(glyphAlpha() === 0.65, "A stock press gives feedback without another skin pass");
+iconEvent("OnMouseUp");
+assert(glyphAlpha() === 1, "The glyph returns to its normal appearance on release");
+iconEvent("OnDisable");
+assert(glyphRed() === 0.4, "A native disable event dims the glyph without another skin pass");
+iconEvent("OnEnable");
+assert(glyphRed() === 1, "The native enable event restores the active glyph");
+assert(controls.value.text(TestSearch, { font: "Kumi.ttf", color: [1, 1, 1, 1] }).ok
+    && TestSearch.GetText() === "Fixture label", "Style native edit text without writing the field's value");
+hideIconAlpha(true);
+const pendingIcon = controls.value.restore();
+assert(pendingIcon.ok && !pendingIcon.value && visibleGlyphs() === 1,
+    "Keep the glyph visible if its original face cannot be restored yet");
+hideIconAlpha(false);
+assert(controls.value.restore().ok && visibleGlyphs() === 0 && TestIconFace.GetAlpha() === 1 && TestIconDisabledFace.GetAlpha() === 1,
+    "Restore native icon states and release the custom glyph");
+controlsScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");
