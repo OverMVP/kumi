@@ -186,6 +186,10 @@ Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocu
 
 `paintNativeTabSystem(frame, skin, styles)` styles realized modern TabSystem buttons using native selection. `paintNativePanelTabs(frame, names, skin, styles)` supports named legacy panel tabs. Pair them with `observeNativeTabSystem` or `observeNativePanelTabs` to refresh on selection changes. `paintNativeSideTabs(strip, skin, styles)` tints the existing background and highlight textures in a stock side-tab strip. The stock tab scripts and layout stay in place.
 
+`observeNativeMenuFrames(scope, shown, hidden)` follows the visible menu proxies through Blizzard's event registry. Queue decoration after these notifications and release it when the proxy is hidden. `visitNativeMenuBackdrops(frame, visit)` visits the stock backdrop atlases attached to a proxy. `observeNativeKeyring(scope, refresh)` follows native keyring open and close commands, and `readNativeKeyring()` returns the currently visible keyring without moving it.
+
+`visitNativeChatBubbles(visit)`, `visitNativeLootToasts(visit)` and `visitNativeHudWidgetBars(visit)` provide access to visible native instances. Call them on lifecycle events and scope paint to the active frame. `observeNativeLootToasts(scope, refresh)` reports native toast layout changes. `attachStockBagBar(scope, fill, border, alpha?)` accepts optional background and border opacity.
+
 The skin tracks which values it changed and restores them while they still match its paint. `restore()` yields `ok(false)` if protected writes, unreadable properties or a rejected native write still need attention. Retry when the client makes the region accessible or the data readable again. Disposing the scope requests the same restore and will retry on the shared end-of-combat signal when needed.
 
 ```ts

@@ -41,7 +41,8 @@ function lookupRegion<K extends keyof NativeSkinTargets>(kind: K, path: string, 
         if (root !== undefined && !canAccessRegion(root)) return unavailableRegion;
         let value: unknown = root ?? api;
         for (const key of path.split(".")) {
-            const raw = rawField(value, key);
+            const index = Number(key);
+            const raw = rawField(value, Number.isInteger(index) && String(index) === key ? index : key);
             if (isSecret(raw)) return unavailableRegion;
             value = raw;
             if (typeof value !== "object" || value === null) return;

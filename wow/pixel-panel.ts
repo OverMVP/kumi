@@ -32,6 +32,8 @@ const corners = [
 
 function layer(this: void, frame: Frame, stroke: boolean): Texture {
     const region = frame.CreateTexture(undefined, stroke ? "BORDER" : "BACKGROUND");
+    // A native ResizeLayoutFrame measures its own regions when computing its bounds.
+    setRawField(region, "ignoreInLayout", true);
     region.SetSnapToPixelGrid?.(true);
     region.SetTexelSnappingBias?.(0);
     region.Hide();

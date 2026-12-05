@@ -1,21 +1,14 @@
-import type { LuaMultiReturn } from "@kumi/wow-generated";
 import { ownedSet } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { canAccessRegion, canWriteRegion, isCombatLocked, readFrameHeight, readFrameScale } from "./frame-access";
 import type { Button, Frame } from "./frames";
 import { rawField } from "./lua-table";
-import { api, isSecret, reveal } from "./native";
+import { api, reveal } from "./native";
+import { visitNativeFramePool } from "./native-frame-pool";
 import { hookSecureMethod } from "./native-hooks";
 import { readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
 import { protect } from "./protect";
-
-type Row = LuaMultiReturn<[frame: unknown]>;
-type PoolIterator = (this: void, state: unknown, previous: unknown) => Row;
-
-interface ButtonPool {
-    EnumerateActive(this: ButtonPool): LuaMultiReturn<[iterator: PoolIterator, state: unknown, previous: unknown]>;
-}
 
 interface GameMenu extends Frame {
     InitButtons(this: GameMenu): void;
@@ -32,29 +25,11 @@ const layoutMethods = ["InitButtons", "Layout", "FocusGamepad", "UnfocusGamepad"
 
 /** Visit the stock Game Menu's active buttons. Other addons' children are outside the native pool. */
 export function visitGameMenuButtons(this: void, frame: Frame, visit: (this: void, button: Button) => Failure | void): Result<void> {
-    const walked = protect(() => {
-        if (!canAccessRegion(frame)) return;
-        const found = reveal(rawField(frame, "buttonPool"));
-        if (typeof found !== "object" || found === null) return;
-        const pool = found as ButtonPool;
-        if (typeof reveal(pool.EnumerateActive) !== "function") return;
-        const [rawIterator, state, first] = pool.EnumerateActive();
-        const iterator = reveal(rawIterator);
-        if (typeof iterator !== "function" || isSecret(state) || isSecret(first)) return;
-        let previous = first;
-        while (true) {
-            const [raw] = iterator(state, previous);
-            if (!isSecret(raw) && raw === undefined) return;
-            previous = raw;
-            const button = reveal(raw) as Button | undefined;
-            if (typeof button !== "object" || button === null || typeof reveal(button.IsForbidden) !== "function"
-                || !canAccessRegion(button) || typeof reveal(button.IsObjectType) !== "function"
-                || reveal(button.IsObjectType("Button")) !== true) continue;
-            const failure = visit(button);
-            if (failure !== undefined) return failure;
-        }
+    const pool = protect(() => canAccessRegion(frame) ? rawField(frame, "buttonPool") : undefined);
+    if (!pool.ok) return pool;
+    return visitNativeFramePool(pool.value, candidate => {
+        if (reveal(candidate.IsObjectType("Button")) === true) return visit(candidate as Button);
     });
-    return walked.ok ? walked.value ?? ok(undefined) : walked;
 }
 
 /** Read the height of a visible stock menu button without changing the pool or the button. */
