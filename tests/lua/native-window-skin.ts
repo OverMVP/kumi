@@ -23,6 +23,9 @@ declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
 declare const TestPublicWindow: Frame;
+declare const TestManagedPanel: Frame;
+declare function panelLayoutUpdates(this: void): number;
+declare function failNextPanelLayout(this: void): void;
 declare const TestPlacementControl: Frame;
 declare const TestMenuProxy: Frame;
 declare const TestChromeButton: Button;
@@ -191,6 +194,22 @@ loadstring(`
     TestDecoration.atlas = "confirmed-stock-border"
     TestWindow.regions = { TestDecoration, region("Texture", TestWindow), TestTitle }
     TestPublicWindow = region("Frame", nil, false)
+    TestManagedPanel = region("Frame", nil, false)
+    TestManagedPanel.width = 338
+    local panelUpdates = 0
+    local panelUpdateFails = false
+    function TestManagedPanel:GetNumPoints() return 0 end
+    function TestManagedPanel:SetWidth(width) writable(self); self.width = width end
+    function UpdateUIPanelPositions(frame)
+        if locked or frame ~= TestManagedPanel or not frame:IsShown() then error("invalid panel layout update") end
+        if panelUpdateFails then
+            panelUpdateFails = false
+            error("panel layout failed")
+        end
+        panelUpdates = panelUpdates + 1
+    end
+    function panelLayoutUpdates() return panelUpdates end
+    function failNextPanelLayout() panelUpdateFails = true end
     TestPlacementControl = region("Button", TestPublicWindow, true)
     local placementWidth, placementHeight = 28, 30
     local placementPoints = { { "TOPRIGHT", TestPublicWindow, "TOPRIGHT", 0, 3 } }
@@ -560,5 +579,55 @@ const [restoredAnchor] = TestPlacementControl.GetPoint();
 assert(headerRestored.ok && headerRestored.value && !captionRegion().IsShown()
     && restoredAnchor === "TOPRIGHT" && TestPlacementControl.GetNumPoints() === 1, "Restore the pane and hide its caption");
 headerScope.dispose();
+const pointScope = runtime.scope();
+const pointSkin = createNativeWindowSkin(pointScope);
+if (!pointSkin.ok) error(pointSkin.reason);
+TestPlacementControl.SetPoint("BOTTOMLEFT", TestPublicWindow, "BOTTOMLEFT", 4, 8);
+const topOnly = { existingAnchor: { point: "TOPRIGHT", target: TestPublicWindow, relative: "TOPRIGHT", y: -96 } } as const;
+const movedPoint = pointSkin.value.place(TestPlacementControl, topOnly);
+assert(movedPoint.ok && movedPoint.value && TestPlacementControl.GetNumPoints() === 2, "Replace one existing point");
+TestPlacementControl.SetPoint("BOTTOMLEFT", TestPublicWindow, "BOTTOMLEFT", 4, 31);
+assert(pointSkin.value.place(TestPlacementControl, topOnly).ok, "Keep the point lease when Blizzard moves another point");
+const pointRestored = pointSkin.value.restore();
+const [, , , , restoredTop] = TestPlacementControl.GetPoint(1);
+const [, , , , retainedBottom] = TestPlacementControl.GetPoint(2);
+assert(pointRestored.ok && pointRestored.value && restoredTop === nativeY && retainedBottom === 31,
+    "Restore only the leased point after Blizzard changes its other points");
+pointScope.dispose();
+const panelScope = runtime.scope();
+const panelSkin = createNativeWindowSkin(panelScope);
+if (!panelSkin.ok) error(panelSkin.reason);
+const managedSize = { width: 632, managedPanel: true } as const;
+combat(true);
+const lockedPanel = panelSkin.value.place(TestManagedPanel, managedSize);
+assert(lockedPanel.ok && !lockedPanel.value && TestManagedPanel.GetWidth() === 338 && panelLayoutUpdates() === 0,
+    "Keep native managed-panel geometry in combat");
+combat(false);
+const expandedPanel = panelSkin.value.place(TestManagedPanel, managedSize);
+assert(expandedPanel.ok && expandedPanel.value && TestManagedPanel.GetWidth() === 632 && panelLayoutUpdates() === 1,
+    "Reflow visible managed panels once after resizing");
+assert(panelSkin.value.place(TestManagedPanel, managedSize).ok && panelLayoutUpdates() === 1,
+    "Keep an unchanged managed panel in place");
+combat(true);
+const heldPanel = panelSkin.value.restore();
+assert(heldPanel.ok && !heldPanel.value && TestManagedPanel.GetWidth() === 632 && panelLayoutUpdates() === 1,
+    "Defer restoring a resized managed panel during combat");
+combat(false);
+const restoredPanel = panelSkin.value.restore();
+assert(restoredPanel.ok && restoredPanel.value && TestManagedPanel.GetWidth() === 338 && panelLayoutUpdates() === 2,
+    "Reflow after returning the managed panel to its original width");
+TestManagedPanel.Hide();
+assert(panelSkin.value.place(TestManagedPanel, managedSize).ok && TestManagedPanel.GetWidth() === 632 && panelLayoutUpdates() === 2,
+    "Let the next native ShowUIPanel lay out a hidden panel");
+assert(panelSkin.value.restore().ok && TestManagedPanel.GetWidth() === 338, "Restore a hidden panel without reflow");
+TestManagedPanel.Show();
+failNextPanelLayout();
+assert(!panelSkin.value.place(TestManagedPanel, managedSize).ok, "Surface a failed panel reflow");
+assert(panelSkin.value.place(TestManagedPanel, managedSize).ok && panelLayoutUpdates() === 3, "Retry reflow after geometry was applied");
+failNextPanelLayout();
+assert(!panelSkin.value.restore().ok, "Surface a failed restore reflow");
+assert(panelSkin.value.restore().ok && TestManagedPanel.GetWidth() === 338 && panelLayoutUpdates() === 4,
+    "Retry reflow after the original geometry was restored");
+panelScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");
