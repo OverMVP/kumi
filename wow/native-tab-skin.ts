@@ -1,7 +1,7 @@
-import type { OwnedReadonlyArray } from "../src/owned-collections";
+import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import { canAccessRegion, canWriteRegion } from "./frame-access";
+import { canAccessRegion, canWriteRegion, readFrameShown } from "./frame-access";
 import type { Button, FontString, Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
@@ -39,6 +39,57 @@ const tabFaces = [
 const systemChanges = ["AddTab", "SetTabVisuallySelected", "SetTabEnabled", "SetTabShown"] as const;
 const panelChanges = ["PanelTemplates_SetTab", "PanelTemplates_UpdateTabs"] as const;
 const sideTabAccent = ["SelectedTexture", "HighlightTexture", "TabGlow"] as const;
+const modeTabFaces = ["Background", "Icon", ...sideTabAccent] as const;
+
+export interface NativeModeTab {
+    readonly frame: Frame;
+    readonly label: string;
+    readonly selected: boolean;
+}
+
+/** Read the visible entries of a native mode strip in their original order. */
+export function readNativeModeTabs(this: void, strip: Frame): Result<OwnedReadonlyArray<NativeModeTab> | undefined> {
+    return protect(() => {
+        if (!canAccessRegion(strip)) return;
+        const collection = reveal(rawField(strip, "Tabs"));
+        if (typeof collection !== "object" || collection === null) return;
+        const tabs = ownedArray<NativeModeTab>();
+        for (let index = 1; ; index++) {
+            const tab = reveal(rawField<Frame>(collection, index));
+            if (tab === undefined) return tabs;
+            if (!canAccessRegion(tab)) return;
+            const shown = readFrameShown(tab);
+            if (shown === undefined) return;
+            if (!shown) continue;
+            const selection = readNativeSkinRegion("Texture", "SelectedTexture", tab);
+            if (selection === undefined) return;
+            const selected = readFrameShown(selection);
+            const label = reveal(rawField(tab, "tooltipText"));
+            if (typeof label !== "string" || label === "" || selected === undefined) return;
+            tabs.push({ frame: tab, label, selected });
+        }
+    });
+}
+
+/** Replace an icon mode tab's face with a label while preserving the original hit target. */
+export function paintNativeModeTab(this: void, tab: NativeModeTab, skin: NativeWindowSkin, styles: NativeTabStyles,
+    hover?: NativeSkinSurface): Result<boolean> {
+    if (!canWriteRegion(tab.frame)) return ok(false);
+    const style = tab.selected ? styles.active : styles.inactive;
+    const surface = !tab.selected && hover !== undefined && typeof reveal(tab.frame.IsMouseMotionFocus) === "function"
+        && reveal(tab.frame.IsMouseMotionFocus()) === true ? hover : style.surface;
+    const face = skin.panel(tab.frame, surface);
+    if (!face.ok || !face.value) return face;
+    const caption = skin.caption(tab.frame, tab.label, style.label);
+    if (!caption.ok || !caption.value) return caption;
+    for (const key of modeTabFaces) {
+        const art = readNativeSkinRegion("Texture", key, tab.frame);
+        if (art === undefined) continue;
+        const faded = skin.fade(art);
+        if (!faded.ok) return faded;
+    }
+    return ok(true);
+}
 
 function paintTab(tab: Button, selected: boolean, skin: NativeWindowSkin, styles: NativeTabStyles, globalName?: string): Failure | undefined {
     if (!canWriteRegion(tab) || reveal(tab.IsShown()) !== true) return;
