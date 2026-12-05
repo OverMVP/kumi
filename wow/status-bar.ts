@@ -24,7 +24,7 @@ function unwrap(value: StatusBarValue): NativeValue {
 }
 
 export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
-    { min, max, value, orientation, smooth, resetKey = 0 }: StatusBarProps, reduceMotion?: (this: void) => boolean): Failure | undefined {
+    { min, max, value, orientation, smooth, smoothRange, resetKey = 0 }: StatusBarProps, reduceMotion?: (this: void) => boolean): Failure | undefined {
     const nativeInterpolation = smooth === true ? api.Enum?.StatusBarInterpolation?.ExponentialEaseOut : undefined;
     let previousMin: StatusBarValue | undefined;
     let previousMax: StatusBarValue | undefined;
@@ -54,10 +54,14 @@ export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
         // Compare only readable bounds and wrapper identities. Native setters consume the payloads.
         const boundsChanged = previousMin !== nextMin.value || previousMax !== nextMax.value;
         const canSmooth = nativeInterpolation !== undefined && reduceMotion?.() !== true;
-        const reset = boundsChanged || previousKey !== nextKey.value;
-        if (boundsChanged) bar.SetMinMaxValues(unwrap(nextMin.value), unwrap(nextMax.value));
-        if (reset || previousValue !== nextValue.value || (wasSmoothing && !canSmooth)) {
-            const interpolate = canSmooth && !reset;
+        const keyChanged = previousKey !== nextKey.value;
+        const interpolate = canSmooth && !keyChanged && (!boundsChanged || smoothRange === true);
+        const snapRange = smoothRange === true && wasSmoothing && (keyChanged || !canSmooth);
+        if (boundsChanged || snapRange) {
+            if (interpolate) bar.SetMinMaxValues(unwrap(nextMin.value), unwrap(nextMax.value), nativeInterpolation);
+            else bar.SetMinMaxValues(unwrap(nextMin.value), unwrap(nextMax.value));
+        }
+        if (boundsChanged || keyChanged || previousValue !== nextValue.value || (wasSmoothing && !canSmooth)) {
             if (interpolate) {
                 bar.SetValue(unwrap(nextValue.value), nativeInterpolation);
             } else {

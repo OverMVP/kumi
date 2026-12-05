@@ -85,7 +85,8 @@ export type InsideTarget = HitTarget | ReadonlyRef<HitTarget | undefined>;
 
 export type TooltipLine = string | Readonly<{ text?: string; style?: string; color?: string }>;
 export type ElementTooltipContent = string | readonly TooltipLine[]
-    | Readonly<{ kind: "item" | "spell"; id: number }>;
+    | Readonly<{ kind: "item"; id: number; link?: string }>
+    | Readonly<{ kind: "spell"; id: number }>;
 
 export interface ElementTooltip {
     readonly content: ElementTooltipContent | ((this: void) => ElementTooltipContent | undefined);
@@ -222,6 +223,8 @@ interface NativeProps {
     };
     text: ElementLayout<"text"> & ElementEvents & {
         value: Binding<string>;
+        /** Apply a native FontString format with one string argument, including an opaque client string. */
+        nativeTextFormat?: string;
         /** Limit the visible native FontString lines while retaining ordinary wrapping. */
         nativeMaxLines?: number;
         nativeTextSpacing?: number;
@@ -239,6 +242,8 @@ interface NativeProps {
         value: Binding<StatusBarValue>;
         orientation?: Binding<"HORIZONTAL" | "VERTICAL">;
         smooth?: boolean;
+        /** Animate bound changes too. Use resetKey to snap when the source changes. */
+        smoothRange?: boolean;
         /** Change the key when a new source owns the bar or an opaque range changes. */
         resetKey?: Binding<number>;
         ref?: ElementRef<"statusbar">;

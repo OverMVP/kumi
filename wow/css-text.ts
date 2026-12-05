@@ -365,7 +365,7 @@ function defaultTransform(mode: Exclude<Transform, "none">, text: string): strin
 
 /** Keep readable source separate from the displayed text so resizing can restore the full label. */
 export function createTextContent(this: void, text: FontString, local: NativeStyle | undefined,
-    style: NativeTextStyle | undefined, host: NativeTextHost): NativeTextContent | undefined {
+    style: NativeTextStyle | undefined, host: NativeTextHost, nativeFormatting?: boolean): NativeTextContent | undefined {
     const nowrap = local?.whiteSpace === "nowrap";
     const clip = nowrap && local?.textOverflow === "ellipsis";
     const transform = style?.textTransform;
@@ -375,6 +375,7 @@ export function createTextContent(this: void, text: FontString, local: NativeSty
         text.SetNonSpaceWrap(false);
         text.SetMaxLines(1);
     }
+    if (nativeFormatting === true) return;
 
     let source: string | undefined;
     let formatted: string | undefined;

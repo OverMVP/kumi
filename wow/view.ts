@@ -975,7 +975,8 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
         if (maxLines !== undefined && Number.isInteger(maxLines) && maxLines > 0) text.SetMaxLines?.(maxLines);
     }
     const typographyStyle = inheritTextStyle(typography, style, environment, undefined, node.props.color, liveStyle);
-    const content = createTextContent(text, style, typographyStyle, options);
+    const nativeFormat = node.props.nativeTextFormat;
+    const content = createTextContent(text, style, typographyStyle, options, nativeFormat !== undefined);
     const nowrap = style?.whiteSpace === "nowrap";
     const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText, nowrap) : undefined;
     const minimum = measure === undefined || nowrap ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
@@ -1013,9 +1014,12 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
             : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
                 write: (r, g, b, a) => text.SetTextColor(r, g, b, a) })
         ?? content?.watchTransform(scope, changedMetrics)
-        ?? (content === undefined && measure === undefined ? bindOn(scope, value, text, applyText, validateNativeText)
+        ?? (nativeFormat === undefined && content === undefined && measure === undefined ? bindOn(scope, value, text, applyText, validateNativeText)
             : bind(scope, value, next => {
-                if (content === undefined) text.SetText(next);
+                if (nativeFormat !== undefined) {
+                    const formatted = text.SetFormattedText as (this: FontString, pattern: string, value: string) => void;
+                    formatted.call(text, nativeFormat, next);
+                } else if (content === undefined) text.SetText(next);
                 else content.set(next);
                 if (measure !== undefined) flow?.enqueue();
             }, validateNativeText))

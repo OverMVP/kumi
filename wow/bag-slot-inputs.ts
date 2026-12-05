@@ -1,6 +1,6 @@
 import { ownedArray, ownedMap, type OwnedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
-import { canAccessRegion, canWriteRegion, isCombatLocked } from "./frame-access";
+import { canAccessRegion, canWriteRegion, isCombatLocked, isUnprotectedRegion } from "./frame-access";
 import { createFrame, type Frame, type FrameMap } from "./frames";
 import { isSecret, reveal } from "./native";
 import { fillNativeRegion } from "./native-placement";
@@ -12,6 +12,8 @@ type ContainerItemButton = FrameMap["ItemButton"] & {
 
 interface SlotInput {
     readonly button: ContainerItemButton;
+    readonly bag: number;
+    readonly slot: number;
     host?: Frame;
     hasItem?: boolean;
     actions?: boolean;
@@ -24,6 +26,8 @@ interface BagInput {
 }
 
 export interface BagSlotInputPool {
+    /** Whether all currently placed buttons and anchors can be moved during combat. */
+    canRelayout(this: void): boolean;
     /** The number of prepared inputs currently available for a container. */
     capacity(this: void, bag: number): number;
     /** Prepare the slots outside combat. False means the caller should retry after unlock. */
@@ -40,19 +44,43 @@ function whole(this: void, value: number): boolean {
     return !isSecret(value) && Number.isFinite(value) && Math.floor(value) === value;
 }
 
-function hideInput(this: void, input: SlotInput, canUnanchor: boolean) {
-    input.button.Hide();
-    input.host = undefined;
-    if (canUnanchor) input.button.ClearAllPoints();
-}
+export type BagSlotHover = (this: void, bag: number, slot: number, hovered: boolean) => void;
 
 /**
  * Native ContainerFrameItemButtonTemplate inputs keep fixed bag and slot IDs.
  * Their parent has zero alpha so the caller can draw the visual in JSX while
  * the Blizzard template owns clicks, drag and drop, modified clicks and tooltips.
  */
-export function createBagSlotInputPool(this: void, parent: Frame): BagSlotInputPool {
+export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagSlotHover): BagSlotInputPool {
     const bags = ownedMap<number, BagInput>();
+    const tracked = onHover === undefined ? undefined : ownedMap<Frame, SlotInput>();
+    let hovered: SlotInput | undefined;
+
+    function clearHover() {
+        const input = hovered;
+        if (input === undefined) return;
+        hovered = undefined;
+        onHover?.(input.bag, input.slot, false);
+    }
+
+    function enter(this: void, button: Frame) {
+        const input = tracked?.get(button);
+        if (input === undefined || input.host === undefined || input.actions !== true || input === hovered) return;
+        clearHover();
+        hovered = input;
+        onHover?.(input.bag, input.slot, true);
+    }
+
+    function leave(this: void, button: Frame) {
+        if (hovered?.button === button) clearHover();
+    }
+
+    function hideInput(input: SlotInput, canUnanchor: boolean) {
+        if (hovered === input) clearHover();
+        input.button.Hide();
+        input.host = undefined;
+        if (canUnanchor) input.button.ClearAllPoints();
+    }
 
     function createBag(bag: number): BagInput {
         const holder = createFrame("Frame", undefined, parent);
@@ -78,7 +106,13 @@ export function createBagSlotInputPool(this: void, parent: Frame): BagSlotInputP
                 // explicit bag attribute is set. The parent never changes IDs.
                 const button = createFrame("ItemButton", undefined, input.parent,
                     "ContainerFrameItemButtonTemplate", index + 1) as ContainerItemButton;
-                slots.push({ button });
+                const entry: SlotInput = { button, bag, slot: index + 1 };
+                if (tracked !== undefined) {
+                    tracked.set(button, entry);
+                    button.HookScript("OnEnter", enter);
+                    button.HookScript("OnLeave", leave);
+                }
+                slots.push(entry);
             }
             for (let index = size; index < input.size; index += 1) {
                 const entry = slots[index];
@@ -96,9 +130,9 @@ export function createBagSlotInputPool(this: void, parent: Frame): BagSlotInputP
         if (input === undefined || slot > input.size) return ok(false);
         const entry = input.slots[slot - 1];
         if (entry.host === host && entry.hasItem === hasItem && entry.actions === actions) return ok(true);
-        if (isCombatLocked()) return ok(false);
         const button = entry.button;
         if (!canAccessRegion(host) || !canAccessRegion(button)) return fail("Bag slot is inaccessible");
+        if (isCombatLocked() && (!isUnprotectedRegion(button) || !isUnprotectedRegion(host))) return ok(false);
         return protect(() => {
             if (entry.host !== host) {
                 if (entry.host !== undefined) hideInput(entry, true);
@@ -112,6 +146,7 @@ export function createBagSlotInputPool(this: void, parent: Frame): BagSlotInputP
                 entry.hasItem = hasItem;
             }
             if (entry.actions !== actions) {
+                if (!actions && hovered === entry) clearHover();
                 button.SetMouseClickEnabled(actions);
                 button.SetMouseMotionEnabled(true);
                 entry.actions = actions;
@@ -145,5 +180,16 @@ export function createBagSlotInputPool(this: void, parent: Frame): BagSlotInputP
         });
     }
 
-    return { capacity: bag => bags.get(bag)?.size ?? 0, warm, place, hide, clear };
+    function canRelayout(this: void): boolean {
+        if (!isCombatLocked()) return true;
+        for (const [, input] of bags) {
+            for (const entry of input.slots) {
+                const host = entry.host;
+                if (host !== undefined && (!isUnprotectedRegion(entry.button) || !isUnprotectedRegion(host))) return false;
+            }
+        }
+        return true;
+    }
+
+    return { canRelayout, capacity: bag => bags.get(bag)?.size ?? 0, warm, place, hide, clear };
 }

@@ -1,3 +1,4 @@
+import { ownedArray } from "../../src/owned-collections";
 import { createBagSlotInputPool } from "../../wow/bag-slot-inputs";
 import type { Frame } from "../../wow/frames";
 
@@ -16,10 +17,12 @@ interface FakeButton {
     readonly item: boolean;
 }
 
-declare function fakeFrame(this: void, level: number): Frame;
+declare function fakeFrame(this: void, level: number, protectedFrame?: boolean): Frame;
+declare function fakeProtectButton(this: void, index: number, locked: boolean): void;
 declare function fakeButton(this: void, index: number): FakeButton;
 declare function fakeLockdown(this: void, locked: boolean): void;
 declare function fakeButtonCount(this: void): number;
+declare function fakeHover(this: void, index: number, enter: boolean): void;
 
 loadstring(`
     local frames = {}
@@ -28,11 +31,18 @@ loadstring(`
     function fakeLockdown(value) locked = value end
     function fakeButtonCount() return #frames end
     function fakeButton(index) return frames[index] end
-    function fakeFrame(level)
+    function fakeHover(index, enter)
+        local button = frames[index]
+        local handler = button[enter and "OnEnter" or "OnLeave"]
+        if handler then handler(button) end
+    end
+    function fakeProtectButton(index, locked) frames[index].protected = locked end
+    function fakeFrame(level, protectedFrame)
         return {
             level = level,
+            protected = protectedFrame,
             IsForbidden = function() return false end,
-            IsProtected = function() return false, false end,
+            IsProtected = function(self) return self.protected == true, false end,
             GetFrameLevel = function(self) return self.level end,
         }
     end
@@ -43,6 +53,7 @@ loadstring(`
         frame.parent = parent
         frame.shown = false
         frame.SetID = function(self, value) self.id = value end
+        frame.HookScript = function(self, script, handler) self[script] = handler end
         frame.SetAlpha = function(self, value) self.alpha = value end
         frame.SetFrameLevel = function(self, value) self.level = value end
         frame.SetAllPoints = function(self, host) self.host = host end
@@ -66,7 +77,10 @@ function check(condition: boolean, message: string) {
     if (!condition) error(message);
 }
 
-const pool = createBagSlotInputPool(fakeFrame(5));
+const hover = ownedArray<string>();
+const pool = createBagSlotInputPool(fakeFrame(5), (bag, slot, entered) => {
+    hover.push(String(bag) + ":" + String(slot) + ":" + String(entered));
+});
 const first = fakeFrame(20);
 const second = fakeFrame(40);
 const warm = pool.warm(2, 2);
@@ -76,15 +90,33 @@ check(prepared.id === 1 && prepared.parent.id === 2 && prepared.parent.alpha ===
 const place = pool.place(2, 1, first, true);
 check(place.ok && place.value && prepared.host === first && prepared.level === 21 && prepared.item && prepared.mouseClick,
     "The native button covers the live slot and follows the mouse-capable frame level");
+fakeHover(1, true);
+check(hover[0] === "2:1:true", "Hover reports the physical item button");
 const protect = pool.place(2, 1, first, true, false);
+fakeHover(1, true);
+check(hover.length === 2 && hover[1] === "2:1:false", "Disabling clicks clears hover and rejects further enters");
 check(protect.ok && protect.value && !prepared.mouseClick && prepared.mouseMotion, "A protected slot keeps tooltip motion without native clicks");
 fakeLockdown(true);
-const deferred = pool.place(2, 1, second, true);
-check(deferred.ok && !deferred.value && prepared.host === first, "A prepared slot is not rebound in combat");
+const duringCombat = pool.place(2, 1, second, true);
+check(duringCombat.ok && duringCombat.value && prepared.host === second && prepared.mouseClick,
+    "A prepared ordinary item button stays clickable when rebound in combat");
+const protectedHost = fakeFrame(60, true);
+check(pool.canRelayout(), "Prepared ordinary inputs allow filtering during combat");
+const deferredHost = pool.place(2, 1, protectedHost, true);
+check(deferredHost.ok && !deferredHost.value && prepared.host === second,
+    "An ordinary item button does not move onto a protected host during combat");
+fakeProtectButton(1, true);
+const deferredButton = pool.place(2, 1, first, true);
+check(deferredButton.ok && !deferredButton.value && prepared.host === second, "A protected input stays untouched during combat");
+check(!pool.canRelayout(), "A placed protected input keeps its position while filtering during combat");
+fakeProtectButton(1, false);
 const growth = pool.warm(2, 3);
 check(growth.ok && !growth.value && fakeButtonCount() === 2, "Combat does not grow the pool");
-const hidden = pool.hide(2, 1, first);
-check(hidden.ok && hidden.value && !prepared.shown && prepared.host === first, "Unprotected input can be hidden during combat without reanchoring");
+fakeHover(1, true);
+const hidden = pool.hide(2, 1, second);
+fakeHover(1, false);
+check(hover.length === 4 && hover[3] === "2:1:false", "Hiding the input clears hover without a duplicate leave");
+check(hidden.ok && hidden.value && !prepared.shown && prepared.host === second, "Unprotected input can be hidden during combat without reanchoring");
 fakeLockdown(false);
 const remount = pool.place(2, 1, second, false);
 check(remount.ok && remount.value && !prepared.item && prepared.mouseClick && prepared.host === second,

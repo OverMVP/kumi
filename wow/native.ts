@@ -39,6 +39,8 @@ interface LegacyGlobals {
     GetFlyoutSlotInfo?(this: void, flyoutID: number, index: number): LuaMultiReturn<[id?: number, override?: number, known?: boolean, name?: string]>;
     readonly GameTooltip?: {
         SetOwner(this: object, owner: FrameParent, anchor: string): void;
+        GetOwner?(this: object): FrameParent | undefined;
+        SetHyperlink?(this: object, link: string): boolean | void;
         SetItemByID(this: object, itemId: number): void;
         SetSpellByID(this: object, spellId: number): void;
         SetToyByItemID?(this: object, itemId: number): boolean;
