@@ -14,7 +14,7 @@ export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { setTextureAtlas, setTextureFile, setTextureFill } from "./texture-fill";
-export { attachNameplateVisual, isNameplateVisualAvailable, reparentFrame } from "./reparent-frame";
+export { attachNameplateVisual, isNameplateVisualAvailable, parkNameplateVisual, reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
 export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, fillNativeRegion, readNativeAnchor, restoreNativeAnchors,
