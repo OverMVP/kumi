@@ -23,6 +23,7 @@ declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
 declare const TestPublicWindow: Frame;
+declare const TestPlacementControl: Frame;
 declare const TestMenuProxy: Frame;
 declare const TestChromeButton: Button;
 declare const TestChromeFace: Texture;
@@ -176,6 +177,23 @@ loadstring(`
     TestDecoration.atlas = "confirmed-stock-border"
     TestWindow.regions = { TestDecoration, region("Texture", TestWindow), TestTitle }
     TestPublicWindow = region("Frame", nil, false)
+    TestPlacementControl = region("Button", TestPublicWindow, true)
+    local placementWidth, placementHeight = 28, 30
+    local placementPoint = { "TOPRIGHT", TestPublicWindow, "TOPRIGHT", 0, 3 }
+    function TestPlacementControl:GetWidth() return placementWidth end
+    function TestPlacementControl:GetHeight() return placementHeight end
+    function TestPlacementControl:SetSize(width, height)
+        writable(self)
+        placementWidth, placementHeight = width, height
+    end
+    function TestPlacementControl:GetNumPoints() return placementPoint and 1 or 0 end
+    function TestPlacementControl:GetPoint() return unpack(placementPoint) end
+    function TestPlacementControl:ClearAllPoints() writable(self); placementPoint = nil end
+    function TestPlacementControl:SetPoint(point, target, relative, x, y)
+        writable(self)
+        if x == -99 then error("test a rejected control anchor") end
+        placementPoint = { point, target, relative, x, y }
+    end
     TestMenuProxy = region("Frame", nil, false)
     TestMenuProxy.isMenuProxy = true
     TestMenuProxy.CreateTexture = nil
@@ -452,5 +470,35 @@ const [originalButtonInk] = TestChromeLabel.GetTextColor();
 assert(restoredChrome.ok && restoredChrome.value && TestChromeFace.GetAlpha() === 1 && originalButtonInk === 0.8,
     "Restore native art and label color when the borrowed control is released");
 chromeScope.dispose();
+const placementScope = runtime.scope();
+const placementSkin = createNativeWindowSkin(placementScope);
+if (!placementSkin.ok) error(placementSkin.reason);
+const position = {
+    width: 20, height: 20,
+    anchor: { point: "TOPRIGHT", target: TestPublicWindow, relative: "TOPRIGHT", x: -12, y: -4 },
+} as const;
+const moved = placementSkin.value.place(TestPlacementControl, position);
+const [, , , insetX, insetY] = TestPlacementControl.GetPoint();
+assert(moved.ok && moved.value && insetX === -12 && insetY === -4 && TestPlacementControl.GetWidth() === 20,
+    "Fit a borrowed control inside its window without changing its parent");
+const competingPlacement = other.place(TestPlacementControl, position);
+assert(competingPlacement.ok && !competingPlacement.value, "Another skin cannot take over a leased placement");
+const rejectedPlacement = placementSkin.value.place(TestPlacementControl, { ...position, anchor: { ...position.anchor, x: -99 } });
+const [, , , rolledBackX] = TestPlacementControl.GetPoint();
+assert(!rejectedPlacement.ok && rolledBackX === -12 && TestPlacementControl.GetWidth() === 20,
+    "Roll back a rejected anchor and keep the existing placement lease");
+TestPlacementControl.SetPoint("TOPRIGHT", TestPublicWindow, "TOPRIGHT", -8, 2);
+TestPlacementControl.SetSize(28, 24);
+assert(placementSkin.value.place(TestPlacementControl, position).ok, "Reconcile a native layout update while the skin is active");
+combat(true);
+const lockedPlacement = placementSkin.value.restore();
+assert(lockedPlacement.ok && !lockedPlacement.value && TestPlacementControl.GetWidth() === 20,
+    "Defer changes on a protected control during combat");
+combat(false);
+const restoredPlacement = placementSkin.value.restore();
+const [, , , nativeX, nativeY] = TestPlacementControl.GetPoint();
+assert(restoredPlacement.ok && restoredPlacement.value && nativeX === -8 && nativeY === 2 &&
+    TestPlacementControl.GetWidth() === 28 && TestPlacementControl.GetHeight() === 24, "Restore the latest native geometry");
+placementScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");
