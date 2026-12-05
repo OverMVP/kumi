@@ -1,6 +1,7 @@
 import { createRuntime } from "../../src/runtime";
 import { ok } from "../../src/result";
-import type { Frame } from "../../wow/frames";
+import type { Button, Frame } from "../../wow/frames";
+import type { NativeButtonChromeStyle } from "../../wow/native-button-chrome";
 import { createNativeGameMenuLayout, markGameMenuDecoration } from "../../wow/game-menu-layout";
 import {
     closeGameMenu, createGameMenuButtonPaint, observeGameMenuLayout, readGameMenuButtonHeight, readGameMenuFooterClearance,
@@ -23,7 +24,8 @@ declare function layoutGameMenu(this: void): void;
 declare function menuCloses(this: void): number;
 declare function menuHookCount(this: void): number;
 declare function setStockButtonState(this: void, state: string): void;
-declare function hoverStockButton(this: void, hovered: boolean): void;
+declare function reuseStockButton(this: void): void;
+declare function clickStockButton(this: void): number;
 declare function showGamepadFooter(this: void, shown: boolean): void;
 
 loadstring(`
@@ -91,8 +93,15 @@ loadstring(`
         if shown then TestGameMenu:FocusGamepad() else TestGameMenu:UnfocusGamepad() end
     end
     function setStockButtonState(state) stock:UpdateButton(state) end
-    function hoverStockButton(hovered)
-        stock.scripts[hovered and "OnEnter" or "OnLeave"](stock)
+    local stockClicks = 0
+    function reuseStockButton()
+        stock.scripts.OnEnter = function() end
+        stock.scripts.OnLeave = function() end
+        stock.scripts.OnClick = function() stockClicks = stockClicks + 1 end
+    end
+    function clickStockButton()
+        stock.scripts.OnClick(stock)
+        return stockClicks
     end
     function HideUIPanel(panel) closes = closes + 1; panel.shown = false end
 
@@ -245,12 +254,23 @@ const hoverStyle: NativeSkinSurface = { ...normal, border: [0.2, 0.8, 0.6] };
 const themedHover = { ...styles, hover: hoverStyle };
 const hoverScope = runtime.scope();
 const hoverPaint = createGameMenuButtonPaint(hoverScope, () => {});
-assert(hoverPaint(TestGameMenu, skin, themedHover).ok && surface === normal, "Apply the normal themed face");
-const fadesBeforeHover = faded;
-hoverStockButton(true);
-assert(hoverPaint(TestGameMenu, skin, themedHover).ok && surface === hoverStyle && faded === fadesBeforeHover + 4,
-    "Show Kumi hover and suppress the native highlight as well as native slices");
-hoverStockButton(false);
-assert(hoverPaint(TestGameMenu, skin, themedHover).ok && surface === normal, "Restore the normal face on leave");
+let nativeButton: Button | undefined;
+let nativeChrome: NativeButtonChromeStyle | undefined;
+const nativeHoverSkin: NativeWindowSkin = {
+    ...skin,
+    control: (control, chrome, options) => {
+        assert(options.label === true, "Keep the themed label on the native button");
+        nativeButton = control;
+        nativeChrome = chrome;
+        return ok(true);
+    },
+};
+assert(hoverPaint(TestGameMenu, nativeHoverSkin, themedHover).ok && nativeChrome?.highlight === hoverStyle.border,
+    "Use the native highlight layer in place of hover scripts");
+const firstButton = nativeButton;
+const firstChrome = nativeChrome;
+reuseStockButton();
+assert(hoverPaint(TestGameMenu, nativeHoverSkin, themedHover).ok && nativeButton === firstButton && nativeChrome === firstChrome
+    && clickStockButton() === 1, "Reusing the button keeps native highlight styling and the current click action");
 hoverScope.dispose();
 print("game-menu: placement, hover, protected restore and 100 repeated owners passed");

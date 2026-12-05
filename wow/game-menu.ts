@@ -1,12 +1,13 @@
 import { ownedSet } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHeight, readFrameScale } from "./frame-access";
+import { canAccessRegion, canWriteRegion, isCombatLocked, readFrameHeight, readFrameScale } from "./frame-access";
 import type { Button, Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
 import { visitNativeFramePool } from "./native-frame-pool";
-import { hookScript, hookSecureMethod } from "./native-hooks";
+import { hookSecureMethod } from "./native-hooks";
+import type { NativeButtonChromeStyle } from "./native-button-chrome";
 import { readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
 import { protect } from "./protect";
 
@@ -93,31 +94,31 @@ export type PaintGameMenuButtons = (this: void, frame: Frame, skin: NativeWindow
 export function createGameMenuButtonPaint(this: void, scope: RuntimeScope, refresh: (this: void) => void): PaintGameMenuButtons {
     const observed = ownedSet<Button>();
     const pushed = ownedSet<Button>();
-    const hoverObserved = ownedSet<Button>();
-    const hovered = ownedSet<Button>();
+    const chromeOptions = { label: true } as const;
+    let previous: GameMenuButtonStyles | undefined;
+    let chrome: NativeButtonChromeStyle | undefined;
 
-    function watchHover(control: Button) {
-        const owner = scope.fork();
-        function leave(this: void) {
-            hovered.delete(control);
-            refresh();
+    function hoverChrome(styles: GameMenuButtonStyles) {
+        if (styles !== previous) {
+            previous = styles;
+            const hover = styles.hover;
+            chrome = hover === undefined ? undefined : {
+                normal: styles.normal, pressed: styles.pressed, selected: hover, disabled: styles.disabled,
+                highlight: hover.border, label: styles.label, disabledLabel: styles.disabledLabel,
+            };
         }
-        const enter = hookScript(control, "OnEnter", () => {
-            hovered.add(control);
-            refresh();
-        }, owner);
-        const exit = hookScript(control, "OnLeave", leave, owner);
-        const hide = hookScript(control, "OnHide", leave, owner);
-        if (!enter.ok || !exit.ok || !hide.ok) {
-            owner.dispose();
-            return !enter.ok ? enter : !exit.ok ? exit : hide;
-        }
-        hoverObserved.add(control);
-        return ok(undefined);
+        return chrome;
     }
 
     return (frame, skin, styles) => visitGameMenuButtons(frame, control => {
         if (!canWriteRegion(control) || reveal(control.IsShown()) !== true) return;
+        const interactive = hoverChrome(styles);
+        if (interactive !== undefined) {
+            // Blizzard rewrites OnEnter and OnLeave when it reacquires a pooled button.
+            const styled = skin.control(control, interactive, chromeOptions);
+            if (!styled.ok) return styled;
+            if (styled.value) return;
+        }
         const button = control as ThreeSliceButton;
         if (typeof reveal(button.UpdateButton) === "function" && !observed.has(button)) {
             const watched = hookSecureMethod(button, "UpdateButton", (_, state) => {
@@ -132,25 +133,11 @@ export function createGameMenuButtonPaint(this: void, scope: RuntimeScope, refre
         const enabled = reveal(control.IsEnabled());
         const state = reveal(control.GetButtonState());
         if (enabled === undefined || state === undefined) return;
-        const hover = styles.hover;
-        if (hover !== undefined && !hoverObserved.has(control)) {
-            const watched = watchHover(control);
-            if (!watched.ok) return watched;
-        }
-        const pointed = hover !== undefined && (hovered.has(control) || reveal(control.IsMouseOver()) === true);
         const disabled = enabled === false || state === "DISABLED";
-        const surface = disabled ? styles.disabled : pushed.has(button) || state === "PUSHED" ? styles.pressed
-            : pointed ? hover : styles.normal;
+        const surface = disabled ? styles.disabled : pushed.has(button) || state === "PUSHED" ? styles.pressed : styles.normal;
         const face = skin.button(control, surface, disabled ? styles.disabledLabel : styles.label);
         if (!face.ok) return face;
         if (!face.value) return;
-        if (hover !== undefined) {
-            const highlight = asTexture(reveal(control.GetHighlightTexture()));
-            if (highlight !== undefined) {
-                const hidden = skin.fade(highlight);
-                if (!hidden.ok) return hidden;
-            }
-        }
         if (!observed.has(button)) return;
         const left = readNativeSkinRegion("Texture", "Left", control);
         const center = readNativeSkinRegion("Texture", "Center", control);
