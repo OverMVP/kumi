@@ -16,6 +16,7 @@ interface GameMenu extends Frame {
     Layout(this: GameMenu): void;
     FocusGamepad(this: GameMenu): void;
     UnfocusGamepad(this: GameMenu): void;
+    CloseMenu(this: GameMenu): void;
 }
 
 interface ThreeSliceButton extends Button {
@@ -152,13 +153,17 @@ export function createGameMenuButtonPaint(this: void, scope: RuntimeScope, refre
     });
 }
 
-/** Close the visible Game Menu through Blizzard's normal panel path outside combat. */
+/** Run the Game Menu's native Return to Game action outside combat. */
 export function closeGameMenu(this: void, frame: Frame): Result<boolean> {
     return protect(() => {
         if (isCombatLocked() || !canWriteRegion(frame) || reveal(frame.IsVisible()) !== true) return false;
-        const hide = reveal(rawField<(this: void, panel: Frame) => void>(api, "HideUIPanel"));
-        if (typeof hide !== "function") return false;
-        hide(frame);
+        const menu = frame as GameMenu;
+        if (typeof reveal(menu.CloseMenu) === "function") menu.CloseMenu();
+        else {
+            const hide = reveal(rawField<(this: void, panel: Frame) => void>(api, "HideUIPanel"));
+            if (typeof hide !== "function") return false;
+            hide(frame);
+        }
         return reveal(frame.IsVisible()) === false;
     });
 }

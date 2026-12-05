@@ -22,6 +22,8 @@ declare function setGameMenuCombat(this: void, locked: boolean): void;
 declare function rebuildGameMenu(this: void): void;
 declare function layoutGameMenu(this: void): void;
 declare function menuCloses(this: void): number;
+declare function useNativeMenuClose(this: void): void;
+declare function nativeMenuCloses(this: void): number;
 declare function menuHookCount(this: void): number;
 declare function setStockButtonState(this: void, state: string): void;
 declare function reuseStockButton(this: void): void;
@@ -104,6 +106,15 @@ loadstring(`
         return stockClicks
     end
     function HideUIPanel(panel) closes = closes + 1; panel.shown = false end
+    local nativeCloses = 0
+    function useNativeMenuClose()
+        TestGameMenu.shown = true
+        function TestGameMenu:CloseMenu()
+            nativeCloses = nativeCloses + 1
+            self.shown = false
+        end
+    end
+    function nativeMenuCloses() return nativeCloses end
 
     local function layoutFrame(width, height, point, relative, relativePoint, y, isButton)
         local frame = button(height)
@@ -244,9 +255,18 @@ const restricted = closeGameMenu(TestGameMenu);
 assert(restricted.ok && !restricted.value && menuCloses() === 0, "combat must leave the native menu open");
 setGameMenuCombat(false);
 const closed = closeGameMenu(TestGameMenu);
-assert(closed.ok && closed.value && menuCloses() === 1, "the shortcut must use the native panel dismissal");
+assert(closed.ok && closed.value && menuCloses() === 1, "clients without CloseMenu must fall back to HideUIPanel");
 const alreadyClosed = closeGameMenu(TestGameMenu);
 assert(alreadyClosed.ok && !alreadyClosed.value && menuCloses() === 1, "a hidden panel must not be closed again");
+
+useNativeMenuClose();
+setGameMenuCombat(true);
+const lockedAction = closeGameMenu(TestGameMenu);
+assert(lockedAction.ok && !lockedAction.value && nativeMenuCloses() === 0, "combat must not run the protected menu action");
+setGameMenuCombat(false);
+const nativeClosed = closeGameMenu(TestGameMenu);
+assert(nativeClosed.ok && nativeClosed.value && nativeMenuCloses() === 1 && menuCloses() === 1,
+    "the shortcut must call the native Return to Game handler without dismissing the panel again");
 
 showGamepadFooter(false);
 setStockButtonState("NORMAL");
