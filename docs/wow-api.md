@@ -174,6 +174,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 `readNativeSkinRegion(kind, path, root?)` resolves a known native global or parent-key path and checks its native type. Use `createNativeWindowSkin(scope, resolveCorner?)` to apply a pixel panel, mute a confirmed decoration, or style a label. The `button` method is for a stock text button with a decorative normal texture. Its hitbox, input and native click scripts stay in place. Keep the same surface object across geometry refreshes to reuse its paint.
 
+`readEquippedItemLevel(unit, slot)` reads the effective level from the equipped item link. `readPlayerEquippedItemLevel()` and `readInspectEquippedItemLevel(unit)` read Blizzard's equipped averages. The reads return `undefined` when the client cannot supply a public level. Read inspect data for the unit whose native inspection is open and refresh after `INSPECT_READY` or item data events.
+
 The skin tracks which values it changed and restores them while they still match its paint. `restore()` yields `ok(false)` if protected writes, unreadable properties or a rejected native write still need attention. Retry when the client makes the region accessible or the data readable again. Disposing the scope requests the same restore and will retry on the shared end-of-combat signal when needed.
 
 ```ts
