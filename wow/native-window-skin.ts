@@ -50,6 +50,7 @@ export interface NativeWindowSkin {
     panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean>;
     button(this: void, control: Button, surface: NativeSkinSurface, label: NativeSkinText): Result<boolean>;
     fade(this: void, art: Frame | Texture): Result<boolean>;
+    tint(this: void, art: Texture, color: RGB): Result<boolean>;
     text(this: void, label: FontString, style: NativeSkinText): Result<boolean>;
     restore(this: void): Result<boolean>;
 }
@@ -76,6 +77,7 @@ interface PaintChange<T> {
 const panelOwners = weakKeys({});
 const artOwners = weakKeys({});
 const textOwners = weakKeys({});
+const tintOwners = weakKeys({});
 
 function available(registry: object, target: Region, owner: object) {
     const current = rawField(registry, target);
@@ -107,8 +109,7 @@ function sameFont(current: Font | undefined, previous: Font): boolean {
     return current !== undefined && current.file === previous.file && current.height === previous.height && current.flags === previous.flags;
 }
 
-function readInk(label: FontString): RGBA | undefined {
-    const [r, g, b, a] = label.GetTextColor();
+function readColor(r: unknown, g: unknown, b: unknown, a: unknown): RGBA | undefined {
     const red = reveal(r);
     const green = reveal(g);
     const blue = reveal(b);
@@ -118,8 +119,22 @@ function readInk(label: FontString): RGBA | undefined {
     }
 }
 
+function readInk(label: FontString): RGBA | undefined {
+    const [r, g, b, a] = label.GetTextColor();
+    return readColor(r, g, b, a);
+}
+
+function readVertex(art: Texture): RGBA | undefined {
+    const [r, g, b, a] = art.GetVertexColor();
+    return readColor(r, g, b, a);
+}
+
 function sameInk(current: Readonly<RGBA> | undefined, previous: Readonly<RGBA>): boolean {
     return current !== undefined && current[0] === previous[0] && current[1] === previous[1] && current[2] === previous[2] && current[3] === previous[3];
+}
+
+function sameTint(current: RGB | RGBA, previous: RGB | RGBA): boolean {
+    return current[0] === previous[0] && current[1] === previous[1] && current[2] === previous[2];
 }
 
 /** Own explicit paint changes on native windows without changing their anchors, scripts or input. */
@@ -131,6 +146,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const alphas = ownedMap<Frame | Texture, number>();
     const fonts = ownedMap<FontString, PaintChange<Font>>();
     const inks = ownedMap<FontString, PaintChange<Readonly<RGBA>>>();
+    const tints = ownedMap<Texture, PaintChange<RGBA>>();
     let active = true;
 
     function panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean> {
@@ -168,6 +184,23 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 alphas.set(art, alpha);
                 art.SetAlpha(0);
             }
+            return true;
+        });
+    }
+
+    function tint(this: void, art: Texture, color: RGB): Result<boolean> {
+        return protect(() => {
+            if (!active || !canChange(art) || !available(tintOwners, art, owner)) return false;
+            const current = readVertex(art);
+            if (current === undefined) return false;
+            if (sameTint(current, color)) return true;
+            const previous = tints.get(art);
+            const original = previous !== undefined && sameTint(current, previous.applied) ? previous.original : current;
+            const next: RGBA = [color[0], color[1], color[2], current[3]];
+            setRawField(tintOwners, art, owner);
+            tints.set(art, { original, applied: next });
+            art.SetVertexColor(next[0], next[1], next[2], next[3]);
+            tints.set(art, { original, applied: readVertex(art) ?? next });
             return true;
         });
     }
@@ -262,14 +295,22 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 if (current === undefined) { deferred = true; continue; }
                 if (sameInk(current, applied)) label.SetTextColor(original[0], original[1], original[2], original[3]);
             }
+            for (const [art, { original, applied }] of tints) {
+                if (!canChange(art)) { deferred = true; continue; }
+                const current = readVertex(art);
+                if (current === undefined) { deferred = true; continue; }
+                if (sameTint(current, applied)) art.SetVertexColor(original[0], original[1], original[2], current[3]);
+            }
             if (deferred) return false;
             for (const [host] of panels) release(panelOwners, host, owner);
             for (const [region] of alphas) release(artOwners, region, owner);
             for (const [label] of fonts) release(textOwners, label, owner);
             for (const [label] of inks) release(textOwners, label, owner);
+            for (const [art] of tints) release(tintOwners, art, owner);
             alphas.clear();
             fonts.clear();
             inks.clear();
+            tints.clear();
             return true;
         });
     }
@@ -278,5 +319,5 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, fade, text, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, fade, tint, text, restore }) : cleanup;
 }

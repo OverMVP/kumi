@@ -178,6 +178,10 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 `visitGameMenuButtons(frame, visit)` reads the active Blizzard button pool on the Game Menu. `observeGameMenuLayout(frame, scope, refresh)` invalidates borrowed styling after native setup, layout and gamepad focus changes. `createGameMenuButtonPaint(scope, refresh)` skins the normal, pressed and disabled three-slice faces through a reversible `NativeWindowSkin`. `readGameMenuButtonHeight(frame)` and `readGameMenuFooterClearance(frame)` give a separate shortcut the stock height and room for the visible gamepad legend. `closeGameMenu(frame)` reports whether the visible menu closed through Blizzard's panel path outside combat.
 
+`visitNativeScrollRows(frame, visit)` visits realized visible ScrollBox rows. `visitNativePageRows(frame, visit)` also visits the headers on the current page of a PagedContentFrame. Pair them with `observeNativeScrollRows` and `observeNativePageRows` to queue a scoped decoration refresh after the client initializes new rows or changes pages. `paintNativeMinimalScrollbar(frame, skin, track, thumb)` tints the named track, thumb and stepper art. `skin.tint(texture, rgb)` keeps native vertex alpha and restores RGB if it still owns the color.
+
+`paintNativeTabSystem(frame, skin, styles)` styles realized modern TabSystem buttons using native selection. `paintNativePanelTabs(frame, names, skin, styles)` supports named legacy panel tabs. Pair them with `observeNativeTabSystem` or `observeNativePanelTabs` to refresh on selection changes. `paintNativeSideTabs(strip, skin, styles)` tints the existing background and highlight textures in a stock side-tab strip. The stock tab scripts and layout stay in place.
+
 The skin tracks which values it changed and restores them while they still match its paint. `restore()` yields `ok(false)` if protected writes, unreadable properties or a rejected native write still need attention. Retry when the client makes the region accessible or the data readable again. Disposing the scope requests the same restore and will retry on the shared end-of-combat signal when needed.
 
 ```ts

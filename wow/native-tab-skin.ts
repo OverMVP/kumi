@@ -1,0 +1,161 @@
+import type { OwnedReadonlyArray } from "../src/owned-collections";
+import { ok, type Failure, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import { canAccessRegion, canWriteRegion } from "./frame-access";
+import type { Button, FontString, Frame } from "./frames";
+import { rawField } from "./lua-table";
+import { api, reveal } from "./native";
+import { hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";
+import { readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
+import { protect } from "./protect";
+
+interface SystemTab extends Button {
+    IsSelected(this: SystemTab): boolean;
+}
+
+interface TabSystem extends Frame {
+    GetTabButton(this: TabSystem, id: number): SystemTab | undefined;
+    AddTab(this: TabSystem, text: string, icon?: number): number;
+    SetTabVisuallySelected(this: TabSystem, id: number): void;
+    SetTabEnabled(this: TabSystem, id: number, enabled: boolean, reason?: string): void;
+    SetTabShown(this: TabSystem, id: number, shown: boolean): void;
+}
+
+export interface NativeTabAppearance {
+    readonly surface: NativeSkinSurface;
+    readonly label: NativeSkinText;
+}
+
+export interface NativeTabStyles {
+    readonly active: NativeTabAppearance;
+    readonly inactive: NativeTabAppearance;
+    readonly disabled: NativeTabAppearance;
+}
+
+const tabFaces = [
+    "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive",
+    "LeftDisabled", "MiddleDisabled", "RightDisabled", "SquareBackground", "SquareBackgroundActive", "SquareBackgroundActiveGlow",
+] as const;
+const systemChanges = ["AddTab", "SetTabVisuallySelected", "SetTabEnabled", "SetTabShown"] as const;
+const panelChanges = ["PanelTemplates_SetTab", "PanelTemplates_UpdateTabs"] as const;
+const sideTabAccent = ["SelectedTexture", "HighlightTexture", "TabGlow"] as const;
+
+function paintTab(tab: Button, selected: boolean, skin: NativeWindowSkin, styles: NativeTabStyles, globalName?: string): Failure | undefined {
+    if (!canWriteRegion(tab) || reveal(tab.IsShown()) !== true) return;
+    const enabled = reveal(tab.IsEnabled());
+    if (enabled === undefined) return;
+    const style = selected ? styles.active : enabled ? styles.inactive : styles.disabled;
+    const panel = skin.panel(tab, style.surface);
+    if (!panel.ok) return panel;
+    if (!panel.value) return;
+
+    for (const key of tabFaces) {
+        const art = readNativeSkinRegion("Texture", key, tab)
+            ?? (globalName === undefined ? undefined : readNativeSkinRegion("Texture", globalName + key));
+        if (art === undefined) continue;
+        const faded = skin.fade(art);
+        if (!faded.ok) return faded;
+    }
+    const label = readNativeSkinRegion("FontString", "Text", tab) ?? reveal(tab.GetFontString()) as FontString | undefined;
+    if (canAccessRegion(label)) {
+        const painted = skin.text(label, style.label);
+        if (!painted.ok) return painted;
+    }
+}
+
+/** Paint Blizzard's pooled TabSystem buttons using their public selection state. */
+export function paintNativeTabSystem(this: void, frame: Frame, skin: NativeWindowSkin, styles: NativeTabStyles): Result<void> {
+    const painted = protect(() => {
+        if (!canAccessRegion(frame)) return;
+        const system = frame as TabSystem;
+        if (typeof reveal(system.GetTabButton) !== "function") return;
+        let id = 1;
+        while (true) {
+            const tab = reveal(system.GetTabButton(id));
+            if (tab === undefined) return;
+            id++;
+            if (!canAccessRegion(tab) || typeof reveal(tab.IsSelected) !== "function") continue;
+            const selected = reveal(tab.IsSelected());
+            if (typeof selected !== "boolean") continue;
+            const failure = paintTab(tab, selected, skin, styles);
+            if (failure !== undefined) return failure;
+        }
+    });
+    return painted.ok ? painted.value ?? ok(undefined) : painted;
+}
+
+/** Paint named legacy panel tabs, including the selected tab that Blizzard disables. */
+export function paintNativePanelTabs(this: void, frame: Frame, names: readonly string[], skin: NativeWindowSkin,
+    styles: NativeTabStyles): Result<void> {
+    const painted = protect(() => {
+        if (!canAccessRegion(frame)) return;
+        const getSelected = reveal(rawField<(this: void, panel: Frame) => unknown>(api, "PanelTemplates_GetSelectedTab"));
+        if (typeof getSelected !== "function") return;
+        const selected = reveal(getSelected(frame));
+        if (typeof selected !== "number") return;
+        for (const name of names as OwnedReadonlyArray<string>) {
+            const tab = readNativeSkinRegion("Button", name);
+            if (tab === undefined) continue;
+            const id = reveal(tab.GetID());
+            if (typeof id !== "number") continue;
+            const failure = paintTab(tab, id === selected, skin, styles, name);
+            if (failure !== undefined) return failure;
+        }
+    });
+    return painted.ok ? painted.value ?? ok(undefined) : painted;
+}
+
+/** Recolor a native side-tab strip while leaving the icons and native state layers in place. */
+export function paintNativeSideTabs(this: void, strip: Frame, skin: NativeWindowSkin, styles: NativeTabStyles): Result<void> {
+    if (!canAccessRegion(strip)) return ok(undefined);
+    const tabs = reveal(rawField(strip, "Tabs"));
+    if (typeof tabs !== "object" || tabs === null) return ok(undefined);
+    let index = 1;
+    while (true) {
+        const tab = reveal(rawField<Frame>(tabs, index));
+        if (tab === undefined) return ok(undefined);
+        index++;
+        if (!canAccessRegion(tab)) continue;
+        const background = readNativeSkinRegion("Texture", "Background", tab);
+        if (background !== undefined) {
+            const result = skin.tint(background, styles.inactive.surface.border);
+            if (!result.ok) return result;
+        }
+        for (const key of sideTabAccent) {
+            const art = readNativeSkinRegion("Texture", key, tab);
+            if (art === undefined) continue;
+            const result = skin.tint(art, styles.active.surface.border);
+            if (!result.ok) return result;
+        }
+    }
+}
+
+/** Observe selection, availability and pool changes without setting native tab state. */
+export function observeNativeTabSystem(this: void, frame: Frame, scope: RuntimeScope,
+    refresh: (this: void) => void): Result<boolean> {
+    if (!canWriteRegion(frame)) return ok(false);
+    const system = frame as TabSystem;
+    if (typeof reveal(system.GetTabButton) !== "function") return ok(false);
+    const owner = scope.fork();
+    for (const method of systemChanges) {
+        if (typeof reveal(system[method]) !== "function") continue;
+        const changed = hookSecureMethod(system, method, refresh, owner);
+        if (!changed.ok) { owner.dispose(); return changed; }
+    }
+    const shown = hookScript(frame, "OnShow", refresh, owner);
+    if (!shown.ok) { owner.dispose(); return shown; }
+    return ok(true);
+}
+
+export function observeNativePanelTabs(this: void, frame: Frame, scope: RuntimeScope,
+    refresh: (this: void) => void): Result<void> {
+    const owner = scope.fork();
+    for (const name of panelChanges) {
+        if (typeof reveal(rawField(api, name)) !== "function") continue;
+        const changed = hookSecureFunction(name, candidate => {
+            if (reveal(candidate) === frame) refresh();
+        }, owner);
+        if (!changed.ok) { owner.dispose(); return changed; }
+    }
+    return ok(undefined);
+}

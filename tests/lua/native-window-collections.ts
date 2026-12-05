@@ -1,0 +1,195 @@
+import { ownedMap } from "../../src/owned-collections";
+import { ok } from "../../src/result";
+import { createRuntime } from "../../src/runtime";
+import type { Frame } from "../../wow/frames";
+import { observeNativePageRows, observeNativeScrollRows, visitNativePageRows, visitNativeScrollRows } from "../../wow/native-scroll-list";
+import { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeSideTabs, paintNativeTabSystem,
+    type NativeTabStyles } from "../../wow/native-tab-skin";
+import type { NativeSkinSurface, NativeWindowSkin } from "../../wow/native-window-skin";
+
+declare function error(this: void, message: string): never;
+declare function loadstring(this: void, source: string): (this: void) => void;
+declare function print(this: void, message: string): void;
+declare const os: { clock(this: void): number };
+declare const NativeScroll: Frame;
+declare const NativePage: Frame;
+declare const NativeTabs: Frame;
+declare const NativeLegacyPanel: Frame;
+declare const NativeFirstTab: Frame;
+declare const NativeSecondTab: Frame;
+declare const NativeLegacyTab: Frame;
+declare const NativeSideTabs: Frame;
+declare function initializeList(this: void): void;
+declare function initializeRow(this: void): void;
+declare function countListCallbacks(this: void): number;
+declare function turnPage(this: void): void;
+declare function changeSelection(this: void): void;
+declare function changeLegacySelection(this: void, unrelated: boolean): void;
+
+loadstring(`
+    local secret = {}
+    function issecretvalue(value) return rawequal(value, secret) end
+    function InCombatLockdown() return false end
+    function geterrorhandler() return error end
+
+    local function region(kind, shown)
+        return {
+            IsForbidden = function() return false end,
+            IsProtected = function() return false end,
+            IsShown = function() return shown end,
+            IsObjectType = function(_, target) return kind == target or target == "Frame" and kind == "Button" end,
+            HasScript = function(_, script) return script == "OnShow" end,
+            HookScript = function() end,
+        }
+    end
+
+    local function tab(id, selected, enabled)
+        local button = region("Button", true)
+        button.selected, button.enabled = selected, enabled
+        button.Text, button.Left = region("FontString", true), region("Texture", true)
+        button.GetID = function() return id end
+        button.GetFontString = function(self) return self.Text end
+        button.IsSelected = function(self) return self.selected end
+        button.IsEnabled = function(self) return self.enabled end
+        return button
+    end
+
+    local scrollRow = region("Frame", true)
+    local hidden = region("Frame", false)
+    local view
+    NativeScroll = region("Frame", true)
+    function NativeScroll:GetView() return view end
+    function NativeScroll:ForEachFrame(visit)
+        if not view then error("missing native view") end
+        for _, row in ipairs({scrollRow, hidden, secret}) do
+            local result = visit(row, secret)
+            if result then return result end
+        end
+    end
+    local callbacks = {}
+    function NativeScroll:RegisterCallback(event, callback, owner)
+        if event ~= "OnInitializedFrame" then error("unexpected native event") end
+        callbacks[owner] = callback
+    end
+    function NativeScroll:UnregisterCallback(event, owner) callbacks[owner] = nil end
+    function NativeScroll:OnViewInitializedFrame(row, data)
+        for owner, callback in pairs(callbacks) do callback(owner, row, data) end
+    end
+    local viewCallback = NativeScroll.OnViewInitializedFrame
+    function initializeList() view = {} end
+    function initializeRow() viewCallback(NativeScroll, scrollRow, secret) end
+    function countListCallbacks()
+        local count = 0
+        for _ in pairs(callbacks) do count = count + 1 end
+        return count
+    end
+
+    NativePage = region("Frame", true)
+    function NativePage:EnumerateFrames() return ipairs({region("Frame", true), region("Frame", true), hidden}) end
+    function NativePage:DisplayViewsForCurrentPage() end
+    function turnPage() NativePage:DisplayViewsForCurrentPage() end
+
+    NativeTabs = region("Frame", true)
+    NativeFirstTab, NativeSecondTab = tab(1, true, false), tab(2, false, true)
+    function NativeTabs:GetTabButton(id) return ({NativeFirstTab, NativeSecondTab})[id] end
+    function NativeTabs:SetTabVisuallySelected(id)
+        NativeFirstTab.selected, NativeSecondTab.selected = id == 1, id == 2
+    end
+    function changeSelection() NativeTabs:SetTabVisuallySelected(2) end
+
+    NativeLegacyPanel = region("Frame", true)
+    NativeLegacyTab = tab(1, false, false)
+    function PanelTemplates_GetSelectedTab(panel) return panel.selectedTab end
+    function PanelTemplates_SetTab(panel, id) panel.selectedTab = id end
+    function changeLegacySelection(other) PanelTemplates_SetTab(other and {} or NativeLegacyPanel, 1) end
+
+    NativeSideTabs = region("Frame", true)
+    local sideTab = region("Frame", false)
+    sideTab.Background, sideTab.SelectedTexture = region("Texture", true), region("Texture", false)
+    sideTab.Icon = region("Texture", true)
+    NativeSideTabs.Tabs = {sideTab}
+
+    function hooksecurefunc(receiver, key, callback)
+        if type(receiver) == "string" then callback, key, receiver = key, receiver, _G end
+        local method = receiver[key]
+        receiver[key] = function(...) method(...); callback(...) end
+    end
+`)();
+
+function assert(this: void, condition: boolean, problem: string) {
+    if (!condition) error(problem);
+}
+
+const runtime = createRuntime(() => () => {});
+const scope = runtime.scope();
+const batch = {};
+let events = 0;
+let passes = 0;
+let rows = 0;
+const list = observeNativeScrollRows(NativeScroll, scope, () => {
+    events++;
+    scope.frameJobs.queue(batch, () => {
+        passes++;
+        const collected = visitNativeScrollRows(NativeScroll, () => { rows++; });
+        if (!collected.ok) return collected;
+    });
+});
+assert(list.ok && list.value && visitNativeScrollRows(NativeScroll, () => { rows++; }).ok && rows === 0,
+    "Wait for an initialized native data view");
+initializeList();
+const started = os.clock();
+for (let frame = 0; frame < 50; frame++) {
+    for (let change = 0; change < 10; change++) initializeRow();
+    scope.frameJobs.step(true);
+}
+const ms = (os.clock() - started) * 1000;
+assert(events === 500 && passes === 50 && rows === 50, "Coalesce 500 initializations and visit only realized readable rows");
+scope.frameJobs.step(true);
+assert(passes === 50, "No work between native initialization batches");
+
+let pages = 0;
+const page = observeNativePageRows(NativePage, scope, () => { pages++; });
+const pageRows = visitNativePageRows(NativePage, () => { rows++; });
+turnPage();
+assert(page.ok && page.value && pageRows.ok && pages === 1 && rows === 52, "Read page headers and items without consulting element data");
+
+const fill: NativeSkinSurface = { fill: [0.1, 0.2, 0.3], border: [0.4, 0.5, 0.6] };
+const tabs: NativeTabStyles = {
+    active: { surface: { ...fill, opacity: 1 }, label: {} }, inactive: { surface: fill, label: {} },
+    disabled: { surface: { ...fill, opacity: 0.6 }, label: {} },
+};
+const drawn = ownedMap<Frame, NativeSkinSurface>();
+let art = 0;
+let tints = 0;
+const skin: NativeWindowSkin = {
+    panel: (frame, style) => { drawn.set(frame, style); return ok(true); },
+    fade: () => { art++; return ok(true); },
+    button: () => ok(false), text: () => ok(true), tint: () => { tints++; return ok(true); }, restore: () => ok(true),
+};
+let tabChanges = 0;
+const modern = observeNativeTabSystem(NativeTabs, scope, () => { tabChanges++; });
+const initialPaint = paintNativeTabSystem(NativeTabs, skin, tabs);
+assert(modern.ok && modern.value && initialPaint.ok && drawn.get(NativeFirstTab) === tabs.active.surface
+    && drawn.get(NativeSecondTab) === tabs.inactive.surface && art === 2, "Paint the selected disabled tab without changing its state");
+changeSelection();
+const changed = paintNativeTabSystem(NativeTabs, skin, tabs);
+assert(changed.ok && drawn.get(NativeSecondTab) === tabs.active.surface && drawn.get(NativeFirstTab) === tabs.disabled.surface
+    && tabChanges === 1, "Use actual selection after a programmatic switch");
+
+const legacy = observeNativePanelTabs(NativeLegacyPanel, scope, () => { tabChanges++; });
+changeLegacySelection(true);
+assert(legacy.ok && tabChanges === 1, "Ignore selection from another legacy panel");
+changeLegacySelection(false);
+const legacyPaint = paintNativePanelTabs(NativeLegacyPanel, ["NativeLegacyTab"], skin, tabs);
+assert(legacyPaint.ok && tabChanges === 2 && drawn.get(NativeLegacyTab) === tabs.active.surface, "Follow the native panel's selected identifier");
+assert(paintNativeSideTabs(NativeSideTabs, skin, tabs).ok && tints === 2,
+    "Tint both state textures of a side tab while preserving its icon and visibility");
+
+scope.dispose();
+initializeRow();
+turnPage();
+changeSelection();
+changeLegacySelection(false);
+assert(events === 500 && pages === 1 && tabChanges === 2 && countListCallbacks() === 0,
+    "Disposal stops callbacks and unregisters the ScrollBox owner");
+print("native-window-collections: 500 native row updates in " + String(Math.round(ms * 100) / 100) + " ms, 50 paint passes");
