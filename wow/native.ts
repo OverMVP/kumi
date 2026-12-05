@@ -59,6 +59,10 @@ interface LegacyGlobals {
     readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
     readonly LE_PARTY_CATEGORY_HOME?: number;
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
+    GetTaxiMapID?(this: void): number | undefined;
+    GetNumRoutes?(this: void, slot: number): number;
+    TaxiGetNodeSlot?(this: void, slot: number, hop: number, source: boolean): number;
+    TaxiNodeName?(this: void, slot: number): string | undefined;
     GetNumGroupMembers(this: void, category?: number): number;
     GetNumSubgroupMembers?(this: void, category?: number): number;
     GetInventoryItemDurability?(this: void, slot: number): LuaMultiReturn<[
