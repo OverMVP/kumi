@@ -10,6 +10,8 @@ declare function loadstring(this: void, source: string): (this: void) => void;
 declare function mockOwners(this: void, parked: boolean): boolean;
 declare function mockCombat(this: void, locked: boolean): void;
 declare function mockToggle(this: void): void;
+declare function mockBackpack(this: void): void;
+declare function mockBagsAllowed(this: void, allowed: boolean): void;
 declare function mockOtherAddon(this: void): void;
 declare function mockBank(this: void, shown: boolean): void;
 declare function mockHideBank(this: void): void;
@@ -52,17 +54,29 @@ loadstring(`
     function hooksecurefunc(name, cb) hooks[name] = cb end
     function OpenAllBags()
         ContainerFrameCombinedBags.shown = true
+        ContainerFrame1.shown = true
         if hooks.OpenAllBags then hooks.OpenAllBags() end
     end
     function CloseAllBags()
         ContainerFrameCombinedBags.shown = false
+        ContainerFrame1.shown = false
         if hooks.CloseAllBags then hooks.CloseAllBags() end
     end
+    local bagsAllowed = true
+    function ContainerFrame_AllowedToOpenBags() return bagsAllowed end
+    function mockBagsAllowed(allowed) bagsAllowed = allowed end
     function ToggleAllBags()
-        if ContainerFrameCombinedBags.shown then CloseAllBags() else OpenAllBags() end
+        if bagsAllowed then
+            if ContainerFrameCombinedBags.shown and ContainerFrame1.shown then CloseAllBags() else OpenAllBags() end
+        end
         if hooks.ToggleAllBags then hooks.ToggleAllBags() end
     end
+    function ToggleBackpack()
+        if bagsAllowed then ContainerFrameCombinedBags.shown = not ContainerFrameCombinedBags.shown end
+        if hooks.ToggleBackpack then hooks.ToggleBackpack() end
+    end
     function mockToggle() ToggleAllBags() end
+    function mockBackpack() ToggleBackpack() end
     local foreign = frame(UIParent)
     function mockOtherAddon() ContainerFrame1:SetParent(foreign) end
     function mockOwners(parked)
@@ -128,6 +142,34 @@ check(calls === 2 && shown, "A stock toggle opens the Kumi window");
 check(setStockBagsOpen(false).ok, "Closing uses the native bag command");
 tick();
 check(calls === 3 && !shown, "A stock close hides the Kumi window");
+mockToggle();
+tick();
+mockBackpack();
+tick();
+check(calls === 5 && !shown, "The backpack binding closes an inventory opened by the all-bags binding");
+mockBackpack();
+tick();
+mockToggle();
+tick();
+check(calls === 7 && !shown, "The all-bags binding closes an inventory opened by the backpack binding");
+mockBackpack();
+mockToggle();
+tick();
+check(calls === 7 && !shown, "Two different shortcuts in one tick leave a closed inventory closed");
+mockToggle();
+tick();
+mockBackpack();
+mockToggle();
+tick();
+check(calls === 8 && shown, "Two different shortcuts in one tick leave an open inventory open");
+mockBagsAllowed(false);
+mockBackpack();
+mockToggle();
+tick();
+check(calls === 8 && shown, "A stock veto blocks both shortcuts while the inventory is open");
+mockBagsAllowed(true);
+check(setStockBagsOpen(false).ok, "An explicit close still closes all bags");
+tick();
 mockCombat(true);
 const restoreLater = lease.restore();
 check(restoreLater.ok && !restoreLater.value && mockOwners(true), "Restoration waits for combat");
@@ -137,7 +179,7 @@ const restored = lease.restore();
 check(restored.ok && restored.value && mockOwners(false), "Restoration respects the two original roots and newer ownership");
 mockToggle();
 tick();
-check(calls === 3, "Restoration cancels the observation");
+check(calls === 9, "Restoration cancels the observation");
 
 mockBank(true);
 const displayed = attachStockCharacterBank(owner, closeCharacterBank);
@@ -164,4 +206,4 @@ mockCombat(true);
 check(disposable.dispose().ok && !mockBankRoot(), "Disposal defers a protected restore while in combat");
 mockRegen();
 check(mockBankRoot(), "The stock bank is restored after combat even though its module scope is gone");
-print("bag-window: 19 checks passed");
+print("bag-window: checks passed");

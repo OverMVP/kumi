@@ -10,6 +10,7 @@ import { protect } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
 
 type BagCommand = (this: void) => void;
+type BagCommandAllowed = (this: void) => boolean;
 
 interface StockBagFrame {
     readonly frame: Frame;
@@ -67,16 +68,19 @@ export function attachStockBagWindow(this: void, scope: RuntimeScope,
     let unbind: (() => void) | undefined;
     let queued = false;
     let previous: boolean | undefined;
+    let lastToggle: boolean | undefined;
+
+    function anyBagShown(this: void): boolean {
+        for (const { frame } of frames) {
+            if (readFrameShown(frame) === true) return true;
+        }
+        return false;
+    }
 
     function read(this: void) {
         if (!active) return;
-        let shown = false;
-        for (const { frame } of frames) {
-            if (readFrameShown(frame) === true) {
-                shown = true;
-                break;
-            }
-        }
+        const shown = anyBagShown();
+        lastToggle = undefined;
         if (shown === previous) return;
         previous = shown;
         changed(shown);
@@ -89,6 +93,24 @@ export function attachStockBagWindow(this: void, scope: RuntimeScope,
             queued = false;
             read();
         });
+    }
+
+    function toggle(this: void) {
+        // Both bindings toggle the one visible inventory. Blizzard may leave a
+        // standalone bag open, or open the rest when only the backpack was shown.
+        if (!active) return;
+        const shown = anyBagShown();
+        lastToggle = handleToggle(shown);
+        schedule();
+    }
+
+    function handleToggle(this: void, shown: boolean): boolean {
+        if ((lastToggle ?? previous) !== true || !shown) return shown;
+        const allowed = reveal(rawField<BagCommandAllowed>(api, "ContainerFrame_AllowedToOpenBags"));
+        if (allowed !== undefined && reveal(allowed()) !== true) return shown;
+        const closed = setStockBagsOpen(false);
+        if (!closed.ok) scope.nextTick(() => closed);
+        return anyBagShown();
     }
 
     function restore(this: void): Result<boolean> {
@@ -107,7 +129,8 @@ export function attachStockBagWindow(this: void, scope: RuntimeScope,
     }
 
     for (const name of bagCommands) {
-        const hook = hookSecureFunction(name, schedule, scope);
+        const listener = name === "ToggleBackpack" || name === "ToggleAllBags" ? toggle : schedule;
+        const hook = hookSecureFunction(name, listener, scope);
         if (hook.ok) stops.push(hook.value);
         else if (name === "OpenAllBags" || name === "CloseAllBags") {
             restore();
