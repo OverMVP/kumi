@@ -140,5 +140,5 @@ export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this:
         disposed = true;
     }
 
-    return { apply, dispose };
+    return { apply, hide, dispose };
 }

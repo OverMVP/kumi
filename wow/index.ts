@@ -4,7 +4,7 @@ import { cvars } from "./cvars";
 import { frameTiming } from "./frame-timing";
 export { api, isSecret, reveal } from "./native";
 export { readableApi } from "./readable-api";
-export { hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
+export { followCursor, hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
 export type { ReadableSpellCooldown } from "./spell-cooldown";
 export { nativeRef, secretSafeEquals } from "./secret-ref";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
@@ -13,7 +13,7 @@ export { createFontCache, type FontCache, type FontCacheOptions, type FontObject
 export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
-export { setTextureAtlas, setTextureFill } from "./texture-fill";
+export { setTextureAtlas, setTextureFile, setTextureFill } from "./texture-fill";
 export { attachNameplateVisual, isNameplateVisualAvailable, reparentFrame } from "./reparent-frame";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
@@ -53,12 +53,13 @@ export { readBagContainer, readBagItemDetails, readBagSlot, readCharacterBankBag
     requestBagItemDetails, type BagContainer, type BagItemDetails, type BagItemSlot, type BagSlot } from "./bag-containers";
 export { createBagSlotInputPool, type BagSlotInputPool } from "./bag-slot-inputs";
 export { attachStockBagWindow, setStockBagsOpen, type BagWindowLease } from "./bag-window";
+export { attachStockBagBar, type BagBarAppearance } from "./bag-bar";
 export { attachStockCharacterBank, canViewCharacterBank, closeCharacterBank } from "./character-bank-window";
-export { isBagCursorEmpty } from "./bag-containers";
+export { isBagCursorEmpty, readBagSlotCooldown } from "./bag-containers";
 export { canUseCharacterBank, requestPhysicalBagSort } from "./bag-operations";
 export { observeBagItemTooltip } from "./bag-tooltip";
-export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVendorSoldCount, readJunkVendorOffers, sellBagVendorOffer,
-    type BagVendorOffer } from "./bag-merchant";
+export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVendorSoldCount, readJunkVendorOffers, resetBagSellCursor, sellBagVendorOffer,
+    showBagSellCursor, type BagVendorOffer } from "./bag-merchant";
 export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";

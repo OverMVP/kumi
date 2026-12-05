@@ -70,9 +70,13 @@ For a custom clipped viewport, use `createScrollMotion(scope, { smooth, readOffs
 <statusbar min={0} max={maxHealth} value={health} smooth resetKey={unitRevision} />
 ```
 
-`smooth` uses the client's native interpolation for value changes. The first value and changes to the range or `resetKey` apply immediately. Change the key in the same batch as the other bindings when a different source takes over the bar. An app theme's `reduceMotion` policy stops any running interpolation and applies the latest value immediately. Clients without native interpolation also apply values immediately.
+`smooth` uses the client's native interpolation for value changes. The first value and changes to `resetKey` apply immediately. Range changes also apply immediately unless `smoothRange` is enabled. With both options, the client interpolates new bounds and values while the same source owns the bar. Change the key in the same batch as the other bindings when a different source takes over the bar. An app theme's `reduceMotion` policy stops any running interpolation and applies the latest value immediately. Clients without native interpolation also apply values immediately.
 
 Use `statusBarValue` from `@kumi/wow` to pass opaque WoW numbers into these bindings. Keep the same wrapper for an opaque bound until its source or range changes.
+
+### Native text formatting
+
+Use `nativeTextFormat` on a text element with one string argument to format it through the client's FontString. For example, `<span value={rate} nativeTextFormat="(%s)" width={60} height={18} />` adds parentheses around a readable or opaque string. Give opaque text explicit dimensions because the client can also hide its measured size.
 
 ## Lists
 

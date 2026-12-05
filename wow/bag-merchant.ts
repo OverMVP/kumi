@@ -58,6 +58,22 @@ function canTrade(this: void) {
         reveal(rawField<number>(merchant, "selectedTab")) === 1 && isBagCursorEmpty();
 }
 
+/** Display Blizzard's sale cursor for a slot while the merchant is accepting sales. */
+export function showBagSellCursor(this: void, bag: number, slot: number): boolean {
+    const result = protect(() => {
+        if (isSecret(bag) || isSecret(slot) || !canTrade() || typeof api.C_Container?.ShowContainerSellCursor !== "function") return false;
+        api.C_Container.ShowContainerSellCursor(bag, slot);
+        return true;
+    });
+    return result.ok && result.value;
+}
+
+export function resetBagSellCursor(this: void): void {
+    protect(() => {
+        if (isBagCursorEmpty()) api.ResetCursor?.();
+    });
+}
+
 function refundable(this: void, bag: number, slot: number) {
     const getInfo = api.C_Container.GetContainerItemPurchaseInfo;
     if (typeof getInfo !== "function") return true;

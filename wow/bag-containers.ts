@@ -1,6 +1,7 @@
 import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, type Result } from "../src/result";
 import { canViewCharacterBank } from "./character-bank-window";
+import type { CooldownTiming } from "./cooldown-timing";
 import { rawField } from "./lua-table";
 import { api, isSecret, reveal, revealTable } from "./native";
 import { protect } from "./protect";
@@ -19,6 +20,10 @@ export interface BagItemSlot {
     readonly bound?: boolean;
     readonly noVendorValue?: boolean;
     readonly newItem?: boolean;
+    /** The client marks this slot as related to a quest. */
+    readonly questItem?: true;
+    /** The slot offers a quest that the current character has not accepted. */
+    readonly startsQuest?: true;
 }
 
 export type BagSlot = BagItemSlot | {
@@ -58,8 +63,13 @@ function readSlot(this: void, bag: number, slot: number): BagSlot {
     if (item === undefined) return { slot, kind: "unavailable" };
     const itemId = reveal(item.itemID);
     if (typeof itemId !== "number" || itemId <= 0 || !whole(itemId)) return { slot, kind: "unavailable" };
+    const quest = revealTable(api.C_Container.GetContainerItemQuestInfo?.(bag, slot));
+    const questId = reveal(quest?.questID);
+    const hasQuest = typeof questId === "number" && questId > 0;
     return {
         slot, kind: "item", itemId,
+        questItem: hasQuest || reveal(quest?.isQuestItem) === true ? true : undefined,
+        startsQuest: hasQuest && reveal(quest?.isActive) === false ? true : undefined,
         name: reveal(item.itemName), link: reveal(item.hyperlink), icon: reveal(item.iconFileID),
         count: reveal(item.stackCount), quality: reveal(item.quality), locked: reveal(item.isLocked),
         filtered: reveal(item.isFiltered), bound: reveal(item.isBound), noVendorValue: reveal(item.hasNoValue),
@@ -89,6 +99,21 @@ export function readBagSlot(this: void, bag: number, slot: number): Result<BagSl
         return size !== undefined && slot <= size
             ? readSlot(bag, slot) : { slot, kind: "unavailable" } as const;
     });
+}
+
+/** Read an active cooldown from its real container address. */
+export function readBagSlotCooldown(this: void, bag: number, slot: number): CooldownTiming | undefined {
+    if (!whole(bag) || !whole(slot) || slot < 1) return;
+    const result = protect(() => {
+        if (typeof api.C_Container?.GetContainerItemCooldown !== "function") return;
+        const [rawStart, rawDuration, rawEnabled] = api.C_Container.GetContainerItemCooldown(bag, slot);
+        const start = reveal(rawStart);
+        const duration = reveal(rawDuration);
+        if (reveal(rawEnabled) === 1 && start !== undefined && duration !== undefined && duration > 0) {
+            return { start, duration, rate: 1 };
+        }
+    });
+    return result.ok ? result.value : undefined;
 }
 
 /** Read a single container, preserving inaccessible slots separately from empty ones. */

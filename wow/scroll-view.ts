@@ -1,4 +1,4 @@
-import { bindValue, type Element, type RuntimeScope } from "../src";
+import { bindValue, ok, type Element, type RuntimeScope } from "../src";
 import type { OwnedRecord } from "../src/owned-collections";
 import { createFrame, type Frame, type FrameMap } from "./frames";
 import { reveal } from "./native";
@@ -57,20 +57,33 @@ export function setScrollOffset(this: void, frame: ScrollArea | undefined, offse
 }
 
 /** Release the wheel when content fits and cancel stale scroll offsets after a shrink. */
-export function watchScrollRange(this: void, frame: ScrollArea, scope: RuntimeScope) {
+export function watchScrollRange(this: void, frame: ScrollArea, scope: RuntimeScope, wheelEnabled?: (this: void) => boolean) {
     function sync(this: void) {
+        const wheelAllowed = wheelEnabled?.() !== false;
         const updated = scope.protect(() => {
             const limit = reveal(frame.GetVerticalScrollRange());
             if (limit === undefined || !Number.isFinite(limit)) return;
             const offset = reveal(frame.GetVerticalScroll());
             if (offset !== undefined && offset > limit) setScrollOffset(frame, limit);
-            frame.EnableMouseWheel(limit > 0);
+            frame.EnableMouseWheel(limit > 0 && wheelAllowed);
         });
         if (!updated.ok) scope.nextTick(() => updated);
     }
     const installed = hookScrollRange(frame, sync, scope);
-    if (installed.ok) sync();
-    return installed;
+    if (!installed.ok) return installed;
+    if (wheelEnabled === undefined) {
+        sync();
+        return installed;
+    }
+    const watched = scope.watchEffect(sync);
+    if (!watched.ok) {
+        installed.value();
+        return watched;
+    }
+    return ok(() => {
+        watched.value();
+        installed.value();
+    });
 }
 
 export function mountScrollView(parent: Frame, scope: RuntimeScope, props: Element<"scrollview">["props"], host: ScrollViewHost,
