@@ -45,6 +45,8 @@ Each returns a `Result` with `dispose()`.
 
 Use `attachNameplateVisual(frame, unit, carrier)` to parent a mounted `nativeRelativeLayout` root to the carrier the client currently reports for that unit. An addon can then set its own anchor with `anchorNativeRegion` without measuring the native carrier. Reparenting preserves the levels of readable, unprotected descendants and leaves inaccessible descendants to the client. Use `isNameplateVisualAvailable(frame)` to check a pooled visual after an attachment failure. Keep the stock layer available until attachment and replacement paint both succeed.
 
+Use `parkNameplateVisual(frame)` on a hidden visual before returning it to the pool. It clears points and returns the visual to its original parent. If the client rejects that operation, leave the slot unavailable until it can be parked safely.
+
 `hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. On an edit box, `hookScript` also accepts its own scripts, such as `OnEditFocusGained` and `OnEnterPressed`. `hookSecureFunction("ActionButtonDown", handler)` observes a global function. They stop with the scope.
 
 ## Unit cast identity

@@ -4,10 +4,12 @@ import { canAccessRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { frameStrata as strata, maximumFrameLevel } from "./frame-layer";
 import { isNativeRelativeRoot } from "./layout-view";
+import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal, type SecretValue } from "./native";
 import { protect, protectNative } from "./protect";
 
 const maximumDepth = 13;
+const nameplateHomes = weakKeys({});
 
 type LevelFrame = Pick<Frame, "GetChildren" | "GetFrameLevel" | "GetParent" | "IsForbidden" | "IsProtected" | "SetFrameLevel">;
 type Descendant = { frame: LevelFrame; parent: LevelFrame; level: number };
@@ -116,11 +118,12 @@ export function isNameplateVisualAvailable(this: void, frame: Frame): boolean {
 /** Attach an addon-owned, unprotected visual to the current native carrier of a nameplate unit. */
 export function attachNameplateVisual(this: void, frame: Frame, unit: string, carrier: Frame): Result<void> {
     const result = protect(() => {
-        const current = reveal(api.C_NamePlate.GetNamePlateForUnit(unit, false));
-        if (current !== carrier) return fail("Nameplate carrier is unavailable");
         if (!isNameplateVisualAvailable(frame)) return fail("Kumi nameplate visual is inaccessible");
         const previous = reveal(frame.GetParent()) as Frame | undefined;
         if (previous === undefined) return fail("Nameplate visual has no readable previous parent");
+        if (rawField(nameplateHomes, frame) === undefined) setRawField(nameplateHomes, frame, previous);
+        const current = reveal(api.C_NamePlate.GetNamePlateForUnit(unit, false));
+        if (current !== carrier) return fail("Nameplate carrier is unavailable");
         const moved = protect(() => reparent(frame, carrier, true));
         if (moved.ok && moved.value.ok) return moved.value;
         if (!isNameplateVisualAvailable(frame)) return fail("Kumi nameplate visual is inaccessible after reparenting");
@@ -129,6 +132,26 @@ export function attachNameplateVisual(this: void, frame: Frame, unit: string, ca
             if (!restored.ok) return restored;
         }
         return moved.ok ? moved.value : moved;
+    });
+    return result.ok ? result.value : result;
+}
+
+/** Unlink an inactive visual from its old nameplate so the client can recycle that carrier. */
+export function parkNameplateVisual(this: void, frame: Frame): Result<void> {
+    const result = protect(() => {
+        if (!isNameplateVisualAvailable(frame)) return fail("Nameplate visual is inaccessible");
+        const home = reveal(rawField<Frame>(nameplateHomes, frame));
+        if (home === undefined) return ok(undefined);
+        if (!readableUnprotected(home)) return fail("Nameplate visual pool is inaccessible");
+        const previous = reveal(frame.GetParent());
+        if (previous === undefined) return fail("Nameplate visual has no readable parent");
+        frame.ClearAllPoints();
+        if (previous !== home) frame.SetParent(home);
+        if (reveal(frame.GetParent()) !== home || !isNameplateVisualAvailable(frame)) {
+            return fail("The client did not return the nameplate visual to its pool");
+        }
+        setRawField(nameplateHomes, frame, undefined);
+        return ok(undefined);
     });
     return result.ok ? result.value : result;
 }
