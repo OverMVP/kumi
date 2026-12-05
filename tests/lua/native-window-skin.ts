@@ -5,10 +5,12 @@ import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, source: string): (this: void) => void;
+declare const os: { clock(this: void): number };
 declare function combat(this: void, locked: boolean): void;
 declare function fireRegen(this: void): void;
 declare function panelPaints(this: void): number;
 declare function panelTextures(this: void): number;
+declare function measuredPanelTextures(this: void): number;
 declare function markSecret(this: void, frame: Frame): void;
 declare function blockHeader(this: void, blocked: boolean): void;
 declare function hidePaintReads(this: void, hidden: boolean): void;
@@ -28,6 +30,7 @@ declare function hideHeadingColor(this: void, hidden: boolean): void;
 
 loadstring(`
     local locked, regen, paints, textures = false, nil, 0, 0
+    local panelArt = {}
     local secret = {}
     local methods = {}
     local function region(kind, parent, protected)
@@ -71,7 +74,9 @@ loadstring(`
     function methods:CreateTexture()
         writable(self)
         textures = textures + 1
-        return region("Texture", self)
+        local texture = region("Texture", self)
+        table.insert(panelArt, texture)
+        return texture
     end
     function methods:SetColorTexture() writable(self); paints = paints + 1 end
     function methods:ClearAllPoints() end
@@ -91,6 +96,13 @@ loadstring(`
     function fireRegen() if regen then regen() end end
     function panelPaints() return paints end
     function panelTextures() return textures end
+    function measuredPanelTextures()
+        local count = 0
+        for _, texture in ipairs(panelArt) do
+            if not texture.ignoreInLayout then count = count + 1 end
+        end
+        return count
+    end
     function markSecret(frame) frame.Secret = secret end
     function blockHeader(value) TestWindow.Header.forbidden = value end
     function hidePaintReads(value)
@@ -179,8 +191,12 @@ const missing = inspectNativeSkinRegion("FontString", "NoSuchLabel", TestWindow)
 assert(missing.ok && missing.value === undefined, "A confirmed absent role can be optional");
 blockHeader(false);
 
+const coldStart = os.clock();
 assert(skin.panel(TestWindow, fill).ok && skin.fade(TestDecoration).ok, "Paint the owned chrome and mute the selected decoration");
+const coldMs = (os.clock() - coldStart) * 1000;
+const coldTextures = panelTextures();
 assert(TestDecoration.GetAlpha() === 0 && panelPaints() === 5 && panelTextures() === 5, "Chrome uses a fill and four native pixel edges");
+assert(measuredPanelTextures() === 0, "Resizable native dialogs ignore all Kumi panel art in their layout");
 assert(skin.panel(TestWindow, fill).ok && panelPaints() === 5, "Repeated paint of a stable panel is a no-op");
 assert(skin.text(TestTitle, { font: "Kumi.ttf", scale: 1.1, color: [1, 1, 1, 1] }).ok, "Style a confirmed title");
 assert(skin.text(TestTitle, { font: "Kumi.ttf", scale: 1.1 }).ok, "Repeat the font scale without compounding");
@@ -264,3 +280,5 @@ const newStyle: NativeSkinSurface = { ...fill, radius: 4 };
 assert(!rounded.value.panel(TestWindow, newStyle).ok, "Report a transient paint error");
 assert(rounded.value.panel(TestWindow, newStyle).ok && cornerCalls === 2, "Retry an interrupted repaint at the same size");
 print("Native window skin checked: lookup, cached chrome, ownership, combat, font and restoration");
+print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
+    + String(coldTextures) + " retained textures");

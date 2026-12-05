@@ -37,7 +37,7 @@ loadstring(`
             GetHeight = function() return height end,
             IsShown = function() return not empty end,
             IsForbidden = function() return forbidden or false end,
-            IsObjectType = function(_, kind) return kind == "Button" end,
+            IsObjectType = function(_, kind) return kind == "Button" or kind == "Frame" end,
             IsProtected = function() return false end,
             GetButtonState = function() return "NORMAL" end,
             IsEnabled = function(self) return self.enabled end,

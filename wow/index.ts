@@ -54,6 +54,8 @@ export { readBagContainer, readBagItemDetails, readBagSlot, readCharacterBankBag
 export { createBagSlotInputPool, type BagSlotInputPool } from "./bag-slot-inputs";
 export { attachStockBagWindow, setStockBagsOpen, type BagWindowLease } from "./bag-window";
 export { attachStockBagBar, type BagBarAppearance } from "./bag-bar";
+export { hasNativeChatBubbles, observeNativeKeyring, observeNativeLootToasts, observeNativeMenuFrames, readNativeChatBubbleText,
+    readNativeKeyring, visitNativeChatBubbles, visitNativeHudWidgetBars, visitNativeLootToasts, visitNativeMenuBackdrops } from "./native-transient-windows";
 export { attachStockCharacterBank, canViewCharacterBank, closeCharacterBank } from "./character-bank-window";
 export { isBagCursorEmpty, readBagSlotCooldown } from "./bag-containers";
 export { canUseCharacterBank, requestPhysicalBagSort } from "./bag-operations";

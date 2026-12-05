@@ -36,7 +36,8 @@ const buttonNames = [
 ] as const;
 
 /** Replace decorative bag-bar paint while leaving Blizzard's buttons and layouts in place. */
-export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, border: RGB): Result<BagBarAppearance | undefined> {
+export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, border: RGB,
+    alpha?: { readonly opacity: number; readonly borderOpacity: number }): Result<BagBarAppearance | undefined> {
     if (isCombatLocked() || !scope.isActive()) return ok(undefined);
     const bar = reveal(rawField<Frame>(api, "BagsBar"));
     const backpack = reveal(rawField<BagButton>(api, "MainMenuBarBackpackButton"));
@@ -104,7 +105,7 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
             panels.set(button, panel);
         }
         if (panel.width === width && panel.height === height && panel.scale === scale) return;
-        panel.paint.apply({ width, height, fill, border, opacity: 0.88, borderOpacity: 0.9 });
+        panel.paint.apply({ width, height, fill, border, opacity: alpha?.opacity ?? 0.88, borderOpacity: alpha?.borderOpacity ?? 0.9 });
         panel.width = width;
         panel.height = height;
         panel.scale = scale;
