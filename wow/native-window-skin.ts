@@ -215,6 +215,9 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     function panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean> {
         return protect(() => {
             if (!active || !canWriteRegion(host) || !available(panelOwners, host, owner)) return false;
+            // Blizzard's menu compositor rejects even looking up CreateTexture on its proxies.
+            const menuProxy = rawField(host, "isMenuProxy");
+            if (isSecret(menuProxy) || menuProxy === true) return false;
             const width = readFrameWidth(host);
             const height = readFrameHeight(host);
             if (width === undefined || height === undefined || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return false;

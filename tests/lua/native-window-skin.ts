@@ -23,6 +23,7 @@ declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
 declare const TestPublicWindow: Frame;
+declare const TestMenuProxy: Frame;
 declare const TestDecoration: Texture;
 declare const TestTitle: FontString;
 declare const TestPublicDecoration: Texture;
@@ -165,6 +166,15 @@ loadstring(`
     TestDecoration.atlas = "confirmed-stock-border"
     TestWindow.regions = { TestDecoration, region("Texture", TestWindow), TestTitle }
     TestPublicWindow = region("Frame", nil, false)
+    TestMenuProxy = region("Frame", nil, false)
+    TestMenuProxy.isMenuProxy = true
+    TestMenuProxy.CreateTexture = nil
+    local originalIndex = getmetatable(TestMenuProxy).__index
+    setmetatable(TestMenuProxy, { __index = function(frame, key)
+        if key == "CreateTexture" then error("The compositor forbids CreateTexture lookup") end
+        if type(originalIndex) == "function" then return originalIndex(frame, key) end
+        return originalIndex[key]
+    end })
     TestPublicDecoration = region("Texture", TestPublicWindow)
     TestControl = region("Button", TestPublicWindow)
     TestControlFace = region("Texture", TestControl)
@@ -264,6 +274,8 @@ const peer = createNativeWindowSkin(runtime.scope());
 if (!peer.ok) error(peer.reason);
 const claimed = peer.value.panel(TestWindow, fill);
 assert(claimed.ok && claimed.value === false, "A competing skin cannot allocate another shell over the same frame");
+const proxyPaint = peer.value.panel(TestMenuProxy, fill);
+assert(proxyPaint.ok && !proxyPaint.value, "The menu proxy must keep its native backdrop without looking up CreateTexture");
 
 combat(true);
 const denied = skin.fade(TestDecoration);
