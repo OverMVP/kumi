@@ -1,13 +1,25 @@
 import { readBagContainer, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
+import { pickUpMerchantBagSlot } from "../../wow/bag-merchant";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, source: string): (this: void) => void;
+declare function holdBagItem(this: void, held: boolean): void;
+declare function lastBagPickup(this: void): number;
 
 loadstring(`
     local secret, inaccessible = {}, {}
     function issecretvalue(value) return value == secret end
     function canaccesstable(value) return value ~= inaccessible end
+    local cursor, pickupSlot
+    function InCombatLockdown() return false end
+    function GetCursorInfo() return cursor end
+    function holdBagItem(held) cursor = held and "item" or nil end
+    function lastBagPickup() return pickupSlot end
+    MerchantFrame = {
+        IsForbidden = function() return false end,
+        IsShown = function() return true end,
+    }
     Enum = { BagIndex = { Keyring = -2 } }
     function GetKeyRingSize() return 2 end
     C_Container = {
@@ -17,6 +29,10 @@ loadstring(`
         end,
         GetContainerNumFreeSlots = function() return 1, 0 end,
         GetBagName = function() return "Backpack" end,
+        PickupContainerItem = function(bag, slot)
+            assert(bag == 0)
+            pickupSlot = slot
+        end,
         GetContainerItemInfo = function(_, slot)
             if slot == 1 then
                 return { itemID = 6256, itemName = "Fishing Pole", stackCount = 1, isLocked = false, quality = secret }
@@ -88,4 +104,16 @@ const keys = readBagContainer(-2);
 check(keys.ok && keys.value?.slots.length === 2, "Keyring exposes only the client's unlocked slots");
 const lockedKey = readBagSlot(-2, 3);
 check(lockedKey.ok && lockedKey.value.kind === "unavailable", "A locked keyring slot is unavailable for input");
+holdBagItem(true);
+check(pickUpMerchantBagSlot(0, 1, 6256).ok && lastBagPickup() === 1,
+    "A held item can go to an occupied slot for native merging or swapping");
+check(pickUpMerchantBagSlot(0, 2, 6256).ok && lastBagPickup() === 2,
+    "An origin slot emptied by pickup accepts the item even with a stale visual snapshot");
+check(pickUpMerchantBagSlot(0, 6, 6257).ok && lastBagPickup() === 6,
+    "A held item can return to an occupied origin while its lock state is unavailable");
+check(!pickUpMerchantBagSlot(0, 1, 6257).ok && !pickUpMerchantBagSlot(0, 3).ok && lastBagPickup() === 6,
+    "A changed occupied destination or inaccessible slot never receives an input");
+holdBagItem(false);
+check(!pickUpMerchantBagSlot(0, 6, 6257).ok && !pickUpMerchantBagSlot(0, 2).ok && lastBagPickup() === 6,
+    "With an empty cursor the action still requires a confirmed unlocked item");
 print("bag-containers: " + checks + " checks passed");

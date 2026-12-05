@@ -29,7 +29,7 @@ export function isBagMerchantOpen(this: void): boolean {
     return canAccessRegion(frame) && readFrameShown(frame) === true;
 }
 
-/** Pick up an unprotected stack or put a held item into a verified empty merchant-view slot. */
+/** Use the native pickup, merge or swap action on a verified slot in the merchant view. */
 export function pickUpMerchantBagSlot(this: void, bag: number, slot: number, expected?: number): Result<void> {
     if (isCombatLocked() || !isBagMerchantOpen() || isSecret(bag) || !readEquippedBagIds().includes(bag)) {
         return fail("The bag slot is unavailable.");
@@ -38,9 +38,9 @@ export function pickUpMerchantBagSlot(this: void, bag: number, slot: number, exp
     if (!live.ok) return live;
     const [rawCursor] = api.GetCursorInfo();
     if (isSecret(rawCursor)) return fail("The cursor is unavailable.");
-    const compatible = expected === undefined
-        ? live.value.kind === "empty" && rawCursor === "item"
-        : live.value.kind === "item" && live.value.itemId === expected && live.value.locked === false && rawCursor === undefined;
+    const matches = live.value.kind === "item" && live.value.itemId === expected;
+    const compatible = rawCursor === "item" ? live.value.kind === "empty" || matches
+        : rawCursor === undefined && matches && live.value.locked === false;
     if (!compatible) return fail("The item or cursor changed.");
     return protect(() => api.C_Container.PickupContainerItem(bag, slot));
 }
