@@ -378,6 +378,20 @@ const columnFiles = visitNativeTextureFile(TestWindow, "interface/stock/column",
     matchingFiles++;
 }, true);
 assert(columnFiles.ok && matchingFiles === 1, "Include immediate children only when requested");
+TestColumnFace.SetVertexColor(0.75, 0.5, 0.25, 0.5);
+assert(skin.tint(TestColumnFace, [0.5, 0.5, 0.5], "multiply").ok, "Shade the native color");
+assert(skin.tint(TestColumnFace, [0.5, 0.5, 0.5], "multiply").ok, "Repaint the same color");
+const [dimRed, dimGreen, dimBlue, dimAlpha] = TestColumnFace.GetVertexColor();
+assert(dimRed === 0.375 && dimGreen === 0.25 && dimBlue === 0.125 && dimAlpha === 0.5,
+    "Keep native hue and alpha without compounding the shade");
+TestColumnFace.SetVertexColor(0.25, 0.5, 1, 0.75);
+assert(skin.tint(TestColumnFace, [0.5, 0.5, 0.5], "multiply").ok, "Shade a new native color after reuse");
+const [updatedDimRed, , updatedDimBlue, updatedDimAlpha] = TestColumnFace.GetVertexColor();
+assert(updatedDimRed === 0.125 && updatedDimBlue === 0.5 && updatedDimAlpha === 0.75, "Use the latest native color");
+assert(skin.restore().ok, "Release the texture shade");
+const [restoredDimRed, restoredDimGreen, restoredDimBlue, restoredDimAlpha] = TestColumnFace.GetVertexColor();
+assert(restoredDimRed === 0.25 && restoredDimGreen === 0.5 && restoredDimBlue === 1 && restoredDimAlpha === 0.75,
+    "Restore the latest native color and preserve alpha when disabled");
 assert(readNativeSkinRegion("SimpleHTML", "TestMailBody") === TestMailBody, "Recognize native document regions");
 hideHeadingColor(true);
 const deniedHtml = skin.htmlText(TestMailBody, [1, 1, 1, 1]);

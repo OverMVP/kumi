@@ -96,7 +96,7 @@ export interface NativeWindowSkin {
     control(this: void, control: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions, selected?: boolean): Result<boolean>;
     place(this: void, control: Frame | Texture | FontString, placement: NativeControlPlacement): Result<boolean>;
     fade(this: void, art: Frame | Texture): Result<boolean>;
-    tint(this: void, art: Texture, color: RGB, desaturate?: true): Result<boolean>;
+    tint(this: void, art: Texture, color: RGB, mode?: true | "multiply"): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
     caption(this: void, host: Frame, value: string, style: NativeSkinText): Result<boolean>;
     htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean>;
@@ -368,21 +368,24 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         });
     }
 
-    function tint(this: void, art: Texture, color: RGB, desaturate?: true): Result<boolean> {
+    function tint(this: void, art: Texture, color: RGB, mode?: true | "multiply"): Result<boolean> {
         return protect(() => {
             if (!active || !canChange(art) || !available(tintOwners, art, owner)) return false;
             const current = readVertex(art);
             if (current === undefined) return false;
-            if (!sameTint(current, color)) {
-                const previous = tints.get(art);
-                const original = previous !== undefined && sameTint(current, previous.applied) ? previous.original : current;
-                const next: RGBA = [color[0], color[1], color[2], current[3]];
+            const previous = tints.get(art);
+            const original = previous !== undefined && sameTint(current, previous.applied) ? previous.original : current;
+            const red = mode === "multiply" ? original[0] * color[0] : color[0];
+            const green = mode === "multiply" ? original[1] * color[1] : color[1];
+            const blue = mode === "multiply" ? original[2] * color[2] : color[2];
+            if (current[0] !== red || current[1] !== green || current[2] !== blue) {
+                const next: RGBA = [red, green, blue, current[3]];
                 setRawField(tintOwners, art, owner);
                 tints.set(art, { original, applied: next });
                 art.SetVertexColor(next[0], next[1], next[2], next[3]);
                 tints.set(art, { original, applied: readVertex(art) ?? next });
             }
-            if (desaturate === true) {
+            if (mode === true) {
                 const strength = readDesaturation(art);
                 if (strength !== undefined && strength !== 1) {
                     desaturations ??= ownedMap<Texture, PaintChange<number>>();
