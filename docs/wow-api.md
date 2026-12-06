@@ -184,7 +184,7 @@ Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates
 
 `visitNativeFontStrings(frame, visit)` yields the frame's direct FontStrings, including anonymous regions. A false result means some regions were unreadable. Use `inspectNativeRegionChildOf(label, frame)` to check the current owner of shared text and `readNativeTextColor(label)` to read its RGBA ink. An unreadable parent returns `undefined`. `visitNativeFramePool(pool, visit, true)` reports whether it could visit every active entry. The optional `inlineBlack` RGB on a text style replaces opaque black color tags in FontStrings. The skin restores the original string if the native label still holds its painted value.
 
-`shadeNativeTabSystem(frame, skin, normal, active)` recolors the stock faces of native pooled tabs. Use it with `observeNativeTabSystem` to repaint newly realized tabs. The native icons, labels, anchors and selection remain in place.
+`shadeNativeTabSystem(frame, skin, normal, active)` recolors the stock faces and selected underline of native pooled tabs. Use it with `observeNativeTabSystem` to repaint newly realized tabs. The native icons, labels, anchors and selection remain in place.
 
 `shadeNativeCheckTabs(root, names, skin, normal, active, hovered)` applies a palette to named native check-button tabs. It keeps the original icons, icon overlays and masks, and follows checked state through the existing textures.
 

@@ -112,6 +112,8 @@ loadstring(`
     function attachStockTabArt()
         NativeFirstTab.LeftActive = region("Texture", true)
         NativeFirstTab.LeftHighlight = region("Texture", true)
+        NativeFirstTab.SelectedHighlight = region("Frame", false)
+        NativeFirstTab.SelectedHighlight.Highlight = region("Texture", true)
         NativeFirstTab.Icon = region("Texture", true)
     end
 
@@ -254,14 +256,14 @@ assert(paintNativeSideTabs(NativeSideTabs, skin, tabs).ok && tints === 2,
     "Tint both state textures of a side tab while preserving its icon and visibility");
 attachStockTabArt();
 const stock = shadeNativeTabSystem(NativeTabs, skin, fill.fill, fill.border);
-assert(stock.ok && normalTabTints === 3 && activeTabTints === 1 && tints === 6,
-    "Shade the native normal, selected and hover faces while leaving the icon alone");
+assert(stock.ok && normalTabTints === 3 && activeTabTints === 2 && tints === 7,
+    "Shade the native normal, selected and hover faces and the selected underline while leaving the icon alone");
 const checkTabs = shadeNativeCheckTabs(NativeCheckTabWindow, ["FirstTab"], skin, fill.fill, fill.border, [0.7, 0.7, 0.7]);
-assert(checkTabs.ok && normalTabTints === 4 && activeTabTints === 3 && tints === 10,
+assert(checkTabs.ok && normalTabTints === 4 && activeTabTints === 4 && tints === 11,
     "Shade normal, checked, disabled checked and hover art while preserving icons, overlays and masks");
 useNamedCheckTabSelection();
 const namedCheckTabs = shadeNativeCheckTabs(NativeCheckTabWindow, ["FirstTab"], skin, fill.fill, fill.border, [0.7, 0.7, 0.7]);
-assert(namedCheckTabs.ok && normalTabTints === 5 && activeTabTints === 5 && tints === 14,
+assert(namedCheckTabs.ok && normalTabTints === 5 && activeTabTints === 6 && tints === 15,
     "Shade the named selected face without a disabled checked texture");
 
 scope.dispose();
