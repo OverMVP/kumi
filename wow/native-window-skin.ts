@@ -1,7 +1,7 @@
 import { ownedMap, type OwnedMap } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import type { RGB, RGBA } from "../utils";
+import { rgbToHex, type RGB, type RGBA } from "../utils";
 import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHeight, readFrameWidth } from "./frame-access";
 import type { Button, FontString, Frame, FrameMap, Region, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
@@ -79,6 +79,7 @@ export interface NativeSkinText {
     readonly font?: string;
     readonly scale?: number;
     readonly color?: Readonly<RGBA>;
+    readonly inlineBlack?: Readonly<RGB>;
 }
 
 export interface NativeSkinGlyph {
@@ -187,6 +188,47 @@ function readInk(label: NativeText): RGBA | undefined {
     return readColor(r, g, b, a);
 }
 
+function readMarkup(label: FontString): string | undefined {
+    const raw = label.GetText();
+    if (!isSecret(raw)) return reveal(raw) ?? "";
+}
+
+function replaceBlackMarkup(original: string, color: Readonly<RGB>): string {
+    let pipe = original.indexOf("|");
+    if (pipe < 0) return original;
+    const parts: string[] = [];
+    let carried = 0;
+    while (pipe >= 0) {
+        const marker = original.slice(pipe + 1, pipe + 2);
+        if (marker === "|") {
+            pipe = original.indexOf("|", pipe + 2);
+            continue;
+        }
+        if (marker === "H") {
+            const caption = original.indexOf("|h", pipe + 2);
+            if (caption >= 0) {
+                pipe = original.indexOf("|", caption + 2);
+                continue;
+            }
+        }
+        const end = pipe + 10;
+        if (marker === "c" && original.slice(pipe + 2, end).toLowerCase() === "ff000000") {
+            parts.push(original.slice(carried, pipe), "|cff" + rgbToHex(color).slice(1));
+            carried = end;
+        }
+        pipe = original.indexOf("|", pipe + 1);
+    }
+    if (carried === 0) return original;
+    parts.push(original.slice(carried));
+    return parts.join("");
+}
+
+/** Read the current RGBA ink without unwrapping secret channels. */
+export function readNativeTextColor(this: void, label: NativeText): RGBA | undefined {
+    const color = protect(() => canAccessRegion(label) ? readInk(label) : undefined);
+    if (color.ok) return color.value;
+}
+
 function readHtmlInk(html: NativeHtml, tag: HtmlTag): RGBA | undefined {
     const [r, g, b, a] = html.GetTextColor(tag);
     return readColor(r, g, b, a);
@@ -222,6 +264,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const alphas = ownedMap<Frame | Texture, number>();
     const fonts = ownedMap<NativeText, PaintChange<Font>>();
     const inks = ownedMap<NativeText, PaintChange<Readonly<RGBA>>>();
+    let markup: OwnedMap<FontString, PaintChange<string>> | undefined;
     const tints = ownedMap<Texture, PaintChange<RGBA>>();
     let desaturations: OwnedMap<Texture, PaintChange<number>> | undefined;
     const htmlInks = ownedMap<NativeHtml, HtmlPaint>();
@@ -355,6 +398,21 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     function text(this: void, label: NativeText, style: NativeSkinText): Result<boolean> {
         return protect(() => {
             if (!active || !canChange(label) || !available(textOwners, label, owner)) return false;
+            if (style.inlineBlack !== undefined) {
+                if (reveal(label.IsObjectType("FontString")) !== true) return false;
+                const textLabel = label as FontString;
+                const current = readMarkup(textLabel);
+                if (current === undefined) return false;
+                const previous = markup?.get(textLabel);
+                const original = previous !== undefined && current === previous.applied ? previous.original : current;
+                const next = replaceBlackMarkup(original, style.inlineBlack);
+                if (next !== current) {
+                    markup ??= ownedMap<FontString, PaintChange<string>>();
+                    markup.set(textLabel, { original, applied: next });
+                    setRawField(textOwners, label, owner);
+                    textLabel.SetText(next);
+                }
+            }
             const scale = style.scale ?? 1;
             if (!Number.isFinite(scale) || scale <= 0) return false;
             let ready = true;
@@ -544,6 +602,11 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         for (const [label] of inks) {
             if (!canChange(label) || readInk(label) === undefined) return false;
         }
+        if (markup !== undefined) {
+            for (const [label] of markup) {
+                if (!canChange(label) || readMarkup(label) === undefined) return false;
+            }
+        }
         for (const [html, changes] of htmlInks) {
             if (!canWriteRegion(html)) return false;
             for (const tag of htmlTags) {
@@ -606,6 +669,14 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 if (current === undefined) { deferred = true; continue; }
                 if (sameInk(current, applied)) label.SetTextColor(original[0], original[1], original[2], original[3]);
             }
+            if (markup !== undefined) {
+                for (const [label, { original, applied }] of markup) {
+                    if (!canChange(label)) { deferred = true; continue; }
+                    const current = readMarkup(label);
+                    if (current === undefined) { deferred = true; continue; }
+                    if (current === applied) label.SetText(original);
+                }
+            }
             for (const [html, changes] of htmlInks) {
                 if (!canWriteRegion(html)) { deferred = true; continue; }
                 for (const tag of htmlTags) {
@@ -638,6 +709,10 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             for (const [region] of alphas) release(artOwners, region, owner);
             for (const [label] of fonts) release(textOwners, label, owner);
             for (const [label] of inks) release(textOwners, label, owner);
+            if (markup !== undefined) {
+                for (const [label] of markup) release(textOwners, label, owner);
+                markup.clear();
+            }
             for (const [art] of tints) release(tintOwners, art, owner);
             if (desaturations !== undefined) {
                 for (const [art] of desaturations) release(tintOwners, art, owner);

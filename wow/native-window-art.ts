@@ -1,9 +1,38 @@
 import type { OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import { asTexture, canAccessRegion } from "./frame-access";
-import type { Frame, Texture } from "./frames";
-import { reveal } from "./native";
+import type { FontString, Frame, Region, Texture } from "./frames";
+import { isSecret, reveal } from "./native";
 import { protect } from "./protect";
+
+/** Visit readable FontStrings owned directly by a native frame, including anonymous regions. */
+export function visitNativeFontStrings(this: void, frame: Frame,
+    visit: (this: void, label: FontString) => Failure | void): Result<boolean> {
+    const walked = protect(() => {
+        if (!canAccessRegion(frame)) return ok(false);
+        for (const raw of [...frame.GetRegions()]) {
+            const label = reveal(raw);
+            if (!canAccessRegion(label)) return ok(false);
+            const isText = reveal(label.IsObjectType("FontString"));
+            if (isText === undefined) return ok(false);
+            if (!isText) continue;
+            const failure = visit(label as FontString);
+            if (failure !== undefined) return failure;
+        }
+        return ok(true);
+    });
+    return walked.ok ? walked.value : walked;
+}
+
+/** Match the current parent of a shared native region. An unreadable owner returns undefined. */
+export function inspectNativeRegionChildOf(this: void, region: Region, owner: Frame): boolean | undefined {
+    const matches = protect(() => {
+        if (!canAccessRegion(region) || !canAccessRegion(owner)) return;
+        const parent = region.GetParent();
+        if (!isSecret(parent)) return reveal(parent) === owner;
+    });
+    if (matches.ok) return matches.value;
+}
 
 function visitTextureArt(root: Frame, matches: (this: void, texture: Texture) => boolean,
     visit: (this: void, texture: Texture) => Failure | void, directChildren: boolean): Result<void> {

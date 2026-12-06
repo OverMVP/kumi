@@ -1,7 +1,8 @@
 import { createRuntime } from "../../src/runtime";
 import type { Button, FontString, Frame, FrameMap, Texture } from "../../wow/frames";
-import { visitNativeTextureAtlases, visitNativeTextureFile, visitNativeTextureLayers } from "../../wow/native-window-art";
-import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface } from "../../wow/native-window-skin";
+import { inspectNativeRegionChildOf, visitNativeFontStrings, visitNativeTextureAtlases, visitNativeTextureFile, visitNativeTextureLayers } from "../../wow/native-window-art";
+import { visitNativeFramePool } from "../../wow/native-frame-pool";
+import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinSurface } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -23,6 +24,7 @@ declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
 declare const TestColumnFace: Texture;
+declare const TestPanelPool: object;
 declare const TestPublicWindow: Frame;
 declare const TestManagedPanel: Frame;
 declare function panelLayoutUpdates(this: void): number;
@@ -196,6 +198,7 @@ loadstring(`
     TestWindow.Border = TestDecoration
     TestWindow.Header = region("Frame", TestWindow)
     TestWindow.Header.Text = TestTitle
+    TestPanelPool = { EnumerateActive = function() return next, { [TestWindow.Header] = true }, nil end }
     TestWindow.children = { TestWindow.Header }
     TestColumnFace = region("Texture", TestWindow.Header)
     TestColumnFace.filePath = "Interface/Stock/Column.blp"
@@ -326,6 +329,35 @@ const fill: NativeSkinSurface = { fill: [0.08, 0.1, 0.12], border: [0.2, 0.4, 0.
 assert(readNativeSkinRegion("Frame", "TestWindow") === TestWindow, "Read the documented native global");
 assert(readNativeSkinRegion("FontString", "Header.Text", TestWindow) === TestTitle, "Read a nested native region");
 assert(readNativeSkinRegion("Texture", "Header.Text", TestWindow) === undefined, "Reject a region of the wrong type");
+assert(inspectNativeRegionChildOf(TestTitle, TestWindow) === true, "Resolve the current native parent of a shared FontString");
+const testHeader = readNativeSkinRegion("Frame", "Header", TestWindow);
+if (testHeader === undefined) error("Could not read the native header");
+assert(inspectNativeRegionChildOf(TestTitle, testHeader) === false, "Distinguish a different owner from an unreadable one");
+const visiblePool = visitNativeFramePool(TestPanelPool, () => undefined, true);
+assert(visiblePool.ok && visiblePool.value, "The known active frames can be fully inspected");
+blockHeader(true);
+assert(inspectNativeRegionChildOf(TestTitle, testHeader) === undefined, "An inaccessible owner gives an unknown result");
+const blockedPool = visitNativeFramePool(TestPanelPool, () => undefined, true);
+assert(blockedPool.ok && !blockedPool.value, "A forbidden active frame makes the pool incomplete");
+blockHeader(false);
+let foundLabels = 0;
+const stockLabels = visitNativeFontStrings(TestWindow, label => {
+    assert(label === TestTitle, "Find only the direct native FontString");
+    foundLabels++;
+});
+assert(stockLabels.ok && stockLabels.value && foundLabels === 1, "Read anonymous native text alongside textures");
+assert(readNativeTextColor(TestTitle) !== undefined, "Read the original ink of a native FontString");
+const originalMarkup = "||cff000000 |cFF000000Topic|r and |cff00ccff|Hquest:1|h[Reward |cFf000000note|r]|h|r";
+const newMarkup = "||cff000000 |cffffffffTopic|r and |cff00ccff|Hquest:1|h[Reward |cffffffffnote|r]|h|r";
+const labelSkin = createNativeWindowSkin(runtime.scope(), undefined, { restoreDocumentTogether: true });
+if (!labelSkin.ok) error("Could not create an inline text owner");
+TestTitle.SetText(originalMarkup);
+assert(labelSkin.value.text(TestTitle, { inlineBlack: [1, 1, 1] }).ok
+    && TestTitle.GetText() === newMarkup, "Lift black markup while preserving links and their colors");
+assert(labelSkin.value.restore().ok && TestTitle.GetText() === originalMarkup, "Restore the original text at release");
+labelSkin.value.text(TestTitle, { inlineBlack: [1, 1, 1] });
+TestTitle.SetText("Native text changed");
+assert(labelSkin.value.restore().ok && TestTitle.GetText() === "Native text changed", "Preserve text updated by the native owner");
 let matchedArt = 0;
 const stockArt = visitNativeTextureAtlases(TestWindow, ["confirmed-stock-border"], art => {
     assert(art === TestDecoration, "Take only the named stock atlas");
