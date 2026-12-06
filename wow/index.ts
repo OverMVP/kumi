@@ -15,9 +15,11 @@ export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorn
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { setTextureAtlas, setTextureFile, setTextureFill } from "./texture-fill";
 export { attachNameplateVisual, isNameplateVisualAvailable, parkNameplateVisual, reparentFrame } from "./reparent-frame";
-export { attachNameplate, isNameplateSurfaceVisible, isStockNameplateCastShown, nameplateHost, nameplateOwnership, nameplateTokens,
+export { attachNameplate, isNameplateSurfaceVisible, isStockNameplateCastShown, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership, nameplateTokens,
     readNameplateVisibility, sameNameplateHost, type NameplateAttachment, type NativeNameplate, type NativeNameplateVisibility } from "./nameplate-host";
 export { observeNameplateDriver } from "./nameplate-driver";
+export { createNameplatesDriver, type NameplatesDriverAdapter, type NameplatesDriverSlot } from "./nameplates-driver";
+export { defaultNameplatesDriverConfig, type NameplatesDriverConfig } from "./nameplates-driver-config";
 export { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
     restoreNameplate, snapshotNameplate, suspendNameplate, type NameplatePaintLayer, type NameplateTakeover } from "./nameplate-takeover";
 export { captureFrameEvents, captureReadableFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, supportedFrameEvents,

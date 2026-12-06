@@ -3,6 +3,7 @@
 
 ## Unreleased
 
+- **Nameplate driver.** A configurable driver owns the visual pool, frame budget, native ownership, discovery retries and stock restoration.
 - **Nameplate adapters.** Find and verify native nameplate hosts, observe the stock driver, and suspend and restore their presentation. Frame event snapshots preserve both unit filters when a replacement returns Blizzard's subscriptions.
 - **Native window paint.** Use a scoped skin for explicitly named Blizzard panels and text buttons. It reuses pixel chrome and restores borrowed decoration, font and text color when the client allows the write.
 - **Equipment levels.** Read effective item levels for inventory slots and the equipped averages for Character and Inspect.
