@@ -19,6 +19,7 @@ type NativeText = FontString | FrameMap["EditBox"];
 type NativeSkinTargets = {
     readonly Frame: Frame;
     readonly Button: Button;
+    readonly CheckButton: FrameMap["CheckButton"];
     readonly DropdownButton: Button;
     readonly Texture: Texture;
     readonly FontString: FontString;

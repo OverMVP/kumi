@@ -4,7 +4,7 @@ import { createRuntime } from "../../src/runtime";
 import type { Frame } from "../../wow/frames";
 import { observeNativePageRows, observeNativeScrollRows, visitNativePageRows, visitNativeScrollRows } from "../../wow/native-scroll-list";
 import { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeSideTabs, paintNativeTabSystem,
-    shadeNativeTabSystem, type NativeTabStyles } from "../../wow/native-tab-skin";
+    shadeNativeCheckTabs, shadeNativeTabSystem, type NativeTabStyles } from "../../wow/native-tab-skin";
 import type { NativeSkinSurface, NativeWindowSkin } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
@@ -21,6 +21,7 @@ declare const NativeLegacyTab: Frame;
 declare const NativeIndexedPanel: Frame;
 declare const NativeIndexedTab: Frame;
 declare const NativeSideTabs: Frame;
+declare const NativeCheckTabWindow: Frame;
 declare function initializeList(this: void): void;
 declare function initializeRow(this: void): void;
 declare function setUnreadableRow(this: void, mode: "row" | "visibility" | "none"): void;
@@ -28,6 +29,7 @@ declare function countListCallbacks(this: void): number;
 declare function turnPage(this: void): void;
 declare function changeSelection(this: void): void;
 declare function attachStockTabArt(this: void): void;
+declare function useNamedCheckTabSelection(this: void): void;
 declare function changeLegacySelection(this: void, unrelated: boolean): void;
 
 loadstring(`
@@ -126,6 +128,28 @@ loadstring(`
     sideTab.Background, sideTab.SelectedTexture = region("Texture", true), region("Texture", false)
     sideTab.Icon = region("Texture", true)
     NativeSideTabs.Tabs = {sideTab}
+
+    NativeCheckTabWindow = region("Frame", true)
+    local checkTab = region("Button", true)
+    checkTab.IsObjectType = function(_, target) return target == "CheckButton" or target == "Button" or target == "Frame" end
+    local function tabTexture(layer, mask)
+        local texture = region("Texture", true)
+        texture.GetDrawLayer = function() return layer, 0 end
+        if mask then texture.IsObjectType = function(_, target) return target == "Texture" or target == "MaskTexture" end end
+        return texture
+    end
+    local base, checked, unavailable, hover = tabTexture("BACKGROUND"), tabTexture("ARTWORK"), tabTexture("ARTWORK"), tabTexture("HIGHLIGHT")
+    checkTab.Icon, checkTab.IconOverlay = tabTexture("ARTWORK"), tabTexture("OVERLAY")
+    local mask = tabTexture("ARTWORK", true)
+    checkTab.GetRegions = function() return base, checked, unavailable, hover, checkTab.Icon, checkTab.IconOverlay, mask end
+    checkTab.GetCheckedTexture = function() return checked end
+    checkTab.GetDisabledCheckedTexture = function() return unavailable end
+    checkTab.GetHighlightTexture = function() return hover end
+    NativeCheckTabWindow.FirstTab = checkTab
+    function useNamedCheckTabSelection()
+        checkTab.GetDisabledCheckedTexture = function() end
+        checkTab.SelectedTexture = unavailable
+    end
 
     function hooksecurefunc(receiver, key, callback)
         if type(receiver) == "string" then callback, key, receiver = key, receiver, _G end
@@ -232,6 +256,13 @@ attachStockTabArt();
 const stock = shadeNativeTabSystem(NativeTabs, skin, fill.fill, fill.border);
 assert(stock.ok && normalTabTints === 3 && activeTabTints === 1 && tints === 6,
     "Shade the native normal, selected and hover faces while leaving the icon alone");
+const checkTabs = shadeNativeCheckTabs(NativeCheckTabWindow, ["FirstTab"], skin, fill.fill, fill.border, [0.7, 0.7, 0.7]);
+assert(checkTabs.ok && normalTabTints === 4 && activeTabTints === 3 && tints === 10,
+    "Shade normal, checked, disabled checked and hover art while preserving icons, overlays and masks");
+useNamedCheckTabSelection();
+const namedCheckTabs = shadeNativeCheckTabs(NativeCheckTabWindow, ["FirstTab"], skin, fill.fill, fill.border, [0.7, 0.7, 0.7]);
+assert(namedCheckTabs.ok && normalTabTints === 5 && activeTabTints === 5 && tints === 14,
+    "Shade the named selected face without a disabled checked texture");
 
 scope.dispose();
 initializeRow();

@@ -2,12 +2,13 @@ import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { RGB } from "../utils";
-import { canAccessRegion, canWriteRegion, readFrameShown } from "./frame-access";
+import { asTexture, canAccessRegion, canWriteRegion, readFrameShown } from "./frame-access";
 import type { Button, FontString, Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
 import { hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";
-import { readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
+import { visitNativeTextureLayers } from "./native-window-art";
+import { inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
 import { protect } from "./protect";
 
 interface SystemTab extends Button {
@@ -41,6 +42,7 @@ const stockTabFaces = [...tabFaces, "LeftHighlight", "MiddleHighlight", "RightHi
 const systemChanges = ["AddTab", "SetTabVisuallySelected", "SetTabEnabled", "SetTabShown"] as const;
 const panelChanges = ["PanelTemplates_SetTab", "PanelTemplates_UpdateTabs"] as const;
 const sideTabAccent = ["SelectedTexture", "HighlightTexture", "TabGlow"] as const;
+const checkTabLayers = ["BACKGROUND", "BORDER", "ARTWORK", "OVERLAY", "HIGHLIGHT"] as const;
 const modeTabFaces = ["Background", "Icon", ...sideTabAccent] as const;
 
 export interface NativeModeTab {
@@ -154,6 +156,37 @@ export function shadeNativeTabSystem(this: void, frame: Frame, skin: NativeWindo
             if (!tinted.ok) return tinted;
         }
     });
+}
+
+/** Recolor named check-button tabs and leave their native icon, overlay and state changes in place. */
+export function shadeNativeCheckTabs(this: void, root: Frame, names: readonly string[], skin: NativeWindowSkin,
+    normal: RGB, active: RGB, hovered: RGB): Result<void> {
+    const painted = protect(() => {
+        for (const name of names as OwnedReadonlyArray<string>) {
+            const tab = readNativeSkinRegion("CheckButton", name, root);
+            if (tab === undefined) continue;
+            const icon = inspectNativeSkinRegion("Texture", "Icon", tab);
+            const overlay = inspectNativeSkinRegion("Texture", "IconOverlay", tab);
+            if (!icon.ok || icon.value === undefined || !overlay.ok) continue;
+            const hover = asTexture(tab.GetHighlightTexture()) ?? readNativeSkinRegion("Texture", "HighlightTexture", tab);
+            const activeFaces = [
+                asTexture(tab.GetCheckedTexture()) ?? false, asTexture(tab.GetDisabledCheckedTexture()) ?? false,
+                readNativeSkinRegion("Texture", "SelectedTexture", tab) ?? false,
+                readNativeSkinRegion("Texture", "TabGlow", tab) ?? false,
+            ];
+            const art = visitNativeTextureLayers(tab, checkTabLayers, texture => {
+                if (texture === icon.value || texture === overlay.value || reveal(texture.IsObjectType("MaskTexture")) !== false) return;
+                let color = normal;
+                if (activeFaces.includes(texture)) color = active;
+                else if (texture === hover) color = hovered;
+                const tint = skin.tint(texture, color, true);
+                if (!tint.ok) return tint;
+            });
+            if (!art.ok) return art;
+        }
+        return ok(undefined);
+    });
+    return painted.ok ? painted.value : painted;
 }
 
 /** Paint named legacy panel tabs, including the selected tab that Blizzard disables. */
