@@ -1,6 +1,6 @@
 import { createRuntime } from "../../src/runtime";
 import type { Button, FontString, Frame, FrameMap, Texture } from "../../wow/frames";
-import { visitNativeTextureAtlases, visitNativeTextureLayers } from "../../wow/native-window-art";
+import { visitNativeTextureAtlases, visitNativeTextureFile, visitNativeTextureLayers } from "../../wow/native-window-art";
 import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
@@ -22,6 +22,7 @@ declare function hidePaintReads(this: void, hidden: boolean): void;
 declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
+declare const TestColumnFace: Texture;
 declare const TestPublicWindow: Frame;
 declare const TestManagedPanel: Frame;
 declare function panelLayoutUpdates(this: void): number;
@@ -112,6 +113,7 @@ loadstring(`
     function methods:GetChildren() return unpack(self.children or {}) end
     function methods:GetDrawLayer() return self.layer or "ARTWORK", 0 end
     function methods:GetAtlas() return self.atlas end
+    function methods:GetTextureFilePath() return self.filePath end
     function methods:GetDesaturation() return self.desaturation or 0 end
     function methods:SetDesaturation(strength) writable(self); self.desaturation = strength end
     function methods:GetFontString() return self.label end
@@ -194,6 +196,17 @@ loadstring(`
     TestWindow.Border = TestDecoration
     TestWindow.Header = region("Frame", TestWindow)
     TestWindow.Header.Text = TestTitle
+    TestWindow.children = { TestWindow.Header }
+    TestColumnFace = region("Texture", TestWindow.Header)
+    TestColumnFace.filePath = "Interface/Stock/Column.blp"
+    local headerIcon = region("Texture", TestWindow.Header)
+    headerIcon.filePath = "Interface/Stock/Arrow.blp"
+    TestWindow.Header.regions = { TestColumnFace, headerIcon }
+    local nestedAddon = region("Frame", TestWindow.Header)
+    local nestedFace = region("Texture", nestedAddon)
+    nestedFace.filePath = TestColumnFace.filePath
+    nestedAddon.regions = { nestedFace }
+    TestWindow.Header.children = { nestedAddon }
     TestDecoration.atlas = "confirmed-stock-border"
     local anonymousBackground = region("Texture", TestWindow)
     anonymousBackground.layer = "BACKGROUND"
@@ -325,6 +338,14 @@ const stockBackground = visitNativeTextureLayers(TestWindow, ["BACKGROUND"], art
     backgroundArt++;
 });
 assert(stockBackground.ok && backgroundArt === 1, "Match the anonymous background directly on the frame");
+let matchingFiles = 0;
+const rootFiles = visitNativeTextureFile(TestWindow, "interface/stock/column", () => { matchingFiles++; });
+assert(rootFiles.ok && matchingFiles === 0, "Keep texture file matching local by default");
+const columnFiles = visitNativeTextureFile(TestWindow, "interface/stock/column", art => {
+    assert(art === TestColumnFace, "Match the exact file, leaving other child and descendant artwork untouched");
+    matchingFiles++;
+}, true);
+assert(columnFiles.ok && matchingFiles === 1, "Include immediate children only when requested");
 assert(readNativeSkinRegion("SimpleHTML", "TestMailBody") === TestMailBody, "Recognize native document regions");
 hideHeadingColor(true);
 const deniedHtml = skin.htmlText(TestMailBody, [1, 1, 1, 1]);

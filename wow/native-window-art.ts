@@ -57,13 +57,13 @@ function fileKey(path: string) {
     return key.endsWith(".blp") || key.endsWith(".tga") ? key.slice(0, -4) : key;
 }
 
-/** Match full, readable texture file paths on the frame itself. */
+/** Match full, readable texture file paths on the frame and optionally its immediate children. */
 export function visitNativeTextureFile(this: void, root: Frame, path: string,
-    visit: (this: void, texture: Texture) => Failure | void): Result<void> {
+    visit: (this: void, texture: Texture) => Failure | void, directChildren = false): Result<void> {
     const key = fileKey(path);
     return visitTextureArt(root, texture => {
         if (typeof reveal(texture.GetTextureFilePath) !== "function" || reveal(texture.GetAtlas()) !== undefined) return false;
         const file = reveal(texture.GetTextureFilePath());
         return typeof file === "string" && fileKey(file) === key;
-    }, visit, false);
+    }, visit, directChildren);
 }
