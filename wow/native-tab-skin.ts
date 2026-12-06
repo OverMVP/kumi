@@ -7,7 +7,7 @@ import type { Button, FontString, Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
 import { hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";
-import { visitNativeTextureLayers } from "./native-window-art";
+import { inspectNativeRegionChildOf, visitNativeTextureLayers } from "./native-window-art";
 import { inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
 import { protect } from "./protect";
 
@@ -145,17 +145,30 @@ export function paintNativeTabSystem(this: void, frame: Frame, skin: NativeWindo
     });
 }
 
+function shadeStockTab(tab: Button, skin: NativeWindowSkin, normal: RGB, active: RGB): Failure | undefined {
+    for (const key of stockTabFaces) {
+        const art = readNativeSkinRegion("Texture", key, tab);
+        if (art === undefined) continue;
+        const color = key.includes("Active") || key === "SelectedHighlight.Highlight" ? active : normal;
+        const tinted = skin.tint(art, color, true);
+        if (!tinted.ok) return tinted;
+    }
+}
+
 /** Shade the native tab faces without replacing their icons, text or anchors. */
 export function shadeNativeTabSystem(this: void, frame: Frame, skin: NativeWindowSkin, normal: RGB, active: RGB): Result<void> {
-    return visitSystemTabs(frame, tab => {
-        for (const key of stockTabFaces) {
-            const art = readNativeSkinRegion("Texture", key, tab);
-            if (art === undefined) continue;
-            const color = key.includes("Active") || key === "SelectedHighlight.Highlight" ? active : normal;
-            const tinted = skin.tint(art, color, true);
-            if (!tinted.ok) return tinted;
-        }
-    });
+    return visitSystemTabs(frame, tab => shadeStockTab(tab, skin, normal, active));
+}
+
+/** Shade explicitly named PanelTabButtonTemplate children, including tabs exposed only as globals. */
+export function shadeNativePanelTabs(this: void, root: Frame, names: readonly string[], skin: NativeWindowSkin, normal: RGB, active: RGB): Result<void> {
+    for (const name of names as OwnedReadonlyArray<string>) {
+        const tab = readNativeSkinRegion("Button", name, root) ?? readNativeSkinRegion("Button", name);
+        if (tab === undefined || inspectNativeRegionChildOf(tab, root) !== true) continue;
+        const failure = shadeStockTab(tab, skin, normal, active);
+        if (failure !== undefined) return failure;
+    }
+    return ok(undefined);
 }
 
 /** Recolor named check-button tabs and leave their native icon, overlay and state changes in place. */

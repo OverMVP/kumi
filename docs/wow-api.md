@@ -186,6 +186,8 @@ Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates
 
 `shadeNativeTabSystem(frame, skin, normal, active)` recolors the stock faces and selected underline of native pooled tabs. Use it with `observeNativeTabSystem` to repaint newly realized tabs. The native icons, labels, anchors and selection remain in place.
 
+`shadeNativePanelTabs(frame, names, skin, normal, active)` tints the authored faces of named legacy tabs, including tabs exposed as globals. It checks direct parentage before tinting and leaves visibility to Blizzard.
+
 `shadeNativeCheckTabs(root, names, skin, normal, active, hovered)` applies a palette to named native check-button tabs. It keeps the original icons, icon overlays and masks, and follows checked state through the existing textures.
 
 Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocumentTogether: true })` for text and decorative paper that need to stay readable together. Its restore checks all document colors and paper paint before writing. `inspectNativeSkinRegion` distinguishes a missing optional role from a secret or inaccessible native region when applying a coordinated skin.

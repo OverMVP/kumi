@@ -4,7 +4,7 @@ import { createRuntime } from "../../src/runtime";
 import type { Frame } from "../../wow/frames";
 import { observeNativePageRows, observeNativeScrollRows, visitNativePageRows, visitNativeScrollRows } from "../../wow/native-scroll-list";
 import { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeSideTabs, paintNativeTabSystem,
-    shadeNativeCheckTabs, shadeNativeTabSystem, type NativeTabStyles } from "../../wow/native-tab-skin";
+    shadeNativeCheckTabs, shadeNativePanelTabs, shadeNativeTabSystem, type NativeTabStyles } from "../../wow/native-tab-skin";
 import type { NativeSkinSurface, NativeWindowSkin } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
@@ -30,6 +30,7 @@ declare function turnPage(this: void): void;
 declare function changeSelection(this: void): void;
 declare function attachStockTabArt(this: void): void;
 declare function useNamedCheckTabSelection(this: void): void;
+declare function attachLegacyTabArt(this: void): void;
 declare function changeLegacySelection(this: void, unrelated: boolean): void;
 
 loadstring(`
@@ -124,6 +125,16 @@ loadstring(`
     function changeLegacySelection(other) PanelTemplates_SetTab(other and {} or NativeLegacyPanel, 1) end
     NativeIndexedTab = tab(0, false, false)
     NativeIndexedPanel = { Tabs = { NativeIndexedTab }, selectedTab = 1, IsForbidden = function() return false end }
+
+    function attachLegacyTabArt()
+        NativeLegacyTab.GetParent = function() return NativeLegacyPanel end
+        NativeLegacyTab.LeftActive = region("Texture", false)
+        NativeLegacyPanel.RelativeTab = tab(2, false, false)
+        NativeLegacyPanel.RelativeTab.GetParent = function() return NativeLegacyPanel end
+        NativeLegacyPanel.RelativeTab.LeftHighlight = region("Texture", false)
+        NativeIndexedTab.GetParent = function() return NativeIndexedPanel end
+        NativeIndexedTab.Left = region("Texture", true)
+    end
 
     NativeSideTabs = region("Frame", true)
     local sideTab = region("Frame", false)
@@ -265,6 +276,10 @@ useNamedCheckTabSelection();
 const namedCheckTabs = shadeNativeCheckTabs(NativeCheckTabWindow, ["FirstTab"], skin, fill.fill, fill.border, [0.7, 0.7, 0.7]);
 assert(namedCheckTabs.ok && normalTabTints === 5 && activeTabTints === 6 && tints === 15,
     "Shade the named selected face without a disabled checked texture");
+attachLegacyTabArt();
+const legacyDark = shadeNativePanelTabs(NativeLegacyPanel, ["NativeLegacyTab", "RelativeTab", "NativeIndexedTab"], skin, fill.fill, fill.border);
+assert(legacyDark.ok && normalTabTints === 6 && activeTabTints === 7 && tints === 17,
+    "Shade related global and relative legacy tabs and skip a global tab owned by another panel");
 
 scope.dispose();
 initializeRow();
