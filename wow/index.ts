@@ -15,6 +15,13 @@ export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorn
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
 export { setTextureAtlas, setTextureFile, setTextureFill } from "./texture-fill";
 export { attachNameplateVisual, isNameplateVisualAvailable, parkNameplateVisual, reparentFrame } from "./reparent-frame";
+export { attachNameplate, isNameplateSurfaceVisible, isStockNameplateCastShown, nameplateHost, nameplateOwnership, nameplateTokens,
+    readNameplateVisibility, sameNameplateHost, type NameplateAttachment, type NativeNameplate, type NativeNameplateVisibility } from "./nameplate-host";
+export { observeNameplateDriver } from "./nameplate-driver";
+export { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
+    restoreNameplate, snapshotNameplate, suspendNameplate, type NameplatePaintLayer, type NameplateTakeover } from "./nameplate-takeover";
+export { captureFrameEvents, captureReadableFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, supportedFrameEvents,
+    supportsWoWEvent, verifyFrameEventsRemoved, type FrameEventSnapshot, type FrameEventSource } from "./frame-events";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
 export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, fillNativeRegion, readNativeAnchor, restoreNativeAnchors,
