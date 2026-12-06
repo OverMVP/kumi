@@ -23,6 +23,7 @@ declare const NativeIndexedTab: Frame;
 declare const NativeSideTabs: Frame;
 declare function initializeList(this: void): void;
 declare function initializeRow(this: void): void;
+declare function setUnreadableRow(this: void, mode: "row" | "visibility" | "none"): void;
 declare function countListCallbacks(this: void): number;
 declare function turnPage(this: void): void;
 declare function changeSelection(this: void): void;
@@ -59,12 +60,14 @@ loadstring(`
 
     local scrollRow = region("Frame", true)
     local hidden = region("Frame", false)
+    local unknownVisibility = region("Frame", secret)
+    local unreadableRow = secret
     local view
     NativeScroll = region("Frame", true)
     function NativeScroll:GetView() return view end
     function NativeScroll:ForEachFrame(visit)
         if not view then error("missing native view") end
-        for _, row in ipairs({scrollRow, hidden, secret}) do
+        for _, row in ipairs({scrollRow, hidden, unreadableRow}) do
             local result = visit(row, secret)
             if result then return result end
         end
@@ -81,6 +84,11 @@ loadstring(`
     local viewCallback = NativeScroll.OnViewInitializedFrame
     function initializeList() view = {} end
     function initializeRow() viewCallback(NativeScroll, scrollRow, secret) end
+    function setUnreadableRow(mode)
+        if mode == "row" then unreadableRow = secret
+        elseif mode == "visibility" then unreadableRow = unknownVisibility
+        else unreadableRow = nil end
+    end
     function countListCallbacks()
         local count = 0
         for _ in pairs(callbacks) do count = count + 1 end
@@ -146,7 +154,19 @@ const list = observeNativeScrollRows(NativeScroll, scope, () => {
 });
 assert(list.ok && list.value && visitNativeScrollRows(NativeScroll, () => { rows++; }).ok && rows === 0,
     "Wait for an initialized native data view");
+const missingView = visitNativeScrollRows(NativeScroll, () => {}, true);
+assert(missingView.ok && !missingView.value, "A missing native view is incomplete");
 initializeList();
+const restrictedRow = visitNativeScrollRows(NativeScroll, () => {}, true);
+assert(restrictedRow.ok && !restrictedRow.value, "A skipped secret row is incomplete");
+setUnreadableRow("visibility");
+const restrictedVisibility = visitNativeScrollRows(NativeScroll, () => {}, true);
+assert(restrictedVisibility.ok && !restrictedVisibility.value, "An unreadable visibility flag is incomplete");
+setUnreadableRow("none");
+let readableRows = 0;
+const complete = visitNativeScrollRows(NativeScroll, () => { readableRows++; }, true);
+assert(complete.ok && complete.value && readableRows === 1, "A readable hidden row does not make the realized view incomplete");
+setUnreadableRow("row");
 const started = os.clock();
 for (let frame = 0; frame < 50; frame++) {
     for (let change = 0; change < 10; change++) initializeRow();
