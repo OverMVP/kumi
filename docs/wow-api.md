@@ -41,6 +41,8 @@ Subscribe from a store or component with `useEvent`, or from a service with `@On
 useEvent("PLAYER_LEVEL_UP", level => { player.value = { ...player.value, level }; });
 ```
 
+When replacing a native visual, capture its subscriptions with `captureFrameEvents(frame, supportedFrameEvents(events))`. The snapshot retains both unit filters. Keep the snapshot through the takeover, remove its registrations with `removeCapturedFrameEvents`, and pass it to `restoreFrameEvents` when releasing the frame. Only apply the snapshot to its original owner. If `captureReadableFrameEvents` reports `complete: false`, keep unknown registrations in place.
+
 ## Secure buttons
 
 Some actions, such as using an item or casting a spell, need a protected button that the player clicks. Bind the action to a button:
