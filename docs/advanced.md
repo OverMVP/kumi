@@ -49,6 +49,23 @@ Use `nameplateHost(unit)` to read the current carrier and stock UnitFrame. A fai
 
 Use `attachNameplate(visual, host)` to center the visual on the carrier and use the stock health anchor when the carrier path is unavailable. Pass the successful attachment to `snapshotNameplate`. Call `suspendNameplate` after the addon surface appears, and use `muteNameplateLayer` as replacements for the aura, cast and control layers become ready. Use `nameplateTakeoverMatches` to decide whether a refreshed host still matches a takeover. On release, park the visual with `parkNameplateVisual` and restore the stock state with `restoreNameplate`. Keep the takeover until restoration succeeds.
 
+### Pooled nameplate driver
+
+Create a driver in a store or component setup. The adapter supplies the slot state, unit data and presentation. The SDK handles discovery, carrier ownership, pooling, frame jobs, retries and restoration. Give each stock plate a single driver. Multiple drivers in the same addon need disjoint eligibility rules.
+
+```ts
+const driver = createNameplatesDriver({
+    createSlot: createVisualSlot,
+    readIdentity: readPlateIdentity,
+    readVisualData: readPlateValue,
+    bindVisual: applyPlateValue,
+}, { poolSize: 24, visibleLimit: 20, attachesPerFrame: 3 });
+```
+
+Render `driver.slots` as a keyed list. Pass the root frame to `driver.bind(slot.index, frame)` and the visible surface to `driver.bindSurface(slot.index, frame)`. Forward the surface's show callback to `driver.presentSurface(slot)`. Call `activate` from the module replacement's `disable` and `deactivate` from its `restore`. The driver clears the slot's owner and visibility on release. The slot's `release` callback clears its presentation data.
+
+The default pool has 40 slots, with up to two attachments per frame and three immediate discovery checks before backoff. Fast and slow retries wait 0.25 and 1 second respectively. The fourth rejected attachment uses the slow timer. `defaultNameplatesDriverConfig` exposes these values. The pool bounds visibility, `visibleLimit` can set a lower ceiling, and `readVisibleLimit` can lower it further from live settings. Configuration is read at creation time.
+
 Use `parkNameplateVisual(frame)` on a hidden visual before returning it to the pool. It clears points and returns the visual to its original parent. If the client rejects that operation, leave the slot unavailable until it can be parked safely.
 
 `hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. On an edit box, `hookScript` also accepts its own scripts, such as `OnEditFocusGained` and `OnEnterPressed`. `hookSecureFunction("ActionButtonDown", handler)` observes a global function. They stop with the scope.

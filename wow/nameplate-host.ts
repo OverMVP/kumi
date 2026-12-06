@@ -206,3 +206,15 @@ export function nameplateOwnership(this: void, host: NativeNameplate): boolean |
     });
     return read.ok ? read.value : undefined;
 }
+
+/** Read a unit token from a native nameplate lifecycle event. */
+export function nameplateEventUnit(this: void, value: unknown): string | undefined {
+    const unit = reveal(value);
+    return typeof unit === "string" && (unit === "player" || unit === "target" || unit.startsWith("nameplate")) ? unit : undefined;
+}
+
+/** Check a readable nameplate unit against a unit token such as target or focus. */
+export function nameplateMatches(this: void, unit: string, other: string): boolean {
+    const matches = protect(() => reveal(api.UnitIsUnit(unit, other)) === true);
+    return matches.ok && matches.value;
+}
