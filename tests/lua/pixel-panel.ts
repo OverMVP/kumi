@@ -81,6 +81,12 @@ panel.apply({ ...style, radius: 4, opacity: 0.75, borderOpacity: 2 });
 check(layerAlpha(host, "BACKGROUND") === 0.75, "Rounded fill pieces use the fill opacity");
 check(layerAlpha(host, "BORDER") === 1, "Rounded outline pieces use the clamped border opacity");
 
+panel.apply({ ...style, borderEdge: "bottom", opacity: 0.3, borderOpacity: 0.7 });
+check(shownTextures(host) === 2, "A bottom divider clears the other edges and rounded corners");
+check(layerAlpha(host, "BORDER") === 0.7, "The bottom divider uses border opacity");
+panel.apply(style);
+check(shownTextures(host) === 5, "A full outline restores the other square edges");
+
 panel.apply({ ...style, opacity: 1, borderOpacity: 0 / 0 });
 check(shownTextures(host) === 0, "An invalid border opacity hides the panel");
 

@@ -71,6 +71,8 @@ function lookupRegion<K extends keyof NativeSkinTargets>(kind: K, path: string, 
 export interface NativeSkinSurface {
     readonly fill: RGB;
     readonly border: RGB;
+    /** Draw a one-pixel divider along the bottom of a square surface. */
+    readonly borderEdge?: "bottom";
     readonly opacity?: number;
     readonly borderOpacity?: number;
     readonly radius?: number;
@@ -338,7 +340,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             setRawField(panelOwners, host, owner);
             entry.style = style;
             entry.width = 0;
-            entry.draw.apply({ width, height, pixel, fill: style.fill, border: style.border, radius: style.radius,
+            entry.draw.apply({ width, height, pixel, fill: style.fill, border: style.border, radius: style.radius, borderEdge: style.borderEdge,
                 opacity: style.opacity, borderOpacity: style.borderOpacity });
             entry.width = width;
             entry.height = height;

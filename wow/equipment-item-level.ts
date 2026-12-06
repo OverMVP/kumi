@@ -28,6 +28,18 @@ export function readEquippedItemLevel(this: void, unit: string, slot: number): n
     if (link !== undefined) return readLinkLevel(link);
 }
 
+/** Read the quality of the equipped item when the client exposes it. Poor quality is zero. */
+export function readEquippedItemQuality(this: void, unit: string, slot: number): number | undefined {
+    const qualityByLink = api.C_Item?.GetItemQualityByID;
+    if (qualityByLink === undefined) return;
+    const link = readInventoryLink(unit, slot);
+    if (link === undefined) return;
+    const [read, rawQuality] = protectNative(qualityByLink, link);
+    if (!read) return;
+    const quality = reveal(rawQuality);
+    if (typeof quality === "number" && Number.isInteger(quality) && quality >= 0) return quality;
+}
+
 function itemLinkName(link: string): string | undefined {
     const opening = link.indexOf("|h[");
     const closing = link.indexOf("]|h");

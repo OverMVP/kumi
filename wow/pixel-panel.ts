@@ -20,6 +20,8 @@ export interface PixelPanelStyle {
     readonly pixel?: number;
     readonly fill: RGB;
     readonly border: RGB;
+    /** Draw only the bottom edge of a square panel. */
+    readonly borderEdge?: "bottom";
     readonly opacity?: number;
     /** Opacity of the one-pixel outline. Defaults to `opacity`. */
     readonly borderOpacity?: number;
@@ -87,16 +89,23 @@ function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: voi
         const w = snapPixel(width, pixel);
         const h = snapPixel(height, pixel);
         const deviceRadius = Math.min(Math.floor(Math.min(w, h) / (2 * pixel)), Math.round(radius / pixel));
-        const cornerArt = deviceRadius > 0 ? resolveCorner?.(deviceRadius) : undefined;
+        const bottomOnly = options.borderEdge === "bottom";
+        const cornerArt = !bottomOnly && deviceRadius > 0 ? resolveCorner?.(deviceRadius) : undefined;
         const r = cornerArt === undefined ? 0 : deviceRadius * pixel;
         const spanX = w - 2 * r;
         const spanY = h - 2 * r;
         solid(body, fill, alpha, 0, r, w, spanY);
-        solid(edges[0], border, lineAlpha, r, 0, spanX, pixel);
         solid(edges[1], border, lineAlpha, r, h - pixel, spanX, pixel);
-        const insetY = Math.max(pixel, r);
-        solid(edges[2], border, lineAlpha, 0, insetY, pixel, h - 2 * insetY);
-        solid(edges[3], border, lineAlpha, w - pixel, insetY, pixel, h - 2 * insetY);
+        if (bottomOnly) {
+            edges[0].Hide();
+            edges[2].Hide();
+            edges[3].Hide();
+        } else {
+            solid(edges[0], border, lineAlpha, r, 0, spanX, pixel);
+            const insetY = Math.max(pixel, r);
+            solid(edges[2], border, lineAlpha, 0, insetY, pixel, h - 2 * insetY);
+            solid(edges[3], border, lineAlpha, w - pixel, insetY, pixel, h - 2 * insetY);
+        }
 
         let rounded = layers.rounded;
         if (cornerArt === undefined) {
