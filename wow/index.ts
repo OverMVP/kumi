@@ -117,7 +117,8 @@ export { createNativeGameMenuLayout, markGameMenuDecoration, type GameMenuLayout
 export { observeNativePageRows, observeNativeMinimalScrollbar, observeNativeScrollRows, paintNativeMinimalScrollbar, visitNativePageRows,
     visitNativeScrollRows } from "./native-scroll-list";
 export { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeTabSystem,
-    paintNativeModeTab, paintNativeSideTabs, readNativeModeTabs, type NativeModeTab, type NativeTabAppearance, type NativeTabStyles } from "./native-tab-skin";
+    paintNativeModeTab, paintNativeSideTabs, readNativeModeTabs, shadeNativeTabSystem,
+    type NativeModeTab, type NativeTabAppearance, type NativeTabStyles } from "./native-tab-skin";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";

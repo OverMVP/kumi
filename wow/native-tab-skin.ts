@@ -1,6 +1,7 @@
 import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
+import type { RGB } from "../utils";
 import { canAccessRegion, canWriteRegion, readFrameShown } from "./frame-access";
 import type { Button, FontString, Frame } from "./frames";
 import { rawField } from "./lua-table";
@@ -36,6 +37,7 @@ const tabFaces = [
     "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive",
     "LeftDisabled", "MiddleDisabled", "RightDisabled", "SquareBackground", "SquareBackgroundActive", "SquareBackgroundActiveGlow",
 ] as const;
+const stockTabFaces = [...tabFaces, "LeftHighlight", "MiddleHighlight", "RightHighlight"] as const;
 const systemChanges = ["AddTab", "SetTabVisuallySelected", "SetTabEnabled", "SetTabShown"] as const;
 const panelChanges = ["PanelTemplates_SetTab", "PanelTemplates_UpdateTabs"] as const;
 const sideTabAccent = ["SelectedTexture", "HighlightTexture", "TabGlow"] as const;
@@ -114,9 +116,8 @@ function paintTab(tab: Button, selected: boolean, skin: NativeWindowSkin, styles
     }
 }
 
-/** Paint Blizzard's pooled TabSystem buttons using their public selection state. */
-export function paintNativeTabSystem(this: void, frame: Frame, skin: NativeWindowSkin, styles: NativeTabStyles): Result<void> {
-    const painted = protect(() => {
+function visitSystemTabs(frame: Frame, visit: (this: void, tab: SystemTab) => Failure | undefined): Result<void> {
+    const visited = protect(() => {
         if (!canAccessRegion(frame)) return;
         const system = frame as TabSystem;
         if (typeof reveal(system.GetTabButton) !== "function") return;
@@ -125,14 +126,34 @@ export function paintNativeTabSystem(this: void, frame: Frame, skin: NativeWindo
             const tab = reveal(system.GetTabButton(id));
             if (tab === undefined) return;
             id++;
-            if (!canAccessRegion(tab) || typeof reveal(tab.IsSelected) !== "function") continue;
-            const selected = reveal(tab.IsSelected());
-            if (typeof selected !== "boolean") continue;
-            const failure = paintTab(tab, selected, skin, styles);
+            if (!canAccessRegion(tab)) continue;
+            const failure = visit(tab);
             if (failure !== undefined) return failure;
         }
     });
-    return painted.ok ? painted.value ?? ok(undefined) : painted;
+    return visited.ok ? visited.value ?? ok(undefined) : visited;
+}
+
+/** Paint Blizzard's pooled TabSystem buttons using their public selection state. */
+export function paintNativeTabSystem(this: void, frame: Frame, skin: NativeWindowSkin, styles: NativeTabStyles): Result<void> {
+    return visitSystemTabs(frame, tab => {
+        if (typeof reveal(tab.IsSelected) !== "function") return;
+        const selected = reveal(tab.IsSelected());
+        if (typeof selected === "boolean") return paintTab(tab, selected, skin, styles);
+    });
+}
+
+/** Shade the native tab faces without replacing their icons, text or anchors. */
+export function shadeNativeTabSystem(this: void, frame: Frame, skin: NativeWindowSkin, normal: RGB, active: RGB): Result<void> {
+    return visitSystemTabs(frame, tab => {
+        for (const key of stockTabFaces) {
+            const art = readNativeSkinRegion("Texture", key, tab);
+            if (art === undefined) continue;
+            const color = key.includes("Active") ? active : normal;
+            const tinted = skin.tint(art, color, true);
+            if (!tinted.ok) return tinted;
+        }
+    });
 }
 
 /** Paint named legacy panel tabs, including the selected tab that Blizzard disables. */

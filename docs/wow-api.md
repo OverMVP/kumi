@@ -178,6 +178,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates with anonymous decorations. It visits only that frame's textures on the requested draw layers. `skin.tint(texture, color, true)` applies a vertex tint and fully desaturates it when the client exposes a readable desaturation amount. It restores both properties if the skin still owns them.
 
+`shadeNativeTabSystem(frame, skin, normal, active)` recolors the stock faces of native pooled tabs. Use it with `observeNativeTabSystem` to repaint newly realized tabs. The native icons, labels, anchors and selection remain in place.
+
 Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocumentTogether: true })` for text and decorative paper that need to stay readable together. Its restore checks all document colors and paper paint before writing. `inspectNativeSkinRegion` distinguishes a missing optional role from a secret or inaccessible native region when applying a coordinated skin.
 
 `skin.place(frame, { anchors })` replaces a frame's anchor set and restores the original set when the skin releases it. Use this for sizes driven by two anchors and pass either `anchor` or `anchors`. `skin.caption(frame, value, style)` draws reusable, centered text with no hit area. `readNativeModeTabs(strip)` reads visible mode tabs in stock order, with their localized labels and current selection. `paintNativeModeTab(tab, skin, styles)` paints the label and selected face on the original tab.
