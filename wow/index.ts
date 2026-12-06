@@ -118,7 +118,7 @@ export { observeNativePageRows, observeNativeMinimalScrollbar, observeNativeScro
     visitNativeScrollRows } from "./native-scroll-list";
 export { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeTabSystem,
     paintNativeModeTab, paintNativeSideTabs, readNativeModeTabs, shadeNativeTabSystem,
-    shadeNativeCheckTabs, type NativeModeTab, type NativeTabAppearance, type NativeTabStyles } from "./native-tab-skin";
+    shadeNativeCheckTabs, shadeNativePanelTabs, type NativeModeTab, type NativeTabAppearance, type NativeTabStyles } from "./native-tab-skin";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
