@@ -4,7 +4,7 @@ import { createRuntime } from "../../src/runtime";
 import type { Frame } from "../../wow/frames";
 import { observeNativePageRows, observeNativeScrollRows, visitNativePageRows, visitNativeScrollRows } from "../../wow/native-scroll-list";
 import { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeSideTabs, paintNativeTabSystem,
-    type NativeTabStyles } from "../../wow/native-tab-skin";
+    shadeNativeTabSystem, type NativeTabStyles } from "../../wow/native-tab-skin";
 import type { NativeSkinSurface, NativeWindowSkin } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
@@ -26,6 +26,7 @@ declare function initializeRow(this: void): void;
 declare function countListCallbacks(this: void): number;
 declare function turnPage(this: void): void;
 declare function changeSelection(this: void): void;
+declare function attachStockTabArt(this: void): void;
 declare function changeLegacySelection(this: void, unrelated: boolean): void;
 
 loadstring(`
@@ -98,6 +99,11 @@ loadstring(`
         NativeFirstTab.selected, NativeSecondTab.selected = id == 1, id == 2
     end
     function changeSelection() NativeTabs:SetTabVisuallySelected(2) end
+    function attachStockTabArt()
+        NativeFirstTab.LeftActive = region("Texture", true)
+        NativeFirstTab.LeftHighlight = region("Texture", true)
+        NativeFirstTab.Icon = region("Texture", true)
+    end
 
     NativeLegacyPanel = region("Frame", true)
     NativeLegacyTab = tab(1, false, false)
@@ -165,6 +171,8 @@ const tabs: NativeTabStyles = {
 const drawn = ownedMap<Frame, NativeSkinSurface>();
 let art = 0;
 let tints = 0;
+let normalTabTints = 0;
+let activeTabTints = 0;
 const skin: NativeWindowSkin = {
     caption: () => ok(false),
     control: () => ok(false),
@@ -172,7 +180,13 @@ const skin: NativeWindowSkin = {
     panel: (frame, style) => { drawn.set(frame, style); return ok(true); },
     fade: () => { art++; return ok(true); },
     button: () => ok(false), iconButton: () => ok(false), text: () => ok(true), htmlText: () => ok(true),
-    tint: () => { tints++; return ok(true); }, restore: () => ok(true),
+    tint: (_art, color, desaturate) => {
+        tints++;
+        if (desaturate === true && color === fill.fill) normalTabTints++;
+        if (desaturate === true && color === fill.border) activeTabTints++;
+        return ok(true);
+    },
+    restore: () => ok(true),
 };
 let tabChanges = 0;
 const modern = observeNativeTabSystem(NativeTabs, scope, () => { tabChanges++; });
@@ -194,6 +208,10 @@ assert(paintNativePanelTabs(NativeIndexedPanel, ["NativeIndexedTab"], skin, tabs
     && drawn.get(NativeIndexedTab) === tabs.active.surface, "Follow the native tab array when indexed buttons have no frame ID");
 assert(paintNativeSideTabs(NativeSideTabs, skin, tabs).ok && tints === 2,
     "Tint both state textures of a side tab while preserving its icon and visibility");
+attachStockTabArt();
+const stock = shadeNativeTabSystem(NativeTabs, skin, fill.fill, fill.border);
+assert(stock.ok && normalTabTints === 3 && activeTabTints === 1 && tints === 6,
+    "Shade the native normal, selected and hover faces while leaving the icon alone");
 
 scope.dispose();
 initializeRow();
