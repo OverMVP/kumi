@@ -95,7 +95,7 @@ export interface NativeWindowSkin {
     control(this: void, control: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions, selected?: boolean): Result<boolean>;
     place(this: void, control: Frame | Texture | FontString, placement: NativeControlPlacement): Result<boolean>;
     fade(this: void, art: Frame | Texture): Result<boolean>;
-    tint(this: void, art: Texture, color: RGB): Result<boolean>;
+    tint(this: void, art: Texture, color: RGB, desaturate?: true): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
     caption(this: void, host: Frame, value: string, style: NativeSkinText): Result<boolean>;
     htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean>;
@@ -197,6 +197,12 @@ function readVertex(art: Texture): RGBA | undefined {
     return readColor(r, g, b, a);
 }
 
+function readDesaturation(art: Texture) {
+    if (typeof reveal(art.GetDesaturation) !== "function" || typeof reveal(art.SetDesaturation) !== "function") return;
+    const strength = reveal(art.GetDesaturation());
+    if (typeof strength === "number" && Number.isFinite(strength)) return strength;
+}
+
 function sameInk(current: Readonly<RGBA> | undefined, previous: Readonly<RGBA>): boolean {
     return current !== undefined && current[0] === previous[0] && current[1] === previous[1] && current[2] === previous[2] && current[3] === previous[3];
 }
@@ -217,6 +223,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const fonts = ownedMap<NativeText, PaintChange<Font>>();
     const inks = ownedMap<NativeText, PaintChange<Readonly<RGBA>>>();
     const tints = ownedMap<Texture, PaintChange<RGBA>>();
+    let desaturations: OwnedMap<Texture, PaintChange<number>> | undefined;
     const htmlInks = ownedMap<NativeHtml, HtmlPaint>();
     let active = true;
     let chrome: ReturnType<typeof createNativeButtonChrome> | undefined;
@@ -318,19 +325,29 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         });
     }
 
-    function tint(this: void, art: Texture, color: RGB): Result<boolean> {
+    function tint(this: void, art: Texture, color: RGB, desaturate?: true): Result<boolean> {
         return protect(() => {
             if (!active || !canChange(art) || !available(tintOwners, art, owner)) return false;
             const current = readVertex(art);
             if (current === undefined) return false;
-            if (sameTint(current, color)) return true;
-            const previous = tints.get(art);
-            const original = previous !== undefined && sameTint(current, previous.applied) ? previous.original : current;
-            const next: RGBA = [color[0], color[1], color[2], current[3]];
-            setRawField(tintOwners, art, owner);
-            tints.set(art, { original, applied: next });
-            art.SetVertexColor(next[0], next[1], next[2], next[3]);
-            tints.set(art, { original, applied: readVertex(art) ?? next });
+            if (!sameTint(current, color)) {
+                const previous = tints.get(art);
+                const original = previous !== undefined && sameTint(current, previous.applied) ? previous.original : current;
+                const next: RGBA = [color[0], color[1], color[2], current[3]];
+                setRawField(tintOwners, art, owner);
+                tints.set(art, { original, applied: next });
+                art.SetVertexColor(next[0], next[1], next[2], next[3]);
+                tints.set(art, { original, applied: readVertex(art) ?? next });
+            }
+            if (desaturate === true) {
+                const strength = readDesaturation(art);
+                if (strength !== undefined && strength !== 1) {
+                    desaturations ??= ownedMap<Texture, PaintChange<number>>();
+                    setRawField(tintOwners, art, owner);
+                    desaturations.set(art, { original: strength, applied: 1 });
+                    art.SetDesaturation(1);
+                }
+            }
             return true;
         });
     }
@@ -516,6 +533,14 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             if (rawField(artOwners, region) !== owner) continue;
             if (!canChange(region) || typeof reveal(region.GetAlpha()) !== "number") return false;
         }
+        for (const [art] of tints) {
+            if (!canChange(art) || readVertex(art) === undefined) return false;
+        }
+        if (desaturations !== undefined) {
+            for (const [art] of desaturations) {
+                if (!canChange(art) || readDesaturation(art) === undefined) return false;
+            }
+        }
         for (const [label] of inks) {
             if (!canChange(label) || readInk(label) === undefined) return false;
         }
@@ -600,12 +625,24 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 if (current === undefined) { deferred = true; continue; }
                 if (sameTint(current, applied)) art.SetVertexColor(original[0], original[1], original[2], current[3]);
             }
+            if (desaturations !== undefined) {
+                for (const [art, { original, applied }] of desaturations) {
+                    if (!canChange(art)) { deferred = true; continue; }
+                    const current = readDesaturation(art);
+                    if (current === undefined) { deferred = true; continue; }
+                    if (current === applied) art.SetDesaturation(original);
+                }
+            }
             if (deferred) return false;
             for (const [host] of panels) release(panelOwners, host, owner);
             for (const [region] of alphas) release(artOwners, region, owner);
             for (const [label] of fonts) release(textOwners, label, owner);
             for (const [label] of inks) release(textOwners, label, owner);
             for (const [art] of tints) release(tintOwners, art, owner);
+            if (desaturations !== undefined) {
+                for (const [art] of desaturations) release(tintOwners, art, owner);
+                desaturations.clear();
+            }
             for (const [html] of htmlInks) release(htmlOwners, html, owner);
             if (captions !== undefined) {
                 for (const [host] of captions) release(captionOwners, host, owner);

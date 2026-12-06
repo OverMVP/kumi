@@ -109,7 +109,7 @@ export { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, 
 export type { NativeButtonChromeOptions, NativeButtonChromeStyle } from "./native-button-chrome";
 export type { NativeControlPlacement } from "./native-control-placement";
 export { visitNativeFramePool } from "./native-frame-pool";
-export { visitNativeTextureAtlases, visitNativeTextureFile } from "./native-window-art";
+export { visitNativeTextureAtlases, visitNativeTextureFile, visitNativeTextureLayers } from "./native-window-art";
 export { readEquippedItem, readEquippedItemLevel, readPlayerEquippedItemLevel, readInspectEquippedItemLevel } from "./equipment-item-level";
 export { closeGameMenu, createGameMenuButtonPaint, observeGameMenuLayout, readGameMenuButtonHeight, readGameMenuFooterClearance,
     visitGameMenuButtons, type GameMenuButtonStyles, type PaintGameMenuButtons } from "./game-menu";

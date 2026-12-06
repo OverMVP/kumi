@@ -1,6 +1,6 @@
 import { createRuntime } from "../../src/runtime";
 import type { Button, FontString, Frame, FrameMap, Texture } from "../../wow/frames";
-import { visitNativeTextureAtlases } from "../../wow/native-window-art";
+import { visitNativeTextureAtlases, visitNativeTextureLayers } from "../../wow/native-window-art";
 import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface } from "../../wow/native-window-skin";
 
 declare function error(this: void, message: string): never;
@@ -110,7 +110,10 @@ loadstring(`
     end
     function methods:GetRegions() return unpack(self.regions or {}) end
     function methods:GetChildren() return unpack(self.children or {}) end
+    function methods:GetDrawLayer() return self.layer or "ARTWORK", 0 end
     function methods:GetAtlas() return self.atlas end
+    function methods:GetDesaturation() return self.desaturation or 0 end
+    function methods:SetDesaturation(strength) writable(self); self.desaturation = strength end
     function methods:GetFontString() return self.label end
     function methods:SetTextColor(r, g, b, a)
         writable(self)
@@ -192,7 +195,9 @@ loadstring(`
     TestWindow.Header = region("Frame", TestWindow)
     TestWindow.Header.Text = TestTitle
     TestDecoration.atlas = "confirmed-stock-border"
-    TestWindow.regions = { TestDecoration, region("Texture", TestWindow), TestTitle }
+    local anonymousBackground = region("Texture", TestWindow)
+    anonymousBackground.layer = "BACKGROUND"
+    TestWindow.regions = { TestDecoration, anonymousBackground, TestTitle }
     TestPublicWindow = region("Frame", nil, false)
     TestManagedPanel = region("Frame", nil, false)
     TestManagedPanel.width = 338
@@ -314,6 +319,12 @@ const stockArt = visitNativeTextureAtlases(TestWindow, ["confirmed-stock-border"
     matchedArt++;
 }, true);
 assert(stockArt.ok && matchedArt === 1, "Leave unrelated regions and controls untouched");
+let backgroundArt = 0;
+const stockBackground = visitNativeTextureLayers(TestWindow, ["BACKGROUND"], art => {
+    assert(art !== TestDecoration, "Do not select a texture on the artwork layer");
+    backgroundArt++;
+});
+assert(stockBackground.ok && backgroundArt === 1, "Match the anonymous background directly on the frame");
 assert(readNativeSkinRegion("SimpleHTML", "TestMailBody") === TestMailBody, "Recognize native document regions");
 hideHeadingColor(true);
 const deniedHtml = skin.htmlText(TestMailBody, [1, 1, 1, 1]);
@@ -410,6 +421,14 @@ const tintRestored = other.restore();
 const [restoredTint, , , restoredTintAlpha] = TestDecoration.GetVertexColor();
 assert(tintRestored.ok && tintRestored.value && restoredTint === 0.8 && restoredTintAlpha === 0.35,
     "Restore only RGB when native state changes alpha");
+
+TestDecoration.SetDesaturation(0.25);
+const shaded = other.tint(TestDecoration, [0.35, 0.35, 0.35], true);
+assert(shaded.ok && shaded.value && TestDecoration.GetDesaturation() === 1, "Desaturate native art with the owned vertex tint");
+assert(other.restore().ok && TestDecoration.GetDesaturation() === 0.25, "Restore the stock amount of desaturation");
+assert(other.tint(TestDecoration, [0.35, 0.35, 0.35], true).ok, "Shade again after releasing the art");
+TestDecoration.SetDesaturation(0.4);
+assert(other.restore().ok && TestDecoration.GetDesaturation() === 0.4, "Keep desaturation changed by another owner");
 
 assert(other.fade(TestDecoration).ok && other.text(TestTitle, { font: "Kumi.ttf", color: [1, 1, 1, 1] }).ok,
     "Apply a fresh skin after restoration");
