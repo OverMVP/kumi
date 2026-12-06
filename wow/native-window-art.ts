@@ -40,6 +40,18 @@ export function visitNativeTextureAtlases(this: void, root: Frame, atlases: read
     }, visit, directChildren);
 }
 
+type NativeTextureLayer = ReturnType<Texture["GetDrawLayer"]>[0];
+
+/** Visit the frame's own accessible textures on the requested draw layers, including anonymous regions. */
+export function visitNativeTextureLayers(this: void, root: Frame, layers: readonly NativeTextureLayer[],
+    visit: (this: void, texture: Texture) => Failure | void): Result<void> {
+    return visitTextureArt(root, texture => {
+        const [rawLayer] = texture.GetDrawLayer();
+        const layer = reveal(rawLayer);
+        return layer !== undefined && (layers as OwnedReadonlyArray<NativeTextureLayer>).includes(layer);
+    }, visit, false);
+}
+
 function fileKey(path: string) {
     const key = path.toLowerCase().split("/").join("\\");
     return key.endsWith(".blp") || key.endsWith(".tga") ? key.slice(0, -4) : key;
