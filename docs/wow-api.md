@@ -180,6 +180,8 @@ Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates
 
 `visitNativeTextureFile(frame, path, visit, true)` includes textures owned by immediate child frames. Omit the final argument to match only the given frame. It matches the confirmed file path and skips atlases, so it can shade column header chrome without affecting a separate sort arrow.
 
+`visitNativeFontStrings(frame, visit)` yields the frame's direct FontStrings, including anonymous regions. A false result means some regions were unreadable. Use `inspectNativeRegionChildOf(label, frame)` to check the current owner of shared text and `readNativeTextColor(label)` to read its RGBA ink. An unreadable parent returns `undefined`. `visitNativeFramePool(pool, visit, true)` reports whether it could visit every active entry. The optional `inlineBlack` RGB on a text style replaces opaque black color tags in FontStrings. The skin restores the original string if the native label still holds its painted value.
+
 `shadeNativeTabSystem(frame, skin, normal, active)` recolors the stock faces of native pooled tabs. Use it with `observeNativeTabSystem` to repaint newly realized tabs. The native icons, labels, anchors and selection remain in place.
 
 Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocumentTogether: true })` for text and decorative paper that need to stay readable together. Its restore checks all document colors and paper paint before writing. `inspectNativeSkinRegion` distinguishes a missing optional role from a secret or inaccessible native region when applying a coordinated skin.
