@@ -178,6 +178,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates with anonymous decorations. It visits only that frame's textures on the requested draw layers. `skin.tint(texture, color, true)` applies a vertex tint and fully desaturates it when the client exposes a readable desaturation amount. It restores both properties if the skin still owns them.
 
+`skin.tint(texture, factors, "multiply")` applies per-channel factors to the native vertex color. It retains alpha and desaturation, uses the original color when repainting, and picks up a new baseline when the client changes the tint.
+
 `visitNativeTextureFile(frame, path, visit, true)` includes textures owned by immediate child frames. Omit the final argument to match only the given frame. It matches the confirmed file path and skips atlases, so it can shade column header chrome without affecting a separate sort arrow.
 
 `visitNativeFontStrings(frame, visit)` yields the frame's direct FontStrings, including anonymous regions. A false result means some regions were unreadable. Use `inspectNativeRegionChildOf(label, frame)` to check the current owner of shared text and `readNativeTextColor(label)` to read its RGBA ink. An unreadable parent returns `undefined`. `visitNativeFramePool(pool, visit, true)` reports whether it could visit every active entry. The optional `inlineBlack` RGB on a text style replaces opaque black color tags in FontStrings. The skin restores the original string if the native label still holds its painted value.
