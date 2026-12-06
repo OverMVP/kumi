@@ -93,7 +93,7 @@ export interface NativeWindowSkin {
     button(this: void, control: Button, surface: NativeSkinSurface, label: NativeSkinText): Result<boolean>;
     iconButton(this: void, control: Button, surface: NativeSkinSurface, glyph: NativeSkinGlyph): Result<boolean>;
     control(this: void, control: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions, selected?: boolean): Result<boolean>;
-    place(this: void, control: Frame | Texture, placement: NativeControlPlacement): Result<boolean>;
+    place(this: void, control: Frame | Texture | FontString, placement: NativeControlPlacement): Result<boolean>;
     fade(this: void, art: Frame | Texture): Result<boolean>;
     tint(this: void, art: Texture, color: RGB): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
@@ -223,7 +223,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     let placements: ReturnType<typeof createNativeControlPlacement> | undefined;
     let captions: OwnedMap<Frame, FontString> | undefined;
 
-    function place(this: void, frame: Frame | Texture, geometry: NativeControlPlacement): Result<boolean> {
+    function place(this: void, frame: Frame | Texture | FontString, geometry: NativeControlPlacement): Result<boolean> {
         if (!active || !scope.isActive()) return ok(false);
         placements ??= createNativeControlPlacement(region => canChange(region));
         return placements.place(frame, geometry);

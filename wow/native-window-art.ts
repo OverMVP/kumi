@@ -5,16 +5,13 @@ import type { Frame, Texture } from "./frames";
 import { reveal } from "./native";
 import { protect } from "./protect";
 
-/** Match documented native atlas art, including templates with no parentKey for the texture. */
-export function visitNativeTextureAtlases(this: void, root: Frame, atlases: readonly string[],
-    visit: (this: void, texture: Texture) => Failure | void, directChildren = false): Result<void> {
+function visitTextureArt(root: Frame, matches: (this: void, texture: Texture) => boolean,
+    visit: (this: void, texture: Texture) => Failure | void, directChildren: boolean): Result<void> {
     function scan(this: void, frame: Frame): Failure | undefined {
         if (!canAccessRegion(frame)) return;
         for (const raw of [...frame.GetRegions()]) {
             const texture = asTexture(raw);
-            if (texture === undefined) continue;
-            const atlas = reveal(texture.GetAtlas());
-            if (typeof atlas !== "string" || !(atlases as OwnedReadonlyArray<string>).includes(atlas)) continue;
+            if (texture === undefined || !matches(texture)) continue;
             const failure = visit(texture);
             if (failure !== undefined) return failure;
         }
@@ -32,4 +29,29 @@ export function visitNativeTextureAtlases(this: void, root: Frame, atlases: read
         }
     });
     return walked.ok ? walked.value ?? ok(undefined) : walked;
+}
+
+/** Match documented native atlas art, including templates with no parentKey for the texture. */
+export function visitNativeTextureAtlases(this: void, root: Frame, atlases: readonly string[],
+    visit: (this: void, texture: Texture) => Failure | void, directChildren = false): Result<void> {
+    return visitTextureArt(root, texture => {
+        const atlas = reveal(texture.GetAtlas());
+        return typeof atlas === "string" && (atlases as OwnedReadonlyArray<string>).includes(atlas);
+    }, visit, directChildren);
+}
+
+function fileKey(path: string) {
+    const key = path.toLowerCase().split("/").join("\\");
+    return key.endsWith(".blp") || key.endsWith(".tga") ? key.slice(0, -4) : key;
+}
+
+/** Match full, readable texture file paths on the frame itself. */
+export function visitNativeTextureFile(this: void, root: Frame, path: string,
+    visit: (this: void, texture: Texture) => Failure | void): Result<void> {
+    const key = fileKey(path);
+    return visitTextureArt(root, texture => {
+        if (typeof reveal(texture.GetTextureFilePath) !== "function" || reveal(texture.GetAtlas()) !== undefined) return false;
+        const file = reveal(texture.GetTextureFilePath());
+        return typeof file === "string" && fileKey(file) === key;
+    }, visit, false);
 }
