@@ -30,21 +30,33 @@ const thumbArt = ["Track.Thumb.Begin", "Track.Thumb.Middle", "Track.Thumb.End"] 
 const stepperArt = ["Back.Texture", "Forward.Texture"] as const;
 const initializedEvent = "OnInitializedFrame";
 
+type VisitScrollRow = (this: void, row: Frame) => Failure | void;
+
 /** Visit the realized native rows without reading or changing the data provider. */
-export function visitNativeScrollRows(this: void, frame: Frame, visit: (this: void, row: Frame) => Failure | void): Result<void> {
+export function visitNativeScrollRows(this: void, frame: Frame, visit: VisitScrollRow): Result<void>;
+/** Report false when the view, a row or its visibility is unreadable. */
+export function visitNativeScrollRows(this: void, frame: Frame, visit: VisitScrollRow, requireComplete: true): Result<boolean>;
+export function visitNativeScrollRows(this: void, frame: Frame, visit: VisitScrollRow, requireComplete = false): Result<boolean | void> {
     const visited = protect(() => {
         if (!canAccessRegion(frame)) return;
         const list = frame as ScrollList;
         if (typeof reveal(list.GetView) !== "function" || typeof reveal(list.ForEachFrame) !== "function") return;
         const view = reveal(list.GetView());
         if (typeof view !== "object" || view === null) return;
-        return list.ForEachFrame(raw => {
+        let complete = true;
+        const failure = list.ForEachFrame(raw => {
             const row = reveal(raw);
-            if (!canAccessRegion(row) || reveal(row.IsShown()) !== true) return;
-            return visit(row);
+            if (!canAccessRegion(row)) {
+                complete = false;
+                return;
+            }
+            const shown = reveal(row.IsShown());
+            if (shown === true) return visit(row);
+            if (shown === undefined) complete = false;
         });
+        return failure ?? (requireComplete ? ok(complete) : undefined);
     });
-    return visited.ok ? visited.value ?? ok(undefined) : visited;
+    return visited.ok ? visited.value ?? ok(requireComplete ? false : undefined) : visited;
 }
 
 /** Invalidate decoration after native initialization and on showing the list again. */
