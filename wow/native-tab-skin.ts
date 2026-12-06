@@ -38,7 +38,7 @@ const tabFaces = [
     "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive",
     "LeftDisabled", "MiddleDisabled", "RightDisabled", "SquareBackground", "SquareBackgroundActive", "SquareBackgroundActiveGlow",
 ] as const;
-const stockTabFaces = [...tabFaces, "LeftHighlight", "MiddleHighlight", "RightHighlight"] as const;
+const stockTabFaces = [...tabFaces, "LeftHighlight", "MiddleHighlight", "RightHighlight", "SelectedHighlight.Highlight"] as const;
 const systemChanges = ["AddTab", "SetTabVisuallySelected", "SetTabEnabled", "SetTabShown"] as const;
 const panelChanges = ["PanelTemplates_SetTab", "PanelTemplates_UpdateTabs"] as const;
 const sideTabAccent = ["SelectedTexture", "HighlightTexture", "TabGlow"] as const;
@@ -151,7 +151,7 @@ export function shadeNativeTabSystem(this: void, frame: Frame, skin: NativeWindo
         for (const key of stockTabFaces) {
             const art = readNativeSkinRegion("Texture", key, tab);
             if (art === undefined) continue;
-            const color = key.includes("Active") ? active : normal;
+            const color = key.includes("Active") || key === "SelectedHighlight.Highlight" ? active : normal;
             const tinted = skin.tint(art, color, true);
             if (!tinted.ok) return tinted;
         }
