@@ -6,17 +6,49 @@ function itemLevel(value: unknown): number | undefined {
     if (typeof level === "number" && Number.isFinite(level) && level > 0) return level;
 }
 
-/** Read the effective item level of the item currently equipped in this inventory slot. */
-export function readEquippedItemLevel(this: void, unit: string, slot: number): number | undefined {
+function readInventoryLink(unit: string, slot: number): string | undefined {
     const inventoryLink = api.GetInventoryItemLink;
-    const detailedLevel = api.C_Item?.GetDetailedItemLevelInfo;
-    if (inventoryLink === undefined || detailedLevel === undefined) return;
+    if (inventoryLink === undefined) return;
     const [linked, item] = protectNative(inventoryLink, unit, slot);
     if (!linked) return;
     const link = reveal(item);
-    if (typeof link !== "string" || link.length === 0) return;
+    if (typeof link === "string" && link.length > 0) return link;
+}
+
+function readLinkLevel(link: string): number | undefined {
+    const detailedLevel = api.C_Item?.GetDetailedItemLevelInfo;
+    if (detailedLevel === undefined) return;
     const [read, level] = protectNative(detailedLevel, link);
     if (read) return itemLevel(level);
+}
+
+/** Read the effective item level of the item currently equipped in this inventory slot. */
+export function readEquippedItemLevel(this: void, unit: string, slot: number): number | undefined {
+    const link = readInventoryLink(unit, slot);
+    if (link !== undefined) return readLinkLevel(link);
+}
+
+function itemLinkName(link: string): string | undefined {
+    const opening = link.indexOf("|h[");
+    const closing = link.indexOf("]|h");
+    if (opening >= 0 && closing > opening + 3) return link.slice(opening + 3, closing);
+}
+
+/** Read display data from one accessible link so the name and level refer to the same equipped item. */
+export function readEquippedItem(this: void, unit: string, slot: number): { readonly name?: string; readonly level?: number } | undefined {
+    const link = readInventoryLink(unit, slot);
+    if (link === undefined) return;
+    // The readable native hyperlink includes its localized caption, even before item metadata is cached.
+    let name = itemLinkName(link);
+    const nameByLink = api.C_Item?.GetItemNameByID;
+    if (name === undefined && nameByLink !== undefined) {
+        const [read, value] = protectNative(nameByLink, link);
+        if (read) {
+            const text = reveal(value);
+            if (typeof text === "string" && text.length > 0) name = text;
+        }
+    }
+    return { name, level: readLinkLevel(link) };
 }
 
 /** Read Blizzard's equipped average, excluding items in the player's bags. */
