@@ -1,7 +1,7 @@
 import { ownedArray, ownedMap, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
 import { canWriteRegion, isCombatLocked, readFrameHeight, readFrameShown, readFrameWidth } from "./frame-access";
-import type { Frame, Texture } from "./frames";
+import type { FontString, Frame, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
 import { anchorNativeRegion, captureNativeAnchors, restoreNativeAnchors, type NativeAnchor } from "./native-placement";
@@ -18,7 +18,7 @@ export interface NativeControlPlacement {
     readonly managedPanel?: true;
 }
 
-type ControlRegion = Frame | Texture;
+type ControlRegion = Frame | Texture | FontString;
 
 interface Geometry {
     readonly width: number;
@@ -49,8 +49,10 @@ function panelLayoutUpdate(panel: Frame | undefined, widthChanged: boolean): Upd
 }
 
 function readGeometry(control: ControlRegion): Geometry | undefined {
-    const width = readFrameWidth(control);
-    const height = readFrameHeight(control);
+    // A native label can use a zero explicit size to fit its text automatically.
+    const label = reveal(control.IsObjectType("FontString")) === true;
+    const width = label ? reveal(control.GetWidth(true)) : readFrameWidth(control);
+    const height = label ? reveal(control.GetHeight(true)) : readFrameHeight(control);
     if (width === undefined || height === undefined || !Number.isFinite(width) || !Number.isFinite(height)) return;
     const anchors = captureNativeAnchors(control);
     if (anchors !== undefined) return { width, height, anchors };
