@@ -48,6 +48,14 @@ export function readFrameScale(this: void, region: Pick<Frame, "GetEffectiveScal
     return reveal(region.GetEffectiveScale());
 }
 
+export function readFrameLocalScale(this: void, region: Pick<Frame, "GetScale">): number | undefined {
+    return reveal(region.GetScale());
+}
+
+export function readFrameVisible(this: void, region: Pick<Frame, "IsVisible">): boolean | undefined {
+    return reveal(region.IsVisible());
+}
+
 export function readFrameShown(this: void, region: Pick<Frame, "IsShown">): boolean | undefined {
     return reveal(region.IsShown());
 }

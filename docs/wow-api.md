@@ -176,6 +176,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 `readNativeSkinRegion(kind, path, root?)` resolves a known native global or parent-key path and checks its native type. Use `createNativeWindowSkin(scope, resolveCorner?)` to apply a pixel panel, mute a confirmed decoration, or style a label. The `button` method is for a stock text button with a decorative normal texture. Its hitbox, input and native click scripts stay in place. Keep the same surface object across geometry refreshes to reuse its paint.
 
+`skin.place` can lease a frame's local scale alongside its geometry. Pass the imported `ImageAsset` to `skin.iconButton` when the glyph uses a bundled image so the sampled region follows its texture coordinates.
+
 Use `skin.editBoxInsets(field, left, right)` to adjust a borrowed edit box's horizontal text padding. The skin preserves native vertical insets and restores each horizontal side it still owns. A separate placeholder FontString can be aligned with `skin.place`.
 
 Use `borderEdge: "bottom"` for a square surface with a one-pixel divider along its bottom edge. `readEquippedItemQuality(unit, slot)` reads the accessible equipped item's quality. It returns `0` for poor quality and `undefined` when the slot is empty or the quality is unavailable.

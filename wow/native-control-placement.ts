@@ -1,6 +1,6 @@
 import { ownedArray, ownedMap, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
-import { canWriteRegion, isCombatLocked, readFrameHeight, readFrameShown, readFrameWidth } from "./frame-access";
+import { canWriteRegion, isCombatLocked, readFrameHeight, readFrameLocalScale, readFrameShown, readFrameWidth } from "./frame-access";
 import type { FontString, Frame, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
@@ -12,6 +12,8 @@ type ControlAnchor = NativeAnchor & { readonly target: Frame };
 export interface NativeControlPlacement {
     readonly width?: number;
     readonly height?: number;
+    /** A frame's local scale. */
+    readonly scale?: number;
     readonly anchor?: ControlAnchor;
     readonly anchors?: readonly ControlAnchor[];
     readonly existingAnchor?: ControlAnchor;
@@ -23,6 +25,7 @@ type ControlRegion = Frame | Texture | FontString;
 interface Geometry {
     readonly width: number;
     readonly height: number;
+    readonly scale?: number;
     readonly anchors: readonly NativeAnchor[];
 }
 
@@ -48,18 +51,20 @@ function panelLayoutUpdate(panel: Frame | undefined, widthChanged: boolean): Upd
     return typeof update === "function" ? update : false;
 }
 
-function readGeometry(control: ControlRegion): Geometry | undefined {
+function readGeometry(control: ControlRegion, includeScale: boolean): Geometry | undefined {
     // A native label can use a zero explicit size to fit its text automatically.
     const label = reveal(control.IsObjectType("FontString")) === true;
     const width = label ? reveal(control.GetWidth(true)) : readFrameWidth(control);
     const height = label ? reveal(control.GetHeight(true)) : readFrameHeight(control);
     if (width === undefined || height === undefined || !Number.isFinite(width) || !Number.isFinite(height)) return;
+    const scale = includeScale && reveal(control.IsObjectType("Frame")) === true ? readFrameLocalScale(control as Frame) : undefined;
+    if (includeScale && (scale === undefined || !Number.isFinite(scale) || scale <= 0)) return;
     const anchors = captureNativeAnchors(control);
-    if (anchors !== undefined) return { width, height, anchors };
+    if (anchors !== undefined) return { width, height, scale, anchors };
 }
 
-function sameNumber(left: number, right: number) {
-    return Math.abs(left - right) < 0.02;
+function sameNumber(left: number, right: number, tolerance = 0.02) {
+    return Math.abs(left - right) < tolerance;
 }
 
 function sameAnchor(current: NativeAnchor, wanted: NativeAnchor) {
@@ -97,10 +102,11 @@ function writeAnchors(control: ControlRegion, anchors: readonly NativeAnchor[], 
 }
 
 function writeGeometry(control: ControlRegion, current: Geometry, anchors: readonly NativeAnchor[] | undefined,
-    width: number, height: number, point?: NativeAnchor["point"]): Result<void> {
+    width: number, height: number, point?: NativeAnchor["point"], scale?: number): Result<void> {
     const changeWidth = !sameNumber(current.width, width);
     const changeHeight = !sameNumber(current.height, height);
     const written = protect(() => {
+        if (scale !== undefined && current.scale !== undefined && !sameNumber(current.scale, scale, 0.0001)) (control as Frame).SetScale(scale);
         if (anchors !== undefined) writeAnchors(control, anchors, point !== undefined);
         if (changeWidth && changeHeight) control.SetSize(width, height);
         else if (changeWidth) control.SetWidth(width);
@@ -108,6 +114,7 @@ function writeGeometry(control: ControlRegion, current: Geometry, anchors: reado
     });
     if (written.ok) return written;
     const rolledBack = protect(() => {
+        if (scale !== undefined && current.scale !== undefined && !sameNumber(current.scale, scale, 0.0001)) (control as Frame).SetScale(current.scale);
         if (anchors !== undefined) writeAnchors(control, controlledAnchors(current, point), point !== undefined);
         if (changeWidth && changeHeight) control.SetSize(current.width, current.height);
         else if (changeWidth) control.SetWidth(current.width);
@@ -126,9 +133,10 @@ export function createNativeControlPlacement(this: void, canPlace: (this: void, 
             if (!canPlace(control)) return ok(false);
             const currentOwner = rawField(owners, control);
             if (currentOwner !== undefined && currentOwner !== owner) return ok(false);
-            const { width, height, anchor, existingAnchor } = placement;
+            const { width, height, scale, anchor, existingAnchor } = placement;
             if (width !== undefined && (!Number.isFinite(width) || width <= 0)) return ok(false);
             if (height !== undefined && (!Number.isFinite(height) || height <= 0)) return ok(false);
+            if (scale !== undefined && (!Number.isFinite(scale) || scale <= 0)) return ok(false);
             if (anchor !== undefined && placement.anchors !== undefined) return ok(false);
             if (existingAnchor !== undefined && (anchor !== undefined || placement.anchors !== undefined)) return ok(false);
             const single = anchor ?? existingAnchor;
@@ -146,43 +154,48 @@ export function createNativeControlPlacement(this: void, canPlace: (this: void, 
                 }
                 anchors = snapshot;
             }
-            const current = readGeometry(control);
-            if (current === undefined) return ok(false);
             const prior = placements.get(control);
+            const current = readGeometry(control, scale !== undefined || prior?.applied.scale !== undefined);
+            if (current === undefined) return ok(false);
             const point = requested === undefined ? prior?.point : existingAnchor?.point;
             if (prior?.applied.anchors !== undefined && prior.point !== point) return ok(false);
             const currentAnchors = controlledAnchors(current, point);
             if (existingAnchor !== undefined && (currentAnchors as OwnedReadonlyArray<NativeAnchor>).length !== 1) return ok(false);
             const sameWidth = width === undefined || sameNumber(current.width, width);
             const sameHeight = height === undefined || sameNumber(current.height, height);
+            const sameScale = scale === undefined || current.scale !== undefined && sameNumber(current.scale, scale, 0.0001);
             const samePoint = anchors === undefined || sameAnchors(currentAnchors, anchors);
-            if (prior === undefined && sameWidth && sameHeight && samePoint) return ok(true);
+            if (prior === undefined && sameWidth && sameHeight && samePoint && sameScale) return ok(true);
             let panel = prior?.panel;
             if (placement.managedPanel === true && panel === undefined) {
                 if (reveal(control.IsObjectType("Frame")) !== true) return ok(false);
                 panel = control as Frame;
             }
-            const updateLayout = panelLayoutUpdate(panel, !sameWidth || prior?.panelUpdatePending === true);
+            const updateLayout = panelLayoutUpdate(panel, !sameWidth || !sameScale || prior?.panelUpdatePending === true);
             if (updateLayout === false) return ok(false);
             const old = prior?.applied;
             const ownsWidth = old?.width !== undefined && sameNumber(current.width, old.width);
             const ownsHeight = old?.height !== undefined && sameNumber(current.height, old.height);
+            const ownsScale = old?.scale !== undefined && current.scale !== undefined && sameNumber(current.scale, old.scale, 0.0001);
             const ownsAnchor = old?.anchors !== undefined && sameAnchors(currentAnchors, old.anchors);
             const original = {
                 width: ownsWidth && prior !== undefined ? prior.original.width : current.width,
                 height: ownsHeight && prior !== undefined ? prior.original.height : current.height,
+                scale: ownsScale && prior !== undefined ? prior.original.scale : current.scale,
                 anchors: ownsAnchor && prior !== undefined ? prior.original.anchors : currentAnchors,
             };
             const appliedGeometry = writeGeometry(control, current, samePoint ? undefined : anchors,
-                width ?? current.width, height ?? current.height, point);
+                width ?? current.width, height ?? current.height, point, scale);
             if (!appliedGeometry.ok) return appliedGeometry;
             const applied = {
                 width: !sameWidth ? width : ownsWidth ? old?.width : undefined,
                 height: !sameHeight ? height : ownsHeight ? old?.height : undefined,
+                scale: !sameScale ? scale : ownsScale ? old?.scale : undefined,
                 anchors: !samePoint ? anchors : ownsAnchor ? old?.anchors : undefined,
             };
             const lease: Placement = { original, applied, point, panel, panelUpdatePending: updateLayout !== undefined };
-            if (applied.width === undefined && applied.height === undefined && applied.anchors === undefined && !lease.panelUpdatePending) {
+            if (applied.width === undefined && applied.height === undefined && applied.scale === undefined
+                && applied.anchors === undefined && !lease.panelUpdatePending) {
                 placements.delete(control);
                 setRawField(owners, control, undefined);
             } else {
@@ -206,21 +219,24 @@ export function createNativeControlPlacement(this: void, canPlace: (this: void, 
                 complete = false;
                 continue;
             }
-            const current = readGeometry(control);
+            const current = readGeometry(control, applied.scale !== undefined);
             if (current === undefined) {
                 complete = false;
                 continue;
             }
             const width = applied.width !== undefined && sameNumber(current.width, applied.width) ? original.width : current.width;
             const height = applied.height !== undefined && sameNumber(current.height, applied.height) ? original.height : current.height;
+            const scale = applied.scale !== undefined && current.scale !== undefined && sameNumber(current.scale, applied.scale, 0.0001)
+                ? original.scale : undefined;
             const currentAnchors = controlledAnchors(current, point);
             const anchors = applied.anchors !== undefined && sameAnchors(currentAnchors, applied.anchors) ? original.anchors : undefined;
-            const updateLayout = panelLayoutUpdate(panel, !sameNumber(width, current.width) || lease.panelUpdatePending);
+            const scaleChanged = scale !== undefined && current.scale !== undefined && !sameNumber(scale, current.scale, 0.0001);
+            const updateLayout = panelLayoutUpdate(panel, !sameNumber(width, current.width) || scaleChanged || lease.panelUpdatePending);
             if (updateLayout === false) {
                 complete = false;
                 continue;
             }
-            const restored = writeGeometry(control, current, anchors, width, height, point);
+            const restored = writeGeometry(control, current, anchors, width, height, point, scale);
             if (!restored.ok) return restored;
             if (updateLayout !== undefined && panel !== undefined) {
                 lease.panelUpdatePending = true;

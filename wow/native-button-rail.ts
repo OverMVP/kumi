@@ -1,7 +1,7 @@
 import { ownedArray } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import { asTexture, canAccessRegion, isCombatLocked, readFrameHeight, readFrameShown, readFrameWidth } from "./frame-access";
+import { asTexture, canAccessRegion, isCombatLocked, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth } from "./frame-access";
 import type { Button, Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
@@ -14,6 +14,7 @@ export type StockButtonRailKind = "bags" | "micro";
 
 interface RailHost extends Frame {
     Layout(this: RailHost): void;
+    UpdateScale?(this: RailHost): void;
     IsDirectionLeft?(this: RailHost): boolean;
     IsDirectionUp?(this: RailHost): boolean;
 }
@@ -52,6 +53,27 @@ const bagsExpanded = "MainMenuBarManager.OnExpandChanged";
 
 function railHost(kind: StockButtonRailKind) {
     return readNativeSkinRegion("Frame", kind === "bags" ? "BagsBar" : "MicroMenu") as RailHost | undefined;
+}
+
+/** Read the anchored corner of a stock rail in UIParent units. */
+export function readStockRailOrigin(this: void, rail: StockButtonRail) {
+    if (!canAccessRegion(rail.host) || !canAccessRegion(rail.parent)) return;
+    const [rawLeft, rawBottom, rawWidth, rawHeight] = rail.host.GetRect();
+    const left = reveal(rawLeft);
+    const bottom = reveal(rawBottom);
+    const width = reveal(rawWidth);
+    const height = reveal(rawHeight);
+    const hostScale = readFrameScale(rail.host);
+    const parentScale = readFrameScale(rail.parent);
+    const screenWidth = readFrameWidth(rail.parent);
+    const screenHeight = readFrameHeight(rail.parent);
+    if (left === undefined || bottom === undefined || width === undefined || height === undefined || hostScale === undefined
+        || hostScale <= 0 || parentScale === undefined || parentScale <= 0 || screenWidth === undefined || screenHeight === undefined) return;
+    const top = rail.corner === "TOPLEFT" || rail.corner === "TOPRIGHT";
+    const right = rail.corner === "TOPRIGHT" || rail.corner === "BOTTOMRIGHT";
+    const scale = hostScale / parentScale;
+    return { point: rail.corner, x: (left + (right ? width : 0)) * scale - (right ? screenWidth : 0),
+        y: (bottom + (top ? height : 0)) * scale - (top ? screenHeight : 0) };
 }
 
 /** Snapshot the usable native buttons, including Blizzard's direction and visibility. */
@@ -94,8 +116,14 @@ export function observeStockButtonRail(this: void, kind: StockButtonRailKind, sc
     if (host === undefined) return ok(false);
     const shown = hookScript(host, "OnShow", changed, scope);
     if (!shown.ok) return shown;
+    const hidden = hookScript(host, "OnHide", changed, scope);
+    if (!hidden.ok) return hidden;
     if (typeof reveal(host.Layout) === "function") {
         const watched = hookSecureMethod(host, "Layout", changed, scope);
+        if (!watched.ok) return watched;
+    }
+    if (kind === "micro" && typeof reveal(host.UpdateScale) === "function") {
+        const watched = hookSecureMethod(host, "UpdateScale", changed, scope);
         if (!watched.ok) return watched;
     }
     if (kind === "micro" && typeof reveal(rawField(api, "UpdateMicroButtons")) === "function") {
