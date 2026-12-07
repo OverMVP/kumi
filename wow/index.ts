@@ -41,7 +41,9 @@ export { secureOverrideBindings, secureWindowShortcut, type SecureOverrideBindin
 export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
-export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
+export { createProtectedLayoutUpdate, finishProtectedRestore, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
+export { fitStockBagRailArt, isStockRailButtonSelected, observeStockButtonRail, readStockButtonRail, relayoutStockButtonRail,
+    type StockButtonRail, type StockButtonRailKind, type StockRailButton } from "./native-button-rail";
 export { createNativeAlertContainerAnchor, type NativeAlertContainerAnchor } from "./alert-container-anchor";
 export { mountProtectedView, type ProtectedViewOptions } from "./protected-view";
 export { useActionBarLayout, type ActionBarLayoutOptions, type ActionBarPosition } from "./action-bar-layout";

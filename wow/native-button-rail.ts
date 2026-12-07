@@ -1,0 +1,169 @@
+import { ownedArray } from "../src/owned-collections";
+import { ok, type Result } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import { asTexture, canAccessRegion, isCombatLocked, readFrameHeight, readFrameShown, readFrameWidth } from "./frame-access";
+import type { Button, Frame } from "./frames";
+import { rawField } from "./lua-table";
+import { api, reveal } from "./native";
+import { hookScript, hookSecureMethod, hookSecureFunction } from "./native-hooks";
+import { readNativeAnchor } from "./native-placement";
+import { readNativeSkinRegion, type NativeWindowSkin } from "./native-window-skin";
+import { protect } from "./protect";
+
+export type StockButtonRailKind = "bags" | "micro";
+
+interface RailHost extends Frame {
+    Layout(this: RailHost): void;
+    IsDirectionLeft?(this: RailHost): boolean;
+    IsDirectionUp?(this: RailHost): boolean;
+}
+
+interface BagRailButton extends Button {
+    UpdateTextures?(this: BagRailButton): void;
+}
+
+interface RailEventRegistry {
+    RegisterCallback(this: RailEventRegistry, event: string, handler: (this: void) => void, owner: object): void;
+    UnregisterCallback(this: RailEventRegistry, event: string, owner: object): void;
+}
+
+export interface StockRailButton {
+    readonly id: string;
+    readonly button: Button;
+}
+
+export interface StockButtonRail {
+    readonly host: Frame;
+    readonly parent: Frame;
+    readonly layoutContainer?: Frame;
+    readonly vertical: boolean;
+    readonly reversed: boolean;
+    readonly corner: "BOTTOMLEFT" | "BOTTOMRIGHT" | "TOPLEFT" | "TOPRIGHT";
+    readonly buttons: readonly StockRailButton[];
+}
+
+const bagButtons = ["MainMenuBarBackpackButton", "BagBarExpandToggle", "CharacterBag0Slot", "CharacterBag1Slot",
+    "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot", "KeyRingButton"] as const;
+const microButtons = ["CharacterMicroButton", "ProfessionMicroButton", "SpellbookMicroButton", "TalentMicroButton",
+    "LegacyMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "HousingMicroButton", "GuildMicroButton",
+    "SocialsMicroButton", "LFDMicroButton", "PVPMicroButton", "CollectionsMicroButton", "EJMicroButton",
+    "HelpMicroButton", "StoreMicroButton", "MainMenuMicroButton"] as const;
+const bagsExpanded = "MainMenuBarManager.OnExpandChanged";
+
+function railHost(kind: StockButtonRailKind) {
+    return readNativeSkinRegion("Frame", kind === "bags" ? "BagsBar" : "MicroMenu") as RailHost | undefined;
+}
+
+/** Snapshot the usable native buttons, including Blizzard's direction and visibility. */
+export function readStockButtonRail(this: void, kind: StockButtonRailKind): StockButtonRail | undefined {
+    const host = railHost(kind);
+    const parent = readNativeSkinRegion("Frame", "UIParent");
+    if (host === undefined || parent === undefined) return;
+    const container = kind === "micro" ? readNativeSkinRegion("Frame", "MicroMenuContainer") : undefined;
+    if (kind === "micro" && (container === undefined || reveal(host.GetParent()) !== container)) return;
+    const vertical = reveal(rawField(host, "isHorizontal")) === false;
+    const reversed = kind === "bags"
+        ? vertical ? reveal(host.IsDirectionUp?.()) === true : reveal(host.IsDirectionLeft?.()) === true
+        : vertical ? reveal(rawField(host, "layoutFramesGoingUp")) === true
+            : reveal(rawField(host, "layoutFramesGoingRight")) === false;
+    const point = readNativeAnchor(host, 1)?.point;
+    const top = point === "TOP" || point === "TOPLEFT" || point === "TOPRIGHT";
+    const left = point === "LEFT" || point === "TOPLEFT" || point === "BOTTOMLEFT";
+    const corner = top ? left ? "TOPLEFT" : "TOPRIGHT" : left ? "BOTTOMLEFT" : "BOTTOMRIGHT";
+    const names = kind === "bags" ? bagButtons : microButtons;
+    const cluster = kind === "bags" ? readNativeSkinRegion("Frame", "BagSlotCluster") : undefined;
+    const railCluster = cluster !== undefined && reveal(cluster.GetParent()) === host ? cluster : undefined;
+    const buttons = ownedArray<StockRailButton>();
+    for (let cursor = 0; cursor < names.length; cursor++) {
+        const index = reversed ? names.length - 1 - cursor : cursor;
+        const id = names[index];
+        const button = readNativeSkinRegion("Button", id);
+        if (button === undefined || readFrameShown(button) !== true) continue;
+        const owner = reveal(button.GetParent());
+        if (owner !== host && (railCluster === undefined || owner !== railCluster)) continue;
+        buttons.push({ id, button });
+    }
+    if (buttons.length === 0) return;
+    return { host, parent, layoutContainer: container, vertical, reversed, corner, buttons };
+}
+
+/** Observe Blizzard's layout and state writes without replacing its scripts. */
+export function observeStockButtonRail(this: void, kind: StockButtonRailKind, scope: RuntimeScope,
+    changed: (this: void) => void): Result<boolean> {
+    const host = railHost(kind);
+    if (host === undefined) return ok(false);
+    const shown = hookScript(host, "OnShow", changed, scope);
+    if (!shown.ok) return shown;
+    if (typeof reveal(host.Layout) === "function") {
+        const watched = hookSecureMethod(host, "Layout", changed, scope);
+        if (!watched.ok) return watched;
+    }
+    if (kind === "micro" && typeof reveal(rawField(api, "UpdateMicroButtons")) === "function") {
+        const watched = hookSecureFunction("UpdateMicroButtons", changed, scope);
+        if (!watched.ok) return watched;
+    }
+    if (kind === "bags") {
+        const watched = observeBagRailChanges(scope, changed);
+        if (!watched.ok) return watched;
+    }
+    return ok(true);
+}
+
+function observeBagRailChanges(scope: RuntimeScope, changed: (this: void) => void): Result<void> {
+    const registry = reveal(rawField<RailEventRegistry>(api, "EventRegistry"));
+    // Blizzard registers the original Layout function with the manager before addons hook the method.
+    if (registry !== undefined && typeof reveal(registry.RegisterCallback) === "function"
+        && typeof reveal(registry.UnregisterCallback) === "function") {
+        const owner = {};
+        const registered = protect(() => registry.RegisterCallback(bagsExpanded, changed, owner));
+        if (!registered.ok) return registered;
+        const cleanup = scope.onDispose(() => protect(() => registry.UnregisterCallback(bagsExpanded, owner)));
+        if (!cleanup.ok) {
+            protect(() => registry.UnregisterCallback(bagsExpanded, owner));
+            return cleanup;
+        }
+    }
+    for (const id of bagButtons) {
+        const button = readNativeSkinRegion("Button", id) as BagRailButton | undefined;
+        if (button === undefined || typeof reveal(button.UpdateTextures) !== "function") continue;
+        const watched = hookSecureMethod(button, "UpdateTextures", changed, scope);
+        if (!watched.ok) return watched;
+    }
+    return ok(undefined);
+}
+
+/** The micro button remains pushed while its native panel is open. */
+export function isStockRailButtonSelected(this: void, button: Button): boolean {
+    return canAccessRegion(button) && reveal(button.GetButtonState()) === "PUSHED";
+}
+
+/** Recompute the native footprint after the geometry lease has restored the stock sizes. */
+export function relayoutStockButtonRail(this: void, rail: StockButtonRail): Result<void> {
+    if (isCombatLocked() || !canAccessRegion(rail.host)) return ok(undefined);
+    const container = rail.layoutContainer;
+    if (container !== undefined && reveal(rail.host.GetParent()) !== container) return ok(undefined);
+    const layout = (container ?? rail.host) as RailHost;
+    if (!canAccessRegion(layout) || typeof reveal(layout.Layout) !== "function") return ok(undefined);
+    return protect(() => layout.Layout());
+}
+
+/** Fit the existing bag art in its new slot, preserving item, hover and drag behavior. */
+export function fitStockBagRailArt(this: void, button: Button, skin: NativeWindowSkin): Result<void> {
+    if (!canAccessRegion(button)) return ok(undefined);
+    const width = readFrameWidth(button);
+    const height = readFrameHeight(button);
+    if (width === undefined || height === undefined || width <= 4 || height <= 4) return ok(undefined);
+    const icon = readNativeSkinRegion("Texture", "icon", button);
+    if (icon !== undefined) {
+        const placed = skin.place(icon, { width: width - 4, height: height - 4,
+            anchor: { point: "CENTER", target: button, relative: "CENTER", x: 0, y: 0 } });
+        if (!placed.ok) return placed;
+    }
+    for (const texture of [asTexture(button.GetNormalTexture()) ?? false, asTexture(button.GetPushedTexture()) ?? false] as const) {
+        if (texture === false) continue;
+        if (texture === icon) continue;
+        const placed = skin.place(texture, { width, height });
+        if (!placed.ok) return placed;
+    }
+    return ok(undefined);
+}
