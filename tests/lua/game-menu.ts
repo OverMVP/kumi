@@ -138,6 +138,7 @@ loadstring(`
     local first = layoutFrame(200, 30, "TOP", TestLayoutMenu, "TOP", -45, true)
     local last = layoutFrame(200, 30, "TOP", first, "BOTTOM", -83, true)
     first.layoutIndex, last.layoutIndex = 1, 4
+    first.topPadding, last.topPadding = 20, 20
     local layoutButtons = { first, last }
     TestLayoutMenu.buttonPool = { EnumerateActive = function() return pairs({ [last] = {}, [first] = {} }) end }
     function gameMenuPosition(index) return layoutButtons[index].y end
@@ -168,6 +169,13 @@ const lacquer = { width: 306, header: 56, inset: 12, verticalPadding: 9, gap: 5,
 const placed = geometry.value.apply(lacquer);
 assert(placed.ok && placed.value && TestLayoutMenu.GetHeight() === 205 && gameMenuPosition(1) === -65
     && gameMenuPosition(2) === -106 && gameMenuButtonWidth(1) === 282, "Retain order, use a 5 px gap and reserve the in-panel footer");
+const sections = { ...lacquer, sectionGap: 14 };
+const grouped = geometry.value.apply(sections);
+assert(grouped.ok && grouped.value && TestLayoutMenu.GetHeight() === 214 && gameMenuPosition(1) === -65
+    && gameMenuPosition(2) === -115, "Apply a section gap only between visible buttons, with no leading gap");
+const repeated = geometry.value.apply(sections);
+assert(repeated.ok && repeated.value && TestLayoutMenu.GetHeight() === 214 && gameMenuPosition(2) === -115,
+    "Repeated layout must not grow the section gaps");
 markGameMenuDecoration(TestLayoutMenu.Header);
 assert(gameMenuIgnoresDecor(), "Exclude the owned decoration from Blizzard layout");
 resetStockPosition();

@@ -17,6 +17,8 @@ export interface GameMenuLayoutOptions {
     readonly inset: number;
     readonly verticalPadding: number;
     readonly gap: number;
+    /** Gap between groups marked by Blizzard's Game Menu layout. Defaults to gap. */
+    readonly sectionGap?: number;
     readonly button: number;
     readonly footer: number;
 }
@@ -95,18 +97,21 @@ export function createNativeGameMenuLayout(this: void, menu: Frame, scope: Runti
             if (base === undefined || header === undefined) return false;
             const headerBase = readGeometry(header, true);
             if (headerBase === undefined) return false;
-            const buttons = ownedArray<{ frame: Frame; base: MenuGeometry; index: number }>();
+            const buttons = ownedArray<{ frame: Frame; base: MenuGeometry; index: number; sectionStart: boolean }>();
+            const sectionExtra = Math.max(0, (layout.sectionGap ?? layout.gap) - layout.gap);
             let ready = true;
             const visited = visitGameMenuButtons(menu, frame => {
                 if (reveal(frame.IsShown()) !== true) return;
                 const buttonBase = readGeometry(frame, true);
                 const index = reveal(rawField(frame, "layoutIndex"));
                 if (buttonBase === undefined || typeof index !== "number" || !Number.isFinite(index)) { ready = false; return; }
-                buttons.push({ frame, base: buttonBase, index });
+                // AddSection marks the next pooled button with topPadding.
+                const padding = sectionExtra > 0 ? reveal(rawField(frame, "topPadding")) : undefined;
+                buttons.push({ frame, base: buttonBase, index, sectionStart: typeof padding === "number" && padding > 0 });
             });
             if (!visited.ok) return visited;
             if (!ready || buttons.length === 0) return false;
-            const height = layout.header + 2 * layout.verticalPadding + buttons.length * layout.button +
+            const baseHeight = layout.header + 2 * layout.verticalPadding + buttons.length * layout.button +
                 (buttons.length - 1) * layout.gap + layout.footer;
             const width = layout.width - 2 * layout.inset;
             const parent = readNativeSkinRegion("Frame", "UIParent");
@@ -115,19 +120,28 @@ export function createNativeGameMenuLayout(this: void, menu: Frame, scope: Runti
             const menuScale = readFrameScale(menu);
             const screenHeight = readFrameHeight(parent);
             const screenWidth = readFrameWidth(parent);
-            if (width <= 0 || height <= 0 || parentScale === undefined || parentScale <= 0 || menuScale === undefined ||
+            if (width <= 0 || baseHeight <= 0 || parentScale === undefined || parentScale <= 0 || menuScale === undefined ||
                 menuScale <= 0 || screenHeight === undefined || screenWidth === undefined) return false;
             const scale = menuScale / parentScale;
-            if (height * scale > screenHeight - 40 || layout.width * scale > screenWidth) return false;
+            const maxHeight = (screenHeight - 40) / scale;
+            if (baseHeight > maxHeight || layout.width * scale > screenWidth) return false;
             buttons.sort((left, right) => left.index - right.index);
+            let sections = 0;
+            for (let index = 1; index < buttons.length; index += 1) {
+                if (buttons[index].sectionStart) sections += 1;
+            }
+            const extra = sections > 0 ? Math.min(sectionExtra, Math.floor((maxHeight - baseHeight) / sections)) : 0;
+            const height = baseHeight + sections * extra;
             place(menu, base, { width: layout.width, height });
             place(header, headerBase, { width: layout.width, height: layout.header,
                 anchors: [{ point: "TOP", target: menu, relative: "TOP", x: 0, y: 0 }] });
             let y = -layout.header - layout.verticalPadding;
-            for (const { frame, base: buttonBase } of buttons) {
+            for (let index = 0; index < buttons.length; index += 1) {
+                const { frame, base: buttonBase, sectionStart } = buttons[index];
+                if (index > 0) y -= layout.gap + (sectionStart ? extra : 0);
                 place(frame, buttonBase, { width, height: layout.button,
                     anchors: [{ point: "TOP", target: menu, relative: "TOP", x: 0, y }] });
-                y -= layout.button + layout.gap;
+                y -= layout.button;
             }
             return true;
         });
