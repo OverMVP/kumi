@@ -5,7 +5,7 @@ import { batch, readonly, ref, type SignalRef } from "../state";
 import type { Frame } from "./frames";
 import { useEvent } from "./hooks";
 import { observeNameplateDriver } from "./nameplate-driver";
-import { attachNameplate, hasNativeNameplate, isNameplateSurfaceVisible, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership,
+import { attachNameplate, hasNativeNameplate, isNameplateSurfaceHidden, isNameplateSurfaceVisible, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership,
     nameplateTokens, readNameplateVisibility, sameNameplateHost, type NativeNameplate } from "./nameplate-host";
 import { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
     restoreNameplate, snapshotNameplate, suspendNameplate, type NameplatePaintLayer, type NameplateTakeover } from "./nameplate-takeover";
@@ -214,6 +214,14 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         let pending = false;
         for (const [unit, plate] of active) {
             if (plate.painted === true || presentSurface(plate.slot)) continue;
+            // The view shows the surface from its own budgeted flush, which can trail a burst of attachments in
+            // combat by several frames. Count paint checks only after the surface is shown, so the lag cannot
+            // release a healthy slot and leave the stock plate in place.
+            const surface = surfaces.get(plate.slot.index);
+            if (surface !== undefined && isNameplateSurfaceHidden(surface)) {
+                pending = true;
+                continue;
+            }
             if (plate.paintChecks > 0) {
                 plate.paintChecks -= 1;
                 pending = true;
