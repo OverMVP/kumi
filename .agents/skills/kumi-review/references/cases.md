@@ -37,5 +37,6 @@ Failure shapes that already happened in Kumi projects. Look for the same shape i
 | C-31 | Compiler | Global `Boolean()` calls do not behave as in JavaScript in Lua. (SDK 1e3b584) | The builder rejects them. Write explicit comparisons. | F1, F3 |
 | C-32 | Events | Specialization refreshes registered native events outside the module scope. (Kumi Forever 2700282) | Queue the work in the module scope, so the native dispatcher can register the events. | D5 |
 | C-33 | Nameplates | Reparenting into a restricted nameplate. (SDK 672da8d) | Guard reparenting and keep the stock layer until attachment and paint both succeed. | D4 |
+| C-34 | Nameplates, deferred views | A burst of attachments exhausted both first-paint checks before the budgeted HUD flush applied `slot.shown`. Healthy plates were released and stayed stock until they left and re-entered the viewport. (SDK `604cf70`, `d36fcfc`) | Treat a bound surface with readable `IsShown() == false` as waiting for the view. Keep the stock layer visible until the replacement confirms visibility. Start the paint checks after the view shows the surface, and use the scheduler clock to bound the view wait when available. Test a delayed view, a hidden carrier, and expiry separately. | E4, G1 |
 
 Add a row for every new failure shape a review finds, with the project and commit when there is one.
