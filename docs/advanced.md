@@ -126,6 +126,13 @@ bindValue(scope, opacity, applyAlpha, undefined, undefined, texture);
 
 Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing, and neither does the frame job that runs the flush: it keeps its queue entry between frames, and the frame scheduler restarts its driver with the same step after an idle period. The addon's frame driver keeps its `OnUpdate` handler for half a second after the last job, so updates a few frames apart, as in combat, reuse one running driver. A custom driver opts in with `keepAliveMs`; an idle step only reads the clock. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
 
+`createThrottle(scope, seconds, job)` runs `job` at most once per interval, for client events that arrive faster than a display needs to repaint. The first request runs the job after the current reactive work and opens the interval. Requests made before that run starts share it, so a burst of events in one frame costs one run. Requests during the interval queue one run when the interval ends. The queued job runs after pending reactive work. `cancel()` drops a pending run, and disposing the scope cancels the throttle. Call it in a store or component setup with the current scope:
+
+```ts
+const refresh = createThrottle(scope, 0.5, readSummaries);
+useEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", refresh.request);
+```
+
 `frameLimits` on `startAddon` sets the budget inherited by module views. `maxJobs` counts scheduled jobs, including layout, staged mounts and the reactive flush. The flush starts by checking after four tasks and adjusts the interval between one and 16 tasks based on the time the latest group took.
 
 ```ts
