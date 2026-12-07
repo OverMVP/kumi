@@ -23,6 +23,7 @@ declare function hidePaintReads(this: void, hidden: boolean): void;
 declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
+declare const TestNativeSearch: FrameMap["EditBox"];
 declare const TestColumnFace: Texture;
 declare const TestPanelPool: object;
 declare const TestPublicWindow: Frame;
@@ -70,6 +71,8 @@ loadstring(`
     end
     function methods:IsForbidden() return self.forbidden == true end
     function methods:IsProtected() return self.protected == true end
+    function methods:GetTextInsets() return unpack(self.insets) end
+    function methods:SetTextInsets(left, right, top, bottom) self.insets = { left, right, top, bottom } end
     function methods:IsObjectType(kind)
         return self.kind == kind or (self.kind == "Button" or self.kind == "EditBox") and kind == "Frame"
     end
@@ -193,6 +196,8 @@ loadstring(`
     function hideIconAlpha(value) TestIconFace.alphaHidden = value end
     function refuseFontRestore(value) TestTitle.refuseFont = value end
     TestWindow = region("Frame", nil, true)
+    TestNativeSearch = region("EditBox", TestWindow)
+    TestNativeSearch:SetTextInsets(12, 14, 2, 3)
     TestDecoration = region("Texture", TestWindow)
     TestTitle = region("FontString", TestWindow)
     TestWindow.Border = TestDecoration
@@ -325,6 +330,20 @@ const created = createNativeWindowSkin(scope);
 if (!created.ok) error(created.reason);
 const skin = created.value;
 const fill: NativeSkinSurface = { fill: [0.08, 0.1, 0.12], border: [0.2, 0.4, 0.4] };
+
+const padded = skin.editBoxInsets(TestNativeSearch, 32, 24);
+const [paddedLeft, paddedRight, paddedTop, paddedBottom] = TestNativeSearch.GetTextInsets();
+assert(padded.ok && padded.value && paddedLeft === 32 && paddedRight === 24 && paddedTop === 2 && paddedBottom === 3,
+    "Borrow horizontal insets without changing vertical padding");
+const editPeer = createNativeWindowSkin(runtime.scope());
+if (!editPeer.ok) error(editPeer.reason);
+const claimedInsets = editPeer.value.editBoxInsets(TestNativeSearch, 20, 20);
+assert(claimedInsets.ok && !claimedInsets.value, "Another skin cannot replace leased insets");
+TestNativeSearch.SetTextInsets(32, 28, 5, 6);
+const unpadded = skin.restore();
+const [insetsAfterLeft, insetsAfterRight, insetsAfterTop, insetsAfterBottom] = TestNativeSearch.GetTextInsets();
+assert(unpadded.ok && unpadded.value && insetsAfterLeft === 12 && insetsAfterRight === 28 && insetsAfterTop === 5 && insetsAfterBottom === 6,
+    "Restore the borrowed side and preserve newer native changes");
 
 assert(readNativeSkinRegion("Frame", "TestWindow") === TestWindow, "Read the documented native global");
 assert(readNativeSkinRegion("FontString", "Header.Text", TestWindow) === TestTitle, "Read a nested native region");

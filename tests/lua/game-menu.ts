@@ -238,6 +238,7 @@ const skin: NativeWindowSkin = {
     caption: () => ok(false),
     control: () => ok(false),
     place: () => ok(false),
+    editBoxInsets: () => ok(false),
     iconButton: () => ok(false),
     panel: () => ok(true), text: () => ok(true), htmlText: () => ok(true), tint: () => ok(true), restore: () => ok(true),
     button: (_, nextSurface, nextTint) => {
