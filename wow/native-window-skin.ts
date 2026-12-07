@@ -87,7 +87,7 @@ export interface NativeSkinText {
 }
 
 export interface NativeSkinGlyph {
-    readonly texture: string;
+    readonly texture: string | ImageAsset;
     readonly color: Readonly<RGB>;
     readonly disabled: Readonly<RGB>;
     readonly size?: number;
@@ -597,8 +597,11 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             }
             entry.style = glyph;
             const { image } = entry;
-            image.SetTexture(glyph.texture);
-            image.SetTexCoord(glyph.mirrored === true ? 1 : 0, glyph.mirrored === true ? 0 : 1, 0, 1);
+            const source = glyph.texture;
+            const uMax = typeof source === "string" ? 1 : source.uMax ?? 1;
+            const vMax = typeof source === "string" ? 1 : source.vMax ?? 1;
+            image.SetTexture(typeof source === "string" ? source : source.path);
+            image.SetTexCoord(glyph.mirrored === true ? uMax : 0, glyph.mirrored === true ? 0 : uMax, 0, vMax);
             image.SetSize(size, size);
             updateGlyph(control, entry);
             image.Show();
@@ -804,3 +807,4 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     });
     return cleanup.ok ? ok({ panel, button, iconButton, control, place, editBoxInsets, fade, tint, text, caption, htmlText, restore }) : cleanup;
 }
+import type { ImageAsset } from "../src/images";

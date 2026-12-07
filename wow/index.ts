@@ -42,7 +42,7 @@ export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecure
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, finishProtectedRestore, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
-export { fitStockBagRailArt, isStockRailButtonSelected, observeStockButtonRail, readStockButtonRail, relayoutStockButtonRail,
+export { fitStockBagRailArt, isStockRailButtonSelected, observeStockButtonRail, readStockButtonRail, readStockRailOrigin, relayoutStockButtonRail,
     type StockButtonRail, type StockButtonRailKind, type StockRailButton } from "./native-button-rail";
 export { createNativeAlertContainerAnchor, type NativeAlertContainerAnchor } from "./alert-container-anchor";
 export { mountProtectedView, type ProtectedViewOptions } from "./protected-view";
@@ -58,7 +58,7 @@ export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./
 export { renderUnitHealthText, renderUnitHealthTextSlot, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
-export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth,
+export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameLocalScale, readFrameScale, readFrameShown, readFrameVisible, readFrameWidth,
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { readBagContainer, readBagItemDetails, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,

@@ -37,7 +37,7 @@ const buttonNames = [
 
 /** Replace decorative bag-bar paint while leaving Blizzard's buttons and layouts in place. */
 export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, border: RGB,
-    alpha?: { readonly opacity: number; readonly borderOpacity: number }): Result<BagBarAppearance | undefined> {
+    alpha?: { readonly opacity: number; readonly borderOpacity: number; readonly framelessIcons?: true }): Result<BagBarAppearance | undefined> {
     if (isCombatLocked() || !scope.isActive()) return ok(undefined);
     const bar = reveal(rawField<Frame>(api, "BagsBar"));
     const backpack = reveal(rawField<BagButton>(api, "MainMenuBarBackpackButton"));
@@ -80,6 +80,12 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
         const slotHighlight = asTexture(rawField<Texture>(button, "SlotHighlightTexture"));
         const keybindHighlight = asTexture(rawField<Texture>(button, "QuickKeybindHighlightTexture"));
         if (!normalIsIcon && hasIcon && normal !== icon) fade(normal);
+        if (alpha?.framelessIcons === true && hasIcon) {
+            const normalAtlas = reveal(normal?.GetAtlas());
+            const pressedAtlas = reveal(pushed?.GetAtlas());
+            if (normal !== icon && typeof normalAtlas === "string" && normalAtlas.toLowerCase().includes("iconframe")) fade(normal);
+            if (pushed !== icon && typeof pressedAtlas === "string" && pressedAtlas.toLowerCase().includes("iconframe")) fade(pushed);
+        }
         fade(asTexture(rawField<Texture>(button, "IconBorder")));
         fadeAtlas(button, texture => texture === icon || texture === highlight || texture === pushed
             || texture === slotHighlight || texture === keybindHighlight || normalIsIcon && texture === normal);
@@ -88,6 +94,14 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
             if (canAccessRegion(nineSlice)) {
                 for (const raw of [...nineSlice.GetRegions()]) fade(asTexture(raw));
             }
+        }
+        if (alpha?.framelessIcons === true && hasIcon) {
+            const panel = panels.get(button);
+            if (panel !== undefined && panel.width > 0) {
+                panel.paint.hide();
+                panel.width = 0;
+            }
+            return;
         }
 
         const width = readFrameWidth(button);
