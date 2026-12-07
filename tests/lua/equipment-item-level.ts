@@ -1,4 +1,5 @@
-import { readEquippedItemLevel, readEquippedItemQuality, readInspectEquippedItemLevel, readPlayerEquippedItemLevel } from "../../wow/equipment-item-level";
+import { readEquippedItemLevel, readEquippedItemQuality, readInspectEquippedItemLevel, readItemLevelColor, readItemQualityColor,
+    readPlayerEquippedItemLevel } from "../../wow/equipment-item-level";
 
 declare function error(this: void, message: string): never;
 declare function loadstring(this: void, source: string): (this: void) => void;
@@ -25,10 +26,18 @@ loadstring(`
             if state == "unreadable-quality" then return secret end
             return 0
         end
+    end, GetItemQualityColor = function(quality)
+        if quality ~= 0 then error("expected poor quality") end
+        if state == "restricted" then error("restricted color") end
+        return 0.5, 0.5, 0.5, "ff808080"
     end }
     function GetAverageItemLevel()
         if state == "hidden" then return 120, secret end
         return 121, 93.5
+    end
+    function GetItemLevelColor()
+        if state == "hidden" then return 0.6, secret, 1 end
+        return 0.6, 0.2, 1
     end
     C_PaperDollInfo = { GetInspectItemLevel = function(unit)
         if state == "hidden" then return secret end
@@ -44,6 +53,8 @@ function equal(label: string, value: number | undefined, expected: number | unde
 equal("effective slot level", readEquippedItemLevel("party4", 16), 97);
 equal("empty slot", readEquippedItemLevel("party4", 17), undefined);
 equal("poor-quality item", readEquippedItemQuality("party4", 16), 0);
+equal("poor-quality color", readItemQualityColor(0)?.[2], 0.5);
+equal("native average item level color", readItemLevelColor()?.[1], 0.2);
 equal("empty quality slot", readEquippedItemQuality("party4", 17), undefined);
 equal("equipped average", readPlayerEquippedItemLevel(), 93.5);
 equal("inspected average", readInspectEquippedItemLevel("party4"), 76.25);
@@ -55,7 +66,9 @@ equal("secret quality", readEquippedItemQuality("party4", 16), undefined);
 gearTestData("hidden");
 equal("secret link", readEquippedItemLevel("party4", 16), undefined);
 equal("secret player average", readPlayerEquippedItemLevel(), undefined);
+equal("secret channel invalidates the color", readItemLevelColor()?.[0], undefined);
 equal("secret inspect average", readInspectEquippedItemLevel("party4"), undefined);
 gearTestData("restricted");
 equal("game rejects inventory read", readEquippedItemLevel("party4", 16), undefined);
-print("equipment-item-level: 13 passed");
+equal("game rejects color read", readItemQualityColor(0)?.[0], undefined);
+print("equipment-item-level: 17 passed");

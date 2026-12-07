@@ -1,4 +1,6 @@
-import { api, reveal } from "./native";
+import { isRGB, type RGB } from "../utils/colors";
+import { rawField } from "./lua-table";
+import { api, reveal, type LuaMultiReturn } from "./native";
 import { protectNative } from "./protect";
 
 function itemLevel(value: unknown): number | undefined {
@@ -38,6 +40,32 @@ export function readEquippedItemQuality(this: void, unit: string, slot: number):
     if (!read) return;
     const quality = reveal(rawQuality);
     if (typeof quality === "number" && Number.isInteger(quality) && quality >= 0) return quality;
+}
+
+function readableColor(read: boolean, rawRed: unknown, rawGreen: unknown, rawBlue: unknown): RGB | undefined {
+    if (!read) return;
+    const red = reveal(rawRed);
+    const green = reveal(rawGreen);
+    const blue = reveal(rawBlue);
+    if (typeof red !== "number" || typeof green !== "number" || typeof blue !== "number") return;
+    const color: RGB = [red, green, blue];
+    if (isRGB(color)) return color;
+}
+
+/** Read the client's display color for an item's quality. */
+export function readItemQualityColor(this: void, quality: number): RGB | undefined {
+    const readColor = api.C_Item?.GetItemQualityColor;
+    if (readColor === undefined || !Number.isInteger(quality) || quality < 0) return;
+    const [read, red, green, blue] = protectNative(readColor, quality);
+    return readableColor(read, red, green, blue);
+}
+
+/** Read the native Paper Doll color for the average item level. */
+export function readItemLevelColor(this: void): RGB | undefined {
+    const readColor = reveal(rawField<(this: void) => LuaMultiReturn<[number, number, number]>>(api, "GetItemLevelColor"));
+    if (typeof readColor !== "function") return;
+    const [read, red, green, blue] = protectNative(readColor);
+    return readableColor(read, red, green, blue);
 }
 
 function itemLinkName(link: string): string | undefined {
