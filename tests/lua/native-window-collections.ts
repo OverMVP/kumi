@@ -54,6 +54,9 @@ loadstring(`
         local button = region("Button", true)
         button.selected, button.enabled = selected, enabled
         button.Text, button.Left = region("FontString", true), region("Texture", true)
+        button.Text.GetPoint = function(_, index)
+            if index == 1 then return "CENTER", button, "CENTER", 2, -4 end
+        end
         button.GetID = function() return id end
         button.GetFontString = function(self) return self.Text end
         button.IsSelected = function(self) return self.selected end
@@ -248,6 +251,20 @@ const skin: NativeWindowSkin = {
 };
 let tabChanges = 0;
 const modern = observeNativeTabSystem(NativeTabs, scope, () => { tabChanges++; });
+let centeredLabels = 0;
+const centered = paintNativeTabSystem(NativeTabs, {
+    ...skin,
+    panel: () => ok(true),
+    fade: () => ok(true),
+    place: (_label, placement) => {
+        const anchor = placement.existingAnchor;
+        assert(anchor?.point === "CENTER" && anchor.relative === "CENTER" && anchor.x === 2 && anchor.y === 0,
+            "Center the existing label without changing its horizontal offset");
+        centeredLabels++;
+        return ok(true);
+    },
+}, { ...tabs, centerLabelVertically: true });
+assert(centered.ok && centeredLabels === 2, "Center selected and idle tabs when requested");
 const initialPaint = paintNativeTabSystem(NativeTabs, skin, tabs);
 assert(modern.ok && modern.value && initialPaint.ok && drawn.get(NativeFirstTab) === tabs.active.surface
     && drawn.get(NativeSecondTab) === tabs.inactive.surface && art === 2, "Paint the selected disabled tab without changing its state");

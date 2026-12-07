@@ -7,6 +7,7 @@ import type { Button, FontString, Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
 import { hookScript, hookSecureFunction, hookSecureMethod } from "./native-hooks";
+import { readNativeAnchor } from "./native-placement";
 import { inspectNativeRegionChildOf, visitNativeTextureLayers } from "./native-window-art";
 import { inspectNativeSkinRegion, readNativeSkinRegion, type NativeSkinSurface, type NativeSkinText, type NativeWindowSkin } from "./native-window-skin";
 import { protect } from "./protect";
@@ -32,6 +33,8 @@ export interface NativeTabStyles {
     readonly active: NativeTabAppearance;
     readonly inactive: NativeTabAppearance;
     readonly disabled: NativeTabAppearance;
+    /** Clear the vertical offset of a label already anchored center-to-center on its tab. */
+    readonly centerLabelVertically?: true;
 }
 
 const tabFaces = [
@@ -115,6 +118,13 @@ function paintTab(tab: Button, selected: boolean, skin: NativeWindowSkin, styles
     if (canAccessRegion(label)) {
         const painted = skin.text(label, style.label);
         if (!painted.ok) return painted;
+        if (styles.centerLabelVertically === true) {
+            const anchor = readNativeAnchor(label, 1);
+            if (anchor?.point === "CENTER" && anchor.target === tab && anchor.relative === "CENTER") {
+                const placed = skin.place(label, { existingAnchor: { point: "CENTER", target: tab, relative: "CENTER", x: anchor.x, y: 0 } });
+                if (!placed.ok) return placed;
+            }
+        }
     }
 }
 
