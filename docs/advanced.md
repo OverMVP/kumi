@@ -41,6 +41,8 @@ Each returns a `Result` with `dispose()`.
 
 `createProtectedLayoutUpdate(update, { scope })` runs protected work when the client reports that combat has ended. An unreadable protection or combat state keeps the guarded path in use. Keep direct native calls in refs, hooks and callbacks within the same rules.
 
+When a protected native control uses an addon frame as an anchor target, retain that frame until native placement has been restored. Pass a restore callback to `finishProtectedRestore` and return `ok(false)` when restoration has to wait for combat to end. Dispose the anchor frame after successful restoration inside that callback.
+
 ## Native hooks
 
 Use `attachNameplateVisual(frame, unit, carrier)` to parent a mounted `nativeRelativeLayout` root to the carrier the client currently reports for that unit. An addon can then set its own anchor with `anchorNativeRegion` without measuring the native carrier. Reparenting preserves the levels of readable, unprotected descendants and leaves inaccessible descendants to the client. Use `isNameplateVisualAvailable(frame)` to check a pooled visual after an attachment failure. Keep the stock layer available until attachment and replacement paint both succeed.

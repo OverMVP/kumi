@@ -90,6 +90,7 @@ export interface NativeSkinGlyph {
     readonly texture: string;
     readonly color: Readonly<RGB>;
     readonly disabled: Readonly<RGB>;
+    readonly size?: number;
     readonly mirrored?: true;
 }
 
@@ -559,7 +560,9 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             const width = readFrameWidth(control);
             const height = readFrameHeight(control);
             if (typeof enabled !== "boolean" || width === undefined || height === undefined) return false;
-            const size = Math.min(15, Math.floor(Math.min(width, height) * 0.62));
+            const size = glyph.size === undefined ? Math.min(15, Math.floor(Math.min(width, height) * 0.62))
+                : Math.min(glyph.size, width, height);
+            if (!Number.isFinite(size)) return false;
             if (size <= 0) return false;
             const faces = [asTexture(control.GetNormalTexture()) ?? false, asTexture(control.GetPushedTexture()) ?? false,
                 asTexture(control.GetDisabledTexture()) ?? false] as const;
