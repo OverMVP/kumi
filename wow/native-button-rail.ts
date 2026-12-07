@@ -1,4 +1,4 @@
-import { ownedArray } from "../src/owned-collections";
+import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { asTexture, canAccessRegion, isCombatLocked, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth } from "./frame-access";
@@ -21,6 +21,10 @@ interface RailHost extends Frame {
 
 interface BagRailButton extends Button {
     UpdateTextures?(this: BagRailButton): void;
+}
+
+interface RailEditMode extends Frame {
+    IsEditModeActive?(this: RailEditMode): boolean;
 }
 
 interface RailEventRegistry {
@@ -50,9 +54,15 @@ const microButtons = ["CharacterMicroButton", "ProfessionMicroButton", "Spellboo
     "SocialsMicroButton", "LFDMicroButton", "PVPMicroButton", "CollectionsMicroButton", "EJMicroButton",
     "HelpMicroButton", "StoreMicroButton", "MainMenuMicroButton"] as const;
 const bagsExpanded = "MainMenuBarManager.OnExpandChanged";
+const editModeEvents = ["EditMode.Enter", "EditMode.Exit"] as const;
 
 function railHost(kind: StockButtonRailKind) {
     return readNativeSkinRegion("Frame", kind === "bags" ? "BagsBar" : "MicroMenu") as RailHost | undefined;
+}
+
+function isEditingStockLayout() {
+    const manager = readNativeSkinRegion("Frame", "EditModeManagerFrame") as RailEditMode | undefined;
+    return manager !== undefined && typeof reveal(manager.IsEditModeActive) === "function" && reveal(manager.IsEditModeActive?.()) === true;
 }
 
 /** Read the anchored corner of a stock rail in UIParent units. */
@@ -78,6 +88,7 @@ export function readStockRailOrigin(this: void, rail: StockButtonRail) {
 
 /** Snapshot the usable native buttons, including Blizzard's direction and visibility. */
 export function readStockButtonRail(this: void, kind: StockButtonRailKind): StockButtonRail | undefined {
+    if (isEditingStockLayout()) return;
     const host = railHost(kind);
     const parent = readNativeSkinRegion("Frame", "UIParent");
     if (host === undefined || parent === undefined) return;
@@ -130,6 +141,9 @@ export function observeStockButtonRail(this: void, kind: StockButtonRailKind, sc
         const watched = hookSecureFunction("UpdateMicroButtons", changed, scope);
         if (!watched.ok) return watched;
     }
+    const events = kind === "bags" ? [...editModeEvents, bagsExpanded] : editModeEvents;
+    const registered = observeRailEvents(events, scope, changed);
+    if (!registered.ok) return registered;
     if (kind === "bags") {
         const watched = observeBagRailChanges(scope, changed);
         if (!watched.ok) return watched;
@@ -137,20 +151,28 @@ export function observeStockButtonRail(this: void, kind: StockButtonRailKind, sc
     return ok(true);
 }
 
-function observeBagRailChanges(scope: RuntimeScope, changed: (this: void) => void): Result<void> {
+function observeRailEvents(events: readonly string[], scope: RuntimeScope, changed: (this: void) => void): Result<void> {
     const registry = reveal(rawField<RailEventRegistry>(api, "EventRegistry"));
-    // Blizzard registers the original Layout function with the manager before addons hook the method.
-    if (registry !== undefined && typeof reveal(registry.RegisterCallback) === "function"
-        && typeof reveal(registry.UnregisterCallback) === "function") {
-        const owner = {};
-        const registered = protect(() => registry.RegisterCallback(bagsExpanded, changed, owner));
-        if (!registered.ok) return registered;
-        const cleanup = scope.onDispose(() => protect(() => registry.UnregisterCallback(bagsExpanded, owner)));
+    if (registry === undefined || typeof reveal(registry.RegisterCallback) !== "function"
+        || typeof reveal(registry.UnregisterCallback) !== "function") return ok(undefined);
+    const owner = scope.fork();
+    for (const event of events as OwnedReadonlyArray<string>) {
+        const registered = protect(() => registry.RegisterCallback(event, changed, owner));
+        if (!registered.ok) {
+            owner.dispose();
+            return registered;
+        }
+        const cleanup = owner.onDispose(() => protect(() => registry.UnregisterCallback(event, owner)));
         if (!cleanup.ok) {
-            protect(() => registry.UnregisterCallback(bagsExpanded, owner));
+            protect(() => registry.UnregisterCallback(event, owner));
+            owner.dispose();
             return cleanup;
         }
     }
+    return ok(undefined);
+}
+
+function observeBagRailChanges(scope: RuntimeScope, changed: (this: void) => void): Result<void> {
     for (const id of bagButtons) {
         const button = readNativeSkinRegion("Button", id) as BagRailButton | undefined;
         if (button === undefined || typeof reveal(button.UpdateTextures) !== "function") continue;

@@ -88,6 +88,8 @@ export interface NativeSkinText {
 
 export interface NativeSkinGlyph {
     readonly texture: string | ImageAsset;
+    /** Sample a rectangle in the authored image, before adjusting for packed texture padding. */
+    readonly texCoords?: readonly [left: number, right: number, top: number, bottom: number];
     readonly color: Readonly<RGB>;
     readonly disabled: Readonly<RGB>;
     readonly size?: number;
@@ -600,8 +602,10 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             const source = glyph.texture;
             const uMax = typeof source === "string" ? 1 : source.uMax ?? 1;
             const vMax = typeof source === "string" ? 1 : source.vMax ?? 1;
+            const [left, right, top, bottom] = glyph.texCoords ?? [0, 1, 0, 1];
             image.SetTexture(typeof source === "string" ? source : source.path);
-            image.SetTexCoord(glyph.mirrored === true ? uMax : 0, glyph.mirrored === true ? 0 : uMax, 0, vMax);
+            image.SetTexCoord((glyph.mirrored === true ? right : left) * uMax, (glyph.mirrored === true ? left : right) * uMax,
+                top * vMax, bottom * vMax);
             image.SetSize(size, size);
             updateGlyph(control, entry);
             image.Show();

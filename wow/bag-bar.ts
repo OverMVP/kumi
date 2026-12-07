@@ -7,6 +7,7 @@ import { asTexture, canAccessRegion, isCombatLocked, readFrameHeight, readFrameS
 import type { Button, Frame, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
+import { visitNativeFramePool } from "./native-frame-pool";
 import { hookSecureMethod } from "./native-hooks";
 import { attachPixelPanel } from "./pixel-panel";
 import { protect } from "./protect";
@@ -15,6 +16,12 @@ import { finishProtectedRestore } from "./protected-layout";
 interface BagButton extends Button {
     UpdateTextures?(this: BagButton): void;
 }
+
+interface BagBar extends Frame {
+    UpdateDividers?(this: BagBar): void;
+}
+
+const dividerPools = ["HorizontalDividersPool", "VerticalDividersPool"] as const;
 
 interface Panel {
     readonly paint: ReturnType<typeof attachPixelPanel>;
@@ -39,7 +46,7 @@ const buttonNames = [
 export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, border: RGB,
     alpha?: { readonly opacity: number; readonly borderOpacity: number; readonly framelessIcons?: true }): Result<BagBarAppearance | undefined> {
     if (isCombatLocked() || !scope.isActive()) return ok(undefined);
-    const bar = reveal(rawField<Frame>(api, "BagsBar"));
+    const bar = reveal(rawField<BagBar>(api, "BagsBar"));
     const backpack = reveal(rawField<BagButton>(api, "MainMenuBarBackpackButton"));
     if (!canAccessRegion(backpack)) return ok(undefined);
 
@@ -47,6 +54,7 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
     const panels = ownedMap<Button, Panel>();
     let active = true;
     let cancelHook: (() => void) | undefined;
+    let cancelDividerHook: (() => void) | undefined;
     let detach: (() => void) | undefined;
 
     function fade(this: void, texture: Texture | undefined) {
@@ -66,6 +74,17 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
             const name = atlas.toLowerCase();
             if (name.includes("iconframe") || name.includes("actionbar-frame")) fade(texture);
         }
+    }
+
+    function fadeDividers(this: void): Result<void> {
+        if (!active || isCombatLocked() || !canAccessRegion(bar) || alpha?.framelessIcons !== true) return ok(undefined);
+        for (const key of dividerPools) {
+            const faded = visitNativeFramePool(reveal(rawField(bar, key)), divider => {
+                for (const region of [...divider.GetRegions()]) fade(asTexture(region));
+            });
+            if (!faded.ok) return faded;
+        }
+        return ok(undefined);
     }
 
     function paint(this: void, button: BagButton, name: string) {
@@ -127,13 +146,14 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
 
     function refresh(this: void): Result<void> {
         if (!active || isCombatLocked()) return ok(undefined);
-        return protect(() => {
+        const painted = protect(() => {
             if (canAccessRegion(bar)) fadeAtlas(bar);
             for (const name of buttonNames) {
                 const button = reveal(rawField<BagButton>(api, name));
                 if (canAccessRegion(button)) paint(button, name);
             }
         });
+        return painted.ok ? fadeDividers() : painted;
     }
 
     function restore(this: void): Result<boolean> {
@@ -141,6 +161,8 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
         active = false;
         cancelHook?.();
         cancelHook = undefined;
+        cancelDividerHook?.();
+        cancelDividerHook = undefined;
         const restored = protect(() => {
             for (const [button, panel] of panels) {
                 if (canAccessRegion(button)) panel.paint.hide();
@@ -170,6 +192,10 @@ export function attachStockBagBar(this: void, scope: RuntimeScope, fill: RGB, bo
     if (canAccessRegion(keyring) && typeof reveal(keyring.UpdateTextures) === "function") {
         const hook = hookSecureMethod(keyring, "UpdateTextures", () => refresh(), scope);
         if (hook.ok) cancelHook = hook.value;
+    }
+    if (alpha?.framelessIcons === true && canAccessRegion(bar) && typeof reveal(bar.UpdateDividers) === "function") {
+        const hook = hookSecureMethod(bar, "UpdateDividers", fadeDividers, scope);
+        if (hook.ok) cancelDividerHook = hook.value;
     }
     return ok({ refresh, restore });
 }
