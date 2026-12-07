@@ -15,7 +15,8 @@ import { protect } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
 
 type NativeHtml = FrameMap["SimpleHTML"];
-type NativeText = FontString | FrameMap["EditBox"];
+type NativeEditBox = FrameMap["EditBox"];
+type NativeText = FontString | NativeEditBox;
 type NativeSkinTargets = {
     readonly Frame: Frame;
     readonly Button: Button;
@@ -23,7 +24,7 @@ type NativeSkinTargets = {
     readonly DropdownButton: Button;
     readonly Texture: Texture;
     readonly FontString: FontString;
-    readonly EditBox: FrameMap["EditBox"];
+    readonly EditBox: NativeEditBox;
     readonly SimpleHTML: NativeHtml;
 };
 
@@ -98,6 +99,8 @@ export interface NativeWindowSkin {
     iconButton(this: void, control: Button, surface: NativeSkinSurface, glyph: NativeSkinGlyph): Result<boolean>;
     control(this: void, control: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions, selected?: boolean): Result<boolean>;
     place(this: void, control: Frame | Texture | FontString, placement: NativeControlPlacement): Result<boolean>;
+    /** Set horizontal edit box padding, preserving the native vertical insets and input scripts. */
+    editBoxInsets(this: void, field: NativeEditBox, left: number, right: number): Result<boolean>;
     fade(this: void, art: Frame | Texture): Result<boolean>;
     tint(this: void, art: Texture, color: RGB, mode?: true | "multiply"): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
@@ -140,6 +143,7 @@ type HtmlPaint = Partial<Record<HtmlTag, PaintChange<Readonly<RGBA>>>>;
 const panelOwners = weakKeys({});
 const artOwners = weakKeys({});
 const textOwners = weakKeys({});
+const editInsetOwners = weakKeys({});
 const tintOwners = weakKeys({});
 const htmlOwners = weakKeys({});
 const buttonGlyphs = weakKeys({});
@@ -160,6 +164,20 @@ function canChange(region: Region) {
     const frame = reveal(region.IsObjectType("Frame")) === true ? region as Frame : reveal(region.GetParent()) as Frame | undefined;
     return canWriteRegion(frame);
 }
+
+function readEditBoxInsets(field: NativeEditBox) {
+    const [rawLeft, rawRight, rawTop, rawBottom] = field.GetTextInsets();
+    const left = reveal(rawLeft);
+    const right = reveal(rawRight);
+    const top = reveal(rawTop);
+    const bottom = reveal(rawBottom);
+    if (left === undefined || right === undefined || top === undefined || bottom === undefined) return;
+    if (Number.isFinite(left) && Number.isFinite(right) && Number.isFinite(top) && Number.isFinite(bottom)) {
+        return { left, right, top, bottom };
+    }
+}
+
+type HorizontalInsets = Pick<NonNullable<ReturnType<typeof readEditBoxInsets>>, "left" | "right">;
 
 function readFont(label: NativeText): Font | undefined {
     const [rawFile, rawHeight, rawFlags] = label.GetFont();
@@ -275,11 +293,32 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     let chrome: ReturnType<typeof createNativeButtonChrome> | undefined;
     let placements: ReturnType<typeof createNativeControlPlacement> | undefined;
     let captions: OwnedMap<Frame, FontString> | undefined;
+    let editInsets: OwnedMap<NativeEditBox, PaintChange<HorizontalInsets>> | undefined;
 
     function place(this: void, frame: Frame | Texture | FontString, geometry: NativeControlPlacement): Result<boolean> {
         if (!active || !scope.isActive()) return ok(false);
         placements ??= createNativeControlPlacement(region => canChange(region));
         return placements.place(frame, geometry);
+    }
+
+    function editBoxInsets(this: void, field: NativeEditBox, left: number, right: number): Result<boolean> {
+        return protect(() => {
+            if (!active || !scope.isActive() || !canWriteRegion(field) || !available(editInsetOwners, field, owner)) return false;
+            if (isSecret(left) || isSecret(right) || !Number.isFinite(left) || !Number.isFinite(right) || left < 0 || right < 0) return false;
+            const current = readEditBoxInsets(field);
+            if (current === undefined) return false;
+            if (left === current.left && right === current.right) return true;
+            const previous = editInsets?.get(field);
+            const original = {
+                left: previous !== undefined && current.left === previous.applied.left ? previous.original.left : current.left,
+                right: previous !== undefined && current.right === previous.applied.right ? previous.original.right : current.right,
+            };
+            field.SetTextInsets(left, right, current.top, current.bottom);
+            editInsets ??= ownedMap<NativeEditBox, PaintChange<HorizontalInsets>>();
+            setRawField(editInsetOwners, field, owner);
+            editInsets.set(field, { original, applied: readEditBoxInsets(field) ?? { left, right } });
+            return true;
+        });
     }
 
     function control(this: void, button: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions,
@@ -593,6 +632,11 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     }
 
     function canRestoreDocument() {
+        if (editInsets !== undefined) {
+            for (const [field] of editInsets) {
+                if (!canWriteRegion(field) || readEditBoxInsets(field) === undefined) return false;
+            }
+        }
         for (const [region] of alphas) {
             if (rawField(artOwners, region) !== owner) continue;
             if (!canChange(region) || typeof reveal(region.GetAlpha()) !== "number") return false;
@@ -655,6 +699,17 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 const placed = placements.restore();
                 if (!placed.ok) return placed;
                 if (!placed.value) deferred = true;
+            }
+            if (editInsets !== undefined) {
+                for (const [field, { original, applied }] of editInsets) {
+                    const current = canWriteRegion(field) ? readEditBoxInsets(field) : undefined;
+                    if (current === undefined) { deferred = true; continue; }
+                    const left = current.left === applied.left ? original.left : current.left;
+                    const right = current.right === applied.right ? original.right : current.right;
+                    if (left !== current.left || right !== current.right) field.SetTextInsets(left, right, current.top, current.bottom);
+                    release(editInsetOwners, field, owner);
+                    editInsets.delete(field);
+                }
             }
             for (const [host, entry] of panels) {
                 if (entry.style === undefined) continue;
@@ -744,5 +799,5 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, iconButton, control, place, fade, tint, text, caption, htmlText, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, iconButton, control, place, editBoxInsets, fade, tint, text, caption, htmlText, restore }) : cleanup;
 }
