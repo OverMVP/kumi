@@ -169,6 +169,12 @@ export function isNameplateSurfaceVisible(this: void, frame: Frame): boolean {
     return visible.ok && visible.value === true;
 }
 
+/** Check whether the view has yet to show a replacement surface. An unreadable state counts as shown. */
+export function isNameplateSurfaceHidden(this: void, frame: Frame): boolean {
+    const shown = protect(() => reveal(frame.IsShown()));
+    return shown.ok && shown.value === false;
+}
+
 /** Attach an addon visual to the carrier, using the readable stock health anchor as a fallback. */
 export function attachNameplate(this: void, frame: Frame, host: NativeNameplate): Result<NameplateAttachment> {
     function anchor(target: Frame): Result<void> {
