@@ -129,6 +129,7 @@ export function nameplateHost(this: void, token: string): Result<NativeNameplate
 }
 
 export interface NativeNameplateVisibility {
+    readonly visualShown?: boolean;
     readonly visualVisible?: boolean;
     readonly rootAlpha?: number;
     readonly healthAlpha?: number;
@@ -143,6 +144,7 @@ function readAlpha(region?: PaintRegion): number | undefined {
 /** Read the visible surface and stock opacity without exposing native region access to consumers. */
 export function readNameplateVisibility(this: void, host: NativeNameplate, visual?: Frame): Result<NativeNameplateVisibility> {
     return protect(() => ({
+        visualShown: reveal(visual?.IsShown()),
         visualVisible: reveal(visual?.IsVisible()),
         rootAlpha: readAlpha(host.stock),
         healthAlpha: readAlpha(host.health),
