@@ -74,6 +74,15 @@ export function nameplateTokens(this: void) {
 
 const missingHost = fail("No native nameplate host");
 
+/** Check the client mapping without requiring a fully initialized UnitFrame. */
+export function hasNativeNameplate(this: void, unit: string): boolean | undefined {
+    const mapped = protect(() => {
+        const base = api.C_NamePlate.GetNamePlateForUnit(unit, false);
+        return isSecret(base) ? undefined : base !== undefined;
+    });
+    return mapped.ok ? mapped.value : undefined;
+}
+
 function excludedHost(reason: string) {
     return { ...fail(reason), excluded: true } as const;
 }

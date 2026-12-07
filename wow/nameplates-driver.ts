@@ -5,7 +5,7 @@ import { batch, readonly, ref, type SignalRef } from "../state";
 import type { Frame } from "./frames";
 import { useEvent } from "./hooks";
 import { observeNameplateDriver } from "./nameplate-driver";
-import { attachNameplate, isNameplateSurfaceVisible, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership,
+import { attachNameplate, hasNativeNameplate, isNameplateSurfaceVisible, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership,
     nameplateTokens, readNameplateVisibility, sameNameplateHost, type NativeNameplate } from "./nameplate-host";
 import { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
     restoreNameplate, snapshotNameplate, suspendNameplate, type NameplatePaintLayer, type NameplateTakeover } from "./nameplate-takeover";
@@ -56,7 +56,7 @@ function describeVisibility(host: NativeNameplate, visual?: Frame): string {
     const read = readNameplateVisibility(host, visual);
     if (!read.ok) return read.reason;
     const { visualVisible, rootAlpha, healthAlpha, nameAlpha } = read.value;
-    return `Kumi slot visible ${String(visualVisible)}, Blizzard root alpha ${String(rootAlpha)}, Blizzard HP alpha ${String(healthAlpha)}, Blizzard name alpha ${String(nameAlpha)}`;
+    return `Kumi surface visible ${String(visualVisible)}, Blizzard root alpha ${String(rootAlpha)}, Blizzard HP alpha ${String(healthAlpha)}, Blizzard name alpha ${String(nameAlpha)}`;
 }
 
 /** Manage a pool of addon visuals and Blizzard nameplate lifecycles from a component or store setup. */
@@ -79,8 +79,9 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     const surfaces = ownedMap<number, Frame>();
     const blockedSlots = ownedMap<number, Frame>();
     const active = ownedMap<string, ActivePlate<Slot>>();
+    const baseOwners = ownedMap<Frame, string>();
     const stockOwners = ownedMap<Frame, string>();
-    const pendingRemovals = ownedMap<string, { plate: ActivePlate<Slot> }>();
+    const pendingRemovals = ownedMap<string, number>();
     const pendingRestore = ownedMap<Frame, NameplateTakeover>();
     const refreshUnits = ownedMap<string, RefreshReason>();
     const earlyAdds = ownedSet<string>();
@@ -89,6 +90,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     let refreshStock = false;
     let waitingForSlot = false;
     let attachBudget = attachesPerFrame;
+    let removalSequence = 0;
     let lastFallback: { unit: string; reason: string } | undefined;
     const recovery = createNameplateRecovery(scope, options, () => applied, queue, retryPending);
     const { present, rejected, discovering, deferredDiscovery, readyRejected, resumeDiscovery,
@@ -143,6 +145,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const plate = active.get(unit);
         if (plate === undefined) return ok(undefined);
         active.delete(unit);
+        baseOwners.delete(plate.stock.host.base);
         stockOwners.delete(plate.stock.host.stock);
         let cleanupFailure: Failure | undefined;
         const cleared = batch(() => {
@@ -156,6 +159,21 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (frame !== undefined) parkSlot(plate.slot.index, frame, plate.stock.host);
         const restored = restore(plate.stock);
         return cleanupFailure ?? (cleared.ok ? restored : cleared);
+    }
+
+    function releaseOtherOwner(owner: string | undefined, unit: string): void {
+        if (owner === undefined || owner === unit) return;
+        refreshUnits.delete(owner);
+        const released = release(owner);
+        if (!released.ok) scope?.nextTick(() => released);
+        // A reused carrier does not imply the old token left the screen.
+        armDiscovery(owner);
+        deferRemovalCheck(owner);
+    }
+
+    function releaseConflictingOwners(host: NativeNameplate): void {
+        releaseOtherOwner(baseOwners.get(host.base), host.unit);
+        releaseOtherOwner(stockOwners.get(host.stock), host.unit);
     }
 
     function muteLayer(this: void, index: number, unit: string, kind: NameplatePaintLayer, custom: boolean): Result<void> {
@@ -252,6 +270,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             return;
         }
         active.set(unit, { stock: snapshot.value, slot, paintChecks: 1 });
+        baseOwners.set(host.base, unit);
         stockOwners.set(host.stock, unit);
         discovering.delete(unit);
         deferredDiscovery.delete(unit);
@@ -296,15 +315,12 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         discovering.set(unit, discoveryAttempts);
         if (active.has(unit)) requestRefresh(unit, "added");
         queue();
-        if (attachBudget === 0 || active.has(unit)) return;
+        if (active.has(unit)) return;
         const host = nameplateHost(unit);
-        if (!host.ok || pendingRestore.has(host.value.stock)) return;
-        const previous = stockOwners.get(host.value.stock);
-        if (previous !== undefined) {
-            const released = release(previous);
-            if (!released.ok) return;
-        }
-        if (active.size >= readVisibleLimit() || carrierBlocked(host.value.base)) return;
+        if (!host.ok) return;
+        releaseConflictingOwners(host.value);
+        if (attachBudget === 0 || active.size >= readVisibleLimit()
+            || pendingRestore.has(host.value.stock) || carrierBlocked(host.value.base)) return;
         const identity = adapter.readIdentity(unit);
         if (!identity.ok || adapter.exclusion?.(identity.value) !== undefined) return;
         const slot = slots.value.find(entry => frames.has(entry.index) && !blockedSlots.has(entry.index) && entry.unit.value === undefined);
@@ -322,7 +338,9 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (!target.ok) return "Host: " + target.reason;
         const { unit, stock } = target.value;
         const current = active.get(unit);
-        if (current?.stock.host.stock === stock) return describeVisibility(target.value, frames.get(current.slot.index));
+        if (current !== undefined && sameNameplateHost(current.stock.host, target.value)) {
+            return `${describeVisibility(target.value, surfaces.get(current.slot.index))}, first paint ${String(current.painted === true)}`;
+        }
         if (pendingRestore.has(stock)) return "Waiting to restore Blizzard UnitFrame";
         if (carrierBlocked(target.value.base)) return "Waiting to return the carrier's previous Kumi slot to the pool";
         const declined = rejected.get(unit);
@@ -339,12 +357,18 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (!sameNameplateHost(discovered.value, target.value)) return "Target and token point to different native hosts";
         const enumeration = nameplateTokens().includes(unit);
         const discovery = deferredDiscovery.has(unit) ? "deferred" : String(discovering.get(unit) ?? 0);
-        return `${unit}: known ${String(present.has(unit))}, listed ${String(enumeration)}, discovery ${discovery}, ready slots ${String(frames.size)}, active slots ${String(active.size)}`;
+        return `${unit}: known ${String(present.has(unit))}, listed ${String(enumeration)}, discovery ${discovery}, pending removal ${String(pendingRemovals.has(unit))}, ready slots ${String(frames.size)}, active slots ${String(active.size)}`;
     }
 
     function inspectTarget(this: void): string {
         const current = inspectCurrentTarget();
         return lastFallback === undefined ? current : `${current}. Last fallback ${lastFallback.unit}: ${lastFallback.reason}`;
+    }
+
+    function armDiscovery(unit: string): void {
+        if (present.has(unit) && !pendingRemovals.has(unit) && !discovering.has(unit) && !deferredDiscovery.has(unit)) {
+            discovering.set(unit, discoveryAttempts);
+        }
     }
 
     function candidates() {
@@ -365,12 +389,19 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             const old = active.get(unit);
             if (old === undefined && deferredDiscovery.has(unit)) continue;
             const discovered = nameplateHost(unit);
-            if (!discovered.ok) {
+            if (discovered.ok) {
+                if (old === undefined || !sameNameplateHost(old.stock.host, discovered.value)) releaseConflictingOwners(discovered.value);
+            }
+            else {
                 if (discovered.excluded === true) {
                     discovering.delete(unit);
                     deferredDiscovery.delete(unit);
                     rejected.delete(unit);
                 } else {
+                    if (old !== undefined) {
+                        lastFallback = { unit, reason: discovered.reason };
+                        armDiscovery(unit);
+                    }
                     if (retryDiscovery(unit)) retry = true;
                     if (old === undefined) deferRejectedRead(unit);
                 }
@@ -378,18 +409,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             const host = discovered.ok ? discovered.value
                 : discovered.excluded !== true && old !== undefined && nameplateOwnership(old.stock.host) !== false
                     ? old.stock.host : undefined;
-            if (host === undefined) {
-                if (old !== undefined && !discovered.ok) {
-                    lastFallback = { unit, reason: discovered.reason };
-                    // A bound plate left discovery, but its replacement host may still be pending.
-                    if (discovered.excluded !== true && present.has(unit) && !pendingRemovals.has(unit)
-                        && !discovering.has(unit) && !deferredDiscovery.has(unit)) {
-                        discovering.set(unit, discoveryAttempts);
-                        retry = true;
-                    }
-                }
-                continue;
-            }
+            if (host === undefined) continue;
             const declined = rejected.get(unit);
             if (declined?.stock === host.stock && declined.readyToRetry !== true
                 || pendingRestore.has(host.stock) || (old === undefined && carrierBlocked(host.base))) {
@@ -400,6 +420,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             const latest = prior === undefined || (discovered.ok && refreshUnits.has(unit)) ? adapter.readIdentity(unit) : ok(prior);
             const identity = !latest.ok && prior !== undefined ? ok(prior) : latest;
             if (!latest.ok && discovered.ok) {
+                if (old !== undefined) armDiscovery(unit);
                 if (retryDiscovery(unit)) retry = true;
                 deferRejectedRead(unit);
             }
@@ -450,7 +471,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
                     if (retryDiscovery(unit)) revisit = true;
                     continue;
                 }
-                if (stockOwners.has(candidate.host.stock) || carrierBlocked(candidate.host.base)) {
+                releaseConflictingOwners(latest.value);
+                if (pendingRestore.has(latest.value.stock) || carrierBlocked(latest.value.base)) {
                     next += 1;
                     continue;
                 }
@@ -487,7 +509,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         }
         for (const candidate of sorted) {
             if (wanted.size >= visible) break;
-            wanted.set(candidate.host.unit, candidate);
+            if (candidate.authoritative || active.has(candidate.host.unit)) wanted.set(candidate.host.unit, candidate);
         }
         const used = ownedSet<number>();
         for (const [unit, plate] of active) {
@@ -495,13 +517,14 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             const current = next !== undefined && nameplateTakeoverMatches(plate.stock, next.host);
             const refreshUnit = refreshUnits.get(unit);
             if (current && !next.authoritative && repaint) requestRefresh(unit, "update");
+            if (current && next.authoritative && next.identityFresh) {
+                discovering.delete(unit);
+                deferredDiscovery.delete(unit);
+            }
             // A restricted lookup can preserve the last confirmed host. Defer native writes
             // until the host fields are readable again.
             if (current && (repaint || refreshUnit !== undefined) && next.authoritative) {
-                if (next.identityFresh) {
-                    refreshUnits.delete(unit);
-                    discovering.delete(unit);
-                }
+                if (next.identityFresh) refreshUnits.delete(unit);
                 const refreshed = plate.painted === true ? refreshNameplatePaint(plate.stock) : ok(undefined);
                 if (!refreshed.ok) {
                     reject(plate.stock.host, "Refresh paint: " + refreshed.reason);
@@ -678,26 +701,22 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         queue();
         if (!removed.ok) scope?.nextTick(() => removed);
     }
-    function confirmRemoval(readable: string, removal: { plate: ActivePlate<Slot> }): boolean {
+    function confirmRemoval(readable: string, removal: number): boolean {
         if (!applied || pendingRemovals.get(readable) !== removal) return true;
-        const current = active.get(readable);
-        const ownership = current === removal.plate ? nameplateOwnership(current.stock.host) : current !== undefined;
-        if (ownership === undefined) return false;
-        if (ownership === false) releaseRemovedUnit(readable);
-        else pendingRemovals.delete(readable);
+        const mapped = hasNativeNameplate(readable);
+        if (mapped === undefined) return false;
+        if (!mapped) releaseRemovedUnit(readable);
+        else {
+            pendingRemovals.delete(readable);
+            if (!active.has(readable)) armDiscovery(readable);
+            queue();
+        }
         return true;
     }
-    function releaseOnDriverRemove(this: void, unit: unknown) {
-        if (!applied) return;
-        const readable = nameplateEventUnit(unit);
-        if (readable === undefined) return;
-        const plate = active.get(readable);
-        if (plate === undefined || nameplateOwnership(plate.stock.host) === false) {
-            releaseRemovedUnit(readable);
-            return;
-        }
-        // The global event can arrive before the driver clears its frame or after it assigned a new one.
-        const removal = { plate };
+    function deferRemovalCheck(readable: string) {
+        if (pendingRemovals.has(readable)) return;
+        removalSequence += 1;
+        const removal = removalSequence;
         pendingRemovals.set(readable, removal);
         scope?.nextTick(() => {
             if (!confirmRemoval(readable, removal)) {
@@ -705,6 +724,15 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
                 scheduleSlowRecovery();
             }
         });
+    }
+
+    function releaseOnDriverRemove(this: void, unit: unknown) {
+        if (!applied) return;
+        const readable = nameplateEventUnit(unit);
+        if (readable === undefined) return;
+        if (!present.has(readable) && !active.has(readable)) return;
+        // The global event can arrive before the driver clears its frame or after it assigned a new one.
+        deferRemovalCheck(readable);
     }
     useEvent("NAME_PLATE_UNIT_REMOVED", releaseOnDriverRemove);
     function retryBlockedSlots(this: void) {
