@@ -333,7 +333,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         }
     }
 
-    function inspectCurrentTarget(): string {
+    function inspectCurrentTarget(listed: OwnedReadonlyArray<string>): string {
         const target = nameplateHost("target");
         if (!target.ok) return "Host: " + target.reason;
         const { unit, stock } = target.value;
@@ -355,14 +355,46 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const discovered = nameplateHost(unit);
         if (!discovered.ok) return "Token host: " + discovered.reason;
         if (!sameNameplateHost(discovered.value, target.value)) return "Target and token point to different native hosts";
-        const enumeration = nameplateTokens().includes(unit);
+        const enumeration = listed.includes(unit);
         const discovery = deferredDiscovery.has(unit) ? "deferred" : String(discovering.get(unit) ?? 0);
         return `${unit}: known ${String(present.has(unit))}, listed ${String(enumeration)}, discovery ${discovery}, pending removal ${String(pendingRemovals.has(unit))}, ready slots ${String(frames.size)}, active slots ${String(active.size)}`;
     }
 
     function inspectTarget(this: void): string {
-        const current = inspectCurrentTarget();
-        return lastFallback === undefined ? current : `${current}. Last fallback ${lastFallback.unit}: ${lastFallback.reason}`;
+        const listed = nameplateTokens();
+        const current = inspectCurrentTarget(listed);
+        const fallback = lastFallback === undefined ? "" : `. Last fallback ${lastFallback.unit}: ${lastFallback.reason}`;
+        const missing = ownedArray<string>();
+        let painted = 0;
+        let awaitingPaint = 0;
+        for (const unit of listed) {
+            const plate = active.get(unit);
+            let issue: string | undefined;
+            if (plate !== undefined) {
+                const host = nameplateHost(unit);
+                if (!host.ok) issue = "host: " + host.reason;
+                else if (!sameNameplateHost(plate.stock.host, host.value)) issue = "slot still points to a different carrier";
+                else if (plate.painted !== true) {
+                    awaitingPaint += 1;
+                    continue;
+                } else {
+                    const surface = surfaces.get(plate.slot.index);
+                    if (surface !== undefined && isNameplateSurfaceVisible(surface)) {
+                        painted += 1;
+                        continue;
+                    }
+                    issue = "painted surface hidden or unavailable";
+                }
+            }
+            if (missing.length < 12) {
+                const attempts = discovering.get(unit);
+                const reason = issue ?? rejected.get(unit)?.reason ?? (deferredDiscovery.has(unit) ? "deferred discovery"
+                    : attempts !== undefined ? "discovery " + String(attempts) : present.has(unit) ? "tracked without a slot" : "not tracked");
+                missing.push(unit + " " + reason);
+            }
+        }
+        const counts = `Enumerated ${listed.length}, painted ${painted}, awaiting paint ${awaitingPaint}, slots ${frames.size}, blocked ${blockedSlots.size}, pending restore ${pendingRestore.size}`;
+        return `${current}${fallback}. ${counts}${missing.length > 0 ? ". Without visible Kumi surfaces: " + missing.join(", ") : ""}`;
     }
 
     function armDiscovery(unit: string): void {
