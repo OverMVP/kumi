@@ -40,7 +40,7 @@ export interface NameplatesDriverAdapter<Identity, Slot extends NameplatesDriver
     onRestrictionsChanged?(this: void): void;
 }
 
-interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number }
+interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number; hiddenSince?: number }
 interface Candidate<Identity> {
     readonly host: NativeNameplate;
     readonly identity: Identity;
@@ -55,8 +55,8 @@ let nextDriverId = 0;
 function describeVisibility(host: NativeNameplate, visual?: Frame): string {
     const read = readNameplateVisibility(host, visual);
     if (!read.ok) return read.reason;
-    const { visualVisible, rootAlpha, healthAlpha, nameAlpha } = read.value;
-    return `Kumi surface visible ${String(visualVisible)}, Blizzard root alpha ${String(rootAlpha)}, Blizzard HP alpha ${String(healthAlpha)}, Blizzard name alpha ${String(nameAlpha)}`;
+    const { visualShown, visualVisible, rootAlpha, healthAlpha, nameAlpha } = read.value;
+    return `Kumi surface shown ${String(visualShown)}, visible ${String(visualVisible)}, Blizzard root alpha ${String(rootAlpha)}, Blizzard HP alpha ${String(healthAlpha)}, Blizzard name alpha ${String(nameAlpha)}`;
 }
 
 /** Manage a pool of addon visuals and Blizzard nameplate lifecycles from a component or store setup. */
@@ -74,6 +74,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     const warmKey = prefix + "warm";
     const restoreKey = prefix + "restore";
     const firstPaintKey = prefix + "first-paint";
+    // How long a bound slot waits for the view to show its surface before the driver retries it.
+    const viewWaitMs = 5000;
     const slots = ref<OwnedReadonlyArray<Slot>>(ownedArray<Slot>());
     const frames = ownedMap<number, Frame>();
     const surfaces = ownedMap<number, Frame>();
@@ -210,24 +212,36 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         return true;
     }
 
+    function surfaceWaiting(slot: Slot): boolean {
+        const surface = surfaces.get(slot.index);
+        return surface !== undefined && isNameplateSurfaceHidden(surface);
+    }
+
+    /** The reason to give up on a plate's first paint, or undefined to check again next frame. */
+    function paintFailure(plate: ActivePlate<Slot>, now: number | undefined): string | undefined {
+        // The view shows the surface from its own budgeted flush, which can trail a burst of attachments in
+        // combat by several frames. Count paint checks only after the surface is shown, so the lag cannot
+        // release a healthy slot and leave the stock plate in place. A view that never shows it still times out.
+        if (surfaceWaiting(plate.slot)) {
+            plate.hiddenSince ??= now;
+            const since = plate.hiddenSince;
+            return now === undefined || since === undefined || now - since < viewWaitMs ? undefined : "Kumi view did not show the surface";
+        }
+        if (plate.paintChecks === 0) return "Kumi nameplate surface did not show";
+        plate.paintChecks -= 1;
+    }
+
     function checkFirstPaint(this: void): boolean {
         let pending = false;
+        const now = scope?.frameJobs.nowMs?.();
         for (const [unit, plate] of active) {
             if (plate.painted === true || presentSurface(plate.slot)) continue;
-            // The view shows the surface from its own budgeted flush, which can trail a burst of attachments in
-            // combat by several frames. Count paint checks only after the surface is shown, so the lag cannot
-            // release a healthy slot and leave the stock plate in place.
-            const surface = surfaces.get(plate.slot.index);
-            if (surface !== undefined && isNameplateSurfaceHidden(surface)) {
+            const failure = paintFailure(plate, now);
+            if (failure === undefined) {
                 pending = true;
                 continue;
             }
-            if (plate.paintChecks > 0) {
-                plate.paintChecks -= 1;
-                pending = true;
-                continue;
-            }
-            reject(plate.stock.host, "Kumi nameplate surface did not show");
+            reject(plate.stock.host, failure);
             const restored = release(unit);
             if (!restored.ok) scope?.nextTick(() => restored);
             queue();
@@ -375,6 +389,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const missing = ownedArray<string>();
         let painted = 0;
         let awaitingPaint = 0;
+        let awaitingView = 0;
         for (const unit of listed) {
             const plate = active.get(unit);
             let issue: string | undefined;
@@ -383,7 +398,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
                 if (!host.ok) issue = "host: " + host.reason;
                 else if (!sameNameplateHost(plate.stock.host, host.value)) issue = "slot still points to a different carrier";
                 else if (plate.painted !== true) {
-                    awaitingPaint += 1;
+                    if (surfaceWaiting(plate.slot)) awaitingView += 1;
+                    else awaitingPaint += 1;
                     continue;
                 } else {
                     const surface = surfaces.get(plate.slot.index);
@@ -401,7 +417,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
                 missing.push(unit + " " + reason);
             }
         }
-        const counts = `Enumerated ${listed.length}, painted ${painted}, awaiting paint ${awaitingPaint}, slots ${frames.size}, blocked ${blockedSlots.size}, pending restore ${pendingRestore.size}`;
+        const counts = `Enumerated ${listed.length}, painted ${painted}, awaiting paint ${awaitingPaint}, awaiting view ${awaitingView}, slots ${frames.size}, blocked ${blockedSlots.size}, pending restore ${pendingRestore.size}`;
         return `${current}${fallback}. ${counts}${missing.length > 0 ? ". Without visible Kumi surfaces: " + missing.join(", ") : ""}`;
     }
 

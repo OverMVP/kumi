@@ -20,6 +20,7 @@ interface MockFrame {
 declare function createMockFrame(this: void, parent: MockFrame | undefined, shown: boolean): MockFrame;
 declare function addNameplate(this: void, unit: string, visible: boolean): MockFrame & { readonly UnitFrame: MockFrame };
 declare function setOnShow(this: void, frame: MockFrame, callback: (this: void) => void): void;
+declare function restrictShown(this: void, frame: MockFrame): void;
 
 loadstring(`
 local Frame = {}
@@ -44,7 +45,10 @@ function Frame:GetAlpha() return self._alpha end
 function Frame:SetAlpha(alpha) self._alpha = alpha end
 function Frame:IsIgnoringParentAlpha() return self._ignoreAlpha end
 function Frame:SetIgnoreParentAlpha(ignore) self._ignoreAlpha = ignore end
-function Frame:IsShown() return self._shown end
+function Frame:IsShown()
+    if self._restrictedShown then error("IsShown is restricted") end
+    return self._shown
+end
 function Frame:IsVisible() return self._shown and (self._parent == nil or self._parent:IsVisible()) end
 function Frame:Show()
     local visible = self:IsVisible()
@@ -54,6 +58,7 @@ end
 function Frame:Hide() self._shown = false end
 function Frame:SetShown(shown) if shown then self:Show() else self:Hide() end end
 function setOnShow(frame, callback) frame._onShow = callback end
+function restrictShown(frame) frame._restrictedShown = true end
 
 function hooksecurefunc(target, method, hook)
     local original = target[method]
@@ -94,9 +99,10 @@ function check(condition: boolean, message: string) {
 }
 
 let advance: ((this: void) => void) | undefined;
+let now = 0;
 const runtime = createRuntime(() => () => {}, undefined, protect, {
     driver: {
-        nowMs: () => 0,
+        nowMs: () => now,
         start: step => {
             advance = () => { step(); };
             return () => { advance = undefined; };
@@ -140,20 +146,24 @@ check(pool.length === 2, "The driver did not warm its visual pool");
 
 // The view applies slot.shown to the surface later, from its own frame jobs.
 const home = createMockFrame(undefined, true);
-function prepare(slot: Slot): MockFrame {
-    const root = createMockFrame(home, true);
+function bindSurface(slot: Slot, root: MockFrame): MockFrame {
     const surface = createMockFrame(root, false);
-    const marked = markRelativeLayout(root as unknown as Frame, scope);
-    if (!marked.ok) error(marked.reason);
     setOnShow(surface, () => { driver.presentSurface(slot); });
-    driver.bind(slot.index, root as unknown as Frame);
     driver.bindSurface(slot.index, surface as unknown as Frame);
     return surface;
 }
+function prepare(slot: Slot): MockFrame {
+    const root = createMockFrame(home, true);
+    const marked = markRelativeLayout(root as unknown as Frame, scope);
+    if (!marked.ok) error(marked.reason);
+    driver.bind(slot.index, root as unknown as Frame);
+    return root;
+}
 const first = pool[0]!;
 const second = pool[1]!;
-const firstSurface = prepare(first);
-const secondSurface = prepare(second);
+const firstSurface = bindSurface(first, prepare(first));
+const secondRoot = prepare(second);
+const secondSurface = bindSurface(second, secondRoot);
 
 // A burst in combat: the view shows the attached surface several frames after the driver claims the plate.
 const lagging = addNameplate("nameplate1", true);
@@ -181,6 +191,39 @@ check(hidden.UnitFrame.GetAlpha() === 1, "The stock plate on a hidden carrier wa
 check(driver.inspectTarget().includes("nameplate2 Kumi nameplate surface did not show"),
     "The hidden carrier was not reported: " + driver.inspectTarget());
 check(first.unit.value === "nameplate1" && lagging.UnitFrame.GetAlpha() === 0, "The painted plate changed: " + driver.inspectTarget());
+
+// Without a bound surface the driver cannot wait for the view and keeps the original paint deadline.
+driver.bindSurface(second.index, undefined);
+addNameplate("nameplate3", true);
+emit("NAME_PLATE_UNIT_ADDED", "nameplate3");
+step(12);
+check(second.unit.value === undefined, "A slot without a surface waited for the view: " + driver.inspectTarget());
+check(driver.inspectTarget().includes("nameplate3 Kumi nameplate surface did not show"),
+    "The missing surface was not reported: " + driver.inspectTarget());
+
+// An unreadable shown state counts as shown.
+restrictShown(bindSurface(second, secondRoot));
+addNameplate("nameplate4", true);
+emit("NAME_PLATE_UNIT_ADDED", "nameplate4");
+step(12);
+check(second.unit.value === undefined, "An unreadable surface waited for the view: " + driver.inspectTarget());
+check(driver.inspectTarget().includes("nameplate4 Kumi nameplate surface did not show"),
+    "The unreadable surface was not reported: " + driver.inspectTarget());
+
+// A view that never shows the surface releases the slot after the wait limit.
+bindSurface(second, secondRoot);
+addNameplate("nameplate5", true);
+emit("NAME_PLATE_UNIT_ADDED", "nameplate5");
+step(4);
+check(second.unit.value === "nameplate5", "The plate did not wait for the view: " + driver.inspectTarget());
+check(driver.inspectTarget().includes("awaiting view 1"), "The wait was not reported: " + driver.inspectTarget());
+now = 4999;
+step(2);
+check(second.unit.value === "nameplate5", "The plate stopped waiting before the limit: " + driver.inspectTarget());
+now = 5000;
+step(2);
+check(driver.inspectTarget().includes("Last fallback nameplate5: Kumi view did not show the surface"),
+    "The view timeout was not reported: " + driver.inspectTarget());
 
 scope.dispose();
 print("nameplate first paint: " + String(checks) + " checks passed");
