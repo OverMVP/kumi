@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- Addons can import `.module.css` and `.module.scss` directly. New projects include typed stylesheet imports at initialization.
+- Game Menu, Micro Menu, and bag bar buttons are available as individual JSX components. A custom button view supplies CSS layout and artwork while the client handles input.
+
 - CSS percentage sizes follow the containing frame for view roots and absolute regions. Layout also accepts percentage minimum sizes, maximum sizes, and flex bases.
 
 - Native window skins can set `singleLine` on a width-constrained FontString. Blizzard truncates its display and keeps its full text available to native actions.

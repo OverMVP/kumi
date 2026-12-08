@@ -60,6 +60,25 @@ function railHost(kind: StockButtonRailKind) {
     return readNativeSkinRegion("Frame", kind === "bags" ? "BagsBar" : "MicroMenu") as RailHost | undefined;
 }
 
+export function readStockRailHost(this: void, kind: StockButtonRailKind): Frame | undefined {
+    return railHost(kind);
+}
+
+/** Resolve a single button even when its native rail has collapsed it. */
+export function readStockRailButton(this: void, kind: StockButtonRailKind, name: string): Button | undefined {
+    if (isEditingStockLayout()) return;
+    const host = railHost(kind);
+    if (host === undefined) return;
+    const button = readNativeSkinRegion("Button", name);
+    if (button === undefined) return;
+    const parent = reveal(button.GetParent());
+    if (parent === host) return button;
+    if (kind === "bags") {
+        const cluster = readNativeSkinRegion("Frame", "BagSlotCluster");
+        if (cluster !== undefined && parent === cluster && reveal(cluster.GetParent()) === host) return button;
+    }
+}
+
 function isEditingStockLayout() {
     const manager = readNativeSkinRegion("Frame", "EditModeManagerFrame") as RailEditMode | undefined;
     return manager !== undefined && typeof reveal(manager.IsEditModeActive) === "function" && reveal(manager.IsEditModeActive?.()) === true;

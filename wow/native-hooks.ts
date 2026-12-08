@@ -34,6 +34,7 @@ interface Listener {
 interface Entry {
     installed: boolean;
     listeners: OwnedSet<Listener>;
+    dispatch?: Callback;
 }
 
 type Slots = Partial<Record<string, Entry | false>>;
@@ -103,7 +104,9 @@ function attach(slots: Slots, key: string, scope: RuntimeScope, callback: Callba
     const registered = subscribe(entry, scope, callback);
     if (!registered.ok) return registered;
     slots[key] = entry;
-    const [installed, problem] = protectNative(() => prepared.value(dispatcher(entry)));
+    const dispatch = dispatcher(entry);
+    entry.dispatch = dispatch;
+    const [installed, problem] = protectNative(() => prepared.value(dispatch));
     if (!installed) {
         slots[key] = false;
         registered.value();
@@ -169,6 +172,16 @@ export function hookButtonClick(this: void, button: Button,
             || reveal(button.HasScript("OnClick")) !== true) return fail("Button does not support the click script");
         return ok<Install>(dispatch => button.HookScript("OnClick", dispatch));
     });
+}
+
+/** Reinstall the shared dispatcher after a stock frame replaces a script with SetScript. */
+export function restoreReplacedScriptHook(this: void, frame: Frame, script: keyof CommonScripts | "OnEnable" | "OnDisable"): Result<void> {
+    const [restored, problem] = protectNative(() => {
+        const entry = rawget(scripts, frame)?.[script];
+        if (entry === undefined || entry === false || !entry.installed || entry.dispatch === undefined) return;
+        (frame as unknown as ScriptHost).HookScript(script, entry.dispatch);
+    });
+    return restored ? ok(undefined) : nativeFailure(problem);
 }
 
 /** Observe a native receiver method after it runs without changing its return values. */

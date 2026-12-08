@@ -36,6 +36,7 @@ import { bindSecureUnit, secureUnitTemplate } from "./unit-button";
 import { bindStatusBar } from "./status-bar";
 import { bindElementEvents, hasElementInput, type NativeElementEventHost } from "./element-events";
 import { api, isSecret, reveal } from "./native";
+import { bindStockButton } from "./native-button";
 import { hookScript, hookSecureMethod } from "./native-hooks";
 import { luaString } from "./lua-string";
 import { rawField } from "./lua-table";
@@ -212,6 +213,7 @@ export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
 
 type MountOptions = NativeViewOptions & {
     skipArtworkNodes?: true;
+    passiveStockArtwork?: true;
     newEventScope(this: void): RuntimeScope;
     manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
@@ -358,14 +360,14 @@ function drawOrder(order: number): number {
 
 function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
     scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent, paint?: NativePaintState,
-    startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean) {
+    startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean, paintReady?: ReadonlyRef<boolean>) {
     const order = skipStyleLevel ? undefined : props.style?.zIndex;
     if (order !== undefined && Number.isInteger(order)) {
         const owner = parent as FrameParent & Partial<Pick<Frame, "GetFrameLevel">>;
         const level = reveal(owner.GetFrameLevel?.());
         if (level !== undefined) frame.SetFrameLevel(Math.max(0, Math.min(maximumFrameLevel, level + 1 + order)));
     }
-    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore, nativeArtwork);
+    return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore, nativeArtwork, paintReady);
 }
 
 function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle["width"], height: NativeStyle["width"],
@@ -410,7 +412,8 @@ function placeNativeArtwork(region: Region, parent: FrameParent, props: Layout):
 
 function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
-    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean) {
+    afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean,
+    paintReady?: ReadonlyRef<boolean>) {
     if (nativeArtwork === true && motion === undefined && flex === undefined && paint?.usesOpacity !== true
         && afterWidth === undefined && startAfter === undefined && endBefore === undefined) {
         const placed = placeNativeArtwork(region, parent, props);
@@ -440,8 +443,8 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     const height = dimensions?.value.height ?? props.height ?? props.style?.height;
     const absoluteOffset = absolute && motion !== undefined ? ref(0) : undefined;
     const baseOpacity = props.opacity ?? props.style?.opacity;
-    const drawAlpha = paint?.usesOpacity === true ? (force = false) => {
-        const next = (stateOpacity ?? opacity) * motionAlpha;
+    const drawAlpha = paint?.usesOpacity === true || paintReady !== undefined ? (force = false) => {
+        const next = paintReady?.value === false ? 0 : (stateOpacity ?? opacity) * motionAlpha;
         if (!force && lastAlpha === next) return;
         region.SetAlpha(next);
         lastAlpha = next;
@@ -479,9 +482,10 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
             else drawAlpha();
         }) : undefined);
     if (layoutFailure) return layoutFailure;
-    if (drawAlpha !== undefined && paint !== undefined) {
+    if (drawAlpha !== undefined) {
         let previousRepaint: number | undefined;
         const opacityPaint = scope.watchEffect(() => {
+            if (paint?.usesOpacity !== true) { drawAlpha(); return; }
             const appearance = paint.evaluate();
             if (!appearance.ok) return appearance;
             const repaint = paint.repaint?.value;
@@ -594,6 +598,7 @@ function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope
 
 function bindRegionEvents(parent: Frame, region: Region, props: Element<"text" | "image" | "texture">["props"],
     scope: RuntimeScope, options: MountOptions, logical: LogicalNode | undefined, paint?: NativePaintState) {
+    if (options.passiveStockArtwork === true) return;
     if (!hasElementInput(props) && paint?.needs("hover") !== true && paint?.needs("active") !== true) return;
     if (options.regionsOnly) return fail("Native region mounts do not create input frames");
     const input = createFrame("Frame", undefined, parent);
@@ -941,7 +946,8 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     }
     const childOptions = container && options.media !== undefined ? { ...options as OwnedRecord<MountOptions>, mediaContainer: frame } : options;
     const finish = () => attachRef(scope, node.props.ref, frame)
-        ?? bindElementEvents(frame, node.props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint)
+        ?? (options.passiveStockArtwork === true ? undefined
+            : bindElementEvents(frame, node.props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint))
         ?? (logical === undefined ? undefined : finishViewNode(scope, logical, node.props.nodeRef));
     return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
         child => mountChild(childParent, child, scope, childOptions, logical ?? group, undefined, environment, childrenLayout, appearance), finish);
@@ -1141,7 +1147,8 @@ function mountButtonContent(button: FrameMap["Button"], node: Element<"button">,
     buttonTiming: ButtonPaintTiming | undefined, flow?: NativeLayoutGroup): Failure | undefined {
     const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle,
         options.inheritedTextColorDuration, buttonTiming);
-    const childOptions = atomicMount(options);
+    const childOptions = atomicMount(node.props.nativeBinding === undefined
+        ? options : { ...options as OwnedRecord<MountOptions>, passiveStockArtwork: true });
     for (const child of node.children as NativeChildren) {
         const failure = mountChild(button, child, scope, childOptions, group, undefined, environment, flow, appearance);
         if (failure) return failure;
@@ -1170,6 +1177,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
+    const stock = node.props.nativeBinding;
     const { secureAction, secureActionSlot, secureClickTarget, secureMacro, secureUnit, secureUnitMenu, secureUnitPing, onReceiveDrag } = node.props;
     const secureKinds = (secureAction === undefined ? 0 : 1) + (secureActionSlot === undefined ? 0 : 1) + (secureClickTarget === undefined ? 0 : 1)
         + (secureMacro === undefined ? 0 : 1) + (secureUnit === undefined ? 0 : 1);
@@ -1181,9 +1189,14 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     if (secureUnitMenu === true && secureUnit === undefined) return fail("A secure unit menu needs secureUnit");
     if (secureUnitPing === true && secureUnit === undefined) return fail("A pingable unit button needs secureUnit");
     const secure = secureKinds > 0;
+    if (stock !== undefined && (secure || hasElementInput(node.props) || onReceiveDrag !== undefined ||
+        node.props.onMove !== undefined || node.props.onDrag !== undefined ||
+        !(node.children as NativeChildren).every(child => isNativeRegionTree(child, true, true)))) {
+        return fail("A native button view must render passive button artwork");
+    }
     if (secure && !unlockedActionSlot()) return fail("Secure action buttons must mount outside combat");
     const plain = unstyled === true || secure;
-    const factory = plain ? undefined : options?.createButton;
+    const factory = plain || stock !== undefined ? undefined : options?.createButton;
     if (factory !== undefined && node.props.name !== undefined) return fail("A named button cannot come from a custom button factory");
     const naming = claimButtonName(node.props.name);
     if (naming !== undefined) return naming;
@@ -1236,7 +1249,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     const flagsFirst = options.bindings === "manual" || buttonTiming !== undefined;
     const failure = (flagsFirst ? bindFlags() : undefined)
         ?? placeFrame(button, parent, geometry, scope, motion, false, item ?? flow, paint,
-            startAfter === undefined ? undefined : { kind: "button", target: startAfter })
+            startAfter === undefined ? undefined : { kind: "button", target: startAfter }, undefined, undefined, stock?.state.ready)
         ?? (plain ? undefined : bind(scope, value, next => {
             button.SetText(next);
             if (measure !== undefined) item?.group.enqueue();
@@ -1245,6 +1258,13 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     if (failure) return failure;
     if (disabled === undefined && paint?.needs("disabled") === true) paint.set("disabled", reveal(button.IsEnabled()) === false);
     const logical = mountViewNode(scope, group, "button", button, node.props);
+    if (stock !== undefined) {
+        return mountButtonContent(button, node, scope, options, logical, paint, motion, environment, typography, liveStyle, buttonTiming,
+            contentFlow ? item?.group : undefined)
+            ?? bindStockButton(button, stock, scope, interactiveControlPaint(paint, manualControl?.flush))
+            ?? attachRef(scope, node.props.ref, button)
+            ?? finishViewNode(scope, logical, node.props.nodeRef);
+    }
     const action = secureAction !== undefined ? bindSecureAction(button, scope, secureAction, onReceiveDrag)
         : secureActionSlot !== undefined ? bindSecureActionSlot(button, scope, secureActionSlot)
         : secureClickTarget !== undefined ? bindSecureClickTarget(button, secureClickTarget)
@@ -2199,16 +2219,17 @@ function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, l
     return created.ok ? created.value : created;
 }
 
-function isNativeRegionTree(tree: UIElement, nativeOwned: boolean): boolean {
+function isNativeRegionTree(tree: UIElement, nativeOwned: boolean, passive = false): boolean {
     const children = tree.children as NativeChildren;
-    if (tree.kind === "fragment") return children.every(child => isNativeRegionTree(child, nativeOwned));
+    if (tree.kind === "fragment") return children.every(child => isNativeRegionTree(child, nativeOwned, passive));
     if (nativeOwned && tree.kind === "cooldown") return tree.props.value === undefined && children.length === 0;
     if (nativeOwned && tree.kind === "frame") {
         const props = tree.props;
         return props.secureStateHandler !== true && props.nativeAuraFollower !== true && !hasElementInput(props)
-            && children.every(child => isNativeRegionTree(child, true));
+            && children.every(child => isNativeRegionTree(child, true, passive));
     }
-    return (tree.kind === "text" || tree.kind === "image" || tree.kind === "texture") && children.length === 0;
+    return (tree.kind === "text" || tree.kind === "image" || tree.kind === "texture") && children.length === 0
+        && (!passive || !hasElementInput(tree.props));
 }
 
 function artworkNeedsLiveMount(tree: UIElement): boolean {

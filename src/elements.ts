@@ -68,6 +68,8 @@ export type FocusRef = (this: void, target?: FocusTarget) => void;
  * maps `frame` to its Frame type, `image` to Texture and so on. Kinds it leaves out receive `unknown`.
  */
 export interface NativeHandles {}
+/** @internal Host-specific renderer bindings. */
+export interface NativeElementBindings {}
 export type NativeHandle<Kind extends string> = Kind extends keyof NativeHandles ? NativeHandles[Kind] : unknown;
 /** Called with the native handle after the element and its children mount, and with nothing when it is released. */
 export type ElementRef<Kind extends string> = (this: void, handle?: NativeHandle<Kind>) => void;
@@ -159,7 +161,10 @@ interface NativeLayout {
     style?: NativeStyle;
 }
 
-type ElementLayout<Kind extends MountedElementKind> = NativeLayout & { nodeRef?: NodeRef<Kind> };
+type ElementLayout<Kind extends MountedElementKind> = NativeLayout & {
+    nodeRef?: NodeRef<Kind>;
+    nativeBinding?: Kind extends keyof NativeElementBindings ? NativeElementBindings[Kind] : never;
+};
 
 interface NativeProps {
     frame: ElementLayout<"frame"> & ElementEvents & {

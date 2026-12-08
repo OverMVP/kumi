@@ -9,7 +9,7 @@ description: Build Kumi UI - TSX components, widgets, HUD views, window pages, S
 
 ```tsx
 import type { Binding, NodeRef } from "@kumi/core";
-import styles from "@kumi/styles/modules/loot/ui/Loot";
+import styles from "./Loot.module.css";
 
 interface LootRowProps {
     readonly label: string;
@@ -53,7 +53,7 @@ export function LootPanel() {
 
 ## Styles
 
-`ui/Loot.module.css` next to the components; import from `@kumi/styles/modules/loot/ui/Loot`. Define shared CSS variables in `src/shared/styles/tokens.css` and use `var(--…)` in modules and inline JSX colors. Run `npm run check` once after adding a stylesheet. Supported properties: flex layout, sizes, margin, padding, position, colors, borders (`border`, `border-width`, `border-color`, `border-radius` 0-9/11/12px), font size and weight, states `:hover :active :focus :disabled :checked`.
+`ui/Loot.module.css` next to the components; import it from `./Loot.module.css`. Define shared CSS variables in `src/shared/styles/tokens.css` and use `var(--…)` in modules and inline JSX colors. Run `npm run check` once after adding a stylesheet. Supported properties: flex layout, sizes, margin, padding, position, colors, borders (`border`, `border-width`, `border-color`, `border-radius` 0-9/11/12px), font size and weight, states `:hover :active :focus :disabled :checked`.
 
 ## Lists
 
