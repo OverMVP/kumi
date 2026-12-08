@@ -20,6 +20,7 @@ declare function iconEvent(this: void, script: string): void;
 declare function markSecret(this: void, frame: Frame): void;
 declare function blockHeader(this: void, blocked: boolean): void;
 declare function hidePaintReads(this: void, hidden: boolean): void;
+declare function hideTitleWrap(this: void, hidden: boolean): void;
 declare function hideIconAlpha(this: void, hidden: boolean): void;
 declare function refuseFontRestore(this: void, refused: boolean): void;
 declare const TestWindow: Frame;
@@ -95,8 +96,13 @@ loadstring(`
     end
     function methods:GetText() return self.text end
     function methods:SetText(text) writable(self); self.text = text end
+    function methods:CanWordWrap() return self.wordWrap ~= false end
+    function methods:CanNonSpaceWrap() return self.nonSpaceWrap == true end
+    function methods:GetMaxLines() return self.wrapHidden and secret or self.maxLines or 0 end
+    function methods:SetWordWrap(value) writable(self); self.wordWrap = value end
+    function methods:SetNonSpaceWrap(value) writable(self); self.nonSpaceWrap = value end
+    function methods:SetMaxLines(value) writable(self); self.maxLines = value end
     function methods:SetJustifyH() end
-    function methods:SetWordWrap() end
     function methods:CreateFontString()
         writable(self)
         lastCaption = region("FontString", self)
@@ -189,6 +195,7 @@ loadstring(`
     end
     function markSecret(frame) frame.Secret = secret end
     function blockHeader(value) TestWindow.Header.forbidden = value end
+    function hideTitleWrap(value) TestTitle.wrapHidden = value end
     function hidePaintReads(value)
         TestDecoration.alphaHidden = value
         TestTitle.textHidden = value
@@ -377,6 +384,32 @@ assert(labelSkin.value.restore().ok && TestTitle.GetText() === originalMarkup, "
 labelSkin.value.text(TestTitle, { inlineBlack: [1, 1, 1] });
 TestTitle.SetText("Native text changed");
 assert(labelSkin.value.restore().ok && TestTitle.GetText() === "Native text changed", "Preserve text updated by the native owner");
+const gearName = "Длинное название комплекта экипировки";
+TestTitle.SetText(gearName);
+TestTitle.SetNonSpaceWrap(true);
+TestTitle.SetMaxLines(3);
+const oneLine = labelSkin.value.text(TestTitle, { singleLine: true });
+assert(oneLine.ok && oneLine.value && !TestTitle.CanWordWrap() && !TestTitle.CanNonSpaceWrap()
+    && TestTitle.GetMaxLines() === 1 && TestTitle.GetText() === gearName, "Limit display to one line without shortening the native name");
+assert(labelSkin.value.text(TestTitle, { singleLine: true }).ok, "Repaint a pooled single-line label");
+TestTitle.SetMaxLines(2);
+const releasedWrap = labelSkin.value.restore();
+assert(releasedWrap.ok && releasedWrap.value && TestTitle.CanWordWrap() && TestTitle.CanNonSpaceWrap()
+    && TestTitle.GetMaxLines() === 2, "Restore wrapping while preserving a later native line limit");
+const partialWrapSkin = createNativeWindowSkin(runtime.scope());
+if (!partialWrapSkin.ok) error(partialWrapSkin.reason);
+TestChromeLabel.SetMaxLines(3);
+assert(partialWrapSkin.value.text(TestChromeLabel, { singleLine: true }).ok
+    && partialWrapSkin.value.text(TestTitle, { singleLine: true }).ok, "Limit two labels before a partial restore");
+hideTitleWrap(true);
+const partialWrap = partialWrapSkin.value.restore();
+assert(partialWrap.ok && !partialWrap.value && TestChromeLabel.GetMaxLines() === 3, "Restore the readable label immediately");
+TestChromeLabel.SetMaxLines(1);
+hideTitleWrap(false);
+const retriedWrap = partialWrapSkin.value.restore();
+assert(retriedWrap.ok && retriedWrap.value && TestTitle.GetMaxLines() === 2 && TestChromeLabel.GetMaxLines() === 1,
+    "Retry only the outstanding label and preserve later reuse of the released label");
+TestChromeLabel.SetMaxLines(0);
 let matchedArt = 0;
 const stockArt = visitNativeTextureAtlases(TestWindow, ["confirmed-stock-border"], art => {
     assert(art === TestDecoration, "Take only the named stock atlas");

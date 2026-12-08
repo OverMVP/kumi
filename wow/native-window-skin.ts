@@ -84,6 +84,8 @@ export interface NativeSkinText {
     readonly scale?: number;
     readonly color?: Readonly<RGBA>;
     readonly inlineBlack?: Readonly<RGB>;
+    /** Let a width-constrained FontString truncate on one line while retaining its full text. */
+    readonly singleLine?: true;
 }
 
 export interface NativeSkinGlyph {
@@ -137,6 +139,27 @@ interface Font {
 interface PaintChange<T> {
     readonly original: T;
     readonly applied: T;
+}
+
+interface TextWrap {
+    readonly word: boolean;
+    readonly nonSpace: boolean;
+    readonly lines: number;
+}
+
+const singleLineWrap: TextWrap = { word: false, nonSpace: false, lines: 1 };
+
+function readTextWrap(label: FontString): TextWrap | undefined {
+    const word = reveal(label.CanWordWrap());
+    const nonSpace = reveal(label.CanNonSpaceWrap());
+    const lines = reveal(label.GetMaxLines());
+    if (word !== undefined && nonSpace !== undefined && lines !== undefined) return { word, nonSpace, lines };
+}
+
+function writeTextWrap(label: FontString, current: TextWrap, next: TextWrap) {
+    if (current.word !== next.word) label.SetWordWrap(next.word);
+    if (current.nonSpace !== next.nonSpace) label.SetNonSpaceWrap(next.nonSpace);
+    if (current.lines !== next.lines) label.SetMaxLines(next.lines);
 }
 
 const htmlTags = ["P", "H1", "H2", "H3"] as const;
@@ -288,6 +311,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const alphas = ownedMap<Frame | Texture, number>();
     const fonts = ownedMap<NativeText, PaintChange<Font>>();
     const inks = ownedMap<NativeText, PaintChange<Readonly<RGBA>>>();
+    let wraps: OwnedMap<FontString, TextWrap> | undefined;
     let markup: OwnedMap<FontString, PaintChange<string>> | undefined;
     const tints = ownedMap<Texture, PaintChange<RGBA>>();
     let desaturations: OwnedMap<Texture, PaintChange<number>> | undefined;
@@ -443,6 +467,22 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         });
     }
 
+    function limitTextToOneLine(label: FontString): boolean {
+        const current = readTextWrap(label);
+        if (current === undefined) return false;
+        if (!current.word && !current.nonSpace && current.lines === singleLineWrap.lines) return true;
+        const original = wraps?.get(label);
+        wraps ??= ownedMap<FontString, TextWrap>();
+        wraps.set(label, {
+            word: original !== undefined && current.word === singleLineWrap.word ? original.word : current.word,
+            nonSpace: original !== undefined && current.nonSpace === singleLineWrap.nonSpace ? original.nonSpace : current.nonSpace,
+            lines: original !== undefined && current.lines === singleLineWrap.lines ? original.lines : current.lines,
+        });
+        setRawField(textOwners, label, owner);
+        writeTextWrap(label, current, singleLineWrap);
+        return true;
+    }
+
     function text(this: void, label: NativeText, style: NativeSkinText): Result<boolean> {
         return protect(() => {
             if (!active || !canChange(label) || !available(textOwners, label, owner)) return false;
@@ -463,6 +503,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             }
             const scale = style.scale ?? 1;
             if (!Number.isFinite(scale) || scale <= 0) return false;
+            if (style.singleLine === true && (reveal(label.IsObjectType("FontString")) !== true || !limitTextToOneLine(label as FontString))) return false;
             let ready = true;
             if (style.font !== undefined || style.scale !== undefined) {
                 const current = readFont(label);
@@ -662,6 +703,11 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         for (const [label] of inks) {
             if (!canChange(label) || readInk(label) === undefined) return false;
         }
+        if (wraps !== undefined) {
+            for (const [label] of wraps) {
+                if (!canChange(label) || readTextWrap(label) === undefined) return false;
+            }
+        }
         if (markup !== undefined) {
             for (const [label] of markup) {
                 if (!canChange(label) || readMarkup(label) === undefined) return false;
@@ -739,6 +785,19 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 const current = readInk(label);
                 if (current === undefined) { deferred = true; continue; }
                 if (sameInk(current, applied)) label.SetTextColor(original[0], original[1], original[2], original[3]);
+            }
+            if (wraps !== undefined) {
+                for (const [label, original] of wraps) {
+                    const current = canChange(label) ? readTextWrap(label) : undefined;
+                    if (current === undefined) { deferred = true; continue; }
+                    writeTextWrap(label, current, {
+                        word: current.word === singleLineWrap.word ? original.word : current.word,
+                        nonSpace: current.nonSpace === singleLineWrap.nonSpace ? original.nonSpace : current.nonSpace,
+                        lines: current.lines === singleLineWrap.lines ? original.lines : current.lines,
+                    });
+                    wraps.delete(label);
+                    if (!fonts.has(label) && !inks.has(label) && markup?.has(label) !== true) release(textOwners, label, owner);
+                }
             }
             if (markup !== undefined) {
                 for (const [label, { original, applied }] of markup) {

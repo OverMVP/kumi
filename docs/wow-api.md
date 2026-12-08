@@ -178,6 +178,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 `skin.place` can lease a frame's local scale alongside its geometry. Pass the imported `ImageAsset` to `skin.iconButton` when the glyph uses a bundled image so the sampled region follows its texture coordinates.
 
+Set `singleLine: true` in `skin.text(label, style)` for a FontString with a bounded width. The native widget handles truncation and keeps the full value available through `GetText()`. The skin restores the wrapping settings it still owns.
+
 Use `skin.editBoxInsets(field, left, right)` to adjust a borrowed edit box's horizontal text padding. The skin preserves native vertical insets and restores each horizontal side it still owns. A separate placeholder FontString can be aligned with `skin.place`.
 
 Use `borderEdge: "bottom"` for a square surface with a one-pixel divider along its bottom edge. `readEquippedItemQuality(unit, slot)` reads the accessible equipped item's quality. It returns `0` for poor quality and `undefined` when the slot is empty or the quality is unavailable.
