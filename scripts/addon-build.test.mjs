@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { linkAddonPackage } from "../builder/link-addon-package.mjs";
 import { buildProject, interfaceFor, mainToc, manifestLua, pluginToc } from "./addon-build.mjs";
 
 const project = {
@@ -105,4 +106,35 @@ test("uses the dev entry only when building in dev mode", async t => {
     assert.equal(readFileSync(output, "utf8"), "src/app/main.ts");
     await assert.rejects(() => buildProject(workspace, { ...config, devEntry: undefined }, "16001", pack, "dev"), /set devEntry/u);
     assert.equal(readFileSync(output, "utf8"), "src/app/main.ts");
+});
+
+test("keeps the previous package when entry fragments disagree on a module fingerprint", async t => {
+    const workspace = mkdtempSync(join(tmpdir(), "kumi-linked-"));
+    t.after(() => rmSync(workspace, { recursive: true, force: true }));
+    const shared = join(workspace, "KumiShared.lua");
+    const main = { name: "Sessions", fragment: join(workspace, "Sessions.fragment"), lua: join(workspace, "Sessions.lua") };
+    const plugin = { name: "Sessions_timer", fragment: join(workspace, "Timer.fragment"), lua: join(workspace, "Timer.lua") };
+    function fragment(path, fingerprint, factory) {
+        const fields = ["", "", "", '"sdk/src/elements.ts"', fingerprint, "", factory, ""];
+        const packet = [Buffer.from("kumi-addon-fragments-1\n")];
+        for (const field of fields) {
+            const value = Buffer.from(field);
+            const size = Buffer.alloc(4);
+            size.writeUInt32LE(value.length);
+            packet.push(size, value);
+        }
+        writeFileSync(path, Buffer.concat(packet));
+    }
+
+    for (const path of [shared, main.lua, plugin.lua]) writeFileSync(path, "-- previous build\n");
+    fragment(main.fragment, "a".repeat(64), "function() return 1 end");
+    fragment(plugin.fragment, "b".repeat(64), "function() return 2 end");
+    await assert.rejects(() => linkAddonPackage([main, plugin], shared),
+        /Native Kumi module mismatch for "sdk\/src\/elements\.ts" between Sessions and Sessions_timer/u);
+    for (const path of [shared, main.lua, plugin.lua]) assert.equal(readFileSync(path, "utf8"), "-- previous build\n");
+
+    fragment(plugin.fragment, "a".repeat(64), "function() return 2 end");
+    await linkAddonPackage([main, plugin], shared);
+    assert.equal(readFileSync(main.lua, "utf8"), "function() return 1 end");
+    assert.equal(readFileSync(plugin.lua, "utf8"), "function() return 2 end");
 });

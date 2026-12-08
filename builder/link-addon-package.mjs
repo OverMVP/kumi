@@ -55,6 +55,7 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
     if (!entries.length) throw new Error("A native package requires at least one entry");
     const chunks = [];
     const candidates = new Map();
+    const identities = new Map();
     let prelude;
     const digest = autoStamp === undefined ? undefined : createHash("sha256");
     for (const { fragment, lua, lazyModule, ownedFolder, name, pluginId } of entries) {
@@ -64,6 +65,12 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
         prelude ??= chunk.prelude;
         if (!prelude.equals(chunk.prelude)) throw new Error(`Mixed native package build stamps: ${fragment}`);
         for (const module of chunk.modules) {
+            const previous = identities.get(module.key);
+            const entry = name ?? fragment;
+            if (previous === undefined) identities.set(module.key, { fingerprint: module.fingerprint, entry });
+            else if (previous.fingerprint !== module.fingerprint) {
+                throw new Error(`Native Kumi module mismatch for ${module.key} between ${previous.entry} and ${entry}. Sources may have changed during compilation. Run kumi build again.`);
+            }
             const hash = createHash("sha256").update(module.factory).digest("hex");
             const id = `${module.key}\0${module.fingerprint}\0${hash}`;
             let other = candidates.get(id);
