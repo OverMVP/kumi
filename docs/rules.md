@@ -28,6 +28,10 @@ export default kumiRules({ parser, plugin: ts });
 | No `SetPoint`, `SetScript`, `CreateTexture` and similar calls. | Frames and scripts come from JSX and the SDK. |
 | No `SetAllPoints`, `HookScript`, `IsProtected`, `InCombatLockdown`, `hooksecurefunc` or `issecretvalue`, in `api/` as well. Use `fillNativeRegion`, `hookScript`, `canWriteRegion`, `isProtectedRegion`, `isUnprotectedRegion`, `isCombatLocked` and `isSecret` from `@kumi/wow`. | The SDK keeps combat, protection, hook lifetimes and secret values in one place. Hand-written copies drift apart: some treat an unreadable state as locked, others as free. |
 
+## UI layout
+
+Compose UI from focused JSX components. Use adjacent CSS modules for normal flow, alignment, spacing, and sizing. Pass settings-driven dimensions through CSS variables and use CSS insets for overlays within an owned container. Use `anchor` for native frame relationships, secure input geometry, and placement driven by the client.
+
 ## The compiler's TypeScript
 
 Kumi's compiler supports the TypeScript you write in an addon, and turns it into fast Lua 5.1. A few things work differently from JavaScript, and the compiler says so when it meets them:

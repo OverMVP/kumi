@@ -42,6 +42,8 @@ Open targeted guides from the workspace or repository `.agents/skills/` when rel
 
 ## Implement for the target client
 
+Build UI with JSX and CSS first. Use the `kumi-ui` skill to put normal flow and visual dimensions in adjacent CSS modules and identify placements that require a native anchor.
+
 - Read the existing SDK helper and generated WoW declarations before using a native API. Verify client-specific behavior against its Blizzard FrameXML. Handle unreadable and secret values at the boundary, and distinguish frame access from permission to write in combat.
 - Scope jobs, hooks, bindings, and leases to the feature that owns them. Preserve Blizzard input when skinning a control. Restore borrowed geometry and paint on release, including a partial application or combat-deferred restore.
 - Use the existing scheduler and keep event-driven updates bounded. For reused native frames, verify current ownership before a deferred write. Preserve existing SavedVariables and profile behavior across reloads.

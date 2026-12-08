@@ -51,7 +51,7 @@ const empty: LayoutSize = { width: 0, height: 0 };
 const sliver = 0.01;
 const repairJob = { label: "Native layout anchors" };
 // Frames a stale anchor is waited on: the page body around it gets its rect within a few frames.
-const repairFrames = 20;
+export const nativeAnchorRepairFrames = 20;
 const relativeRoots = ownedWeakMap<Geometry, true>();
 
 export function markRelativeLayout(this: void, frame: Frame, scope: RuntimeScope): Result<void> {
@@ -317,6 +317,7 @@ export class NativeLayoutItem {
     private shown = true;
     private visual = true;
     private lastRect?: LayoutRect;
+    private repairOnShow = false;
     private naturalSize?: LayoutSize;
     private leafSnapshot?: Snapshot;
 
@@ -406,7 +407,7 @@ export class NativeLayoutItem {
         return entries;
     }
 
-    /** Places the region; true when its anchor or size changed (a candidate for `repairAnchor`). */
+    /** Place the region and flag a moved or newly visible stale anchor for repair. */
     commit(rect: LayoutRect, writes?: LayoutWrites): boolean {
         const previous = this.lastRect;
         const { region, parent } = this;
@@ -427,6 +428,10 @@ export class NativeLayoutItem {
         if (previous === undefined || reveal(region.IsShown()) !== (this.shown && this.visual)) {
             this.commitVisibility(writes);
         }
+        if (this.repairOnShow && reveal(region.IsVisible?.()) === true) {
+            this.repairOnShow = false;
+            moved = true;
+        }
         return moved && this.inFlow;
     }
 
@@ -434,15 +439,19 @@ export class NativeLayoutItem {
      * The client can leave a shown region without a rect when its anchor was set while the parent had none yet (a page
      * body still being placed), and does not resolve it again on its own: the first section of a settings page stays
      * invisible and leaves a gap above the rest (2026-11-21; 2026-11-22 owner's /ku probe dumps - the probe sets the same
-     * anchor again and the section appears). Set the anchor again once the parent has a rect. "done" also covers
-     * regions that need nothing or never will (hidden, or a parent that is hidden); "wait" while the parent has no rect.
+     * anchor again and the section appears). Wait for the parent's rect while visible, or resume on show if hidden.
      */
-    repairAnchor(): "done" | "wait" {
+    repairAnchor(): "done" | "wait" | "hidden" {
         const last = this.lastRect;
         const { region } = this;
-        if (last === undefined || reveal(region.IsVisible?.()) !== true) return "done";
+        if (last === undefined) return "done";
         if (reveal(region.IsAnchoringRestricted?.()) === true) return "done";
         if (reveal(region.IsRectValid?.()) !== false) return "done";
+        const visible = reveal(region.IsVisible?.());
+        if (visible !== true) {
+            this.repairOnShow = visible === false;
+            return this.repairOnShow ? "hidden" : "done";
+        }
         const parent = reveal(this.parent) as RectParent | undefined;
         if (parent === undefined) return "done";
         if (reveal(parent.IsRectValid?.()) !== true) return "wait";
@@ -639,14 +648,30 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     const repairKey = {};
     let pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     let repairs = 0;
+    let observingShow = false;
+    let hiddenAnchors = false;
+    function resumeRepairs(this: void) {
+        if (hiddenAnchors) enqueue();
+    }
     function repair(this: void) {
         const attempt = protect(() => {
             const waiting = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
-            for (const item of pending) if (item.repairAnchor() === "wait") waiting.push(item);
+            for (const item of pending) {
+                const state = item.repairAnchor();
+                if (state === "wait") waiting.push(item);
+                if (state === "hidden") {
+                    hiddenAnchors = true;
+                    if (!observingShow) {
+                        const shown = hookScript(frame, "OnShow", resumeRepairs, scope);
+                        if (!shown.ok) return shown;
+                        observingShow = true;
+                    }
+                }
+            }
             return ok(waiting);
         });
         pending = attempt.ok && attempt.value.ok ? attempt.value.value : [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
-        if (pending.length > 0 && scope.isActive() && ++repairs < repairFrames) scope.frameJobs.queue(repairKey, repair, repairJob);
+        if (pending.length > 0 && scope.isActive() && ++repairs < nativeAnchorRepairFrames) scope.frameJobs.queue(repairKey, repair, repairJob);
         else pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     }
     let pixel = 1;
@@ -679,6 +704,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             const writes = diagnostics?.enabled() === true ? { count: 0 } : undefined;
             commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved, writes);
             for (const item of [...visibility]) item.commitVisibility(writes);
+            if (hiddenAnchors && reveal(frame.IsVisible()) === true) hiddenAnchors = false;
             if (moved.length > 0) {
                 const queued = new Set(pending);
                 for (const item of moved) if (!queued.has(item)) pending.push(item);

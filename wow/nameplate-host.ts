@@ -23,6 +23,7 @@ export type StockPlate = Frame & FrameEventSource & {
     readonly PlayerLevelDiffFrame?: Frame;
     readonly ClassificationFrame?: Frame;
     readonly AurasFrame?: Frame & {
+        ShouldBeShown?(this: object): boolean;
         readonly BuffListFrame?: Frame;
         readonly DebuffListFrame?: Frame;
         readonly CrowdControlListFrame?: Frame;
@@ -107,10 +108,11 @@ export function nameplateHost(this: void, token: string): Result<NativeNameplate
         if (isSecret(rawStockUnit)) return fail("Blizzard UnitFrame unit is unreadable");
         const stockUnit = reveal(rawStockUnit);
         const unit = carrierUnit ?? stockUnit;
-        if (unit === undefined || (token !== "target" && unit !== token)) return fail("Native host has no matching unit token");
+        const alias = token === "target" || token === "focus";
+        if (unit === undefined || (!alias && unit !== token)) return fail("Native host has no matching unit token");
         if (stockUnit !== unit) return fail("Blizzard UnitFrame has a different owner");
-        if (carrierUnit === undefined && token === "target" && reveal(api.C_NamePlate.GetNamePlateForUnit(unit, false)) !== base) {
-            return fail("Target and unit token do not confirm the same native host");
+        if (carrierUnit === undefined && alias && reveal(api.C_NamePlate.GetNamePlateForUnit(unit, false)) !== base) {
+            return fail("Alias and unit token do not confirm the same native host");
         }
         const widgets = reveal(api.UnitNameplateShowsWidgetsOnly(unit));
         const gameObject = reveal(api.UnitIsGameObject(unit));

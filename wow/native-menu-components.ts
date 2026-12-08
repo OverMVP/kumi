@@ -42,10 +42,11 @@ function readGameMenuButton(frame: Frame, key: string, legacyName?: string): But
 }
 
 function gameButton(key: string, legacyName?: string) {
-    const source = observedNativeButtonSource(() => {
+    const observed = observedNativeButtonSource(() => {
         const frame = readGameMenu();
         return frame === undefined ? undefined : readGameMenuButton(frame, key, legacyName);
     }, readGameMenu, observeGameMenuLayout);
+    const source: NativeButtonSource = { read: observed.read, observe: observed.observe, stageInitialPlacement: true };
     return (props: NativeButtonProps): Element<"button"> => NativeButton({ ...props as OwnedRecord<NativeButtonProps>, source });
 }
 

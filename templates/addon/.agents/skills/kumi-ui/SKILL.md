@@ -5,6 +5,8 @@ description: Build Kumi UI - TSX components, widgets, HUD views, window pages, S
 
 # Build UI
 
+Compose focused JSX components. Use adjacent CSS modules for flow, alignment, gaps, padding, and visual dimensions. Bind settings-driven dimensions through CSS variables. Use CSS insets for overlays within an owned container. Reserve `anchor` for native frame relationships, secure input geometry, and positions driven by the client.
+
 ## A component (`ui/`)
 
 ```tsx
