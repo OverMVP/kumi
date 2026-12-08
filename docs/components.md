@@ -74,6 +74,17 @@ For a custom clipped viewport, use `createScrollMotion(scope, { smooth, readOffs
 
 Use `statusBarValue` from `@kumi/wow` to pass opaque WoW numbers into these bindings. Keep the same wrapper for an opaque bound until its source or range changes.
 
+Use `createStatusBarWriter` from `@kumi/wow` when an event handler needs to update an owned native bar directly.
+
+```ts
+import { createStatusBarWriter } from "@kumi/wow";
+
+const writeBar = createStatusBarWriter(nativeBar, { smooth: true });
+writeBar(0, 100, 35, sourceRevision);
+```
+
+Create one writer per bar and let it own the range and value for as long as it is in use. The writer remembers the last update, so use it for subsequent writes instead of attaching reactive range or value bindings to the same bar. It accepts `smoothRange`, an optional `reduceMotion` callback, and the same `resetKey` argument as a JSX bar. Wrap opaque numbers with `statusBarValue` before passing them to the writer.
+
 ### Native text formatting
 
 Use `nativeTextFormat` on a text element with one string argument to format it through the client's FontString. For example, `<span value={rate} nativeTextFormat="(%s)" width={60} height={18} />` adds parentheses around a readable or opaque string. Give opaque text explicit dimensions because the client can also hide its measured size.
