@@ -39,6 +39,34 @@ export function imageSize(source: ImageAsset, width?: number, height?: number) {
 }
 type SizeBinding = Binding<number | "auto">;
 
+export interface ImageSizeLimits {
+    minWidth?: number;
+    maxWidth?: number;
+    minHeight?: number;
+    maxHeight?: number;
+}
+
+function limitedImageSize(source: ImageAsset, width: number | undefined, height: number | undefined, limits: ImageSizeLimits) {
+    const minWidth = limits.minWidth ?? 0;
+    const maxWidth = Math.max(minWidth, limits.maxWidth ?? Infinity);
+    const minHeight = limits.minHeight ?? 0;
+    const maxHeight = Math.max(minHeight, limits.maxHeight ?? Infinity);
+    const fitWidth = (size: number) => Math.max(minWidth, Math.min(maxWidth, size));
+    const fitHeight = (size: number) => Math.max(minHeight, Math.min(maxHeight, size));
+    const naturalWidth = source.width;
+    const naturalHeight = source.height;
+    if (width === undefined && height === undefined && naturalWidth !== undefined && naturalWidth > 0
+        && naturalHeight !== undefined && naturalHeight > 0) {
+        const minimum = Math.max(minWidth / naturalWidth, minHeight / naturalHeight);
+        const maximum = Math.min(maxWidth / naturalWidth, maxHeight / naturalHeight);
+        const scale = Math.max(minimum, Math.min(maximum, 1));
+        return { width: fitWidth(naturalWidth * scale), height: fitHeight(naturalHeight * scale) };
+    }
+    const sized = imageSize(source, width === undefined ? undefined : fitWidth(width), height === undefined ? undefined : fitHeight(height));
+    return { width: sized.width === undefined ? undefined : fitWidth(sized.width),
+        height: sized.height === undefined ? undefined : fitHeight(sized.height) };
+}
+
 function readSize(binding: SizeBinding | undefined): Result<number | undefined> {
     if (typeof binding !== "object") return ok(binding === "auto" ? undefined : binding);
     const value = binding.value;
@@ -46,8 +74,9 @@ function readSize(binding: SizeBinding | undefined): Result<number | undefined> 
     return value.ok ? ok(value.value === "auto" ? undefined : value.value) : value;
 }
 
-export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: SizeBinding, height?: SizeBinding) {
-    if (typeof width !== "object" && typeof height !== "object") {
+export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: SizeBinding, height?: SizeBinding,
+    limits?: (this: void) => Result<ImageSizeLimits>) {
+    if (limits === undefined && typeof width !== "object" && typeof height !== "object") {
         return imageSize(source, width === "auto" ? undefined : width, height === "auto" ? undefined : height);
     }
     const measured = scope.computedResult(() => {
@@ -55,7 +84,9 @@ export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: S
         if (!w.ok) return w;
         const h = readSize(height);
         if (!h.ok) return h;
-        return ok(imageSize(source, w.value, h.value));
+        if (limits === undefined) return ok(imageSize(source, w.value, h.value));
+        const bounded = limits();
+        return bounded.ok ? ok(limitedImageSize(source, w.value, h.value, bounded.value)) : bounded;
     });
     const dimension = (key: "width" | "height") => scope.computedResult(() => {
         const current = measured.value;
@@ -66,9 +97,10 @@ export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: S
     return { width: dimension("width"), height: dimension("height") };
 }
 
-export function positiveImageDimension(scope: RuntimeScope | undefined, dimension: SizeBinding | undefined): Result<Binding<number>> {
+export function positiveImageDimension(scope: RuntimeScope | undefined, dimension: SizeBinding | undefined, allowZero = false): Result<Binding<number>> {
     function validate(value: number | "auto" | undefined) {
-        return typeof value === "number" && Number.isFinite(value) && value > 0 ? ok(value) : fail("Image requires positive dimensions");
+        return typeof value === "number" && Number.isFinite(value) && (value > 0 || allowZero && value === 0)
+            ? ok(value) : fail("Image requires positive dimensions");
     }
     if (typeof dimension !== "object") return validate(dimension);
     const read = () => {

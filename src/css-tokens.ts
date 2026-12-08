@@ -1,5 +1,5 @@
 import type { CssTokenRecipe } from "./css-v1";
-import { isIntrinsicWidth } from "./flex-layout";
+import { isIntrinsicWidth, layoutPercent } from "./flex-layout";
 import { parseGridSpan, parseGridTracks } from "./grid-tracks";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import { fail, ok, type Result } from "./result";
@@ -164,7 +164,9 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
         return columns === undefined ? undefined : `span ${columns}`;
     }
     if (kind === "size" && add === undefined) {
-        if (text === "auto" || (recipe.path as OwnedReadonlyArray<Field>)[0] === "width" && isIntrinsicWidth(text)) return text;
+        const key = (recipe.path as OwnedReadonlyArray<Field>)[0];
+        if (text === "auto" && (key === "width" || key === "height" || key === "flexBasis")
+            || key === "width" && isIntrinsicWidth(text)) return text;
         if (text.endsWith("%") && (decimal(text.slice(0, -1)) ?? -1) >= 0) return text;
     }
     const length = kind === "length" || kind === "signedLength" || kind === "positiveLength" || kind === "size" || kind === "radius";
@@ -196,6 +198,13 @@ function replace(target: Bag | unknown[], path: OwnedReadonlyArray<Field>, at: n
     else sequence[key as number] = next;
 }
 
+function invertedLimits(minimum: unknown, maximum: unknown): boolean {
+    if (typeof minimum === "number" && typeof maximum === "number") return minimum > maximum;
+    const min = layoutPercent(minimum);
+    const max = layoutPercent(maximum);
+    return min !== undefined && max !== undefined && min > max;
+}
+
 export function resolveCssTokens<Style extends WithRecipes>(this: void, base: Style, environment?: StyleEnvironment): Result<Style> {
     const recipes = base.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
     if (recipes === undefined || environment === undefined) return ok(base);
@@ -225,8 +234,8 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
     }
     if (values === undefined) return ok(base);
     const { minWidth, maxWidth, minHeight, maxHeight } = values;
-    if (typeof minWidth === "number" && typeof maxWidth === "number" && minWidth > maxWidth) return fail("CSS min-width exceeds max-width");
-    if (typeof minHeight === "number" && typeof maxHeight === "number" && minHeight > maxHeight) return fail("CSS min-height exceeds max-height");
+    if (invertedLimits(minWidth, maxWidth)) return fail("CSS min-width exceeds max-width");
+    if (invertedLimits(minHeight, maxHeight)) return fail("CSS min-height exceeds max-height");
     return ok(values as Style);
 }
 

@@ -58,7 +58,9 @@ Import the compiled module from `@kumi/styles/<path under src>` without the modu
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
 | Other | `overflow`, `columns` |
 
-Use `width: fit-content` for a control that sizes to its label and padding. It respects `min-width`, `max-width` and the space its layout provides. `min-content` uses the minimum content width and `max-content` uses the unwrapped content width. Pixel and percentage widths still work. Secure buttons use explicit anchors and sizes.
+Use `%` for `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, and `flex-basis`. Flow items use the parent content box. A grid item uses its grid area, and a flex basis uses the container's main axis. Absolutely positioned regions and view roots use the native containing frame's readable dimensions and update when that frame resizes.
+
+Use `width: fit-content` for a control that sizes to its label and padding. It respects `min-width`, `max-width` and the space its layout provides. `min-content` uses the minimum content width and `max-content` uses the unwrapped content width. Secure buttons use explicit anchors and sizes.
 
 ```css
 .button {

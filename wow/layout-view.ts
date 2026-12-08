@@ -29,8 +29,9 @@ export interface NativeLayoutDiagnostics {
 }
 
 const layoutJob = { label: "Native layout" };
-const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
+const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink"] as const;
 const lengthKeys = ["width", "height", "flexBasis"] as const;
+const limitKeys = ["minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
 const insetKeys = ["top", "right", "bottom", "left"] as const;
 const alignment = ["flex-start", "center", "flex-end", "stretch"] as const;
 const enums = {
@@ -124,11 +125,18 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         if (!size.ok) return size;
         if (size.value === undefined) continue;
         if (size.value !== "auto" && !validNumber(size.value)
-            && !(key === "width" && isIntrinsicWidth(size.value)) && (key === "flexBasis" || layoutPercent(size.value) === undefined)) {
+            && !(key === "width" && isIntrinsicWidth(size.value)) && layoutPercent(size.value) === undefined) {
             return fail("Invalid layout " + key);
         }
         if (key === "width") result.width = size.value;
         else if (!isIntrinsicWidth(size.value)) result[key] = size.value;
+    }
+    for (const key of limitKeys) {
+        const limit = readLayoutValue(style?.[key]);
+        if (!limit.ok) return limit;
+        if (limit.value === undefined) continue;
+        if (!validNumber(limit.value) && layoutPercent(limit.value) === undefined) return fail("Invalid layout " + key);
+        result[key] = limit.value;
     }
     for (const key of insetKeys) {
         const inset = readLayoutValue(style?.[key]);
@@ -258,6 +266,39 @@ function readSize(region: Geometry): LayoutSize {
     if (reveal(region.IsAnchoringRestricted?.()) === true && insideRelativeLayout(region)) return empty;
     const [width, height] = region.GetSize();
     return { width: validNumber(width) ? width : 0, height: validNumber(height) ? height : 0 };
+}
+
+export function layoutSizeParent(this: void, parent: FrameParent): Frame | undefined {
+    const allowed = protect(() => {
+        const frame = reveal(parent) as Frame | undefined;
+        if (!canAccessRegion(frame)) return;
+        const restricted = frame.IsAnchoringRestricted;
+        if (isSecret(restricted) || restricted !== undefined && reveal(frame.IsAnchoringRestricted?.()) !== false) return;
+        return frame;
+    });
+    if (allowed.ok) return allowed.value;
+}
+
+/** Use only readable geometry as the containing box for a percentage. */
+export function readLayoutParentSize(this: void, parent: FrameParent): Partial<LayoutSize> | undefined {
+    const frame = layoutSizeParent(parent);
+    if (frame === undefined) return;
+    const read = protect(() => {
+        const [width, height] = frame.GetSize();
+        return { width: validNumber(width) ? width : undefined, height: validNumber(height) ? height : undefined };
+    });
+    if (read.ok) return read.value;
+}
+
+function usesPercentageSize(style: LayoutStyle): boolean {
+    return layoutPercent(style.width) !== undefined || layoutPercent(style.height) !== undefined
+        || limitKeys.some(key => layoutPercent(style[key]) !== undefined);
+}
+
+export function insetLayoutSize(this: void, extent: number | undefined, start: number | undefined, end: number | undefined): number | undefined {
+    if (extent !== undefined && start !== undefined && end !== undefined && Number.isFinite(start) && Number.isFinite(end)) {
+        return Math.max(0, extent - start - end);
+    }
 }
 
 type Flow = NativeLayoutItem | { rows: readonly NativeLayoutItem[] };
@@ -578,6 +619,8 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     const measured = readWidth ? readSize(owner) : empty;
     let availableWidth = readWidth ? measured.width : undefined;
     let availableHeight = fillsParent ? measured.height : undefined;
+    let tracksContainingSize = false;
+    const canStretch = props.anchor === undefined && props.style?.autoMargin === undefined;
     let scale = reveal(frame.GetEffectiveScale());
     let committing = false;
     let waiting = false;
@@ -621,7 +664,15 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
                 if (!safe.ok) return safe;
             }
             pixel = physicalPixel(frame);
-            const result = solveLayout(tree.node, { width: availableWidth, height: availableHeight });
+            const style = tree.node.style;
+            const absolute = canStretch && style.position === "absolute";
+            const stretchWidth = absolute && (style.width === undefined || style.width === "auto") && style.left !== undefined && style.right !== undefined;
+            const stretchHeight = absolute && (style.height === undefined || style.height === "auto") && style.top !== undefined && style.bottom !== undefined;
+            tracksContainingSize = usesPercentageSize(style) || (stretchWidth || stretchHeight) && !fillsParent;
+            const containing = tracksContainingSize ? readLayoutParentSize(owner) : undefined;
+            const width = stretchWidth ? insetLayoutSize(containing?.width, style.left, style.right) ?? availableWidth : availableWidth;
+            const height = stretchHeight ? insetLayoutSize(containing?.height, style.top, style.bottom) ?? availableHeight : availableHeight;
+            const result = solveLayout(tree.node, { width, height }, containing);
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             committing = true;
             const moved = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
@@ -675,7 +726,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         const width = readWidth ? size.width : undefined;
         const height = fillsParent ? size.height : undefined;
         const currentScale = reveal(frame.GetEffectiveScale());
-        if (width === availableWidth && height === availableHeight && currentScale === scale) return;
+        if (!tracksContainingSize && width === availableWidth && height === availableHeight && currentScale === scale) return;
         availableWidth = width;
         availableHeight = height;
         scale = currentScale;

@@ -66,6 +66,36 @@ test("percent sizes resolve against the parent's content box", () => {
     assert.deepEqual(childRects(layout), [rect(10, 10, 50, 10), rect(60, 10, 100, 20)]);
 });
 
+test("percent flex bases and size limits use the matching content axis", () => {
+    const layout = solveLayout(node({ display: "flex", width: 200, height: 100, padding: 10 }, [
+        node({ flexBasis: "50%", maxWidth: "40%", height: "100%", maxHeight: "25%" }),
+        node({ width: 10, minWidth: "20%", height: 10, minHeight: "50%" }),
+    ]));
+    assert.deepEqual(childRects(layout), [rect(10, 10, 72, 20), rect(82, 10, 36, 40)]);
+});
+
+test("root dimensions resolve against a supplied containing box", () => {
+    const layout = solveLayout(node({ width: "50%", minWidth: "75%", height: "50%", maxHeight: "25%" }),
+        undefined, { width: 200, height: 120 });
+    assert.deepEqual(layout.rect, rect(0, 0, 150, 30));
+});
+
+test("a flex column's automatic minimum respects a percent height cap", () => {
+    const layout = solveLayout(node({ display: "flex", flexDirection: "column", width: 100, height: 100 }, [
+        node({ width: 40, height: 80, maxHeight: "50%" }),
+        node({ width: 40, height: 20 }),
+    ]));
+    assert.deepEqual(childRects(layout), [rect(0, 0, 40, 50), rect(0, 50, 40, 20)]);
+});
+
+test("a percent flex basis falls back to content on an intrinsic main axis", () => {
+    const layout = solveLayout(node({ display: "flex", flexDirection: "column", width: 100 }, [
+        leaf({ flexBasis: "50%", minHeight: 0 }, 40, 20),
+    ]));
+    assert.equal(layout.rect.height, 20);
+    assert.deepEqual(childRects(layout), [rect(0, 0, 100, 20)]);
+});
+
 test("intrinsic widths avoid stretch and respect the available space and pixel limits", () => {
     const wrapping = { ...leaf({ width: "fit-content", padding: [0, 5] }, 160, 12), minContentWidth: () => 30 };
     const layout = solveLayout(node({ display: "block" }, [

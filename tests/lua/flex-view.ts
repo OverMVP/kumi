@@ -297,6 +297,59 @@ function mixedChildren() {
         "Disposal cancels layout and disables the retained native resize hook");
 }
 
+function percentageSizes() {
+    const test = scene();
+    const refs = handles();
+    const fraction = ref<"50%" | "75%">("50%");
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { style: { display: "flex", width: "75%", height: "50%" }, ref: refs.capture("root") },
+            createElement("div", { style: { flexBasis: "50%", height: 3 }, ref: refs.capture("item") }),
+            createElement("div", { style: { position: "absolute", left: 0, top: 0, width: fraction, maxWidth: "60%", height: "50%" },
+                ref: refs.capture("absolute") }),
+            createElement("div", { style: { position: "absolute", display: "flex", left: 0, right: 0, top: 0, height: 3, maxWidth: "30%" },
+                ref: refs.capture("limited") }),
+            createElement("image", { style: { position: "absolute", left: 0, top: 0, width: "75%", maxWidth: "50%" },
+                src: { path: "Fixture.png", width: 4, height: 2 }, ref: refs.capture("image") }),
+            createElement("texture", { style: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, maxWidth: "50%" },
+                src: "Fixture.png", ref: refs.capture("texture") }),
+        ),
+    ));
+    test.drain();
+    const root = refs.read("root");
+    const absolute = refs.read("absolute");
+    const image = refs.read("image");
+    const texture = refs.read("texture");
+    check(root.width === 30 && root.height === 10 && refs.read("item").width === 15,
+        "A flex root and its flex basis resolve percentages against their containing sizes");
+    check(absolute.width === 15 && absolute.height === 5 && image.width === 15 && image.height === 7.5,
+        "Absolute percentages use the native parent and preserve the image's aspect ratio");
+    check(refs.read("limited").width === 9, "A percentage limit caps a box that sizes between two insets");
+    check(texture.width === 15 && texture.point?.point === "BOTTOMLEFT", "An inset texture caps only the requested axis without intrinsic dimensions");
+
+    fraction.value = "75%";
+    test.parent.SetSize(80, 40);
+    test.drain();
+    check(root.width === 60 && root.height === 20 && refs.read("item").width === 30,
+        "Parent resize updates the root and its in-flow items");
+    check(absolute.width === 36 && absolute.height === 10 && image.width === 30 && image.height === 15,
+        "Absolute percentages and limits update when the parent or bindings change");
+    check(refs.read("limited").width === 18, "Resize updates the percentage limit on an inset box");
+    check(texture.width === 30, "Resize updates the cap of an inset texture");
+    check(mounted.dispose().ok, "Dispose the percentage layout");
+    test.parent.SetSize(100, 60);
+    test.drain();
+    check(root.width === 60 && absolute.width === 36 && test.failures.length === 0, "Disposal stops percentage size updates");
+
+    const blockView = value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {
+        style: { display: "block", maxWidth: "50%", height: 3 }, ref: refs.capture("block"),
+    }), { cssFlow: true }));
+    test.drain();
+    const block = refs.read("block");
+    check(block.width === 50 && block.point?.point.endsWith("LEFT") === true,
+        "An auto-width block keeps its leading anchor and applies the percentage cap");
+    check(blockView.dispose().ok && test.failures.length === 0, "Dispose the limited block layout");
+}
+
 function keyedChildren() {
     const test = scene();
     const refs = handles();
@@ -619,6 +672,7 @@ function sidebarLinks() {
 }
 
 mixedChildren();
+percentageSizes();
 keyedChildren();
 gridChildren();
 fontRetry();

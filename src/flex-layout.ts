@@ -12,10 +12,10 @@ type IntrinsicWidth = "fit-content" | "min-content" | "max-content";
 export interface FlexStyle {
     width?: Size | IntrinsicWidth;
     height?: Size;
-    minWidth?: number;
-    minHeight?: number;
-    maxWidth?: number;
-    maxHeight?: number;
+    minWidth?: LayoutLength;
+    minHeight?: LayoutLength;
+    maxWidth?: LayoutLength;
+    maxHeight?: LayoutLength;
     padding?: Insets;
     margin?: Insets;
     gap?: number;
@@ -87,6 +87,8 @@ interface Axis {
     marginEnd: number;
     minimum: number;
     maximum: number;
+    minimumPercent?: number;
+    maximumPercent?: number;
     specified?: number;
     intrinsic?: IntrinsicWidth;
     /** A percentage size, resolved against the parent's content box during placement. */
@@ -121,27 +123,44 @@ function edges(insets: Insets = 0): readonly [number, number, number, number] {
 
 /** The number of a `"50%"` length, or undefined for any other value. */
 export function layoutPercent(this: void, size: unknown): number | undefined {
-    if (typeof size !== "string" || !size.endsWith("%")) return undefined;
+    if (typeof size !== "string" || size.length <= 1 || !size.endsWith("%")) return undefined;
     const value = Number(size.slice(0, size.length - 1));
     return Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+export function resolveLayoutLength(this: void, value: unknown, basis?: number): number | undefined {
+    if (typeof value === "number") return value;
+    const percent = layoutPercent(value);
+    if (percent === undefined || basis === undefined) return;
+    const length = basis * (percent / 100);
+    if (Number.isFinite(length)) return length;
 }
 
 export function isIntrinsicWidth(this: void, value: unknown): value is IntrinsicWidth {
     return value === "fit-content" || value === "min-content" || value === "max-content";
 }
 
-function axis(size: Size | IntrinsicWidth | undefined, minimum: number | undefined, maximum: number | undefined,
+function axis(size: Size | IntrinsicWidth | undefined, minimum: LayoutLength | undefined, maximum: LayoutLength | undefined,
     paddingStart: number, paddingEnd: number, marginStart: number, marginEnd: number): Axis {
-    const floor = Math.max(paddingStart + paddingEnd, minimum ?? 0);
+    const floor = Math.max(paddingStart + paddingEnd, typeof minimum === "number" ? minimum : 0);
     return {
         paddingStart, paddingEnd, marginStart, marginEnd,
         minimum: floor,
-        maximum: Math.max(floor, maximum ?? Infinity),
+        maximum: Math.max(floor, typeof maximum === "number" ? maximum : Infinity),
+        minimumPercent: layoutPercent(minimum),
+        maximumPercent: layoutPercent(maximum),
         specified: typeof size === "number" ? size : undefined,
         intrinsic: isIntrinsicWidth(size) ? size : undefined,
         percent: layoutPercent(size),
         preferred: 0,
     };
+}
+
+function axisWithBasis(box: Axis, basis: number | undefined): Axis {
+    if (basis === undefined || box.minimumPercent === undefined && box.maximumPercent === undefined) return box;
+    const minimum = box.minimumPercent === undefined ? box.minimum : Math.max(box.minimum, basis * (box.minimumPercent / 100));
+    const maximum = box.maximumPercent === undefined ? box.maximum : basis * (box.maximumPercent / 100);
+    return { ...box as OwnedRecord<Axis>, minimum, maximum: Math.max(minimum, maximum) };
 }
 
 function clamp(size: number, axis: Axis) {
@@ -231,9 +250,8 @@ function settleAnonymous(item: Item) {
     for (const child of item.absolutes ?? []) settleAnonymous(child);
 }
 
-function flexBasis(item: Item, preferred: number) {
-    const basis = item.source.style.flexBasis;
-    return typeof basis === "number" ? basis : preferred;
+function flexBasis(item: Item, preferred: number, available?: number) {
+    return resolveLayoutLength(item.source.style.flexBasis, available) ?? preferred;
 }
 
 function measureLeaf(item: Item, dimension: Dimension) {
@@ -315,7 +333,7 @@ function wrappedExtent(item: Item, children: OwnedReadonlyArray<Item>, dimension
 function preferredSize(item: Item, dimension: Dimension, available: number) {
     const box = item[dimension];
     if (dimension === "width" && item.source.fullWidth === true) return Math.max(0, available - margins(box));
-    if (box.percent !== undefined) return available * box.percent / 100;
+    if (box.percent !== undefined) return available * (box.percent / 100);
     if (box.intrinsic === "fit-content") return Math.min(box.preferred, Math.max(minContentBox(item), available - margins(box)));
     return box.preferred;
 }
@@ -391,17 +409,19 @@ function distribute(items: OwnedReadonlyArray<FlexibleItem>, space: FlexSpace) {
 function automaticMinimum(child: Item, dimension: Dimension, box: Axis): Axis {
     if (dimension !== "height" || child.source.style.minHeight !== undefined) return box;
     if (box.specified === undefined && child.children === undefined) return box;
-    const floor = Math.max(box.minimum, box.preferred);
-    return floor === box.minimum ? box : { ...box as OwnedRecord<Axis>, minimum: floor, maximum: Math.max(floor, box.maximum) };
+    const floor = clamp(box.preferred, box);
+    return floor === box.minimum ? box : { ...box as OwnedRecord<Axis>, minimum: floor };
 }
 
-function resolveMainAxis(children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, gap: number, block = false) {
+function resolveMainAxis(children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, gap: number, block = false,
+    basis?: number) {
     let available = inner - gap * Math.max(0, children.length - 1);
     let hypotheticalTotal = 0;
     const items = ownedArray<FlexibleItem>();
     for (const child of children) {
-        const box = block ? child[dimension] : automaticMinimum(child, dimension, child[dimension]);
-        const base = flexBasis(child, preferredSize(child, dimension, inner));
+        const bounds = axisWithBasis(child[dimension], inner);
+        const box = block ? bounds : automaticMinimum(child, dimension, bounds);
+        const base = flexBasis(child, preferredSize(child, dimension, inner), basis);
         const hypothetical = clamp(base, box);
         hypotheticalTotal += hypothetical;
         available -= margins(box);
@@ -432,9 +452,9 @@ function alignedOffset(alignment: GridAlignment | FlexStyle["justifyContent"], s
     return 0;
 }
 
-function positionRun(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
+function positionRun(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, basis?: number) {
     const { gap = 0, justifyContent } = item.source.style;
-    const sizes = resolveMainAxis(children, dimension, inner, gap);
+    const sizes = resolveMainAxis(children, dimension, inner, gap, false, basis);
     let space = inner - gap * Math.max(0, children.length - 1);
     for (const child of sizes) space -= child.target + margins(child.box);
     let cursor = item[dimension].paddingStart + alignedOffset(justifyContent, space);
@@ -444,7 +464,7 @@ function positionRun(item: Item, children: OwnedReadonlyArray<Item>, dimension: 
     for (let index = 0; index < children.length; index++) {
         const { target, box } = sizes[index];
         cursor += box.marginStart;
-        positionAxis(children[index], dimension, target, cursor);
+        positionAxis(children[index], dimension, target, cursor, box);
         cursor += target + box.marginEnd + gap + between;
     }
 }
@@ -457,22 +477,22 @@ function positionBlock(item: Item, children: OwnedReadonlyArray<Item>, dimension
     for (let index = 0; index < children.length; index++) {
         const { target, box } = sizes[index];
         cursor += previous === undefined ? box.marginStart : Math.max(previous, box.marginStart);
-        positionAxis(children[index], dimension, target, cursor);
+        positionAxis(children[index], dimension, target, cursor, box);
         cursor += target;
         previous = box.marginEnd;
     }
 }
 
 /** A wrapping row: break the children into lines that fit, then lay out each line as its own run. */
-function positionWrapped(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
+function positionWrapped(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, basis?: number) {
     const gap = item.source.style.gap ?? 0;
     const lines = ownedArray<OwnedArray<number>>();
     let line = ownedArray<number>();
     let used = 0;
     for (let index = 0; index < children.length; index++) {
         const child = children[index];
-        const box = child[dimension];
-        const outer = clamp(flexBasis(child, preferredSize(child, dimension, inner)), box) + margins(box);
+        const box = axisWithBasis(child[dimension], inner);
+        const outer = clamp(flexBasis(child, preferredSize(child, dimension, inner), basis), box) + margins(box);
         if (line.length > 0 && used + gap + outer > inner + 0.001) {
             lines.push(line);
             line = ownedArray<number>();
@@ -483,24 +503,25 @@ function positionWrapped(item: Item, children: OwnedReadonlyArray<Item>, dimensi
     }
     if (line.length > 0) lines.push(line);
     item.lines = lines;
-    for (const indices of lines) positionRun(item, indices.map(index => children[index]) as OwnedArray<Item>, dimension, inner);
+    for (const indices of lines) positionRun(item, indices.map(index => children[index]) as OwnedArray<Item>, dimension, inner, basis);
 }
 
-function positionMain(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number) {
+function positionMain(item: Item, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, definite: boolean) {
+    const basis = definite ? inner : undefined;
     if (item.block) positionBlock(item, children, dimension, inner);
-    else if (item.source.style.flexWrap === "wrap") positionWrapped(item, children, dimension, inner);
-    else positionRun(item, children, dimension, inner);
+    else if (item.source.style.flexWrap === "wrap") positionWrapped(item, children, dimension, inner, basis);
+    else positionRun(item, children, dimension, inner, basis);
 }
 
 function positionAligned(child: Item, dimension: Dimension, start: number, inner: number,
-    alignment: GridAlignment | FlexAlignment) {
-    const box = child[dimension];
+    alignment: GridAlignment | FlexAlignment, basis = inner) {
+    const box = axisWithBasis(child[dimension], basis);
     const available = inner - margins(box);
     const preferred = alignment === "stretch" && box.specified === undefined && box.percent === undefined && box.intrinsic === undefined ? Math.max(0, available)
-        : preferredSize(child, dimension, inner);
+        : preferredSize(child, dimension, basis);
     const target = clamp(preferred, box);
     const offset = alignedOffset(alignment, available - target);
-    positionAxis(child, dimension, target, start + box.marginStart + offset);
+    positionAxis(child, dimension, target, start + box.marginStart + offset, box);
 }
 
 function crossAlignment(item: Item, child: Item): GridAlignment | FlexAlignment {
@@ -521,9 +542,10 @@ function positionCross(item: Item, children: OwnedReadonlyArray<Item>, dimension
         let tallest = 0;
         for (const index of line) {
             const child = children[index];
-            tallest = Math.max(tallest, clamp(preferredSize(child, dimension, inner), child[dimension]) + margins(child[dimension]));
+            const box = axisWithBasis(child[dimension], inner);
+            tallest = Math.max(tallest, clamp(preferredSize(child, dimension, inner), box) + margins(box));
         }
-        for (const index of line) positionAligned(children[index], dimension, cursor, tallest, crossAlignment(item, children[index]));
+        for (const index of line) positionAligned(children[index], dimension, cursor, tallest, crossAlignment(item, children[index]), inner);
         cursor += tallest + lineGap(item);
     }
 }
@@ -532,18 +554,18 @@ function positionCross(item: Item, children: OwnedReadonlyArray<Item>, dimension
 function positionAbsolutes(item: Item, dimension: Dimension, size: number) {
     for (const child of item.absolutes ?? []) {
         measureAxis(child, dimension);
-        const box = child[dimension];
+        const box = axisWithBasis(child[dimension], size);
         const style = child.source.style;
         const start = dimension === "width" ? style.left : style.top;
         const end = dimension === "width" ? style.right : style.bottom;
         const available = size - (start ?? 0) - (end ?? 0);
         let target = box.intrinsic !== undefined ? preferredSize(child, dimension, available)
-            : box.specified ?? (box.percent !== undefined ? size * box.percent / 100
+            : box.specified ?? (box.percent !== undefined ? size * (box.percent / 100)
                 : start !== undefined && end !== undefined ? available - margins(box) : box.preferred);
         target = clamp(target, box);
         const at = start !== undefined ? start + box.marginStart
             : end !== undefined ? size - end - box.marginEnd - target : item[dimension].paddingStart + box.marginStart;
-        positionAxis(child, dimension, target, at);
+        positionAxis(child, dimension, target, at, box);
     }
 }
 
@@ -792,8 +814,7 @@ function positionGrid(item: Item, grid: Grid, children: OwnedReadonlyArray<Item>
 }
 
 
-function positionAxis(item: Item, dimension: Dimension, assigned: number | undefined, start: number) {
-    const axis = item[dimension];
+function positionAxis(item: Item, dimension: Dimension, assigned: number | undefined, start: number, axis = item[dimension]) {
     const size = clamp(assigned ?? axis.preferred, axis);
     const { rect } = item.result;
     rect[dimension] = size;
@@ -804,10 +825,10 @@ function positionAxis(item: Item, dimension: Dimension, assigned: number | undef
     const { children } = item;
     if (children !== undefined && children.length > 0) {
         const inner = innerSize(size, axis);
+        const definite = assigned !== undefined || axis.specified !== undefined || size !== axis.preferred;
         if (item.grid !== undefined) {
-            const definite = assigned !== undefined || axis.specified !== undefined || size !== axis.preferred;
             positionGrid(item, item.grid, children, dimension, inner, definite);
-        } else if (dimension === item.main) positionMain(item, children, dimension, inner);
+        } else if (dimension === item.main) positionMain(item, children, dimension, inner, definite);
         else positionCross(item, children, dimension, inner);
     }
     positionAbsolutes(item, dimension, size);
@@ -815,12 +836,14 @@ function positionAxis(item: Item, dimension: Dimension, assigned: number | undef
 
 /** Calculate parent-local rectangles for a resolved snapshot: flow, block and grid children, relative shifts and
  *  absolutely positioned children. Results follow the source tree; anonymous line boxes are folded away. */
-export function solveLayout(this: void, root: FlexNode, assigned?: Partial<LayoutSize>): FlexLayout {
+export function solveLayout(this: void, root: FlexNode, assigned?: Partial<LayoutSize>, containing?: Partial<LayoutSize>): FlexLayout {
     const item = prepare(root);
     measureAxis(item, "width");
-    positionAxis(item, "width", assigned?.width, 0);
+    positionAxis(item, "width", assigned?.width ?? resolveLayoutLength(root.style.width, containing?.width), 0,
+        axisWithBasis(item.width, containing?.width));
     measureAxis(item, "height");
-    positionAxis(item, "height", assigned?.height, 0);
+    positionAxis(item, "height", assigned?.height ?? resolveLayoutLength(root.style.height, containing?.height), 0,
+        axisWithBasis(item.height, containing?.height));
     settleAnonymous(item);
     return item.result;
 }
