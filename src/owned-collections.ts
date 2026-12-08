@@ -46,7 +46,7 @@ export function ownedSet<Value>(): OwnedSet<Value> {
     return new Set<Value>() as OwnedSet<Value>;
 }
 
-export function ownedArray<Value>(): OwnedArray<Value> {
-    const values: Value[] = [];
+export function ownedArray<Value>(defaultValue: Value[] = []): OwnedArray<Value> {
+    const values: Value[] = defaultValue;
     return values as OwnedArray<Value>;
 }
