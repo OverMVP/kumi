@@ -23,15 +23,50 @@ function unwrap(value: StatusBarValue): NativeValue {
     return typeof value === "number" ? value : value.nativeValue as NativeValue;
 }
 
-export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
-    { min, max, value, orientation, smooth, smoothRange, resetKey = 0 }: StatusBarProps, reduceMotion?: (this: void) => boolean): Failure | undefined {
+export interface StatusBarWriterOptions {
+    readonly smooth?: boolean;
+    readonly smoothRange?: boolean;
+    reduceMotion?(this: void): boolean;
+}
+
+/** Apply one native range and value update to an owned status bar. Keep reactive range bindings off this bar. */
+export function createStatusBarWriter(this: void, bar: StatusBar, { smooth, smoothRange, reduceMotion }: StatusBarWriterOptions = {}) {
     const nativeInterpolation = smooth === true ? api.Enum?.StatusBarInterpolation?.ExponentialEaseOut : undefined;
     let previousMin: StatusBarValue | undefined;
     let previousMax: StatusBarValue | undefined;
     let previousValue: StatusBarValue | undefined;
     let previousKey: number | undefined;
-    let previousOrientation: "HORIZONTAL" | "VERTICAL" = "HORIZONTAL";
     let wasSmoothing = false;
+    return (min: StatusBarValue, max: StatusBarValue, value: StatusBarValue, resetKey = 0) => {
+        // Compare only readable bounds and wrapper identities. Native setters consume the payloads.
+        const boundsChanged = previousMin !== min || previousMax !== max;
+        const canSmooth = nativeInterpolation !== undefined && reduceMotion?.() !== true;
+        const keyChanged = previousKey !== resetKey;
+        const interpolate = canSmooth && !keyChanged && (!boundsChanged || smoothRange === true);
+        const snapRange = smoothRange === true && wasSmoothing && (keyChanged || !canSmooth);
+        if (boundsChanged || snapRange) {
+            if (interpolate) bar.SetMinMaxValues(unwrap(min), unwrap(max), nativeInterpolation);
+            else bar.SetMinMaxValues(unwrap(min), unwrap(max));
+        }
+        if (boundsChanged || keyChanged || previousValue !== value || (wasSmoothing && !canSmooth)) {
+            if (interpolate) bar.SetValue(unwrap(value), nativeInterpolation);
+            else {
+                bar.SetValue(unwrap(value));
+                if (wasSmoothing) bar.SetToTargetValue?.();
+            }
+            wasSmoothing = interpolate;
+        }
+        previousMin = min;
+        previousMax = max;
+        previousValue = value;
+        previousKey = resetKey;
+    };
+}
+
+export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
+    { min, max, value, orientation, smooth, smoothRange, resetKey = 0 }: StatusBarProps, reduceMotion?: (this: void) => boolean): Failure | undefined {
+    const paint = createStatusBarWriter(bar, { smooth, smoothRange, reduceMotion });
+    let previousOrientation: "HORIZONTAL" | "VERTICAL" = "HORIZONTAL";
     const subscription = scope.watchEffect(() => {
         const nextMin = readBinding(min);
         const nextMax = readBinding(max);
@@ -51,29 +86,7 @@ export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
             }
         }
 
-        // Compare only readable bounds and wrapper identities. Native setters consume the payloads.
-        const boundsChanged = previousMin !== nextMin.value || previousMax !== nextMax.value;
-        const canSmooth = nativeInterpolation !== undefined && reduceMotion?.() !== true;
-        const keyChanged = previousKey !== nextKey.value;
-        const interpolate = canSmooth && !keyChanged && (!boundsChanged || smoothRange === true);
-        const snapRange = smoothRange === true && wasSmoothing && (keyChanged || !canSmooth);
-        if (boundsChanged || snapRange) {
-            if (interpolate) bar.SetMinMaxValues(unwrap(nextMin.value), unwrap(nextMax.value), nativeInterpolation);
-            else bar.SetMinMaxValues(unwrap(nextMin.value), unwrap(nextMax.value));
-        }
-        if (boundsChanged || keyChanged || previousValue !== nextValue.value || (wasSmoothing && !canSmooth)) {
-            if (interpolate) {
-                bar.SetValue(unwrap(nextValue.value), nativeInterpolation);
-            } else {
-                bar.SetValue(unwrap(nextValue.value));
-                if (wasSmoothing) bar.SetToTargetValue?.();
-            }
-            wasSmoothing = interpolate;
-        }
-        previousMin = nextMin.value;
-        previousMax = nextMax.value;
-        previousValue = nextValue.value;
-        previousKey = nextKey.value;
+        paint(nextMin.value, nextMax.value, nextValue.value, nextKey.value);
     });
     return subscription.ok ? undefined : subscription;
 }

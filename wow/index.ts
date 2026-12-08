@@ -103,7 +103,7 @@ export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation, useAnimationWhile } from "./animation";
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
-export { statusBarValue } from "./status-bar";
+export { createStatusBarWriter, statusBarValue, type StatusBarWriterOptions } from "./status-bar";
 export { cooldownDuration } from "./cooldown-duration";
 export { applyFrameScale, mountNative, mountNativeRangeArt, setMountProfiler, type MountProfiler } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
