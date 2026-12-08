@@ -112,7 +112,7 @@ export function createNativeGameMenuLayout(this: void, menu: Frame, scope: Runti
             if (!visited.ok) return visited;
             if (!ready || buttons.length === 0) return false;
             const baseHeight = layout.header + 2 * layout.verticalPadding + buttons.length * layout.button +
-                (buttons.length - 1) * layout.gap + layout.footer;
+                (buttons.length - 1) * layout.gap + layout.footer + 2;
             const width = layout.width - 2 * layout.inset;
             const parent = readNativeSkinRegion("Frame", "UIParent");
             if (parent === undefined) return false;
