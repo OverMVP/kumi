@@ -9,6 +9,7 @@ import { attachNameplate, hasNativeNameplate, isNameplateSurfaceHidden, isNamepl
     nameplateTokens, readNameplateVisibility, sameNameplateHost, type NativeNameplate } from "./nameplate-host";
 import { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
     restoreNameplate, snapshotNameplate, suspendNameplate, type NameplatePaintLayer, type NameplateTakeover } from "./nameplate-takeover";
+import { api, reveal } from "./native";
 import { protect } from "./protect";
 import { parkNameplateVisual } from "./reparent-frame";
 import { normalizeDriverInteger, resolveNameplatesDriverConfig, type NameplatesDriverConfig } from "./nameplates-driver-config";
@@ -44,9 +45,6 @@ interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: 
 interface Candidate<Identity> {
     readonly host: NativeNameplate;
     readonly identity: Identity;
-    readonly priority: number;
-    readonly authoritative: boolean;
-    readonly identityFresh: boolean;
 }
 type RefreshReason = "update" | "added";
 
@@ -65,6 +63,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     const scope = currentScope();
     const options = resolveNameplatesDriverConfig(config);
     const { poolSize, visibleLimit, attachesPerFrame, discoveryAttempts } = options;
+    const discoveriesPerFrame = Math.max(8, attachesPerFrame);
     nextDriverId += 1;
     const prefix = "kumi.nameplates." + String(nextDriverId) + ".";
     const reconcileKey = prefix + "reconcile";
@@ -87,14 +86,20 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     const pendingRestore = ownedMap<Frame, NameplateTakeover>();
     const refreshUnits = ownedMap<string, RefreshReason>();
     const earlyAdds = ownedSet<string>();
+    const waitingForPaint = ownedSet<string>();
+    const repaintUnits = ownedSet<string>();
+    let dirtyUnits = ownedSet<string>();
+    let discoveryBacklog = ownedSet<string>();
+    const waiting = ownedMap<string, Candidate<Identity>>();
     let applied = false;
     let observingDriver = false;
-    let refreshStock = false;
-    let waitingForSlot = false;
+    let scanHosts = false;
+    let target: string | undefined;
+    let focus: string | undefined;
     let attachBudget = attachesPerFrame;
     let removalSequence = 0;
     let lastFallback: { unit: string; reason: string } | undefined;
-    const recovery = createNameplateRecovery(scope, options, () => applied, queue, retryPending);
+    const recovery = createNameplateRecovery(scope, options, () => applied, queueRecovery, retryPending);
     const { present, rejected, discovering, deferredDiscovery, readyRejected, resumeDiscovery,
         scheduleSlowRecovery, deferRejectedRead, retryDiscovery, cancelRetries } = recovery;
 
@@ -108,12 +113,13 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (blockedSlots.size > 0) retryBlockedSlots();
         for (const [unit, removal] of pendingRemovals) confirmRemoval(unit, removal);
         const restored = retryRestores();
-        if (rejectedReady || discoveryReady || blockedSlots.size < blocked || pendingRestore.size < restoring) queue();
+        if (rejectedReady || discoveryReady || blockedSlots.size < blocked || pendingRestore.size < restoring) queueRecovery();
         if (!restored.ok || blockedSlots.size > 0 || pendingRemovals.size > 0) scope?.nextTick(scheduleSlowRecovery);
     }
 
     function requestRefresh(unit: string, reason: RefreshReason): void {
         if (refreshUnits.get(unit) !== "added") refreshUnits.set(unit, reason);
+        queueUnit(unit);
     }
 
     function restore(saved: NameplateTakeover): Result<void> {
@@ -122,7 +128,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             pendingRestore.set(saved.host.stock, saved);
             scope?.frameJobs.queue(restoreKey, () => {
                 const restored = retryRestores();
-                queue();
+                queueRecovery();
                 if (!restored.ok) scheduleSlowRecovery();
             }, { lane: "normal", label: "Restore Blizzard nameplates" });
         }
@@ -147,6 +153,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const plate = active.get(unit);
         if (plate === undefined) return ok(undefined);
         active.delete(unit);
+        waitingForPaint.delete(unit);
+        repaintUnits.delete(unit);
         baseOwners.delete(plate.stock.host.base);
         stockOwners.delete(plate.stock.host.stock);
         let cleanupFailure: Failure | undefined;
@@ -160,6 +168,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const frame = frames.get(plate.slot.index);
         if (frame !== undefined) parkSlot(plate.slot.index, frame, plate.stock.host);
         const restored = restore(plate.stock);
+        queueAttachments();
         return cleanupFailure ?? (cleared.ok ? restored : cleared);
     }
 
@@ -202,10 +211,10 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             reject(plate.stock.host, "Present paint: " + paint.reason);
             const restored = release(unit);
             if (!restored.ok) scope?.nextTick(() => restored);
-            queue();
             return true;
         }
         plate.painted = true;
+        waitingForPaint.delete(unit);
         rejected.delete(unit);
         if (adapter.hideStockControl?.() === true) muteLayer(slot.index, unit, "control", true);
         slot.paintRevision.value += 1;
@@ -232,21 +241,17 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     }
 
     function checkFirstPaint(this: void): boolean {
-        let pending = false;
         const now = scope?.frameJobs.nowMs?.();
-        for (const [unit, plate] of active) {
-            if (plate.painted === true || presentSurface(plate.slot)) continue;
+        for (const unit of waitingForPaint) {
+            const plate = active.get(unit);
+            if (plate === undefined || presentSurface(plate.slot)) continue;
             const failure = paintFailure(plate, now);
-            if (failure === undefined) {
-                pending = true;
-                continue;
-            }
+            if (failure === undefined) continue;
             reject(plate.stock.host, failure);
             const restored = release(unit);
             if (!restored.ok) scope?.nextTick(() => restored);
-            queue();
         }
-        return pending;
+        return waitingForPaint.size > 0;
     }
 
     function bind(this: void, index: number, frame?: Frame) {
@@ -254,7 +259,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (frame === undefined) frames.delete(index);
         else {
             frames.set(index, frame);
-            if (waitingForSlot) queue();
+            queueAttachments();
         }
     }
 
@@ -284,7 +289,6 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             reject(host, "Restore opacity hold: " + repaired.reason);
             const restored = release(unit);
             if (!restored.ok) scope?.nextTick(() => restored);
-            queue();
         });
         if (!snapshot.ok) {
             reject(host, "Snapshot: " + snapshot.reason);
@@ -292,6 +296,9 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             return;
         }
         active.set(unit, { stock: snapshot.value, slot, paintChecks: 1 });
+        waiting.delete(unit);
+        if (target === undefined && nameplateMatches(unit, "target")) target = unit;
+        if (focus === undefined && nameplateMatches(unit, "focus")) focus = unit;
         baseOwners.set(host.base, unit);
         stockOwners.set(host.stock, unit);
         discovering.delete(unit);
@@ -311,6 +318,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         slot.shown.value = true;
         // A slot recycled in the same frame can already be visible without a new OnShow.
         if (!presentSurface(slot)) {
+            waitingForPaint.add(unit);
             scope?.frameJobs.queue(firstPaintKey, checkFirstPaint, { lane: "normal", label: "Verify nameplate first paint" });
         }
     }
@@ -327,6 +335,23 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         return true;
     }
 
+    function immediateSlot(): Slot | undefined {
+        if (attachBudget === 0 || waiting.size > 0 || active.size >= readVisibleLimit()) return;
+        return freeSlot();
+    }
+
+    function possibleReusedHost(unit: string) {
+        if (active.size === 0) return;
+        const conflict = protect(() => {
+            const base = reveal(api.C_NamePlate.GetNamePlateForUnit(unit, false)) as NativeNameplate["base"] | undefined;
+            if (base === undefined) return;
+            if (baseOwners.has(base)) return true;
+            const stock = reveal(base.UnitFrame);
+            return stock === undefined ? undefined : stockOwners.has(stock);
+        });
+        if (!conflict.ok || conflict.value !== false) return nameplateHost(unit);
+    }
+
     function claimOnDriverAdd(this: void, token: string): void {
         if (!applied) return;
         const unit = nameplateEventUnit(token);
@@ -336,19 +361,22 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         deferredDiscovery.delete(unit);
         discovering.set(unit, discoveryAttempts);
         if (active.has(unit)) requestRefresh(unit, "added");
-        queue();
+        queueUnit(unit);
         if (active.has(unit)) return;
-        const host = nameplateHost(unit);
-        if (!host.ok) return;
+        let slot = immediateSlot();
+        const host = slot === undefined ? possibleReusedHost(unit) : nameplateHost(unit);
+        if (host?.ok !== true) return;
         releaseConflictingOwners(host.value);
-        if (attachBudget === 0 || active.size >= readVisibleLimit()
-            || pendingRestore.has(host.value.stock) || carrierBlocked(host.value.base)) return;
+        slot ??= immediateSlot();
+        if (slot === undefined || pendingRestore.has(host.value.stock) || carrierBlocked(host.value.base)) return;
         const identity = adapter.readIdentity(unit);
         if (!identity.ok || adapter.exclusion?.(identity.value) !== undefined) return;
-        const slot = slots.value.find(entry => frames.has(entry.index) && !blockedSlots.has(entry.index) && entry.unit.value === undefined);
-        if (slot === undefined || !spendAttachBudget()) return;
+        if (!spendAttachBudget()) return;
         bindUnit(host.value, identity.value, slot);
         if (active.has(unit)) {
+            dirtyUnits.delete(unit);
+            discoveryBacklog.delete(unit);
+            refreshUnits.delete(unit);
             earlyAdds.add(unit);
             scope?.frameJobs.queue(earlyAddsKey, () => earlyAdds.clear(),
                 { lane: "user", label: "Clear early nameplate adds" });
@@ -427,200 +455,227 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         }
     }
 
-    function candidates() {
-        const sorted = ownedArray<Candidate<Identity>>();
-        const units = ownedSet<string>();
-        for (const unit of nameplateTokens()) {
-            if (!present.has(unit)) discovering.set(unit, discoveryAttempts);
-            present.add(unit);
-            units.add(unit);
-        }
-        for (const [unit] of active) units.add(unit);
-        for (const [unit] of discovering) units.add(unit);
-        for (const [unit, rejectedPlate] of rejected) {
-            if (rejectedPlate.readyToRetry === true) units.add(unit);
-        }
-        let retry = false;
-        for (const unit of units) {
-            const old = active.get(unit);
-            if (old === undefined && deferredDiscovery.has(unit)) continue;
-            const discovered = nameplateHost(unit);
-            if (discovered.ok) {
-                if (old === undefined || !sameNameplateHost(old.stock.host, discovered.value)) releaseConflictingOwners(discovered.value);
-            }
-            else {
-                if (discovered.excluded === true) {
-                    discovering.delete(unit);
-                    deferredDiscovery.delete(unit);
-                    rejected.delete(unit);
-                } else {
-                    if (old !== undefined) {
-                        lastFallback = { unit, reason: discovered.reason };
-                        armDiscovery(unit);
-                    }
-                    if (retryDiscovery(unit)) retry = true;
-                    if (old === undefined) deferRejectedRead(unit);
-                }
-            }
-            const host = discovered.ok ? discovered.value
-                : discovered.excluded !== true && old !== undefined && nameplateOwnership(old.stock.host) !== false
-                    ? old.stock.host : undefined;
-            if (host === undefined) continue;
-            const declined = rejected.get(unit);
-            if (declined?.stock === host.stock && declined.readyToRetry !== true
-                || pendingRestore.has(host.stock) || (old === undefined && carrierBlocked(host.base))) {
-                if (declined !== undefined && declined.attempt > 1) discovering.delete(unit);
-                continue;
-            }
-            const prior = old !== undefined && sameNameplateHost(old.stock.host, host) ? old.slot.identity.value : undefined;
-            const latest = prior === undefined || (discovered.ok && refreshUnits.has(unit)) ? adapter.readIdentity(unit) : ok(prior);
-            const identity = !latest.ok && prior !== undefined ? ok(prior) : latest;
-            if (!latest.ok && discovered.ok) {
-                if (old !== undefined) armDiscovery(unit);
-                if (retryDiscovery(unit)) retry = true;
-                deferRejectedRead(unit);
-            }
-            if (!identity.ok) {
-                continue;
-            }
-            const excluded = adapter.exclusion?.(identity.value);
-            if (excluded !== undefined) {
-                if (old !== undefined) lastFallback = { unit, reason: excluded };
+    function inspectUnit(unit: string, repaint: boolean): Result<void> {
+        const old = active.get(unit);
+        waiting.delete(unit);
+        const discovered = nameplateHost(unit);
+        if (!discovered.ok) {
+            if (discovered.excluded === true) {
                 discovering.delete(unit);
                 deferredDiscovery.delete(unit);
                 rejected.delete(unit);
-                continue;
+            } else {
+                if (old !== undefined) {
+                    lastFallback = { unit, reason: discovered.reason };
+                    if (repaint && !refreshUnits.has(unit)) refreshUnits.set(unit, "update");
+                    armDiscovery(unit);
+                }
+                if (retryDiscovery(unit)) dirtyUnits.add(unit);
+                if (old === undefined) deferRejectedRead(unit);
+                if (old !== undefined && nameplateOwnership(old.stock.host) !== false) return ok(undefined);
             }
-            const priority = nameplateMatches(unit, "target") ? 0 : nameplateMatches(unit, "focus") ? 1 : active.has(unit) ? 2 : 3;
-            sorted.push({ host, identity: identity.value, priority, authoritative: discovered.ok, identityFresh: latest.ok });
+            refreshUnits.delete(unit);
+            return release(unit);
         }
-        if (retry) scope?.nextTick(queue);
-        return sorted.sort((left, right) => {
-            if (left.priority !== right.priority) return left.priority - right.priority;
-            return left.host.unit === right.host.unit ? 0 : left.host.unit < right.host.unit ? -1 : 1;
+        const host = discovered.value;
+        releaseConflictingOwners(host);
+        const current = old !== undefined && nameplateTakeoverMatches(old.stock, host) ? old : undefined;
+        if (old !== undefined && current === undefined) {
+            lastFallback = { unit, reason: "Native host or stock frame changed" };
+            const released = release(unit);
+            if (!released.ok) scope?.nextTick(() => released);
+        }
+        const declined = rejected.get(unit);
+        if (declined?.stock === host.stock && declined.readyToRetry !== true) return ok(undefined);
+        if (pendingRestore.has(host.stock) || carrierBlocked(host.base)) {
+            armDiscovery(unit);
+            return ok(undefined);
+        }
+        const reason = refreshUnits.get(unit);
+        const prior = current?.slot.identity.value;
+        const latest = prior === undefined || reason !== undefined ? adapter.readIdentity(unit) : ok(prior);
+        if (!latest.ok) {
+            armDiscovery(unit);
+            if (retryDiscovery(unit)) dirtyUnits.add(unit);
+            deferRejectedRead(unit);
+            if (prior === undefined) return ok(undefined);
+        }
+        const identity = latest.ok ? latest.value : prior!;
+        const excluded = adapter.exclusion?.(identity);
+        if (excluded !== undefined) {
+            if (current !== undefined) lastFallback = { unit, reason: excluded };
+            discovering.delete(unit);
+            deferredDiscovery.delete(unit);
+            rejected.delete(unit);
+            refreshUnits.delete(unit);
+            return release(unit);
+        }
+        if (latest.ok) {
+            discovering.delete(unit);
+            deferredDiscovery.delete(unit);
+        }
+        if (current === undefined) {
+            if (latest.ok) waiting.set(unit, { host, identity });
+            return ok(undefined);
+        }
+        if (!repaint && reason === undefined) return ok(undefined);
+        if (current.painted === true) {
+            const refreshed = refreshNameplatePaint(current.stock);
+            if (!refreshed.ok) {
+                reject(host, "Refresh paint: " + refreshed.reason);
+                return release(unit);
+            }
+            current.slot.paintRevision.value += 1;
+            if (adapter.hideStockControl?.() === true) muteLayer(current.slot.index, unit, "control", true);
+        }
+        if (reason === undefined || !latest.ok) return ok(undefined);
+        refreshUnits.delete(unit);
+        return batch(() => {
+            current.slot.identity.value = identity;
+            adapter.refreshVisual?.(current.slot, unit, identity, host, reason === "added");
         });
     }
 
-    function attachCandidates(needed: OwnedReadonlyArray<Candidate<Identity>>, available: OwnedReadonlyArray<Slot>) {
-        if (needed.length === 0 || available.length === 0) return;
-        let next = 0;
-        let free = 0;
-        function attachBatch(this: void) {
-            let revisit = false;
-            while (attachBudget > 0 && next < needed.length && free < available.length) {
-                const candidate = needed[next]!;
-                const unit = candidate.host.unit;
-                if (active.has(unit)) {
-                    next += 1;
-                    continue;
-                }
-                const slot = available[free]!;
-                if (slot.unit.value !== undefined || blockedSlots.has(slot.index) || !frames.has(slot.index)) {
-                    free += 1;
-                    revisit = true;
-                    continue;
-                }
-                const latest = nameplateHost(unit);
-                if (!latest.ok || !sameNameplateHost(latest.value, candidate.host)) {
-                    next += 1;
-                    if (!discovering.has(unit)) discovering.set(unit, discoveryAttempts);
-                    if (retryDiscovery(unit)) revisit = true;
-                    continue;
-                }
-                releaseConflictingOwners(latest.value);
-                if (pendingRestore.has(latest.value.stock) || carrierBlocked(latest.value.base)) {
-                    next += 1;
-                    continue;
-                }
-                if (!spendAttachBudget()) break;
-                const result = bindUnit(latest.value, candidate.identity, slot);
-                next += 1;
-                if (result === "blockedSlot") {
-                    free += 1;
-                    revisit = true;
-                    continue;
-                }
-                if (active.has(unit)) free += 1;
+    function nextWaiting(): Candidate<Identity> | undefined {
+        const priority = (target === undefined ? undefined : waiting.get(target)) ?? (focus === undefined ? undefined : waiting.get(focus));
+        if (priority !== undefined) return priority;
+        for (const [, candidate] of waiting) return candidate;
+    }
+
+    function freeSlot(): Slot | undefined {
+        return slots.value.find(slot => frames.has(slot.index) && !blockedSlots.has(slot.index) && slot.unit.value === undefined);
+    }
+
+    function attachWaiting(this: void): boolean {
+        const limit = readVisibleLimit();
+        let probes = attachesPerFrame;
+        while (probes > 0 && attachBudget > 0 && active.size < limit) {
+            const candidate = nextWaiting();
+            const slot = freeSlot();
+            if (candidate === undefined || slot === undefined) return false;
+            const unit = candidate.host.unit;
+            waiting.delete(unit);
+            probes -= 1;
+            if (dirtyUnits.has(unit) || discoveryBacklog.has(unit) || pendingRemovals.has(unit)) continue;
+            const latest = nameplateHost(unit);
+            if (!latest.ok || !sameNameplateHost(latest.value, candidate.host)) {
+                armDiscovery(unit);
+                if (retryDiscovery(unit)) queueUnit(unit);
+                continue;
             }
-            if (revisit) {
-                queue();
-                return;
+            releaseConflictingOwners(latest.value);
+            if (pendingRestore.has(latest.value.stock) || carrierBlocked(latest.value.base)) {
+                armDiscovery(unit);
+                continue;
             }
-            return next < needed.length && free < available.length;
+            if (!spendAttachBudget()) break;
+            bindUnit(latest.value, candidate.identity, slot);
+            if (active.has(unit)) refreshUnits.delete(unit);
         }
-        if (attachBatch() === true) scope?.frameJobs.queue(attachKey, attachBatch, { lane: "user", label: "Attach Kumi nameplates" });
+        return waiting.size > 0 && active.size < limit;
+    }
+
+    function queueAttachments() {
+        if (applied && waiting.size > 0 && active.size < readVisibleLimit()) {
+            scope?.frameJobs.queue(attachKey, attachWaiting, { lane: "user", label: "Attach Kumi nameplates" });
+        }
+    }
+
+    function enforceVisibleLimit(): void {
+        const limit = readVisibleLimit();
+        if (active.size <= limit) return;
+        const units = ownedArray<string>();
+        for (const [unit] of active) if (unit !== target && unit !== focus) units.push(unit);
+        units.sort((left, right) => left === right ? 0 : left < right ? 1 : -1);
+        if (focus !== undefined && focus !== target && active.has(focus)) units.push(focus);
+        if (target !== undefined && active.has(target)) units.push(target);
+        for (const unit of units) {
+            if (active.size <= limit) break;
+            const plate = active.get(unit);
+            const identity = plate?.slot.identity.value;
+            if (plate === undefined || identity === undefined) continue;
+            const released = release(unit);
+            if (!released.ok) scope?.nextTick(() => released);
+            waiting.set(unit, { host: plate.stock.host, identity });
+        }
+    }
+
+    function inspectQueuedUnit(unit: string): Result<void> {
+        discoveryBacklog.delete(unit);
+        dirtyUnits.delete(unit);
+        if (!present.has(unit) && !active.has(unit) || pendingRemovals.has(unit) || (!active.has(unit) && deferredDiscovery.has(unit))) {
+            return ok(undefined);
+        }
+        return inspectUnit(unit, repaintUnits.delete(unit));
     }
 
     function reconcile(this: void) {
         if (!applied) return;
+        if (scanHosts) {
+            scanHosts = false;
+            for (const unit of nameplateTokens()) {
+                if (!present.has(unit)) discovering.set(unit, discoveryAttempts);
+                present.add(unit);
+                dirtyUnits.add(unit);
+            }
+            for (const [unit] of active) dirtyUnits.add(unit);
+            updateTarget();
+            updateFocus();
+        }
+        if (discoveryBacklog.size === 0) {
+            const empty = discoveryBacklog;
+            discoveryBacklog = dirtyUnits;
+            dirtyUnits = empty;
+        }
+        let remaining = discoveriesPerFrame;
         let failure: Failure | undefined;
-        const repaint = refreshStock;
-        refreshStock = false;
-        const limit = readVisibleLimit();
-        const wanted = ownedMap<string, Candidate<Identity>>();
-        const visible = Math.min(limit, slots.value.length);
-        const sorted = candidates();
-        for (const candidate of sorted) {
-            if (wanted.size < visible && active.has(candidate.host.unit)) wanted.set(candidate.host.unit, candidate);
+        if (target !== undefined && (discoveryBacklog.has(target) || dirtyUnits.has(target))) {
+            const result = inspectQueuedUnit(target);
+            if (!result.ok) failure = result;
+            remaining -= 1;
         }
-        for (const candidate of sorted) {
-            if (wanted.size >= visible) break;
-            if (candidate.authoritative || active.has(candidate.host.unit)) wanted.set(candidate.host.unit, candidate);
+        if (focus !== undefined && focus !== target && (discoveryBacklog.has(focus) || dirtyUnits.has(focus))) {
+            const result = inspectQueuedUnit(focus);
+            if (!result.ok) failure ??= result;
+            remaining -= 1;
         }
-        const used = ownedSet<number>();
-        for (const [unit, plate] of active) {
-            const next = wanted.get(unit);
-            const current = next !== undefined && nameplateTakeoverMatches(plate.stock, next.host);
-            const refreshUnit = refreshUnits.get(unit);
-            if (current && !next.authoritative && repaint) requestRefresh(unit, "update");
-            if (current && next.authoritative && next.identityFresh) {
-                discovering.delete(unit);
-                deferredDiscovery.delete(unit);
-            }
-            // A restricted lookup can preserve the last confirmed host. Defer native writes
-            // until the host fields are readable again.
-            if (current && (repaint || refreshUnit !== undefined) && next.authoritative) {
-                if (next.identityFresh) refreshUnits.delete(unit);
-                const refreshed = plate.painted === true ? refreshNameplatePaint(plate.stock) : ok(undefined);
-                if (!refreshed.ok) {
-                    reject(plate.stock.host, "Refresh paint: " + refreshed.reason);
-                    wanted.delete(unit);
-                    const released = release(unit);
-                    if (!released.ok) failure ??= released;
-                    continue;
-                }
-                if (plate.painted === true) {
-                    plate.slot.paintRevision.value += 1;
-                    if (adapter.hideStockControl?.() === true) muteLayer(plate.slot.index, unit, "control", true);
-                }
-                if (refreshUnit !== undefined && next.identityFresh) {
-                    const updated = batch(() => {
-                        plate.slot.identity.value = next.identity;
-                        adapter.refreshVisual?.(plate.slot, unit, next.identity, next.host, refreshUnit === "added");
-                    });
-                    if (!updated.ok) failure ??= updated;
-                }
-            }
-            if (!current) {
-                refreshUnits.delete(unit);
-                if (next !== undefined) lastFallback = { unit, reason: "Native host or stock frame changed" };
-                const result = release(unit);
-                if (!result.ok) failure ??= result;
-            } else used.add(plate.slot.index);
+        for (const unit of discoveryBacklog) {
+            if (remaining === 0) break;
+            const result = inspectQueuedUnit(unit);
+            if (!result.ok) failure ??= result;
+            remaining -= 1;
         }
-        const needed = ownedArray<Candidate<Identity>>();
-        for (const [unit, candidate] of wanted) if (!active.has(unit)) needed.push(candidate);
-        const available = ownedArray<Slot>();
-        for (const slot of slots.value) if (frames.has(slot.index) && !used.has(slot.index) && !blockedSlots.has(slot.index)) available.push(slot);
-        waitingForSlot = Math.min(limit, sorted.length) > used.size + available.length;
-        attachCandidates(needed, available);
-        return failure;
+        enforceVisibleLimit();
+        queueAttachments();
+        const more = discoveryBacklog.size > 0 || dirtyUnits.size > 0;
+        if (failure !== undefined) {
+            if (more) scope?.nextTick(queue);
+            return failure;
+        }
+        return more;
     }
 
     function queue() {
         if (!applied || scope === undefined) return;
-        scope.frameJobs.cancel(attachKey);
         scope.frameJobs.queue(reconcileKey, reconcile, { lane: "user", label: "Nameplates host changes" });
+    }
+
+    function queueUnit(unit: string): void {
+        dirtyUnits.add(unit);
+        queue();
+    }
+
+    function queueRecovery(this: void): void {
+        for (const [unit] of discovering) dirtyUnits.add(unit);
+        for (const [unit, record] of rejected) if (record.readyToRetry === true) dirtyUnits.add(unit);
+        if (dirtyUnits.size > 0 || discoveryBacklog.size > 0) queue();
+        queueAttachments();
+    }
+
+    function queueScan() {
+        if (!applied) return;
+        scanHosts = true;
+        queue();
     }
 
     function warm(this: void): boolean {
@@ -643,7 +698,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (blockedSlots.size > 0 || pendingRestore.size > 0) scheduleSlowRecovery();
         observeDriver();
         scope?.frameJobs.queue(warmKey, warm, { lane: "idle", label: "Nameplates visual pool" });
-        queue();
+        queueScan();
         return ok(undefined);
     }
 
@@ -656,13 +711,20 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         scope?.frameJobs.cancel(earlyAddsKey);
         scope?.frameJobs.cancel(firstPaintKey);
         cancelRetries();
-        waitingForSlot = false;
+        scanHosts = false;
+        target = undefined;
+        focus = undefined;
+        dirtyUnits.clear();
+        discoveryBacklog.clear();
+        waiting.clear();
         attachBudget = attachesPerFrame;
         discovering.clear();
         deferredDiscovery.clear();
         pendingRemovals.clear();
         present.clear();
         earlyAdds.clear();
+        waitingForPaint.clear();
+        repaintUnits.clear();
         let failure: Failure | undefined;
         for (const [unit] of active) {
             const result = release(unit);
@@ -688,30 +750,36 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         return failure ?? ok(undefined);
     }
 
-    function updateIdentity(unit: string, slot: Slot): void {
+    function updateIdentity(unit: string, plate: ActivePlate<Slot>): void {
         const identity = adapter.readIdentity(unit);
-        if (identity.ok) slot.identity.value = identity.value;
-    }
-
-    function refreshIdentity(this: void, unit: string) {
-        if (!applied) return;
-        const slot = active.get(unit)?.slot;
-        if (slot === undefined) {
-            if (present.has(unit) && !deferredDiscovery.has(unit)) {
-                discovering.set(unit, discoveryAttempts);
-                queue();
-            }
+        if (!identity.ok) return;
+        const excluded = adapter.exclusion?.(identity.value);
+        if (excluded === undefined) {
+            plate.slot.identity.value = identity.value;
             return;
         }
-        updateIdentity(unit, slot);
-        queue();
+        lastFallback = { unit, reason: excluded };
+        const released = release(unit);
+        if (!released.ok) scope?.nextTick(() => released);
+    }
+
+    function refreshIdentity(this: void, token: string) {
+        if (!applied) return;
+        const readable = nameplateEventUnit(token);
+        const unit = readable === "target" ? target : readable;
+        if (unit === undefined || !present.has(unit) || pendingRemovals.has(unit)) return;
+        const plate = active.get(unit);
+        if (plate !== undefined) updateIdentity(unit, plate);
+        else if (!deferredDiscovery.has(unit)) {
+            armDiscovery(unit);
+            queueUnit(unit);
+        }
     }
 
     function refreshAllLevels(this: void): void {
         batch(() => {
-            for (const [nameplate, plate] of active) updateIdentity(nameplate, plate.slot);
+            for (const [nameplate, plate] of active) updateIdentity(nameplate, plate);
         });
-        queue();
     }
 
     function refreshLevels(this: void, token: string): void {
@@ -719,11 +787,6 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (unit === undefined) return;
         if (unit === "player") {
             refreshAllLevels(); return;
-        }
-        if (unit === "target") {
-            const host = nameplateHost(unit);
-            if (host.ok) refreshIdentity(host.value.unit);
-            return;
         }
         refreshIdentity(unit);
     }
@@ -740,9 +803,9 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             if (!boundEarly) {
                 discovering.set(readable, discoveryAttempts);
                 if (active.has(readable)) requestRefresh(readable, "added");
+                else queueUnit(readable);
             }
         }
-        queue();
     });
     function releaseRemovedUnit(readable: string) {
         pendingRemovals.delete(readable);
@@ -752,9 +815,12 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         deferredDiscovery.delete(readable);
         refreshUnits.delete(readable);
         earlyAdds.delete(readable);
+        dirtyUnits.delete(readable);
+        discoveryBacklog.delete(readable);
+        waiting.delete(readable);
+        if (target === readable) target = undefined;
+        if (focus === readable) focus = undefined;
         const removed = release(readable);
-        retryBlockedSlots();
-        queue();
         if (!removed.ok) scope?.nextTick(() => removed);
     }
     function confirmRemoval(readable: string, removal: number): boolean {
@@ -765,7 +831,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         else {
             pendingRemovals.delete(readable);
             if (!active.has(readable)) armDiscovery(readable);
-            queue();
+            queueUnit(readable);
         }
         return true;
     }
@@ -776,7 +842,6 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         pendingRemovals.set(readable, removal);
         scope?.nextTick(() => {
             if (!confirmRemoval(readable, removal)) {
-                queue();
                 scheduleSlowRecovery();
             }
         });
@@ -801,7 +866,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     useEvent("PLAYER_ENTERING_WORLD", () => {
         retryBlockedSlots();
         if (applied) observeDriver();
-        queue();
+        queueScan();
     });
     useEvent("PLAYER_REGEN_ENABLED", () => {
         const notify = adapter.onCombatEnded;
@@ -810,33 +875,60 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (applied) observeDriver();
         const restored = retryRestores();
         for (const [unit, plate] of active) {
-            if (nameplateEventCapturePending(plate.stock)) refreshStockLayout();
+            if (nameplateEventCapturePending(plate.stock)) {
+                repaintUnits.add(unit);
+                dirtyUnits.add(unit);
+            }
             if (nameplateLayerRestorePending(plate.stock, "auras")) muteLayer(plate.slot.index, unit, "auras", false);
             if (nameplateLayerRestorePending(plate.stock, "control") || adapter.hideStockControl?.() === true) muteLayer(plate.slot.index, unit, "control", false);
             if (nameplateLayerRestorePending(plate.stock, "cast")) muteLayer(plate.slot.index, unit, "cast", false);
         }
         readyRejected();
         resumeDiscovery();
-        queue();
+        queueRecovery();
         if (notified?.ok === false) scope?.nextTick(() => notified);
         if (!restored.ok) return restored;
     });
     function refreshStockLayout(this: void) {
         if (!applied) return;
-        refreshStock = true;
-        queue();
+        for (const [unit] of active) {
+            repaintUnits.add(unit);
+            dirtyUnits.add(unit);
+        }
+        if (repaintUnits.size > 0) queue();
     }
     useEvent("CVAR_UPDATE", name => {
         if (typeof name === "string" && name.toLowerCase().startsWith("nameplate")) refreshStockLayout();
     });
-    useEvent("PLAYER_TARGET_CHANGED", () => {
+    function aliasUnit(alias: "target" | "focus", previous?: string): string | undefined {
+        const base = protect(() => reveal(api.C_NamePlate.GetNamePlateForUnit(alias, false)) as Frame | undefined);
+        const owner = base.ok && base.value !== undefined ? baseOwners.get(base.value) : undefined;
+        if (owner !== undefined && !pendingRemovals.has(owner) && nameplateMatches(owner, alias)) return owner;
+        const host = nameplateHost(alias);
+        if (host.ok) return host.value.unit;
+        if (previous !== undefined && nameplateMatches(previous, alias)) return previous;
+    }
+
+    function updateTarget(this: void) {
+        if (!applied) return;
+        const previous = target;
+        target = aliasUnit("target", previous);
+        if (target === previous) return;
         const onTargetChanged = adapter.onTargetChanged;
         if (onTargetChanged !== undefined) batch(() => {
-            for (const [unit, plate] of active) onTargetChanged(plate.slot, nameplateMatches(unit, "target"));
+            const old = previous === undefined ? undefined : active.get(previous);
+            const next = target === undefined ? undefined : active.get(target);
+            if (old !== undefined) onTargetChanged(old.slot, false);
+            if (next !== undefined) onTargetChanged(next.slot, true);
         });
-        queue();
-    });
-    useEvent("PLAYER_FOCUS_CHANGED", queue);
+    }
+
+    function updateFocus(this: void) {
+        if (applied) focus = aliasUnit("focus", focus);
+    }
+
+    useEvent("PLAYER_TARGET_CHANGED", updateTarget);
+    useEvent("PLAYER_FOCUS_CHANGED", updateFocus);
     useEvent("UNIT_NAME_UPDATE", refreshIdentity);
     useEvent("UNIT_LEVEL", refreshLevels);
     useEvent("PLAYER_LEVEL_CHANGED", refreshAllLevels);
@@ -847,24 +939,32 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const readable = nameplateEventUnit(unit);
         if (readable === undefined) return;
         if (readable === "player") {
-            refreshStock = true;
-            for (const [unit] of active) requestRefresh(unit, "update");
+            for (const unit of present) {
+                if (active.has(unit)) requestRefresh(unit, "update");
+                else {
+                    deferredDiscovery.delete(unit);
+                    armDiscovery(unit);
+                    queueUnit(unit);
+                }
+            }
         } else {
-            const target = readable === "target" ? nameplateHost(readable) : undefined;
-            const nameplate = target?.ok ? target.value.unit : readable;
+            const nameplate = readable === "target" ? target : readable;
+            if (nameplate === undefined) return;
             if (active.has(nameplate)) requestRefresh(nameplate, "update");
             else if (present.has(nameplate)) {
                 deferredDiscovery.delete(nameplate);
-                discovering.set(nameplate, discoveryAttempts);
+                armDiscovery(nameplate);
+                queueUnit(nameplate);
             }
         }
-        queue();
     });
     useEvent("ADDON_RESTRICTION_STATE_CHANGED", () => {
         if (!applied) return;
         readyRejected();
         resumeDiscovery();
-        queue();
+        queueRecovery();
+        refreshStockLayout();
+        queueScan();
         adapter.onRestrictionsChanged?.();
     });
 
@@ -880,5 +980,5 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (applied || pendingRestore.size > 0) return deactivate();
     });
     return { slots: readonly(slots), bind, bindSurface, presentSurface, activate, deactivate, muteLayer, inspectTarget,
-        slotForUnit, forEachActive, refreshIdentity, isActive: () => applied };
+        slotForUnit, forEachActive, refreshIdentity, targetUnit: () => target, isActive: () => applied };
 }

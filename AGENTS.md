@@ -57,6 +57,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Wrap an unprotected `RouterView` in `Suspense` to stage later page mounts. Keep the window shell and initial window loader outside the boundary, and use the render slot for the routed content.
 - For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
 - For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
+- Keep Kumi UI JSX/CSS-first. Use adjacent CSS modules for flow, alignment, spacing, and visual sizing. Use CSS variables for settings-driven dimensions. Native anchors express client frame relationships and secure or native input geometry.
 - Mount the default JSX scrollview's body through the view's initial stages. Publish its native ref after mounting its children.
 - Enable native wheel motion with the theme's `smoothScroll` or the `scrollview` `smooth` prop. Use `createScrollMotion` for custom clipped scroll regions and `setScrollOffset` for direct position changes.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.

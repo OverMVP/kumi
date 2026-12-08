@@ -1261,7 +1261,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     if (stock !== undefined) {
         return mountButtonContent(button, node, scope, options, logical, paint, motion, environment, typography, liveStyle, buttonTiming,
             contentFlow ? item?.group : undefined)
-            ?? bindStockButton(button, stock, scope, interactiveControlPaint(paint, manualControl?.flush))
+            ?? bindStockButton(button, stock, scope, interactiveControlPaint(paint, manualControl?.flush), options.stageInitialLayout)
             ?? attachRef(scope, node.props.ref, button)
             ?? finishViewNode(scope, logical, node.props.nodeRef);
     }

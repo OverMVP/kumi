@@ -6,6 +6,7 @@ import type { RuntimeScope } from "../src/runtime";
 import type { ElementStyleInput } from "./element-events";
 import { asTexture, canAccessRegion, canWriteRegion, readFrameHeight, readFrameScale, readFrameWidth } from "./frame-access";
 import type { Button, Frame } from "./frames";
+import { nativeAnchorRepairFrames, type StageInitialLayout } from "./layout-view";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
 import { createNativeButtonLayer } from "./native-button-layer";
@@ -18,6 +19,8 @@ import { createProtectedLayoutUpdate, finishProtectedRestore } from "./protected
 export interface NativeButtonSource {
     read(this: void): Button | undefined;
     observe?(this: void, scope: RuntimeScope, refresh: (this: void) => void): Result<void>;
+    /** Place the stock control after its slot's first layout when the view stages layout. */
+    readonly stageInitialPlacement?: true;
     /** A composite stock layout can preserve the positions of its unselected controls during a move. */
     readonly layout?: {
         place(this: void, button: Button, view: Frame, invalidate: (this: void) => void): Result<boolean>;
@@ -62,6 +65,7 @@ interface ButtonClaim {
 }
 const claims = weakKeys({});
 const stockScripts = ["OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable", "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp"] as const;
+const placementJob = { lane: "normal", label: "Place native button" } as const;
 type StockScript = (typeof stockScripts)[number];
 
 function buttonClaim(button: Button) {
@@ -128,12 +132,13 @@ interface ActiveButton {
 
 /** @internal The visual widget never owns the hit target or writes the stock input scripts. */
 export function bindStockButton(this: void, visual: Button, binding: StockButtonBinding, scope: RuntimeScope,
-    paint: ElementStyleInput | undefined): Failure | undefined {
+    paint: ElementStyleInput | undefined, stageInitialLayout?: StageInitialLayout): Failure | undefined {
     const { source, state, customArt, placement } = binding;
     const rail = placement === "native" ? undefined : source.layout;
     let active: ActiveButton | undefined;
     let waiting: ButtonClaim | undefined;
     let measured = false;
+    let rectRetries = 0;
 
     function invalidate(this: void) { state.ready.value = false; }
 
@@ -151,12 +156,20 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
         const { button, skin } = current;
         const target = placement === "native" ? button : visual;
         const moved = placement === "native" ? visual : button;
-        if (reveal(visual.IsVisible()) !== true || (readFrameWidth(target) ?? 0) <= 0 || (readFrameHeight(target) ?? 0) <= 0) {
+        const hasLayout = reveal(visual.IsVisible()) === true && (readFrameWidth(target) ?? 0) > 0 && (readFrameHeight(target) ?? 0) > 0;
+        const waitingForRect = hasLayout && source.stageInitialPlacement === true && reveal(target.IsRectValid?.()) === false;
+        if (!hasLayout || waitingForRect) {
             invalidate();
             const restored = restore(current);
             if (!restored.ok) return restored;
+            // Recheck after the final anchor repair even if placement runs first on that frame.
+            if (waitingForRect && rectRetries <= nativeAnchorRepairFrames) {
+                rectRetries++;
+                scope.frameJobs.queue(binding, enqueuePlacement, placementJob);
+            }
             return;
         }
+        rectRetries = 0;
         if (!customArt && !measured) return;
         const placed = rail === undefined ? skin.place(moved, buttonFill(target)) : rail.place(button, visual, invalidate);
         if (!placed.ok || !placed.value) {
@@ -185,8 +198,19 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
         const placed = request();
         if (!placed.ok) return placed;
     }
+    function placeInitial(this: void) {
+        if (!scope.isActive()) return;
+        const failure = enqueuePlacement();
+        if (failure === undefined && state.visible.value && !state.ready.value && rectRetries === 0) {
+            scope.frameJobs.queue(binding, enqueuePlacement, placementJob);
+        }
+        return failure;
+    }
     function placeSoon(this: void) {
-        if (scope.isActive()) scope.frameJobs.queue(binding, enqueuePlacement, { lane: "normal", label: "Place native button" });
+        if (!scope.isActive()) return;
+        rectRetries = 0;
+        if (source.stageInitialPlacement === true && stageInitialLayout?.(placeInitial) === true) return;
+        scope.frameJobs.queue(binding, enqueuePlacement, placementJob);
     }
     const cleanup = scope.onDispose(() => scope.frameJobs.cancel(binding));
     if (!cleanup.ok) return cleanup;
@@ -221,11 +245,12 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
         state.selected.value = selected;
         paint?.set("disabled", disabled);
         paint?.set("checked", selected);
-        paint?.set("hover", reveal(button.IsMouseOver()) === true);
         const visible = reveal(button.IsVisible()) === true;
-        if (!visible) paint?.set("active", false);
+        if (!visible) {
+            paint?.set("hover", false);
+            paint?.set("active", false);
+        }
         state.visible.value = visible;
-        if (customArt && visible) placeSoon();
     }
 
     function refreshVisibility(this: void) {
@@ -245,15 +270,14 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
             if (!sized.ok) return sized;
         }
         for (const script of ["OnEnable", "OnDisable"] as const) {
-            const hooked = hookScript(button, script, refreshState, owner);
+            const hooked = hookScript(button, script, refreshVisibility, owner);
             if (!hooked.ok) return hooked;
         }
-        const enter = hookScript(button, "OnEnter", refreshState, owner);
+        const enter = hookScript(button, "OnEnter", () => paint?.set("hover", true), owner);
         if (!enter.ok) return enter;
         const leave = hookScript(button, "OnLeave", () => {
             paint?.set("hover", false);
             paint?.set("active", false);
-            if (customArt) placeSoon();
         }, owner);
         if (!leave.ok) return leave;
         const down = hookScript(button, "OnMouseDown", () => paint?.set("active", !state.disabled.value), owner);
@@ -296,6 +320,7 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
             measured = false;
             state.ready.value = false;
             previous?.owner.dispose();
+            paint?.set("hover", false);
             paint?.set("active", false);
             if (canAccessRegion(next) && !canWriteRegion(next)) {
                 state.visible.value = false;

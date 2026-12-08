@@ -29,6 +29,7 @@ class FixtureRegion {
     height = 0;
     writes = 0;
     shown = true;
+    rectValid = true;
     alpha = 1;
     text = "";
     private path = "Fixture.ttf";
@@ -76,6 +77,7 @@ class FixtureRegion {
     }
     SetPoint(point: string, parent: FixtureRegion, relative: string, x: number, y: number) {
         this.point = { point, parent, relative, x, y };
+        this.rectValid = true;
         this.writes++;
     }
     SetSize(width: number, height: number) {
@@ -88,8 +90,14 @@ class FixtureRegion {
     SetWidth(width: number) { this.SetSize(width, this.height); }
     SetHeight(height: number) { this.SetSize(this.width, height); }
     IsShown() { return this.shown; }
-    SetShown(shown: boolean) { this.shown = shown; }
-    Hide() { this.shown = false; }
+    IsVisible(): boolean { return this.shown && (this.parent?.IsVisible() ?? true); }
+    IsRectValid() { return this.rectValid; }
+    SetShown(shown: boolean) {
+        if (shown === this.shown) return;
+        this.shown = shown;
+        this.hooks.get(shown ? "OnShow" : "OnHide")?.(this, 0, false);
+    }
+    Hide() { this.SetShown(false); }
     SetAlpha(alpha: number) { this.alpha = alpha; }
 
     CreateFontString() { return new FixtureRegion(this.metrics, this, false, "FontString"); }
@@ -295,6 +303,32 @@ function mixedChildren() {
     test.drain();
     check(test.metrics.layouts === 2 && !root.shown && !refs.has("text") && test.failures.length === 0,
         "Disposal cancels layout and disables the retained native resize hook");
+}
+
+function reopenWithAnInvalidAnchor() {
+    const test = scene();
+    const refs = handles();
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 120, style: { display: "flex", flexDirection: "column" }, ref: refs.capture("menu") },
+            createElement("button", { unstyled: true, width: 100, height: 24, ref: refs.capture("options") }),
+            createElement("button", { unstyled: true, width: 100, height: 24, ref: refs.capture("macros") })), { initialLayout: "sync" }));
+    const menu = refs.read("menu");
+    const options = refs.read("options");
+    const macros = refs.read("macros");
+    const optionsWrites = options.writes;
+    const macrosWrites = macros.writes;
+    macros.rectValid = false;
+    menu.SetShown(false);
+    test.drain();
+    check(!macros.IsRectValid() && macros.writes === macrosWrites, "A hidden row waits without polling or reanchoring");
+    menu.SetShown(true);
+    test.drain();
+    check(macros.IsRectValid() && macros.writes === macrosWrites + 2, "Reopening repairs the stale row at its unchanged position");
+    check(options.writes === optionsWrites, "Reopening preserves the healthy row's anchor");
+    menu.SetShown(false);
+    menu.SetShown(true);
+    check(!test.queued(), "Healthy rows need no repair on later openings");
+    check(mounted.dispose().ok && test.failures.length === 0, "Dispose the reopened layout");
 }
 
 function percentageSizes() {
@@ -672,6 +706,7 @@ function sidebarLinks() {
 }
 
 mixedChildren();
+reopenWithAnInvalidAnchor();
 percentageSizes();
 keyedChildren();
 gridChildren();

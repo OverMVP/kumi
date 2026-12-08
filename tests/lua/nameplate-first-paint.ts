@@ -21,6 +21,9 @@ declare function createMockFrame(this: void, parent: MockFrame | undefined, show
 declare function addNameplate(this: void, unit: string, visible: boolean): MockFrame & { readonly UnitFrame: MockFrame };
 declare function setOnShow(this: void, frame: MockFrame, callback: (this: void) => void): void;
 declare function restrictShown(this: void, frame: MockFrame): void;
+declare function setMockTarget(this: void, unit: string): void;
+declare function restrictGameObject(this: void, unit: string): void;
+declare function enumerationCount(this: void): number;
 
 loadstring(`
 local Frame = {}
@@ -69,6 +72,11 @@ function hooksecurefunc(target, method, hook)
 end
 
 local plates, order = {}, {}
+local target, restrictedGameObject
+local lists = 0
+function setMockTarget(unit) target = unit end
+function restrictGameObject(unit) restrictedGameObject = unit end
+function enumerationCount() return lists end
 function addNameplate(unit, visible)
     local base = createMockFrame(nil, visible)
     local stock = createMockFrame(base, true)
@@ -83,12 +91,12 @@ function addNameplate(unit, visible)
     return base
 end
 C_NamePlate = {
-    GetNamePlates = function() return order end,
-    GetNamePlateForUnit = function(unit) return plates[unit] end,
+    GetNamePlates = function() lists = lists + 1; return order end,
+    GetNamePlateForUnit = function(unit) return plates[unit == "target" and target or unit] end,
 }
 UnitNameplateShowsWidgetsOnly = function() return false end
-UnitIsGameObject = function() return false end
-UnitIsUnit = function() return false end
+UnitIsGameObject = function(unit) if unit ~= restrictedGameObject then return false end end
+UnitIsUnit = function(unit, alias) return alias == "target" and unit == target end
 InCombatLockdown = function() return false end
 `)();
 
@@ -117,6 +125,7 @@ installAppUi(runtime, scope, createEvents((_owner, event, handler) => {
 }), {} as Parameters<typeof installAppUi>[3]);
 
 type Slot = NameplatesDriverSlot<string>;
+const targeted = ownedMap<number, boolean>();
 const setup = withReactiveScope(scope, () => createNameplatesDriver<string, Slot, string>({
     createSlot: index => ({
         index, unit: ref<string | undefined>(undefined), identity: ref<string | undefined>(undefined),
@@ -125,6 +134,7 @@ const setup = withReactiveScope(scope, () => createNameplatesDriver<string, Slot
     readIdentity: unit => ok(unit),
     readVisualData: unit => ok(unit),
     bindVisual: () => {},
+    onTargetChanged: (slot, selected) => { targeted.set(slot.index, selected); },
 }, { poolSize: 2 }));
 if (!setup.ok) error(setup.reason);
 const driver = setup.value;
@@ -217,6 +227,17 @@ emit("NAME_PLATE_UNIT_ADDED", "nameplate5");
 step(4);
 check(second.unit.value === "nameplate5", "The plate did not wait for the view: " + driver.inspectTarget());
 check(driver.inspectTarget().includes("awaiting view 1"), "The wait was not reported: " + driver.inspectTarget());
+const beforeUnitChanges = enumerationCount();
+setMockTarget("nameplate1");
+emit("PLAYER_TARGET_CHANGED", "target");
+check(targeted.get(first.index) === true, "The first active target was not selected");
+restrictGameObject("nameplate5");
+setMockTarget("nameplate5");
+emit("PLAYER_TARGET_CHANGED", "target");
+check(targeted.get(first.index) === false && targeted.get(second.index) === true, "Restricted host metadata blocked selecting the active target");
+emit("UNIT_FLAGS", "nameplate5");
+step(2);
+check(enumerationCount() === beforeUnitChanges, "Target or identity changes enumerated the pack");
 now = 4999;
 step(2);
 check(second.unit.value === "nameplate5", "The plate stopped waiting before the limit: " + driver.inspectTarget());
