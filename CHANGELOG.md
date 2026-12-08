@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- CSS percentage sizes follow the containing frame for view roots and absolute regions. Layout also accepts percentage minimum sizes, maximum sizes, and flex bases.
+
 - Native window skins can set `singleLine` on a width-constrained FontString. Blizzard truncates its display and keeps its full text available to native actions.
 
 - **Nameplate driver.** A configurable driver owns the visual pool, frame budget, native ownership, discovery retries and stock restoration.

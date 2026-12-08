@@ -229,6 +229,10 @@ test("compiles block, inline and flex/grid display, none, wrapping and percent s
     for (const wrap of ["nowrap", "wrap"]) assert.deepEqual(single("flex-wrap", wrap), { flexWrap: wrap });
     assert.deepEqual(single("width", "50%"), { width: "50%" });
     assert.deepEqual(single("height", "12.5%"), { height: "12.5%" });
+    assert.deepEqual(compile([["min-width", "50%"], ["max-width", "120%"], ["min-height", "0%"], ["max-height", "75%"],
+        ["flex-basis", "25%"]]), { minWidth: "50%", maxWidth: "120%", minHeight: "0%", maxHeight: "75%", flexBasis: "25%" });
+    assert.throws(() => compile([["min-width", "120%"], ["max-width", "80%"]]), /min-width \(120%\) exceeds max-width \(80%\)/);
+    assert.throws(() => single("min-width", "auto"), /Invalid value for min-width/);
     assert.throws(() => single("width", "-5%"), /Invalid value for width/);
     assert.throws(() => single("display", "table"), /Invalid value for display/);
     assert.throws(() => single("overflow", "auto"), /Invalid value for overflow/);
@@ -327,7 +331,7 @@ test("checks typed token defaults and restricted calc operands and results", () 
     ], options), {
         minWidth: 1, height: 7.5, borderRadius: 11, opacity: 0.25, backgroundImage: { atlas: "kumi-check" },
         styleTokens: [
-            { path: ["minWidth"], token: "--near", source: "-4px", kind: "length", fallback: 1, add: 5 },
+            { path: ["minWidth"], token: "--near", source: "-4px", kind: "size", fallback: 1, add: 5 },
             { path: ["height"], token: "--space", source: "5px", kind: "size", fallback: 7.5, add: 2.5 },
             { path: ["borderRadius"], token: "--round", source: "10px", kind: "radius", fallback: 11, add: 1, values: cssRadii },
             { path: ["opacity"], token: "--number", source: "0.5", kind: "opacity", fallback: 0.25, add: -0.25 },

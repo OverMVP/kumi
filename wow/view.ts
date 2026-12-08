@@ -3,7 +3,7 @@ import { scopeWith } from "../src/runtime";
 import { bindingJob, snapshotBinding, type BindingState } from "../src/reactivity";
 import { bindValue, isBindingRef } from "../src/bindings";
 import type { CssTokenRecipe } from "../src/css-v1";
-import { bindImageSize, imageSize, positiveImageDimension } from "../src/images";
+import { bindImageSize, imageSize, positiveImageDimension, type ImageSizeLimits } from "../src/images";
 import { attachMediaReads, markMediaReads, type MediaRead } from "../src/media-query";
 import { ownedArray, ownedMap, ownedSet, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { derived, ref, runUntracked } from "../src/reactivity";
@@ -18,6 +18,7 @@ import { bindAbsolutePosition, placeAbsoluteArtwork, type NativeEndTarget, type 
 import { createAuraFollowerFrame } from "./aura-follower";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { prepareCssStyle, type ReadCssStyle } from "./css-style";
+import { bindCssSizes, mayUsePercentage } from "./css-size";
 import { readCssColor } from "./css-color";
 import { mountImageMask } from "./css-image-mask";
 import { bindEditTextAlign, bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
@@ -367,19 +368,6 @@ function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameP
     return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore, nativeArtwork);
 }
 
-function boundSize(scope: RuntimeScope, size: NativeStyle["width"], min: NativeStyle["minWidth"], max: NativeStyle["maxWidth"]): NativeStyle["width"] {
-    if (size === undefined || min === undefined && max === undefined) return size;
-    return scope.computedResult(() => {
-        const requested = readLayoutValue(size);
-        if (!requested.ok || typeof requested.value !== "number") return requested.ok ? ok(requested.value ?? "auto") : requested;
-        const minimum = readLayoutValue(min);
-        if (!minimum.ok) return minimum;
-        const maximum = readLayoutValue(max);
-        if (!maximum.ok) return maximum;
-        return ok(Math.max(minimum.value ?? 0, Math.min(maximum.value ?? Infinity, requested.value)));
-    }, "CSS size limits");
-}
-
 function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle["width"], height: NativeStyle["width"],
     combine: boolean, afterWidth?: (this: void, width: number) => void): Failure | undefined {
     if (combine && afterWidth === undefined && typeof region.SetSize === "function") {
@@ -392,7 +380,6 @@ function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle[
             return bindOn(scope, width, region, applySquareSize);
         }
     }
-    // A percent size needs a flow to resolve against; out of flow it is an auto size.
     const widthFailure = width === undefined ? undefined : afterWidth === undefined ? bindOn(scope, width, region, applyWidth)
         : bind(scope, width, value => {
             if (typeof value !== "number") return;
@@ -441,8 +428,16 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     let x = 0, y = 0, motionOffset = 0;
     let opacity = 1, motionAlpha = 1;
     let stateOpacity: number | undefined, lastAlpha: number | undefined;
-    const width = boundSize(scope, props.width ?? props.style?.width, props.style?.minWidth, props.style?.maxWidth);
-    const height = boundSize(scope, props.height ?? props.style?.height, props.style?.minHeight, props.style?.maxHeight);
+    const style = props.style;
+    const widthLimited = style?.minWidth !== undefined || style?.maxWidth !== undefined;
+    const stretchAnchors = props.fullWidth === true && (item === undefined || !widthLimited);
+    const boundedAbsolute = absolute && (widthLimited
+        || style?.minHeight !== undefined || style?.maxHeight !== undefined);
+    const dimensions = item === undefined || boundedAbsolute
+        ? bindCssSizes(scope, parent, props.width, props.height, style, absolute ? "absolute" : undefined) : undefined;
+    if (dimensions?.ok === false) return dimensions;
+    const width = dimensions?.value.width ?? props.width ?? props.style?.width;
+    const height = dimensions?.value.height ?? props.height ?? props.style?.height;
     const absoluteOffset = absolute && motion !== undefined ? ref(0) : undefined;
     const baseOpacity = props.opacity ?? props.style?.opacity;
     const drawAlpha = paint?.usesOpacity === true ? (force = false) => {
@@ -457,12 +452,14 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
             return;
         }
         const left = at.startsWith("TOP") ? "TOPLEFT" : at.startsWith("BOTTOM") ? "BOTTOMLEFT" : "LEFT";
-        const right = at.startsWith("TOP") ? "TOPRIGHT" : at.startsWith("BOTTOM") ? "BOTTOMRIGHT" : "RIGHT";
         region.SetPoint(left, parent, left, x, y);
-        region.SetPoint(right, parent, right, x, y);
+        if (stretchAnchors) {
+            const right = at.startsWith("TOP") ? "TOPRIGHT" : at.startsWith("BOTTOM") ? "BOTTOMRIGHT" : "RIGHT";
+            region.SetPoint(right, parent, right, x, y);
+        }
     };
     const skipAnchor = item?.inFlow || props.unanchored === true && props.anchor === undefined;
-    const anchored = absolute && props.style !== undefined ? bindAbsolutePosition(region, parent, scope, props.style, width, height, props.fullWidth,
+    const anchored = absolute && props.style !== undefined ? bindAbsolutePosition(region, parent, scope, props.style, width, height, stretchAnchors,
         absoluteOffset, startAfter, endBefore) : skipAnchor ? undefined : bind(scope, props.anchor ?? { point: "CENTER" }, next => {
         const nextX = next.x ?? 0, nextY = next.y ?? 0;
         if (point === next.point && x === nextX && y === nextY) return;
@@ -782,10 +779,6 @@ function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: Nati
 }
 
 type ImageSize = Binding<number | "auto"> | undefined;
-/** An image's manual size: a static percent needs a flow, so out of flow it counts as auto. */
-function fixedSize<T>(size: T): Exclude<T, `${number}%`> | undefined {
-    return typeof size === "string" && size.endsWith("%") ? undefined : size as Exclude<T, `${number}%`>;
-}
 
 const inlineBlocks: Partial<Record<UIElement["kind"], true>> = {
     button: true, checkbox: true, range: true, listbox: true, editbox: true, image: true, texture: true,
@@ -920,7 +913,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     let geometry: Layout = includeCssBorderPadding(scope, node.props, liveStyle, decorativeBorder);
     if (unanchored) geometry = { ...geometry as OwnedRecord<typeof geometry>, unanchored: true };
     // A block that is not in a flow (a view root) takes its parent's width, as a block in the page does.
-    if (options.cssFlow === true && flow === undefined && display === "block"
+    if (options.cssFlow === true && flow === undefined && display === "block" && style?.position !== "absolute"
         && geometry.width === undefined && geometry.style?.width === undefined) geometry = { ...geometry as OwnedRecord<typeof geometry>, fullWidth: true };
     const flex = flow !== undefined && node.props.anchor === undefined && node.props.style?.position !== "absolute"
         ? attachLayoutItem(flow, frame, parent, geometry, scope, container)
@@ -1037,14 +1030,29 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
     const automatic = flow !== undefined && node.props.anchor === undefined;
     const absolute = node.props.anchor === undefined && style?.position === "absolute"
         && style.margin === undefined && style.autoMargin === undefined;
+    const widthLimits = style?.minWidth !== undefined || style?.maxWidth !== undefined;
+    const heightLimits = style?.minHeight !== undefined || style?.maxHeight !== undefined;
     const widthInsets = absolute && width === undefined && imageFillsAxis(style.width, style.left, style.right);
     const heightInsets = absolute && height === undefined && imageFillsAxis(style.height, style.top, style.bottom);
     // A single stretched axis is explicit, so intrinsic image sizes still work as before.
-    const fillsWidth = widthInsets && (heightInsets || (style?.width === "auto" && src.width === undefined));
-    const fillsHeight = heightInsets && (widthInsets || (style?.height === "auto" && src.height === undefined));
-    const dimensions = automatic || (fillsWidth && fillsHeight) ? undefined
-        : manualImageSize(scope, src, fixedSize(width ?? style?.width) as ImageSize,
-            fixedSize(height ?? style?.height) as ImageSize, fillsWidth, fillsHeight);
+    const stretchesWidth = widthInsets && (heightInsets || (style?.width === "auto" && src.width === undefined));
+    const stretchesHeight = heightInsets && (widthInsets || (style?.height === "auto" && src.height === undefined));
+    const fillsWidth = stretchesWidth && !widthLimits;
+    const fillsHeight = stretchesHeight && !heightLimits;
+    const relative = width === undefined && mayUsePercentage(style?.width) || height === undefined && mayUsePercentage(style?.height);
+    const sized = relative || widthLimits || heightLimits;
+    const manual = !(fillsWidth && fillsHeight) && (!automatic || style?.position === "absolute" && sized);
+    const lengths = manual && sized ? bindCssSizes(scope, parent, width, height, {
+        width: fillsWidth ? undefined : style?.width, height: fillsHeight ? undefined : style?.height,
+        minWidth: style?.minWidth, maxWidth: style?.maxWidth, minHeight: style?.minHeight, maxHeight: style?.maxHeight,
+        left: stretchesWidth && widthLimits ? style?.left : undefined, right: stretchesWidth && widthLimits ? style?.right : undefined,
+        top: stretchesHeight && heightLimits ? style?.top : undefined, bottom: stretchesHeight && heightLimits ? style?.bottom : undefined,
+    }, "image") : undefined;
+    if (lengths?.ok === false) return lengths;
+    const dimensions = manual ? manualImageSize(scope, src,
+        (lengths?.value.width ?? width ?? (fillsWidth ? undefined : style?.width)) as ImageSize,
+        (lengths?.value.height ?? height ?? (fillsHeight ? undefined : style?.height)) as ImageSize,
+        fillsWidth, fillsHeight, sized, lengths?.value.limits) : undefined;
     if (dimensions?.ok === false) return dimensions;
     const order = style?.zIndex;
     const texture = order === undefined || !Number.isInteger(order)
@@ -1071,12 +1079,15 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         mounted = true;
     }
     const paint = createNativePaintState(style, environment);
+    const layoutStyle = lengths?.value.limits === undefined || style === undefined ? style
+        : { ...style as OwnedRecord<NativeStyle>, minWidth: undefined, maxWidth: undefined, minHeight: undefined, maxHeight: undefined };
     // Both native points carry the parent size, including resizes after this image is mounted.
     const geometry = fillsWidth || fillsHeight
         ? { ...node.props as OwnedRecord<typeof node.props>, ...dimensions?.value as OwnedRecord<Partial<Layout>> | undefined, style: {
-            ...style as OwnedRecord<NativeStyle> | undefined, width: fillsWidth ? "auto" as const : style?.width, height: fillsHeight ? "auto" as const : style?.height,
+            ...layoutStyle as OwnedRecord<NativeStyle> | undefined, width: fillsWidth ? "auto" as const : style?.width, height: fillsHeight ? "auto" as const : style?.height,
         } }
-        : dimensions === undefined ? node.props : { ...node.props as OwnedRecord<typeof node.props>, ...dimensions.value as OwnedRecord<typeof dimensions.value> };
+        : dimensions === undefined ? node.props : { ...node.props as OwnedRecord<typeof node.props>,
+            ...dimensions.value as OwnedRecord<typeof dimensions.value>, style: layoutStyle };
     const placed = place(texture, parent, geometry, scope, motion, flow,
         automatic ? width => {
             const natural = imageSize(src, width);
@@ -2017,14 +2028,14 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
 function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["src"],
     width: Binding<number | "auto"> | undefined,
     height: Binding<number | "auto"> | undefined,
-    fillsWidth: boolean, fillsHeight: boolean) {
+    fillsWidth: boolean, fillsHeight: boolean, allowZero: boolean, limits?: (this: void) => Result<ImageSizeLimits>) {
     // Independent dimensions need validation but no shared computation to resolve the intrinsic ratio.
-    const direct = src.width === undefined && src.height === undefined && typeof width === "object" && typeof height === "object";
-    const size = direct ? { width, height } : bindImageSize(scope, src, width, height);
+    const direct = limits === undefined && src.width === undefined && src.height === undefined && typeof width === "object" && typeof height === "object";
+    const size = direct ? { width, height } : bindImageSize(scope, src, width, height, limits);
     const validationScope = direct ? undefined : scope;
-    const w = fillsWidth ? ok(undefined) : positiveImageDimension(validationScope, size.width);
+    const w = fillsWidth ? ok(undefined) : positiveImageDimension(validationScope, size.width, allowZero);
     if (!w.ok) return w;
-    const h = fillsHeight ? ok(undefined) : positiveImageDimension(validationScope, size.height);
+    const h = fillsHeight ? ok(undefined) : positiveImageDimension(validationScope, size.height, allowZero);
     return h.ok ? ok({ width: w.value, height: h.value }) : h;
 }
 
