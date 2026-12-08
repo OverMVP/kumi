@@ -3395,6 +3395,23 @@ function statement(node, predeclared = []) {
 function moduleOf(node) {
     const symbol = checker.getSymbolAtLocation(node.moduleSpecifier);
     const file = symbol?.declarations?.find(ts.isSourceFile);
+    if (addon && file?.isDeclarationFile && ts.isStringLiteral(node.moduleSpecifier)) {
+        const extension = /\.module\.(css|scss)$/u.exec(node.moduleSpecifier.text)?.[1];
+        const typesRoot = resolve(workspaceRoot, "build", "style-types");
+        if (extension && inRoot(typesRoot, file.fileName)) {
+            const declaration = relative(typesRoot, file.fileName).replaceAll("\\", "/");
+            const ending = `.module.d.${extension}.ts`;
+            if (declaration.endsWith(ending)) {
+                const stem = declaration.slice(0, -ending.length);
+                const stylesheet = resolve(rootSources, `${stem}.module.${extension}`);
+                const implementation = program.getSourceFile(resolve(workspaceRoot, "build", "styles", `${stem}.ts`));
+                if (!ts.sys.fileExists(stylesheet) || !implementation || implementation.isDeclarationFile) {
+                    unsupported(node, "CSS module is missing its compiled style. Run kumi check to regenerate style modules.");
+                }
+                return implementation;
+            }
+        }
+    }
     if (!file || file.isDeclarationFile || !/\.tsx?$/.test(file.fileName)) {
         unsupported(node, "Runtime imports must resolve to a TypeScript implementation");
     }

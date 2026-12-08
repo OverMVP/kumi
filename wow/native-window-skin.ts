@@ -106,7 +106,7 @@ export interface NativeWindowSkin {
     place(this: void, control: Frame | Texture | FontString, placement: NativeControlPlacement): Result<boolean>;
     /** Set horizontal edit box padding, preserving the native vertical insets and input scripts. */
     editBoxInsets(this: void, field: NativeEditBox, left: number, right: number): Result<boolean>;
-    fade(this: void, art: Frame | Texture): Result<boolean>;
+    fade(this: void, art: Frame | Texture | FontString): Result<boolean>;
     tint(this: void, art: Texture, color: RGB, mode?: true | "multiply"): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
     caption(this: void, host: Frame, value: string, style: NativeSkinText): Result<boolean>;
@@ -308,7 +308,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const owner = {};
     const panels = ownedMap<Frame, Panel>();
     const icons = ownedMap<Button, ButtonGlyph>();
-    const alphas = ownedMap<Frame | Texture, number>();
+    const alphas = ownedMap<Frame | Texture | FontString, number>();
     const fonts = ownedMap<NativeText, PaintChange<Font>>();
     const inks = ownedMap<NativeText, PaintChange<Readonly<RGBA>>>();
     let wraps: OwnedMap<FontString, TextWrap> | undefined;
@@ -415,20 +415,20 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         });
     }
 
-    function readFadeAlpha(art: Frame | Texture) {
+    function readFadeAlpha(art: Frame | Texture | FontString) {
         if (!active || !canChange(art) || !available(artOwners, art, owner)) return;
         const alpha = reveal(art.GetAlpha());
         if (typeof alpha === "number" && Number.isFinite(alpha)) return alpha;
     }
 
-    function applyFade(art: Frame | Texture, alpha: number) {
+    function applyFade(art: Frame | Texture | FontString, alpha: number) {
         if (alpha === 0) return;
         setRawField(artOwners, art, owner);
         alphas.set(art, alpha);
         art.SetAlpha(0);
     }
 
-    function fade(this: void, art: Frame | Texture): Result<boolean> {
+    function fade(this: void, art: Frame | Texture | FontString): Result<boolean> {
         return protect(() => {
             const alpha = readFadeAlpha(art);
             if (alpha === undefined) return false;

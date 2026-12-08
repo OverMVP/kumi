@@ -18,7 +18,7 @@ const usage = `Usage:
 
 const TEMPLATE_TEXT_EXTENSIONS = new Set([".css", ".json", ".md", ".mjs", ".scss", ".toc", ".ts", ".tsx"]);
 
-function init(destination) {
+async function init(destination) {
     const target = resolve(destination);
     const addon = basename(target);
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,62}$/u.test(addon)) throw new Error("Use a folder name such as MyAddon");
@@ -49,6 +49,8 @@ function init(destination) {
     }
     mkdirSync(target);
     copy(template, target);
+    const { prepareStyles } = await import("./addon-project.mjs");
+    prepareStyles(target, addon);
     linkClaudeSkills(target);
     console.log(`Created ${addon}. Run npm install, then npm run check and npm run build from its directory.`);
 }
@@ -103,7 +105,7 @@ const [command, ...args] = process.argv.slice(2);
 try {
     if (command === "--version") console.log(version);
     else if (command === undefined || command === "--help" || command === "-h") console.log(usage);
-    else if (command === "init" && args.length === 1 && !args[0].startsWith("-")) init(args[0]);
+    else if (command === "init" && args.length === 1 && !args[0].startsWith("-")) await init(args[0]);
     else if (command === "check" || command === "build") {
         const { checkAddon, buildAddon } = await import("./addon-project.mjs");
         const workspace = process.cwd();

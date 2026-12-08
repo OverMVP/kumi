@@ -212,6 +212,28 @@ Use `skin.place(frame, { existingAnchor })` to replace one existing anchor by po
 
 `readEquippedItemLevel(unit, slot)` reads the effective level from the equipped item link. `readPlayerEquippedItemLevel()` and `readInspectEquippedItemLevel(unit)` read Blizzard's equipped averages. The reads return `undefined` when the client cannot supply a public level. Read inspect data for the unit whose native inspection is open and refresh after `INSPECT_READY` or item data events.
 
+`GameMenuFrame`, `MicroMenu`, and `BagsBar` expose their native buttons as JSX components. Use the components in any Kumi layout. Each group also provides a `Root` that accepts the same layout props as a `div`. Import individual buttons such as `GameMenuShop`, `MicroMenuCharacter`, or `BagsBackpack` when you only need one.
+
+```tsx
+import { BagsBackpack, GameMenuFrame, MicroMenuCharacter, type NativeButtonViewProps } from "@kumi/wow";
+import styles from "./Menu.module.css";
+
+function MenuButton({ label }: NativeButtonViewProps) {
+    return <button value={label} className={styles.button} />;
+}
+
+export function Menu() {
+    return <GameMenuFrame.Root className={styles.menu}>
+        <GameMenuFrame.Parameters view={MenuButton} />
+        <GameMenuFrame.Shop view={MenuButton} />
+        <MicroMenuCharacter />
+        <BagsBackpack />
+    </GameMenuFrame.Root>;
+}
+```
+
+Return a `<button>` from the view to supply the layout and artwork. The native button retains its click, drag, tooltip, and client-controlled availability. CSS `:hover`, `:active`, `:disabled`, and `:checked` follow the native button. A button without a `view` uses its native size and artwork. Pass `placement="native"` to fit the artwork to a button already positioned by the client. A component with no available native button stays hidden. To compose another native button, pass a `source` to `NativeButton` with methods to read and, where needed, observe the client control.
+
 `visitGameMenuButtons(frame, visit)` reads the active Blizzard button pool on the Game Menu. `observeGameMenuLayout(frame, scope, refresh)` invalidates borrowed styling after native setup, layout and gamepad focus changes. `createGameMenuButtonPaint(scope, refresh)` skins the normal, pressed and disabled three-slice faces through a reversible `NativeWindowSkin`. `readGameMenuButtonHeight(frame)` and `readGameMenuFooterClearance(frame)` give a separate shortcut the stock height and room for the visible gamepad legend. `closeGameMenu(frame)` runs Blizzard's Return to Game handler outside combat and reports whether the visible menu closed. It falls back to panel dismissal on clients without that handler.
 
 `readStockButtonRail("micro" | "bags")` snapshots the stock host, direction and visible controls for a custom rail. During Blizzard Edit Mode it returns no rail so the caller can release its geometry. Use `observeStockButtonRail` to refresh on Blizzard layout and state writes and when Edit Mode opens or closes. `fitStockBagRailArt` sizes the existing bag icon and faces through a geometry lease. `isStockRailButtonSelected` reads the stock pushed state for the micro menu. Call `relayoutStockButtonRail` after restoring the native geometry, with your own observer suspended.

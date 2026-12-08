@@ -1,6 +1,6 @@
 import { computed, storeToRefs } from "@kumi/state";
 import { RouterView } from "@kumi/router";
-import styles from "@kumi/styles/app/layout/AppWindow";
+import styles from "@/app/layout/AppWindow.module.css";
 import { useWindow } from "@kumi/wow";
 import { Button } from "../../shared/ui/Button";
 import { Glyph } from "../../shared/ui/Glyph";

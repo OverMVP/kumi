@@ -1,7 +1,7 @@
 import type { Binding, NodeRef } from "@kumi/core";
 import { presets } from "@kumi/animation";
 import { computed, watch, type ReadonlyRef } from "@kumi/state";
-import styles from "@kumi/styles/modules/greeting/ui/Greeting";
+import styles from "./Greeting.module.css";
 import { useAnimation } from "@kumi/wow";
 
 interface GreetingCardProps {
