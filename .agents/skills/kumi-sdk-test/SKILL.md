@@ -10,6 +10,7 @@ npm run check                                  # TypeScript over the SDK and tes
 npm run test:unit                              # builder, CSS compiler, build scripts
 npm run test:lua -- --require-lua              # every fixture in tests/lua
 npm run test:lua -- --require-lua tests/lua/setup-store.ts   # one fixture
+node scripts/lua-tests.mjs --require-lua --workspace ../my-addon tests/bench.ts   # a test or bench of an addon, built with its tsconfig
 ```
 
 Lua needs `lua5.1`, `luajit`, or Python with lupa (`KUMI_PYLIBS` points to its folder). The runner rebuilds `kumi-pack` with Cargo; after a change in `builder/src`, make sure that rebuild ran before trusting the results.
