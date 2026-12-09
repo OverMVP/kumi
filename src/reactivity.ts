@@ -413,7 +413,7 @@ function stopComputed(sub: ComputedSubscriber) {
     sub[0] = stoppedKind;
     sub[5] = closed;
     sub[6] = false;
-    // The closed result is a new value: the version alone makes every consumer, detached or not, read it again.
+    // The closed result is a new value: the version alone makes every consumer read it again.
     publish(sub[3]);
 }
 
