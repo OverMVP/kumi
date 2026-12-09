@@ -1,7 +1,7 @@
 import type { Cancel, Job, ReactiveTask, Scheduler } from "./scheduler";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
-import { ownedArray, ownedSet, ownedWeakMap, type OwnedArray, type OwnedSet } from "./owned-collections";
+import { ownedArray, ownedWeakMap, type OwnedArray } from "./owned-collections";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -36,10 +36,11 @@ export interface WatchOptions<T> {
 
 /*
  * The reactive graph uses alien-signals style links: every dependency edge is one link object that sits in two lists,
- * the subscriber's dependencies (singly linked, in read order) and, while observed, the dependency's subscribers
- * (doubly linked). Unobserved computed values keep only the forward list and check a global write epoch on read; a
- * computed that loses its last subscriber returns to that mode. A rerun reuses links in read order, so a steady effect
- * or computed allocates nothing when it updates, and the version a subscriber last saw lives on its link.
+ * the subscriber's dependencies (singly linked, in read order) and the dependency's subscribers (doubly linked). A
+ * computed value links to its dependencies when it runs. When its last subscriber leaves, it unlinks from all of
+ * them and is marked for a full run on the next read, as alien-signals 3 does. A rerun reuses links in read order,
+ * so a steady effect or computed allocates nothing when it updates, and the version a subscriber last saw lives on
+ * its link.
  *
  * Nodes are tuples: an array slot costs 16 bytes in Lua 5.1 and a named field 40. Every subscriber starts with
  * kind, deps and depsTail; effects continue with the scheduler's fields. Hot paths avoid `??`, `?.` and value
@@ -62,7 +63,6 @@ const computedKind = 1;
 const effectKind = 2;
 /** An effect that runs on every invalidation, without comparing versions. */
 const everyKind = 3;
-const unobservedComputedKind = 4;
 /** A binding over a ref. */
 const bindingKind = 5;
 /** A binding over a getter, such as an unwrapped `derived`. */
@@ -72,21 +72,16 @@ const getterBindingKind = 6;
  * signal it reads directly. Only an invalidation through a computed value needs the check.
  */
 const runKind = 10;
-// Nonnegative values are the last write epoch seen by a detached computed.
-const cleanEpoch = -1;
-const dirtyEpoch = -2;
-// The validation slot of a computed.
-const unvalidated = 0;
-/** An observed computed promoted before validation was notified once; further notifications are redundant. */
-const notifiedAfterPromotion = 1;
-/** A detached computed found its dependencies unchanged after unrelated writes. */
-const rechecked = 2;
+// The state of a computed value: current, possibly stale after a write to a dependency, or unlinked and never run.
+const cleanState = 0;
+const dirtyState = 1;
+const purgedState = 2;
 
 type Subscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, ...payload: unknown[]];
 
 /** A computed value's state. The `Computed` object keeps only what a dependency needs. */
 type ComputedSubscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, owner: Computed<unknown>,
-    checkedEpoch: number, cached: Result<unknown>, forced: boolean, evaluating: boolean, validation: number,
+    state: number, cached: Result<unknown>, forced: boolean, evaluating: boolean,
     read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined];
 
 // First the subscriber links, then the scheduler's fields, then the owning scheduler and the work.
@@ -113,10 +108,6 @@ type Cleanup = (this: void) => unknown;
 type Owned = ReactiveNode | ComputedSubscriber | Cleanup | Scope | false;
 
 let activeSub: Subscriber | undefined;
-let writeEpoch = 0;
-let lastForcedEpoch = 0;
-// Detached subscribers only need a history entry for the last forced version of a dependency.
-const forcedVersions = ownedWeakMap<Dependency, number>();
 const computations = ownedArray<ComputedSubscriber>();
 const closed = fail("The reactive scope has been disposed");
 // A dependency read out of order is looked up among the links already read this run, up to this many.
@@ -133,9 +124,9 @@ function circularDependency(target: ComputedSubscriber): Failure {
     let inCycle = false;
     for (const computation of computations) {
         if (computation === target) inCycle = true;
-        if (inCycle) path = path + (computation[12] ?? "<computed>") + " -> ";
+        if (inCycle) path = path + (computation[11] ?? "<computed>") + " -> ";
     }
-    return fail(path + (target[12] ?? "<computed>"));
+    return fail(path + (target[11] ?? "<computed>"));
 }
 
 /** Link the running subscriber to a dependency, reusing the link at the same read position when it matches. */
@@ -165,7 +156,7 @@ function track(dep: Dependency): Link | undefined {
         }
     }
     const link: Link = [dep, sub, dep.version, candidate, undefined, undefined];
-    if (sub[0] !== unobservedComputedKind) appendSubscriber(link);
+    appendSubscriber(link);
     if (tail === undefined) sub[1] = link;
     else tail[3] = link;
     sub[2] = link;
@@ -191,9 +182,9 @@ function unlinkSub(link: Link) {
     if (next === undefined) dep.subsTail = previous;
     else next[4] = previous;
     if (previous === undefined && next === undefined) {
-        // A computed nobody observes any more goes back to validating by write epoch.
+        // A computed nobody reads any more lets go of its dependencies.
         const owner = dep.subscriber;
-        if (owner !== undefined && owner[0] === computedKind && !owner[7]) unobserveComputed(owner);
+        if (owner !== undefined && owner[0] === computedKind && !owner[7]) unwatched(owner);
     }
 }
 
@@ -208,7 +199,6 @@ function finishTracking(sub: Subscriber) {
         stale = tail[3];
         tail[3] = undefined;
     }
-    if (sub[0] === unobservedComputedKind) return;
     while (stale !== undefined) {
         const next = stale[3];
         unlinkSub(stale);
@@ -220,7 +210,6 @@ function unlinkAll(sub: Subscriber) {
     let link = sub[1];
     sub[1] = undefined;
     sub[2] = undefined;
-    if (sub[0] === unobservedComputedKind) return;
     while (link !== undefined) {
         const next = link[3];
         unlinkSub(link);
@@ -258,21 +247,13 @@ function propagate(dep: Dependency, force: boolean, direct: boolean) {
         const sub = link[1];
         const kind = sub[0];
         if (kind === computedKind) invalidateComputed(sub as ComputedSubscriber, force);
-        else if (kind !== unobservedComputedKind) invalidateEffect(sub as ReactiveNode, force || direct);
+        else invalidateEffect(sub as ReactiveNode, force || direct);
         link = next;
     }
 }
 
 function publish(dep: Dependency, force = false) {
-    // A computed that writes during its read needs the eager graph to distinguish writes to its dependencies
-    // from unrelated writes. Attach it before advancing the version or delivering any notification.
-    if (computations.length !== 0) observeActiveComputations();
     dep.version++;
-    writeEpoch++;
-    if (force) {
-        lastForcedEpoch = writeEpoch;
-        forcedVersions.set(dep, dep.version);
-    }
     propagate(dep, force, true);
 }
 
@@ -318,8 +299,7 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
     readonly subscriber: ComputedSubscriber;
 
     constructor(read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined) {
-        this.subscriber = [unobservedComputedKind, undefined, undefined, this, dirtyEpoch, closed, false, false, unvalidated,
-            read, plain, scheduler, name];
+        this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name];
     }
 
     get value(): Result<T> {
@@ -332,84 +312,33 @@ function readComputed(computed: Computed<unknown>): Result<unknown> {
     // Keep even the closing edge so either side of a failed cycle can invalidate it.
     if (sub[0] === stoppedKind) return closed;
     const link = track(computed);
-    if (link !== undefined && sub[0] === unobservedComputedKind && link[1][0] !== unobservedComputedKind) observeComputed(sub);
-    if (sub[7]) {
-        // A caller can recover from the cycle and cache a successful fallback. Use observed invalidation for
-        // its closing links so an unrelated epoch cannot turn that fallback into a different cached value.
-        observeActiveComputations();
-        return circularDependency(sub);
-    }
-    const checked = sub[4];
-    if (checked !== cleanEpoch && checked !== writeEpoch) evaluate(sub);
+    if (sub[7]) return circularDependency(sub);
+    if (sub[4] !== cleanState) evaluate(sub);
     if (link !== undefined) link[2] = computed.version;
     return sub[5];
 }
 
-function observeActiveComputations() {
-    for (const computed of computations) observeComputed(computed);
-}
-
-/** Promote the dependency chain once it participates in effect invalidation. */
-function observeComputed(sub: ComputedSubscriber) {
-    if (sub[0] !== unobservedComputedKind) return;
-    sub[0] = computedKind;
-    if (sub[4] === writeEpoch) sub[4] = cleanEpoch;
+/**
+ * The last subscriber of a computed value left. Drop its dependencies, which in turn releases any computed value only
+ * it read, and run it from scratch on the next read.
+ */
+function unwatched(sub: ComputedSubscriber) {
     let link = sub[1];
-    while (link !== undefined) {
-        const dep = link[0];
-        appendSubscriber(link);
-        const child = dep.subscriber;
-        if (child !== undefined) observeComputed(child);
-        link = link[3];
-    }
-}
-
-/** Detach a computed whose last subscriber left: keep the forward links and validate by write epoch again. */
-function unobserveComputed(sub: ComputedSubscriber) {
-    // A clean value is current at this epoch; a dirty or not yet validated one keeps its marker.
-    if (sub[4] === cleanEpoch) sub[4] = writeEpoch;
-    sub[8] = unvalidated;
-    let link = sub[1];
+    sub[1] = undefined;
+    sub[2] = undefined;
+    sub[4] = purgedState;
+    sub[6] = false;
     while (link !== undefined) {
         const next = link[3];
         unlinkSub(link);
         link = next;
     }
-    sub[0] = unobservedComputedKind;
 }
 
 function refreshComputed(sub: ComputedSubscriber) {
-    if (sub[7]) {
-        // A version check can meet a closing edge without calling the getter that reports a circular read.
-        observeActiveComputations();
-        return;
-    }
-    const checked = sub[4];
-    if (checked !== cleanEpoch && checked !== writeEpoch && sub[0] !== stoppedKind) evaluate(sub);
-}
-
-/** Recover forced invalidations from the detached graph without evaluating branches the new read may drop. */
-function hasDetachedForce(sub: ComputedSubscriber, visited?: OwnedSet<ComputedSubscriber>): boolean {
-    let link = sub[1];
-    while (link !== undefined) {
-        const dep = link[0];
-        const forced = forcedVersions.get(dep);
-        if (forced !== undefined && forced > link[2]) return true;
-        const child = dep.subscriber;
-        if (child !== undefined) {
-            if (child[6]) return true;
-            const epoch = child[4];
-            if (epoch >= 0 && epoch < lastForcedEpoch) {
-                if (visited === undefined) visited = ownedSet<ComputedSubscriber>();
-                if (!visited.has(child)) {
-                    visited.add(child);
-                    if (hasDetachedForce(child, visited)) return true;
-                }
-            }
-        }
-        link = link[3];
-    }
-    return false;
+    // A version check can meet a closing edge without calling the getter that reports a circular read.
+    if (sub[7]) return;
+    if (sub[4] !== cleanState && sub[0] !== stoppedKind) evaluate(sub);
 }
 
 // The computed being read, whether its read compares with the cached result, and what the read produced. A protected
@@ -422,40 +351,35 @@ function runComputed(this: void): void {
     const sub = computing as ComputedSubscriber;
     const compare = comparing;
     const previous = sub[5];
-    if (sub[10]) {
-        const value = sub[9]();
-        if (compare && previous.ok && sub[11].computedEquals(previous.value, value)) evaluated = previous;
+    if (sub[9]) {
+        const value = sub[8]();
+        if (compare && previous.ok && sub[10].computedEquals(previous.value, value)) evaluated = previous;
         // The equality policy may accept opaque values that the scalar result cache cannot compare.
         // A forced read also needs a distinct result even when the value is unchanged.
         else evaluated = { ok: true, value };
         return;
     }
-    const next = sub[9]() as Result<unknown>;
-    if (compare && previous.ok && next.ok && sub[11].computedEquals(previous.value, next.value)) evaluated = previous;
+    const next = sub[8]() as Result<unknown>;
+    if (compare && previous.ok && next.ok && sub[10].computedEquals(previous.value, next.value)) evaluated = previous;
     else evaluated = next;
 }
 
 function evaluate(sub: ComputedSubscriber) {
     const computed = sub[3];
-    let forced = sub[6];
+    const forced = sub[6];
     sub[6] = false;
     sub[7] = true;
-    const checked = sub[4];
-    const wasRechecked = sub[8] === rechecked;
-    sub[8] = unvalidated;
-    if (sub[0] === unobservedComputedKind) sub[4] = writeEpoch;
-    else sub[4] = cleanEpoch;
+    const state = sub[4];
+    // A write during the run marks the value dirty again, so the next read sees it.
+    sub[4] = cleanState;
     computations.push(sub);
     const previous = sub[5];
-    if (!forced && checked >= 0 && checked < lastForcedEpoch) forced = hasDetachedForce(sub);
-    if (forced || !previous.ok || hasChanges(sub)) {
-        // Expose an in-progress forced read to any detached consumer that reenters before it publishes.
-        if (forced) forcedVersions.set(computed, computed.version + 1);
+    if (forced || state === purgedState || !previous.ok || hasChanges(sub)) {
         const outerComputing = computing;
         const outerComparing = comparing;
         computing = sub;
         comparing = !forced;
-        const outcome = collect(sub, runComputed, sub[11].protect);
+        const outcome = collect(sub, runComputed, sub[10].protect);
         computing = outerComputing;
         comparing = outerComparing;
         let next: Result<unknown> = closed;
@@ -468,24 +392,16 @@ function evaluate(sub: ComputedSubscriber) {
             sub[5] = next;
             computed.version++;
         }
-    } else if (sub[0] === unobservedComputedKind && sub[1] !== undefined) {
-        // Repeated reads between unrelated writes are cheaper with dependency invalidation.
-        if (wasRechecked) observeComputed(sub);
-        else sub[8] = rechecked;
     }
     computations.pop();
     sub[7] = false;
     if (sub[0] === stoppedKind) unlinkAll(sub);
-    else if (!sub[5].ok) observeComputed(sub);
 }
 
 function invalidateComputed(sub: ComputedSubscriber, force: boolean) {
-    const checked = sub[4];
-    // Promotion can expose an unvalidated epoch while the computed is already evaluating. Only an observed
-    // notification may suppress another propagation; keep the epoch until the detached versions are checked.
-    if ((checked === dirtyEpoch || checked >= 0 && sub[8] === notifiedAfterPromotion) && (!force || sub[6])) return;
-    if (checked >= 0) sub[8] = notifiedAfterPromotion;
-    else sub[4] = dirtyEpoch;
+    // A value already marked has told its subscribers, unless this write forces them.
+    if (sub[4] === dirtyState && (!force || sub[6])) return;
+    sub[4] = dirtyState;
     if (force) sub[6] = true;
     propagate(sub[3], force, false);
 }
@@ -811,7 +727,7 @@ function disposeScope(scope: Scope): Result<void> {
         const entry = owned[index];
         if (entry === false || typeof entry === "function" || entry instanceof Scope) continue;
         const kind = entry[0];
-        if (kind === computedKind || kind === unobservedComputedKind) stopComputed(entry as ComputedSubscriber);
+        if (kind === computedKind) stopComputed(entry as ComputedSubscriber);
         else if (kind !== stoppedKind) stopEffect(entry as ReactiveNode);
     }
     // Then cleanup callbacks and child scopes, in the order they were added.
