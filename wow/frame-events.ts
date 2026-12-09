@@ -1,5 +1,6 @@
-import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
+import { ownedArray, ownedMap, type OwnedArray, type OwnedReadonlyArray, type OwnedReadonlyMap } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
+import { rawField } from "./lua-table";
 import { api, isSecret, type LuaMultiReturn, type SecretValue } from "./native";
 import { protect } from "./protect";
 
@@ -40,6 +41,26 @@ export function supportedFrameEvents(this: void, events: readonly string[]): Own
     const supported = ownedArray<string>();
     for (const event of events as OwnedReadonlyArray<string>) if (supportsWoWEvent(event)) supported.push(event);
     return supported;
+}
+
+/** Narrow a catalog to events registered by each frame. Unavailable or unreadable enumeration requires a direct scan. */
+export function indexFrameEvents<Source extends FrameEventSource>(
+    this: void, frames: OwnedReadonlyArray<Source>, events: OwnedReadonlyArray<string>,
+): OwnedReadonlyMap<Source, OwnedReadonlyArray<string>> | undefined {
+    const list = rawField<(this: void, event: string) => LuaMultiReturn<Source[]>>(api, "GetFramesRegisteredForEvent");
+    if (typeof list !== "function" || frames.length < 2) return;
+    const indexed = protect(() => {
+        const byFrame = ownedMap<Source, OwnedArray<string>>();
+        for (const frame of frames) byFrame.set(frame, ownedArray<string>());
+        for (const event of events) {
+            for (const frame of [...list(event)]) {
+                if (isSecret(frame)) return;
+                byFrame.get(frame)?.push(event);
+            }
+        }
+        return byFrame;
+    });
+    return indexed.ok ? indexed.value : undefined;
 }
 
 function readSubscription(frame: FrameEventSource, event: string): Result<Subscription | RestrictedSubscription | undefined> {

@@ -1,10 +1,11 @@
 import { ownedArray } from "@kumi/core";
-import { captureFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, type FrameEventSource } from "@kumi/wow";
+import { captureFrameEvents, indexFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, type FrameEventSource } from "@kumi/wow";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, source: string): (this: void) => void;
 declare function createEventSource(this: void, rejectedOperation?: "read" | "remove" | "restore"): FrameEventSource;
+declare function mockEventIndex(this: void, first?: FrameEventSource, second?: FrameEventSource): void;
 
 loadstring(`
 function createEventSource(rejectedOperation)
@@ -30,6 +31,17 @@ function createEventSource(rejectedOperation)
         end,
     }
 end
+
+function mockEventIndex(first, second)
+    if not first then
+        GetFramesRegisteredForEvent = nil
+        return
+    end
+    GetFramesRegisteredForEvent = function(event)
+        if event == "UNIT_HEALTH" then return first, second end
+        if event == "PLAYER_ENTERING_WORLD" then return first end
+    end
+end
 `)();
 
 const frame = createEventSource();
@@ -39,6 +51,21 @@ frame.RegisterEvent("PLAYER_REGEN_ENABLED");
 
 const events = ownedArray<string>();
 events.push("UNIT_HEALTH", "PLAYER_ENTERING_WORLD", "UNIT_POWER_UPDATE");
+const otherFrame = createEventSource();
+const emptyFrame = createEventSource();
+otherFrame.RegisterUnitEvent("UNIT_HEALTH", "party1");
+const frames = ownedArray([frame, otherFrame, emptyFrame]);
+if (indexFrameEvents(frames, events) !== undefined) error("A client without enumeration must use direct capture");
+mockEventIndex(frame, otherFrame);
+const indexed = indexFrameEvents(frames, events);
+const indexedEvents = indexed?.get(frame);
+if (indexedEvents?.length !== 2 || indexed?.get(otherFrame)?.[0] !== "UNIT_HEALTH" || indexed?.get(emptyFrame)?.length !== 0) {
+    error("Event enumeration must keep all applicable events and empty frame entries");
+}
+const indexedSnapshot = captureFrameEvents(frame, indexedEvents);
+if (!indexedSnapshot.ok || indexedSnapshot.value[0]?.first !== "player" || indexedSnapshot.value[0]?.second !== "pet") {
+    error("Indexed capture must still read the actual unit filters");
+}
 const captured = captureFrameEvents(frame, events);
 if (!captured.ok) error("Capture failed");
 if (!removeCapturedFrameEvents(frame, captured.value).ok) error("Removal failed");
