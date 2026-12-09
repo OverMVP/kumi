@@ -1,6 +1,6 @@
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createFrameDriver, createFrameScheduler, type FrameDriver, type FrameLimits, type FrameScheduler } from "./frame-scheduler";
-import { ownedArray, type OwnedReadonlyArray } from "./owned-collections";
+import type { OwnedReadonlyArray } from "./owned-collections";
 import type { ComputedEquality } from "./reactivity";
 
 export type Cancel = (this: void) => void;
@@ -72,8 +72,10 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     options: SchedulerOptions = {}): Scheduler {
     const frames = createFrameScheduler(options.driver ?? createFrameDriver(clock), options, onError, protect);
     const tasks = new WeakMap<Job, ReactiveTask>();
-    const pending = ownedArray<ReactiveTask>();
+    // Keep sparse slots so yielding never shifts an unbounded queue after the frame budget is spent.
+    const pending: Record<number, ReactiveTask | undefined> = {};
     let head = 0;
+    let tail = 0;
     let flushQueued = false;
     let openBatch: ReactiveBatch = { order: 0, pending: 0 };
     let firstBatch = openBatch;
@@ -121,19 +123,17 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     function flush(): true | void {
         let count = 0;
         let stride = initialBudgetStride;
-        let previousBudget = pending.length - head > stride ? frames.remainingMs() : undefined;
-        while (head < pending.length) {
-            const task = pending[head];
+        let previousBudget = tail - head > stride ? frames.remainingMs() : undefined;
+        while (head < tail) {
+            const task = pending[head] as ReactiveTask;
+            pending[head] = undefined;
             head++;
             const failure = runTask(task);
             if (failure !== undefined) report(failure);
             count++;
-            if (count === stride && head < pending.length) {
+            if (count === stride && head < tail) {
                 const remaining = frames.remainingMs();
-                if (remaining <= 0) {
-                    compact();
-                    return true;
-                }
+                if (remaining <= 0) return true;
                 // Cheap bindings can still run in groups. Expensive batches need earlier checks.
                 if (previousBudget !== undefined) {
                     const spent = previousBudget - remaining;
@@ -143,16 +143,9 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
                 count = 0;
             }
         }
-        pending.length = 0;
         head = 0;
+        tail = 0;
         flushQueued = false;
-    }
-
-    function compact() {
-        const remaining = pending.length - head;
-        for (let index = 0; index < remaining; index++) pending[index] = pending[head + index];
-        pending.length = remaining;
-        head = 0;
     }
 
     function enqueue(task: ReactiveTask) {
@@ -186,7 +179,8 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         } else task[5] = undefined;
         task[4] = batch;
         batch.pending++;
-        pending.push(task);
+        pending[tail] = task;
+        tail++;
         if (!flushQueued) {
             flushQueued = true;
             frames.queue(flush, flush, flushJob);
