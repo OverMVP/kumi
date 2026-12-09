@@ -22,7 +22,7 @@ export { createNameplatesDriver, type NameplatesDriverAdapter, type NameplatesDr
 export { defaultNameplatesDriverConfig, type NameplatesDriverConfig } from "./nameplates-driver-config";
 export { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
     restoreNameplate, snapshotNameplate, suspendNameplate, type NameplatePaintLayer, type NameplateTakeover } from "./nameplate-takeover";
-export { captureFrameEvents, captureReadableFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, supportedFrameEvents,
+export { captureFrameEvents, captureReadableFrameEvents, indexFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, supportedFrameEvents,
     supportsWoWEvent, verifyFrameEventsRemoved, type FrameEventSnapshot, type FrameEventSource } from "./frame-events";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
