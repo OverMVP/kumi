@@ -47,14 +47,7 @@ function settle(failure?: Result<never>) {
     return result;
 }
 
-function runBatch<T>(run: (this: void) => Result<T>): Result<T> {
-    batchDepth++;
-    let result: Result<T>;
-    try {
-        result = run();
-    } catch (problem) {
-        result = fail(String(problem));
-    }
+function finishBatch<T>(result: Result<T>): Result<T> {
     if (!result.ok) batchFailure ??= result;
     batchDepth--;
     if (batchDepth > 0) return result;
@@ -63,9 +56,28 @@ function runBatch<T>(run: (this: void) => Result<T>): Result<T> {
     return settle(failure) ?? result;
 }
 
+function runBatch<T>(run: (this: void) => Result<T>): Result<T> {
+    batchDepth++;
+    let result: Result<T>;
+    try {
+        result = run();
+    } catch (problem) {
+        result = fail(String(problem));
+    }
+    return finishBatch(result);
+}
+
 /** Run several store writes as one change with one save per store. */
 export function batch<T>(this: void, run: (this: void) => T): Result<T> {
-    return runBatch(() => ok(run()));
+    // Event handlers call this per update, so it wraps the callback result without a closure of its own.
+    batchDepth++;
+    let result: Result<T>;
+    try {
+        result = ok(run());
+    } catch (problem) {
+        result = fail(String(problem));
+    }
+    return finishBatch(result);
 }
 
 /** Roll back pending persisted writes when this action or a nested batch returns a failure. */
