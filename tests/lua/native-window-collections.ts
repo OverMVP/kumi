@@ -231,6 +231,7 @@ const tabs: NativeTabStyles = {
 const drawn = ownedMap<Frame, NativeSkinSurface>();
 let art = 0;
 let tints = 0;
+const tintedArt = new Set<unknown>();
 let normalTabTints = 0;
 let activeTabTints = 0;
 const skin: NativeWindowSkin = {
@@ -241,8 +242,9 @@ const skin: NativeWindowSkin = {
     panel: (frame, style) => { drawn.set(frame, style); return ok(true); },
     fade: () => { art++; return ok(true); },
     button: () => ok(false), iconButton: () => ok(false), text: () => ok(true), htmlText: () => ok(true),
-    tint: (_art, color, desaturate) => {
+    tint: (texture, color, desaturate) => {
         tints++;
+        tintedArt.add(texture);
         if (desaturate === true && color === fill.fill) normalTabTints++;
         if (desaturate === true && color === fill.border) activeTabTints++;
         return ok(true);
@@ -296,7 +298,9 @@ assert(namedCheckTabs.ok && normalTabTints === 5 && activeTabTints === 6 && tint
     "Shade the named selected face without a disabled checked texture");
 attachLegacyTabArt();
 const legacyDark = shadeNativePanelTabs(NativeLegacyPanel, ["NativeLegacyTab", "RelativeTab", "NativeIndexedTab"], skin, fill.fill, fill.border);
-assert(legacyDark.ok && normalTabTints === 6 && activeTabTints === 7 && tints === 17,
+// Every shaded tab keeps its Left face: Left and LeftActive on the global tab, Left and LeftHighlight on the related one.
+assert(legacyDark.ok && normalTabTints === 8 && activeTabTints === 7 && tints === 19
+    && !tintedArt.has((NativeIndexedTab as unknown as { Left: unknown }).Left),
     "Shade related global and relative legacy tabs and skip a global tab owned by another panel");
 
 scope.dispose();
