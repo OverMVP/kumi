@@ -28,6 +28,9 @@
       "@kumi/animation": [
         "./node_modules/__KUMI_PACKAGE__/animation/index.ts"
       ],
+      "@kumi/devtools": [
+        "./node_modules/__KUMI_PACKAGE__/devtools/index.ts"
+      ],
       "@kumi/form": [
         "./node_modules/__KUMI_PACKAGE__/form/index.ts"
       ],

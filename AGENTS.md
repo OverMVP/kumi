@@ -9,6 +9,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 | `src/` | `@kumi/core`: elements, JSX runtime, reactivity, scheduler, modules and DI, module UI (`module-ui.ts`) |
 | `state/` | `@kumi/state`: `defineStore`, persistence, `batch`, `inject` |
 | `form/`, `router/`, `animation/` | `@kumi/form`, `@kumi/router` (file routes, `RouterView`), `@kumi/animation` |
+| `devtools/` | `@kumi/devtools`: the development-only frame, job and event recorder. Import it from `devEntry` only |
 | `wow/` | `@kumi/wow`: everything that touches the game: views, secure frames, events, SavedVariables, plugins, hooks |
 | `builder/` | The compiler: `src/project-front.mjs` (TypeScript frontend), `src/compiler.rs` (Rust backend), CSS and style modules, the linker |
 | `scripts/` | The `kumi` CLI and the build (`addon-build.mjs`) |
