@@ -19,6 +19,7 @@ export function readMoney(): number {
 ## `api` and `readableApi`
 
 - `api` is the game's global environment with full types for every function, event and enum from the API export. `api.GetMoney()`, `api.C_Container.GetContainerNumSlots(0)`.
+- To compare plain data by content, use `structuralEquals` or `deepRef` from `@kumi/wow`: they count a secret value as changed and never walk a native frame. See [Comparing values](reactivity-and-hooks.md#comparing-values).
 - `readableApi` covers functions whose results the game can hide. In recent clients some values are **secret**: your addon may pass them to the game, but not read or compare them. `readableApi.UnitName("player")` gives the name, or `undefined` while it is hidden, instead of a secret value that would raise an error when used.
 
 Prefer `readableApi` when it has the function. Use the result as a normal value.

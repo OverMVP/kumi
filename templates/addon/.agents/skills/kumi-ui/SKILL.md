@@ -61,6 +61,8 @@ export function LootPanel() {
 
 `{rows.value.map(row => <LootRow key={row.id} ... />)}` over a ref. For a store field: `const { rows } = storeToRefs(store)`.
 
+The map runs again whenever its source notifies, and a row whose root holds a `ref` or `nodeRef` is mounted from scratch each time. A source that builds a new array on every change, such as `computed(() => ids.map(...))`, would rebuild every row. Give it a content comparison: `deepRef([...])`, or `computed(read, { equals: structuralEquals })` with `structuralEquals` from `@kumi/wow`. Read no ref while a component in a row is set up, and tell a ref from other values with `isRef(x)`, not `"value" in x`.
+
 ## Forms
 
 ```tsx
