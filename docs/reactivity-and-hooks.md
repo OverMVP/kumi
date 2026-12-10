@@ -12,6 +12,7 @@ count.value = 5;                              // label updates
 
 - `ref(value)` holds a value. Read and write it through `.value`. A new value that is not identical to the old one notifies the readers, see [Comparing values](#comparing-values).
 - `computed(() => ...)` recalculates when a ref it read changes. Its `.value` is a `Result`: check `.ok` before using `.value.value`, or pass the computed value straight to JSX, which handles it. `computed(read, { name, equals })` takes a comparison of its own.
+- `followRef(() => ...)` holds the current value of a getter as a plain ref, without the `Result` of a computed value. It takes `{ equals }`, see [Comparing values](#comparing-values).
 - `watch(() => source, next => { ... })` runs code after the source changes.
 - `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
 
@@ -28,7 +29,10 @@ import { deepRef, structuralEquals } from "@kumi/wow";
 const frame = shallowRef<Frame | undefined>(undefined);    // identity
 const ids = deepRef([1, 2, 3]);                            // ids.value = [1, 2, 3] changes nothing
 const rows = computed(() => build(), { equals: structuralEquals });
+const names = followRef(() => build(), { equals: structuralEquals });  // a plain value, not a Result
 ```
+
+`followRef(read, options?)` suits a control that binds a plain value, such as `<Toggle value={followRef(() => bar().enabled)} />`, or a list that a keyed `.map` reads. The ref reads the getter once without tracking and then follows it with an effect owned by the current scope, so a component that creates it inside a keyed `.map` does not subscribe that map to the getter's sources. Without an active scope it keeps the first value. A computed value is cheaper to hold (about 480 B against about 720 B in the Lua benchmark) and a bare getter cheaper still (about 170 B), but the getter keeps no cache and the computed value hands out a `Result`.
 
 `structuralEquals` compares arrays and plain records by their items. Anything else is compared by identity: a native frame, a map, a class instance, a function, and a secret value, which always counts as changed. A table with a metatable is never walked, so a frame inside a record stays a frame. A comparison reads at most 2048 tables to a depth of eight, and a larger or deeper value counts as changed, so a reader runs once more than it needed to. It never reads inside an opaque or restricted value.
 
