@@ -1,4 +1,4 @@
-import { createElement, ownedMap, ref, type KumiNode, type Result } from "../../src";
+import { createElement, ownedArray, ownedMap, ref, type KumiNode, type Result } from "../../src";
 import type { CssBorder } from "../../src/css-v1";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { jsxList } from "../../src/keyed-list";
@@ -177,10 +177,11 @@ function fixture() {
     native.GetPhysicalScreenSize = () => $multi(1024, 768);
     native.geterrorhandler = () => reason => { errors.push(reason); };
     let next: FrameStep | undefined;
+    const labels = ownedArray<string>();
     const runtime = createRuntime(() => () => {}, failure => { errors.push(failure.reason); }, protect, {
         driver: {
             start(step) { next = step; return () => { if (next === step) next = undefined; }; },
-            onJob(label) { if (label === "Native layout") metrics.layouts++; },
+            onJob(label) { labels.push(label); if (label === "Native layout") metrics.layouts++; },
         },
     });
     function drain(expectedErrors = 0) {
@@ -203,7 +204,7 @@ function fixture() {
         check(metrics.created === created && metrics.writes === writes && metrics.layouts === layouts,
             "An unchanged view allocates, solves, and writes nothing on idle frames");
     }
-    return { runtime, parent: parent as unknown as FrameParent, metrics, errors, capture,
+    return { runtime, parent: parent as unknown as FrameParent, metrics, errors, capture, labels,
         get: (name: string) => defined(refs.get(name), "Expected mounted native region: " + name), drain, idle };
 }
 
@@ -241,6 +242,22 @@ function flexAndBorderBox() {
     rect(test.get("manual"), root, 82, 32, 16, 6, "An explicit native anchor retains precedence over CSS position");
     rect(test.get("second"), root, 29, 4, 20, 6, "Flex sibling spacing includes margins, padding and border insets while skipping absolute boxes");
     test.idle();
+    value(mounted.dispose());
+}
+
+function viewLabel() {
+    const test = fixture();
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 50, height: 20, style: { display: "flex" } }, createElement("div", { width: 10, height: 10 })),
+    { layoutLabel: "demoHud view 1" }));
+    test.drain();
+    let named = 0;
+    let bare = 0;
+    for (const label of test.labels) {
+        if (label === "Native layout demoHud view 1") named += 1;
+        if (label === "Native layout") bare += 1;
+    }
+    check(named >= 1 && bare === 0, "A view's layout job carries the view's name: " + String(named) + " named, " + String(bare) + " bare");
     value(mounted.dispose());
 }
 
@@ -513,6 +530,7 @@ function directKeyedButtons() {
 }
 
 flexAndBorderBox();
+viewLabel();
 gridAndPosition();
 nativeSizePairs();
 directKeyedButtons();

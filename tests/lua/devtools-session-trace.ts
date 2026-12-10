@@ -23,6 +23,7 @@ const session = createSessionTrace({
     recent: timeline.recent,
     cpu: () => "kumi 1 addons 2 app 5",
     gauges: () => "nameplates.plates=3",
+    totals: timeline.totals,
 });
 const tracker = createHitchDetector();
 let now = 0;
@@ -58,6 +59,9 @@ for (let index = 0; index < 240000; index++) {
     } else if (index === 48000) {
         feed(5000);
     } else feed(5);
+    // Small jobs and events every frame, in and out of combat, which no span keeps because they are under the floor.
+    if (index % 2 === 0) timeline.span("job", now, "Update nameplatesHud view 1", 0.04, "", heap);
+    if (index % 5 === 0) timeline.cost("event", "UNIT_HEALTH", 0.03);
 }
 
 check(session.hitchCount() === 3, "Three hitches are kept and the loading screen is skipped: " + String(session.hitchCount()));
@@ -72,6 +76,13 @@ check(snapshot.reason === "session" && snapshot.seconds !== undefined && snapsho
 check(snapshot.spans.length === 3 && snapshot.spans[0]!.includes("|hitch|Update damage-meter view 1|33|"), "The first hitch is filled by the damage meter job");
 check(snapshot.frames.split(";").length === 3, "Only hitch frames are stored");
 check(snapshot.summary.frames === frames - 1 && snapshot.summary.medianMs === 5 && snapshot.summary.worstMs === 33, "The summary counts every frame but the loading screen");
+check(snapshot.jobs !== undefined && snapshot.jobs.length >= 4 && snapshot.jobs[0]!.startsWith("Update nameplatesHud view 1|120000|"), "The job totals count every run, even those under the span floor: " + String(snapshot.jobs?.[0]));
+const heavy = snapshot.jobs !== undefined ? snapshot.jobs.find(line => line.startsWith("Update damage-meter view 1|")) : undefined;
+check(heavy !== undefined && heavy.startsWith("Update damage-meter view 1|1|32.6|32.6|"), "A single heavy job is counted once with its cost: " + String(heavy));
+const nameplates = snapshot.jobs !== undefined ? snapshot.jobs[0]!.split("|") : [];
+check(Number(nameplates[2]) > 4700 && Number(nameplates[3]) === 0.04 && Number(nameplates[4]) > 1100 && Number(nameplates[4]) < 1300, "A quarter of the time is combat, so about a quarter of the cost: " + nameplates.join(","));
+check(snapshot.events !== undefined && snapshot.events[0]!.startsWith("UNIT_HEALTH|48000|"), "Event totals are kept: " + String(snapshot.events?.[0]));
+check(first.report.includes("Where job time went · Update nameplatesHud view 1") && first.report.includes("Where event time went · UNIT_HEALTH"), "The report names the biggest consumers");
 check(snapshot.summary.p99Ms === 5, "A handful of hitches do not move p99 of 240000 frames");
 check(snapshot.seconds![0]!.endsWith("|nameplates.plates=3") && snapshot.seconds![0]!.includes("|kumi 1 addons 2 app 5|"), "Each row holds the client CPU and the gauges");
 

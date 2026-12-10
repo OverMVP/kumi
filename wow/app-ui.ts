@@ -290,7 +290,7 @@ function mountView(context: AppContext, { component, strata = "MEDIUM", combatUp
         const rendered = viewContext.run({ refresh, pixel }, () => createElement(component, {}), scope.protect);
         if (!rendered.ok) throw new Error(formatFailure(rendered));
         return rendered.value;
-    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates }, "Update " + label);
+    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates, layoutLabel: label }, "Update " + label);
     return mounted.ok ? ok(undefined) : mounted;
 }
 
