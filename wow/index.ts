@@ -7,6 +7,7 @@ export { readableApi } from "./readable-api";
 export { followCursor, hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
 export type { ReadableSpellCooldown } from "./spell-cooldown";
 export { nativeRef, secretSafeEquals } from "./secret-ref";
+export { deepRef, structuralEquals } from "./structural-equals";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
 export { createFrame, smoothStatusBarValue } from "./frames";
 export { createFontCache, type FontCache, type FontCacheOptions, type FontObject, type FontOutline } from "./font-cache";

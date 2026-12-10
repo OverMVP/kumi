@@ -10,10 +10,33 @@ const label = computed(() => count.value + " items");   // follows count
 count.value = 5;                              // label updates
 ```
 
-- `ref(value)` holds a value. Read and write it through `.value`.
-- `computed(() => ...)` recalculates when a ref it read changes. Its `.value` is a `Result`: check `.ok` before using `.value.value`, or pass the computed value straight to JSX, which handles it.
+- `ref(value)` holds a value. Read and write it through `.value`. A new value that is not identical to the old one notifies the readers, see [Comparing values](#comparing-values).
+- `computed(() => ...)` recalculates when a ref it read changes. Its `.value` is a `Result`: check `.ok` before using `.value.value`, or pass the computed value straight to JSX, which handles it. `computed(read, { name, equals })` takes a comparison of its own.
 - `watch(() => source, next => { ... })` runs code after the source changes.
 - `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
+
+### Comparing values
+
+A ref compares a new value with the old one by identity. Writing a new array or record with the same content still notifies every reader. `shallowRef(value)` is the explicit name for that: use it where identity is the point, such as a native frame, a region, a map, or any value a reader should see replaced even when it looks the same.
+
+When a source rebuilds a list or a record on every change and the content rarely changes, compare the content instead:
+
+```ts
+import { computed, shallowRef } from "@kumi/state";
+import { deepRef, structuralEquals } from "@kumi/wow";
+
+const frame = shallowRef<Frame | undefined>(undefined);    // identity
+const ids = deepRef([1, 2, 3]);                            // ids.value = [1, 2, 3] changes nothing
+const rows = computed(() => build(), { equals: structuralEquals });
+```
+
+`structuralEquals` compares arrays and plain records by their items. Anything else is compared by identity: a native frame, a map, a class instance, a function, and a secret value, which always counts as changed. A table with a metatable is never walked, so a frame inside a record stays a frame. A comparison reads at most 2048 tables to a depth of eight, and a larger or deeper value counts as changed, so a reader runs once more than it needed to. It never reads inside an opaque or restricted value.
+
+This matters for a reactive keyed `.map`. The map runs again whenever its source notifies. A row whose root holds a `ref` or `nodeRef` is mounted again each time, because a new callback never equals the old one, so a source that rebuilds its array on every change rebuilds every row with it. Compare the source by content, or derive a primitive key first.
+
+A comparison you pass to a computed value replaces the comparison of its scope. In a view the scope's comparison is `secretSafeEquals`, which counts a secret value as changed, so write yours the same way. `structuralEquals` does.
+
+`computed(read, { equals: false })` makes every recomputation a change, as `equals: false` does for a ref.
 
 ### Bindings in JSX
 
