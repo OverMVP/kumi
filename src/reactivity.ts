@@ -576,6 +576,15 @@ export function isReactiveRef(value: unknown): value is ReadonlyRef<unknown> {
         && (value instanceof Derived || refViews.has(value) || setupRefKind(value) !== undefined);
 }
 
+/**
+ * Tell a Kumi ref, a computed value or a view of one from any other value, without reading it. A test written as
+ * `"value" in x` or `x.value !== undefined` runs the getter, so a component that does it during setup subscribes the
+ * reactive source it was built in, such as a keyed `.map`, to that ref.
+ */
+export function isRef(value: unknown): value is ReadonlyRef<unknown> {
+    return isReactiveRef(value);
+}
+
 function cleanupFailure(value: unknown): Failure | undefined {
     if (value == null || typeof value !== "object") return;
     const candidate = value as Partial<Failure>;
