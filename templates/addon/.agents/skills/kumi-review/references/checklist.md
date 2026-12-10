@@ -141,7 +141,9 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
   - Several saved writes go in one `batch`.
   - Profile-scoped writes keep the profile they started with. (Case C-24)
   - No feedback loop between a watcher and the state it writes. (Case C-25)
-- **G8 List sources.** A reactive keyed `.map` reads a source that keeps its previous array while the content is the same: `deepRef`, `structuralEquals`, `computed(read, { equals })`, or a primitive key derived first. A source rebuilt on every change runs the map again, and a row whose root holds a `ref` or `nodeRef` mounts again each time. (Case C-36)
+- **G8 List sources.**
+  - A reactive keyed `.map` reads a source that keeps its previous array while the content is the same: `deepRef`, `structuralEquals`, `computed(read, { equals })`, or a primitive key derived first. A source rebuilt on every change runs the map again, and a row whose root holds a `ref` or `nodeRef` mounts again each time. (Case C-36)
+  - A component built inside the map reads no ref while it is set up. `"value" in x`, `x.value !== undefined` and `Array.isArray(x)` are not safe tests on a ref: the first two run its getter and subscribe the whole map, and the last answers true for a ref in Lua. Use `isRef`. (Case C-36)
 
 ## H. UI, styles and text
 
