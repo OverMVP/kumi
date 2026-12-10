@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Comparing values.** `shallowRef` is the explicit name for a ref that compares by identity, as `ref` does. `computed` and `computedResult` take `{ name, equals }`, so one computed value can compare by content while the rest of the scope compares by identity. `deepRef` and `structuralEquals` from `@kumi/wow` compare arrays and plain records by content and fall back to identity for native frames, maps, class instances and secret values, within 2048 tables and eight levels. Use them for a list or a record that a source rebuilds on every change, so a keyed list does not run, and its rows do not mount again, for nothing. The compiler lets `wow/structural-equals.ts` call `getmetatable`.
+
 - **Review skill: false positives.** `kumi-review` tries to refute every candidate against guards, types and tests before reporting it, and each finding names a trigger that real use produces. It drops failures that only generated inputs reach, in the manner of property-based tests, and keeps rare triggers with severe results such as old SavedVariables shapes, secret client data and combat during a deferred write. The report lists dropped candidates under "Dropped".
 
 - Addons can import `.module.css` and `.module.scss` directly. New projects include typed stylesheet imports at initialization.

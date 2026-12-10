@@ -1,5 +1,5 @@
 import { createContext } from "./context";
-import { ref, type ComputedRef } from "./reactivity";
+import { ref, type ComputedOptions, type ComputedRef } from "./reactivity";
 import { fail, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 
@@ -15,16 +15,18 @@ export function currentScope(): RuntimeScope | undefined {
     return context.use();
 }
 
-function missingComputationScope(operation: "computed" | "computedResult", name?: string) {
+function missingComputationScope(operation: "computed" | "computedResult", options?: string | ComputedOptions<never>) {
+    const name = typeof options === "string" ? options : options?.name;
     return name === undefined || name === "" ? missingScope : fail(`${operation} ${name}: ${missingScope.reason}`);
 }
 
-export function computed<Value>(read: (this: void) => Value, name?: string) {
-    return context.use()?.computed(read, name) ?? ref<Result<Value>>(missingComputationScope("computed", name)) as unknown as ComputedRef<Value>;
+/** A cached derived value. Pass a name, or `{ name, equals }` to decide when a recomputed value is unchanged. */
+export function computed<Value>(read: (this: void) => Value, options?: string | ComputedOptions<Value>) {
+    return context.use()?.computed(read, options) ?? ref<Result<Value>>(missingComputationScope("computed", options as string | ComputedOptions<never> | undefined)) as unknown as ComputedRef<Value>;
 }
 
-export function computedResult<Value>(read: (this: void) => Result<Value>, name?: string) {
-    return context.use()?.computedResult(read, name) ?? ref<Result<Value>>(missingComputationScope("computedResult", name)) as unknown as ComputedRef<Value>;
+export function computedResult<Value>(read: (this: void) => Result<Value>, options?: string | ComputedOptions<Value>) {
+    return context.use()?.computedResult(read, options) ?? ref<Result<Value>>(missingComputationScope("computedResult", options as string | ComputedOptions<never> | undefined)) as unknown as ComputedRef<Value>;
 }
 
 export const watch: RuntimeScope["watch"] = (read, change, options) =>
