@@ -6,7 +6,7 @@
  */
 export { createFrameCapture } from "./frame-capture";
 export { describeCombatMark, formatFrameReport, frameTime, spikeLabel } from "./frame-report";
-export { createLiveWork, type LiveModuleCost, type LiveSpike } from "./live-perf";
+export { createLiveWork, type LiveModuleCost, type LiveSpike, type LiveWorkOptions } from "./live-perf";
 export { createHitchDetector, createSessionTrace, type SessionHooks } from "./session-trace";
 export { createTimeline, longFrameMs, notableEventNames, rateEventNames, type TraceSnapshot, type TraceSpan, type TraceSummary } from "./timeline";
 export { devTrace } from "./timing-trace";

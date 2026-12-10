@@ -22,7 +22,7 @@ export interface FrameTimingContext {
 }
 
 export interface CaptureTiming {
-    readonly expensive: readonly TimedWork[];
+    readonly expensive: OwnedReadonlyArray<TimedWork>;
     readonly events: OwnedReadonlyArray<TimedWork>;
     readonly startup?: OwnedReadonlyArray<TimedWork>;
 }
