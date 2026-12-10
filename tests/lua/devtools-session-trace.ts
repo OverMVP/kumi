@@ -1,0 +1,92 @@
+import { createHitchDetector, createSessionTrace } from "../../devtools/session-trace";
+import { createTimeline } from "../../devtools/timeline";
+
+declare function error(this: void, message: string): never;
+declare function print(this: void, message: string): void;
+
+function check(condition: boolean, label: string) {
+    if (!condition) error(label);
+}
+
+// The detector stays quiet while it learns the pace, then flags frames far above it and ignores loading screens.
+const detector = createHitchDetector();
+check(!detector.observe(15) && detector.threshold() === 25, "A 15 ms frame is not a hitch before the display's pace is known");
+for (let index = 0; index < 300; index++) detector.observe(5);
+check(detector.observe(15) && detector.observe(33) && !detector.observe(6), "Frames far above the pace are hitches once it is known");
+check(!detector.observe(5000), "A loading screen is not a hitch");
+const afterHitches = detector.threshold();
+check(afterHitches >= 12 && afterHitches <= 13, "Hitches and loading screens do not move the threshold: " + String(afterHitches));
+
+// Twenty minutes at 200 frames per second, with the kinds of hitch the traces showed.
+const timeline = createTimeline();
+const session = createSessionTrace({
+    recent: timeline.recent,
+    cpu: () => "kumi 1 addons 2 app 5",
+    gauges: () => "nameplates.plates=3",
+});
+const tracker = createHitchDetector();
+let now = 0;
+let heap = 40000;
+let combat = false;
+let frames = 0;
+
+function feed(interval: number) {
+    now += interval;
+    heap += interval === 5 ? 2 : 0;
+    frames += 1;
+    timeline.frame(now, interval, combat, heap);
+    const hitch = tracker.observe(interval);
+    if (hitch) timeline.span("mark", now, "client", 0, "app " + String(interval) + " addons 3 kumi 1");
+    session.frame(now, interval, combat, heap, hitch);
+}
+
+for (let index = 0; index < 240000; index++) {
+    const second = Math.floor(now / 1000);
+    combat = second >= 100 && second < 400;
+    if (index === 12000) {
+        // A 33 ms frame filled by one job that began inside it.
+        timeline.span("job", now + 2, "Update damage-meter view 1", 32.6, "", heap);
+        feed(33);
+    } else if (index === 24000) {
+        // A frame with no measured work while the heap falls and the client profiler names another addon.
+        heap -= 4000;
+        feed(27);
+    } else if (index === 36000) {
+        timeline.span("job", now + 1, "Refresh Blizzard window skins", 4.3, "", heap);
+        timeline.span("job", now + 6, "Native layout", 2.9, "", heap);
+        feed(15);
+    } else if (index === 48000) {
+        feed(5000);
+    } else feed(5);
+}
+
+check(session.hitchCount() === 3, "Three hitches are kept and the loading screen is skipped: " + String(session.hitchCount()));
+const first = session.snapshot(5, 100);
+check(session.rowCount() <= 600 && session.rowSeconds() >= 2, "A long session merges its rows: " + String(session.rowCount()) + " rows of "
+    + String(session.rowSeconds()) + " s");
+const rowsBefore = session.rowCount();
+session.snapshot(5, 101);
+check(session.rowCount() === rowsBefore, "A checkpoint leaves the running session as it was");
+const snapshot = first.snapshot;
+check(snapshot.reason === "session" && snapshot.seconds !== undefined && snapshot.seconds.length <= 601, "The snapshot carries the per-second rows");
+check(snapshot.spans.length === 3 && snapshot.spans[0]!.includes("|hitch|Update damage-meter view 1|33|"), "The first hitch is filled by the damage meter job");
+check(snapshot.frames.split(";").length === 3, "Only hitch frames are stored");
+check(snapshot.summary.frames === frames - 1 && snapshot.summary.medianMs === 5 && snapshot.summary.worstMs === 33, "The summary counts every frame but the loading screen");
+check(snapshot.summary.p99Ms === 5, "A handful of hitches do not move p99 of 240000 frames");
+check(snapshot.seconds![0]!.endsWith("|nameplates.plates=3") && snapshot.seconds![0]!.includes("|kumi 1 addons 2 app 5|"), "Each row holds the client CPU and the gauges");
+
+const report = first.report;
+check(report.includes("Session #5 · 20:05") && report.includes("3 hitches"), "The report starts with the session length and the hitch count");
+check(report.includes("Update damage-meter view 1 ×1") && report.includes("outside measured Kumi work ×1") && report.includes("several short Kumi jobs ×1"),
+    "The hitches are grouped by what filled them");
+check(report.includes("1 of 3 hitches coincide with a heap fall"), "A hitch with a falling heap is counted as a collection");
+check(report.includes("client app 27 addons 3 kumi 1") && report.includes("heap -4000 KiB"), "A hitch lists the client profiler and the heap change");
+check(report.includes("1 loading frames skipped"), "The loading screen is counted, not listed");
+check(report.length <= 7600, "The report fits the copy field: " + String(report.length));
+
+// A session that never sees a hitch says so.
+const quiet = createSessionTrace({ recent: timeline.recent, cpu: () => "", gauges: () => "" });
+for (let index = 0; index < 600; index++) quiet.frame(index * 5 + 5, 5, false, 0, false);
+check(quiet.snapshot(6, 0).report.includes("No frame reached the hitch threshold"), "A quiet session reports no hitch");
+
+print("session-trace: " + String(frames) + " frames, " + String(session.rowCount()) + " rows, report " + String(report.length) + " characters");

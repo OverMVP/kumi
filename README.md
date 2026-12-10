@@ -103,6 +103,7 @@ Read the guides in order the first time.
 13. [Configuration and CLI](docs/configuration.md)
 14. [Rules](docs/rules.md): what ESLint and the compiler enforce, and why.
 15. [Advanced](docs/advanced.md): low-level views, secure builders, native hooks, scheduling and memory diagnostics.
+16. [Development tools](docs/devtools.md): the frame, job and event recorder for a development build.
 
 Working on Kumi itself? See [Contributing](CONTRIBUTING.md), [the compiler notes](docs/compiler.md) and [the reactivity and compiler audit](docs/reactivity-compiler-audit.md).
 
