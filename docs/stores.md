@@ -21,7 +21,7 @@ export const useCounter = defineStore("counter", () => {
 
 The setup function runs once. Return:
 
-- **refs** (`ref(...)`) for state others may change, or `readonly(ref)` for state only the store's actions change;
+- **refs** (`ref(...)`) for state others may change, or `readonly(ref)` for state only the store's actions change. A ref compares by identity: [Comparing values](reactivity-and-hooks.md#comparing-values) covers lists and records that a source rebuilds on every change, and `shallowRef` for native objects;
 - **computed values** for state derived from other state;
 - **functions** as actions.
 

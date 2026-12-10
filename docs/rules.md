@@ -39,6 +39,7 @@ Kumi's compiler supports the TypeScript you write in an addon, and turns it into
 - **No regular expressions.** Use string methods, or `luaString` from `@kumi/wow` for Lua patterns.
 - **Collections**: loop over arrays, `Map`s and `Set`s you create. When an array comes from elsewhere, such as SavedVariables or a Lua table, the compiler may ask for proof that it is a dense list.
 - **Multiple results** from a WoW function are destructured in one statement: `const [a, b] = api.F()`.
+- **Testing a ref.** A ref's value is a getter in Lua, so `"value" in x` and `x.value !== undefined` read it and subscribe the caller. `Array.isArray(x)` answers true for a ref. Use `isRef(x)` from `@kumi/state`, which does not read the value.
 - **No circular imports** between files.
 - **Classes**: declare them at the top level of a file. Services are classes; components are functions.
 - **Conditions**: in Lua, `0` and `""` are true. Write `count > 0` and `text !== ""` instead of `if (count)`.
