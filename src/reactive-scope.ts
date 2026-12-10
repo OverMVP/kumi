@@ -1,5 +1,5 @@
 import { createContext } from "./context";
-import { ref, type ComputedOptions, type ComputedRef } from "./reactivity";
+import { ref, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type RefOptions } from "./reactivity";
 import { fail, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 
@@ -27,6 +27,26 @@ export function computed<Value>(read: (this: void) => Value, options?: string | 
 
 export function computedResult<Value>(read: (this: void) => Result<Value>, options?: string | ComputedOptions<Value>) {
     return context.use()?.computedResult(read, options) ?? ref<Result<Value>>(missingComputationScope("computedResult", options as string | ComputedOptions<never> | undefined)) as unknown as ComputedRef<Value>;
+}
+
+/**
+ * A ref that holds the current value of a getter and follows it. Unlike `computed`, its value is the plain value and not a
+ * `Result`, so a control can bind it directly. The first value is read without tracking, so a component that creates it
+ * while it is set up inside a reactive keyed `.map` does not subscribe that map to what the getter reads.
+ *
+ * The ref compares by identity. A getter that builds a new array or record on every change notifies its readers each
+ * time. Pass `{ equals }`, such as `structuralEquals` from `@kumi/wow`, to keep the previous value when the content is the
+ * same. It needs an active scope to keep following: without one it holds the value read at creation.
+ */
+export function followRef<Value>(read: (this: void) => Value, options?: RefOptions<Value>): ReadonlyRef<Value> {
+    const scope = context.use();
+    const initial = scope === undefined ? undefined : runUntracked(read, scope.protect);
+    const first = initial?.ok === true ? initial.value : read();
+    const value = options === undefined ? ref(first) : ref(first, options);
+    scope?.watchEffect(() => {
+        value.value = read();
+    });
+    return value;
 }
 
 export const watch: RuntimeScope["watch"] = (read, change, options) =>
