@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Review skill: false positives.** `kumi-review` tries to refute every candidate against guards, types and tests before reporting it, and each finding names a trigger that real use produces. It drops failures that only generated inputs reach, in the manner of property-based tests, and keeps rare triggers with severe results such as old SavedVariables shapes, secret client data and combat during a deferred write. The report lists dropped candidates under "Dropped".
+
 - Addons can import `.module.css` and `.module.scss` directly. New projects include typed stylesheet imports at initialization.
 - Game Menu, Micro Menu, and bag bar buttons are available as individual JSX components. A custom button view supplies CSS layout and artwork while the client handles input.
 
