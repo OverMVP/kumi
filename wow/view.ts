@@ -134,6 +134,8 @@ export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
     };
     /** Observe successful layout passes and the native geometry and visibility writes they commit. */
     layoutDiagnostics?: NativeLayoutDiagnostics;
+    /** Names the view in the label of its layout jobs, such as `Native layout nameplatesHud view 1`. */
+    layoutLabel?: string;
     /** Complete the newly mounted tree's first CSS layout before returning. Later updates use the frame budget. */
     initialLayout?: "sync";
     /** @internal Notify the hidden window host after native children and first layout finish. */
@@ -922,7 +924,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         && geometry.width === undefined && geometry.style?.width === undefined) geometry = { ...geometry as OwnedRecord<typeof geometry>, fullWidth: true };
     const flex = flow !== undefined && node.props.anchor === undefined && node.props.style?.position !== "absolute"
         ? attachLayoutItem(flow, frame, parent, geometry, scope, container)
-        : container ? mountLayoutRoot(frame, parent, geometry, scope, options.layoutDiagnostics, options.stageInitialLayout) : undefined;
+        : container ? mountLayoutRoot(frame, parent, geometry, scope, options.layoutDiagnostics, options.stageInitialLayout, undefined, options.layoutLabel) : undefined;
     if (flex?.ok === false) return flex;
     const endBefore = options.frameEndBefore?.(parent, node.props);
     const placed = placeFrame(frame, parent, geometry, scope, motion, skipStyleLevel, flex?.value, paint, undefined,
@@ -1234,7 +1236,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     const layout = !intrinsic && !contentFlow ? undefined
         : flow !== undefined && geometry.anchor === undefined && geometry.style?.position !== "absolute"
             ? attachLayoutItem(flow, button, parent, geometry, scope, contentFlow, measure)
-            : mountLayoutRoot(button, parent, geometry, scope, options.layoutDiagnostics, options.stageInitialLayout, measure);
+            : mountLayoutRoot(button, parent, geometry, scope, options.layoutDiagnostics, options.stageInitialLayout, measure, options.layoutLabel);
     if (layout?.ok === false) return layout;
     const item = layout?.value;
     const bindFlags = () => (disabled === undefined ? undefined : bind(scope, disabled, next => {

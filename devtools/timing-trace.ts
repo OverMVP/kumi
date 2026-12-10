@@ -97,6 +97,7 @@ const eventTiming: EventDispatchTiming = {
         live?.("event", event, durationMs);
         if (trace !== undefined) {
             trace.rate(event, at);
+            trace.cost("event", event, durationMs);
             if (notable[event] === true || durationMs >= 0.5) trace.span("event", at, event, durationMs, "", readLuaHeapKib());
         }
         if (active && captureEvents[event] === true && at >= startedAt) record("event", event, at, durationMs);

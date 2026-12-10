@@ -103,6 +103,8 @@ export interface SessionHooks {
     cpu(this: void): string;
     /** The latest value of every gauge, such as `plates=12`, or an empty string. Read once per second. */
     gauges(this: void): string;
+    /** The costliest jobs or events so far as `label|runs|totalMs|maxMs|combatMs` lines. Read when the session is saved. */
+    totals?(this: void, kind: "job" | "event", limit: number): OwnedReadonlyArray<string>;
 }
 
 function percentile(bins: OwnedReadonlyArray<number>, total: number, fraction: number): number {
@@ -268,6 +270,19 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
             + "|" + plain(row.jobMs) + "|" + String(Math.round(row.heap)) + "|" + String(combatShare) + "|" + row.cpu + "|" + row.gauges;
     }
 
+    /** One line that names the biggest consumers: `label 123 ms (45% in combat, ×678, worst 9.1)`. */
+    function consumers(title: string, lines: OwnedReadonlyArray<string> | undefined, limit: number): string | undefined {
+        if (lines === undefined || lines.length === 0) return undefined;
+        const parts = ownedArray<string>();
+        for (let index = 0; index < lines.length && index < limit; index++) {
+            const cells = lines[index]!.split("|");
+            const total = Number(cells[2]);
+            const fight = total > 0 ? Math.round(100 * Number(cells[4]) / total) : 0;
+            parts.push(cells[0]! + " " + cells[2]! + " ms (" + String(fight) + "% in combat, ×" + cells[1]! + ", worst " + cells[3]! + ")");
+        }
+        return title + " · " + parts.join(" | ");
+    }
+
     function report(id: number, current: TraceSummary, all: OwnedReadonlyArray<SessionRow>): string {
         const ordered = sortedHitches();
         const elapsed = lastT - startedAt;
@@ -314,6 +329,10 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
             lines.push("Hitch causes · " + causes.join(" | "));
             lines.push(String(withDrop) + " of " + String(ordered.length) + " hitches coincide with a heap fall ≥ " + String(collectionDropKiB) + " KiB (a collection)");
         }
+        const jobLine = consumers("Where job time went", hooks.totals?.("job", 12), 12);
+        if (jobLine !== undefined) lines.push(jobLine);
+        const eventLine = consumers("Where event time went", hooks.totals?.("event", 8), 8);
+        if (eventLine !== undefined) lines.push(eventLine);
         const worstFirst = ownedArray<Hitch>();
         for (const item of ordered) worstFirst.push(item);
         worstFirst.sort((left, right) => right.interval - left.interval);
@@ -351,7 +370,8 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
         for (const row of all) seconds.push(rowLine(row));
         const text = report(id, current, all);
         const result: TraceSnapshot = { id, reason: "session", takenAt, beforeMs: 0, afterMs: Math.round(lastT - startedAt), frames: triples.join(";"),
-            spans, rates: ownedArray<string>(), seconds, summary: current };
+            spans, rates: ownedArray<string>(), seconds, summary: current,
+            jobs: hooks.totals?.("job", 40) ?? ownedArray<string>(), events: hooks.totals?.("event", 20) ?? ownedArray<string>() };
         return { snapshot: result, report: text };
     }
 

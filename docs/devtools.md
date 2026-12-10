@@ -29,7 +29,8 @@ While nothing records, the wrapped driver and the event timing do no work: the t
 | --- | --- |
 | `createTimeline()` | A ring of the last frames and spans (about 2000 each): frame time, combat, the Lua heap, jobs, notable events and counted event rates. `extract(...)` cuts a window around a moment and returns a `TraceSnapshot` of plain strings and numbers that a script can read back from SavedVariables. |
 | `createHitchDetector()` | Learns the pace of the frames and flags the ones far above it. It ignores loading screens and does not let hitches move its pace. |
-| `createSessionTrace(hooks)` | Keeps a long session: one row per second (merged in pairs when it grows), the worst hitches with what ran inside each, and a histogram. Stop it and take a `TraceSnapshot` and a text report. |
+| `createSessionTrace(hooks)` | Keeps a long session: one row per second (merged in pairs when it grows), the worst hitches with what ran inside each, and a histogram. Stop it and take a `TraceSnapshot` and a text report. Pass `totals: timeline.totals` in the hooks to add the cost tables below. |
+| `timeline.totals(kind, limit)` | What every job (`"job"`) and every measured event (`"event"`) cost over the whole recording, costliest first, as `label\|runs\|totalMs\|maxMs\|combatMs`. A span keeps only recent work and skips anything under a tenth of a millisecond; the totals count every run, so they show where the time goes between hitches. |
 | `devTrace.traceOn(timeline)` and `traceOff()` | Feed the timeline from the driver and the event dispatcher. |
 | `createFrameCapture`, `formatFrameReport`, `createLiveWork` | The older capture and live monitor: spikes with their context, and the cost of each job and event over a short span. |
 
@@ -49,5 +50,7 @@ scope.onDispose(registerDevGauge("nameplates", "plates", () => shown.value));
 `devMark(source, label, first?, second?)` takes its values as arguments, so a call builds no string while no trace records. `registerDevGauge` registers a number that a session reads once per second. `setDevMarkSink` installs the sink that turns marks into spans: the addon's trace store sets it while a trace runs.
 
 ## Reading a trace
+
+Start with the totals. A session's report says where job and event time went and how much of it fell in combat. A module that costs 5 ms a second all the time is a different problem from one that costs 300 ms a second in a boss fight, and no hitch list shows either. Compare the per-second job time in combat with a gauge such as the number of plates shown: a cost that jumps at a certain count points at work that grows faster than the count.
 
 A frame that is long and has `app` high in the client's numbers is work outside the addon. A frame with Kumi jobs inside it points at the job by its label (`Update <view> view <n>`). A heap that falls across a frame says the collector ran. Keep a trace short around the moment you care about, or record a session and read its worst hitches.

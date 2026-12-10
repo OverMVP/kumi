@@ -1,4 +1,4 @@
-import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "@kumi/core";
+import { ownedArray, ownedMap, type OwnedArray, type OwnedReadonlyArray } from "@kumi/core";
 import type { WoWEvent } from "@kumi/wow";
 
 /** A frame at least this long counts as a hitch in a trace. */
@@ -58,6 +58,10 @@ export interface TraceSnapshot {
     readonly rates: OwnedReadonlyArray<string>;
     /** A session keeps one row per second, merged for long sessions: `start|seconds|frames|avgMs|maxMs|jobMs|heapKiB|combat%|cpu|gauges`. */
     readonly seconds?: OwnedReadonlyArray<string>;
+    /** What the scheduler jobs cost over the whole session, costliest first: `label|runs|totalMs|maxMs|combatMs`. */
+    readonly jobs?: OwnedReadonlyArray<string>;
+    /** The same for event deliveries the recorder measures: `NAME|runs|totalMs|maxMs|combatMs`. */
+    readonly events?: OwnedReadonlyArray<string>;
     readonly summary: TraceSummary;
 }
 
@@ -84,6 +88,11 @@ function round(value: number): number {
     return Math.round(value * 10) / 10;
 }
 
+/** Two decimals, for costs that are often a few hundredths of a millisecond. */
+function fine(value: number): number {
+    return Math.round(value * 100) / 100;
+}
+
 function plain(value: number): string {
     return String(round(value));
 }
@@ -102,6 +111,13 @@ function percentile(sorted: OwnedReadonlyArray<number>, fraction: number): numbe
  * A ring of recent frames, scheduler jobs, event deliveries and module marks. It keeps a few seconds of history so a
  * trace can start from the moment something ended, such as combat. The recorder takes timestamps from its caller.
  */
+interface WorkTotal {
+    n: number;
+    ms: number;
+    max: number;
+    fightMs: number;
+}
+
 export function createTimeline(this: void) {
     const frameTimes = ownedArray<number>();
     const frameIntervals = ownedArray<number>();
@@ -122,6 +138,9 @@ export function createTimeline(this: void) {
     const bucketTotals = ownedArray<number>();
     for (let index = 0; index < bucketCount; index++) bucketIds.push(-1);
     for (let index = 0; index < bucketCount * rateWidth; index++) bucketTotals.push(0);
+    // Running totals by job label and by event name. Spans keep only the recent work; these keep all of it.
+    const jobTotals = ownedMap<string, WorkTotal>();
+    const eventTotals = ownedMap<string, WorkTotal>();
     let frameWrite = 0;
     let frameCount = 0;
     let spanWrite = 0;
@@ -132,6 +151,8 @@ export function createTimeline(this: void) {
         frameCount = 0;
         spanWrite = 0;
         spanCount = 0;
+        jobTotals.clear();
+        eventTotals.clear();
         for (let index = 0; index < bucketCount; index++) bucketIds[index] = -1;
     }
 
@@ -144,7 +165,36 @@ export function createTimeline(this: void) {
         frameCount = Math.min(frameCapacity, frameCount + 1);
     }
 
+    /** Add one run of a job or an event to its totals. The share in combat follows the latest frame's combat flag. */
+    function cost(this: void, kind: "job" | "event", label: string, ms: number) {
+        const table = kind === "job" ? jobTotals : eventTotals;
+        let total = table.get(label);
+        if (total === undefined) {
+            total = { n: 0, ms: 0, max: 0, fightMs: 0 };
+            table.set(label, total);
+        }
+        total.n += 1;
+        total.ms += ms;
+        if (ms > total.max) total.max = ms;
+        if (frameCount > 0 && frameCombat[(frameWrite + frameCapacity - 1) % frameCapacity] === 1) total.fightMs += ms;
+    }
+
+    /** The costliest jobs or events so far as `label|runs|totalMs|maxMs|combatMs`, largest total first. */
+    function totals(this: void, kind: "job" | "event", limit: number): OwnedArray<string> {
+        const table = kind === "job" ? jobTotals : eventTotals;
+        const entries = ownedArray<{ label: string; total: WorkTotal }>();
+        for (const [label, total] of table) entries.push({ label, total });
+        entries.sort((left, right) => right.total.ms - left.total.ms);
+        const lines = ownedArray<string>();
+        for (let index = 0; index < entries.length && index < limit; index++) {
+            const { label, total } = entries[index]!;
+            lines.push(label + "|" + String(total.n) + "|" + String(fine(total.ms)) + "|" + String(fine(total.max)) + "|" + String(fine(total.fightMs)));
+        }
+        return lines;
+    }
+
     function span(this: void, kind: string, t: number, label: string, ms: number, detail: string, heap = 0) {
+        if (kind === "job") cost("job", label, ms);
         if (kind !== "mark" && ms < spanFloorMs) return;
         const slot = spans[spanWrite]!;
         slot.t = t;
@@ -368,5 +418,5 @@ export function createTimeline(this: void) {
         return text;
     }
 
-    return { reset, frame, span, rate, extract, recent: spansBetween, frameCount: () => frameCount, spanCount: () => spanCount };
+    return { reset, frame, span, rate, cost, totals, extract, recent: spansBetween, frameCount: () => frameCount, spanCount: () => spanCount };
 }
