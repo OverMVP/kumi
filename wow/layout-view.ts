@@ -614,7 +614,9 @@ export function isAbsoluteFill(this: void, props: Layout): boolean {
 }
 
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
-    diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout, measure?: Measure): Result<NativeLayoutItem> {
+    diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout, measure?: Measure, label?: string): Result<NativeLayoutItem> {
+    // A root made for a module view names it in its job, so a trace can tell which view a layout pass belongs to.
+    const job = label === undefined ? layoutJob : { label: layoutJob.label + " " + label };
     // The root keeps its own anchors. A zero-inset absolute root gets both axes from its containing block.
     const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;
@@ -641,7 +643,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     const enqueue = () => {
         if (!scope.isActive() || waiting) return;
         if (initial !== undefined && stageInitial?.(initial) === true) return;
-        scope.frameJobs.queue(key, layout, layoutJob);
+        scope.frameJobs.queue(key, layout, job);
     };
     // Only the regions the last layout moved are checked, parents first, for a few frames at most; a region drops out
     // as soon as it has a rect or has been anchored again (A279 walked the whole tree for up to 120 frames).
@@ -723,7 +725,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
                 const update = createProtectedLayoutUpdate(() => {
                     waiting = false;
                     return layout();
-                }, { scope, label: layoutJob.label });
+                }, { scope, label: job.label });
                 if (!update.ok) return update;
                 deferred = update.value;
             }
