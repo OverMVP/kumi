@@ -9,6 +9,7 @@ export * from "./bindings";
 export * from "./context";
 export * from "./cvars";
 export * from "./frame-scheduler";
+export * from "./frame-pass";
 export { solveLayout, type LayoutRect, type LayoutSize, type LayoutStyle } from "./flex-layout";
 export * from "./module";
 export { Extensions, modulePages, type ExtensionComponent, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "./module-ui";

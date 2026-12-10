@@ -126,6 +126,16 @@ bindValue(scope, opacity, applyAlpha, undefined, undefined, texture);
 
 Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing, and neither does the frame job that runs the flush: it keeps its queue entry between frames, and the frame scheduler restarts its driver with the same step after an idle period. The addon's frame driver keeps its `OnUpdate` handler for half a second after the last job, so updates a few frames apart, as in combat, reuse one running driver. A custom driver opts in with `keepAliveMs`; an idle step only reads the clock. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
 
+`createFramePass(scope.frameJobs, tasks)` cuts a long pass into tasks that run across frames. A frame job that runs for several milliseconds, such as one that paints many native windows, makes one long frame. The pass runs its tasks in order while the frame has budget and gives the frame back otherwise. It always runs at least one task, so it moves on in a frame with no budget left, and it reports the last failure of the pass when it ends. `pass.request()` says that the work changed: while a pass runs, one more pass follows it, so a request in the middle is not lost and cannot keep a pass from finishing.
+
+```ts
+const pass = createFramePass(scope.frameJobs, windows.map(window => () => paint(window)));
+function request() {
+    pass.request();
+    scope.frameJobs.queue(key, pass.run, { lane: "normal", label: "Paint windows" });
+}
+```
+
 `createThrottle(scope, seconds, job)` runs `job` at most once per interval, for client events that arrive faster than a display needs to repaint. The first request runs the job after the current reactive work and opens the interval. Requests made before that run starts share it, so a burst of events in one frame costs one run. Requests during the interval queue one run when the interval ends. The queued job runs after pending reactive work. `cancel()` drops a pending run, and disposing the scope cancels the throttle. Call it in a store or component setup with the current scope:
 
 ```ts
