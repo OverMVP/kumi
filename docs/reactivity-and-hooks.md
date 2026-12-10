@@ -34,6 +34,8 @@ const rows = computed(() => build(), { equals: structuralEquals });
 
 This matters for a reactive keyed `.map`. The map runs again whenever its source notifies. A row whose root holds a `ref` or `nodeRef` is mounted again each time, because a new callback never equals the old one, so a source that rebuilds its array on every change rebuilds every row with it. Compare the source by content, or derive a primitive key first.
 
+The setup of every component built inside the map runs inside it too, so a ref that a component reads while it is set up becomes a dependency of the whole map. `"value" in x` and `x.value !== undefined` read the ref in Lua, because a ref's value is a getter. Use `isRef(x)` to tell a ref from an array or a record: it recognizes refs, computed values and their views without reading them.
+
 A comparison you pass to a computed value replaces the comparison of its scope. In a view the scope's comparison is `secretSafeEquals`, which counts a secret value as changed, so write yours the same way. `structuralEquals` does.
 
 `computed(read, { equals: false })` makes every recomputation a change, as `equals: false` does for a ref.

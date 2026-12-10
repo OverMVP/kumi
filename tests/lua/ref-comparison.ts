@@ -1,4 +1,4 @@
-import { ref, shallowRef } from "../../src/reactivity";
+import { isRef, ref, shallowRef } from "../../src/reactivity";
 import { computed, withReactiveScope } from "../../src/reactive-scope";
 import { ok, type Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
@@ -153,5 +153,19 @@ withReactiveScope(scope, () => {
     settle();
 });
 check(standaloneRuns === 1, "The standalone computed takes the same options");
+
+// isRef tells a ref from other values without reading it, and `"value" in` does read it.
+const probe = ref<readonly number[]>([1]);
+let membershipRuns = 0;
+let isRefRuns = 0;
+value(scope.watchEffect(() => { if ("value" in probe) membershipRuns++; }));
+value(scope.watchEffect(() => { if (isRef(probe)) isRefRuns++; }));
+probe.value = [2];
+settle();
+check(membershipRuns === 2, "A membership test on a ref reads it and subscribes the caller");
+check(isRefRuns === 1, "isRef does not subscribe the caller");
+const computedProbe = scope.computed(() => probe.value.length);
+check(isRef(probe) && isRef(computedProbe) && isRef(shallowRef(1)) && isRef(deepRef(1)), "Refs, computed values and the new refs are recognized");
+check(!isRef([1]) && !isRef({ value: 1 }) && !isRef(undefined) && !isRef(1) && !isRef("value"), "Arrays, records with a value key and primitives are not refs");
 
 print("ref-comparison checks passed");
