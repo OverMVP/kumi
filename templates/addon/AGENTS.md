@@ -18,6 +18,7 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 ## Code
 
 - Components are PascalCase functions with one typed, read-only props object and an optional `ref` forwarded with `nodeRef`. Pass changing data as bindings (refs, computed values, `storeToRefs` fields); do not read `.value` once at setup.
+- Cut a frame job that can run for several milliseconds into tasks with `createFramePass`, so it yields to the frame budget.
 - Lists in JSX: `{items.value.map(item => <Row key={item.id} ... />)}` over a ref, so the list updates.
 - A ref compares by identity, so a source that rebuilds an array or a record on every change notifies its readers each time, and a keyed row whose root holds a `ref` or `nodeRef` mounts again. Give such a source a content comparison: `deepRef`, `structuralEquals` or `computed(read, { equals })` from `@kumi/state` and `@kumi/wow`. Keep native frames and regions in `ref` or `shallowRef`. Read no ref while a component is set up inside a keyed `.map`: tell a ref from other values with `isRef`, not `"value" in x`.
 - Stores: `ref` for state, `readonly(ref)` for state only actions change, `computed` for derived state, functions for actions. Save fields with `persist: { pick: [...] }`. Change several saved fields with `batch`. Every `useX()` returns the same store.
