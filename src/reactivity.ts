@@ -29,6 +29,12 @@ export interface RefOptions<T> {
     equals?: Equality<T>;
 }
 
+export interface ComputedOptions<T> {
+    name?: string;
+    /** Decide whether a recomputed value counts as the previous one. Without it the scope's comparison applies. */
+    equals?: Equality<T>;
+}
+
 export interface WatchOptions<T> {
     immediate?: boolean;
     equals?: Equality<T>;
@@ -82,7 +88,7 @@ type Subscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefi
 /** A computed value's state. The `Computed` object keeps only what a dependency needs. */
 type ComputedSubscriber = [kind: number, deps: Link | undefined, depsTail: Link | undefined, owner: Computed<unknown>,
     state: number, cached: Result<unknown>, forced: boolean, evaluating: boolean,
-    read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined];
+    read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined, equals?: ComputedEquality];
 
 // First the subscriber links, then the scheduler's fields, then the owning scheduler and the work.
 type EffectNode = [kind: number, deps: Link | undefined, depsTail: Link | undefined, execute: ReactiveTask[3],
@@ -288,6 +294,14 @@ export function ref<T>(value: T, options?: RefOptions<T>): SignalRef<T> {
     return newSignal(value, options.equals) as SignalRef<T>;
 }
 
+/**
+ * A ref that compares a new value with the old one by identity. `ref` compares the same way today. Use this name where
+ * identity is the point, such as a ref that holds a native frame, so the choice stays when `ref` gains other options.
+ */
+export function shallowRef<T>(value: T, options?: RefOptions<T>): SignalRef<T> {
+    return ref(value, options);
+}
+
 export type ComputedEquality = (this: void, previous: unknown, next: unknown) => boolean;
 const equalValue: ComputedEquality = (previous, next) => previous === next;
 
@@ -298,8 +312,9 @@ class Computed<T> implements ReadonlyRef<Result<T>> {
     version = 0;
     readonly subscriber: ComputedSubscriber;
 
-    constructor(read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined) {
-        this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name];
+    constructor(read: (this: void) => unknown, plain: boolean, scheduler: Scheduler, name: string | undefined, equals?: ComputedEquality) {
+        if (equals === undefined) this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name];
+        else this.subscriber = [computedKind, undefined, undefined, this, purgedState, closed, false, false, read, plain, scheduler, name, equals];
     }
 
     get value(): Result<T> {
@@ -353,14 +368,14 @@ function runComputed(this: void): void {
     const previous = sub[5];
     if (sub[9]) {
         const value = sub[8]();
-        if (compare && previous.ok && sub[10].computedEquals(previous.value, value)) evaluated = previous;
+        if (compare && previous.ok && (sub[12] ?? sub[10].computedEquals)(previous.value, value)) evaluated = previous;
         // The equality policy may accept opaque values that the scalar result cache cannot compare.
         // A forced read also needs a distinct result even when the value is unchanged.
         else evaluated = { ok: true, value };
         return;
     }
     const next = sub[8]() as Result<unknown>;
-    if (compare && previous.ok && next.ok && sub[10].computedEquals(previous.value, next.value)) evaluated = previous;
+    if (compare && previous.ok && next.ok && (sub[12] ?? sub[10].computedEquals)(previous.value, next.value)) evaluated = previous;
     else evaluated = next;
 }
 
@@ -570,8 +585,9 @@ function cleanupFailure(value: unknown): Failure | undefined {
 
 /** The reactive part of a scope: what it owns and how it creates values and effects. */
 export interface ReactiveScope {
-    computed<T>(this: void, read: (this: void) => T, name?: string): ComputedRef<T>;
-    computedResult<T>(this: void, read: (this: void) => Result<T>, name?: string): ComputedRef<T>;
+    /** A cached derived value. Pass a name for diagnostics, or options with a name and an `equals` that decides when a recomputed value is unchanged. */
+    computed<T>(this: void, read: (this: void) => T, options?: string | ComputedOptions<T>): ComputedRef<T>;
+    computedResult<T>(this: void, read: (this: void) => Result<T>, options?: string | ComputedOptions<T>): ComputedRef<T>;
     watchEffect(this: void, effect: Job): Result<Cancel>;
     /** @internal An effect owned by the scope alone: no cancel function and no Result on success. A binding passes
      * its state instead of a function, which keeps the binding free of closures. */
@@ -596,9 +612,21 @@ function own(scope: Scope, entry: Owned): number {
     return owned.length - 1;
 }
 
-function scopeComputed(scope: Scope, read: (this: void) => unknown, plain: boolean, name?: string): ComputedRef<unknown> {
+const neverEqual: ComputedEquality = () => false;
+
+function scopeComputed(scope: Scope, read: (this: void) => unknown, plain: boolean,
+    options?: string | ComputedOptions<unknown>): ComputedRef<unknown> {
     if (scope.stale < 0) return ref<Result<unknown>>(closed) as unknown as ComputedRef<unknown>;
-    const value = new Computed(read, plain, scope.scheduler, name);
+    let name: string | undefined;
+    let equals: ComputedEquality | undefined;
+    if (typeof options === "string") name = options;
+    else if (options !== undefined) {
+        name = options.name;
+        // false is the same promise as for a ref: every recomputation counts as a change.
+        if (options.equals === false) equals = neverEqual;
+        else equals = options.equals as ComputedEquality | undefined;
+    }
+    const value = new Computed(read, plain, scope.scheduler, name, equals);
     own(scope, value.subscriber);
     return value as unknown as ComputedRef<unknown>;
 }
@@ -825,8 +853,8 @@ export class Scope {
         const bound = boundMethods(this);
         let method = bound.computed;
         if (method === undefined) {
-            method = <T>(read: (this: void) => T, name?: string) =>
-                scopeComputed(this, read, true, name) as unknown as ComputedRef<T>;
+            method = <T>(read: (this: void) => T, options?: string | ComputedOptions<T>) =>
+                scopeComputed(this, read, true, options as string | ComputedOptions<unknown> | undefined) as unknown as ComputedRef<T>;
             bound.computed = method;
         }
         return method;
@@ -836,8 +864,8 @@ export class Scope {
         const bound = boundMethods(this);
         let method = bound.computedResult;
         if (method === undefined) {
-            method = <T>(read: (this: void) => Result<T>, name?: string) =>
-                scopeComputed(this, read, false, name) as unknown as ComputedRef<T>;
+            method = <T>(read: (this: void) => Result<T>, options?: string | ComputedOptions<T>) =>
+                scopeComputed(this, read, false, options as string | ComputedOptions<unknown> | undefined) as unknown as ComputedRef<T>;
             bound.computedResult = method;
         }
         return method;
