@@ -1,4 +1,4 @@
-import { ownedArray, type RuntimeScope } from "@kumi/core";
+import { ownedArray, type OwnedReadonlyArray, type RuntimeScope } from "@kumi/core";
 import {
     frameDriver, readLuaHeapKib, readPreciseTimeMs, type AddonStartOptions, type EventApi, type EventDispatchTiming, type WoWEvent,
 } from "@kumi/wow";
@@ -8,10 +8,10 @@ import { notableEventNames, rateEventNames, type createTimeline } from "./timeli
 const capacity = 192;
 const detailLimit = 8;
 const nearbyMs = 1000;
-const lootEvents = [
+const lootEvents = ownedArray<WoWEvent>([
     "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED", "CHAT_MSG_LOOT", "ITEM_PUSH",
     "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
-] as const satisfies readonly WoWEvent[];
+]);
 const captureEvents: Partial<Record<WoWEvent, true>> = {
     PLAYER_LOGIN: true, PLAYER_ENTERING_WORLD: true, PLAYER_REGEN_DISABLED: true, PLAYER_REGEN_ENABLED: true,
 };
@@ -20,11 +20,11 @@ const measured: Partial<Record<WoWEvent, true>> = { ...captureEvents };
 // How many sources want each event measured: the capture, the live monitor and a trace.
 const wanted: Partial<Record<WoWEvent, number>> = {};
 for (const event of lootEvents) wanted[event] = 1;
-for (const event of ["PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"] as const) wanted[event] = 1;
-const liveEvents = [
+for (const event of ownedArray<WoWEvent>(["PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED"])) wanted[event] = 1;
+const liveEvents = ownedArray<WoWEvent>([
     "ADDON_RESTRICTION_STATE_CHANGED", "BAG_UPDATE", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED",
     "UNIT_AURA", "UNIT_FLAGS", "UNIT_HEALTH", "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE",
-] as const satisfies readonly WoWEvent[];
+]);
 type LiveObserver = (this: void, kind: TimedWork["kind"], label: string, ms: number) => void;
 type TraceTimeline = ReturnType<typeof createTimeline>;
 const notable: Partial<Record<WoWEvent, true>> = {};
@@ -109,7 +109,7 @@ function syncTiming() {
     driver.onJob = enabled ? onJob : undefined;
 }
 
-function want(this: void, events: readonly WoWEvent[], change: number) {
+function want(this: void, events: OwnedReadonlyArray<WoWEvent>, change: number) {
     for (const event of events) {
         const count = (wanted[event] ?? 0) + change;
         wanted[event] = count;
@@ -194,8 +194,10 @@ function summarize(this: void, includeStartup: boolean): CaptureTiming {
         const sample = samples[(write + capacity - offset) % capacity]!;
         if (sample.kind === "event") events.push(copy(sample));
     }
-    return { expensive: mostExpensive.slice().sort((left, right) => right.durationMs - left.durationMs),
-        events, startup: includeStartup ? startupPhases : undefined };
+    const expensive = ownedArray<TimedWork>();
+    for (const sample of mostExpensive) expensive.push(sample);
+    expensive.sort((left, right) => right.durationMs - left.durationMs);
+    return { expensive, events, startup: includeStartup ? startupPhases : undefined };
 }
 
 function connect(this: void, events: EventApi) {
