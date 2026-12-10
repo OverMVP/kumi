@@ -35,6 +35,9 @@
       "@kumi/animation": [
         "./animation/index.ts"
       ],
+      "@kumi/devtools": [
+        "./devtools/index.ts"
+      ],
       "@kumi/wow": [
         "./wow/index.ts"
       ],
@@ -58,6 +61,7 @@
     "wow/**/*.ts",
     "motion/**/*.ts",
     "animation/**/*.ts",
+    "devtools/**/*.ts",
     "utils/**/*.ts",
     "tests/**/*.ts",
     "examples/**/*.ts",
