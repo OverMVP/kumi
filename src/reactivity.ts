@@ -824,6 +824,7 @@ export interface BoundMethods {
     isActive?: ReactiveScope["isActive"];
     fork?: unknown;
     nextTick?: unknown;
+    report?: unknown;
     createRoutine?: unknown;
 }
 
