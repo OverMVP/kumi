@@ -79,6 +79,11 @@ export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
+export { devMark, readDevGauges, registerDevGauge, setDevMarkSink } from "./dev-mark";
+export {
+    observeFrameDurations, readClientFrameCosts, readLiveAddonCpu, readLuaHeapKib, readPreciseTimeMs, readServerClockSeconds,
+    type AddonFrameCost, type ClientFrameCost, type LiveAddonCpu,
+} from "./profiler";
 export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod, watchFrameExtent } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";

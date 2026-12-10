@@ -197,6 +197,7 @@ const hostGlobals = new Map([
     ["rawget", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
     ["rawset", ["wow/lua-table.ts", "wow/frames.ts", "wow/native-hooks.ts", "wow/secure-transaction.ts", "wow/aura-container.ts"]],
     ["getmetatable", ["wow/native-placement.ts", "wow/structural-equals.ts"]],
+    ["collectgarbage", ["wow/profiler.ts"]],
     ["setmetatable", ["wow/lua-table.ts", "wow/native-hooks.ts", "wow/readable-api.ts"]],
     ["error", ["wow/readable-api.ts"]],
     ["string", ["wow/lua-string.ts"]],
