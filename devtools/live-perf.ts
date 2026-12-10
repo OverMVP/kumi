@@ -30,14 +30,18 @@ interface JobCost {
     peakMs: number;
 }
 
-const moduleLabels: Readonly<Record<string, string | undefined>> = {
-    nameplatesHud: "Nameplates", unitFramesHud: "Unit Frames", partyFramesHud: "Party Frames",
-    raidFramesHud: "Raid Frames", actionBarsHud: "Action Bars", castBarHud: "Cast Bar",
-    personalResourceHud: "Personal Resource", cooldownManagerHud: "Cooldown Manager", hudLayout: "HUD Layout",
-};
+export interface LiveWorkOptions {
+    /** Display names by view ID, for example `{ nameplatesHud: "Nameplates" }`. A view without a name shows its ID. */
+    readonly labels?: Readonly<Record<string, string | undefined>>;
+    /** View IDs for jobs whose label does not name a view, for example `{ "Build nameplate auras": "nameplatesHud" }`. */
+    readonly jobOwners?: Readonly<Record<string, string | undefined>>;
+    /** A view whose own work stays out of the frame's peak, such as the monitor's own HUD. */
+    readonly ignore?: string;
+}
 
-function viewOwner(this: void, label: string): string | false {
-    if (label === "Build nameplate auras") return "nameplatesHud";
+function viewOwner(this: void, label: string, jobOwners: Readonly<Record<string, string | undefined>>): string | false {
+    const named = jobOwners[label];
+    if (named !== undefined) return named;
     const words = label.split(" ");
     const action = words[0];
     const id = words[1];
@@ -46,7 +50,10 @@ function viewOwner(this: void, label: string): string | false {
     return false;
 }
 
-export function createLiveWork(this: void) {
+/** Per-frame work of a live monitor: the cost of each view's jobs, the worst job and event of a frame, and the recent peaks. */
+export function createLiveWork(this: void, options: LiveWorkOptions = {}) {
+    const labels = options.labels ?? {};
+    const jobOwners = options.jobOwners ?? {};
     const jobs = ownedMap<string, JobCost>();
     const owners = ownedMap<string, string | false>();
     const peaks = ownedArray<LiveSpike>();
@@ -74,10 +81,10 @@ export function createLiveWork(this: void) {
         if (kind !== "job") return;
         let owner = owners.get(label);
         if (owner === undefined) {
-            owner = viewOwner(label);
+            owner = viewOwner(label, jobOwners);
             owners.set(label, owner);
         }
-        if (owner !== "devtools" && ms > peakJobMs) {
+        if (owner !== options.ignore && ms > peakJobMs) {
             peakJob = label;
             peakJobMs = ms;
         }
@@ -127,7 +134,7 @@ export function createLiveWork(this: void) {
         const result = ownedArray<LiveModuleCost>();
         const divisor = Math.max(1, frames);
         for (const [module, cost] of jobs) {
-            result.push({ module: moduleLabels[module] ?? module, averageMs: cost.totalMs / divisor, peakMs: cost.peakMs });
+            result.push({ module: labels[module] ?? module, averageMs: cost.totalMs / divisor, peakMs: cost.peakMs });
             cost.totalMs = 0;
             cost.peakMs = 0;
         }

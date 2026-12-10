@@ -19,7 +19,7 @@ function frameSequence(values: OwnedReadonlyArray<number>) {
     return values.map(value => String(Math.round(value * 10) / 10)).join(", ");
 }
 
-function appendWork(parts: OwnedArray<string>, title: string, work: readonly TimedWork[] | undefined) {
+function appendWork(parts: OwnedArray<string>, title: string, work: OwnedReadonlyArray<TimedWork> | undefined) {
     if (work === undefined || work.length === 0) return;
     const spans = ownedArray<string>();
     for (let index = 0; index < work.length; index++) {

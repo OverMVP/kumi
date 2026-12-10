@@ -4,17 +4,17 @@ import type { WoWEvent } from "@kumi/wow";
 /** A frame at least this long counts as a hitch in a trace. */
 export const longFrameMs = 25;
 /** Events the timeline counts per second. Their individual deliveries are not kept unless they are slow. */
-export const rateEventNames = [
+export const rateEventNames = ownedArray<WoWEvent>([
     "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_AURA", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP",
     "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_THREAT_LIST_UPDATE", "UNIT_FLAGS",
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
-] as const satisfies readonly WoWEvent[];
+]);
 /** Events worth keeping one by one: rare, and each one can start a chain of work. */
-export const notableEventNames = [
+export const notableEventNames = ownedArray<WoWEvent>([
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_TARGET_CHANGED",
     "ADDON_RESTRICTION_STATE_CHANGED", "GROUP_ROSTER_UPDATE", "UNIT_PET", "DAMAGE_METER_COMBAT_SESSION_UPDATED",
     "DAMAGE_METER_CURRENT_SESSION_UPDATED", "DAMAGE_METER_RESET", "ENCOUNTER_START", "ENCOUNTER_END",
-] as const satisfies readonly WoWEvent[];
+]);
 
 const frameCapacity = 2048;
 const spanCapacity = 2048;
