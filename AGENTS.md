@@ -20,7 +20,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 
 - Portable code stays out of `wow/`; WoW calls, secret values and protected writes stay in `wow/`.
 - SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
-- Use the existing `Result` for fallible operations. Forward failures through the owning runtime at UI and event boundaries. Avoid introducing `throw`.
+- Use the existing `Result` for fallible operations. Forward failures through the owning runtime at UI and event boundaries with `scope.report(result)`. Avoid introducing `throw`.
 - Use `batchResult` for batched store writes whose action returns `Result`. Gate `useNow` on the activity that needs the clock when its owner can stay mounted while idle.
 - The starter is the reference app. Keep it on public APIs only, following its layers: `api → services → model → ui/widgets`.
 - Keep new mechanics reusable and public API additions focused on the capability they expose. Ask the maintainer when the public contract or its compatibility implications are unclear.
