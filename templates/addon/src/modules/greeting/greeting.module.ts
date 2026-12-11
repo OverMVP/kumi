@@ -5,6 +5,8 @@ import { GreetingHud } from "./widgets/GreetingHud";
 
 // The module file is the feature's public API: what it provides, owns, shows and exports.
 export { useGreetingStore } from "./model/greeting.store";
+export { GreetingOverview } from "./widgets/GreetingOverview";
+export { GreetingSettings } from "./widgets/GreetingSettings";
 
 const metadata = {
     id: "greeting",

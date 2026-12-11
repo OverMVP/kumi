@@ -32,6 +32,8 @@ export interface SecureGroupHeader {
     readonly frame: Frame;
     update(this: void, layout: SecureGroupLayout): Result<void>;
     units(this: void): Result<OwnedReadonlyArray<string>>;
+    /** Visit every prepared button, including hidden slots, until retirement. */
+    visitButtons(this: void, visit: (this: void, button: Button & SecureFrame) => void): Result<void>;
     retire(this: void): Result<void>;
 }
 
@@ -120,6 +122,16 @@ export function createSecureGroupHeader(this: void, parent: Frame, options: Secu
         return stopped;
     }
 
+    function visitButtons(this: void, visit: (this: void, button: UnitButton) => void): Result<void> {
+        return protect(() => {
+            if (retired) return;
+            for (let index = 1; index <= capacity; index++) {
+                const button = child(index);
+                if (button !== undefined) visit(button);
+            }
+        });
+    }
+
     const hidden = protect(() => header.SetAlpha(0));
     const configured = hidden.ok ? update(options) : hidden;
     if (!configured.ok) {
@@ -137,5 +149,5 @@ export function createSecureGroupHeader(this: void, parent: Frame, options: Secu
         const stopped = retire();
         return stopped.ok ? attached : stopped;
     }
-    return ok({ frame: header, update, units, retire });
+    return ok({ frame: header, update, units, visitButtons, retire });
 }

@@ -5,8 +5,55 @@
 //   import { kumiRules } from "<kumi package>/eslint.mjs";
 //   export default kumiRules({ parser, plugin: ts });
 import { readFileSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { lintReactiveJsx } from "./builder/no-static-ref-read.mjs";
 
 const sdkPackage = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).name;
+const reactiveDiagnostics = new WeakMap();
+
+/** Adapt the compiler's JSX analysis to the editor without maintaining a second implementation. */
+export function reactiveJsxRule(ts) {
+    return {
+        meta: {
+            type: "problem",
+            docs: { description: "Keep Kumi JSX bindings reactive and list identity stable." },
+            schema: [],
+            messages: { reactive: "{{message}}" },
+        },
+        create(context) {
+            const services = context.sourceCode.parserServices;
+            return {
+                "Program:exit"(node) {
+                    if (services.program === undefined) throw new Error("Kumi JSX rules require the project's TypeScript parser services");
+                    const program = services.program;
+                    let bySource = reactiveDiagnostics.get(program);
+                    if (bySource === undefined) {
+                        bySource = new Map();
+                        const root = resolve(context.settings.kumiRoot ?? context.cwd, "src");
+                        const sources = program.getSourceFiles().filter(source => {
+                            const path = relative(root, source.fileName);
+                            return !source.isDeclarationFile && !isAbsolute(path) && !path.startsWith(".." + sep);
+                        });
+                        lintReactiveJsx(ts, sources, program.getTypeChecker(), (target, message) => {
+                            const source = target.getSourceFile();
+                            const diagnostics = bySource.get(source) ?? [];
+                            diagnostics.push({ target, message });
+                            bySource.set(source, diagnostics);
+                        });
+                        reactiveDiagnostics.set(program, bySource);
+                    }
+                    const source = services.esTreeNodeToTSNodeMap.get(node);
+                    for (const { target, message } of bySource.get(source) ?? []) {
+                        const start = source.getLineAndCharacterOfPosition(target.getStart(source));
+                        const end = source.getLineAndCharacterOfPosition(target.getEnd());
+                        context.report({ loc: { start: { line: start.line + 1, column: start.character },
+                            end: { line: end.line + 1, column: end.character } }, messageId: "reactive", data: { message } });
+                    }
+                },
+            };
+        },
+    };
+}
 
 const NATIVE_NAMES = ["api", "readableApi", "rawField", "setRawField", "createFrame", "reveal", "isSecret", "savedVariablesStorage"];
 const GAME_GLOBALS = ["_G", "CreateFrame", "UIParent", "GameTooltip", "InCombatLockdown", "GetTime", "GetMoney", "GetCursorInfo",
@@ -63,12 +110,12 @@ function restrict(patterns, native) {
 }
 
 /** Flat ESLint config for a Kumi project. Pass the project's TypeScript ESLint parser and plugin. */
-export function kumiRules({ parser, plugin, files = ["src/**/*.{ts,tsx}"] }) {
+export function kumiRules({ parser, plugin, files = ["src/**/*.{ts,tsx}"], projectRules, root = process.cwd() }) {
     const layer = (folder, patterns, native = false) => ({
         files: ["src/modules/*/" + folder + "/**/*.{ts,tsx}"],
         rules: { "no-restricted-imports": restrict(patterns, native) },
     });
-    return [{
+    const base = {
         files,
         languageOptions: { parser },
         plugins: { "@typescript-eslint": plugin },
@@ -91,7 +138,24 @@ export function kumiRules({ parser, plugin, files = ["src/**/*.{ts,tsx}"] }) {
             "no-restricted-syntax": ["error", ...SDK_WRAPPED],
             "@typescript-eslint/consistent-type-imports": "error",
         },
-    },
+    };
+    if (projectRules !== undefined) {
+        delete base.rules["no-restricted-syntax"];
+        base.rules["no-restricted-imports"] = ["error", { paths: [legacyModule] }];
+        return [base, {
+            files,
+            settings: { kumiRoot: root },
+            languageOptions: { parserOptions: { project: "./tsconfig.json", tsconfigRootDir: root } },
+            plugins: { kumi: { rules: projectRules.rules } },
+            rules: projectRules.recommended,
+        }, {
+            files: ["config/eslint/**/*.ts"],
+            languageOptions: { parser },
+            plugins: { "@typescript-eslint": plugin },
+            rules: { "@typescript-eslint/consistent-type-imports": "error", "no-debugger": "error" },
+        }];
+    }
+    return [base,
     layer("api", [{ regex: "^(?:\\.\\./)+(?:services|model|ui|widgets)(?:/|$)", message: messages.api }, otherFeatureDeep], true),
     layer("services", [{ regex: "^(?:\\.\\./)+(?:model|ui|widgets)(?:/|$)", message: messages.services }, otherFeatureDeep]),
     layer("model", [{ regex: "^(?:\\.\\./)+(?:api|ui|widgets)(?:/|$)", message: messages.model }, otherFeatureDeep]),

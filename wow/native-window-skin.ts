@@ -98,6 +98,14 @@ export interface NativeSkinGlyph {
     readonly mirrored?: true;
 }
 
+export interface NativeSkinEditBox {
+    readonly normal: NativeSkinSurface;
+    readonly focused?: NativeSkinSurface;
+    readonly text: NativeSkinText;
+    readonly hint: NativeSkinText;
+    readonly replaceRim?: true;
+}
+
 export interface NativeWindowSkin {
     panel(this: void, host: Frame, style: NativeSkinSurface): Result<boolean>;
     button(this: void, control: Button, surface: NativeSkinSurface, label: NativeSkinText): Result<boolean>;
@@ -106,6 +114,7 @@ export interface NativeWindowSkin {
     place(this: void, control: Frame | Texture | FontString, placement: NativeControlPlacement): Result<boolean>;
     /** Set horizontal edit box padding, preserving the native vertical insets and input scripts. */
     editBoxInsets(this: void, field: NativeEditBox, left: number, right: number): Result<boolean>;
+    editBox(this: void, field: NativeEditBox, style: NativeSkinEditBox): Result<boolean>;
     fade(this: void, art: Frame | Texture | FontString): Result<boolean>;
     tint(this: void, art: Texture, color: RGB, mode?: true | "multiply"): Result<boolean>;
     text(this: void, label: NativeText, style: NativeSkinText): Result<boolean>;
@@ -346,6 +355,34 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             editInsets.set(field, { original, applied: readEditBoxInsets(field) ?? { left, right } });
             return true;
         });
+    }
+
+    function editBox(this: void, field: NativeEditBox, style: NativeSkinEditBox): Result<boolean> {
+        const painted = protect(() => {
+            if (!active || !scope.isActive() || !canWriteRegion(field)) return ok(false);
+            const surface = style.focused !== undefined && reveal(field.HasFocus()) === true ? style.focused : style.normal;
+            const face = panel(field, surface);
+            if (!face.ok || !face.value) return face;
+            const ink = text(field, style.text);
+            if (!ink.ok || !ink.value) return ink;
+            const instructions = inspectNativeSkinRegion("FontString", "Instructions", field);
+            if (!instructions.ok) return instructions;
+            if (instructions.value !== undefined) {
+                const hint = text(instructions.value, style.hint);
+                if (!hint.ok || !hint.value) return hint;
+            }
+            for (const key of ["Left", "Mid", "Middle", "Right", "NineSlice"]) {
+                if (key === "NineSlice" && style.replaceRim !== true) continue;
+                const region = inspectNativeSkinRegion(key === "NineSlice" ? "Frame" : "Texture", key, field);
+                if (!region.ok) return region;
+                if (region.value !== undefined) {
+                    const hidden = fade(region.value);
+                    if (!hidden.ok || !hidden.value) return hidden;
+                }
+            }
+            return ok(true);
+        });
+        return painted.ok ? painted.value : painted;
     }
 
     function control(this: void, button: Button, style: NativeButtonChromeStyle, options: NativeButtonChromeOptions,
@@ -868,6 +905,6 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, iconButton, control, place, editBoxInsets, fade, tint, text, caption, htmlText, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, iconButton, control, place, editBoxInsets, editBox, fade, tint, text, caption, htmlText, restore }) : cleanup;
 }
 import type { ImageAsset } from "../src/images";
