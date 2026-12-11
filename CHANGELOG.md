@@ -3,6 +3,7 @@
 
 ## Unreleased
 
+- **Sprite sheets.** `texCoords` of a `<texture>` takes a binding, so one texture shows another cell of a sheet with one native write. The documented order is left, right, top and bottom, as in `SetTexCoord`. `blendMode="ADD"` and a bound `rotation` complete a texture for glows and projectiles.
 - **Code formatter.** New projects pin Prettier and include shared formatting/editor settings. `kumi format` writes formatting; `kumi format --check` verifies it, also through `kumi check` when the project has `.prettierrc.json`. The `kumiRules` option `formatting: false` leaves layout to Prettier while keeping semantic lint rules active.
 
 - New addon projects include editable TypeScript ESLint rules under `config/eslint`, a separate tooling typecheck and symbol-aware architecture, native API, JSX/CSS, reactive and Lua checks. The JSX rule reuses KUMI001 across the full program; older projects retain their existing preset until opting into local rules.

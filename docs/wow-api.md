@@ -68,6 +68,15 @@ The generated subscription types omit events declared exclusively in secure UI. 
 
 `setTextureAtlas(texture, name)` paints an existing texture through the native atlas API. Pass no name to clear it. The function returns whether the operation completed. `setTextureFile(texture, id)` paints a numeric file ID through the native texture sink and can forward an opaque ID without reading it. `physicalPixelScale()` supplies the screen-unit scale of one display pixel when the native metric is readable.
 
+A `<texture>` shows one cell of a sprite sheet through `texCoords`: the left, right, top and bottom of the part to draw, in the order of the native `SetTexCoord`. Pass a binding and the texture moves to another cell with one native write, with no new texture and no animation group. An imported PNG is padded to a power of two, and its `uMax` and `vMax` say how much of the padded texture the picture fills, so scale the cells by them:
+
+A texture can also be drawn additively with `blendMode="ADD"` and turned with `rotation`, a binding in radians, for glows and flying shots.
+
+```tsx
+const cell = (index: number) => [index / 8 * sheet.uMax!, (index + 1) / 8 * sheet.uMax!, 0, sheet.vMax!] as const;
+<texture src={sheet.path} texCoords={() => cell(frame.value)} width={64} height={64} />
+```
+
 Use `rounded.bindStatusBarFill(bar, fill, { preserveTexture: true })` with an existing rounded texture resolver to round the bar bounds while keeping its custom fill texture. Set the radius to zero to detach the mask. Exact radius art can come from `resolveBorderFill`.
 
 `renderUnitHealthTextSlot(fontString, unit, mode)` renders one native amount or percentage label on a caller-owned font string. This lets a layout place the two labels independently.

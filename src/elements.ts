@@ -199,7 +199,12 @@ interface NativeProps {
     };
     texture: Omit<NativeProps["image"], "src"> & {
         src: Binding<TextureSource>;
-        texCoords?: TextureCoordinates;
+        /** The part of the texture to draw: left, right, top and bottom, in the order of the native `SetTexCoord`. A binding moves it on a sprite sheet without a new texture. */
+        texCoords?: Binding<TextureCoordinates>;
+        /** `"ADD"` draws the texture additively: its light adds to what is behind it, as for a glow or a spark. */
+        blendMode?: "ADD";
+        /** Turn the texture around its center, in radians. Needs a client that rotates textures; elsewhere it is ignored. */
+        rotation?: Binding<number>;
         onSourceChange?(this: void, source: TextureSource): void;
     };
     cooldown: NativeLayout & {
