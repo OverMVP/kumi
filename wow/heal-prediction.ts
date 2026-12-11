@@ -226,8 +226,12 @@ function initialize(
 
     function Update(this: void, unit: string, withMax = true): void {
         cleared = false;
-        const maximum = api.UnitHealthMax(unit);
-        if (withMax || !liveRange) liveRange = setMaximum(maximum);
+        const refreshRange = withMax || !liveRange;
+        let maximum: Amount = 0;
+        if (refreshRange) {
+            maximum = api.UnitHealthMax(unit);
+            liveRange = setMaximum(maximum);
+        }
 
         const incomingValue = api.UnitGetIncomingHeals?.(unit);
         const healAbsorbValue = api.UnitGetTotalHealAbsorbs?.(unit);
@@ -239,6 +243,7 @@ function initialize(
         const absorbValue = api.UnitGetTotalAbsorbs?.(unit);
         const shield = hasAmount(absorbValue) ? absorbValue : 0;
         setValue(absorb.bar, shield);
+        if (!refreshRange) maximum = api.UnitHealthMax(unit);
         const overflow = readableOverflow(unit, maximum, heals, shield);
         setValue(over.bar, overflow);
         over.bar.SetAlpha(1);
