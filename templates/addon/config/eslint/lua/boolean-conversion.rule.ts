@@ -7,7 +7,10 @@ export default createRule({
         type: "problem",
         docs: { description: "Use an explicit domain comparison for the unsupported JavaScript Boolean conversion." },
         schema: [],
-        messages: { conversion: "Use an explicit comparison for this value. The global Boolean conversion is unavailable in Lua." },
+        messages: {
+            conversion:
+                "Use an explicit comparison for this value. The global Boolean conversion is unavailable in Lua.",
+        },
     },
     defaultOptions: [],
     create(context) {
@@ -22,9 +25,14 @@ export default createRule({
                     ancestor = ancestor.parent;
                 }
                 const declaration = analysis.symbol(node)?.valueDeclaration;
-                if (declaration !== undefined && analysis.program.isSourceFileDefaultLibrary(declaration.getSourceFile())
-                    && node.parent.type !== "TSTypeReference" && node.parent.type !== "TSQualifiedName"
-                    && (node.parent.type !== "MemberExpression" || node.parent.property === node)) context.report({ node, messageId: "conversion" });
+                if (
+                    declaration !== undefined &&
+                    analysis.program.isSourceFileDefaultLibrary(declaration.getSourceFile()) &&
+                    node.parent.type !== "TSTypeReference" &&
+                    node.parent.type !== "TSQualifiedName" &&
+                    (node.parent.type !== "MemberExpression" || node.parent.property === node)
+                )
+                    context.report({ node, messageId: "conversion" });
             },
         };
     },
