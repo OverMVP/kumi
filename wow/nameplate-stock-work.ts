@@ -1,6 +1,7 @@
+import { ownedArray, type OwnedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { canWriteRegion, isUnprotectedRegion } from "./frame-access";
-import type { Frame } from "./frames";
+import { createFrame, type Frame } from "./frames";
 import { reveal } from "./native";
 import type { StockPlate } from "./nameplate-host";
 import { protect } from "./protect";
@@ -10,6 +11,52 @@ export interface NameplateStockWork {
 }
 
 type StockLayer = "auras" | "cast";
+
+let parking: Frame | undefined;
+export interface ParkedPlateChildren {
+    children?: OwnedArray<Frame>;
+}
+
+/** Leave the UnitFrame available for hit testing. Cast and aura layers have separate fallback lifetimes. */
+export function parkPlateChildren(this: void, stock: StockPlate, work: ParkedPlateChildren): Result<void> {
+    const moved = protect(() => {
+        if (parking === undefined) {
+            const holder = createFrame("Frame");
+            holder.Hide();
+            parking = holder;
+        }
+        const holder = parking;
+        const children = stock.GetChildren();
+        for (const raw of children) {
+            const child = reveal(raw) as Frame | undefined;
+            if (child === undefined || !isUnprotectedRegion(child) || child === stock.WidgetContainer || child === stock.SoftTargetFrame
+                || child === stock.AurasFrame || child === stock.CastBarsContainer || child === stock.castBar) continue;
+            const parked = work.children ??= ownedArray<Frame>();
+            if (reveal(child.GetParent()) !== stock) continue;
+            if (!parked.includes(child)) parked.push(child);
+            child.SetParent(holder);
+        }
+    });
+    return moved;
+}
+
+export function reclaimPlateChildren(this: void, stock: StockPlate, work: ParkedPlateChildren): Result<void> {
+    const parked = work.children;
+    if (parked === undefined) return ok(undefined);
+    const restored = protect(() => {
+        for (const child of parked) {
+            const parent = reveal(child.GetParent());
+            if (parent === undefined) return fail("Blizzard nameplate child parent is unreadable");
+            if (parent !== parking) continue;
+            if (!isUnprotectedRegion(child)) return fail("Blizzard nameplate child cannot be restored");
+            child.SetParent(stock);
+            if (reveal(child.GetParent()) !== stock) return fail("Blizzard nameplate child did not return");
+        }
+        work.children = undefined;
+        return ok(undefined);
+    });
+    return restored.ok ? restored.value : restored;
+}
 
 /** Hide the common ancestor while leaving its children's native event and visibility states intact. */
 export function suspendNameplateWork(this: void, stock: StockPlate, kind: StockLayer, work: NameplateStockWork): void {

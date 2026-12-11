@@ -64,9 +64,11 @@ function reparent(frame: Frame, parent: Frame, nameplateCarrier = false): Result
         return fail("Frame or parent layers are unreadable");
     }
 
-    // Record levels before native SetParent, which can shift descendants on its own.
-    const descendants = ownedArray<Descendant>();
-    if (!collectLevels(frame, descendants, 0)) return fail("A descendant frame level is unreadable");
+    // A flattened plate moves as a single render layer. Let SetParent shift its children
+    // instead of snapshotting every icon, bar and label on each pool acquisition.
+    const flattened = nameplateCarrier && reveal(frame.GetFlattensRenderLayers?.()) === true;
+    const descendants = flattened ? undefined : ownedArray<Descendant>();
+    if (descendants !== undefined && !collectLevels(frame, descendants, 0)) return fail("A descendant frame level is unreadable");
 
     frame.SetParent(parent);
     if (isNativeRelativeRoot(frame) && !readableUnprotected(frame)) {
@@ -87,6 +89,7 @@ function reparent(frame: Frame, parent: Frame, nameplateCarrier = false): Result
     }
     if (levelAfter === undefined || levelAfter <= parentLevel) return fail("The client did not confirm the new frame level");
 
+    if (descendants === undefined) return ok(undefined);
     const delta = levelAfter - levelBefore;
     for (const descendant of descendants) {
         const child = descendant.frame;
