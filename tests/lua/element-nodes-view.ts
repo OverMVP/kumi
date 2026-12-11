@@ -1,4 +1,4 @@
-import { createElement, Fragment, jsxList, jsxMap, ok, Portal, ref, Transition, type FocusTarget, type KumiNode,
+import { createElement, derived, Fragment, jsxList, jsxMap, ok, Portal, ref, Transition, type FocusTarget, type KumiNode,
     type NativeHandle, type NodeQuery, type Result } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
@@ -41,6 +41,10 @@ class NativeRegion {
     width: unknown = 80;
     height: unknown = 40;
     rectReads = 0;
+    coords: number[] = [];
+    blend = "";
+    turned = 0;
+    coordWrites = 0;
     mouseOver: unknown = false;
     event?: string;
 
@@ -61,7 +65,9 @@ class NativeRegion {
     SetAlpha() {}
     SetText() {}
     SetTexture() {}
-    SetTexCoord() {}
+    SetBlendMode(mode: string) { this.blend = mode; }
+    SetRotation(radians: number) { this.turned = radians; }
+    SetTexCoord(left: number, right: number, bottom: number, top: number) { this.coords = [left, right, bottom, top]; this.coordWrites++; }
     SetStatusBarTexture() {}
     SetMinMaxValues() {}
     SetValue() {}
@@ -477,8 +483,41 @@ function reactiveTextureSize() {
     mounted.dispose();
 }
 
+function reactiveTextureCoordinates() {
+    const test = fixture();
+    const frame = ref(0);
+    let texture: NativeRegion | undefined;
+    let glow: NativeRegion | undefined;
+    const coordinates = (index: number): readonly [number, number, number, number] => [index * 0.25, (index + 1) * 0.25, 0, 1];
+    const fixed = value(mountNative(test.parent, test.runtime, () => createElement("div", {},
+        createElement("texture", { src: "Interface\\Fixed", texCoords: [1, 0, 0, 1], style: { width: 8, height: 8 } }),
+    )));
+    fixed.dispose();
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {},
+        createElement("texture", {
+            src: "Interface\\Sheet", style: { width: 8, height: 8 }, ref: next => { texture = next as unknown as NativeRegion | undefined; },
+            texCoords: derived(() => coordinates(frame.value)),
+        }),
+    )));
+    const painted = (): number[] => texture?.coords ?? [];
+    const writes = (): number => texture?.coordWrites ?? 0;
+    check(painted()[0] === 0 && painted()[1] === 0.25 && writes() === 1, "A texture binding paints its first sprite when it mounts");
+    const lit = value(mountNative(test.parent, test.runtime, () => createElement("div", {},
+        createElement("texture", { src: "Interface\\Glow", blendMode: "ADD", rotation: derived(() => frame.value * 0.5), style: { width: 8, height: 8 }, ref: next => { glow = next as unknown as NativeRegion | undefined; } }),
+    )));
+    const turn = (): number => glow?.turned ?? -1;
+    check(glow !== undefined && glow.blend === "ADD" && turn() === 0, "A texture can blend additively and starts at its bound rotation");
+    frame.value = 2;
+    test.runtime.frameJobs.step(true);
+    check(turn() === 1, "A bound rotation turns the texture on a later change");
+    lit.dispose();
+    check(painted()[0] === 0.5 && painted()[1] === 0.75 && writes() === 2, "A texture binding moves to the next sprite of the sheet on one write");
+    mounted.dispose();
+}
+
 logicalTree();
 nativeFocus();
 portalTree();
 reactiveTextureSize();
+reactiveTextureCoordinates();
 print("mounted element nodes: refs, selectors, keyed order, secret geometry, focus, and logical portal hits");

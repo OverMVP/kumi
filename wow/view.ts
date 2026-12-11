@@ -2,6 +2,7 @@ import type { Anchor, Binding, Cancel, CooldownValue, Element, NativeCooldown, J
 import { scopeWith } from "../src/runtime";
 import { bindingJob, snapshotBinding, type BindingState } from "../src/reactivity";
 import { bindValue, isBindingRef } from "../src/bindings";
+import type { TextureCoordinates } from "../src/elements";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension, type ImageSizeLimits } from "../src/images";
 import { attachMediaReads, markMediaReads, type MediaRead } from "../src/media-query";
@@ -287,6 +288,14 @@ function applyRegionShown(this: void, shown: boolean, region: Region) {
 
 function applyText(this: void, next: string, text: FontString) {
     text.SetText(next);
+}
+
+function applyTextureRotation(this: void, value: number, texture: Texture) {
+    if (typeof texture.SetRotation === "function") texture.SetRotation(value);
+}
+
+function applyTextureCoordinates(this: void, value: TextureCoordinates, texture: Texture) {
+    texture.SetTexCoord(value[0], value[1], value[2], value[3]);
 }
 
 function applyTextureSource(this: void, value: string | number | undefined, texture: Texture) {
@@ -1075,8 +1084,16 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         texture.SetTexture(src.path);
         texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
     } else {
-        const { src: source, texCoords, onSourceChange } = node.props;
-        if (texCoords !== undefined) texture.SetTexCoord(...texCoords);
+        const { src: source, texCoords, blendMode, rotation, onSourceChange } = node.props;
+        if (blendMode === "ADD") texture.SetBlendMode("ADD");
+        if (rotation !== undefined) {
+            const turned = bindOn(scope, rotation, texture, applyTextureRotation);
+            if (turned !== undefined) return turned;
+        }
+        if (texCoords !== undefined) {
+            const coordinates = bindValue(scope, texCoords, applyTextureCoordinates, sameReadable, undefined, texture);
+            if (coordinates !== undefined) return coordinates;
+        }
         let mounted = false;
         const bound = onSourceChange === undefined ? bindOn(scope, source, texture, applyTextureSource) : bind(scope, source, value => {
             if (isSecret(value)) return;
