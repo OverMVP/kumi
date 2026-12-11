@@ -27,7 +27,7 @@ const layoutProps = new Set(["anchor", "width", "height", "opacity", "shown"]);
 const bindingProps: Partial<Record<UIElement["kind"], ReadonlySet<string>>> = {
     frame: new Set(["nativeScale", "nativeImageLayers"]),
     image: new Set(["nativeDesaturated", "verticalGradient"]),
-    texture: new Set(["src", "nativeDesaturated", "verticalGradient"]),
+    texture: new Set(["src", "texCoords", "rotation", "nativeDesaturated", "verticalGradient"]),
     text: new Set(["value", "color", "fontSize"]),
     button: new Set(["value", "disabled", "checked", "secureAction", "secureActionSlot"]),
     cooldown: new Set(["value", "countdown"]),
