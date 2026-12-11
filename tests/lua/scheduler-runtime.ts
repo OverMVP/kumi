@@ -3,6 +3,7 @@ import { createRuntime } from "../../src/runtime";
 import { fail, ok, type Protect } from "../../src/result";
 import { createScheduler, type Job } from "../../src/scheduler";
 
+declare function print(this: void, message: string): void;
 declare function collectgarbage(this: void, action: "collect" | "stop" | "restart" | "count"): number;
 
 function check(condition: unknown, message: string) {
@@ -224,6 +225,39 @@ function checkSteadyDerivedLoad() {
     drain();
     check(failures.length === 0 && observed.every(value => value === version),
         "An externally sustained backlog lets every downstream effect observe the final update");
+}
+
+function checkCascadeReuse() {
+    const cancel = () => {};
+    let step: FrameStep | undefined;
+    const scheduler = createScheduler(() => cancel, undefined, undefined, {
+        driver: { start(next) { step = next; return cancel; } },
+    });
+    let runs = 0;
+    function leaf() { runs++; }
+    function left() { scheduler.queue(leaf); }
+    function right() { scheduler.queue(leaf); }
+    function root() {
+        scheduler.queue(left);
+        scheduler.queue(right);
+    }
+    function pulse() {
+        scheduler.queue(root);
+        step?.();
+    }
+    pulse();
+    collectgarbage("collect");
+    collectgarbage("stop");
+    // Full GC can shrink the Lua stack. Warm it again before measuring steady-state growth.
+    const cold = collectgarbage("count");
+    for (let i = 0; i < 200; i++) pulse();
+    const before = collectgarbage("count");
+    for (let i = 0; i < 2000; i++) pulse();
+    const growth = collectgarbage("count") - before;
+    collectgarbage("restart");
+    print("Cascade storage: " + String(before - cold) + " KiB for 200 warmup pulses, " + String(growth) + " KiB for 2000 more");
+    check(runs === 2201, "Each fanout coalesces its shared leaf");
+    check(growth < 1, "Warmed cascade allocated " + String(growth) + " KiB");
 }
 
 function checkFiniteFanout() {
@@ -491,6 +525,7 @@ checkSteadyExternalLoad();
 checkExpensiveReactiveBatch(false);
 checkExpensiveReactiveBatch(true);
 checkSteadyDerivedLoad();
+checkCascadeReuse();
 checkFiniteFanout();
 checkExternalRefresh();
 checkTickUnderExternalLoad();
