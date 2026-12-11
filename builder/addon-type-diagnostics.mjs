@@ -13,7 +13,19 @@ export function addonTypeDiagnostics(ts, workspace, checkReactive) {
     const program = ts.createProgram({ rootNames: config.fileNames, options: config.options, projectReferences: config.projectReferences,
         configFileParsingDiagnostics: config.errors });
     diagnostics.push(...ts.getPreEmitDiagnostics(program));
-    if (!checkReactive || diagnostics.length) return { diagnostics, reactive };
+    const toolingFile = join(workspace, "config", "eslint", "tsconfig.json");
+    if (ts.sys.fileExists(toolingFile)) {
+        const tooling = ts.getParsedCommandLineOfConfigFile(toolingFile, { noEmit: true }, {
+            ...ts.sys, onUnRecoverableConfigFileDiagnostic: issue => diagnostics.push(issue),
+        });
+        if (tooling) {
+            const toolingProgram = ts.createProgram({ rootNames: tooling.fileNames, options: tooling.options,
+                configFileParsingDiagnostics: tooling.errors });
+            diagnostics.push(...ts.getPreEmitDiagnostics(toolingProgram));
+        }
+    }
+    const localReactiveRule = join(workspace, "config", "eslint", "reactivity", "reactive-jsx.rule.ts");
+    if (!checkReactive || diagnostics.length || ts.sys.fileExists(localReactiveRule)) return { diagnostics, reactive };
 
     const root = join(workspace, "src");
     const sources = program.getSourceFiles().filter(source => {

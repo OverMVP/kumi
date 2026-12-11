@@ -268,3 +268,21 @@ if (skin.ok && merchant !== undefined) {
 Use `createFrameTicker(frame, scope, tick)` when an owned frame needs the client's elapsed time on every visible frame. Set it active only during the effect. It releases its script on scope disposal and refuses to replace a different frame script.
 
 Use `readPopoverPlacement(trigger, { contentHeight, contentWidth, borderHeight, gap, screenMargin })` to size a popup with a preferred width that defaults to its trigger and flip it within the screen and its nearest scroll viewport. The returned anchor is relative to the trigger. `readScrollViewportSpace` gives the available vertical space in the control's units. `watchScrollRange` tracks content fit, releases the wheel when it fits, and clamps a stale offset after a resize. Its optional reactive callback can also disable wheel input.
+
+## Unit presentation adapters
+
+`readUnitRange(unit)` returns the client's `within` and `checked` values as `UnitRange`. They may be restricted. Pass them to `drawUnitRangeAlpha(frame, range, outOfRangeAlpha = 0.6)` instead of branching on opaque values in addon Lua. Readable unchecked range uses full alpha. The native boolean/curve sinks handle restricted range; clients without those sinks fall back to full alpha. The addon owns the frame and the selected opacity.
+
+`readRaidMarker(unit)`, `hasRaidMarker(index)` and `paintRaidMarker(texture, index)` support readable and restricted raid marker indices. Set the texture to `raidMarkerTexture` when mounting it. The painter passes the index to the native sprite-sheet setter and hides missing or failed markers; it does not calculate secret texture coordinates in Lua.
+
+`readUnitThreatDetails(enemy, unit = "player")` returns readable `status`, `tanking`, `raw`, `scaled` and `lead`, or `undefined` when no details are available. Percentages are finite non-negative numbers without display rounding. The lead is queried only while tanking; status can fall back to `UnitThreatSituation`. Hidden fields stay absent. Choose the percentage, rounding, tone and labels in the addon.
+
+`renderUnitHealthTextSlot(text, unit, "percent")` is also suitable for raid percentage labels. Its native formatter accepts restricted health values and clears failed output.
+
+`SecureGroupHeader.visitButtons(visit)` returns `Result<void>` and visits every prepared input button, including hidden slots. Unlike `units()`, it does not filter visibility or require a current unit token. It performs no protected writes and stops visiting after retirement. The callback owns any combat/taint policy for its writes. The header's prepared capacity stays private.
+
+## Native input and tooltip composition
+
+`skin.editBox(field, { normal, focused?, text, hint, replaceRim? })` composes the skin's panel, text and fade operations. It paints the focused surface when appropriate, styles optional `Instructions` and fades `Left`, `Mid`, `Middle`, `Right` plus optional `NineSlice` art. Palette and focus-observation policy remain with the caller. It preserves edit box scripts and text insets. `ok(false)` means paint could not be completed now; retry through the owner's existing protected refresh. Partial paint is tracked by the same skin and restored by `restore()` / scope disposal.
+
+`createNativeTooltipPort()` is opt-in. Assign its result to `theme.elementEvents.tooltip`; applications can still supply another `ElementTooltipPort`. It supports text, line text, item ID/link with ID fallback, and spell ID content. Per-line presentation classes remain a custom-port concern. Content getters are reactive. `delaySeconds` defers opening and cancellation releases both the timer and the watcher. `position: "CURSOR"` follows the cursor; an `Anchor` attaches at the requested edge with `x`/`y` offsets; omitted position uses the native right anchor. Cleanup hides GameTooltip only while it is still owned by that element.

@@ -11,9 +11,16 @@ New projects use Kumi's ESLint preset:
 import ts from "@typescript-eslint/eslint-plugin";
 import parser from "@typescript-eslint/parser";
 import { kumiRules } from "@overmvp/kumi/eslint.mjs";
+import { rules, recommended } from "./config/eslint/index.ts";
 
-export default kumiRules({ parser, plugin: ts });
+export default kumiRules({ parser, plugin: ts, projectRules: { rules, recommended }, root: import.meta.dirname });
 ```
+
+`kumi init` creates the project's editable TypeScript rules under `config/eslint`, grouped by architecture, UI, reactivity, Lua and performance. A separate `config/eslint/tsconfig.json` keeps Node tooling outside the Lua program and is included in `kumi check`. Runtime boundaries resolve TypeScript symbols and paths, including aliases and reexports. The JSX rule reuses KUMI001 once for the full TypeScript program, including imported row components. CLI output and the editor use the same diagnostics.
+
+Errors enforce concrete architecture and native contracts. Warnings cover scalar keyed membership and selected temporary collection work in frequent event handlers. A fresh array does not prove a full row remount or a stutter. Constant lists, changing object payloads, user methods with native-like names, optional GUIDs and positive IDs are valid. Native layout, secure inputs, viewport geometry and forwarded bindings remain explicit. Use CSS variables for settings-driven presentation sizes; a generic number type alone does not establish a settings origin.
+
+Older projects can keep the existing `kumiRules({ parser, plugin: ts })` preset. To adopt local rules, copy `config/eslint` from a new project, add its `@typescript-eslint/utils` tooling dependency and pass `projectRules` as above. Put project-specific AST rules under `config/eslint/project` and register them locally. Each new hard rule should be checked against a realistic invalid case and its nearest valid counterpart.
 
 | Rule | Why |
 | --- | --- |
