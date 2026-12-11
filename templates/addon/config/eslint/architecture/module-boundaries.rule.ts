@@ -12,10 +12,14 @@ const forbidden: Readonly<Record<string, readonly string[]>> = {
 
 function location(path: string) {
     const parts = path.split("/");
-    const index = parts.findIndex(part => layers.has(part));
-    return { feature: parts[0] === "src" && parts[1] === "modules" ? parts[2] : undefined,
-        layer: index < 0 ? undefined : parts[index], shared: parts[1] === "shared",
-        app: parts[1] === "app", manifest: /\.module\.tsx?$/.test(path) };
+    const index = parts.findIndex((part) => layers.has(part));
+    return {
+        feature: parts[0] === "src" && parts[1] === "modules" ? parts[2] : undefined,
+        layer: index < 0 ? undefined : parts[index],
+        shared: parts[1] === "shared",
+        app: parts[1] === "app",
+        manifest: /\.module\.tsx?$/.test(path),
+    };
 }
 
 export default createRule({
@@ -36,12 +40,23 @@ export default createRule({
         const analysis = analyze(context);
         const source = location(projectPath(context));
 
-        function inspect(node: TSESTree.ImportDeclaration | TSESTree.ExportNamedDeclaration | TSESTree.ExportAllDeclaration) {
+        function inspect(
+            node: TSESTree.ImportDeclaration | TSESTree.ExportNamedDeclaration | TSESTree.ExportAllDeclaration,
+        ) {
             if (node.source === null || node.source === undefined || typeof node.source.value !== "string") return;
-            const typeOnly = node.type === "ImportDeclaration" ? node.importKind === "type"
-                || node.specifiers.length > 0 && node.specifiers.every(specifier => specifier.type === "ImportSpecifier" && specifier.importKind === "type")
-                : node.exportKind === "type" || node.type === "ExportNamedDeclaration" && node.specifiers.length > 0
-                    && node.specifiers.every(specifier => specifier.type === "ExportSpecifier" && specifier.exportKind === "type");
+            const typeOnly =
+                node.type === "ImportDeclaration"
+                    ? node.importKind === "type" ||
+                      (node.specifiers.length > 0 &&
+                          node.specifiers.every(
+                              (specifier) => specifier.type === "ImportSpecifier" && specifier.importKind === "type",
+                          ))
+                    : node.exportKind === "type" ||
+                      (node.type === "ExportNamedDeclaration" &&
+                          node.specifiers.length > 0 &&
+                          node.specifiers.every(
+                              (specifier) => specifier.type === "ExportSpecifier" && specifier.exportKind === "type",
+                          ));
             if (typeOnly) return;
             const specifier = node.source.value;
             if (specifier.includes("node_modules/") || /^@overmvp\/kumi\//.test(specifier)) {
@@ -55,9 +70,19 @@ export default createRule({
                 context.report({ node: node.source, messageId: "shared" });
             } else if (target.feature !== undefined && source.feature !== target.feature && !target.manifest) {
                 context.report({ node: node.source, messageId: "feature" });
-            } else if (source.feature !== undefined && source.feature === target.feature && !source.manifest
-                && source.layer !== undefined && target.layer !== undefined && forbidden[source.layer]?.includes(target.layer)) {
-                context.report({ node: node.source, messageId: "layer", data: { source: source.layer, target: target.layer } });
+            } else if (
+                source.feature !== undefined &&
+                source.feature === target.feature &&
+                !source.manifest &&
+                source.layer !== undefined &&
+                target.layer !== undefined &&
+                forbidden[source.layer]?.includes(target.layer)
+            ) {
+                context.report({
+                    node: node.source,
+                    messageId: "layer",
+                    data: { source: source.layer, target: target.layer },
+                });
             }
         }
 
