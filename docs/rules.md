@@ -13,7 +13,7 @@ import parser from "@typescript-eslint/parser";
 import { kumiRules } from "@overmvp/kumi/eslint.mjs";
 import { rules, recommended } from "./config/eslint/index.ts";
 
-export default kumiRules({ parser, plugin: ts, projectRules: { rules, recommended }, root: import.meta.dirname });
+export default kumiRules({ formatting: false, parser, plugin: ts, projectRules: { rules, recommended }, root: import.meta.dirname });
 ```
 
 `kumi init` creates the project's editable TypeScript rules under `config/eslint`, grouped by architecture, UI, reactivity, Lua and performance. A separate `config/eslint/tsconfig.json` keeps Node tooling outside the Lua program and is included in `kumi check`. Runtime boundaries resolve TypeScript symbols and paths, including aliases and reexports. The JSX rule reuses KUMI001 once for the full TypeScript program, including imported row components. CLI output and the editor use the same diagnostics.
@@ -21,6 +21,12 @@ export default kumiRules({ parser, plugin: ts, projectRules: { rules, recommende
 Errors enforce concrete architecture and native contracts. Warnings cover scalar keyed membership and selected temporary collection work in frequent event handlers. A fresh array does not prove a full row remount or a stutter. Constant lists, changing object payloads, user methods with native-like names, optional GUIDs and positive IDs are valid. Native layout, secure inputs, viewport geometry and forwarded bindings remain explicit. Use CSS variables for settings-driven presentation sizes; a generic number type alone does not establish a settings origin.
 
 Older projects can keep the existing `kumiRules({ parser, plugin: ts })` preset. To adopt local rules, copy `config/eslint` from a new project, add its `@typescript-eslint/utils` tooling dependency and pass `projectRules` as above. Put project-specific AST rules under `config/eslint/project` and register them locally. Each new hard rule should be checked against a realistic invalid case and its nearest valid counterpart.
+
+## Code formatting
+
+New projects pin Prettier and use `npm run format` (`kumi format`) to write formatting, and `npm run format:check` (`kumi format --check`) to verify it. TypeScript, TSX, CSS/SCSS, JSON and tooling share `.prettierrc.json`: four spaces, double quotes, 120 columns, LF, semicolons and trailing commas. Embedded source strings are preserved. `.prettierignore` excludes generated output, generated art metadata and design/docs. Editor settings use the same local formatter on save.
+
+Use `formatting: false` with `kumiRules` when Prettier owns layout. Architecture, reactive JSX and native API rules stay enabled. Projects with `.prettierrc.json` get a read-only formatting gate in `kumi check`; `--types-only` skips it. Projects without that config keep the existing check behavior and legacy ESLint layout rules. The formatter runs separately rather than once inside every ESLint rule invocation.
 
 | Rule | Why |
 | --- | --- |

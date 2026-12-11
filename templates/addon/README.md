@@ -6,13 +6,16 @@ A World of Warcraft addon built with [Kumi](https://github.com/OverMVP/kumi): Ty
 
 ```powershell
 npm install
-npm run format                     # apply TypeScript and TSX layout fixes
+npm run format                     # format TS/TSX, CSS/SCSS, JSON and tooling
+npm run format:check               # check formatting without writing
 npm run check                      # types, styles, routes, project rules and formatting
 npm run build -- --target forever  # or --target retail
 npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
 ```
 
 `check` and `build` need the WoW API documentation export in `KUMI_WOW_DOCS`. Link once; after that `npm run build` and `/reload` in the game.
+
+Prettier is pinned locally. `.prettierrc.json` uses four spaces, double quotes, a 120-column target and LF line endings. `.prettierignore` excludes generated output and design/docs. VS Code settings enable formatting on save for supported code files. ESLint keeps semantic rules; Prettier owns layout. `kumi check` also runs the read-only formatting gate when `.prettierrc.json` is present.
 
 In the game, type `/__ADDON_SLASH__` to open the window.
 

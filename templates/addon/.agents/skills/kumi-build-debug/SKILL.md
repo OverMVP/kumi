@@ -7,6 +7,8 @@ description: Run, build and debug a Kumi addon - check, build, link to the game,
 
 ```powershell
 npm run check
+npm run format                     # format source and tooling with Prettier
+npm run format:check               # check formatting without writing
 npm run build -- --target forever
 npm run link -- "<game>/_forever_/Interface/AddOns"   # once
 ```

@@ -34,16 +34,26 @@ export function GreetingHud() {
     return (
         <div className={styles.hud} anchor={anchor} shown={showHud} opacity={computed(() => opacity.value / 100)}>
             <div className={styles.hudHeader}>
-                <button unstyled className={styles.grip} ariaLabel="Move" onMove={move} onMoveEnd={drop}
+                <button
+                    unstyled
+                    className={styles.grip}
+                    ariaLabel="Move"
+                    onMove={move}
+                    onMoveEnd={drop}
                     onMoveCancel={() => {
                         dragging.value = undefined;
-                    }}>
+                    }}
+                >
                     <Glyph name="Grip" />
                 </button>
                 <span className={styles.hudTitle} value="__ADDON_NAME__" />
-                <Button className={styles.iconButton} accessibleLabel="Settings" onClick={() => {
-                    window.toggle();
-                }}>
+                <Button
+                    className={styles.iconButton}
+                    accessibleLabel="Settings"
+                    onClick={() => {
+                        window.toggle();
+                    }}
+                >
                     <Glyph name="Gear" />
                 </Button>
             </div>

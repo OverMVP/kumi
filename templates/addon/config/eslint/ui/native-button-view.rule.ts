@@ -14,7 +14,12 @@ export default createRule({
         const analysis = analyze(context);
 
         function unwrap(node: ts.Expression): ts.Expression {
-            while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
+            while (
+                ts.isParenthesizedExpression(node) ||
+                ts.isAsExpression(node) ||
+                ts.isSatisfiesExpression(node) ||
+                ts.isNonNullExpression(node)
+            ) {
                 node = node.expression;
             }
             return node;
@@ -39,11 +44,16 @@ export default createRule({
         }
 
         function viewFunction(node: ts.Node) {
-            if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) return node;
+            if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node))
+                return node;
             const symbol = analysis.original(analysis.checker.getSymbolAtLocation(node));
             const declaration = symbol?.valueDeclaration;
             if (declaration !== undefined && ts.isFunctionDeclaration(declaration)) return declaration;
-            if (declaration !== undefined && ts.isVariableDeclaration(declaration) && declaration.initializer !== undefined) {
+            if (
+                declaration !== undefined &&
+                ts.isVariableDeclaration(declaration) &&
+                declaration.initializer !== undefined
+            ) {
                 const initializer = unwrap(declaration.initializer);
                 if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) return initializer;
             }
@@ -52,18 +62,34 @@ export default createRule({
         return {
             JSXOpeningElement(node) {
                 const contract = analysis.exported("@kumi/wow", "NativeButtonProps");
-                const expected = contract === undefined ? undefined : analysis.checker.getDeclaredTypeOfSymbol(contract).getProperty("view");
-                const signatures = analysis.checker.getSignaturesOfType(analysis.type(node.name), ts.SignatureKind.Call);
-                if (expected === undefined || !signatures.some(signature => {
-                    const parameter = signature.parameters[0];
-                    if (parameter === undefined) return false;
-                    const props = analysis.checker.getTypeOfSymbolAtLocation(parameter, analysis.toTs(node));
-                    return props.getProperty("view") === expected;
-                })) return;
-                const attribute = node.attributes.find(item => item.type === "JSXAttribute"
-                    && item.name.type === "JSXIdentifier" && item.name.name === "view");
-                if (attribute?.type !== "JSXAttribute" || attribute.value?.type !== "JSXExpressionContainer"
-                    || attribute.value.expression.type === "JSXEmptyExpression") return;
+                const expected =
+                    contract === undefined
+                        ? undefined
+                        : analysis.checker.getDeclaredTypeOfSymbol(contract).getProperty("view");
+                const signatures = analysis.checker.getSignaturesOfType(
+                    analysis.type(node.name),
+                    ts.SignatureKind.Call,
+                );
+                if (
+                    expected === undefined ||
+                    !signatures.some((signature) => {
+                        const parameter = signature.parameters[0];
+                        if (parameter === undefined) return false;
+                        const props = analysis.checker.getTypeOfSymbolAtLocation(parameter, analysis.toTs(node));
+                        return props.getProperty("view") === expected;
+                    })
+                )
+                    return;
+                const attribute = node.attributes.find(
+                    (item) =>
+                        item.type === "JSXAttribute" && item.name.type === "JSXIdentifier" && item.name.name === "view",
+                );
+                if (
+                    attribute?.type !== "JSXAttribute" ||
+                    attribute.value?.type !== "JSXExpressionContainer" ||
+                    attribute.value.expression.type === "JSXEmptyExpression"
+                )
+                    return;
                 const view = viewFunction(analysis.toTs(attribute.value.expression));
                 if (view?.body === undefined) return;
                 const kinds: (string | undefined)[] = [];
@@ -76,7 +102,7 @@ export default createRule({
                     }
                     ts.forEachChild(view.body, returns);
                 }
-                if (kinds.some(kind => kind !== undefined && kind !== "button")) {
+                if (kinds.some((kind) => kind !== undefined && kind !== "button")) {
                     context.report({ node: attribute.value, messageId: "root" });
                 }
             },

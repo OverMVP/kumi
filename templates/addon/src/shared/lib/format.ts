@@ -4,7 +4,7 @@ export function formatDuration(seconds: number): string {
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
     const rest = total % 60;
-    const pad = (value: number) => value < 10 ? "0" + String(value) : String(value);
+    const pad = (value: number) => (value < 10 ? "0" + String(value) : String(value));
     return hours > 0 ? String(hours) + ":" + pad(minutes) + ":" + pad(rest) : String(minutes) + ":" + pad(rest);
 }
 

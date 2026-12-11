@@ -31,7 +31,7 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 
 ## Checks
 
-Run `npm run format` to apply the shared TypeScript and TSX layout fixes. Run `npm run check` and `npm run build -- --target forever` after every change. Kumi reports failures with their source location when available.
+Run `npm run format` for Prettier formatting of TS/TSX, CSS/SCSS, JSON and tooling. `npm run format:check` checks without writing, and `npm run check` includes that gate alongside types and semantic ESLint rules. Generated files and design/docs follow `.prettierignore`. Keep the formatter version pinned and the shared four-space, 120-column, double-quote, LF configuration. Run `npm run build -- --target forever` when a build is requested. Kumi reports failures with their source location when available.
 
 ## Skills
 

@@ -5,7 +5,13 @@ import { Button } from "../../../shared/ui/Button";
 import { Choice } from "../../../shared/ui/Choice";
 import { Slider } from "../../../shared/ui/Slider";
 import { Toggle } from "../../../shared/ui/Toggle";
-import { GREETING_DEFAULTS, OPACITY_RANGE, useGreetingStore, type GreetingSettings as Settings, type GreetingStyle } from "../model/greeting.store";
+import {
+    GREETING_DEFAULTS,
+    OPACITY_RANGE,
+    useGreetingStore,
+    type GreetingSettings as Settings,
+    type GreetingStyle,
+} from "../model/greeting.store";
 
 const STYLES: readonly { value: GreetingStyle; label: string }[] = [
     { value: "friendly", label: "Friendly" },
@@ -16,7 +22,10 @@ const STYLES: readonly { value: GreetingStyle; label: string }[] = [
 function validate(this: void, values: Readonly<Settings>): readonly FormIssue[] {
     const issues: FormIssue[] = [];
     if (values.opacity < OPACITY_RANGE.min || values.opacity > OPACITY_RANGE.max) {
-        issues.push({ path: ["opacity"], message: "Opacity must be between " + OPACITY_RANGE.min + " and " + OPACITY_RANGE.max + "." });
+        issues.push({
+            path: ["opacity"],
+            message: "Opacity must be between " + OPACITY_RANGE.min + " and " + OPACITY_RANGE.max + ".",
+        });
     }
     return issues;
 }
@@ -45,12 +54,22 @@ export function GreetingSettings() {
                     </div>
                     <div className={styles.row}>
                         <span className={styles.rowLabel} value="Opacity" />
-                        <Slider {...form.register("opacity")} label="Opacity" min={OPACITY_RANGE.min} max={OPACITY_RANGE.max} step={5} />
+                        <Slider
+                            {...form.register("opacity")}
+                            label="Opacity"
+                            min={OPACITY_RANGE.min}
+                            max={OPACITY_RANGE.max}
+                            step={5}
+                        />
                     </div>
                     <span className={styles.hint} value={status} />
-                    <Button label="Reset panel" onClick={() => {
-                        greeting.resetHud(); form.revert();
-                    }} />
+                    <Button
+                        label="Reset panel"
+                        onClick={() => {
+                            greeting.resetHud();
+                            form.revert();
+                        }}
+                    />
                 </div>
             )}
         </Form>

@@ -1,22 +1,24 @@
 {
-  "name": "__PROJECT_NAME__",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "typecheck": "kumi check --types-only",
-    "lint": "eslint src config/eslint",
-    "format": "eslint --fix --fix-type layout src",
-    "check": "kumi check",
-    "build": "kumi build",
-    "link": "kumi link"
-  },
-  "devDependencies": {
-    "__KUMI_PACKAGE__": "__KUMI_VERSION__",
-    "@typescript-eslint/eslint-plugin": "8.72.2",
-    "@typescript-eslint/parser": "8.72.2",
-    "@typescript-eslint/utils": "8.72.2",
-    "eslint": "10.14.0",
-    "typescript": "6.0.2"
-  }
+    "name": "__PROJECT_NAME__",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "typecheck": "kumi check --types-only",
+        "lint": "eslint src config/eslint",
+        "format": "kumi format",
+        "check": "kumi check",
+        "build": "kumi build",
+        "link": "kumi link",
+        "format:check": "kumi format --check"
+    },
+    "devDependencies": {
+        "__KUMI_PACKAGE__": "__KUMI_VERSION__",
+        "@typescript-eslint/eslint-plugin": "8.72.2",
+        "@typescript-eslint/parser": "8.72.2",
+        "@typescript-eslint/utils": "8.72.2",
+        "eslint": "10.14.0",
+        "typescript": "6.0.2",
+        "prettier": "3.7.4"
+    }
 }
