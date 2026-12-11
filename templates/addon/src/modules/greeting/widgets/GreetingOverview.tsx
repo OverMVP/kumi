@@ -12,7 +12,10 @@ export function GreetingOverview() {
         <div className={styles.overview}>
             <GreetingCard message={message} money={money} waves={waves} notice={notice} />
             <Button primary label="Wave" onClick={greeting.wave} />
-            <span className={styles.hint} value="Drag the grip on the panel to move it. Type /__ADDON_SLASH__ to open this window." />
+            <span
+                className={styles.hint}
+                value="Drag the grip on the panel to move it. Type /__ADDON_SLASH__ to open this window."
+            />
         </div>
     );
 }

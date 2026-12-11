@@ -18,10 +18,17 @@ export default createRule({
                 const name = memberName(node);
                 if (name !== "length" && name !== "size") return false;
                 const declaration = analysis.symbol(node.property)?.declarations?.[0];
-                if (declaration === undefined || !analysis.program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+                if (
+                    declaration === undefined ||
+                    !analysis.program.isSourceFileDefaultLibrary(declaration.getSourceFile())
+                )
+                    return false;
                 const receiver = analysis.type(node.object);
-                if (name === "length") return analysis.checker.isArrayType(receiver) && !analysis.checker.isTupleType(receiver)
-                    || (receiver.flags & ts.TypeFlags.String) !== 0;
+                if (name === "length")
+                    return (
+                        (analysis.checker.isArrayType(receiver) && !analysis.checker.isTupleType(receiver)) ||
+                        (receiver.flags & ts.TypeFlags.String) !== 0
+                    );
                 return ["Map", "ReadonlyMap", "Set", "ReadonlySet"].includes(receiver.getSymbol()?.name ?? "");
             }
             if (node.type === "LogicalExpression" && node.operator === "??") {
@@ -36,13 +43,19 @@ export default createRule({
             else if (emptyCapable(node)) context.report({ node, messageId: "empty" });
         }
         return {
-            IfStatement: node => check(node.test),
-            WhileStatement: node => check(node.test),
-            DoWhileStatement: node => check(node.test),
-            ForStatement: node => { if (node.test !== null) check(node.test); },
-            ConditionalExpression: node => check(node.test),
-            UnaryExpression: node => { if (node.operator === "!") check(node.argument); },
-            LogicalExpression: node => { if (node.operator !== "??") check(node.left); },
+            IfStatement: (node) => check(node.test),
+            WhileStatement: (node) => check(node.test),
+            DoWhileStatement: (node) => check(node.test),
+            ForStatement: (node) => {
+                if (node.test !== null) check(node.test);
+            },
+            ConditionalExpression: (node) => check(node.test),
+            UnaryExpression: (node) => {
+                if (node.operator === "!") check(node.argument);
+            },
+            LogicalExpression: (node) => {
+                if (node.operator !== "??") check(node.left);
+            },
         };
     },
 });

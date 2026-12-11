@@ -33,8 +33,10 @@ export function prepareStyles(workspace, addonName) {
         ? readStyleBreakpoints(readCss(breakpointsSource))
         : new Map([[0, "base"]]);
     const breakpointValues = Object.fromEntries([...breakpoints].map(([width, name]) => [name, width]));
-    writeGenerated(join(styles, "shared", "styles", "breakpoints.ts"),
-        "export default " + JSON.stringify(breakpointValues) + " as const;\n");
+    writeGenerated(
+        join(styles, "shared", "styles", "breakpoints.ts"),
+        "export default " + JSON.stringify(breakpointValues) + " as const;\n",
+    );
 
     const styleOutputs = new Map();
     const typeOutputs = new Set();
@@ -44,14 +46,19 @@ export function prepareStyles(workspace, addonName) {
         const path = join(entry.parentPath, entry.name);
         const localPath = relative(source, path);
         const output = localPath.replace(/\.module\.(css|scss)$/u, ".ts");
-        if (styleOutputs.has(output)) throw new Error(`Style modules ${styleOutputs.get(output)} and ${path} have the same import name`);
+        if (styleOutputs.has(output))
+            throw new Error(`Style modules ${styleOutputs.get(output)} and ${path} have the same import name`);
         styleOutputs.set(output, path);
         const classes = compileLocalStyleModule(readCss(path), breakpoints, tokens);
         prepareCssMaskImages(classes, addonName, styleMaskAssets);
         const implementation = join(styles, output);
-        writeGenerated(implementation,
+        writeGenerated(
+            implementation,
             'import type { StyleClass } from "@kumi/core";\n' +
-            "export default " + JSON.stringify(classes, null, 2) + " satisfies Record<string, StyleClass>;\n");
+                "export default " +
+                JSON.stringify(classes, null, 2) +
+                " satisfies Record<string, StyleClass>;\n",
+        );
         const declaration = join(styleTypes, localPath.replace(/\.module\.(css|scss)$/u, ".module.d.$1.ts"));
         const specifier = relative(dirname(declaration), implementation).replaceAll("\\", "/").slice(0, -3);
         writeGenerated(declaration, styleTypeHeader + `export { default } from ${JSON.stringify(specifier)};\n`);
@@ -61,7 +68,8 @@ export function prepareStyles(workspace, addonName) {
         for (const entry of readdirSync(styleTypes, { recursive: true, withFileTypes: true })) {
             if (!entry.isFile() || !/\.module\.d\.(css|scss)\.ts$/u.test(entry.name)) continue;
             const declaration = join(entry.parentPath, entry.name);
-            if (!typeOutputs.has(declaration) && readFileSync(declaration, "utf8").startsWith(styleTypeHeader)) unlinkSync(declaration);
+            if (!typeOutputs.has(declaration) && readFileSync(declaration, "utf8").startsWith(styleTypeHeader))
+                unlinkSync(declaration);
         }
     }
     return { styleVariables: tokens, styleMaskAssets };
@@ -83,6 +91,15 @@ function projectTool(workspace, packageName, command) {
     return join(dirname(file), entry);
 }
 
+/** Use the project's pinned formatter; generated code is excluded by its local ignore file. */
+export function formatAddon(workspace, args, run) {
+    if (!existsSync(join(workspace, "kumi.config.ts"))) {
+        throw new Error("Run kumi format from the addon root containing kumi.config.ts");
+    }
+    const { values } = parseArgs({ args, options: { check: { type: "boolean" } } });
+    run(process.execPath, [projectTool(workspace, "prettier", "prettier"), values.check ? "--check" : "--write", "."]);
+}
+
 export async function checkAddon(workspace, args, pack, run) {
     const { values } = parseArgs({ args, options: { "types-only": { type: "boolean" } } });
     const project = await readProject(workspace);
@@ -91,12 +108,17 @@ export async function checkAddon(workspace, args, pack, run) {
     const ts = createRequire(join(workspace, "package.json"))("typescript");
     const { diagnostics, reactive } = addonTypeDiagnostics(ts, workspace, !values["types-only"]);
     if (diagnostics.length || reactive.length) {
-        const host = { getCurrentDirectory: () => workspace, getCanonicalFileName: path => path, getNewLine: () => "\n" };
+        const host = {
+            getCurrentDirectory: () => workspace,
+            getCanonicalFileName: (path) => path,
+            getNewLine: () => "\n",
+        };
         if (diagnostics.length) console.error(ts.formatDiagnostics(diagnostics, host).trimEnd());
         for (const issue of reactive) console.error(issue);
         return false;
     }
     if (!values["types-only"]) {
+        if (existsSync(join(workspace, ".prettierrc.json"))) formatAddon(workspace, ["--check"], run);
         const targets = existsSync(join(workspace, "config", "eslint")) ? ["src", "config/eslint"] : ["src"];
         run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "eslint", "eslint"), ...targets]);
     }
@@ -104,7 +126,10 @@ export async function checkAddon(workspace, args, pack, run) {
 }
 
 export async function buildAddon(workspace, args, pack) {
-    const { values } = parseArgs({ args, options: { target: { type: "string" }, toc: { type: "string" }, mode: { type: "string" } } });
+    const { values } = parseArgs({
+        args,
+        options: { target: { type: "string" }, toc: { type: "string" }, mode: { type: "string" } },
+    });
     const target = values.target ?? "retail";
     const mode = values.mode ?? "release";
     if (target !== "retail" && target !== "forever") throw new Error("Expected --target retail or --target forever");

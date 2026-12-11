@@ -22,7 +22,7 @@ export const rules = {
     "ref-shape-test": refShapeTest,
     "retained-job-key": retainedJobKey,
     "unused-source": unusedSource,
-    "truthiness": truthiness,
+    truthiness: truthiness,
     "boolean-conversion": booleanConversion,
     "reactive-jsx": reactiveJsx,
     "native-button-view": nativeButtonView,

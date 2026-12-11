@@ -18,8 +18,19 @@ interface SliderProps {
 /** A range slider. The app theme draws its track and thumb. */
 export function Slider(props: SliderProps) {
     return (
-        <input type="range" hideLabel className={styles.slider} label={props.label} min={props.min} max={props.max} step={props.step}
-            value={props.value} disabled={props.disabled} nodeRef={focusNodeRef<"range">(props.ref)}
-            onChange={props.onChange} onCommit={props.onBlur} />
+        <input
+            type="range"
+            hideLabel
+            className={styles.slider}
+            label={props.label}
+            min={props.min}
+            max={props.max}
+            step={props.step}
+            value={props.value}
+            disabled={props.disabled}
+            nodeRef={focusNodeRef<"range">(props.ref)}
+            onChange={props.onChange}
+            onCommit={props.onBlur}
+        />
     );
 }

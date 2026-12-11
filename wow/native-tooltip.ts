@@ -1,4 +1,6 @@
 import { ok } from "../src/result";
+import type { TooltipLine } from "../src/elements";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
 import type { Cancel } from "../src/scheduler";
 import { clock } from "./clock";
 import { anchorNativeRegion } from "./native-placement";
@@ -48,7 +50,7 @@ export function createNativeTooltipPort(this: void): ElementTooltipPort {
                         }
                     } else {
                         const text = typeof content === "string" ? content
-                            : content.map(line => typeof line === "string" ? line : line.text ?? "").join("\n");
+                            : (content as OwnedReadonlyArray<TooltipLine>).map(line => typeof line === "string" ? line : line.text ?? "").join("\n");
                         if (text === "") { hide(); return; }
                         native!.SetText(text);
                     }

@@ -15,7 +15,8 @@ export default createRule({
         return {
             Decorator(node) {
                 const expression = node.expression;
-                if (expression.type !== "CallExpression" || !analysis.isSdk(expression.callee, "@kumi/core", "Module")) return;
+                if (expression.type !== "CallExpression" || !analysis.isSdk(expression.callee, "@kumi/core", "Module"))
+                    return;
                 if (!/^src\/(app|modules)\/.+\.module\.tsx?$/.test(path)) {
                     context.report({ node, messageId: "location" });
                 }

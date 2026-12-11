@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Code formatter.** New projects pin Prettier and include shared formatting/editor settings. `kumi format` writes formatting; `kumi format --check` verifies it, also through `kumi check` when the project has `.prettierrc.json`. The `kumiRules` option `formatting: false` leaves layout to Prettier while keeping semantic lint rules active.
+
 - New addon projects include editable TypeScript ESLint rules under `config/eslint`, a separate tooling typecheck and symbol-aware architecture, native API, JSX/CSS, reactive and Lua checks. The JSX rule reuses KUMI001 across the full program; older projects retain their existing preset until opting into local rules.
 - `readUnitRange` / `drawUnitRangeAlpha` and the raid marker helpers forward restricted client values into native paint operations. `readUnitThreatDetails` returns readable raw, scaled and lead percentages without UI rounding.
 - `SecureGroupHeader.visitButtons` visits prepared hidden buttons as well as visible units. `NativeWindowSkin.editBox` applies caller-supplied input surfaces, text and optional rim replacement with the skin's existing restoration.
