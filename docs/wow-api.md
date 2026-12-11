@@ -120,6 +120,12 @@ Set one anchor with `anchorNativeRegion(region, point, target, relative, x, y)`,
 
 `createRoundedTextures` and `createLocaleFont` from `@kumi/wow` build the theme's textures and fonts. See `src/shared/api/native-art.ts` in a new project.
 
+## Nameplate replacement
+
+When a HUD takes over a complete plate, pass the supported client event names as `stockEventCatalog` on the `createNameplatesDriver` adapter. The driver snapshots registrations before clearing the Blizzard UnitFrame and cast bar. It keeps target events and restores native aura events while either replacement list is unavailable. Omit the catalog for selective suppression of health and identity events.
+
+Use a catalog that covers the client build. Filtering with `supportedFrameEvents` drops unsupported names but cannot discover new ones. The first claim of each physical frame scans the catalog. Later claims check registrations found on that frame and conditional unit and player events. On reuse, the driver restores missing global registrations and leaves the new owner's unit filters alone.
+
 ## Native aura displays
 
 Create an aura display with `createAuraContainer` when the client provides `CustomAuraContainerTemplate`. Give it a plain JSX host and declarative filter strings such as `HELPFUL` and `HARMFUL|PLAYER`. The native container owns aura subscriptions and button layout. Use `setGroupEnabled` for group visibility and `setPlacement` for changes to the authored anchor and growth directions outside combat.

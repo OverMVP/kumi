@@ -2,6 +2,7 @@ import { ownedArray, ownedMap, ownedSet, type OwnedReadonlyArray } from "../src/
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import { batch, readonly, ref, type SignalRef } from "../state";
+import { canWriteRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { useEvent } from "./hooks";
 import { observeNameplateDriver } from "./nameplate-driver";
@@ -26,6 +27,8 @@ export interface NameplatesDriverSlot<Identity> {
 }
 
 export interface NameplatesDriverAdapter<Identity, Slot extends NameplatesDriverSlot<Identity>, Data> {
+    /** Complete client event catalog for an exclusive stock takeover when replacement layers are ready. */
+    readonly stockEventCatalog?: readonly string[];
     createSlot(this: void, index: number): Slot;
     readIdentity(this: void, unit: string): Result<Identity>;
     readVisualData(this: void, unit: string): Result<Data>;
@@ -258,6 +261,9 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         blockedSlots.delete(index);
         if (frame === undefined) frames.delete(index);
         else {
+            if (adapter.stockEventCatalog !== undefined) protect(() => {
+                if (canWriteRegion(frame)) frame.SetFlattensRenderLayers?.(true);
+            });
             frames.set(index, frame);
             queueAttachments();
         }
@@ -289,7 +295,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             reject(host, "Restore opacity hold: " + repaired.reason);
             const restored = release(unit);
             if (!restored.ok) scope?.nextTick(() => restored);
-        });
+        }, adapter.stockEventCatalog);
         if (!snapshot.ok) {
             reject(host, "Snapshot: " + snapshot.reason);
             if (!parkSlot(slot.index, frame, host)) return "blockedSlot" as const;
