@@ -2,12 +2,13 @@ import type { RuntimeScope } from "../src";
 import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { captureReadableFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, supportedFrameEvents, type FrameEventSnapshot } from "./frame-events";
+import { holdPlateEvents, releasePlateEvents, type PlateEventHold } from "./nameplate-events";
 import type { Frame } from "./frames";
 import { isSecret, reveal } from "./native";
 import { nameplateOwnership, sameNameplateHost,
     type NameplateAttachment, type NativeNameplate, type PaintRegion, type StockAnimation, type StockPlate } from "./nameplate-host";
 import { holdNameplateRoot, type NameplateAlphaLayer, type NameplateRootPaint } from "./nameplate-root-paint";
-import { restoreNameplateWork, suspendNameplateWork, type NameplateStockWork } from "./nameplate-stock-work";
+import { parkPlateChildren, reclaimPlateChildren, restoreNameplateWork, suspendNameplateWork, type NameplateStockWork, type ParkedPlateChildren } from "./nameplate-stock-work";
 import { protect } from "./protect";
 
 interface PaintSnapshot { readonly region: PaintRegion; readonly alpha: number }
@@ -28,6 +29,9 @@ export interface NameplateTakeover {
 
 interface NameplateTakeoverState extends NameplateTakeover {
     root?: NameplateRootPaint;
+    readonly catalog?: OwnedReadonlyArray<string>;
+    readonly rootEvents: PlateEventHold;
+    readonly castEvents: PlateEventHold;
     paint?: OwnedReadonlyArray<PaintSnapshot>;
     events?: FrameEventSnapshot;
     eventsPending?: true;
@@ -35,6 +39,7 @@ interface NameplateTakeoverState extends NameplateTakeover {
     readonly auras: ListPaint;
     readonly control: ListPaint;
     readonly cast: ListPaint;
+    readonly parked: ParkedPlateChildren;
     readonly auraWork: NameplateStockWork;
     readonly castWork: NameplateStockWork;
 }
@@ -128,10 +133,13 @@ function restoreListPaint(saved: ListPaint, onlyMuted = false): Result<void> {
 
 function restoreLayer(saved: NameplateTakeoverState, kind: NameplatePaintLayer, owned: boolean, reused = false): Result<void> {
     const state = saved[kind];
+    const events = kind === "cast" ? releasePlateEvents(saved.castEvents, owned)
+        : owned && saved.rootEvents.nativeAuras === false && saved.catalog !== undefined
+            ? holdPlateEvents(saved.rootEvents, saved.host.stock, saved.catalog, true, true) : ok(undefined);
     const paint = restoreListPaint(state, reused);
     const work = kind === "cast" ? restoreNameplateWork(saved.host.stock, "cast", saved.castWork, owned)
         : restoreNameplateWork(saved.host.stock, "auras", saved.auraWork, owned);
-    const result = paint.ok ? work : paint;
+    const result = !events.ok ? events : paint.ok ? work : paint;
     state.restorePending = result.ok ? undefined : true;
     return result;
 }
@@ -194,6 +202,20 @@ export function muteNameplateLayer(this: void, takeover: NameplateTakeover, kind
                 // RefreshAuras checks child IsShown flags and keeps the stock icons ready for a restricted fallback.
                 suspendNameplateWork(saved.host.stock, "auras", saved.auraWork);
             }
+            if (saved.catalog !== undefined && saved.root !== undefined) {
+                const stock = saved.host.stock;
+                let stopped: Result<void> = ok(undefined);
+                if (kind === "cast") {
+                    const cast = reveal(stock.castBar) ?? reveal(reveal(stock.CastBarsContainer)?.castBar);
+                    if (cast !== undefined) stopped = holdPlateEvents(saved.castEvents, cast as StockPlate, saved.catalog, false);
+                } else if (saved.auras.muted && saved.control.muted && saved.rootEvents.nativeAuras === true) {
+                    stopped = holdPlateEvents(saved.rootEvents, stock, saved.catalog, true);
+                }
+                if (!stopped.ok) {
+                    const rollback = restoreLayer(saved, kind, true);
+                    return rollback.ok ? stopped : rollback;
+                }
+            }
             return painted.value;
         }
         const restored = restoreLayer(saved, kind, true);
@@ -232,11 +254,14 @@ export function restoreNameplate(this: void, takeover: NameplateTakeover): Resul
         if (isSecret(stockUnit) || (stockUnit === unit && ownership === undefined)) return fail("Nameplate ownership is restricted");
         const owned = ownership === true;
         const reused = !owned && stockUnit !== undefined;
+        const restoredRoot = releasePlateEvents(saved.rootEvents, owned);
+        if (!restoredRoot.ok) return restoredRoot;
+        const children = reclaimPlateChildren(stock, saved.parked);
         const cast = restoreLayer(saved, "cast", owned, reused);
         const auras = restoreLayer(saved, "auras", owned, reused);
         const control = restoreLayer(saved, "control", owned, reused);
         const paint = saved.paint === undefined ? ok(undefined) : restorePaint(saved.paint, reused);
-        let failure = !cast.ok ? cast : !auras.ok ? auras : !control.ok ? control : paint;
+        let failure = !children.ok ? children : !cast.ok ? cast : !auras.ok ? auras : !control.ok ? control : paint;
         if (owned && saved.animations !== undefined) for (const item of saved.animations) {
             if (item.playing && reveal(item.animation.IsPlaying()) === false) {
                 const resumed = protect(() => item.animation.Play());
@@ -275,10 +300,12 @@ function rootLayers(stock: StockPlate): Result<OwnedReadonlyArray<NameplateAlpha
 
 /** Prepare a stock takeover without hiding the stock visual yet. */
 export function snapshotNameplate(this: void, host: NativeNameplate, attachment: NameplateAttachment, scope: RuntimeScope | undefined,
-    lost: (this: void) => void): Result<NameplateTakeover> {
+    lost: (this: void) => void, catalog?: readonly string[]): Result<NameplateTakeover> {
     const read = protect(() => {
         if (!sameOwner(host)) return fail("Nameplate owner changed before replacement");
-        const saved = { host, auras: {}, control: {}, cast: {}, auraWork: {}, castWork: {} } as NameplateTakeoverState;
+        const saved = {
+            host, catalog, rootEvents: {}, castEvents: {}, parked: {}, auras: {}, control: {}, cast: {}, auraWork: {}, castWork: {},
+        } as NameplateTakeoverState;
         if (attachment === "carrier" && scope !== undefined) {
             const layers = rootLayers(host.stock);
             if (layers.ok) {
@@ -291,7 +318,18 @@ export function snapshotNameplate(this: void, host: NativeNameplate, attachment:
     return read.ok ? read.value : read;
 }
 
-function suspendEvents(saved: NameplateTakeoverState): void {
+function suspendEvents(saved: NameplateTakeoverState): Result<void> {
+    if (saved.catalog !== undefined && saved.root !== undefined) {
+        const parked = parkPlateChildren(saved.host.stock, saved.parked);
+        if (!parked.ok) return parked;
+        const nativeAuras = saved.auras.muted !== true || saved.control.muted !== true;
+        const stopped = holdPlateEvents(saved.rootEvents, saved.host.stock, saved.catalog, true, nativeAuras);
+        if (!stopped.ok) return stopped;
+        if (saved.rootEvents.snapshot !== undefined) {
+            saved.eventsPending = undefined;
+            return ok(undefined);
+        }
+    }
     const result = protect(() => {
         const captured = captureReadableFrameEvents(saved.host.stock, events ??= supportedFrameEvents(replacedEvents));
         if (!captured.ok) return captured;
@@ -309,6 +347,7 @@ function suspendEvents(saved: NameplateTakeoverState): void {
         return removed.ok ? ok(captured.value.complete) : removed;
     });
     saved.eventsPending = result.ok && result.value.ok && result.value.value ? undefined : true;
+    return ok(undefined);
 }
 
 /** Hide the replaced stock visuals after the addon surface becomes visible. */
@@ -319,8 +358,7 @@ export function suspendNameplate(this: void, takeover: NameplateTakeover): Resul
         if (saved.root !== undefined) {
             const hidden = saved.root.mute();
             if (hidden.ok) {
-                suspendEvents(saved);
-                return hidden;
+                return suspendEvents(saved);
             }
             const reverted = saved.root.restore();
             if (!reverted.ok) return reverted;
@@ -337,8 +375,7 @@ export function suspendNameplate(this: void, takeover: NameplateTakeover): Resul
             if (reveal(animation.IsPlaying()) !== false) return fail("Cannot stop Blizzard nameplate animation");
         }
         const painted = mutePaint(paint.value);
-        if (painted.ok) suspendEvents(saved);
-        return painted;
+        return painted.ok ? suspendEvents(saved) : painted;
     });
     return applied.ok ? applied.value : applied;
 }
@@ -350,8 +387,7 @@ export function refreshNameplatePaint(this: void, takeover: NameplateTakeover, e
         if (!sameOwner(saved.host)) return fail("Nameplate owner changed before refreshing paint");
         const paint = saved.root?.mute(exposed) ?? (saved.paint === undefined ? fail("Stock paint is unavailable") : mutePaint(saved.paint));
         if (!paint.ok) return paint;
-        suspendEvents(saved);
-        return paint;
+        return suspendEvents(saved);
     });
     return result.ok ? result.value : result;
 }
