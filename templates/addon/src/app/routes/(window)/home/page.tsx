@@ -1,4 +1,4 @@
-import { GreetingOverview } from "../../../../modules/greeting/widgets/GreetingOverview";
+import { GreetingOverview } from "../../../../modules/greeting/greeting.module";
 
 export const title = "Home";
 export const order = 0;

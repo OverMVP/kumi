@@ -97,7 +97,8 @@ export async function checkAddon(workspace, args, pack, run) {
         return false;
     }
     if (!values["types-only"]) {
-        run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "eslint", "eslint"), "src"]);
+        const targets = existsSync(join(workspace, "config", "eslint")) ? ["src", "config/eslint"] : ["src"];
+        run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "eslint", "eslint"), ...targets]);
     }
     return true;
 }

@@ -123,7 +123,7 @@ export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
 export { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinGlyph, type NativeSkinSurface, type NativeSkinText,
-    type NativeWindowSkin } from "./native-window-skin";
+    type NativeWindowSkin, type NativeSkinEditBox } from "./native-window-skin";
 export type { NativeButtonChromeOptions, NativeButtonChromeStyle } from "./native-button-chrome";
 export type { NativeControlPlacement } from "./native-control-placement";
 export { visitNativeFramePool } from "./native-frame-pool";
@@ -181,3 +181,8 @@ export const wow: WoWApi = {
         countdown: seconds => api.C_PartyInfo?.DoCountdown?.(seconds) === true,
     },
 };
+
+export { readUnitRange, drawUnitRangeAlpha, type UnitRange } from "./unit-range";
+export { readRaidMarker, hasRaidMarker, paintRaidMarker, raidMarkerTexture, type RaidMarkerIndex } from "./raid-marker";
+export { readUnitThreatDetails, type UnitThreatDetails } from "./unit-threat";
+export { createNativeTooltipPort } from "./native-tooltip";

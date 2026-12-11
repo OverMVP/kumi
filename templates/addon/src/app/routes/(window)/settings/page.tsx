@@ -1,4 +1,4 @@
-import { GreetingSettings } from "../../../../modules/greeting/widgets/GreetingSettings";
+import { GreetingSettings } from "../../../../modules/greeting/greeting.module";
 
 export const title = "Settings";
 export const order = 10;

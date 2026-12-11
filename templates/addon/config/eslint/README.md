@@ -1,0 +1,44 @@
+# Project rules
+
+These TypeScript rules are part of your project. `eslint.config.mjs` registers them through the SDK preset.
+`kumi check` typechecks both `src` and this folder, then runs ESLint. Node 24 runs the erasable TypeScript directly.
+Keep tooling imports here; these files are outside the addon's Lua input.
+
+| Rule | Default | Scope |
+| --- | --- | --- |
+| `module-boundaries` | error | Resolved runtime imports and reexports, public feature manifests and layer direction. Type-only contracts are allowed. |
+| `module-declaration` | error | SDK `@Module` belongs in `src/app` or `src/modules`, in a `*.module.ts` file. |
+| `native-api` | error | Actual SDK/native symbols and receivers, including aliases. Same-name application methods stay legal. |
+| `release-devtools` | error | Release main and configured plugin graphs. Dev entry-only imports and type contracts are allowed. Run `kumi check` after changing config to refresh plugin entries. |
+| `css-layout` | error | Proven fixed own-container geometry. Ordinary JSX layout belongs in CSS modules. |
+| `native-button-view` | error | Proven non-button roots returned from SDK native button `view` functions. Unknown custom components are not guessed. |
+| `reactive-jsx` | error | The SDK's existing KUMI001 analyzer, once per TypeScript program, including imported row components. |
+| `ref-shape-test` | error | Shape/array tests on known refs. Use `isRef`; inspecting the ref's contents remains legal. |
+| `retained-job-key` | error | Fresh object/array/new keys in actual retained frame scheduler jobs. |
+| `unused-source` | error | Discarded or unread `useNow`/`useScreenSize` results. Effect and event hooks remain legal. |
+| `truthiness` | error | Proven zero/empty domains such as array length, collection size and zero/empty fallbacks. Optional GUIDs and positive IDs are allowed. |
+| `boolean-conversion` | error | Unsupported global `Boolean` values and calls. `Number`, `String` and local names remain legal. |
+| `stable-list` | warning | Fresh scalar membership used by keyed JSX lists. Constant lists and changing object payloads are excluded. |
+| `hot-path-work` | warning | Concrete temporary array/object collections in selected frequent event callbacks. This does not predict frame time. |
+
+Use CSS variables, with pixel strings, for presentation sizes read from settings:
+
+```tsx
+<div className={styles.panel} cssVars={{ "--panel-width": followRef(() => String(settings.width) + "px") }} />
+```
+
+```css
+.panel { width: var(--panel-width, 200px); }
+```
+
+Keep native frame anchors, protected input surfaces, measured viewport coordinates and forwarding components explicit.
+The layout rule skips those cases, unknown spreads and mutable geometry. It does not infer a value's meaning from its variable name.
+Dynamic settings versus client-coordinate origins cannot be decided safely from a generic number type; review these against the component's API.
+
+Warnings are review prompts. A fresh array does not imply a full remount; stable keys can preserve rows.
+Imperative pooled animation and native readouts are legitimate. Do not prohibit all `OnUpdate`, closures or allocations.
+The Lua compiler already provides fresh classic `for (let ...)` iteration bindings.
+
+Add project-specific rules under `project/` and register them locally. Add errors only for a proven application invariant.
+For native operations without an equivalent SDK adapter, use a single-line disable with a concrete ownership/restore reason.
+Avoid file-wide suppressions. Check both the invalid case and its nearest valid counterpart through ESLint before enabling a new error.
