@@ -20,6 +20,7 @@ In the game, type `/__ADDON_SLASH__` to open the window.
 
 ```text
 kumi.config.ts            Addon name, title, SavedVariables and plugins
+config/eslint/            Editable typed project rules, registry and tooling typecheck
 src/app/                  Startup, the root module, the window and its pages
 src/modules/greeting/     A feature with every layer:
     api/                    WoW calls
