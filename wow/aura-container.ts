@@ -55,6 +55,7 @@ export interface AuraContainerGroup extends AuraContainerSlot {
 export type AuraGroupSort = "Default" | "BigDefensive" | "ExpirationOnly" | "UnitFrameDebuff" | "ImportantOnly";
 
 export interface AuraContainerOptions {
+    readonly processAura?: boolean;
     readonly anchor: Parameters<Frame["SetPoint"]>[0];
     readonly grow?: readonly ["Left" | "Right", "Up" | "Down"];
     readonly lineWidth?: number;
@@ -99,6 +100,7 @@ export interface AuraContainer {
     rebind(this: void, unit: string, filters: readonly AuraGroupFilter[], exact?: true): Result<void>;
     setGroupEnabled(this: void, key: string, enabled: boolean): Result<void>;
     /** Change native ordering without recreating buttons or reading aura records. */
+    setProcessingPolicy(this: void, enabled: boolean): Result<void>;
     setGroupSort(this: void, key: string, sort: AuraGroupSort): Result<void>;
     /** Retune existing native groups out of combat without rebuilding their buttons. */
     setFlowLayout(this: void, layout: AuraFlowLayout): Result<void>;
@@ -153,6 +155,7 @@ type NativeContainer = Frame & {
     SetFlowLayoutAnchorPoint(this: object, point: AuraContainerOptions["anchor"]): void;
     SetFlowLayoutGrowthDirection(this: object, primary: number, secondary: number): void;
     SetFlowLayoutMaximumLineSize?(this: object, width: number): void;
+    SetAuraProcessingPolicy?(this: object, policy: number, options: object): void;
     SetUnit(this: object, unit: string): void;
     SetEnabled(this: object, enabled: boolean): void;
     UpdateAllAuras?(this: object): void;
@@ -539,9 +542,24 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         retire();
         return idle;
     }
+    // Optional on older clients. Keep the native container and its frame pool across mode switches.
+    let processing = false;
+    function applyPolicy(enabled: boolean): void {
+        if (processing === enabled) return;
+        const policies = rawField<{ ProcessAura?: number; None?: number }>(api, "CustomAuraContainerAuraProcessingPolicy");
+        if (container.SetAuraProcessingPolicy === undefined || policies?.ProcessAura === undefined || policies.None === undefined) return;
+        container.SetAuraProcessingPolicy(enabled ? policies.ProcessAura : policies.None, {});
+        processing = enabled;
+    }
+    function setProcessingPolicy(this: void, enabled: boolean): Result<void> {
+        if (retired) return fail("Aura container is retired");
+        return protect(() => applyPolicy(enabled));
+    }
+
     const configured = protect(() => {
         const add = hasGroups ? container.AddAuraGroup : undefined;
         if (hasGroups && add === undefined) return undefined;
+        applyPolicy(options.processAura === true);
         container.SetUnit(initialUnit);
         if (initialUnit !== noUnit) boundUnit = initialUnit;
         if (hasGroups) {
@@ -656,7 +674,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     }
 
     const auraContainer: AuraContainer = {
-        frame: container, addSlot, activate, rebind, setGroupEnabled, setGroupSort, setFlowLayout, setFlowWidth, setPlacement, disable, retire,
+        frame: container, addSlot, activate, rebind, setGroupEnabled, setProcessingPolicy, setGroupSort, setFlowLayout, setFlowWidth, setPlacement, disable, retire,
     };
     if (defer === undefined) {
         for (const group of groups) {
