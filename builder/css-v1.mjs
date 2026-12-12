@@ -41,8 +41,15 @@ const length = numeric("length", "px", value => value >= 0);
 const signedLength = numeric("signedLength", "px", () => true);
 const positiveLength = numeric("positiveLength", "px", value => value > 0);
 const percent = new RegExp(`^${decimal}%$`);
-// A size is auto, a length, or a percentage of the parent's content box (kept as "50%" for the layout solver).
-const size = { ...length, kind: "size", parse: value => value === "auto" || percent.test(value) ? value : length.parse(value) };
+// Keep percentages as authored strings until there is a containing box to resolve them against.
+const dimension = { ...length, kind: "size", parse(value) {
+    if (percent.test(value)) {
+        const ratio = Number(value.slice(0, -1));
+        return Number.isFinite(ratio) && ratio >= 0 ? value : undefined;
+    }
+    return length.parse(value);
+} };
+const size = { ...dimension, parse: value => value === "auto" ? value : dimension.parse(value) };
 const width = { ...size, parse: value => ["fit-content", "min-content", "max-content"].includes(value) ? value : size.parse(value) };
 const number = numeric("number", "", value => value >= 0);
 const integer = numeric("integer", "", Number.isInteger);
@@ -74,10 +81,10 @@ const scalarProperties = {
     position: ["position", keywords("static", "relative", "absolute")],
     width: ["width", width],
     height: ["height", size],
-    "min-width": ["minWidth", length],
-    "max-width": ["maxWidth", length],
-    "min-height": ["minHeight", length],
-    "max-height": ["maxHeight", length],
+    "min-width": ["minWidth", dimension],
+    "max-width": ["maxWidth", dimension],
+    "min-height": ["minHeight", dimension],
+    "max-height": ["maxHeight", dimension],
     "font-size": ["fontSize", positiveLength],
     "text-align": ["textAlign", keywords("left", "center", "right")],
     "text-transform": ["textTransform", keywords("none", "uppercase", "lowercase", "capitalize")],
@@ -404,9 +411,11 @@ export function compileCssDeclarations(declarations, {
     }
 
     for (const [axis, min, max] of [["width", output.minWidth, output.maxWidth], ["height", output.minHeight, output.maxHeight]]) {
-        if (min !== undefined && max !== undefined && min > max) {
-            throw declarationError(bounds.get(`max-${axis}`), `min-${axis} (${min}px) exceeds max-${axis} (${max}px)`);
-        }
+        const invertedPixels = typeof min === "number" && typeof max === "number" && min > max;
+        const invertedPercent = typeof min === "string" && typeof max === "string" && Number(min.slice(0, -1)) > Number(max.slice(0, -1));
+        if (!invertedPixels && !invertedPercent) continue;
+        const unit = invertedPixels ? "px" : "";
+        throw declarationError(bounds.get(`max-${axis}`), `min-${axis} (${min}${unit}) exceeds max-${axis} (${max}${unit})`);
     }
     const border = output.border;
     if (border !== undefined && !state) {

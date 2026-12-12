@@ -1,10 +1,14 @@
 import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
+import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Result } from "../src/result";
+import { createFrame, type Button, type Frame } from "./frames";
 import { luaString } from "./lua-string";
-import { api, isSecret } from "./native";
+import { api, isSecret, reveal } from "./native";
+import { protect } from "./protect";
+import { registerSecureStateDriver } from "./secure-state";
 import {
-    installSecure, missingInput, namedButton, readableArray, secureFrame, secureUpdate, type SecureButton, type SecureFrame, type SecureInstallation,
-    type SecureOptions,
+    installSecure, missingInput, namedButton, readableArray, secureFrame, secureUpdate, setAttribute, type SecureButton, type SecureFrame, type SecureInstallation,
+    type SecureOptions, unlocked,
 } from "./secure-transaction";
 
 export interface SecureOverrideClick {
@@ -16,6 +20,16 @@ export interface SecureOverrideClick {
 
 export interface SecureOverrideBindingInstallation extends SecureInstallation {
     update(this: void, clicks: readonly SecureOverrideClick[]): Result<void>;
+}
+
+export interface SecureWindowClick {
+    readonly key: string;
+    readonly window: Frame;
+    readonly button: Button;
+}
+
+export interface SecureWindowShortcut extends SecureInstallation {
+    update(this: void, target?: SecureWindowClick): Result<void>;
 }
 
 interface NativeClick {
@@ -86,4 +100,85 @@ export function secureOverrideBindings(this: void, owner: SecureFrame, clicks: r
             }),
         });
     });
+}
+
+let windowShortcuts = 0;
+const combatState = "kumiwindowcombat";
+const windowRef = "kumi-shortcut-window";
+const targetRef = "kumi-shortcut-target";
+const combatHandler = `if newstate == 1 or newstate == "1" then self:ClearBindings() end`;
+const checkWindowClick = `local window = control:GetFrameRef("${windowRef}")
+local target = control:GetFrameRef("${targetRef}")
+if not window or not target then return false end
+local inside = false
+while target do
+    if not target:IsShown() then return false end
+    if target == window then inside = true end
+    target = target:GetParent()
+end
+if not inside then return false end
+return nil, true`;
+
+/** Forward a hardware key to a visible native window button. The secure combat driver clears its override immediately. */
+export function secureWindowShortcut(this: void, options: SecureOptions = {}): Result<SecureWindowShortcut> {
+    const scope = options.scope ?? currentScope();
+    if (scope === undefined || !scope.isActive()) return fail("A secure window shortcut needs an active scope");
+    if (!unlocked()) return fail("A secure window shortcut must be prepared outside combat");
+    const mounted = protect(() => {
+        const owner = createFrame("Frame", undefined, api.UIParent, "SecureHandlerStateTemplate") as unknown as SecureFrame;
+        const name = "KumiWindowShortcut" + String(++windowShortcuts);
+        const proxy = createFrame("Button", name, api.UIParent, "SecureActionButtonTemplate") as unknown as SecureButton;
+        return installSecure(owner, "window shortcut", { scope, cleanupScope: options.cleanupScope }, [], (transaction, dispose, update) => {
+            const driver = transaction.setHandler(owner, "_onstate-" + combatState, combatHandler);
+            if (!driver.ok) return driver;
+            const combat = registerSecureStateDriver(transaction, owner, combatState, "[combat] 1; 0");
+            if (!combat.ok) return combat;
+            const wrapped = transaction.wrap(proxy, "OnClick", owner, checkWindowClick);
+            if (!wrapped.ok) return wrapped;
+            const timing = transaction.write(proxy, "useOnKeyDown", false);
+            if (!timing.ok) return timing;
+            proxy.RegisterForClicks("AnyUp");
+            transaction.defer(() => {
+                api.ClearOverrideBindings(owner);
+                setAttribute(proxy, "type");
+                setAttribute(proxy, "clickbutton");
+                setAttribute(owner, "frameref-" + windowRef);
+                setAttribute(owner, "frameref-" + targetRef);
+            });
+            let current: SecureWindowClick | undefined;
+            function apply(target?: SecureWindowClick) {
+                api.ClearOverrideBindings(owner);
+                setAttribute(proxy, "type", target === undefined ? undefined : "click");
+                setAttribute(proxy, "clickbutton", target?.button);
+                if (target === undefined) {
+                    setAttribute(owner, "frameref-" + windowRef);
+                    setAttribute(owner, "frameref-" + targetRef);
+                    return;
+                }
+                api.SecureHandlerSetFrameRef(owner, windowRef, target.window as unknown as SecureFrame);
+                api.SecureHandlerSetFrameRef(owner, targetRef, target.button as unknown as SecureFrame);
+                api.SetOverrideBindingClick(owner, true, target.key, name, "LeftButton");
+            }
+            function setTarget(this: void, target?: SecureWindowClick) {
+                return update(() => {
+                    if (target !== undefined && (isSecret(target) || !validCommandPart(target.key) || isSecret(target.window) || isSecret(target.button)
+                        || reveal(target.window.IsShown()) !== true || reveal(target.button.IsShown()) !== true
+                        || reveal(target.window.HasAnyForbiddenAspects()) !== false || reveal(target.button.HasAnyForbiddenAspects()) !== false
+                        || reveal(target.window.HasAccessConstraints()) !== false || reveal(target.button.HasAccessConstraints()) !== false)) {
+                        return fail("A secure shortcut needs a readable key and an accessible, visible window button");
+                    }
+                    const changed = secureUpdate(next => {
+                        const previous = current;
+                        next.defer(() => apply(previous));
+                        apply(target);
+                        return ok(undefined);
+                    });
+                    if (changed.ok) current = target;
+                    return changed;
+                });
+            }
+            return ok({ dispose, update: setTarget });
+        });
+    });
+    return mounted.ok ? mounted.value : mounted;
 }

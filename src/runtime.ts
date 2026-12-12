@@ -8,6 +8,12 @@ export interface RuntimeScope extends ReactiveScope {
     readonly frameJobs: FrameScheduler;
     fork(this: void): RuntimeScope;
     nextTick(this: void, job: Job): void;
+    /**
+     * Report a failed result through the runtime on the next tick, and do nothing for a success or `undefined`.
+     * It is the same as `if (!result.ok) scope.nextTick(() => result)`: the failure reaches the runtime's error
+     * channel after the current reactive work, and is dropped if the scope is disposed before then.
+     */
+    report(this: void, result: Result<unknown> | undefined): void;
     createRoutine(this: void, steps: readonly RoutineStep[]): {
         start(this: void): Result<void>;
         cancel(this: void): void;
@@ -34,6 +40,7 @@ export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<Ru
         frameJobs: overrides.frameJobs ?? scope.frameJobs,
         fork: overrides.fork ?? scope.fork,
         nextTick: overrides.nextTick ?? scope.nextTick,
+        report: overrides.report ?? scope.report,
         createRoutine: overrides.createRoutine ?? scope.createRoutine,
     };
 }
@@ -61,6 +68,18 @@ class RuntimeScopeValue extends Scope {
         if (method === undefined) {
             method = (job: Job) => this.scheduler.nextTick(() => { if (this.stale >= 0) return job(); });
             bound.nextTick = method;
+        }
+        return method;
+    }
+
+    get report(): RuntimeScope["report"] {
+        const bound = boundMethods(this);
+        let method = bound.report as RuntimeScope["report"] | undefined;
+        if (method === undefined) {
+            method = (result: Result<unknown> | undefined) => {
+                if (result !== undefined && !result.ok) this.nextTick(() => result);
+            };
+            bound.report = method;
         }
         return method;
     }

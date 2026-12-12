@@ -1,6 +1,6 @@
 import { computed, storeToRefs } from "@kumi/state";
 import { RouterView } from "@kumi/router";
-import styles from "@kumi/styles/app/layout/AppWindow";
+import styles from "@/app/layout/AppWindow.module.css";
 import { useWindow } from "@kumi/wow";
 import { Button } from "../../shared/ui/Button";
 import { Glyph } from "../../shared/ui/Glyph";
@@ -19,11 +19,15 @@ export function AppWindow() {
                 </button>
             </div>
             <div className={styles.tabs}>
-                {pages.value.map(page => (
-                    <Button key={page.path} label={page.title} checked={computed(() => path.value === page.path)}
+                {pages.value.map((page) => (
+                    <Button
+                        key={page.path}
+                        label={page.title}
+                        checked={computed(() => path.value === page.path)}
                         onClick={() => {
                             window.navigate(page.path);
-                        }} />
+                        }}
+                    />
                 ))}
             </div>
             <div className={styles.content}>

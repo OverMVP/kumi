@@ -43,7 +43,7 @@ An addon with plugins is compiled per part. `builder/link-addon-package.mjs` mov
 
 ## Tests
 
-- `npm run test:lua` compiles each file in `tests/lua` with `kumi-pack --test-entry` and runs it in Lua 5.1. In test mode, `declare function` mocks in a test file bind to Lua globals the test defines.
+- `npm run test:lua` compiles each file in `tests/lua` with `kumi-pack --test-entry` and runs it in Lua 5.1. `--workspace <dir>` compiles the listed files with that project's `tsconfig.json` instead, so an addon can keep its own Lua tests and benches next to its source. In test mode, `declare function` mocks in a test file bind to Lua globals the test defines.
 - `npm run test:unit` runs the Node tests of the builder, the CSS compiler and the build scripts.
 
 When you change code generation, add or extend a fixture in `tests/lua` and check allocation-sensitive fixtures such as `style-states.ts` and `reactive-bench.ts`. `optional-lowering.ts` covers the closure-free forms above, including evaluation order.

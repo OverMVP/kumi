@@ -39,6 +39,8 @@ interface LegacyGlobals {
     GetFlyoutSlotInfo?(this: void, flyoutID: number, index: number): LuaMultiReturn<[id?: number, override?: number, known?: boolean, name?: string]>;
     readonly GameTooltip?: {
         SetOwner(this: object, owner: FrameParent, anchor: string): void;
+        GetOwner?(this: object): FrameParent | undefined;
+        SetHyperlink?(this: object, link: string): boolean | void;
         SetItemByID(this: object, itemId: number): void;
         SetSpellByID(this: object, spellId: number): void;
         SetToyByItemID?(this: object, itemId: number): boolean;
@@ -57,12 +59,18 @@ interface LegacyGlobals {
     readonly GetItemInfo?: WoWGlobals["C_Item"]["GetItemInfo"];
     readonly LE_PARTY_CATEGORY_HOME?: number;
     readonly LE_PARTY_CATEGORY_INSTANCE?: number;
+    GetTaxiMapID?(this: void): number | undefined;
+    GetNumRoutes?(this: void, slot: number): number;
+    TaxiGetNodeSlot?(this: void, slot: number, hop: number, source: boolean): number;
+    TaxiNodeName?(this: void, slot: number): string | undefined;
     GetNumGroupMembers(this: void, category?: number): number;
     GetNumSubgroupMembers?(this: void, category?: number): number;
     GetInventoryItemDurability?(this: void, slot: number): LuaMultiReturn<[
         current?: number | SecretValue<number>, maximum?: number | SecretValue<number>,
     ]>;
     GetInventoryItemTexture?(this: void, unit: string, slot: number): number | string | SecretValue<number | string> | undefined;
+    GetInventoryItemLink?(this: void, unit: string, slot: number): string | SecretValue<string> | undefined;
+    GetAverageItemLevel?(this: void): LuaMultiReturn<[overall?: number | SecretValue<number>, equipped?: number | SecretValue<number>]>;
     IsInRaid(this: void, category?: number): boolean;
     UnitHasIncomingResurrection?(this: void, unit: string): boolean | SecretValue<boolean>;
     readonly RAID_CLASS_COLORS?: Readonly<Partial<Record<string, { readonly r: number; readonly g: number; readonly b: number }>>>;
@@ -92,6 +100,10 @@ interface LegacyGlobals {
     SetLFGRoles?(this: void, leader: boolean, tank: boolean, healer: boolean, damage: boolean): void;
     SetPVPRoles?(this: void, tank: boolean, healer: boolean, damage: boolean): void;
     IsGuildMember?(this: void, guid: string): boolean;
+    /** Sets the color of a chat type, such as `"WHISPER"`. The client updates `ChatTypeInfo` and fires `UPDATE_CHAT_COLOR`. */
+    ChangeChatColor?(this: void, chatType: string, red: number, green: number, blue: number): void;
+    /** Saves whether a chat window (by `ChatFrame` ID) is shown in the character's chat settings. */
+    SetChatWindowShown?(this: void, windowId: number, shown: boolean): void;
     AcceptGroup?(this: void): void;
     CancelDuel?(this: void): void;
     CanCancelScene?(this: void): boolean;
@@ -175,4 +187,14 @@ export function isSecret(value: unknown): boolean {
 
 export function reveal<T>(value: T | SecretValue<T> | undefined): T | undefined {
     return isSecret(value) ? undefined : value as T;
+}
+
+/** Read a client table only when both the value and the table contents are accessible. */
+export function revealTable<Table extends object>(this: void, value: Table | SecretValue<Table> | undefined): Table | undefined {
+    const table = reveal(value);
+    if (table === undefined || typeof table !== "object") return;
+    const canAccess = api.canaccesstable;
+    if (canAccess !== undefined) return canAccess(table) ? table : undefined;
+    const isRestricted = api.issecrettable;
+    return isRestricted !== undefined && isRestricted(table) ? undefined : table;
 }

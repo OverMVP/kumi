@@ -1,13 +1,64 @@
 
 # Changelog
 
+## 0.9.0
+
+- **Nameplates and unit frames.** Native nameplate carriers keep stable stacking bounds. Replaced stock plates suspend their event handlers, and cast bars restore events for their own unit. Reusable aura containers support native candidate processing.
+- **Minimap.** Launchers can follow the minimap rim and use scoped drag bindings.
+- **Performance.** The scheduler reuses cascade records and detailed heal prediction updates reuse live ranges.
+- **CLI.** Run `kumi check --fix` to apply Prettier fixes before the remaining checks.
+
+- **Sprite sheets.** `texCoords` of a `<texture>` takes a binding, so one texture shows another cell of a sheet with one native write. The documented order is left, right, top and bottom, as in `SetTexCoord`. `blendMode="ADD"` and a bound `rotation` complete a texture for glows and projectiles.
+- **Code formatter.** New projects pin Prettier and include shared formatting/editor settings. `kumi format` writes formatting; `kumi format --check` verifies it, also through `kumi check` when the project has `.prettierrc.json`. The `kumiRules` option `formatting: false` leaves layout to Prettier while keeping semantic lint rules active.
+
+- New addon projects include editable TypeScript ESLint rules under `config/eslint`, a separate tooling typecheck and symbol-aware architecture, native API, JSX/CSS, reactive and Lua checks. The JSX rule reuses KUMI001 across the full program; older projects retain their existing preset until opting into local rules.
+- `readUnitRange` / `drawUnitRangeAlpha` and the raid marker helpers forward restricted client values into native paint operations. `readUnitThreatDetails` returns readable raw, scaled and lead percentages without UI rounding.
+- `SecureGroupHeader.visitButtons` visits prepared hidden buttons as well as visible units. `NativeWindowSkin.editBox` applies caller-supplied input surfaces, text and optional rim replacement with the skin's existing restoration.
+- `createNativeTooltipPort` supplies an optional native tooltip host with item links, spells, reactive content, placement and cancellable hover delay.
+
+- **Comparing values.** `shallowRef` is the explicit name for a ref that compares by identity, as `ref` does. `computed` and `computedResult` take `{ name, equals }`, so one computed value can compare by content while the rest of the scope compares by identity. `deepRef` and `structuralEquals` from `@kumi/wow` compare arrays and plain records by content and fall back to identity for native frames, maps, class instances and secret values, within 2048 tables and eight levels. Use them for a list or a record that a source rebuilds on every change, so a keyed list does not run, and its rows do not mount again, for nothing. The compiler lets `wow/structural-equals.ts` call `getmetatable`.
+- **Cost totals in a session.** `timeline.totals("job" | "event", limit)` returns what every scheduler job and every measured event cost over the whole recording, with the share that fell in combat. A session report and snapshot carry the tables (`jobs`, `events`), so a trace shows where time goes between hitches, not only inside them. A module view's layout jobs are named after the view (`Native layout nameplatesHud view 1`), so a layout pass can be tied to the view that asked for it.
+- **`@kumi/devtools`.** A development package for the frame, job and event recorder that an addon kept for itself: `createTimeline`, `createHitchDetector`, `createSessionTrace`, the capture and live monitors, and `devTrace`, which wraps the frame driver and event dispatcher from a `devEntry`. It has no interface. `@kumi/wow` gains the pieces that call the game: `readClientFrameCosts`, `readLiveAddonCpu`, `readPreciseTimeMs`, `readServerClockSeconds`, `readLuaHeapKib`, `observeFrameDurations`, and the marks and gauges `devMark`, `registerDevGauge`, `readDevGauges` and `setDevMarkSink`, which cost one comparison while nothing records. The compiler lets `wow/profiler.ts` call `collectgarbage`.
+- **`followRef`.** `followRef(read, { equals })` holds the current value of a getter as a plain ref and follows it with an effect owned by the current scope. A computed value hands out a `Result` and a `derived` getter keeps no cache, so a control that binds a plain value and a keyed list that needs a content comparison had no shared primitive. The first read is untracked, so creating the ref inside a keyed `.map` does not subscribe the map to the getter's sources.
+- **`scope.report`.** `scope.report(result)` reports a failed `Result` through the runtime on the next tick and ignores a success or `undefined`. It replaces the idiom `if (!result.ok) scope.nextTick(() => result)`, with the same timing and the same rule that a disposed scope drops the failure.
+- **Frame passes.** `createFramePass(scope.frameJobs, tasks)` cuts a long pass into tasks that run across frames, within the frame budget and at least one task per frame. `pass.request()` adds one more pass when the work changes while a pass runs. A job that paints many native windows no longer makes one long frame.
+- **`isRef`.** Tells a ref, a computed value or a view of one from any other value without reading it. A membership test such as `"value" in x` runs the getter in Lua and subscribes the caller, which during the setup of a component built inside a reactive keyed `.map` subscribes the whole map: a change of that ref then mounted every row again.
+
+- **Review skill: false positives.** `kumi-review` tries to refute every candidate against guards, types and tests before reporting it, and each finding names a trigger that real use produces. It drops failures that only generated inputs reach, in the manner of property-based tests, and keeps rare triggers with severe results such as old SavedVariables shapes, secret client data and combat during a deferred write. The report lists dropped candidates under "Dropped".
+
+- Addons can import `.module.css` and `.module.scss` directly. New projects include typed stylesheet imports at initialization.
+- Game Menu, Micro Menu, and bag bar buttons are available as individual JSX components. A custom button view supplies CSS layout and artwork while the client handles input.
+
+- CSS percentage sizes follow the containing frame for view roots and absolute regions. Layout also accepts percentage minimum sizes, maximum sizes, and flex bases.
+
+- Native window skins can set `singleLine` on a width-constrained FontString. Blizzard truncates its display and keeps its full text available to native actions.
+
+- **Nameplate driver.** A configurable driver owns the visual pool, frame budget, native ownership, discovery retries and stock restoration.
+- **Nameplate adapters.** Find and verify native nameplate hosts, observe the stock driver, and suspend and restore their presentation. Frame event snapshots preserve both unit filters when a replacement returns Blizzard's subscriptions.
+- **Frame event snapshots.** Use `indexFrameEvents` to narrow a large event catalog before capturing several frames in one pass.
+- **Native window paint.** Use a scoped skin for explicitly named Blizzard panels and text buttons. It reuses pixel chrome and restores borrowed decoration, font and text color when the client allows the write.
+- **Equipment levels.** Read effective item levels for inventory slots and the equipped averages for Character and Inspect.
+- **Game Menu.** Read the stock button pool, listen for native layout changes, and dismiss the visible panel through Blizzard's panel API.
+- **Native tabs and lists.** Style stock tabs and scrollbar art, observe tab selection and realized row changes, and tint texture RGB while preserving native opacity.
+- **SavedVariables with empty defaults.** An empty Lua table can hydrate a persisted record such as item protection or an inventory archive. Nonempty lists and records still have distinct shapes.
+- **Throttled jobs.** `createThrottle(scope, seconds, job)` from `@kumi/core` runs a job at most once per interval: the first request after the current reactive work, later requests once at the end of the interval with the latest state. Use it for client events that arrive in bursts, such as combat data updates.
+- **Inventory adapters.** Read bags, keyring and personal bank slots, use pooled native item buttons, and park and restore the stock bag windows. New bag operations validate the live slot, cursor and merchant before organizing inventory or selling an item.
+
+- **Writes to borrowed frames.** `canWriteRegion(frame)` tells an adapter whether it can move, resize, show or hide a Blizzard frame now: outside combat lockdown, or an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, and `isProtectedRegion(frame)` confirms a protected frame. `isCombatLocked()` reports lockdown and counts an unreadable state as locked. `fillNativeRegion(region, target)` makes a region cover another. Protected views and special windows use the same checks.
+- **Breaking: SDK boundary rules.** The ESLint preset reports `SetAllPoints`, `HookScript`, `IsProtected`, `InCombatLockdown`, `hooksecurefunc` and `issecretvalue` in addon code, the `api/` layer included, and names the SDK helper to use. A `rawField` lookup of these globals is reported too.
+- **Pixel panel outline opacity.** `attachPixelPanel` takes `borderOpacity` for the outline, separate from the fill's `opacity`.
+- **Edit box hooks.** `hookScript` accepts an edit box's own scripts, such as `OnEditFocusGained` and `OnEnterPressed`.
+- **Chat declarations.** The native declarations include the optional `ChangeChatColor` and `SetChatWindowShown`.
+- **Hex alpha.** `hexToRGBA` from `@kumi/utils` reads `#rrggbb` and `#rrggbbaa` colors.
+- **Review skill.** New projects get `.agents/skills/kumi-review`, a strict read-only code review for agents. It checks SDK boundaries, layers, WoW API use, the Lua compiler subset, lifetimes, restore paths and docs against a checklist and the failure cases already seen. It verifies claims in the SDK source and WoW sources. Run `/kumi-review` for a change, or `/kumi-review session` for a dedicated reviewer. Existing projects can copy the folder.
+
 ## 0.8.0
 
 - **Smaller reactive core.** A computed value takes about 480 bytes instead of 1.1 KB, a scope 224 bytes instead of 1.1 KB, and `fork()` about 400 bytes instead of 2 KB. Recomputing a computed whose value compares equal allocates nothing. A binding over a `derived` getter calls the getter directly, and a binding updated by a ref skips the dependency check.
 - **Smaller refs.** A signal cell takes about 232 bytes instead of 376: its value sits in the array part and the default equality rule takes no field.
 - **Leaner element bindings.** `bindValue` takes an optional `target` passed to `apply`. Size, visibility, texture source, desaturation and plain text bindings use shared apply functions with the region as their target, and a plain tint keeps a four-slot state instead of two closures. A texture with a `var()` tint retains about 3.3 KB instead of 4 KB.
 - **Direct writes.** A property or literal tuple slot written from a name or literal compiles to a direct store instead of a `do local target … end` block.
-- **Detached computed values.** A computed that loses its last watcher stops receiving invalidations until something watches it again. Disposing a scope no longer forces a check of every detached computed.
+- **Computed values release their dependencies.** A computed that loses its last subscriber unlinks from its dependencies, which releases any computed only it read, and runs from scratch on its next read, as in alien-signals 3. A computed read without subscribers stays linked and cached until its scope stops it. The write epoch and the history of forced writes are gone.
 - **Garbage-free update frames.** The reactive flush and protected view updates keep their frame queue entries, and the frame scheduler restarts its driver without new callbacks or Results. A frame with a reactive update allocated about 1 KB in the scheduler before; now it allocates nothing there. `ok(true)` and `ok(false)` share one value each.
 - **Steady frame driver.** The addon's frame driver keeps `OnUpdate` for 500 ms after the last job instead of clearing and setting it around every burst. `FrameDriver.keepAliveMs` enables this for custom drivers. The frame statistics reuse their two counters.
 - **Scope ownership.** A scope keeps its values, effects, cleanups and child scopes in one list. A function passed to `onDispose` twice now runs twice.

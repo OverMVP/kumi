@@ -35,9 +35,10 @@ Only `addon.name` and `addon.title` are required. `interface` defaults to Kumi's
 | Command | What it does |
 | --- | --- |
 | `kumi init <Name>` | Creates a new project in the folder `<Name>`. |
-| `npm run check` | Generates WoW types, style classes, routes and plugin types, then runs TypeScript, reactive JSX checks and ESLint. ESLint checks source formatting as errors. |
+| `npm run check` | Generates WoW types, style classes, routes and plugin types, then runs TypeScript, reactive JSX checks, configured Prettier formatting checks and semantic ESLint rules. |
 | `npm run typecheck` | Generates types and runs TypeScript only. |
-| `npm run format` | Applies the Kumi ESLint preset's layout fixes to TypeScript and TSX files in `src`. |
+| `npm run format` | Runs the project's pinned Prettier over TS/TSX, CSS/SCSS, JSON and tooling, respecting `.prettierignore`. Run from the addon root. |
+| `npm run format:check` | Checks the same formatting without writing. |
 | `npm run build -- --target retail` | Compiles to Lua into `build/addons`. `--target forever` builds for WoW Forever. `--toc 120105` sets the interface number. |
 | `npm run link -- <AddOns folder>` | Links every built folder into the game's AddOns folder, once. It also removes links to plugins you deleted. |
 
@@ -45,7 +46,7 @@ A build that fails leaves the previous build untouched.
 
 ### Development entry
 
-`kumi build --mode dev` compiles the TypeScript or TSX file configured in `devEntry`. Put that file under `src/`. It can import `src/app/main.ts` to reuse startup and then register development-only features. Keep imports of those features on the development side of the entry point.
+`kumi build --mode dev` compiles the TypeScript or TSX file configured in `devEntry`. Put that file under `src/`. It can import `src/app/main.ts` to reuse startup and then register development-only features. Keep imports of those features on the development side of the entry point. `@kumi/devtools` is one: see [Development tools](devtools.md).
 
 `kumi build --mode release` and `kumi build` start from `src/app/main.ts`. Modules reachable only from `devEntry` are absent from the release Lua bundle. Both modes use the same output folders and addon identity.
 

@@ -1,7 +1,7 @@
 import type { Binding, NodeRef } from "@kumi/core";
 import { presets } from "@kumi/animation";
 import { computed, watch, type ReadonlyRef } from "@kumi/state";
-import styles from "@kumi/styles/modules/greeting/ui/Greeting";
+import styles from "./Greeting.module.css";
 import { useAnimation } from "@kumi/wow";
 
 interface GreetingCardProps {
@@ -18,9 +18,12 @@ interface GreetingCardProps {
 export function GreetingCard(props: GreetingCardProps) {
     // Fade the new text in. Text uses alpha, not scale: scaling a font string stretches its glyphs.
     const refresh = useAnimation(presets.fadeIn({ from: 0.25, duration: 0.3 }));
-    watch(() => props.waves.value, () => {
-        refresh.play();
-    });
+    watch(
+        () => props.waves.value,
+        () => {
+            refresh.play();
+        },
+    );
     return (
         <div className={styles.card} nodeRef={props.ref}>
             <span className={styles.message} value={props.message} ref={refresh.ref} />

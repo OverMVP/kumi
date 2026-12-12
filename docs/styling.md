@@ -28,7 +28,7 @@ For an addon-owned visual attached to a native nameplate, set `nativeRelativeLay
 ```
 
 ```tsx
-import styles from "@kumi/styles/modules/greeting/ui/Greeting";
+import styles from "./Greeting.module.css";
 
 <div className={styles.card} />
 <div className={[styles.card, styles.compact]} />   // several classes, later ones win
@@ -44,7 +44,9 @@ import { clsx } from "@kumi/core";
 
 `clsx` keeps generated style objects and ordinary class-name strings in argument order. It flattens nested arrays and skips empty strings, booleans, `null` and `undefined`. On the native host, the generated style objects carry paint and layout declarations. Later classes override earlier base declarations, followed by inline `style`. For matching state rules, more conditions take precedence. At equal specificity, `:disabled` takes precedence, then the later rule wins.
 
-Import the compiled module from `@kumi/styles/<path under src>` without the module suffix. Run `npm run check` after adding a stylesheet to generate its types.
+Import `.module.css` and `.module.scss` files by their relative path or the starter's `@/` alias. `kumi init` includes the TypeScript configuration and generates declarations for the starter styles. `npm run check` and `npm run build` refresh them after stylesheets change. The `@kumi/styles/<path under src>` alias also resolves the compiled module without its suffix.
+
+For an existing project's `tsconfig.json`, enable `allowArbitraryExtensions` and add `./src` and `./build/style-types` to `rootDirs`. To use the `@/` alias for styles, map `@/*.module.css` to `./build/style-types/*.module.d.css.ts` and `@/*.module.scss` to `./build/style-types/*.module.d.scss.ts` in `paths`. Put these entries before the general `@/*` mapping.
 
 ## What you can use
 
@@ -58,7 +60,9 @@ Import the compiled module from `@kumi/styles/<path under src>` without the modu
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
 | Other | `overflow`, `columns` |
 
-Use `width: fit-content` for a control that sizes to its label and padding. It respects `min-width`, `max-width` and the space its layout provides. `min-content` uses the minimum content width and `max-content` uses the unwrapped content width. Pixel and percentage widths still work. Secure buttons use explicit anchors and sizes.
+Use `%` for `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, and `flex-basis`. Flow items use the parent content box. A grid item uses its grid area, and a flex basis uses the container's main axis. Absolutely positioned regions and view roots use the native containing frame's readable dimensions and update when that frame resizes.
+
+Use `width: fit-content` for a control that sizes to its label and padding. It respects `min-width`, `max-width` and the space its layout provides. `min-content` uses the minimum content width and `max-content` uses the unwrapped content width. Secure buttons use explicit anchors and sizes.
 
 ```css
 .button {

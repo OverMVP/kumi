@@ -8,9 +8,16 @@
     color: var(--color-text);
 }
 
-.button:hover { background-color: var(--color-raised); }
-.button:checked { background-color: var(--color-selected); border-color: var(--color-gold); }
-.button:disabled { opacity: 0.55; }
+.button:hover {
+    background-color: var(--color-raised);
+}
+.button:checked {
+    background-color: var(--color-selected);
+    border-color: var(--color-gold);
+}
+.button:disabled {
+    opacity: 0.55;
+}
 
 .primary {
     height: 28px;
@@ -22,8 +29,12 @@
     color: var(--color-text);
 }
 
-.primary:hover { background-color: #ad7528; }
-.primary:disabled { opacity: 0.55; }
+.primary:hover {
+    background-color: #ad7528;
+}
+.primary:disabled {
+    opacity: 0.55;
+}
 
 .label {
     position: absolute;
@@ -45,18 +56,30 @@
     background-color: var(--color-control);
 }
 
-.switch:checked { border-color: var(--color-gold); background-color: var(--color-selected); }
-.switch:disabled { opacity: 0.55; }
+.switch:checked {
+    border-color: var(--color-gold);
+    background-color: var(--color-selected);
+}
+.switch:disabled {
+    opacity: 0.55;
+}
 
-.knobOff, .knobOn {
+.knobOff,
+.knobOn {
     position: absolute;
     top: 3px;
     width: 16px;
     height: 16px;
 }
 
-.knobOff { left: 3px; color: var(--color-muted); }
-.knobOn { right: 3px; color: var(--color-gold); }
+.knobOff {
+    left: 3px;
+    color: var(--color-muted);
+}
+.knobOn {
+    right: 3px;
+    color: var(--color-gold);
+}
 
 .choice {
     display: flex;

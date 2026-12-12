@@ -10,7 +10,7 @@ const fixtures = join(workspace, "lua");
 const output = join(root, "build", "native-tests");
 const toolchain = join(root, "build", "toolchain");
 const packer = join(toolchain, "debug", process.platform === "win32" ? "kumi-pack.exe" : "kumi-pack");
-const usage = "npm run test:lua -- [--require-lua] [prefix | files...]";
+const usage = "npm run test:lua -- [--require-lua] [--workspace dir] [prefix | files...]";
 
 // The fixture receives the same varargs as an addon file: its name and private table.
 const runnerSource = `
@@ -74,7 +74,7 @@ function selectFixtures(selection, cwd) {
         .sort();
 }
 
-function compileFixture(file, bundle) {
+function compileFixture(file, bundle, workspace) {
     const result = spawnSync(packer, [
         "--workspace", workspace, "compile", relative(workspace, file), "--tsconfig", "tsconfig.json",
         "--sdk-root", root, "--test-entry", "--compile-output", bundle,
@@ -87,22 +87,39 @@ function compileFixture(file, bundle) {
 }
 
 export async function runLuaTests(args, { cwd = process.cwd(), pylibs = process.env.KUMI_PYLIBS ?? "" } = {}) {
-    const invalid = args.find(arg => arg.startsWith("-") && arg !== "--require-lua");
+    // `--workspace dir` compiles files with that project's tsconfig, such as an addon's benches. It needs explicit files.
+    let projectWorkspace = workspace;
+    const rest = [...args];
+    const option = rest.indexOf("--workspace");
+    if (option >= 0) {
+        const value = rest[option + 1];
+        if (value === undefined || value.startsWith("-")) {
+            console.error(`--workspace needs a directory. Usage: ${usage}`);
+            return 1;
+        }
+        projectWorkspace = resolve(cwd, value);
+        rest.splice(option, 2);
+    }
+    const invalid = rest.find(arg => arg.startsWith("-") && arg !== "--require-lua");
     if (invalid) {
         console.error(`Unknown option ${invalid}. Usage: ${usage}`);
+        return 1;
+    }
+    if (projectWorkspace !== workspace && !rest.some(arg => isTypeScript(arg))) {
+        console.error(`--workspace needs TypeScript files. Usage: ${usage}`);
         return 1;
     }
     mkdirSync(output, { recursive: true });
     const interpreter = findInterpreter(pylibs);
     if (!interpreter) {
-        if (args.includes("--require-lua")) {
+        if (rest.includes("--require-lua")) {
             console.error("Lua 5.1 is required. Use Python with lupa.lua51, lua5.1, or luajit.");
             return 1;
         }
         console.log("SKIP (no Lua 5.1)");
         return 0;
     }
-    const files = selectFixtures(args.filter(arg => arg !== "--require-lua"), cwd);
+    const files = selectFixtures(rest.filter(arg => arg !== "--require-lua"), cwd);
     if (files.length === 0) {
         console.error("No Lua tests match the selection.");
         return 1;
@@ -112,9 +129,10 @@ export async function runLuaTests(args, { cwd = process.cwd(), pylibs = process.
     let failed = 0;
     for (const file of files) {
         const name = relative(cwd, file).split(sep).join("/");
-        const bundle = join(output, relative(fixtures, file).replace(/[\\/]/gu, "__").replace(/\.tsx?$/u, ".lua"));
+        const base = projectWorkspace === workspace ? fixtures : projectWorkspace;
+        const bundle = join(output, relative(base, file).replace(/[\\/]/gu, "__").replace(/\.tsx?$/u, ".lua"));
         try {
-            compileFixture(file, bundle);
+            compileFixture(file, bundle, projectWorkspace);
             const [command, commandArgs] = interpreter(bundle);
             const result = spawnSync(command, commandArgs, { encoding: "utf8", windowsHide: true });
             if (result.error) throw result.error;

@@ -26,5 +26,6 @@ description: Call the World of Warcraft API from a Kumi addon - wrap a game func
 4. Events: `useEvent("BAG_UPDATE_DELAYED", () => { ... })` in a store setup, or `@OnEvent("BAG_UPDATE_DELAYED")` on a service method. Payloads are typed.
 5. Actions that need a click (use an item, cast a spell): a button with `secureAction={{ kind: "item", id: 6948 }}` inside a module view. Cooldown: `readCooldownTiming(kind, id)` from `@kumi/wow` with `<cooldown value={timing} />`.
 6. Disable protected actions during combat with `useCombat()`.
+7. Moving, resizing, showing or hiding a Blizzard frame from `api/`: check `canWriteRegion(frame)` first. Code without a frame asks `isCombatLocked()`. Save its anchors with `captureNativeAnchors` and put them back with `restoreNativeAnchors`. Leave a frame alone when the capture returns `undefined`. Observe its scripts with `hookScript(frame, script, handler, scope)`; on an edit box this includes `OnEditFocusGained` and `OnEditFocusLost`.
 
 Never call WoW from `services/`, `model/`, `ui/` or `widgets/` directly; ESLint reports it.

@@ -67,6 +67,7 @@ export interface PopoverTrigger {
 
 export interface PopoverPlacementOptions {
     readonly contentHeight: number;
+    readonly contentWidth?: number;
     readonly borderHeight?: number;
     readonly gap?: number;
     readonly screenMargin?: number;
@@ -91,8 +92,9 @@ export function readPopoverPlacement(this: void, control: PopoverTrigger, option
     const contentHeight = Math.min(desired, limit ?? desired);
     if (contentHeight <= 0) return;
     const offset = rect.height + gap;
-    const width = screen === undefined ? rect.width : Math.min(rect.width, screen.right - screen.left);
-    if (width <= 0) return;
+    const desiredWidth = options.contentWidth ?? rect.width;
+    const width = screen === undefined ? desiredWidth : Math.min(desiredWidth, screen.right - screen.left);
+    if (!Number.isFinite(width) || width <= 0) return;
     const left = screen === undefined ? rect.left : Math.max(screen.left, Math.min(rect.left, screen.right - width));
     const x = left - rect.left;
     const anchor: Anchor = above ? { point: "BOTTOMLEFT", x, y: offset } : { point: "TOPLEFT", x, y: -offset };

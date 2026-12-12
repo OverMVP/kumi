@@ -14,5 +14,7 @@ interface GlyphProps {
 /** A small icon from Assets/Art. Size and color it with a class. */
 export function Glyph(props: GlyphProps) {
     const source = props.name === "Close" ? closeIcon : artwork(props.name);
-    return <image src={source} className={props.className ?? styles.glyph} nodeRef={props.ref} nativePixelSnap={false} />;
+    return (
+        <image src={source} className={props.className ?? styles.glyph} nodeRef={props.ref} nativePixelSnap={false} />
+    );
 }

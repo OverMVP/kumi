@@ -5,11 +5,13 @@ description: Build Kumi UI - TSX components, widgets, HUD views, window pages, S
 
 # Build UI
 
+Compose focused JSX components. Use adjacent CSS modules for flow, alignment, gaps, padding, and visual dimensions. Bind settings-driven dimensions through CSS variables. Use CSS insets for overlays within an owned container. Reserve `anchor` for native frame relationships, secure input geometry, and positions driven by the client.
+
 ## A component (`ui/`)
 
 ```tsx
 import type { Binding, NodeRef } from "@kumi/core";
-import styles from "@kumi/styles/modules/loot/ui/Loot";
+import styles from "./Loot.module.css";
 
 interface LootRowProps {
     readonly label: string;
@@ -53,11 +55,13 @@ export function LootPanel() {
 
 ## Styles
 
-`ui/Loot.module.css` next to the components; import from `@kumi/styles/modules/loot/ui/Loot`. Define shared CSS variables in `src/shared/styles/tokens.css` and use `var(--…)` in modules and inline JSX colors. Run `npm run check` once after adding a stylesheet. Supported properties: flex layout, sizes, margin, padding, position, colors, borders (`border`, `border-width`, `border-color`, `border-radius` 0-9/11/12px), font size and weight, states `:hover :active :focus :disabled :checked`.
+`ui/Loot.module.css` next to the components; import it from `./Loot.module.css`. Define shared CSS variables in `src/shared/styles/tokens.css` and use `var(--…)` in modules and inline JSX colors. Run `npm run check` once after adding a stylesheet. Supported properties: flex layout, sizes, margin, padding, position, colors, borders (`border`, `border-width`, `border-color`, `border-radius` 0-9/11/12px), font size and weight, states `:hover :active :focus :disabled :checked`.
 
 ## Lists
 
 `{rows.value.map(row => <LootRow key={row.id} ... />)}` over a ref. For a store field: `const { rows } = storeToRefs(store)`.
+
+The map runs again whenever its source notifies, and a row whose root holds a `ref` or `nodeRef` is mounted from scratch each time. A source that builds a new array on every change, such as `computed(() => ids.map(...))`, would rebuild every row. Give it a content comparison: `deepRef([...])`, `followRef(read, { equals: structuralEquals })` for a plain value, or `computed(read, { equals: structuralEquals })` with `structuralEquals` from `@kumi/wow`. Read no ref while a component in a row is set up, and tell a ref from other values with `isRef(x)`, not `"value" in x`.
 
 ## Forms
 

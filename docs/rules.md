@@ -11,9 +11,22 @@ New projects use Kumi's ESLint preset:
 import ts from "@typescript-eslint/eslint-plugin";
 import parser from "@typescript-eslint/parser";
 import { kumiRules } from "@overmvp/kumi/eslint.mjs";
+import { rules, recommended } from "./config/eslint/index.ts";
 
-export default kumiRules({ parser, plugin: ts });
+export default kumiRules({ formatting: false, parser, plugin: ts, projectRules: { rules, recommended }, root: import.meta.dirname });
 ```
+
+`kumi init` creates the project's editable TypeScript rules under `config/eslint`, grouped by architecture, UI, reactivity, Lua and performance. A separate `config/eslint/tsconfig.json` keeps Node tooling outside the Lua program and is included in `kumi check`. Runtime boundaries resolve TypeScript symbols and paths, including aliases and reexports. The JSX rule reuses KUMI001 once for the full TypeScript program, including imported row components. CLI output and the editor use the same diagnostics.
+
+Errors enforce concrete architecture and native contracts. Warnings cover scalar keyed membership and selected temporary collection work in frequent event handlers. A fresh array does not prove a full row remount or a stutter. Constant lists, changing object payloads, user methods with native-like names, optional GUIDs and positive IDs are valid. Native layout, secure inputs, viewport geometry and forwarded bindings remain explicit. Use CSS variables for settings-driven presentation sizes; a generic number type alone does not establish a settings origin.
+
+Older projects can keep the existing `kumiRules({ parser, plugin: ts })` preset. To adopt local rules, copy `config/eslint` from a new project, add its `@typescript-eslint/utils` tooling dependency and pass `projectRules` as above. Put project-specific AST rules under `config/eslint/project` and register them locally. Each new hard rule should be checked against a realistic invalid case and its nearest valid counterpart.
+
+## Code formatting
+
+New projects pin Prettier and use `npm run format` (`kumi format`) to write formatting, and `npm run format:check` (`kumi format --check`) to verify it. TypeScript, TSX, CSS/SCSS, JSON and tooling share `.prettierrc.json`: four spaces, double quotes, 120 columns, LF, semicolons and trailing commas. Embedded source strings are preserved. `.prettierignore` excludes generated output, generated art metadata and design/docs. Editor settings use the same local formatter on save.
+
+Use `formatting: false` with `kumiRules` when Prettier owns layout. Architecture, reactive JSX and native API rules stay enabled. Projects with `.prettierrc.json` get a read-only formatting gate in `kumi check`; `--types-only` skips it. Projects without that config keep the existing check behavior and legacy ESLint layout rules. The formatter runs separately rather than once inside every ESLint rule invocation.
 
 | Rule | Why |
 | --- | --- |
@@ -26,6 +39,11 @@ export default kumiRules({ parser, plugin: ts });
 | No deep imports of the Kumi package. Use the `@kumi/*` paths. | Deep imports would skip these rules. |
 | Modules are declared with `@Module`, services with `@Injectable`. | One way to declare them. |
 | No `SetPoint`, `SetScript`, `CreateTexture` and similar calls. | Frames and scripts come from JSX and the SDK. |
+| No `SetAllPoints`, `HookScript`, `IsProtected`, `InCombatLockdown`, `hooksecurefunc` or `issecretvalue`, in `api/` as well. Use `fillNativeRegion`, `hookScript`, `canWriteRegion`, `isProtectedRegion`, `isUnprotectedRegion`, `isCombatLocked` and `isSecret` from `@kumi/wow`. | The SDK keeps combat, protection, hook lifetimes and secret values in one place. Hand-written copies drift apart: some treat an unreadable state as locked, others as free. |
+
+## UI layout
+
+Compose UI from focused JSX components. Use adjacent CSS modules for normal flow, alignment, spacing, and sizing. Pass settings-driven dimensions through CSS variables and use CSS insets for overlays within an owned container. Use `anchor` for native frame relationships, secure input geometry, and placement driven by the client.
 
 ## The compiler's TypeScript
 
@@ -34,8 +52,10 @@ Kumi's compiler supports the TypeScript you write in an addon, and turns it into
 - **No regular expressions.** Use string methods, or `luaString` from `@kumi/wow` for Lua patterns.
 - **Collections**: loop over arrays, `Map`s and `Set`s you create. When an array comes from elsewhere, such as SavedVariables or a Lua table, the compiler may ask for proof that it is a dense list.
 - **Multiple results** from a WoW function are destructured in one statement: `const [a, b] = api.F()`.
+- **Testing a ref.** A ref's value is a getter in Lua, so `"value" in x` and `x.value !== undefined` read it and subscribe the caller. `Array.isArray(x)` answers true for a ref. Use `isRef(x)` from `@kumi/state`, which does not read the value.
 - **No circular imports** between files.
 - **Classes**: declare them at the top level of a file. Services are classes; components are functions.
 - **Conditions**: in Lua, `0` and `""` are true. Write `count > 0` and `text !== ""` instead of `if (count)`.
+- **At most 60 outer names per function.** Lua 5.1 lets a function capture 60 upvalues. A function captures every import and module-level name that it or its nested functions use, so a large factory with many nested helpers can go over. Move self-contained parts into module-level functions or their own file.
 
-If the compiler stops with a message, it names the file, line and column, and what to write instead.
+If the compiler stops with a message, it names the file, line and column, and what to write instead. The upvalue check runs on the generated Lua and names the generated line: look for the function with the most imports and nested functions in the chunk it names.

@@ -2,22 +2,32 @@ import type { WoWApi } from "./contract";
 import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
 import { frameTiming } from "./frame-timing";
-export { api, isSecret, reveal } from "./native";
+export { api, isSecret, reveal, revealTable } from "./native";
 export { readableApi } from "./readable-api";
-export { hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
+export { followCursor, hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
 export type { ReadableSpellCooldown } from "./spell-cooldown";
 export { nativeRef, secretSafeEquals } from "./secret-ref";
+export { deepRef, structuralEquals } from "./structural-equals";
 export type { LuaMultiReturn, SecretValue, UnitToken, WoWGlobals } from "./native";
 export { createFrame, smoothStatusBarValue } from "./frames";
 export { createFontCache, type FontCache, type FontCacheOptions, type FontObject, type FontOutline } from "./font-cache";
 export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
-export { setTextureAtlas, setTextureFill } from "./texture-fill";
-export { attachNameplateVisual, isNameplateVisualAvailable, reparentFrame } from "./reparent-frame";
+export { setTextureAtlas, setTextureFile, setTextureFill } from "./texture-fill";
+export { attachNameplateVisual, isNameplateVisualAvailable, parkNameplateVisual, reparentFrame } from "./reparent-frame";
+export { attachNameplate, isNameplateSurfaceVisible, isStockNameplateCastShown, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership, nameplateTokens,
+    readNameplateVisibility, sameNameplateHost, type NameplateAttachment, type NativeNameplate, type NativeNameplateVisibility } from "./nameplate-host";
+export { observeNameplateDriver } from "./nameplate-driver";
+export { createNameplatesDriver, type NameplatesDriverAdapter, type NameplatesDriverSlot } from "./nameplates-driver";
+export { defaultNameplatesDriverConfig, type NameplatesDriverConfig } from "./nameplates-driver-config";
+export { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
+    restoreNameplate, snapshotNameplate, suspendNameplate, type NameplatePaintLayer, type NameplateTakeover } from "./nameplate-takeover";
+export { captureFrameEvents, captureReadableFrameEvents, indexFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, supportedFrameEvents,
+    supportsWoWEvent, verifyFrameEventsRemoved, type FrameEventSnapshot, type FrameEventSource } from "./frame-events";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
-export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, readNativeAnchor, restoreNativeAnchors,
+export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, fillNativeRegion, readNativeAnchor, restoreNativeAnchors,
     type NativeAnchor, type NativeAnchorPoint, type NativeAnchorRegion } from "./native-placement";
 export { mountNativeWidthReserve, setNativeRightInset } from "./width-reserve";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
@@ -27,11 +37,15 @@ export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAtt
 export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
 export { bindNativeSpellFlyout, type NativeSpellFlyout, type NativeSpellFlyoutOptions, type NativeSpellFlyoutSlot } from "./native-spell-flyout";
 export { createSecureGroupHeader, type SecureGroupHeader, type SecureGroupLayout } from "./secure-group-header";
-export { secureOverrideBindings, type SecureOverrideBindingInstallation, type SecureOverrideClick } from "./secure-bindings";
+export { secureOverrideBindings, secureWindowShortcut, type SecureOverrideBindingInstallation, type SecureOverrideClick,
+    type SecureWindowClick, type SecureWindowShortcut } from "./secure-bindings";
 export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
-export { createProtectedLayoutUpdate, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
+export { createProtectedLayoutUpdate, finishProtectedRestore, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
+export { fitStockBagRailArt, isStockRailButtonSelected, observeStockButtonRail, readStockButtonRail, readStockRailOrigin, relayoutStockButtonRail,
+    type StockButtonRail, type StockButtonRailKind, type StockRailButton } from "./native-button-rail";
+export { createNativeAlertContainerAnchor, type NativeAlertContainerAnchor } from "./alert-container-anchor";
 export { mountProtectedView, type ProtectedViewOptions } from "./protected-view";
 export { useActionBarLayout, type ActionBarLayoutOptions, type ActionBarPosition } from "./action-bar-layout";
 export { createNativePanel } from "./panel-host";
@@ -45,13 +59,31 @@ export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./
 export { renderUnitHealthText, renderUnitHealthTextSlot, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
-export { asTexture, canAccessRegion, readFontPath, readFrameHeight, readFrameScale, readFrameShown, readFrameWidth,
+export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameLocalScale, readFrameScale, readFrameShown, readFrameVisible, readFrameWidth,
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
+export { readBagContainer, readBagItemDetails, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,
+    requestBagItemDetails, type BagContainer, type BagItemDetails, type BagItemSlot, type BagSlot } from "./bag-containers";
+export { createBagSlotInputPool, type BagSlotInputPool } from "./bag-slot-inputs";
+export { attachStockBagWindow, setStockBagsOpen, type BagWindowLease } from "./bag-window";
+export { attachStockBagBar, type BagBarAppearance } from "./bag-bar";
+export { hasNativeChatBubbles, observeNativeKeyring, observeNativeLootToasts, observeNativeMenuFrames, readNativeChatBubbleText,
+    readNativeKeyring, visitNativeChatBubbles, visitNativeHudWidgetBars, visitNativeLootToasts, visitNativeMenuBackdrops } from "./native-transient-windows";
+export { attachStockCharacterBank, canViewCharacterBank, closeCharacterBank } from "./character-bank-window";
+export { isBagCursorEmpty, readBagSlotCooldown } from "./bag-containers";
+export { canUseCharacterBank, requestPhysicalBagSort } from "./bag-operations";
+export { observeBagItemTooltip } from "./bag-tooltip";
+export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVendorSoldCount, readJunkVendorOffers, resetBagSellCursor, sellBagVendorOffer,
+    showBagSellCursor, type BagVendorOffer } from "./bag-merchant";
 export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
+export { devMark, readDevGauges, registerDevGauge, setDevMarkSink } from "./dev-mark";
+export {
+    observeFrameDurations, readClientFrameCosts, readLiveAddonCpu, readLuaHeapKib, readPreciseTimeMs, readServerClockSeconds,
+    type AddonFrameCost, type ClientFrameCost, type LiveAddonCpu,
+} from "./profiler";
 export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod, watchFrameExtent } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
@@ -59,7 +91,7 @@ export type { ElementTooltipPort, NativeElementEventHost } from "./element-event
 export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
 export { bindAuraDispelTexture, bindAuraShownAnimation, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
-export { createAuraContainer } from "./aura-container";
+export { createAuraContainer, readProcessedAuraTypes } from "./aura-container";
 export { mountAuraButton, type AuraButtonLayout, type AuraButtonRegions } from "./aura-view";
 export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type AuraDurationTextOptions, type AuraStackTextOptions } from "./aura-countdown";
 export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";
@@ -67,7 +99,7 @@ export { createHealPrediction, type HealPrediction, type HealPredictionLook, typ
 export { openColorPicker, type ColorPickerOptions } from "./color-picker";
 export type { AuraButton, AuraCandidateFilters, AuraContainer, AuraContainerGroup, AuraContainerOptions, AuraContainerSlot, AuraFlowLayout,
     AuraGroupFilter, AuraGroupSort } from "./aura-container";
-export { anchorAuraFollower } from "./aura-follower";
+export { anchorAuraFollower, setAuraFollowerCeiling } from "./aura-follower";
 export { findSlashCommand } from "./commands";
 export { macroBook } from "./macro-book";
 export { createWoWCVars, cvars, rawCVars } from "./cvars";
@@ -77,7 +109,7 @@ export type { WoWCVarName, WoWCVarSchema, WoWCVarValue } from "./cvar-schema";
 export { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation, useAnimationWhile } from "./animation";
 export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationRef, AnimationRefOptions, AnimationTarget, MotionMode,
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
-export { statusBarValue } from "./status-bar";
+export { createStatusBarWriter, statusBarValue, type StatusBarWriterOptions } from "./status-bar";
 export { cooldownDuration } from "./cooldown-duration";
 export { applyFrameScale, mountNative, mountNativeRangeArt, setMountProfiler, type MountProfiler } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
@@ -90,6 +122,31 @@ export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
+export { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinGlyph, type NativeSkinSurface, type NativeSkinText,
+    type NativeWindowSkin, type NativeSkinEditBox } from "./native-window-skin";
+export type { NativeButtonChromeOptions, NativeButtonChromeStyle } from "./native-button-chrome";
+export type { NativeControlPlacement } from "./native-control-placement";
+export { visitNativeFramePool } from "./native-frame-pool";
+export { inspectNativeRegionChildOf, visitNativeFontStrings, visitNativeTextureAtlases, visitNativeTextureFile, visitNativeTextureLayers } from "./native-window-art";
+export { readEquippedItem, readEquippedItemLevel, readEquippedItemQuality, readPlayerEquippedItemLevel, readInspectEquippedItemLevel,
+    readItemLevelColor, readItemQualityColor } from "./equipment-item-level";
+export { closeGameMenu, createGameMenuButtonPaint, observeGameMenuLayout, readGameMenuButtonHeight, readGameMenuFooterClearance,
+    visitGameMenuButtons, type GameMenuButtonStyles, type PaintGameMenuButtons } from "./game-menu";
+export { createNativeGameMenuLayout, markGameMenuDecoration, type GameMenuLayoutOptions, type NativeGameMenuLayout } from "./game-menu-layout";
+export { NativeButton, type NativeButtonProps, type NativeButtonSource, type NativeButtonViewProps } from "./native-button";
+export {
+    GameMenuFrame, GameMenuParameters, GameMenuShop, GameMenuAddOns, GameMenuEditMode, GameMenuWhatsNew, GameMenuRatings,
+    GameMenuSupport, GameMenuMacros, GameMenuRewards, GameMenuExternalEvent, GameMenuLogout, GameMenuExit, GameMenuReturn,
+    MicroMenu, MicroMenuCharacter, MicroMenuProfessions, MicroMenuSpellbook, MicroMenuTalents, MicroMenuLegacy, MicroMenuAchievements,
+    MicroMenuQuestLog, MicroMenuHousing, MicroMenuGuild, MicroMenuSocial, MicroMenuDungeonFinder, MicroMenuPvP, MicroMenuCollections,
+    MicroMenuAdventureGuide, MicroMenuHelp, MicroMenuShop, MicroMenuGameMenu,
+    BagsBar, BagsBackpack, BagsExpand, BagsFirst, BagsSecond, BagsThird, BagsFourth, BagsReagent, BagsKeyring,
+} from "./native-menu-components";
+export { observeNativePageRows, observeNativeMinimalScrollbar, observeNativeScrollRows, paintNativeMinimalScrollbar, visitNativePageRows,
+    visitNativeScrollRows } from "./native-scroll-list";
+export { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, paintNativeTabSystem,
+    paintNativeModeTab, paintNativeSideTabs, readNativeModeTabs, shadeNativeTabSystem,
+    shadeNativeCheckTabs, shadeNativePanelTabs, type NativeModeTab, type NativeTabAppearance, type NativeTabStyles } from "./native-tab-skin";
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
@@ -105,6 +162,7 @@ export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "
 declare const DoReadyCheck: ((this: void) => void) | undefined;
 
 export { clock } from "./clock";
+export { readOnTaxi, watchTaxiSelection, watchTaxiEarlyLanding, type TaxiSelection } from "./taxi";
 
 export const wow: WoWApi = {
     cvars,
@@ -123,3 +181,11 @@ export const wow: WoWApi = {
         countdown: seconds => api.C_PartyInfo?.DoCountdown?.(seconds) === true,
     },
 };
+
+export { readUnitRange, drawUnitRangeAlpha, type UnitRange } from "./unit-range";
+export { readRaidMarker, hasRaidMarker, paintRaidMarker, raidMarkerTexture, type RaidMarkerIndex } from "./raid-marker";
+export { readUnitThreatDetails, type UnitThreatDetails } from "./unit-threat";
+export { createNativeTooltipPort } from "./native-tooltip";
+
+/** Minimap launcher placement and drag lifecycle. */
+export { readMinimap, minimapOffset, bindMinimapButton, type MinimapDirection, type MinimapDragOptions } from "./minimap";
