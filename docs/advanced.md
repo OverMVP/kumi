@@ -41,11 +41,36 @@ Each returns a `Result` with `dispose()`.
 
 `createProtectedLayoutUpdate(update, { scope })` runs protected work when the client reports that combat has ended. An unreadable protection or combat state keeps the guarded path in use. Keep direct native calls in refs, hooks and callbacks within the same rules.
 
+When a protected native control uses an addon frame as an anchor target, retain that frame until native placement has been restored. Pass a restore callback to `finishProtectedRestore` and return `ok(false)` when restoration has to wait for combat to end. Dispose the anchor frame after successful restoration inside that callback.
+
 ## Native hooks
 
 Use `attachNameplateVisual(frame, unit, carrier)` to parent a mounted `nativeRelativeLayout` root to the carrier the client currently reports for that unit. An addon can then set its own anchor with `anchorNativeRegion` without measuring the native carrier. Reparenting preserves the levels of readable, unprotected descendants and leaves inaccessible descendants to the client. Use `isNameplateVisualAvailable(frame)` to check a pooled visual after an attachment failure. Keep the stock layer available until attachment and replacement paint both succeed.
 
-`hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. `hookSecureFunction("ActionButtonDown", handler)` observes a global function. They stop with the scope.
+Use `nameplateHost(unit)` to read the current carrier and stock UnitFrame. A failed result with `excluded: true` identifies an ineligible plate. Other failures can be retried while the unit is still present. `nameplateOwnership(host)` returns `true` for a confirmed owner, `false` when it detects a change, and `undefined` when it cannot confirm the owner. `observeNameplateDriver` installs the available driver hooks for a runtime scope. Keep the public nameplate events as a fallback.
+
+Use `attachNameplate(visual, host)` to center the visual on the carrier and use the stock health anchor when the carrier path is unavailable. Pass the successful attachment to `snapshotNameplate`. Call `suspendNameplate` after the addon surface appears, and use `muteNameplateLayer` as replacements for the aura, cast and control layers become ready. Use `nameplateTakeoverMatches` to decide whether a refreshed host still matches a takeover. On release, park the visual with `parkNameplateVisual` and restore the stock state with `restoreNameplate`. Keep the takeover until restoration succeeds.
+
+### Pooled nameplate driver
+
+Create a driver in a store or component setup. The adapter supplies the slot state, unit data and presentation. The SDK handles discovery, carrier ownership, pooling, frame jobs, retries and restoration. Give each stock plate a single driver. Multiple drivers in the same addon need disjoint eligibility rules.
+
+```ts
+const driver = createNameplatesDriver({
+    createSlot: createVisualSlot,
+    readIdentity: readPlateIdentity,
+    readVisualData: readPlateValue,
+    bindVisual: applyPlateValue,
+}, { poolSize: 24, visibleLimit: 20, attachesPerFrame: 3 });
+```
+
+Render `driver.slots` as a keyed list. Pass the root frame to `driver.bind(slot.index, frame)` and the visible surface to `driver.bindSurface(slot.index, frame)`. Bind the surface's `shown` to `slot.shown` and forward its show callback to `driver.presentSurface(slot)`. The stock plate stays visible until the view shows that surface, so a view that applies a burst of attachments over several frames keeps its slots. If the shown surface is still not visible, for example on a hidden carrier, the driver returns the slot after the next paint check. When the frame driver supplies a clock, as the default addon driver does, a surface the view does not show within five seconds also returns its slot, and the driver retries the plate later. An unreadable shown state counts as shown. Call `activate` from the module replacement's `disable` and `deactivate` from its `restore`. The driver clears the slot's owner and visibility on release. The slot's `release` callback clears its presentation data.
+
+The default pool has 40 slots, with up to two attachments per frame and three immediate discovery checks before backoff. Fast and slow retries wait 0.25 and 1 second respectively. The fourth rejected attachment uses the slow timer. `defaultNameplatesDriverConfig` exposes these values. The pool bounds visibility, `visibleLimit` can set a lower ceiling, and `readVisibleLimit` can lower it further from live settings. Configuration is read at creation time.
+
+Use `parkNameplateVisual(frame)` on a hidden visual before returning it to the pool. It clears points and returns the visual to its original parent. If the client rejects that operation, leave the slot unavailable until it can be parked safely.
+
+`hookScript(frame, "OnHide", handler)` and `hookSecureMethod(frame, "SetAlpha", handler)` observe the game's own frames after their scripts run. On an edit box, `hookScript` also accepts its own scripts, such as `OnEditFocusGained` and `OnEnterPressed`. `hookSecureFunction("ActionButtonDown", handler)` observes a global function. They stop with the scope.
 
 ## Unit cast identity
 
@@ -97,9 +122,26 @@ bindValue(scope, opacity, applyAlpha, undefined, undefined, texture);
 
 ## Scheduling
 
-`scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame.
+`scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame. `scope.report(result)` reports a failed `Result` through the runtime on the next tick and does nothing for a success or `undefined`: write `scope.report(installed)` where you would write `if (!installed.ok) scope.nextTick(() => installed)`. A scope that is disposed before the tick drops the failure, as `nextTick` does.
 
 Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing, and neither does the frame job that runs the flush: it keeps its queue entry between frames, and the frame scheduler restarts its driver with the same step after an idle period. The addon's frame driver keeps its `OnUpdate` handler for half a second after the last job, so updates a few frames apart, as in combat, reuse one running driver. A custom driver opts in with `keepAliveMs`; an idle step only reads the clock. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
+
+`createFramePass(scope.frameJobs, tasks)` cuts a long pass into tasks that run across frames. A frame job that runs for several milliseconds, such as one that paints many native windows, makes one long frame. The pass runs its tasks in order while the frame has budget and gives the frame back otherwise. It always runs at least one task, so it moves on in a frame with no budget left, and it reports the last failure of the pass when it ends. `pass.request()` says that the work changed: while a pass runs, one more pass follows it, so a request in the middle is not lost and cannot keep a pass from finishing.
+
+```ts
+const pass = createFramePass(scope.frameJobs, windows.map(window => () => paint(window)));
+function request() {
+    pass.request();
+    scope.frameJobs.queue(key, pass.run, { lane: "normal", label: "Paint windows" });
+}
+```
+
+`createThrottle(scope, seconds, job)` runs `job` at most once per interval, for client events that arrive faster than a display needs to repaint. The first request runs the job after the current reactive work and opens the interval. Requests made before that run starts share it, so a burst of events in one frame costs one run. Requests during the interval queue one run when the interval ends. The queued job runs after pending reactive work. `cancel()` drops a pending run, and disposing the scope cancels the throttle. Call it in a store or component setup with the current scope:
+
+```ts
+const refresh = createThrottle(scope, 0.5, readSummaries);
+useEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", refresh.request);
+```
 
 `frameLimits` on `startAddon` sets the budget inherited by module views. `maxJobs` counts scheduled jobs, including layout, staged mounts and the reactive flush. The flush starts by checking after four tasks and adjusts the interval between one and 16 tasks based on the time the latest group took.
 

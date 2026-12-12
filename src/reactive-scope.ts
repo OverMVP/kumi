@@ -1,5 +1,5 @@
 import { createContext } from "./context";
-import { ref, type ComputedRef } from "./reactivity";
+import { ref, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type RefOptions } from "./reactivity";
 import { fail, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 
@@ -15,16 +15,38 @@ export function currentScope(): RuntimeScope | undefined {
     return context.use();
 }
 
-function missingComputationScope(operation: "computed" | "computedResult", name?: string) {
+function missingComputationScope(operation: "computed" | "computedResult", options?: string | ComputedOptions<never>) {
+    const name = typeof options === "string" ? options : options?.name;
     return name === undefined || name === "" ? missingScope : fail(`${operation} ${name}: ${missingScope.reason}`);
 }
 
-export function computed<Value>(read: (this: void) => Value, name?: string) {
-    return context.use()?.computed(read, name) ?? ref<Result<Value>>(missingComputationScope("computed", name)) as unknown as ComputedRef<Value>;
+/** A cached derived value. Pass a name, or `{ name, equals }` to decide when a recomputed value is unchanged. */
+export function computed<Value>(read: (this: void) => Value, options?: string | ComputedOptions<Value>) {
+    return context.use()?.computed(read, options) ?? ref<Result<Value>>(missingComputationScope("computed", options as string | ComputedOptions<never> | undefined)) as unknown as ComputedRef<Value>;
 }
 
-export function computedResult<Value>(read: (this: void) => Result<Value>, name?: string) {
-    return context.use()?.computedResult(read, name) ?? ref<Result<Value>>(missingComputationScope("computedResult", name)) as unknown as ComputedRef<Value>;
+export function computedResult<Value>(read: (this: void) => Result<Value>, options?: string | ComputedOptions<Value>) {
+    return context.use()?.computedResult(read, options) ?? ref<Result<Value>>(missingComputationScope("computedResult", options as string | ComputedOptions<never> | undefined)) as unknown as ComputedRef<Value>;
+}
+
+/**
+ * A ref that holds the current value of a getter and follows it. Unlike `computed`, its value is the plain value and not a
+ * `Result`, so a control can bind it directly. The first value is read without tracking, so a component that creates it
+ * while it is set up inside a reactive keyed `.map` does not subscribe that map to what the getter reads.
+ *
+ * The ref compares by identity. A getter that builds a new array or record on every change notifies its readers each
+ * time. Pass `{ equals }`, such as `structuralEquals` from `@kumi/wow`, to keep the previous value when the content is the
+ * same. It needs an active scope to keep following: without one it holds the value read at creation.
+ */
+export function followRef<Value>(read: (this: void) => Value, options?: RefOptions<Value>): ReadonlyRef<Value> {
+    const scope = context.use();
+    const initial = scope === undefined ? undefined : runUntracked(read, scope.protect);
+    const first = initial?.ok === true ? initial.value : read();
+    const value = options === undefined ? ref(first) : ref(first, options);
+    scope?.watchEffect(() => {
+        value.value = read();
+    });
+    return value;
 }
 
 export const watch: RuntimeScope["watch"] = (read, change, options) =>

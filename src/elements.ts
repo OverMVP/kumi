@@ -68,6 +68,8 @@ export type FocusRef = (this: void, target?: FocusTarget) => void;
  * maps `frame` to its Frame type, `image` to Texture and so on. Kinds it leaves out receive `unknown`.
  */
 export interface NativeHandles {}
+/** @internal Host-specific renderer bindings. */
+export interface NativeElementBindings {}
 export type NativeHandle<Kind extends string> = Kind extends keyof NativeHandles ? NativeHandles[Kind] : unknown;
 /** Called with the native handle after the element and its children mount, and with nothing when it is released. */
 export type ElementRef<Kind extends string> = (this: void, handle?: NativeHandle<Kind>) => void;
@@ -85,7 +87,8 @@ export type InsideTarget = HitTarget | ReadonlyRef<HitTarget | undefined>;
 
 export type TooltipLine = string | Readonly<{ text?: string; style?: string; color?: string }>;
 export type ElementTooltipContent = string | readonly TooltipLine[]
-    | Readonly<{ kind: "item" | "spell"; id: number }>;
+    | Readonly<{ kind: "item"; id: number; link?: string }>
+    | Readonly<{ kind: "spell"; id: number }>;
 
 export interface ElementTooltip {
     readonly content: ElementTooltipContent | ((this: void) => ElementTooltipContent | undefined);
@@ -158,7 +161,10 @@ interface NativeLayout {
     style?: NativeStyle;
 }
 
-type ElementLayout<Kind extends MountedElementKind> = NativeLayout & { nodeRef?: NodeRef<Kind> };
+type ElementLayout<Kind extends MountedElementKind> = NativeLayout & {
+    nodeRef?: NodeRef<Kind>;
+    nativeBinding?: Kind extends keyof NativeElementBindings ? NativeElementBindings[Kind] : never;
+};
 
 interface NativeProps {
     frame: ElementLayout<"frame"> & ElementEvents & {
@@ -193,7 +199,12 @@ interface NativeProps {
     };
     texture: Omit<NativeProps["image"], "src"> & {
         src: Binding<TextureSource>;
-        texCoords?: TextureCoordinates;
+        /** The part of the texture to draw: left, right, top and bottom, in the order of the native `SetTexCoord`. A binding moves it on a sprite sheet without a new texture. */
+        texCoords?: Binding<TextureCoordinates>;
+        /** `"ADD"` draws the texture additively: its light adds to what is behind it, as for a glow or a spark. */
+        blendMode?: "ADD";
+        /** Turn the texture around its center, in radians. Needs a client that rotates textures; elsewhere it is ignored. */
+        rotation?: Binding<number>;
         onSourceChange?(this: void, source: TextureSource): void;
     };
     cooldown: NativeLayout & {
@@ -222,6 +233,8 @@ interface NativeProps {
     };
     text: ElementLayout<"text"> & ElementEvents & {
         value: Binding<string>;
+        /** Apply a native FontString format with one string argument, including an opaque client string. */
+        nativeTextFormat?: string;
         /** Limit the visible native FontString lines while retaining ordinary wrapping. */
         nativeMaxLines?: number;
         nativeTextSpacing?: number;
@@ -239,6 +252,8 @@ interface NativeProps {
         value: Binding<StatusBarValue>;
         orientation?: Binding<"HORIZONTAL" | "VERTICAL">;
         smooth?: boolean;
+        /** Animate bound changes too. Use resetKey to snap when the source changes. */
+        smoothRange?: boolean;
         /** Change the key when a new source owns the bar or an opaque range changes. */
         resetKey?: Binding<number>;
         ref?: ElementRef<"statusbar">;

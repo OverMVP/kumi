@@ -33,7 +33,7 @@ export function CounterButton() {
 | **Windows and pages** | A routed settings window built from files in `src/app/routes`. |
 | **Plugins** | Optional parts that players turn on or off in the AddOns list. |
 | **Styles, forms, animation** | CSS modules with design tokens, form state, and native animation groups. |
-| **A typed WoW API** | Generated declarations, secret-value handling, secure buttons and Blizzard frame takeovers. |
+| **A typed WoW API** | Generated declarations, secret-value handling, secure buttons, Blizzard frame takeovers and combat-safe changes to borrowed frames. |
 | **Rules you can rely on** | ESLint, `kumi check` and the compiler tell you when code is in the wrong place. |
 
 ## Built for the game client
@@ -103,6 +103,7 @@ Read the guides in order the first time.
 13. [Configuration and CLI](docs/configuration.md)
 14. [Rules](docs/rules.md): what ESLint and the compiler enforce, and why.
 15. [Advanced](docs/advanced.md): low-level views, secure builders, native hooks, scheduling and memory diagnostics.
+16. [Development tools](docs/devtools.md): the frame, job and event recorder for a development build.
 
 Working on Kumi itself? See [Contributing](CONTRIBUTING.md), [the compiler notes](docs/compiler.md) and [the reactivity and compiler audit](docs/reactivity-compiler-audit.md).
 

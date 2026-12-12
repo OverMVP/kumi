@@ -1,0 +1,11 @@
+node_modules/
+build/
+dist/
+coverage/
+.kumi/
+.local/
+.claude/
+design/
+docs/
+**/*.md
+**/*.generated.*

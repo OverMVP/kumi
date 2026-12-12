@@ -4,12 +4,17 @@ import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
 import { canAccessRegion } from "./frame-access";
-import type { Button, CommonScripts, Frame, FrameMap } from "./frames";
+import type { Button, CommonScripts, EditBoxScripts, Frame, FrameMap } from "./frames";
 import { rawField, weakKeys } from "./lua-table";
 import { api, reveal } from "./native";
 import { protectNative } from "./protect";
 
 type Callback = (this: void, self: Frame, ...args: unknown[]) => void;
+type EditBoxScript = Exclude<keyof EditBoxScripts, keyof CommonScripts>;
+interface ScriptHost {
+    HasScript(this: object, script: string): boolean;
+    HookScript(this: object, script: string, handler: Callback): void;
+}
 type Install = (this: void, dispatch: Callback) => void;
 type SecureHook = (this: void, frame: Frame, method: string, dispatch: Callback) => void;
 type GlobalHook = (this: void, name: string, dispatch: Callback) => void;
@@ -29,6 +34,7 @@ interface Listener {
 interface Entry {
     installed: boolean;
     listeners: OwnedSet<Listener>;
+    dispatch?: Callback;
 }
 
 type Slots = Partial<Record<string, Entry | false>>;
@@ -98,7 +104,9 @@ function attach(slots: Slots, key: string, scope: RuntimeScope, callback: Callba
     const registered = subscribe(entry, scope, callback);
     if (!registered.ok) return registered;
     slots[key] = entry;
-    const [installed, problem] = protectNative(() => prepared.value(dispatcher(entry)));
+    const dispatch = dispatcher(entry);
+    entry.dispatch = dispatch;
+    const [installed, problem] = protectNative(() => prepared.value(dispatch));
     if (!installed) {
         slots[key] = false;
         registered.value();
@@ -140,13 +148,16 @@ function register(registry: object, frame: Frame, key: string, callback: Callbac
 /** Run after a native frame script while its owner scope is active. */
 export function hookScript<Native extends Button>(this: void, frame: Native, script: "OnEnable" | "OnDisable",
     callback: (this: void, self: NoInfer<Native>) => void, ownerScope?: RuntimeScope): Result<Cancel>;
+export function hookScript<Native extends FrameMap["EditBox"], Script extends EditBoxScript>(this: void, frame: Native, script: Script,
+    callback: (this: void, self: NoInfer<Native>, ...args: EditBoxScripts[Script]) => void, ownerScope?: RuntimeScope): Result<Cancel>;
 export function hookScript<Native extends Frame, Script extends keyof CommonScripts>(this: void, frame: Native, script: Script,
     callback: (this: void, self: NoInfer<Native>, ...args: CommonScripts[Script]) => void,
     ownerScope?: RuntimeScope): Result<Cancel>;
-export function hookScript(this: void, frame: Frame, script: keyof CommonScripts | "OnEnable" | "OnDisable",
+export function hookScript(this: void, frame: Frame, script: keyof CommonScripts | EditBoxScript | "OnEnable" | "OnDisable",
     callback: Callback, ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
     return register(scripts, frame, script, callback, ownerScope, () => {
-        const native = frame as Button;
+        // One dispatcher serves frame, button and edit box scripts. The client reports which scripts the frame supports.
+        const native = frame as unknown as ScriptHost;
         if (typeof reveal(frame.HasScript) !== "function" || typeof reveal(frame.HookScript) !== "function"
             || reveal(native.HasScript(script)) !== true) return fail("Frame does not support the script");
         return ok<Install>(dispatch => native.HookScript(script, dispatch));
@@ -161,6 +172,16 @@ export function hookButtonClick(this: void, button: Button,
             || reveal(button.HasScript("OnClick")) !== true) return fail("Button does not support the click script");
         return ok<Install>(dispatch => button.HookScript("OnClick", dispatch));
     });
+}
+
+/** Reinstall the shared dispatcher after a stock frame replaces a script with SetScript. */
+export function restoreReplacedScriptHook(this: void, frame: Frame, script: keyof CommonScripts | "OnEnable" | "OnDisable"): Result<void> {
+    const [restored, problem] = protectNative(() => {
+        const entry = rawget(scripts, frame)?.[script];
+        if (entry === undefined || entry === false || !entry.installed || entry.dispatch === undefined) return;
+        (frame as unknown as ScriptHost).HookScript(script, entry.dispatch);
+    });
+    return restored ? ok(undefined) : nativeFailure(problem);
 }
 
 /** Observe a native receiver method after it runs without changing its return values. */

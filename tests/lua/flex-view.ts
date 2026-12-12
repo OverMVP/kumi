@@ -29,6 +29,7 @@ class FixtureRegion {
     height = 0;
     writes = 0;
     shown = true;
+    rectValid = true;
     alpha = 1;
     text = "";
     private path = "Fixture.ttf";
@@ -76,6 +77,7 @@ class FixtureRegion {
     }
     SetPoint(point: string, parent: FixtureRegion, relative: string, x: number, y: number) {
         this.point = { point, parent, relative, x, y };
+        this.rectValid = true;
         this.writes++;
     }
     SetSize(width: number, height: number) {
@@ -88,8 +90,14 @@ class FixtureRegion {
     SetWidth(width: number) { this.SetSize(width, this.height); }
     SetHeight(height: number) { this.SetSize(this.width, height); }
     IsShown() { return this.shown; }
-    SetShown(shown: boolean) { this.shown = shown; }
-    Hide() { this.shown = false; }
+    IsVisible(): boolean { return this.shown && (this.parent?.IsVisible() ?? true); }
+    IsRectValid() { return this.rectValid; }
+    SetShown(shown: boolean) {
+        if (shown === this.shown) return;
+        this.shown = shown;
+        this.hooks.get(shown ? "OnShow" : "OnHide")?.(this, 0, false);
+    }
+    Hide() { this.SetShown(false); }
     SetAlpha(alpha: number) { this.alpha = alpha; }
 
     CreateFontString() { return new FixtureRegion(this.metrics, this, false, "FontString"); }
@@ -295,6 +303,85 @@ function mixedChildren() {
     test.drain();
     check(test.metrics.layouts === 2 && !root.shown && !refs.has("text") && test.failures.length === 0,
         "Disposal cancels layout and disables the retained native resize hook");
+}
+
+function reopenWithAnInvalidAnchor() {
+    const test = scene();
+    const refs = handles();
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 120, style: { display: "flex", flexDirection: "column" }, ref: refs.capture("menu") },
+            createElement("button", { unstyled: true, width: 100, height: 24, ref: refs.capture("options") }),
+            createElement("button", { unstyled: true, width: 100, height: 24, ref: refs.capture("macros") })), { initialLayout: "sync" }));
+    const menu = refs.read("menu");
+    const options = refs.read("options");
+    const macros = refs.read("macros");
+    const optionsWrites = options.writes;
+    const macrosWrites = macros.writes;
+    macros.rectValid = false;
+    menu.SetShown(false);
+    test.drain();
+    check(!macros.IsRectValid() && macros.writes === macrosWrites, "A hidden row waits without polling or reanchoring");
+    menu.SetShown(true);
+    test.drain();
+    check(macros.IsRectValid() && macros.writes === macrosWrites + 2, "Reopening repairs the stale row at its unchanged position");
+    check(options.writes === optionsWrites, "Reopening preserves the healthy row's anchor");
+    menu.SetShown(false);
+    menu.SetShown(true);
+    check(!test.queued(), "Healthy rows need no repair on later openings");
+    check(mounted.dispose().ok && test.failures.length === 0, "Dispose the reopened layout");
+}
+
+function percentageSizes() {
+    const test = scene();
+    const refs = handles();
+    const fraction = ref<"50%" | "75%">("50%");
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { style: { display: "flex", width: "75%", height: "50%" }, ref: refs.capture("root") },
+            createElement("div", { style: { flexBasis: "50%", height: 3 }, ref: refs.capture("item") }),
+            createElement("div", { style: { position: "absolute", left: 0, top: 0, width: fraction, maxWidth: "60%", height: "50%" },
+                ref: refs.capture("absolute") }),
+            createElement("div", { style: { position: "absolute", display: "flex", left: 0, right: 0, top: 0, height: 3, maxWidth: "30%" },
+                ref: refs.capture("limited") }),
+            createElement("image", { style: { position: "absolute", left: 0, top: 0, width: "75%", maxWidth: "50%" },
+                src: { path: "Fixture.png", width: 4, height: 2 }, ref: refs.capture("image") }),
+            createElement("texture", { style: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, maxWidth: "50%" },
+                src: "Fixture.png", ref: refs.capture("texture") }),
+        ),
+    ));
+    test.drain();
+    const root = refs.read("root");
+    const absolute = refs.read("absolute");
+    const image = refs.read("image");
+    const texture = refs.read("texture");
+    check(root.width === 30 && root.height === 10 && refs.read("item").width === 15,
+        "A flex root and its flex basis resolve percentages against their containing sizes");
+    check(absolute.width === 15 && absolute.height === 5 && image.width === 15 && image.height === 7.5,
+        "Absolute percentages use the native parent and preserve the image's aspect ratio");
+    check(refs.read("limited").width === 9, "A percentage limit caps a box that sizes between two insets");
+    check(texture.width === 15 && texture.point?.point === "BOTTOMLEFT", "An inset texture caps only the requested axis without intrinsic dimensions");
+
+    fraction.value = "75%";
+    test.parent.SetSize(80, 40);
+    test.drain();
+    check(root.width === 60 && root.height === 20 && refs.read("item").width === 30,
+        "Parent resize updates the root and its in-flow items");
+    check(absolute.width === 36 && absolute.height === 10 && image.width === 30 && image.height === 15,
+        "Absolute percentages and limits update when the parent or bindings change");
+    check(refs.read("limited").width === 18, "Resize updates the percentage limit on an inset box");
+    check(texture.width === 30, "Resize updates the cap of an inset texture");
+    check(mounted.dispose().ok, "Dispose the percentage layout");
+    test.parent.SetSize(100, 60);
+    test.drain();
+    check(root.width === 60 && absolute.width === 36 && test.failures.length === 0, "Disposal stops percentage size updates");
+
+    const blockView = value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {
+        style: { display: "block", maxWidth: "50%", height: 3 }, ref: refs.capture("block"),
+    }), { cssFlow: true }));
+    test.drain();
+    const block = refs.read("block");
+    check(block.width === 50 && block.point?.point.endsWith("LEFT") === true,
+        "An auto-width block keeps its leading anchor and applies the percentage cap");
+    check(blockView.dispose().ok && test.failures.length === 0, "Dispose the limited block layout");
 }
 
 function keyedChildren() {
@@ -619,6 +706,8 @@ function sidebarLinks() {
 }
 
 mixedChildren();
+reopenWithAnInvalidAnchor();
+percentageSizes();
 keyedChildren();
 gridChildren();
 fontRetry();

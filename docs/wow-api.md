@@ -19,11 +19,12 @@ export function readMoney(): number {
 ## `api` and `readableApi`
 
 - `api` is the game's global environment with full types for every function, event and enum from the API export. `api.GetMoney()`, `api.C_Container.GetContainerNumSlots(0)`.
+- To compare plain data by content, use `structuralEquals` or `deepRef` from `@kumi/wow`: they count a secret value as changed and never walk a native frame. See [Comparing values](reactivity-and-hooks.md#comparing-values).
 - `readableApi` covers functions whose results the game can hide. In recent clients some values are **secret**: your addon may pass them to the game, but not read or compare them. `readableApi.UnitName("player")` gives the name, or `undefined` while it is hidden, instead of a secret value that would raise an error when used.
 
 Prefer `readableApi` when it has the function. Use the result as a normal value.
 
-The optional `api.UnitHasIncomingResurrection` signature covers clients that expose this legacy global. Use `reveal(api.UnitHasIncomingResurrection?.(unit))` to distinguish a readable status from an unavailable one.
+The optional `api.UnitHasIncomingResurrection` signature covers clients that expose this legacy global. Use `reveal(api.UnitHasIncomingResurrection?.(unit))` to distinguish a readable status from an unavailable one. The chat window functions `api.ChangeChatColor?.(chatType, r, g, b)` and `api.SetChatWindowShown?.(id, shown)` are optional in the same way.
 
 ## Multiple results
 
@@ -40,6 +41,10 @@ Subscribe from a store or component with `useEvent`, or from a service with `@On
 ```ts
 useEvent("PLAYER_LEVEL_UP", level => { player.value = { ...player.value, level }; });
 ```
+
+When replacing a native visual, capture its subscriptions with `captureFrameEvents(frame, supportedFrameEvents(events))`. The snapshot retains both unit filters. Keep the snapshot through the takeover, remove its registrations with `removeCapturedFrameEvents`, and pass it to `restoreFrameEvents` when releasing the frame. Only apply the snapshot to its original owner. If `captureReadableFrameEvents` reports `complete: false`, keep unknown registrations in place.
+
+Use `indexFrameEvents(frames, events)` to narrow a large event catalog for several frames captured in the same pass. Read the filters with the capture helpers immediately after indexing. Use the original event list if the client cannot provide the index.
 
 ## Secure buttons
 
@@ -61,7 +66,16 @@ Add `secureUnitPing` to a secure unit button to let the client's native ping bin
 
 The generated subscription types omit events declared exclusively in secure UI. Kumi rejects known secure-only registrations before calling the client. Use `tryUseEvent` for optional addon events when a failed registration should be returned as a `Result`.
 
-`setTextureAtlas(texture, name)` paints an existing texture through the native atlas API. Pass no name to clear it. The function returns whether the operation completed. `physicalPixelScale()` supplies the screen-unit scale of one display pixel when the native metric is readable.
+`setTextureAtlas(texture, name)` paints an existing texture through the native atlas API. Pass no name to clear it. The function returns whether the operation completed. `setTextureFile(texture, id)` paints a numeric file ID through the native texture sink and can forward an opaque ID without reading it. `physicalPixelScale()` supplies the screen-unit scale of one display pixel when the native metric is readable.
+
+A `<texture>` shows one cell of a sprite sheet through `texCoords`: the left, right, top and bottom of the part to draw, in the order of the native `SetTexCoord`. Pass a binding and the texture moves to another cell with one native write, with no new texture and no animation group. An imported PNG is padded to a power of two, and its `uMax` and `vMax` say how much of the padded texture the picture fills, so scale the cells by them:
+
+A texture can also be drawn additively with `blendMode="ADD"` and turned with `rotation`, a binding in radians, for glows and flying shots.
+
+```tsx
+const cell = (index: number) => [index / 8 * sheet.uMax!, (index + 1) / 8 * sheet.uMax!, 0, sheet.vMax!] as const;
+<texture src={sheet.path} texCoords={() => cell(frame.value)} width={64} height={64} />
+```
 
 Use `rounded.bindStatusBarFill(bar, fill, { preserveTexture: true })` with an existing rounded texture resolver to round the bar bounds while keeping its custom fill texture. Set the radius to zero to detach the mask. Exact radius art can come from `resolveBorderFill`.
 
@@ -88,15 +102,29 @@ Use `deferMount` on an out-of-flow cooldown under an accessible, unprotected fra
 
 Give a button a `name` when a key must click it: a Lua identifier that no other global uses. Two live buttons must not share a name: the client points the name at the newer one. Bind it with `secureOverrideBindings` and the `"Keybind"` mouse button, and add `secureKeyPress(button, { keyDown, clicks: ["AnyUp"] })` to act on key press while mouse clicks keep acting on release. An action bar can also leave the player's keys on the client's own commands such as `ACTIONBUTTON1`: they press Blizzard's hidden button for the same slot with Blizzard's paging, so a custom `macroCondition` can make the key and the shown slot differ. Use `hookSecureFunction("ActionButtonDown", handler)` to observe those handlers after they run, for example to flash the matching button. One native hook serves every listener and each listener stops with its scope.
 
+Use `secureWindowShortcut({ scope })` for a temporary key that presses a button in a native window. Outside combat, call `shortcut.update({ key: "ALT-ENTER", window, button })` after the active window has laid out its button. Call `shortcut.update()` when the window closes. The protected click checks the button's parent chain, and the combat driver releases its key immediately on entering combat. Choose a visible target again before restoring the shortcut after combat.
+
 `useKeyCapture(onKey, options)` returns a ref for a full-screen frame that receives every key, mouse button 3–5 and wheel step as a binding chord such as `SHIFT-F`, `ALT-BUTTON4` or `MOUSEWHEELUP`. Mouse buttons need mouse input on that frame. Captured keys do not reach the game while the frame is shown and `enabled` holds. Escape arrives as `ESCAPE` and bypasses the shared dismissal stack. Write a chord with `SetBinding` and keep it with `SaveBindings(GetCurrentBindingSet())`; both are blocked in combat. Combat releases the keyboard and calls `onCombat`, and the capture resumes afterwards while the frame stays shown.
 
 ## Combat
 
 During combat the game blocks changes to protected frames. `useCombat()` tells you when combat is on, so you can disable buttons. Loading a demand plugin waits for the end of combat.
 
+Before an adapter moves, resizes, shows or hides a borrowed Blizzard frame, check `canWriteRegion(frame)`. It is true outside combat lockdown and for an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, for example to decide whether an opted-in visual can keep updating in combat. Both treat forbidden frames and unreadable protection as not writable. `isProtectedRegion(frame)` is true only when the client confirms the frame protected, for code that looks for secure frames.
+
+An adapter that must not run in combat, with no frame to check, asks `isCombatLocked()`. It counts an unreadable lockdown state as locked. Stores and components use `useCombat()`. The ESLint preset reports `InCombatLockdown`, `IsProtected`, `HookScript`, `SetAllPoints`, `hooksecurefunc` and `issecretvalue` in addon code, the `api/` layer included, and names the helper to use.
+
+Set one anchor with `anchorNativeRegion(region, point, target, relative, x, y)`, or make a region cover another with `fillNativeRegion(region, target)`. Save a borrowed frame's anchors with `captureNativeAnchors(frame)` before you move it, and put them back with `restoreNativeAnchors(frame, anchors)`. The capture returns `undefined` when an anchor cannot be read. Leave such a frame where the client put it, because the adapter could not restore it.
+
 ## Assets and fonts
 
 `createRoundedTextures` and `createLocaleFont` from `@kumi/wow` build the theme's textures and fonts. See `src/shared/api/native-art.ts` in a new project.
+
+## Nameplate replacement
+
+When a HUD takes over a complete plate, pass the supported client event names as `stockEventCatalog` on the `createNameplatesDriver` adapter. The driver snapshots registrations before clearing the Blizzard UnitFrame and cast bar. It keeps target events and restores native aura events while either replacement list is unavailable. Omit the catalog for selective suppression of health and identity events.
+
+Use a catalog that covers the client build. Filtering with `supportedFrameEvents` drops unsupported names but cannot discover new ones. The first claim of each physical frame scans the catalog. Later claims check registrations found on that frame and conditional unit and player events. On reuse, the driver restores missing global registrations and leaves the new owner's unit filters alone.
 
 ## Native aura displays
 
@@ -115,6 +143,24 @@ Use `setFlowLayout` outside combat to retune native row width, icon and row gaps
 Use `setFlowWidth(width)` on a mounted grouped display when a visual obstacle changes the space available for its line. Pass a positive finite width in local units. The method calls the client's flow width setter and returns a `Result`. Keep the last applied placement if the client rejects the write in combat. Apply changes to group limits, gaps and row breaks through `setFlowLayout` outside combat.
 
 Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only region that must follow the bottom-left edge of a native aura container. After the JSX ref and native flow are ready, call `anchorAuraFollower` outside combat with the authored margin and fallback anchor. The result indicates `native` or `fallback` placement. The client resolves the restricted aura height internally. Keep geometry observers and protected inputs outside this frame, and use an ordinary parent for its authored layout.
+
+To keep the visual below a second edge, put it on a plain, unprotected 1 × 1 child of the follower. Call `setAuraFollowerCeiling` on that child with the distance from the screen top to the highest permitted child top, in the child's own scaled units. The native clamp can move the child below this ceiling while its existing anchor follows the auras. Pass `undefined` when the obstacle disappears or the child is released.
+
+## Inventory container reads
+
+`readBagContainer(bagID)` returns the readable dimensions and a dense slot array. Each slot distinguishes an empty slot, a readable item and an unavailable slot. A readable item has `startsQuest: true` only when the client identifies it as offering a quest that the current character has not accepted. An opaque item remains unavailable, so it cannot be selected as a destination for an item move. Use `readBagSlot(bagID, slotID)` to revalidate the live data before handling an item. Callers track which bank session and containers are available to read.
+
+Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` for the optional keyring. `readCharacterBankBagIds()` returns personal bank indices only when the current interaction allows the bank to be read. Use `readBagItemDetails()` for cached metadata, and request uncached records with `requestBagItemDetails()` before observing `ITEM_DATA_LOAD_RESULT`. Cache these lookups at the inventory model, rather than doing them from a per-frame UI binding.
+
+`createBagSlotInputPool(owner)` keeps one Blizzard item button per physical slot. Prepare capacity with `warm()` outside combat, then `place()` a native hitbox over its JSX host. A prepared button can move during combat when the client reports both the button and its host unprotected. `warm(bagID, size, budget)` can limit the number of new buttons in one frame. `capacity(bagID)` reports how many slots are ready. The template owns normal and modified clicks, drag and drop, and tooltips. Its parent keeps the native art transparent. Pass false for the `actions` argument to disable native clicks while keeping mouse motion. A successful result with false means the caller needs to retry once the slot or layout is available. Keep the visual slot geometry stable during combat, and release borrowed JSX anchors with `hide()` or `clear()`.
+
+`attachStockBagWindow(scope, onOpenChanged)` parks Blizzard's combined and individual bag windows outside combat. Their local visibility continues to drive the stock commands and key bindings. Observe the settled state in the callback and use `setStockBagsOpen(open)` to run a stock command. The returned lease restores the original parents on disable. Retry restoration after combat if it returns false.
+
+`attachStockCharacterBank(scope, onStockClose)` parks the stock bank while closed. It defers when the bank is visible, since the stock hide script ends the interaction. The active bank can be viewed and written according to `canViewCharacterBank()` and `canUseCharacterBank()`. Use `closeCharacterBank()` to end the interaction.
+
+`requestPhysicalBagSort("bags" | "bank")` checks the cursor, combat and slot locks before asking Blizzard to organize the chosen storage. Track the operation with bag updates. For vendor actions, get a current quote with `readBagVendorOffer()` or collect eligible junk with `readJunkVendorOffers()`. `sellBagVendorOffer()` checks the merchant and revalidates the quoted item before sending one action. `readBagVendorSoldCount()` reports how much of the original stack cleared. `readBagSlotCooldown(bag, slot)` returns a readable active cooldown for the physical slot. `BagItemSlot.questItem` marks any slot with a quest border, and `startsQuest` marks a quest that can still be accepted. `showBagSellCursor(bag, slot)` enables the stock sale cursor on the merchant's selling tab when the cursor is empty. Call `resetBagSellCursor()` when the slot loses hover. `followCursor(frame, offsetX, offsetY)` positions a caller-owned indicator beside the mouse while its frame is visible. Call the returned cleanup before releasing the frame.
+
+Pass an optional `(bag, slot, hovered) => void` callback to `createBagSlotInputPool(parent, onHover?)` to observe the physical slot under the pointer. The pool also reports a leave when a hovered button is hidden, moved or disabled.
 
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
@@ -144,8 +190,120 @@ Use `openColorPicker({ value, onChange, commitOnClose: true })` when accepting a
 
 Use `bindNativeSpellFlyout(scope, { direction, offset, crossAxisSize, onShow, onHide })` with owned action-slot buttons. It connects them to the shared client popup. Style the visible slots exposed to `onShow` and release any temporary art in `onHide`. The result can contain no controller on a client without the supported native popup.
 
-Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
+Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. `borderOpacity` sets the outline's opacity separately and defaults to `opacity`. For a `#rrggbbaa` design token, `hexToRGBA` from `@kumi/utils` returns its color and alpha, so the outline can use the token's own alpha. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
+
+`readNativeSkinRegion(kind, path, root?)` resolves a known native global or parent-key path and checks its native type. Use `createNativeWindowSkin(scope, resolveCorner?)` to apply a pixel panel, mute a confirmed decoration, or style a label. The `button` method is for a stock text button with a decorative normal texture. Its hitbox, input and native click scripts stay in place. Keep the same surface object across geometry refreshes to reuse its paint.
+
+`skin.place` can lease a frame's local scale alongside its geometry. Pass the imported `ImageAsset` to `skin.iconButton` when the glyph uses a bundled image so the sampled region follows its texture coordinates.
+
+Set `singleLine: true` in `skin.text(label, style)` for a FontString with a bounded width. The native widget handles truncation and keeps the full value available through `GetText()`. The skin restores the wrapping settings it still owns.
+
+Use `skin.editBoxInsets(field, left, right)` to adjust a borrowed edit box's horizontal text padding. The skin preserves native vertical insets and restores each horizontal side it still owns. A separate placeholder FontString can be aligned with `skin.place`.
+
+Use `borderEdge: "bottom"` for a square surface with a one-pixel divider along its bottom edge. `readEquippedItemQuality(unit, slot)` reads the accessible equipped item's quality. It returns `0` for poor quality and `undefined` when the slot is empty or the quality is unavailable.
+
+`skin.htmlText(html, color)` recolors the readable paragraph and heading roles of a native SimpleHTML frame. The document's fonts, content and hyperlink behavior stay native. Check the result before fading a stock document background, so a client with unreadable text colors keeps its existing contrast.
+
+Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates with anonymous decorations. It visits only that frame's textures on the requested draw layers. `skin.tint(texture, color, true)` applies a vertex tint and fully desaturates it when the client exposes a readable desaturation amount. It restores both properties if the skin still owns them.
+
+`skin.tint(texture, factors, "multiply")` applies per-channel factors to the native vertex color. It retains alpha and desaturation, uses the original color when repainting, and picks up a new baseline when the client changes the tint.
+
+`visitNativeTextureFile(frame, path, visit, true)` includes textures owned by immediate child frames. Omit the final argument to match only the given frame. It matches the confirmed file path and skips atlases, so it can shade column header chrome without affecting a separate sort arrow.
+
+`visitNativeFontStrings(frame, visit)` yields the frame's direct FontStrings, including anonymous regions. A false result means some regions were unreadable. Use `inspectNativeRegionChildOf(label, frame)` to check the current owner of shared text and `readNativeTextColor(label)` to read its RGBA ink. An unreadable parent returns `undefined`. `visitNativeFramePool(pool, visit, true)` reports whether it could visit every active entry. The optional `inlineBlack` RGB on a text style replaces opaque black color tags in FontStrings. The skin restores the original string if the native label still holds its painted value.
+
+`shadeNativeTabSystem(frame, skin, normal, active)` recolors the stock faces and selected underline of native pooled tabs. Use it with `observeNativeTabSystem` to repaint newly realized tabs. The native icons, labels, anchors and selection remain in place.
+
+`shadeNativePanelTabs(frame, names, skin, normal, active)` tints the authored faces of named legacy tabs, including tabs exposed as globals. It checks direct parentage before tinting and leaves visibility to Blizzard.
+
+`shadeNativeCheckTabs(root, names, skin, normal, active, hovered)` applies a palette to named native check-button tabs. It keeps the original icons, icon overlays and masks, and follows checked state through the existing textures.
+
+Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocumentTogether: true })` for text and decorative paper that need to stay readable together. Its restore checks all document colors and paper paint before writing. `inspectNativeSkinRegion` distinguishes a missing optional role from a secret or inaccessible native region when applying a coordinated skin.
+
+`skin.place(frame, { anchors })` replaces a frame's anchor set and restores the original set when the skin releases it. Use this for sizes driven by two anchors and pass either `anchor` or `anchors`. `skin.caption(frame, value, style)` draws reusable, centered text with no hit area. `readNativeModeTabs(strip)` reads visible mode tabs in stock order, with their localized labels and current selection. `paintNativeModeTab(tab, skin, styles)` paints the label and selected face on the original tab.
+
+Use `skin.place(frame, { width, height, managedPanel: true })` for a native window registered with Blizzard's UIPanel manager. The skin asks Blizzard to update the placement of visible panels after changing or restoring the width. During combat it defers the width change until the caller can retry.
+
+Use `skin.place(frame, { existingAnchor })` to replace one existing anchor by point name when Blizzard still updates the other points. The skin restores its point only if it still owns that point. An existing-point lease and a full anchor-set lease cannot be combined on the same region.
+
+`createNativeAlertContainerAnchor(scope, container)` gives an accessible Blizzard alert container a movable base anchor while preserving its queue and layout rules. Once the carrier has a position, call `set(carrier)`. The carrier can move without calling `set` again. Call `set()` to restore the prior base or let the owning scope dispose it. A successful result with false means the operation could not take ownership now. Retry after combat or when the anchor is available.
+
+`readEquippedItemLevel(unit, slot)` reads the effective level from the equipped item link. `readPlayerEquippedItemLevel()` and `readInspectEquippedItemLevel(unit)` read Blizzard's equipped averages. The reads return `undefined` when the client cannot supply a public level. Read inspect data for the unit whose native inspection is open and refresh after `INSPECT_READY` or item data events.
+
+`GameMenuFrame`, `MicroMenu`, and `BagsBar` expose their native buttons as JSX components. Use the components in any Kumi layout. Each group also provides a `Root` that accepts the same layout props as a `div`. Import individual buttons such as `GameMenuShop`, `MicroMenuCharacter`, or `BagsBackpack` when you only need one.
+
+```tsx
+import { BagsBackpack, GameMenuFrame, MicroMenuCharacter, type NativeButtonViewProps } from "@kumi/wow";
+import styles from "./Menu.module.css";
+
+function MenuButton({ label }: NativeButtonViewProps) {
+    return <button value={label} className={styles.button} />;
+}
+
+export function Menu() {
+    return <GameMenuFrame.Root className={styles.menu}>
+        <GameMenuFrame.Parameters view={MenuButton} />
+        <GameMenuFrame.Shop view={MenuButton} />
+        <MicroMenuCharacter />
+        <BagsBackpack />
+    </GameMenuFrame.Root>;
+}
+```
+
+Return a `<button>` from the view to supply the layout and artwork. The native button retains its click, drag, tooltip, and client-controlled availability. CSS `:hover`, `:active`, `:disabled`, and `:checked` follow the native button. A button without a `view` uses its native size and artwork. Pass `placement="native"` to fit the artwork to a button already positioned by the client. A component with no available native button stays hidden. To compose another native button, pass a `source` to `NativeButton` with methods to read and, where needed, observe the client control.
+
+`visitGameMenuButtons(frame, visit)` reads the active Blizzard button pool on the Game Menu. `observeGameMenuLayout(frame, scope, refresh)` invalidates borrowed styling after native setup, layout and gamepad focus changes. `createGameMenuButtonPaint(scope, refresh)` skins the normal, pressed and disabled three-slice faces through a reversible `NativeWindowSkin`. `readGameMenuButtonHeight(frame)` and `readGameMenuFooterClearance(frame)` give a separate shortcut the stock height and room for the visible gamepad legend. `closeGameMenu(frame)` runs Blizzard's Return to Game handler when the menu is writable and reports whether the visible menu closed. The fallback for clients without that handler uses panel dismissal outside combat only.
+
+`observeBagItemTooltip(scope, lines)` appends local inventory details to writable item tooltips, including during combat. It skips inaccessible item IDs and protected tooltips during lockdown.
+
+`readStockButtonRail("micro" | "bags")` snapshots the stock host, direction and visible controls for a custom rail. During Blizzard Edit Mode it returns no rail so the caller can release its geometry. Use `observeStockButtonRail` to refresh on Blizzard layout and state writes and when Edit Mode opens or closes. `fitStockBagRailArt` sizes the existing bag icon and faces through a geometry lease. `isStockRailButtonSelected` reads the stock pushed state for the micro menu. Call `relayoutStockButtonRail` after restoring the native geometry, with your own observer suspended.
+
+To select one sprite in `NativeWindowSkin.iconButton`, pass `glyph.texCoords` as normalized left, right, top and bottom bounds. For example, `[0.25, 0.5, 0, 0.25]` selects the second column of the first row in a 4 × 4 atlas. Kumi accounts for padding in the imported PNG.
+
+`visitNativeScrollRows(frame, visit)` visits realized visible ScrollBox rows. Pass `true` as the third argument to check completeness. A false result means the view or one of its rows could not be inspected. `visitNativePageRows(frame, visit)` also visits the headers on the current page of a PagedContentFrame. Pair them with `observeNativeScrollRows` and `observeNativePageRows` to queue a scoped decoration refresh after the client initializes new rows or changes pages. `paintNativeMinimalScrollbar(frame, skin, track, thumb)` tints the named track, thumb and stepper art. `skin.tint(texture, rgb)` keeps native vertex alpha and restores RGB if it still owns the color.
+
+`paintNativeTabSystem(frame, skin, styles)` styles realized modern TabSystem buttons using native selection. `paintNativePanelTabs(frame, names, skin, styles)` supports named legacy panel tabs. Pair them with `observeNativeTabSystem` or `observeNativePanelTabs` to refresh on selection changes. `paintNativeSideTabs(strip, skin, styles)` tints the existing background and highlight textures in a stock side-tab strip. Use `centerLabelVertically: true` to clear the vertical offset of a label anchored center-to-center on its tab. The skin restores its original position when released.
+
+`observeNativeMenuFrames(scope, shown, hidden)` follows the visible menu proxies through Blizzard's event registry. Queue decoration after these notifications and release it when the proxy is hidden. `visitNativeMenuBackdrops(frame, visit)` visits the stock backdrop atlases attached to a proxy. `observeNativeKeyring(scope, refresh)` follows native keyring open and close commands, and `readNativeKeyring()` returns the currently visible keyring without moving it.
+
+`visitNativeChatBubbles(visit)`, `visitNativeLootToasts(visit)` and `visitNativeHudWidgetBars(visit)` provide access to visible native instances. Call them on lifecycle events and scope paint to the active frame. `observeNativeLootToasts(scope, refresh)` reports native toast layout changes. `attachStockBagBar(scope, fill, border, alpha?)` accepts optional background and border opacity.
+
+The skin tracks which values it changed and restores them while they still match its paint. `restore()` yields `ok(false)` if protected writes, unreadable properties or a rejected native write still need attention. Retry when the client makes the region accessible or the data readable again. Disposing the scope requests the same restore and will retry on the shared end-of-combat signal when needed.
+
+```ts
+const merchant = readNativeSkinRegion("Frame", "MerchantFrame");
+const skin = createNativeWindowSkin(windowScope);
+if (skin.ok && merchant !== undefined) {
+    const painted = skin.value.panel(merchant, windowSurface);
+    if (painted.ok && painted.value) {
+        const trim = readNativeSkinRegion("Frame", "NineSlice", merchant);
+        if (trim !== undefined) skin.value.fade(trim);
+    }
+}
+```
 
 Use `createFrameTicker(frame, scope, tick)` when an owned frame needs the client's elapsed time on every visible frame. Set it active only during the effect. It releases its script on scope disposal and refuses to replace a different frame script.
 
-Use `readPopoverPlacement(trigger, { contentHeight, borderHeight, gap, screenMargin })` to size a trigger-width popup and flip it within the screen and its nearest scroll viewport. The returned anchor is relative to the trigger. `readScrollViewportSpace` gives the available vertical space in the control's units. `watchScrollRange` tracks content fit, releases the wheel when it fits, and clamps a stale offset after a resize.
+Use `readPopoverPlacement(trigger, { contentHeight, contentWidth, borderHeight, gap, screenMargin })` to size a popup with a preferred width that defaults to its trigger and flip it within the screen and its nearest scroll viewport. The returned anchor is relative to the trigger. `readScrollViewportSpace` gives the available vertical space in the control's units. `watchScrollRange` tracks content fit, releases the wheel when it fits, and clamps a stale offset after a resize. Its optional reactive callback can also disable wheel input.
+
+## Unit presentation adapters
+
+`readUnitRange(unit)` returns the client's `within` and `checked` values as `UnitRange`. They may be restricted. Pass them to `drawUnitRangeAlpha(frame, range, outOfRangeAlpha = 0.6)` instead of branching on opaque values in addon Lua. Readable unchecked range uses full alpha. The native boolean/curve sinks handle restricted range; clients without those sinks fall back to full alpha. The addon owns the frame and the selected opacity.
+
+`readRaidMarker(unit)`, `hasRaidMarker(index)` and `paintRaidMarker(texture, index)` support readable and restricted raid marker indices. Set the texture to `raidMarkerTexture` when mounting it. The painter passes the index to the native sprite-sheet setter and hides missing or failed markers; it does not calculate secret texture coordinates in Lua.
+
+`readUnitThreatDetails(enemy, unit = "player")` returns readable `status`, `tanking`, `raw`, `scaled` and `lead`, or `undefined` when no details are available. Percentages are finite non-negative numbers without display rounding. The lead is queried only while tanking; status can fall back to `UnitThreatSituation`. Hidden fields stay absent. Choose the percentage, rounding, tone and labels in the addon.
+
+`renderUnitHealthTextSlot(text, unit, "percent")` is also suitable for raid percentage labels. Its native formatter accepts restricted health values and clears failed output.
+
+`SecureGroupHeader.visitButtons(visit)` returns `Result<void>` and visits every prepared input button, including hidden slots. Unlike `units()`, it does not filter visibility or require a current unit token. It performs no protected writes and stops visiting after retirement. The callback owns any combat/taint policy for its writes. The header's prepared capacity stays private.
+
+## Native input and tooltip composition
+
+`skin.editBox(field, { normal, focused?, text, hint, replaceRim? })` composes the skin's panel, text and fade operations. It paints the focused surface when appropriate, styles optional `Instructions` and fades `Left`, `Mid`, `Middle`, `Right` plus optional `NineSlice` art. Palette and focus-observation policy remain with the caller. It preserves edit box scripts and text insets. `ok(false)` means paint could not be completed now; retry through the owner's existing protected refresh. Partial paint is tracked by the same skin and restored by `restore()` / scope disposal.
+
+`createNativeTooltipPort()` is opt-in. Assign its result to `theme.elementEvents.tooltip`; applications can still supply another `ElementTooltipPort`. It supports text, line text, item ID/link with ID fallback, and spell ID content. Per-line presentation classes remain a custom-port concern. Content getters are reactive. `delaySeconds` defers opening and cancellation releases both the timer and the watcher. `position: "CURSOR"` follows the cursor; an `Anchor` attaches at the requested edge with `x`/`y` offsets; omitted position uses the native right anchor. Cleanup hides GameTooltip only while it is still owned by that element.
+
+### Aura processing
+
+Use `createAuraContainer(parent, { ...options, processAura: true })` for Blizzard classification metadata before candidate selection. Call `setProcessingPolicy(enabled)` before rebinding when switching modes. Clients without the policy API keep ordinary group filters. Classification alone does not reproduce CompactUnitFrame rendering.

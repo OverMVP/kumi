@@ -25,9 +25,14 @@ export function Choice<Value extends string>(props: ChoiceProps<Value>) {
     }
     return (
         <div className={styles.choice}>
-            {props.options.map(option => (
-                <Button key={option.value} label={option.label} disabled={props.disabled}
-                    checked={computed(() => props.value.value === option.value)} onClick={() => pick(option.value)} />
+            {props.options.map((option) => (
+                <Button
+                    key={option.value}
+                    label={option.label}
+                    disabled={props.disabled}
+                    checked={computed(() => props.value.value === option.value)}
+                    onClick={() => pick(option.value)}
+                />
             ))}
         </div>
     );

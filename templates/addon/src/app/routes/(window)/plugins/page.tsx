@@ -21,19 +21,32 @@ export default function PluginsPage() {
     const { list, reloadRequired } = storeToRefs(plugins);
     return (
         <div className={styles.list}>
-            {list.value.map(plugin => (
+            {list.value.map((plugin) => (
                 <div key={plugin.id} className={styles.listRow}>
                     <div className={styles.listText}>
                         <span className={styles.listTitle} value={plugin.title} />
-                        <span className={styles.listNote} value={plugin.error ?? STATUS[plugin.status] + (plugin.notes === "" ? "" : " · " + plugin.notes)} />
+                        <span
+                            className={styles.listNote}
+                            value={
+                                plugin.error ??
+                                STATUS[plugin.status] + (plugin.notes === "" ? "" : " · " + plugin.notes)
+                            }
+                        />
                     </div>
-                    <Toggle label={plugin.title} value={ref(plugin.enabled)}
-                        onChange={enabled => {
+                    <Toggle
+                        label={plugin.title}
+                        value={ref(plugin.enabled)}
+                        onChange={(enabled) => {
                             plugins.setEnabled(plugin.id, enabled);
-                        }} />
+                        }}
+                    />
                 </div>
             ))}
-            <span className={styles.listNote} shown={computed(() => list.value.length === 0)} value="This addon has no plugins." />
+            <span
+                className={styles.listNote}
+                shown={computed(() => list.value.length === 0)}
+                value="This addon has no plugins."
+            />
             <Button primary label="Reload UI" shown={reloadRequired} onClick={plugins.reload} />
         </div>
     );

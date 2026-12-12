@@ -18,17 +18,21 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 ## Code
 
 - Components are PascalCase functions with one typed, read-only props object and an optional `ref` forwarded with `nodeRef`. Pass changing data as bindings (refs, computed values, `storeToRefs` fields); do not read `.value` once at setup.
+- Cut a frame job that can run for several milliseconds into tasks with `createFramePass`, so it yields to the frame budget.
 - Lists in JSX: `{items.value.map(item => <Row key={item.id} ... />)}` over a ref, so the list updates.
+- A ref compares by identity, so a source that rebuilds an array or a record on every change notifies its readers each time, and a keyed row whose root holds a `ref` or `nodeRef` mounts again. Give such a source a content comparison: `deepRef`, `structuralEquals`, `followRef(read, { equals })` or `computed(read, { equals })` from `@kumi/state` and `@kumi/wow`. Bind a control to a plain value with `followRef(read)`, since a computed value hands out a `Result`. Keep native frames and regions in `ref` or `shallowRef`. Read no ref while a component is set up inside a keyed `.map`: tell a ref from other values with `isRef`, not `"value" in x`.
 - Stores: `ref` for state, `readonly(ref)` for state only actions change, `computed` for derived state, functions for actions. Save fields with `persist: { pick: [...] }`. Change several saved fields with `batch`. Every `useX()` returns the same store.
 - A store used by several features lives in the feature that owns its data. Other features import that feature's module.
-- Styles live in `.module.css` next to the components, imported from `@kumi/styles/<path>`. Define shared CSS variables in `src/shared/styles/tokens.css` and reference them with `var(--…)`.
+- Import adjacent styles directly, for example `./Loot.module.css`. Define shared CSS variables in `src/shared/styles/tokens.css` and reference them with `var(--…)`.
+- Compose focused JSX components and use their CSS modules for flow, alignment, spacing, and visual sizing. Use CSS variables for settings-driven dimensions and CSS insets for overlays within an owned container. Use `anchor` for native frame relationships, secure input geometry, and placement driven by the client.
+- Use `Result` for fallible operations and forward a failed one with `scope.report(result)`. Avoid `throw`.
 - WoW events: `useEvent` in stores and components, `@OnEvent` in services. Timers: `useNow`. Combat: `useCombat`. Slash commands: `useSlashCommand`.
 - Kumi's compiler: no regular expressions, no circular imports, destructure WoW multiple results in one statement, and write explicit conditions (`count > 0`), because `0` and `""` are true in Lua.
 
 ## Checks
 
-Run `npm run format` to apply the shared TypeScript and TSX layout fixes. Run `npm run check` and `npm run build -- --target forever` after every change. Kumi reports failures with their source location when available.
+Run `npm run format` for Prettier formatting of TS/TSX, CSS/SCSS, JSON and tooling. `npm run format:check` checks without writing, and `npm run check` includes that gate alongside types and semantic ESLint rules. Generated files and design/docs follow `.prettierignore`. Keep the formatter version pinned and the shared four-space, 120-column, double-quote, LF configuration. Run `npm run build -- --target forever` when a build is requested. Kumi reports failures with their source location when available.
 
 ## Skills
 
-Step-by-step guides for common tasks are in `.agents/skills/`: a new feature, a store, UI, a plugin, a WoW call, and fixing a failed build. `kumi init` links `.claude/skills` to the same folder for Claude Code; the link stays out of git. In a fresh clone, recreate it with `New-Item -ItemType Junction -Path .claude\skills -Target .agents\skills` (PowerShell) or `ln -s ../.agents/skills .claude/skills`.
+Step-by-step guides for common tasks are in `.agents/skills/`: a new feature, a store, UI, a plugin, a WoW call, and fixing a failed build. `kumi-review` is a strict review of a change before it merges: run `/kumi-review`, or `/kumi-review session` for a dedicated reviewer. It reports a finding only with a realistic trigger: it tries to refute each candidate first and drops failures that only generated, property-test style inputs reach. `kumi init` links `.claude/skills` to the same folder for Claude Code; the link stays out of git. In a fresh clone, recreate it with `New-Item -ItemType Junction -Path .claude\skills -Target .agents\skills` (PowerShell) or `ln -s ../.agents/skills .claude/skills`.

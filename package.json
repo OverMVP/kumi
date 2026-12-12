@@ -1,6 +1,6 @@
 {
   "name": "@overmvp/kumi",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Write World of Warcraft addons in TypeScript and TSX: components, stores and modules compiled to allocation-free Lua 5.1 for Retail and Forever clients",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
@@ -10,7 +10,7 @@
   "engines": { "node": ">=24" },
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [
-    "animation", "builder", "config.ts", "eslint.mjs", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
+    "animation", "builder", "config.ts", "devtools", "eslint.mjs", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
     "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/addon-build.mjs", "scripts/link-addons.mjs", "templates/addon"
   ],
   "publishConfig": { "access": "public" },

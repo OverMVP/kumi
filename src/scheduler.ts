@@ -1,6 +1,6 @@
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createFrameDriver, createFrameScheduler, type FrameDriver, type FrameLimits, type FrameScheduler } from "./frame-scheduler";
-import { ownedArray, type OwnedReadonlyArray } from "./owned-collections";
+import type { OwnedReadonlyArray } from "./owned-collections";
 import type { ComputedEquality } from "./reactivity";
 
 export type Cancel = (this: void) => void;
@@ -37,9 +37,10 @@ export type ReactiveTask = [kind: unknown, deps: unknown, tail: unknown,
     execute: (this: void, task: ReactiveTask) => void | Failure, batch: ReactiveBatch | undefined,
     cause: ReactiveCause | undefined, ...payload: unknown[]];
 interface ReactiveCause {
-    readonly task: ReactiveTask;
-    readonly previous: ReactiveCause | undefined;
-    readonly attempts: number;
+    task: ReactiveTask | undefined;
+    previous: ReactiveCause | undefined;
+    attempts: number;
+    owners: number;
     reported?: true;
 }
 interface ReactiveBatch {
@@ -65,6 +66,7 @@ const sameValue: ComputedEquality = (previous, next) => previous === next;
 const tick = { label: "Next tick" };
 const timerJob = { label: "Scheduled timer" };
 const settleLimit = 100;
+const maxCachedCauses = 128;
 const initialBudgetStride = 4;
 const maxBudgetStride = 16;
 
@@ -72,14 +74,48 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     options: SchedulerOptions = {}): Scheduler {
     const frames = createFrameScheduler(options.driver ?? createFrameDriver(clock), options, onError, protect);
     const tasks = new WeakMap<Job, ReactiveTask>();
-    const pending = ownedArray<ReactiveTask>();
+    // Keep sparse slots so yielding never shifts an unbounded queue after the frame budget is spent.
+    const pending: Record<number, ReactiveTask | undefined> = {};
     let head = 0;
+    let tail = 0;
     let flushQueued = false;
     let openBatch: ReactiveBatch = { order: 0, pending: 0 };
     let firstBatch = openBatch;
     let activeTask: ReactiveTask | undefined;
     let activeCause: ReactiveCause | undefined;
     let activeBatch: ReactiveBatch | undefined;
+    let freeCause: ReactiveCause | undefined;
+    let cachedCauses = 0;
+
+    // A queued task transfers ownership to runTask. Each child also holds its parent across frame yields.
+    function acquireCause(task: ReactiveTask, previous: ReactiveCause | undefined, attempts: number): ReactiveCause {
+        if (previous !== undefined) previous.owners++;
+        const cause = freeCause;
+        if (cause === undefined) return { task, previous, attempts, owners: 1 };
+        freeCause = cause.previous;
+        cachedCauses--;
+        cause.task = task;
+        cause.previous = previous;
+        cause.attempts = attempts;
+        cause.owners = 1;
+        cause.reported = undefined;
+        return cause;
+    }
+
+    function releaseCause(cause: ReactiveCause | undefined) {
+        while (cause !== undefined) {
+            cause.owners--;
+            if (cause.owners !== 0) return;
+            const parent: ReactiveCause | undefined = cause.previous;
+            if (cachedCauses < maxCachedCauses) {
+                cause.task = undefined;
+                cause.previous = freeCause;
+                freeCause = cause;
+                cachedCauses++;
+            }
+            cause = parent;
+        }
+    }
 
     function report(failure: Failure) {
         if (onError !== undefined) protect(() => onError(failure));
@@ -108,6 +144,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         running = task;
         const result = protect(runCurrent);
         running = previousRunning;
+        if (activeCause !== undefined) releaseCause(activeCause);
         activeTask = previousTask;
         activeCause = previousCause;
         activeBatch = previousBatch;
@@ -121,19 +158,17 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     function flush(): true | void {
         let count = 0;
         let stride = initialBudgetStride;
-        let previousBudget = pending.length - head > stride ? frames.remainingMs() : undefined;
-        while (head < pending.length) {
-            const task = pending[head];
+        let previousBudget = tail - head > stride ? frames.remainingMs() : undefined;
+        while (head < tail) {
+            const task = pending[head] as ReactiveTask;
+            pending[head] = undefined;
             head++;
             const failure = runTask(task);
             if (failure !== undefined) report(failure);
             count++;
-            if (count === stride && head < pending.length) {
+            if (count === stride && head < tail) {
                 const remaining = frames.remainingMs();
-                if (remaining <= 0) {
-                    compact();
-                    return true;
-                }
+                if (remaining <= 0) return true;
                 // Cheap bindings can still run in groups. Expensive batches need earlier checks.
                 if (previousBudget !== undefined) {
                     const spent = previousBudget - remaining;
@@ -143,16 +178,9 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
                 count = 0;
             }
         }
-        pending.length = 0;
         head = 0;
+        tail = 0;
         flushQueued = false;
-    }
-
-    function compact() {
-        const remaining = pending.length - head;
-        for (let index = 0; index < remaining; index++) pending[index] = pending[head + index];
-        pending.length = remaining;
-        head = 0;
     }
 
     function enqueue(task: ReactiveTask) {
@@ -160,7 +188,10 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         const current = task[4];
         if (current !== undefined) {
             // An external invalidation restarts the cause of a task that is already waiting.
-            if (activeTask === undefined) task[5] = undefined;
+            if (activeTask === undefined && task[5] !== undefined) {
+                releaseCause(task[5]);
+                task[5] = undefined;
+            }
             if (batch.order < current.order) {
                 // An older batch now also depends on this already queued task.
                 current.pending--;
@@ -171,7 +202,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         }
         if (activeTask !== undefined) {
             // Count returns to this task along the causal chain, including across frames.
-            if (activeCause === undefined) activeCause = { task: activeTask, previous: undefined, attempts: 1 };
+            if (activeCause === undefined) activeCause = acquireCause(activeTask, undefined, 1);
             let previous: ReactiveCause | undefined = activeCause;
             while (previous !== undefined && previous.task !== task) previous = previous.previous;
             const attempts = previous === undefined ? 1 : previous.attempts + 1;
@@ -182,11 +213,12 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
                 }
                 return;
             }
-            task[5] = { task, previous: activeCause, attempts };
+            task[5] = acquireCause(task, activeCause, attempts);
         } else task[5] = undefined;
         task[4] = batch;
         batch.pending++;
-        pending.push(task);
+        pending[tail] = task;
+        tail++;
         if (!flushQueued) {
             flushQueued = true;
             frames.queue(flush, flush, flushJob);
@@ -197,6 +229,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         const batch = task[4];
         if (batch === undefined) return;
         task[4] = undefined;
+        if (task[5] !== undefined) releaseCause(task[5]);
         task[5] = undefined;
         batch.pending--;
         releaseCallbacks();

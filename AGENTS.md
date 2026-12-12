@@ -9,6 +9,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 | `src/` | `@kumi/core`: elements, JSX runtime, reactivity, scheduler, modules and DI, module UI (`module-ui.ts`) |
 | `state/` | `@kumi/state`: `defineStore`, persistence, `batch`, `inject` |
 | `form/`, `router/`, `animation/` | `@kumi/form`, `@kumi/router` (file routes, `RouterView`), `@kumi/animation` |
+| `devtools/` | `@kumi/devtools`: the development-only frame, job and event recorder. Import it from `devEntry` only |
 | `wow/` | `@kumi/wow`: everything that touches the game: views, secure frames, events, SavedVariables, plugins, hooks |
 | `builder/` | The compiler: `src/project-front.mjs` (TypeScript frontend), `src/compiler.rs` (Rust backend), CSS and style modules, the linker |
 | `scripts/` | The `kumi` CLI and the build (`addon-build.mjs`) |
@@ -20,7 +21,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 
 - Portable code stays out of `wow/`; WoW calls, secret values and protected writes stay in `wow/`.
 - SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
-- Use the existing `Result` for fallible operations. Forward failures through the owning runtime at UI and event boundaries. Avoid introducing `throw`.
+- Use the existing `Result` for fallible operations. Forward failures through the owning runtime at UI and event boundaries with `scope.report(result)`. Avoid introducing `throw`.
 - Use `batchResult` for batched store writes whose action returns `Result`. Gate `useNow` on the activity that needs the clock when its owner can stay mounted while idle.
 - The starter is the reference app. Keep it on public APIs only, following its layers: `api → services → model → ui/widgets`.
 - Keep new mechanics reusable and public API additions focused on the capability they expose. Ask the maintainer when the public contract or its compatibility implications are unclear.
@@ -57,11 +58,14 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Wrap an unprotected `RouterView` in `Suspense` to stage later page mounts. Keep the window shell and initial window loader outside the boundary, and use the render slot for the routed content.
 - For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
 - For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
+- Keep Kumi UI JSX/CSS-first. Use adjacent CSS modules for flow, alignment, spacing, and visual sizing. Use CSS variables for settings-driven dimensions. Native anchors express client frame relationships and secure or native input geometry.
 - Mount the default JSX scrollview's body through the view's initial stages. Publish its native ref after mounting its children.
 - Enable native wheel motion with the theme's `smoothScroll` or the `scrollview` `smooth` prop. Use `createScrollMotion` for custom clipped scroll regions and `setScrollOffset` for direct position changes.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.
+- A ref compares by identity. Keep native frames, regions and other objects in `ref` or `shallowRef`. Give a list or a record that a source rebuilds on every change a content comparison with `deepRef`, `structuralEquals`, `followRef(read, { equals })` or `computed(read, { equals })`, so a reactive keyed `.map` does not run again, and mount its rows again, for nothing. Read no ref while a component is set up inside a keyed `.map`: tell a ref from other values with `isRef`, not `"value" in x`.
+- Cut a frame job that can run for several milliseconds into tasks with `createFramePass`, so it yields to the frame budget.
 - Keep reactive list membership in the list source. Bind reactive field values and slider bounds at the control. `kumi check` reports eager reads that make a keyed row rerender or tie its identity to a changing field.
-- Keep `kumiRules` formatting rules enabled by default for addon TypeScript and TSX. Use `npm run format` in addon projects to apply layout fixes before `kumi check`.
+- New addon projects use pinned Prettier through `npm run format` and `npm run format:check`. Pass `formatting: false` to `kumiRules` so its legacy layout rules do not compete with Prettier; semantic rules stay enabled. Existing projects keep the default ESLint layout rules until migrating. A local `.prettierrc.json` enables the read-only formatting gate in `kumi check`. Use `kumi check --fix` to apply Prettier before diagnostics and linting.
 - Keep secure-only FrameXML events out of the generated subscription map. Reject known secure-only registrations before native dispatch. The client can emit an addon-forbidden event even when Lua catches the error.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
 - Merge work branches into local `develop` after review. The maintainer pushes `develop`. Release through a `develop` → `main` pull request, then merge `main` back into local `develop`. Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version) to verify the npm archive, GitHub refs and affected addons.
@@ -72,4 +76,4 @@ Run `npm run check`, `npm run test:unit` and `npm run test:lua -- --require-lua`
 
 ## Skills
 
-Task guides for agents are in `.agents/skills/`: adding a WoW adapter, changing the compiler, testing, checking the starter, releasing. It is the only skills folder. For Claude Code, `.claude/skills` is a local link to it that stays out of git: `New-Item -ItemType Junction -Path .claude\skills -Target .agents\skills` (PowerShell) or `ln -s ../.agents/skills .claude/skills`.
+Task guides for agents are in `.agents/skills/`: adding a WoW adapter, changing the compiler, testing, checking the starter, releasing, and a strict review (`/kumi-review` for a change, `/kumi-review session` for a dedicated reviewer). It is the only skills folder. `kumi-review` is a copy of `templates/addon/.agents/skills/kumi-review`: change the template copy, copy it over, and add new failure cases to its `references/cases.md`. A review reports a finding only with a realistic trigger: it tries to refute each candidate first and drops failures that only generated, property-test style inputs reach. `tests/review-skill.test.mjs` checks that the copies match. For Claude Code, `.claude/skills` is a local link to it that stays out of git: `New-Item -ItemType Junction -Path .claude\skills -Target .agents\skills` (PowerShell) or `ln -s ../.agents/skills .claude/skills`.
