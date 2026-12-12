@@ -186,3 +186,6 @@ export { readUnitRange, drawUnitRangeAlpha, type UnitRange } from "./unit-range"
 export { readRaidMarker, hasRaidMarker, paintRaidMarker, raidMarkerTexture, type RaidMarkerIndex } from "./raid-marker";
 export { readUnitThreatDetails, type UnitThreatDetails } from "./unit-threat";
 export { createNativeTooltipPort } from "./native-tooltip";
+
+/** Minimap launcher placement and drag lifecycle. */
+export { readMinimap, minimapOffset, bindMinimapButton, type MinimapDirection, type MinimapDragOptions } from "./minimap";
