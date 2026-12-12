@@ -91,7 +91,7 @@ export type { ElementTooltipPort, NativeElementEventHost } from "./element-event
 export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
 export { bindAuraDispelTexture, bindAuraShownAnimation, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
-export { createAuraContainer } from "./aura-container";
+export { createAuraContainer, readProcessedAuraTypes } from "./aura-container";
 export { mountAuraButton, type AuraButtonLayout, type AuraButtonRegions } from "./aura-view";
 export { bindAuraDurationText, bindAuraStackText, setAuraCountdownFormat, type AuraDurationTextOptions, type AuraStackTextOptions } from "./aura-countdown";
 export { createAuraSlot, type AuraSlot, type AuraSlotOptions } from "./aura-slot";

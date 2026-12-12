@@ -18,6 +18,8 @@ type AuraSpellIDs = Readonly<Partial<Record<number, true>>>;
 type AuraDispelTypes = Readonly<Partial<Record<"Magic" | "Curse" | "Poison" | "Disease" | "Bleed" | "Enrage" | "", true>>>;
 
 export interface AuraCandidateFilters {
+    /** AuraUtil.AuraUpdateChangedType on a container using the ProcessAura policy. */
+    readonly processedAuraType?: number;
     readonly includeSpellIDs?: AuraSpellIDs;
     readonly excludeSpellIDs?: AuraSpellIDs;
     readonly includeDispelTypes?: AuraDispelTypes;
@@ -31,6 +33,18 @@ export interface AuraCandidateFilters {
     readonly isNameplateOnly?: boolean;
     readonly nameplateShowAll?: boolean;
     readonly nameplateShowPersonal?: boolean;
+}
+
+/** Read the client's enum instead of assuming its numbering across game versions. */
+export function readProcessedAuraTypes(this: void) {
+    const policy = reveal(rawField<{ ProcessAura?: number; None?: number }>(api, "CustomAuraContainerAuraProcessingPolicy"));
+    if (reveal(policy?.ProcessAura) === undefined || reveal(policy?.None) === undefined) return;
+    const util = reveal(rawField<{ AuraUpdateChangedType?: { Buff?: number; Debuff?: number; Dispel?: number } }>(api, "AuraUtil"));
+    const types = reveal(util?.AuraUpdateChangedType);
+    const buff = reveal(types?.Buff);
+    const debuff = reveal(types?.Debuff);
+    const dispel = reveal(types?.Dispel);
+    if (typeof buff === "number" && typeof debuff === "number" && typeof dispel === "number") return { buff, debuff, dispel };
 }
 
 export interface AuraGroupFilter {
