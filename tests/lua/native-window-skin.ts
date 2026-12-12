@@ -229,6 +229,9 @@ loadstring(`
     TestPublicWindow = region("Frame", nil, false)
     TestManagedPanel = region("Frame", nil, false)
     TestManagedPanel.width = 338
+    TestManagedPanel.height = 424
+    function TestManagedPanel:GetHeight() return self.height end
+    function TestManagedPanel:SetSize(width, height) writable(self); self.width, self.height = width, height end
     local panelUpdates = 0
     local panelUpdateFails = false
     function TestManagedPanel:GetNumPoints() return 0 end
@@ -766,6 +769,27 @@ failNextPanelLayout();
 assert(!panelSkin.value.restore().ok, "Surface a failed restore reflow");
 assert(panelSkin.value.restore().ok && TestManagedPanel.GetWidth() === 338 && panelLayoutUpdates() === 4,
     "Retry reflow after the original geometry was restored");
+const folded = { width: 414, height: 598, managedPanel: "deferReflow" } as const;
+const expanded = { width: 650, height: 598, managedPanel: "deferReflow" } as const;
+combat(true);
+const protectedPanel = panelSkin.value.place(TestPlacementControl, folded);
+assert(protectedPanel.ok && !protectedPanel.value, "Protected controls still wait for combat to end");
+const firstOpen = panelSkin.value.place(TestManagedPanel, folded);
+assert(firstOpen.ok && firstOpen.value && TestManagedPanel.GetWidth() === 414 && TestManagedPanel.GetHeight() === 598,
+    "Apply equipment geometry when first opened in combat");
+TestManagedPanel.Hide();
+TestManagedPanel.Show();
+const reopened = panelSkin.value.place(TestManagedPanel, folded);
+const toggled = panelSkin.value.place(TestManagedPanel, expanded);
+assert(reopened.ok && reopened.value && toggled.ok && toggled.value && TestManagedPanel.GetWidth() === 650 && panelLayoutUpdates() === 4,
+    "Preserve the pending reflow across reopening and toggling the sidebar");
+combat(false);
+const settled = panelSkin.value.place(TestManagedPanel, expanded);
+assert(settled.ok && settled.value && panelLayoutUpdates() === 5, "Reflow on the first retry even with an unchanged width");
+assert(panelSkin.value.place(TestManagedPanel, expanded).ok && panelLayoutUpdates() === 5, "Consume pending reflow once");
+const reverted = panelSkin.value.restore();
+assert(reverted.ok && reverted.value && TestManagedPanel.GetWidth() === 338 && TestManagedPanel.GetHeight() === 424 &&
+    panelLayoutUpdates() === 6, "Return the original size after in-combat layout changes");
 panelScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");

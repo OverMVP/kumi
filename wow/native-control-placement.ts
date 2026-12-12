@@ -17,7 +17,8 @@ export interface NativeControlPlacement {
     readonly anchor?: ControlAnchor;
     readonly anchors?: readonly ControlAnchor[];
     readonly existingAnchor?: ControlAnchor;
-    readonly managedPanel?: true;
+    /** "deferReflow" resizes a writable panel in combat. Retry place after combat to reflow its neighbours. */
+    readonly managedPanel?: true | "deferReflow";
 }
 
 type ControlRegion = Frame | Texture | FontString;
@@ -41,9 +42,9 @@ type UpdatePanelLayout = (this: void, frame: Frame) => void;
 
 const owners = weakKeys({});
 
-function panelLayoutUpdate(panel: Frame | undefined, widthChanged: boolean): UpdatePanelLayout | false | undefined {
+function panelLayoutUpdate(panel: Frame | undefined, widthChanged: boolean): UpdatePanelLayout | "locked" | false | undefined {
     if (panel === undefined || !widthChanged) return;
-    if (isCombatLocked()) return false;
+    if (isCombatLocked()) return "locked";
     const shown = readFrameShown(panel);
     if (shown === false) return;
     if (shown !== true) return false;
@@ -167,12 +168,12 @@ export function createNativeControlPlacement(this: void, canPlace: (this: void, 
             const samePoint = anchors === undefined || sameAnchors(currentAnchors, anchors);
             if (prior === undefined && sameWidth && sameHeight && samePoint && sameScale) return ok(true);
             let panel = prior?.panel;
-            if (placement.managedPanel === true && panel === undefined) {
+            if (placement.managedPanel !== undefined && panel === undefined) {
                 if (reveal(control.IsObjectType("Frame")) !== true) return ok(false);
                 panel = control as Frame;
             }
             const updateLayout = panelLayoutUpdate(panel, !sameWidth || !sameScale || prior?.panelUpdatePending === true);
-            if (updateLayout === false) return ok(false);
+            if (updateLayout === false || (updateLayout === "locked" && placement.managedPanel !== "deferReflow")) return ok(false);
             const old = prior?.applied;
             const ownsWidth = old?.width !== undefined && sameNumber(current.width, old.width);
             const ownsHeight = old?.height !== undefined && sameNumber(current.height, old.height);
@@ -202,7 +203,7 @@ export function createNativeControlPlacement(this: void, canPlace: (this: void, 
                 setRawField(owners, control, owner);
                 placements.set(control, lease);
             }
-            if (updateLayout !== undefined && panel !== undefined) {
+            if (typeof updateLayout === "function" && panel !== undefined) {
                 updateLayout(panel);
                 lease.panelUpdatePending = false;
             }
@@ -232,7 +233,7 @@ export function createNativeControlPlacement(this: void, canPlace: (this: void, 
             const anchors = applied.anchors !== undefined && sameAnchors(currentAnchors, applied.anchors) ? original.anchors : undefined;
             const scaleChanged = scale !== undefined && current.scale !== undefined && !sameNumber(scale, current.scale, 0.0001);
             const updateLayout = panelLayoutUpdate(panel, !sameNumber(width, current.width) || scaleChanged || lease.panelUpdatePending);
-            if (updateLayout === false) {
+            if (updateLayout === false || updateLayout === "locked") {
                 complete = false;
                 continue;
             }
