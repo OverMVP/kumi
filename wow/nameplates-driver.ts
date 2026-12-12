@@ -6,6 +6,7 @@ import { canWriteRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { useEvent } from "./hooks";
 import { observeNameplateDriver } from "./nameplate-driver";
+import { applyStackBounds, releaseStackBounds, type NameplateStackBounds } from "./nameplate-stacking";
 import { attachNameplate, hasNativeNameplate, isNameplateSurfaceHidden, isNameplateSurfaceVisible, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership,
     nameplateTokens, readNameplateVisibility, sameNameplateHost, type NativeNameplate } from "./nameplate-host";
 import { muteNameplateLayer, nameplateEventCapturePending, nameplateLayerRestorePending, nameplateTakeoverMatches, refreshNameplatePaint,
@@ -39,12 +40,14 @@ export interface NameplatesDriverAdapter<Identity, Slot extends NameplatesDriver
     exclusion?(this: void, identity: Identity): string | undefined;
     readVisibleLimit?(this: void): number;
     hideStockControl?(this: void): boolean;
+    /** Optional stable stacking geometry. Does not change the click target or enable stacking. */
+    stackingBounds?(this: void, slot: Slot): NameplateStackBounds | undefined;
     onTargetChanged?(this: void, slot: Slot, targeted: boolean): void;
     onCombatEnded?(this: void): void;
     onRestrictionsChanged?(this: void): void;
 }
 
-interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number; hiddenSince?: number }
+interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number; hiddenSince?: number; stacking?: boolean }
 interface Candidate<Identity> {
     readonly host: NativeNameplate;
     readonly identity: Identity;
@@ -156,6 +159,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const plate = active.get(unit);
         if (plate === undefined) return ok(undefined);
         active.delete(unit);
+        if (plate.stacking) releaseStackBounds(plate.stock.host);
         waitingForPaint.delete(unit);
         repaintUnits.delete(unit);
         baseOwners.delete(plate.stock.host.base);
@@ -202,6 +206,15 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         else surfaces.set(index, frame);
     }
 
+    function setupStacking(plate: ActivePlate<Slot>) {
+        if (!plate.painted) return;
+        const bounds = adapter.stackingBounds?.(plate.slot);
+        if (bounds === undefined) {
+            if (plate.stacking) releaseStackBounds(plate.stock.host);
+            plate.stacking = undefined;
+        } else if (plate.stacking !== true) plate.stacking = applyStackBounds(plate.stock.host, bounds);
+    }
+
     function presentSurface(this: void, slot: Slot): boolean {
         const unit = slot.unit.value;
         const plate = unit === undefined ? undefined : active.get(unit);
@@ -217,6 +230,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             return true;
         }
         plate.painted = true;
+        setupStacking(plate);
         waitingForPaint.delete(unit);
         rejected.delete(unit);
         if (adapter.hideStockControl?.() === true) muteLayer(slot.index, unit, "control", true);
@@ -395,7 +409,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const { unit, stock } = target.value;
         const current = active.get(unit);
         if (current !== undefined && sameNameplateHost(current.stock.host, target.value)) {
-            return `${describeVisibility(target.value, surfaces.get(current.slot.index))}, first paint ${String(current.painted === true)}`;
+            const stacking = current.stacking === undefined ? "stock" : current.stacking ? "fixed" : "unavailable";
+            return `${describeVisibility(target.value, surfaces.get(current.slot.index))}, first paint ${String(current.painted === true)}, stacking bounds ${stacking}`;
         }
         if (pendingRestore.has(stock)) return "Waiting to restore Blizzard UnitFrame";
         if (carrierBlocked(target.value.base)) return "Waiting to return the carrier's previous Kumi slot to the pool";
@@ -422,6 +437,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const fallback = lastFallback === undefined ? "" : `. Last fallback ${lastFallback.unit}: ${lastFallback.reason}`;
         const missing = ownedArray<string>();
         let painted = 0;
+        let fixed = 0;
+        let unavailable = 0;
         let awaitingPaint = 0;
         let awaitingView = 0;
         for (const unit of listed) {
@@ -439,6 +456,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
                     const surface = surfaces.get(plate.slot.index);
                     if (surface !== undefined && isNameplateSurfaceVisible(surface)) {
                         painted += 1;
+                        if (plate.stacking === true) fixed += 1;
+                        if (plate.stacking === false) unavailable += 1;
                         continue;
                     }
                     issue = "painted surface hidden or unavailable";
@@ -451,7 +470,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
                 missing.push(unit + " " + reason);
             }
         }
-        const counts = `Enumerated ${listed.length}, painted ${painted}, awaiting paint ${awaitingPaint}, awaiting view ${awaitingView}, slots ${frames.size}, blocked ${blockedSlots.size}, pending restore ${pendingRestore.size}`;
+        const counts = `Enumerated ${listed.length}, painted ${painted}, fixed bounds ${fixed}, unavailable ${unavailable}, awaiting paint ${awaitingPaint}, awaiting view ${awaitingView}, slots ${frames.size}, blocked ${blockedSlots.size}, pending restore ${pendingRestore.size}`;
         return `${current}${fallback}. ${counts}${missing.length > 0 ? ". Without visible Kumi surfaces: " + missing.join(", ") : ""}`;
     }
 
@@ -538,6 +557,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         refreshUnits.delete(unit);
         return batch(() => {
             current.slot.identity.value = identity;
+            setupStacking(current);
             adapter.refreshVisual?.(current.slot, unit, identity, host, reason === "added");
         });
     }
@@ -762,6 +782,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const excluded = adapter.exclusion?.(identity.value);
         if (excluded === undefined) {
             plate.slot.identity.value = identity.value;
+            setupStacking(plate);
             return;
         }
         lastFallback = { unit, reason: excluded };
@@ -881,6 +902,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (applied) observeDriver();
         const restored = retryRestores();
         for (const [unit, plate] of active) {
+            if (plate.stacking === false) setupStacking(plate);
             if (nameplateEventCapturePending(plate.stock)) {
                 repaintUnits.add(unit);
                 dirtyUnits.add(unit);

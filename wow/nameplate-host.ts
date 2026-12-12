@@ -38,7 +38,11 @@ export type StockPlate = Frame & FrameEventSource & {
     readonly LoseAggroAnim?: StockAnimation;
     readonly selectionHighlight?: Texture;
 };
-type PlateBase = Frame & { readonly UnitFrame?: StockPlate; GetUnit?(this: object): string | undefined };
+type PlateBase = Frame & {
+    readonly UnitFrame?: StockPlate;
+    GetUnit?(this: object): string | undefined;
+    SetStackingBoundsFrame?(this: object, frame: Frame): void;
+};
 
 export interface NativeNameplate {
     readonly unit: string;
