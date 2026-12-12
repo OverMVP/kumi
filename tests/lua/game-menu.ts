@@ -303,5 +303,11 @@ const firstChrome = nativeChrome;
 reuseStockButton();
 assert(hoverPaint(TestGameMenu, nativeHoverSkin, themedHover).ok && nativeButton === firstButton && nativeChrome === firstChrome
     && clickStockButton() === 1, "Reusing the button keeps native highlight styling and the current click action");
+useNativeMenuClose();
+loadstring("function TestGameMenu:IsProtected() return false end")();
+setGameMenuCombat(true);
+const writable = closeGameMenu(TestGameMenu);
+assert(writable.ok && writable.value && nativeMenuCloses() === 2, "Unprotected menu can close during lockdown");
+setGameMenuCombat(false);
 hoverScope.dispose();
 print("game-menu: placement, hover, protected restore and 100 repeated owners passed");

@@ -2,7 +2,7 @@ import { ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
-import { canAccessRegion, isCombatLocked } from "./frame-access";
+import { canWriteRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { rawField } from "./lua-table";
 import { api, reveal, revealTable } from "./native";
@@ -15,11 +15,11 @@ const providers = ownedSet<ItemLines>();
 let installed = false;
 
 function append(this: void, tooltip: unknown, data: unknown) {
-    if (providers.size === 0 || isCombatLocked()) return;
+    if (providers.size === 0) return;
     const frame = reveal(tooltip) as Tooltip | undefined;
     if (frame === undefined || frame !== reveal(rawField<Tooltip>(api, "GameTooltip")) &&
         frame !== reveal(rawField<Tooltip>(api, "ItemRefTooltip"))) return;
-    if (!canAccessRegion(frame)) return;
+    if (!canWriteRegion(frame)) return;
     const item = revealTable(data as object | undefined);
     const id = reveal(rawField<number>(item, "id"));
     if (typeof id !== "number" || id <= 0) return;
