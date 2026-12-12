@@ -6,7 +6,7 @@ import type { Frame } from "./frames";
 import { isSecret } from "./native";
 import { protect } from "./protect";
 
-type Source = Frame & FrameEventSource;
+type Source = Frame & FrameEventSource & { readonly unit?: string };
 export interface PlateEventHold {
     frame?: Source;
     snapshot?: FrameEventSnapshot;
@@ -59,15 +59,18 @@ export function holdPlateEvents(this: void, hold: PlateEventHold, frame: Source,
 }
 
 /** The pool rebinds unit events on acquire. Global subscriptions belong to the physical frame. */
-export function releasePlateEvents(this: void, hold: PlateEventHold, owned: boolean): Result<void> {
+export function releasePlateEvents(this: void, hold: PlateEventHold, owned: boolean, castUnit?: string): Result<void> {
     const { frame, snapshot } = hold;
     if (frame === undefined || snapshot === undefined) return ok(undefined);
     if (!canWriteRegion(frame)) return fail("Cannot restore Blizzard nameplate events in combat");
+    // CastingBarMixin:SetUnit owns PLAYER_ENTERING_WORLD too. SetUnit(nil) can
+    // run before the parent releases its unit, or the bar may already be reused.
+    const sameOwner = owned && (castUnit === undefined || (!isSecret(frame.unit) && frame.unit === castUnit));
     let restore = snapshot;
-    if (!owned) {
+    if (!sameOwner) {
         const globals = ownedArray<FrameEventSnapshot[number]>();
         for (const entry of snapshot) {
-            if (entry.first !== undefined) continue;
+            if (entry.first !== undefined || (castUnit !== undefined && entry.event === "PLAYER_ENTERING_WORLD")) continue;
             const registered = protect(() => {
                 const [active] = frame.IsEventRegistered(entry.event);
                 return !isSecret(active) && active !== true;
