@@ -101,7 +101,10 @@ export function formatAddon(workspace, args, run) {
 }
 
 export async function checkAddon(workspace, args, pack, run) {
-    const { values } = parseArgs({ args, options: { "types-only": { type: "boolean" } } });
+    const { values } = parseArgs({ args, options: { "types-only": { type: "boolean" }, fix: { type: "boolean" } } });
+    if (values.fix && values["types-only"]) throw new Error("Choose either --fix or --types-only");
+    const prettier = !values["types-only"] && existsSync(join(workspace, ".prettierrc.json"));
+    if (prettier && values.fix) formatAddon(workspace, [], run);
     const project = await readProject(workspace);
     prepareProject(workspace, project, pack);
     await writePluginSources(workspace, project);
@@ -118,7 +121,7 @@ export async function checkAddon(workspace, args, pack, run) {
         return false;
     }
     if (!values["types-only"]) {
-        if (existsSync(join(workspace, ".prettierrc.json"))) formatAddon(workspace, ["--check"], run);
+        if (prettier && !values.fix) formatAddon(workspace, ["--check"], run);
         const targets = existsSync(join(workspace, "config", "eslint")) ? ["src", "config/eslint"] : ["src"];
         run(process.execPath, ["--v8-pool-size=1", projectTool(workspace, "eslint", "eslint"), ...targets]);
     }

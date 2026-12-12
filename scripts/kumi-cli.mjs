@@ -20,7 +20,7 @@ const { name, version } = JSON.parse(readFileSync(join(sdk, "package.json"), "ut
 const template = join(sdk, "templates", "addon");
 const usage = `Usage:
   kumi init <AddonName>
-  kumi check [--types-only]
+  kumi check [--types-only | --fix]  (--fix formats with Prettier before checks)
   kumi format [--check]
   kumi build [--target retail|forever] [--toc number] [--mode dev|release]
   kumi link <AddOns-dir> [--dry-run]
