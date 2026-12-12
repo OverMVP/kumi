@@ -153,13 +153,15 @@ export function createGameMenuButtonPaint(this: void, scope: RuntimeScope, refre
     });
 }
 
-/** Run the Game Menu's native Return to Game action outside combat. */
+/** Run the Game Menu's native Return to Game action when the menu is writable. */
 export function closeGameMenu(this: void, frame: Frame): Result<boolean> {
     return protect(() => {
-        if (isCombatLocked() || !canWriteRegion(frame) || reveal(frame.IsVisible()) !== true) return false;
+        if (!canWriteRegion(frame) || reveal(frame.IsVisible()) !== true) return false;
         const menu = frame as GameMenu;
         if (typeof reveal(menu.CloseMenu) === "function") menu.CloseMenu();
         else {
+            // HideUIPanel can also reposition other panels.
+            if (isCombatLocked()) return false;
             const hide = reveal(rawField<(this: void, panel: Frame) => void>(api, "HideUIPanel"));
             if (typeof hide !== "function") return false;
             hide(frame);
