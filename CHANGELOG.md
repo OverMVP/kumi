@@ -1,7 +1,12 @@
 
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+- **Nameplates and unit frames.** Native nameplate carriers keep stable stacking bounds. Replaced stock plates suspend their event handlers, and cast bars restore events for their own unit. Reusable aura containers support native candidate processing.
+- **Minimap.** Launchers can follow the minimap rim and use scoped drag bindings.
+- **Performance.** The scheduler reuses cascade records and detailed heal prediction updates reuse live ranges.
+- **CLI.** Run `kumi check --fix` to apply Prettier fixes before the remaining checks.
 
 - **Sprite sheets.** `texCoords` of a `<texture>` takes a binding, so one texture shows another cell of a sheet with one native write. The documented order is left, right, top and bottom, as in `SetTexCoord`. `blendMode="ADD"` and a bound `rotation` complete a texture for glows and projectiles.
 - **Code formatter.** New projects pin Prettier and include shared formatting/editor settings. `kumi format` writes formatting; `kumi format --check` verifies it, also through `kumi check` when the project has `.prettierrc.json`. The `kumiRules` option `formatting: false` leaves layout to Prettier while keeping semantic lint rules active.
