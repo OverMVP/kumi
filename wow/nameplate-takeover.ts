@@ -133,7 +133,7 @@ function restoreListPaint(saved: ListPaint, onlyMuted = false): Result<void> {
 
 function restoreLayer(saved: NameplateTakeoverState, kind: NameplatePaintLayer, owned: boolean, reused = false): Result<void> {
     const state = saved[kind];
-    const events = kind === "cast" ? releasePlateEvents(saved.castEvents, owned)
+    const events = kind === "cast" ? releasePlateEvents(saved.castEvents, owned, saved.host.unit)
         : owned && saved.rootEvents.nativeAuras === false && saved.catalog !== undefined
             ? holdPlateEvents(saved.rootEvents, saved.host.stock, saved.catalog, true, true) : ok(undefined);
     const paint = restoreListPaint(state, reused);

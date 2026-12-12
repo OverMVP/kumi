@@ -28,6 +28,7 @@ function mockEventPlate()
     }
 end
 function hasPlateEvent(frame, event, unit) return frame.events[event] == (unit or true) end
+function bindCast(frame, unit) frame.unit = unit end
 `)();
 
 const frame = mockEventPlate();
@@ -43,3 +44,21 @@ if (!holdPlateEvents(hold, frame, catalog, false).ok || hasPlateEvent(frame, "PL
 frame.RegisterUnitEvent("UNIT_AURA", "nameplate2");
 if (!releasePlateEvents(hold, false).ok || !hasPlateEvent(frame, "UNIT_AURA", "nameplate2")
     || !hasPlateEvent(frame, "UPDATE_MOUSEOVER_UNIT")) error("Restore pooled globals without overwriting the new owner");
+
+declare function bindCast(this: void, frame: StockPlate, unit?: string): void;
+const cast = mockEventPlate();
+const world = "PLAYER_ENTERING_WORLD";
+catalog.push(world);
+bindCast(cast, "nameplate1");
+cast.RegisterEvent(world);
+if (!holdPlateEvents(hold, cast, catalog, false).ok || !releasePlateEvents(hold, true, "nameplate1").ok
+    || !hasPlateEvent(cast, world)) error("Restore live cast bar");
+if (!holdPlateEvents(hold, cast, catalog, false).ok) error("Hold cast bar");
+bindCast(cast);
+if (!releasePlateEvents(hold, true, "nameplate1").ok || hasPlateEvent(cast, world)
+    || hasPlateEvent(cast, "UNIT_AURA", "nameplate1")) error("Detached cast bar with live parent");
+bindCast(cast, "nameplate1");
+cast.RegisterEvent(world);
+if (!holdPlateEvents(hold, cast, catalog, false).ok) error("Hold pooled bar");
+bindCast(cast);
+if (!releasePlateEvents(hold, false, "nameplate1").ok || hasPlateEvent(cast, world)) error("Pooled cast bar");
