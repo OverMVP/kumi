@@ -224,6 +224,8 @@ Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocu
 
 Use `skin.place(frame, { width, height, managedPanel: true })` for a native window registered with Blizzard's UIPanel manager. The skin asks Blizzard to update the placement of visible panels after changing or restoring the width. During combat it defers the width change until the caller can retry.
 
+Use `managedPanel: "deferReflow"` when a writable window can resize independently during combat. Call `place` again on `PLAYER_REGEN_ENABLED` for visible panels or on the next open for a closed panel. Repeated width changes share one pending update of neighbouring panels. Protected frames still wait for combat to end.
+
 Use `skin.place(frame, { existingAnchor })` to replace one existing anchor by point name when Blizzard still updates the other points. The skin restores its point only if it still owns that point. An existing-point lease and a full anchor-set lease cannot be combined on the same region.
 
 `createNativeAlertContainerAnchor(scope, container)` gives an accessible Blizzard alert container a movable base anchor while preserving its queue and layout rules. Once the carrier has a position, call `set(carrier)`. The carrier can move without calling `set` again. Call `set()` to restore the prior base or let the owning scope dispose it. A successful result with false means the operation could not take ownership now. Retry after combat or when the anchor is available.
