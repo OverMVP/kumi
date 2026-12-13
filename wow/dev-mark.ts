@@ -2,6 +2,18 @@ type MarkSink = (this: void, source: string, label: string, first?: string | num
 
 let sink: MarkSink | undefined;
 
+type ViewTiming = (this: void, label: string, ms: number) => void;
+let viewTiming: ViewTiming | undefined;
+
+/** Inner view jobs overlap the host update. Keep their timings separate from frame totals. */
+export function setDevViewTiming(this: void, next?: ViewTiming) {
+    viewTiming = next;
+}
+
+export function devViewTiming(this: void) {
+    return viewTiming;
+}
+
 /** `@kumi/devtools` installs a sink while a trace records. Marks cost one comparison the rest of the time. */
 export function setDevMarkSink(this: void, next: MarkSink | undefined): void {
     sink = next;

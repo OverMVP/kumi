@@ -7,7 +7,7 @@ import { fail, ok, type Failure, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import { TextBinding } from "./text-children";
 
-interface ListHost<View> {
+export interface ListHost<View> {
     mount(this: void, tree: UIElement, scope: RuntimeScope): Result<View>;
     order(this: void, rows: readonly View[]): void;
 }

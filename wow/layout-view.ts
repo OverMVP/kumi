@@ -749,8 +749,12 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     });
     if (!cleanup.ok) return cleanup;
+    // Absolute flex descendants (rank, cast labels) have their own layout roots. They travel
+    // with the same relative host, even though only its outermost frame declares the flag.
+    let relative: boolean | undefined = props.nativeRelativeLayout;
     const resize = hookScript(owner, "OnSizeChanged", () => {
         if (committing) return;
+        if (!readWidth && !tracksContainingSize && (relative ??= insideRelativeLayout(frame))) return;
         const size = readWidth ? readSize(owner) : empty;
         const width = readWidth ? size.width : undefined;
         const height = fillsParent ? size.height : undefined;

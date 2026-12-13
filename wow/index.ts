@@ -79,7 +79,7 @@ export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
-export { devMark, readDevGauges, registerDevGauge, setDevMarkSink } from "./dev-mark";
+export { devMark, readDevGauges, registerDevGauge, setDevMarkSink, setDevViewTiming } from "./dev-mark";
 export {
     observeFrameDurations, readClientFrameCosts, readLiveAddonCpu, readLuaHeapKib, readPreciseTimeMs, readServerClockSeconds,
     type AddonFrameCost, type ClientFrameCost, type LiveAddonCpu,

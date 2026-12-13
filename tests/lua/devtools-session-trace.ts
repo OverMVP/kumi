@@ -17,6 +17,16 @@ check(!detector.observe(5000), "A loading screen is not a hitch");
 const afterHitches = detector.threshold();
 check(afterHitches >= 12 && afterHitches <= 13, "Hitches and loading screens do not move the threshold: " + String(afterHitches));
 
+const fast = createHitchDetector();
+for (let index = 0; index < 250; index++) fast.observe(4.2);
+check(!fast.observe(7) && fast.observe(8.3), "A drop from 237 to 120 FPS gets a sample");
+check(!fast.observe(8.3) && fast.observe(16), "Extra samples are limited without hiding larger stalls");
+for (let index = 0; index < 250; index++) fast.observe(4.2);
+check(fast.observe(8.3), "A later dip gets another sample");
+fast.reset();
+for (let index = 0; index < 250; index++) fast.observe(8.3);
+check(!fast.observe(14), "A steady 120 FPS keeps the normal threshold");
+
 // Twenty minutes at 200 frames per second, with the kinds of hitch the traces showed.
 const timeline = createTimeline();
 const session = createSessionTrace({
@@ -99,5 +109,23 @@ check(report.length <= 7600, "The report fits the copy field: " + String(report.
 const quiet = createSessionTrace({ recent: timeline.recent, cpu: () => "", gauges: () => "" });
 for (let index = 0; index < 600; index++) quiet.frame(index * 5 + 5, 5, false, 0, false);
 check(quiet.snapshot(6, 0).report.includes("No frame reached the hitch threshold"), "A quiet session reports no hitch");
+timeline.reset();
+timeline.cost("view", "Update nameplatesHud view 1 / Reactive flush", 1.4);
+const paced = createSessionTrace({ recent: timeline.recent, cpu: () => "kumi 0.1", gauges: () => "plates=1", totals: timeline.totals });
+let time = 0;
+function pace(ms: number, count: number) {
+    for (let i = 0; i < count; i++) {
+        time += ms;
+        paced.frame(time, ms, false, 0, false);
+    }
+}
+pace(4.2, 120);
+pace(150, 1);
+pace(4.2, 24);
+check(paced.snapshot(7, 0).snapshot.slowWindows?.length === 0, "One large frame is not a sustained dip");
+pace(8.3, 62);
+const slow = paced.snapshot(7, 0).snapshot;
+check(slow.slowWindows?.length === 2 && slow.slowWindows[0].includes("|4.2|8.3|"), "A 120 FPS plateau survives without hitch slots");
+check(slow.viewJobs?.length === 1 && slow.jobs?.length === 0, "Inner view jobs never inflate host totals");
 
 print("session-trace: " + String(frames) + " frames, " + String(session.rowCount()) + " rows, report " + String(report.length) + " characters");
