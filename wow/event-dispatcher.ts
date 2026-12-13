@@ -34,9 +34,14 @@ interface Listener {
     dispatch?: Dispatch;
 }
 
+interface Listeners {
+    active: OwnedSet<Listener>;
+    snapshot?: OwnedArray<Listener>;
+}
+
 interface Channel {
     frame: EventDispatcherFrame;
-    listeners: OwnedMap<WoWEvent, OwnedSet<Listener>>;
+    listeners: OwnedMap<WoWEvent, Listeners>;
 }
 
 function nativeFailure(problem: unknown, fallback: string) {
@@ -49,28 +54,27 @@ function report(problem: unknown) {
 }
 
 function createChannel(makeFrame: (this: void) => EventDispatcherFrame, timing?: EventDispatchTiming): Result<Channel> {
-    const listeners = new Map<WoWEvent, OwnedSet<Listener>>() as OwnedMap<WoWEvent, OwnedSet<Listener>>;
+    const listeners = new Map<WoWEvent, Listeners>() as OwnedMap<WoWEvent, Listeners>;
     const [success, frame] = protectNative(() => {
         const native = makeFrame();
         native.SetScript("OnEvent", (_, event, ...payload) => {
             const list = listeners.get(event);
-            if (list === undefined || list.size === 0) return;
+            if (list === undefined || list.active.size === 0) return;
+            // A nested delivery sees new subscriptions. The outer one keeps its
+            // own order, skipping canceled listeners via their cleared dispatch.
+            const delivery = list.snapshot ??= [...list.active] as OwnedArray<Listener>;
             const begin = timing?.begin;
             let startedAt: number | undefined;
             if (begin !== undefined && (timing?.events === undefined || timing.events[event] === true)) {
                 const [measured, start] = protectNative(begin, event);
                 if (measured) startedAt = start;
             }
-            const single = list.size === 1;
-            const delivery: Iterable<Listener> = single ? list : [...list];
             for (const listener of delivery) {
                 const dispatch = listener.dispatch;
                 if (dispatch !== undefined) {
                     const [delivered, problem] = protectNative(dispatch, event, ...payload);
                     if (!delivered) report(problem);
                 }
-                // New listeners join the next native delivery, even when the first callback adds one.
-                if (single) break;
             }
             if (timing !== undefined && startedAt !== undefined) protectNative(timing.end, event, startedAt);
         });
@@ -86,7 +90,7 @@ function unregister(channel: Channel, event: WoWEvent) {
     else if (reveal(result) !== true) report(`Could not unregister native event ${event}`);
 }
 
-function ensureListeners(channel: Channel, event: WoWEvent, units: OwnedArray<string>): Result<OwnedSet<Listener>> {
+function ensureListeners(channel: Channel, event: WoWEvent, units: OwnedArray<string>): Result<Listeners> {
     const existing = channel.listeners.get(event);
     if (existing !== undefined) return ok(existing);
     const { frame } = channel;
@@ -104,7 +108,7 @@ function ensureListeners(channel: Channel, event: WoWEvent, units: OwnedArray<st
         const reason = `Could not register native event ${event}`;
         return success ? fail(reason) : nativeFailure(result, reason);
     }
-    const listeners = new Set<Listener>() as OwnedSet<Listener>;
+    const listeners: Listeners = { active: new Set<Listener>() as OwnedSet<Listener> };
     channel.listeners.set(event, listeners);
     return ok(listeners);
 }
@@ -139,13 +143,14 @@ export function createEventDispatcher(this: void,
         if (!groups.ok) return groups;
 
         const listener: Listener = { dispatch: handler as Dispatch };
-        const subscriptions: { channel: Channel; list: OwnedSet<Listener> }[] = [];
+        const subscriptions: { channel: Channel; list: Listeners }[] = [];
         function cancel() {
             listener.dispatch = undefined;
             for (const subscription of subscriptions) {
                 const { channel, list } = subscription;
-                list.delete(listener);
-                if (list.size === 0) unregister(channel, event);
+                list.active.delete(listener);
+                list.snapshot = undefined;
+                if (list.active.size === 0) unregister(channel, event);
             }
             subscriptions.length = 0;
         }
@@ -168,7 +173,10 @@ export function createEventDispatcher(this: void,
             }
             subscriptions.push({ channel, list: result.value });
         }
-        for (const subscription of subscriptions) subscription.list.add(listener);
+        for (const { list } of subscriptions) {
+            list.active.add(listener);
+            list.snapshot = undefined;
+        }
         return ok(cancel);
     });
 }
