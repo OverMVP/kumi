@@ -19,7 +19,11 @@ Keep tooling imports here; these files are outside the addon's Lua input.
 | `truthiness` | error | Proven zero/empty domains such as array length, collection size and zero/empty fallbacks. Optional GUIDs and positive IDs are allowed. |
 | `boolean-conversion` | error | Unsupported global `Boolean` values and calls. `Number`, `String` and local names remain legal. |
 | `stable-list` | warning | Fresh scalar membership used by keyed JSX lists. Constant lists and changing object payloads are excluded. |
-| `hot-path-work` | warning | Concrete temporary array/object collections in selected frequent event callbacks. This does not predict frame time. |
+| `hot-path-work` | warning | Repeated collection work in frequent events and frame tickers, table copies in reactive callbacks, and unused watch payloads. |
+
+The automatic `kumi/hot-path-work` rule follows inline and file-local handlers on frequent `useEvent` and `tryUseEvent` subscriptions and on `createFrameTicker`. It checks copying spreads, array transformations such as `flatMap`, `Array.from/of`, and `Object.keys/values/entries/fromEntries`. It also checks spread copies in effects, direct clones returned by reactive getters and fresh watch payloads that neither callback nor comparator consumes.
+
+Prefer direct iteration, reuse a scoped job for repeated work and preserve independent snapshots for mutable consumers. Use `node scripts/check-hot-path-work.mjs` to check invalid and valid examples in memory.
 
 Use CSS variables, with pixel strings, for presentation sizes read from settings:
 
@@ -42,3 +46,5 @@ The Lua compiler already provides fresh classic `for (let ...)` iteration bindin
 Add project-specific rules under `project/` and register them locally. Add errors only for a proven application invariant.
 For native operations without an equivalent SDK adapter, use a single-line disable with a concrete ownership/restore reason.
 Avoid file-wide suppressions. Check both the invalid case and its nearest valid counterpart through ESLint before enabling a new error.
+
+The SDK preset also supplies `kumi-lua/hot` (warning) and `kumi-lua/noalloc` (error) in typed projects. Mark a function with `/** @hot */` or `/** @noalloc */` to check local Lua allocation patterns. The compiler checks the same annotations. See `docs/rules.md` in the SDK repository.
