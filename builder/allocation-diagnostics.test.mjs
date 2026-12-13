@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import ts from "typescript";
+import { allocationDiagnostics } from "./allocation-diagnostics.mjs";
+import { kumiRules } from "../eslint.mjs";
+
+function fixture(code) {
+    const options = { target: ts.ScriptTarget.ES2020, types: [], strict: true };
+    const host = ts.createCompilerHost(options);
+    const original = host.getSourceFile;
+    const source = ts.createSourceFile("fixture.ts", code, options.target, true);
+    host.getSourceFile = (name, ...args) => name === "fixture.ts" ? source : original(name, ...args);
+    const program = ts.createProgram(["fixture.ts"], options, host);
+    return { source, program, issues: allocationDiagnostics(ts, program, source) };
+}
+
+test("allocation annotations distinguish library calls, spreads, closures and packed rest", () => {
+    const { source, program, issues } = fixture(`
+        declare function sink(...values: number[]): void;
+        /** @noalloc */
+        function safe(...values: number[]) { if (true) sink(...values); }
+        /** @hot */
+        const paint = (items: number[]) => items.filter(n => n > 0);
+        /** @noalloc */
+        function load(...values: number[]) { return { ...values, first: values[0] }; }
+        /** @noalloc */
+        function write(o: { map(): void }) { o.map(); }
+        /** @hot */
+        function update(o: object) { return Object.keys(o); }
+        function unmarked() { return []; }
+    `);
+    assert.deepEqual(issues.map(issue => [issue.strict, issue.message.split(" ")[0]]), [
+        [false, "KUMI-LUA004"], [false, "KUMI-LUA003"], [true, "KUMI-LUA005"],
+        [true, "KUMI-LUA002"], [false, "KUMI-LUA004"],
+    ]);
+    const [config] = kumiRules({});
+    for (const [name, level, count] of [["hot", "warn", 3], ["noalloc", "error", 2]]) {
+        assert.equal(config.rules["kumi-lua/" + name], level);
+        const reports = [];
+        const rule = config.plugins["kumi-lua"].rules[name];
+        const parserServices = { program, esTreeNodeToTSNodeMap: new Map([[source, source]]) };
+        rule.create({ sourceCode: { parserServices }, report: item => reports.push(item) })["Program:exit"](source);
+        assert.equal(reports.length, count);
+    }
+});
+
+test("inspect nested annotations separately and never charge a callback body to its parent", () => {
+    const { issues } = fixture(`
+        class Panel {
+            /** @hot */
+            paint() {
+                /** @noalloc */
+                function callback() { return []; }
+                return callback;
+            }
+        }
+    `);
+    assert.deepEqual(issues.map(d => d.strict), [false, true]);
+});

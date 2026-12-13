@@ -9,6 +9,8 @@ export { createStore };
 export interface StoreStorage<State extends object> {
     read(this: void): Result<Partial<State> | undefined>;
     write(this: void, snapshot: Readonly<State>): Result<void>;
+    /** Optional atomic patch. Called for concrete changes after the initial snapshot is complete. */
+    writeFields?(this: void, changes: Partial<State>): Result<void>;
     /** Reserve the storage for one open store. Return the release callback, or fail when another store holds it. */
     claim?(this: void, owner: string): Result<(this: void) => void>;
 }
@@ -35,6 +37,7 @@ export function createStateStore<State extends object>(defaults: State, storage?
     const writable = new Set<StateKey<State>>();
     for (const key of keys) writable.add(key);
     let current = { ...initial };
+    let complete = true;
     const { field, sync } = createStore<State>(key => current[key as StateKey<State>] as State[typeof key]);
 
     function snapshot(): State {
@@ -45,8 +48,14 @@ export function createStateStore<State extends object>(defaults: State, storage?
         const changed = ownedArray<StateKey<State>>();
         for (const key of keys) if (next[key] !== current[key]) changed.push(key);
         if (changed.length === 0) return ok(undefined);
-        const written = storage?.write(next);
+        let written: Result<void> | undefined;
+        if (complete && storage?.writeFields !== undefined && changed.length < keys.length) {
+            const fields: Partial<State> = {};
+            for (const key of changed) fields[key] = next[key];
+            written = storage.writeFields(fields);
+        } else written = storage?.write(next);
         if (written && !written.ok) return written;
+        complete = true;
         current = next;
         for (const key of changed) sync(key);
         return ok(undefined);
@@ -55,6 +64,7 @@ export function createStateStore<State extends object>(defaults: State, storage?
     for (const key of keys) {
         const value = restored?.value?.[key];
         if (value !== undefined) current[key] = value;
+        else complete = false;
     }
 
     function patch(values: Partial<State>): Result<void> {

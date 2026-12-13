@@ -1,13 +1,25 @@
 import { fail, ok, type Result } from "../src/result";
-import { ownedMap, type OwnedLuaArray } from "../src/owned-collections";
+import { ownedMap } from "../src/owned-collections";
 import type { StoreStorage } from "@kumi/state";
 import { rawField, setRawField } from "./lua-table";
-import { api, reveal } from "./native";
+import { api, isSecret, reveal, revealTable } from "./native";
 
 /** A value WoW can write to a SavedVariables file: text, finite numbers, booleans, lists and records of them. */
 export type SavedValue = string | number | boolean | readonly SavedValue[] | { readonly [key: string]: SavedValue };
 /** A record whose fields are all savable. Interfaces work as well as type literals. */
 export type SavedRecord<State> = { readonly [Key in keyof State]: SavedValue };
+
+type PartitionField<State> = {
+    [K in keyof State]: State[K] extends readonly unknown[] ? never : string extends keyof State[K] ? K : never
+}[keyof State] & string;
+
+export interface SavedVariablesStorage<State extends object> extends StoreStorage<State> {
+    /** Atomically replace just the supplied top-level fields. */
+    writeFields(this: void, changes: Partial<State>): Result<void>;
+    /** Replace one entry of a string-keyed dictionary. Passing undefined removes it. */
+    writeEntry<K extends PartitionField<State>>(this: void, field: K, id: string,
+        value: State[K][string & keyof State[K]] | undefined): Result<void>;
+}
 
 export interface SavedVariablesOptions<State extends SavedRecord<State>> {
     /** The global named in the TOC's `## SavedVariables` or `## SavedVariablesPerCharacter` line. */
@@ -33,22 +45,28 @@ function copySaved(value: unknown, depth: number): SavedValue | undefined {
     if (typeof plain === "string" || typeof plain === "boolean") return plain;
     if (typeof plain === "number") return Number.isFinite(plain) ? plain : undefined;
     if (typeof plain !== "object" || plain === null || depth > MAX_DEPTH) return undefined;
-    if (Array.isArray(plain)) {
-        const items = plain as OwnedLuaArray<unknown>;
-        const list: SavedValue[] = [];
-        for (let index = 0; index < items.length; index++) {
-            const copy = copySaved(items[index], depth + 1);
-            if (copy !== undefined) list.push(copy);
-        }
-        return list;
-    }
-    const source = plain as Record<string, unknown>;
+    const table = revealTable(plain);
+    if (table === undefined) return;
+    // Both lists and sparse dictionaries can contain [1]. Never use # or compact their keys.
     const record: Record<string, SavedValue> = {};
-    for (const name of Object.keys(source)) {
-        const copy = copySaved(source[name], depth + 1);
-        if (copy !== undefined) record[name] = copy;
+    for (const [key, entry] of table as LuaPairsIterable<{}, unknown>) {
+        const name = reveal(key);
+        if (typeof name !== "string" && (typeof name !== "number" || !Number.isFinite(name))) continue;
+        const copy = copySaved(entry, depth + 1);
+        if (copy !== undefined) setRawField(record, name, copy);
     }
     return record;
+}
+
+function keyKind(table: object) {
+    let numeric = false;
+    let named = false;
+    for (const [key] of table as LuaPairsIterable<{}, unknown>) {
+        if (typeof key === "number") numeric = true;
+        else named = true;
+        if (numeric && named) return "mixed";
+    }
+    return numeric ? "numeric" : named ? "named" : "empty";
 }
 
 function sameShape(value: unknown, fallback: unknown) {
@@ -57,9 +75,10 @@ function sameShape(value: unknown, fallback: unknown) {
     if (typeof value === "object") {
         // SavedVariables use the same Lua representation for an empty list and an empty record.
         // Match their contents once both sides contain enough data to identify the shape.
-        if (Array.isArray(value) === Array.isArray(fallback)) return true;
-        return Object.keys(value as Record<string, unknown>).length === 0 ||
-            Object.keys(fallback as Record<string, unknown>).length === 0;
+        const kind = keyKind(fallback as object);
+        if (kind === "empty" || kind === "mixed") return true;
+        const stored = keyKind(value as object);
+        return stored === "empty" || stored === "mixed" || stored === kind;
     }
     return true;
 }
@@ -67,15 +86,30 @@ function sameShape(value: unknown, fallback: unknown) {
 /** Open one record of a TOC-declared SavedVariables table for a store. */
 export function savedVariablesStorage<State extends SavedRecord<State>>(
     { global, key, defaults, isReady = loggedIn }: SavedVariablesOptions<State>,
-): StoreStorage<State> {
+): SavedVariablesStorage<State> {
     const keys = Object.keys(defaults) as (keyof State & string)[];
     const claim = global + "." + key;
 
     function root() {
         if (!isReady()) return fail("SavedVariables " + global + " are not loaded yet. Open the store after the player logs in.");
-        const stored = reveal(rawField(api, global));
-        if (stored !== undefined && typeof stored !== "object") return fail("Invalid SavedVariables table: " + global);
+        const stored = rawField<object>(api, global);
+        if (isSecret(stored) || stored !== undefined && revealTable(stored) === undefined) return fail("Invalid SavedVariables table: " + global);
         return ok(stored);
+    }
+
+    function openRecord(): Result<object> {
+        const opened = root();
+        if (!opened.ok) return opened;
+        const stored = rawField(opened.value, key);
+        if (isSecret(stored)) return fail("Invalid saved record: " + claim);
+        if (stored !== undefined) {
+            const record = revealTable(stored as object);
+            return record === undefined ? fail("Invalid saved record: " + claim) : ok(record);
+        }
+        const record = {};
+        if (opened.value) setRawField(opened.value as object, key, record);
+        else setRawField(api, global, { [key]: record });
+        return ok(record);
     }
 
     return {
@@ -88,15 +122,49 @@ export function savedVariablesStorage<State extends SavedRecord<State>>(
         read: () => {
             const opened = root();
             if (!opened.ok) return opened;
-            const stored = reveal(rawField(opened.value, key));
+            const stored = rawField<object>(opened.value, key);
+            if (isSecret(stored)) return fail("Invalid saved record: " + claim);
             if (stored === undefined) return ok(undefined);
-            if (typeof stored !== "object") return fail("Invalid saved record: " + claim);
+            if (revealTable(stored) === undefined) return fail("Invalid saved record: " + claim);
             const result: Partial<State> = {};
             for (const field of keys) {
                 const value = copySaved(rawField(stored, field), 0);
                 if (value !== undefined && sameShape(value, defaults[field])) result[field] = value as State[typeof field];
             }
             return ok(result);
+        },
+        writeFields: changes => {
+            const staged: Record<string, SavedValue> = {};
+            for (const [field, entry] of changes as unknown as LuaPairsIterable<keyof State & string, unknown>) {
+                const value = copySaved(entry, 0);
+                if (typeof field !== "string" || value === undefined || !sameShape(value, defaults[field])) {
+                    return fail("Invalid saved field in " + claim);
+                }
+                staged[field] = value;
+            }
+            const opened = openRecord();
+            if (!opened.ok) return opened;
+            for (const [field, value] of staged as unknown as LuaPairsIterable<string, SavedValue>) {
+                setRawField(opened.value, field, value);
+            }
+            return ok(undefined);
+        },
+        writeEntry: (field, id, entry) => {
+            if (typeof reveal(id) !== "string" || typeof defaults[field] !== "object") return fail("Invalid partition in " + claim);
+            const value = copySaved(entry, 1);
+            if (value === undefined && (isSecret(entry) || entry !== undefined)) return fail("Invalid saved entry in " + claim);
+            const opened = openRecord();
+            if (!opened.ok) return opened;
+            const raw = rawField(opened.value, field);
+            if (isSecret(raw)) return fail("Invalid saved partition in " + claim);
+            if (raw === undefined) {
+                if (value !== undefined) setRawField(opened.value, field, { [id]: value });
+            } else {
+                const partition = revealTable(raw as object);
+                if (partition === undefined) return fail("Invalid saved partition in " + claim);
+                setRawField(partition, id, value);
+            }
+            return ok(undefined);
         },
         write: snapshot => {
             const opened = root();

@@ -1,6 +1,7 @@
 import type { UIElement } from "../src/elements";
 import type { FrameDriver } from "../src/frame-scheduler";
-import type { OwnedRecord } from "../src/owned-collections";
+import { ownedMap, type OwnedRecord } from "../src/owned-collections";
+import { devViewTiming } from "./dev-mark";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { formatFailure, ok, type Failure, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
@@ -73,6 +74,19 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         ...host.frameLimits as OwnedRecord<typeof host.frameLimits>, driver, computedEquals: secretSafeEquals,
     });
 
+    let profileInner: FrameDriver["onJob"];
+    function innerProfiler() {
+        const names = ownedMap<string, string>();
+        return (job: string, ms: number) => {
+            let name = names.get(job);
+            if (name === undefined) {
+                name = label + " / " + job;
+                names.set(job, name);
+            }
+            devViewTiming()?.(name, ms);
+        };
+    }
+
     function refreshMounted(mounted: Mount) {
         if (measure) {
             pixel.value = physicalPixel(mounted.frame as Frame);
@@ -80,6 +94,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         }
         const urgent = flush;
         flush = false;
+        driver.onJob = devViewTiming() === undefined ? undefined : (profileInner ??= innerProfiler());
         runtime.frameJobs.step(urgent);
     }
 

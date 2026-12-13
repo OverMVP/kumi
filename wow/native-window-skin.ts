@@ -1,4 +1,5 @@
 import { ownedMap, type OwnedMap } from "../src/owned-collections";
+import { createFrameJob } from "../src/frame-scheduler";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { rgbToHex, type RGB, type RGBA } from "../utils";
@@ -11,7 +12,7 @@ import { createNativeControlPlacement, type NativeControlPlacement } from "./nat
 import { hookScript } from "./native-hooks";
 import { physicalPixel } from "./pixel";
 import { reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
-import { protect } from "./protect";
+import { protect, protectResult } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
 
 type NativeHtml = FrameMap["SimpleHTML"];
@@ -121,6 +122,54 @@ export interface NativeWindowSkin {
     caption(this: void, host: Frame, value: string, style: NativeSkinText): Result<boolean>;
     htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean>;
     restore(this: void): Result<boolean>;
+}
+
+export interface NativeSkinPasses {
+    layout?(this: void, skin: Pick<NativeWindowSkin, "place" | "editBoxInsets">): Result<boolean>;
+    content?(this: void, skin: Pick<NativeWindowSkin, "caption" | "htmlText">): Result<boolean>;
+    appearance?(this: void, skin: Omit<NativeWindowSkin, "place" | "editBoxInsets" | "restore">): Result<boolean>;
+}
+
+/** Coalesce independent skin passes. Retry deferred work explicitly after the native restriction clears. */
+export function createNativeSkinUpdates(this: void, scope: RuntimeScope, skin: NativeWindowSkin, passes: NativeSkinPasses) {
+    let layout = false, content = false, appearance = false;
+    let retryLayout = false, retryContent = false, retryAppearance = false;
+    function flush() {
+        if (!scope.isActive()) return ok(false);
+        const runLayout = layout, runContent = content, runAppearance = appearance;
+        layout = false;
+        content = false;
+        appearance = false;
+        const geometry = runLayout && passes.layout ? protectResult(passes.layout, skin) : undefined;
+        if (runLayout) retryLayout = geometry !== undefined && (!geometry.ok || !geometry.value);
+        const data = runContent && passes.content ? protectResult(passes.content, skin) : undefined;
+        if (runContent) retryContent = data !== undefined && (!data.ok || !data.value);
+        const paint = runAppearance && passes.appearance ? protectResult(passes.appearance, skin) : undefined;
+        if (runAppearance) retryAppearance = paint !== undefined && (!paint.ok || !paint.value);
+        if (geometry && !geometry.ok) return geometry;
+        if (data && !data.ok) return data;
+        if (paint && !paint.ok) return paint;
+        return ok(!retryLayout && !retryContent && !retryAppearance && !layout && !content && !appearance);
+    }
+    const job = createFrameJob(scope, () => {
+        const result = flush();
+        if (!result.ok) return result;
+    }, { label: "Native skin updates" });
+    if (!job.ok) return job;
+    const schedule = job.value.schedule;
+    return ok({
+        updateLayout: () => { layout = true; schedule(); },
+        updateContent: () => { content = true; schedule(); },
+        updateAppearance: () => { appearance = true; schedule(); },
+        updateAll: () => { layout = true; content = true; appearance = true; schedule(); },
+        retry: () => {
+            if (retryLayout) layout = true;
+            if (retryContent) content = true;
+            if (retryAppearance) appearance = true;
+            if (layout || content || appearance) schedule();
+        },
+        flush: () => { job.value.cancel(); return flush(); },
+    });
 }
 
 interface Panel {

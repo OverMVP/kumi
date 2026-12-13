@@ -85,6 +85,21 @@ Kumi saves the fields in the SavedVariables named by `addon.savedVariables` in `
 - Text, numbers, booleans, lists and records can be saved.
 - A field saved with another type, or missing in older saved data, keeps its default.
 
+## Incremental saves
+
+`StoreStorage.writeFields(changes)` is optional. Kumi uses it for a subset of concrete fields after loading a complete record or successfully writing the first complete snapshot. A storage adapter that only implements `write` continues to receive full snapshots. Both setup stores and `createStateStore` support field patches. A setup-store batch stages the changed fields together and rolls back their refs if the write fails.
+
+`savedVariablesStorage` exposes two direct operations for data owned by the caller.
+
+| Operation | Scope of a write |
+| --- | --- |
+| `storage.writeFields({ selected, rank })` | Validate and copy the supplied fields before committing them together. Other fields retain their identity. |
+| `storage.writeEntry("records", guid, archive)` | Copy one entry of a string-keyed dictionary. Passing `undefined` removes that entry. |
+
+Use a distinct storage key for a manually managed [character archive](../examples/archive.ts). A direct write bypasses the state and rollback of any live store using that key. Two separate calls commit independently. When a dictionary is assigned to a store ref, the entire field is dirty. Choose `writeEntry` for explicitly partitioned data.
+
+Lists, sparse slot maps and mixed legacy tables preserve their original Lua keys during hydration and saving. Numeric key `30` and string key `"30"` remain distinct. Empty lists and empty records both serialize as Lua tables. A missing value cannot be represented in a Lua field patch. Use a concrete replacement value or explicit entry removal.
+
 ## Change several fields at once
 
 `batch` saves each changed store once.

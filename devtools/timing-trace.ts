@@ -1,6 +1,6 @@
 import { ownedArray, type OwnedReadonlyArray, type RuntimeScope } from "@kumi/core";
 import {
-    frameDriver, readLuaHeapKib, readPreciseTimeMs, type AddonStartOptions, type EventApi, type EventDispatchTiming, type WoWEvent,
+    frameDriver, readLuaHeapKib, readPreciseTimeMs, setDevViewTiming, type AddonStartOptions, type EventApi, type EventDispatchTiming, type WoWEvent,
 } from "@kumi/wow";
 import type { CaptureTiming, FrameTimingContext, TimedWork } from "./types";
 import { notableEventNames, rateEventNames, type createTimeline } from "./timeline";
@@ -131,18 +131,25 @@ function watchLive(this: void, next?: LiveObserver) {
 }
 
 /** Record scheduler jobs and event deliveries into a trace timeline until `traceOff`. */
+function onViewJob(this: void, name: string, ms: number) {
+    trace?.cost("view", name, ms);
+    if (ms >= 2) trace?.span("mark", readPreciseTimeMs(), "inside", 0, name + " " + String(Math.round(ms * 10) / 10));
+}
+
 function traceOn(this: void, timeline: TraceTimeline) {
     if (trace === undefined) {
         want(rateEventNames, 1);
         want(notableEventNames, 1);
     }
     trace = timeline;
+    setDevViewTiming(onViewJob);
     syncTiming();
 }
 
 function traceOff(this: void) {
     if (trace === undefined) return;
     trace = undefined;
+    setDevViewTiming();
     want(rateEventNames, -1);
     want(notableEventNames, -1);
     syncTiming();

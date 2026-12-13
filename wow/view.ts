@@ -44,7 +44,7 @@ import { rawField } from "./lua-table";
 import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
-import { initialLayoutQueue, stageInitialView, type InitialViewStages } from "./initial-view";
+import { initialLayoutQueue, stageInitialRows, stageInitialView, type InitialViewStages } from "./initial-view";
 import { animateVisibility } from "./transition";
 import { attachLayoutItem, isAbsoluteFill, markRelativeLayout, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
 import { attachViewRef, finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
@@ -888,6 +888,12 @@ function atomicMount(options: MountOptions): MountOptions {
     return options.initialStages === undefined ? options : { ...options as OwnedRecord<MountOptions>, initialStages: undefined };
 }
 
+function listMount(node: Element<"keyedList">, options: MountOptions) {
+    const stages = options.initialStages;
+    return stages?.accepts() === true && node.props.stageRow === undefined
+        ? stageInitialRows(stages, node.props.mount) : node.props.mount;
+}
+
 function keyedRowMount(node: Element<"keyedList">, options: MountOptions) {
     const atomic = atomicMount(options);
     let stageFirst = node.props.stageFirstRow === true;
@@ -895,7 +901,7 @@ function keyedRowMount(node: Element<"keyedList">, options: MountOptions) {
         const initialRow = stageFirst;
         stageFirst = false;
         const complete = node.props.stageRow?.(tree, scope);
-        if (complete === undefined) return mount(initialRow ? options : atomic);
+        if (complete === undefined) return mount(initialRow || node.props.stageRow === undefined && options.initialStages?.accepts() === true ? options : atomic);
         const layout = initialLayoutQueue();
         const stages = stageInitialView(scope, layout, failure => {
             complete(failure);
@@ -988,7 +994,10 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
     const nativeFormat = node.props.nativeTextFormat;
     const content = createTextContent(text, style, typographyStyle, options, nativeFormat !== undefined);
     const nowrap = style?.whiteSpace === "nowrap";
-    const measure = node.props.anchor === undefined ? flow?.textMeasure(text, content?.measureText, nowrap) : undefined;
+    // place() never attaches absolutely positioned text to the flow. A counter or threat percentage
+    // can change every frame without changing the geometry of the rest of the plate.
+    const measure = node.props.anchor === undefined && style?.position !== "absolute"
+        ? flow?.textMeasure(text, content?.measureText, nowrap) : undefined;
     const minimum = measure === undefined || nowrap ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
     const paint = createNativePaintState(style, environment);
     const startAfter = options.textStartAfter?.(parent, node.props);
@@ -1793,7 +1802,7 @@ function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, op
             const list = mountLogicalGroup(scope, group);
             if (flow !== undefined) return mountLayoutRows(parent, node, scope, flow, options, list, motion, environment, typography);
             const rowOptions = keyedRowMount(node, options);
-            return node.props.mount(scope, {
+            return listMount(node, options)(scope, {
                 mount: (tree, rowScope) => rowOptions(tree, rowScope, rowMount => {
                     const row = createFrame("Frame", undefined, parent);
                     const rowGroup = mountLogicalGroup(rowScope, list, false);
@@ -2016,7 +2025,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
         flow.enqueue();
     });
     const rowOptions = keyedRowMount(node, options);
-    return node.props.mount(scope, {
+    return listMount(node, options)(scope, {
         mount: (tree, rowScope) => rowOptions<{ item?: NativeLayoutItem; logical: LogicalGroup }>(tree, rowScope, rowMount => {
             const row = mountLogicalGroup(rowScope, logical, false);
             if (tree.kind === "frame" && motion === undefined && isAbsoluteFill(tree.props) && flowContainer(tree.props.style?.display)

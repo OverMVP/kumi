@@ -1,5 +1,11 @@
 type LuaKey = string | number | object;
 
+/** Visit a plain Lua record in unspecified order, without a key array. Do not insert keys during traversal. */
+export function forEachRecordEntry<Key extends string | number, Value>(this: void, record: Readonly<Record<Key, Value>>,
+    visit: (this: void, key: Key, value: Value) => void): void {
+    for (const [key, value] of record as unknown as LuaPairsIterable<Key, Value>) visit(key, value);
+}
+
 declare function rawget(this: void, value: object, key: LuaKey): unknown;
 declare function rawset(this: void, value: object, key: LuaKey, entry: unknown): void;
 declare function setmetatable<T extends object>(this: void, value: T, meta: { __mode: "k" }): T;

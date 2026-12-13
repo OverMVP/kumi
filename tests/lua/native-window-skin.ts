@@ -2,7 +2,8 @@ import { createRuntime } from "../../src/runtime";
 import type { Button, FontString, Frame, FrameMap, Texture } from "../../wow/frames";
 import { inspectNativeRegionChildOf, visitNativeFontStrings, visitNativeTextureAtlases, visitNativeTextureFile, visitNativeTextureLayers } from "../../wow/native-window-art";
 import { visitNativeFramePool } from "../../wow/native-frame-pool";
-import { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinSurface } from "../../wow/native-window-skin";
+import { createNativeWindowSkin, createNativeSkinUpdates, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinSurface } from "../../wow/native-window-skin";
+import { ok as completed } from "../../src/result";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -229,6 +230,9 @@ loadstring(`
     TestPublicWindow = region("Frame", nil, false)
     TestManagedPanel = region("Frame", nil, false)
     TestManagedPanel.width = 338
+    TestManagedPanel.height = 424
+    function TestManagedPanel:GetHeight() return self.height end
+    function TestManagedPanel:SetSize(width, height) writable(self); self.width, self.height = width, height end
     local panelUpdates = 0
     local panelUpdateFails = false
     function TestManagedPanel:GetNumPoints() return 0 end
@@ -336,6 +340,25 @@ const scope = runtime.scope();
 const created = createNativeWindowSkin(scope);
 if (!created.ok) error(created.reason);
 const skin = created.value;
+let layouts = 0, paints = 0, contents = 0;
+const updates = createNativeSkinUpdates(scope, skin, {
+    layout: () => { layouts++; return completed(layouts > 1); },
+    content: () => { contents++; return completed(true); },
+    appearance: () => { paints++; return completed(true); },
+});
+if (!updates.ok) error(updates.reason);
+updates.value.updateAppearance();
+updates.value.updateAppearance();
+scope.frameJobs.step(true);
+assert(paints === 1 && layouts === 0 && contents === 0, "Hover only repaints, once per frame");
+updates.value.updateAll();
+scope.frameJobs.step(true);
+updates.value.updateAppearance();
+scope.frameJobs.step(true);
+assert(layouts === 1 && paints === 3, "Hover does not retry blocked geometry");
+updates.value.retry();
+scope.frameJobs.step(true);
+assert(layouts === 2 && paints === 3 && contents === 1, "Retry only a deferred layout");
 const fill: NativeSkinSurface = { fill: [0.08, 0.1, 0.12], border: [0.2, 0.4, 0.4] };
 
 const padded = skin.editBoxInsets(TestNativeSearch, 32, 24);
@@ -655,6 +678,16 @@ const position = {
     anchor: { point: "TOPRIGHT", target: TestPublicWindow, relative: "TOPRIGHT", x: -12, y: -4 },
 } as const;
 const moved = placementSkin.value.place(TestPlacementControl, position);
+const repeatedPlacement = placementSkin.value.place(TestPlacementControl, position);
+assert(repeatedPlacement.ok && repeatedPlacement.value, "An unchanged full anchor keeps its lease");
+declare function collectgarbage(this: void, action: "collect" | "stop" | "restart" | "count"): number;
+collectgarbage("collect");
+collectgarbage("stop");
+const beforePlacement = collectgarbage("count");
+for (let i = 0; i < 128; i++) placementSkin.value.place(TestPlacementControl, position);
+const geometryGarbage = collectgarbage("count") - beforePlacement;
+collectgarbage("restart");
+assert(geometryGarbage < 64, "Stable placements skip snapshots, allocated KiB " + geometryGarbage);
 const [, , , insetX, insetY] = TestPlacementControl.GetPoint();
 assert(moved.ok && moved.value && insetX === -12 && insetY === -4 && TestPlacementControl.GetWidth() === 20,
     "Fit a borrowed control inside its window without changing its parent");
@@ -766,6 +799,27 @@ failNextPanelLayout();
 assert(!panelSkin.value.restore().ok, "Surface a failed restore reflow");
 assert(panelSkin.value.restore().ok && TestManagedPanel.GetWidth() === 338 && panelLayoutUpdates() === 4,
     "Retry reflow after the original geometry was restored");
+const folded = { width: 414, height: 598, managedPanel: "deferReflow" } as const;
+const expanded = { width: 650, height: 598, managedPanel: "deferReflow" } as const;
+combat(true);
+const protectedPanel = panelSkin.value.place(TestPlacementControl, folded);
+assert(protectedPanel.ok && !protectedPanel.value, "Protected controls still wait for combat to end");
+const firstOpen = panelSkin.value.place(TestManagedPanel, folded);
+assert(firstOpen.ok && firstOpen.value && TestManagedPanel.GetWidth() === 414 && TestManagedPanel.GetHeight() === 598,
+    "Apply equipment geometry when first opened in combat");
+TestManagedPanel.Hide();
+TestManagedPanel.Show();
+const reopened = panelSkin.value.place(TestManagedPanel, folded);
+const toggled = panelSkin.value.place(TestManagedPanel, expanded);
+assert(reopened.ok && reopened.value && toggled.ok && toggled.value && TestManagedPanel.GetWidth() === 650 && panelLayoutUpdates() === 4,
+    "Preserve the pending reflow across reopening and toggling the sidebar");
+combat(false);
+const settled = panelSkin.value.place(TestManagedPanel, expanded);
+assert(settled.ok && settled.value && panelLayoutUpdates() === 5, "Reflow on the first retry even with an unchanged width");
+assert(panelSkin.value.place(TestManagedPanel, expanded).ok && panelLayoutUpdates() === 5, "Consume pending reflow once");
+const reverted = panelSkin.value.restore();
+assert(reverted.ok && reverted.value && TestManagedPanel.GetWidth() === 338 && TestManagedPanel.GetHeight() === 424 &&
+    panelLayoutUpdates() === 6, "Return the original size after in-combat layout changes");
 panelScope.dispose();
 print("native-window-skin: first shell painted in " + String(Math.round(coldMs * 100) / 100) + " ms, "
     + String(coldTextures) + " retained textures");

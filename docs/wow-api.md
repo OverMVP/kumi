@@ -1,5 +1,7 @@
 # The WoW API
 
+See [runtime performance](runtime-performance.md) for `readBagContainerDelta`, `forEachRecordEntry`, `createNativeSkinUpdates`, health text and cast clock ownership.
+
 All WoW calls of a feature live in its `api/` folder, one small function per call. The rest of the feature calls these functions, never the game directly.
 
 ```ts
@@ -223,6 +225,8 @@ Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocu
 `skin.place(frame, { anchors })` replaces a frame's anchor set and restores the original set when the skin releases it. Use this for sizes driven by two anchors and pass either `anchor` or `anchors`. `skin.caption(frame, value, style)` draws reusable, centered text with no hit area. `readNativeModeTabs(strip)` reads visible mode tabs in stock order, with their localized labels and current selection. `paintNativeModeTab(tab, skin, styles)` paints the label and selected face on the original tab.
 
 Use `skin.place(frame, { width, height, managedPanel: true })` for a native window registered with Blizzard's UIPanel manager. The skin asks Blizzard to update the placement of visible panels after changing or restoring the width. During combat it defers the width change until the caller can retry.
+
+Use `managedPanel: "deferReflow"` when a writable window can resize independently during combat. Call `place` again on `PLAYER_REGEN_ENABLED` for visible panels or on the next open for a closed panel. Repeated width changes share one pending update of neighbouring panels. Protected frames still wait for combat to end.
 
 Use `skin.place(frame, { existingAnchor })` to replace one existing anchor by point name when Blizzard still updates the other points. The skin restores its point only if it still owns that point. An existing-point lease and a full anchor-set lease cannot be combined on the same region.
 

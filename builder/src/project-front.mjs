@@ -143,6 +143,7 @@ function secureSnippetMarker(symbol) {
 }
 
 const program = await checkedProgram();
+const { directRestUse, allocationDiagnostics } = await import(pathToFileURL(resolve(sdkRoot, "builder/allocation-diagnostics.mjs")).href);
 const checker = program.getTypeChecker();
 const { SyntaxKind: K, TypeFlags: T } = ts;
 const records = ["kumi-project-1"];
@@ -1011,26 +1012,6 @@ function outerExpression(node) {
     return enclosing;
 }
 
-function directRestUse(spread, parameter) {
-    const owner = parameter.parent;
-    if (owner.parameters.some(param => param.initializer)) return false;
-    let argument = spread;
-    for (let call = argument.parent; ts.isCallExpression(call); call = argument.parent) {
-        let callee = call.expression;
-        while (ts.isNonNullExpression(callee)) callee = callee.expression;
-        if (call.flags & ts.NodeFlags.OptionalChain || ts.isElementAccessExpression(callee)) return false;
-        const declaration = checker.getResolvedSignature(call)?.getDeclaration();
-        if (!declaration || program.isSourceFileDefaultLibrary(declaration.getSourceFile()) || arrayMethod(declaration)) return false;
-        if (!call.arguments.includes(argument)) return false;
-        if (ts.isSpreadElement(argument) && call.arguments.at(-1) !== argument) return false;
-        if (call.arguments.some(other => other !== spread && ts.isSpreadElement(other))) return false;
-        argument = outerExpression(call);
-    }
-    const parent = argument.parent;
-    return ts.isReturnStatement(parent) && parent.parent === owner.body
-        || ts.isArrowFunction(owner) && argument === owner.body;
-}
-
 function validateForwardedRest(node) {
     if (ts.isTypeNode(node)) return;
     if (ts.isIdentifier(node) && forwardedRest.has(nativeRest(node))) {
@@ -1038,7 +1019,7 @@ function validateForwardedRest(node) {
         const parent = use.parent;
         const parameter = nativeRest(node);
         if (ts.isParameter(parent) && parent.name === node) return;
-        if (ts.isSpreadElement(parent) && directRestUse(parent, parameter)) return;
+        if (ts.isSpreadElement(parent) && directRestUse(ts, program, parent, parameter)) return;
         packedRest.add(parameter);
         if (ts.isSpreadElement(parent) || ts.isForOfStatement(parent) && parent.expression === use) return;
         if (ts.isCallExpression(parent) && parent.arguments[0] === use && ts.isIdentifier(parent.expression)
@@ -3672,6 +3653,12 @@ async function visit(file, origin) {
         rememberForwardedRest(file);
         rememberCapturedVariables(file);
         validateForwardedRest(file);
+        for (const diagnostic of allocationDiagnostics(ts, program, file, param => !forwardedRest.has(param) || packedRest.has(param))) {
+            const { node, message, strict } = diagnostic;
+            if (strict) unsupported(node, message);
+            const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
+            console.warn(`${file.fileName}:${line + 1}:${character + 1}: warning ${message}`);
+        }
         const imports = [];
         const forwarded = new Map();
         const exports = exportSymbols(file);

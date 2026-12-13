@@ -1,6 +1,14 @@
 
 # Changelog
 
+## 0.10.0
+
+- **Rendering.** Stable keyed rows skip reconciliation, flex roots reuse their layout workspace, and absolute descendants avoid redundant layout work. Initial view work can be spread across frames.
+- **Runtime.** Event dispatch forwards Lua varargs directly and reuses listener snapshots. Status bars avoid temporary results. Scoped jobs, inventory updates and persistence reuse work across updates.
+- **DevTools.** Session traces record sustained frame slowdowns and attribute work within individual view updates. Short spikes and sustained dips are tracked independently.
+- **Compiler and linting.** Allocation diagnostics cover frequent handlers and functions annotated with `@hot` or `@noalloc`. New tests cover emitted Lua and runtime budgets.
+- **WoW.** Writable managed panels can update during combat and defer protected reflow until combat ends.
+
 ## 0.9.0
 
 - **Nameplates and unit frames.** Native nameplate carriers keep stable stacking bounds. Replaced stock plates suspend their event handlers, and cast bars restore events for their own unit. Reusable aura containers support native candidate processing.

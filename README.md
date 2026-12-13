@@ -40,13 +40,58 @@ export function CounterButton() {
 
 An addon shares the game's Lua state, frame time and garbage collector with everything else on screen. Kumi is designed around that:
 
-- **No garbage on updates.** Changing a value that drives the UI allocates no Lua tables. Effects, bindings and dependency links are reused data, not closures.
+- **Reuse on frequent updates.** Stable event subscriptions reuse their listener snapshots. Numeric status bar bindings and repeated frame jobs can update without new Lua tables.
 - **One reactive flush per frame.** Updates run together after the frame's events and before it is drawn, including updates that cause other updates, within a time budget of 4 ms (2 ms in combat).
 - **Fine-grained bindings.** A health change rewrites one status bar value, not a component.
 - **Lua that reads like Lua.** Optional chaining, nullish fallbacks and object spreads compile to plain expressions instead of closures where the semantics allow.
 - **Measurable.** A benchmark fixture and in-game mount profiling hooks show what a change costs.
 
 On a reference HUD of 150 action buttons, mounting retains about 1.2 MB, and updating every icon takes one frame and no garbage.
+
+## Updating a busy interface
+
+Bag events often arrive in bursts. Create a [frame job](docs/runtime-performance.md#frame-jobs) once for an open view and schedule it when bag 0 changes. The reader checks live slots, shares unchanged entries and returns the previous snapshot when the entire bag matches.
+
+```ts
+import { createFrameJob, type RuntimeScope } from "@kumi/core";
+import { readBagContainerDelta, type BagContainer } from "@kumi/wow";
+
+export function watchBackpack(scope: RuntimeScope, paint: (this: void, bag?: BagContainer) => void) {
+    let previous: BagContainer | undefined;
+    return createFrameJob(scope, () => {
+        const next = readBagContainerDelta(0, previous);
+        if (!next.ok) return next;
+        if (next.value === previous) return;
+        previous = next.value;
+        paint(previous);
+    }, { label: "Refresh backpack" });
+}
+```
+
+Check the result of `watchBackpack(scope, paint)`. On success, call `result.value.schedule()` once to load the backpack and again on each relevant event. Disposing the scope releases queued work. The [complete example](examples/backpack.ts) keeps the previous snapshot local to this view.
+
+For an offline archive, declare `MyAddonDB` in the TOC, then write one character after login. The [archive example](examples/archive.ts) keeps sparse numeric slot keys intact.
+
+```ts
+import { savedVariablesStorage } from "@kumi/wow";
+
+type Archive = { slots: Record<number, boolean> };
+const bags = savedVariablesStorage({
+    global: "MyAddonDB",
+    key: "bags",
+    defaults: { selected: "", records: {} as Record<string, Archive> },
+});
+
+export function saveCharacter(guid: string, archive: Archive) {
+    return bags.writeEntry("records", guid, archive);
+}
+```
+
+Use `bags.writeFields({ selected: guid })` to change only the selection. Check each returned `Result` before updating the UI. See [incremental saves](docs/stores.md#incremental-saves) for ownership and rollback.
+
+Use [`@hot` and `@noalloc`](docs/rules.md#lua-allocation-diagnostics) on functions whose local allocations matter. See [runtime performance](docs/runtime-performance.md) for native hooks, cast clocks, skin updates and the Lua regression suite.
+
+The [starter ESLint rules](templates/addon/config/eslint/README.md) also flag repeated copies in frequent event handlers and reactive callbacks without annotations. Run `node scripts/check-hot-path-work.mjs` in a newly generated addon to exercise those checks. Run `npm run test:performance` in the SDK checkout to verify the examples, emitted Lua and allocation budgets.
 
 ## How it works
 

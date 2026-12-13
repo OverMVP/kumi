@@ -2,6 +2,36 @@
 
 Kumi checks two kinds of rules: where code may live, and what TypeScript the compiler turns into Lua. Both come with a message that says what to do instead.
 
+## Lua allocation diagnostics
+
+The starter also warns through `kumi/hot-path-work` without annotations. It checks frequent SDK event handlers and frame tickers for collection copies. In reactive callbacks it flags copying spreads and discarded watch payloads. See [the starter rule guide](../templates/addon/config/eslint/README.md) for scope and examples. Project owners can tune this rule independently of the compiler.
+
+Use JSDoc on a function declaration, a method or an arrow assigned to a variable. The typed ESLint preset and compiler share the analysis.
+
+```ts
+/** @hot */
+function copyIds(ids: number[]) {
+    return [...ids]; // KUMI-LUA002 warning
+}
+
+/** @noalloc */
+function scale(value: number, factor: number) {
+    return value * factor;
+}
+```
+
+| Diagnostic | Local operation |
+| --- | --- |
+| KUMI-LUA001 | An array or object literal, or a constructor |
+| KUMI-LUA002 | Copying spread or rest destructuring |
+| KUMI-LUA003 | Creating a nested function, including a callback capturing local state |
+| KUMI-LUA004 | Known standard collection calls such as `Object.keys`, `map`, `slice` and `filter` |
+| KUMI-LUA005 | Materializing a rest parameter as a Lua table |
+
+`kumi-lua/hot` warns. `kumi-lua/noalloc` reports an error and compilation rejects a detected operation in that function. ESLint uses TypeScript project services. The compiler checks the emitted function's actual rest-packing decision. Forwarding a tail rest directly in a loop can pass, while reading `args[0]` requires storage.
+
+These are local source checks. A called function, a native API, string formatting or another compiler transformation may still allocate. Use [the Lua performance tests](runtime-performance.md#performance-tests) to measure a complete operation. Unannotated functions keep the existing behaviour.
+
 ## Layer rules (ESLint)
 
 New projects use Kumi's ESLint preset:

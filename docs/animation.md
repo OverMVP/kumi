@@ -1,5 +1,7 @@
 # Animation
 
+`playWhileVisible(frame, scope, ...controls)` shares one pair of native show/hide hooks per frame. Disposing the scope unsubscribes its callbacks. Create controls in the same scope when their playback should also end with it. `createTicker(target, interval, tick, scope)` rejects a closed owner and clears its loop handler on disposal. See [cast clock lifetime](runtime-performance.md#frequent-native-calls) for native bars.
+
 Native animation presets play on the game's animation system. Use `useSlide` to tween a reactive coordinate on Kumi's frame scheduler.
 
 `useSlide` subscribes to its target through the animation's own watcher. Reading the initial target does not subscribe the component's surrounding list or extension, so a slide can update a mounted row.

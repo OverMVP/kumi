@@ -89,8 +89,8 @@ export function hexToRGB(this: void, value: string): RGB | undefined {
 export function hexToRGBA(this: void, value: string): RGBA | undefined {
     const hex = hexBody(value);
     if (hex.length !== 6 && hex.length !== 8) return undefined;
-    const rgb = hexToRGB(hex.slice(0, 6));
+    const red = hexChannel(hex, 0), green = hexChannel(hex, 1), blue = hexChannel(hex, 2);
     const alpha = hex.length === 8 ? hexChannel(hex, 3) : 1;
-    if (rgb === undefined || alpha === undefined) return undefined;
-    return [rgb[0], rgb[1], rgb[2], alpha];
+    if (red === undefined || green === undefined || blue === undefined || alpha === undefined) return undefined;
+    return [red, green, blue, alpha];
 }

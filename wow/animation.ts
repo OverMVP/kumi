@@ -9,6 +9,7 @@ import { finalAlpha, planAnimation, type AlphaStep, type AnimationPlan, type Ani
 import { scaleFactors } from "../animation/cycle";
 import type { AnimationGroup, Frame, NativeAnimationOf, Texture } from "./frames";
 import { reveal } from "./native";
+import { hookVisibility } from "./native-hooks";
 import { protect } from "./protect";
 
 type NativeAnimation = ReturnType<AnimationGroup["CreateAnimation"]>;
@@ -427,19 +428,16 @@ function lengthOf(spec: AnimationSpec) {
 }
 
 /**
- * Keep animations running only while a frame is visible. Hooks cannot be removed, so the scope only disables them.
+ * Keep animations running only while a frame is visible. Release both subscriptions with the scope.
  * Do not use it on aura buttons or other frames the client shows and hides with restricted values.
  */
 export function playWhileVisible(this: void, frame: Frame, scope: RuntimeScope, ...controls: AnimationPlayback[]): void {
-    let active = scope.isActive();
-    scope.onDispose(() => { active = false; });
-    frame.HookScript("OnShow", () => {
-        if (active) for (const control of controls) control.resume();
-    });
-    frame.HookScript("OnHide", () => {
-        if (active) for (const control of controls) control.stop();
-    });
-    if (active && reveal(frame.IsVisible()) === true) for (const control of controls) control.resume();
+    if (!scope.isActive()) return;
+    function show() { for (const control of controls) control.resume(); }
+    function hide() { for (const control of controls) control.stop(); }
+    const hooked = hookVisibility(frame, scope, show, hide);
+    if (!hooked.ok) return scope.report(hooked);
+    if (reveal(frame.IsVisible()) === true) show();
 }
 
 export interface Ticker {
@@ -456,6 +454,7 @@ export interface Ticker {
 export function createTicker(this: void, target: Pick<AnimationTarget, "CreateAnimationGroup">, interval: number,
     tick: (this: void) => boolean | void, scope: RuntimeScope | undefined = currentScope()): Result<Ticker> {
     if (!Number.isFinite(interval) || interval <= 0) return fail("A ticker needs a positive interval");
+    if (scope !== undefined && !scope.isActive()) return fail("Cannot create a ticker after scope disposal");
     const created = protect(() => {
         const group = target.CreateAnimationGroup();
         group.SetLooping("REPEAT");
@@ -469,11 +468,16 @@ export function createTicker(this: void, target: Pick<AnimationTarget, "CreateAn
         if (released) return;
         if (tick() === false) group.Stop();
     });
-    scope?.onDispose(() => {
+    function release() {
         released = true;
         group.Stop();
         group.SetScript("OnLoop", undefined);
-    });
+    }
+    const cleanup = scope?.onDispose(release);
+    if (cleanup !== undefined && !cleanup.ok) {
+        release();
+        return cleanup;
+    }
     return ok({
         start: () => { if (!released && reveal(group.IsPlaying()) !== true) group.Play(); },
         stop: () => { group.Stop(); },

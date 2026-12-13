@@ -11,6 +11,10 @@ const spansPerHitch = 3;
 const warmupFrames = 240;
 const hitchFactor = 2.5;
 const hitchFloorMs = 8;
+// At 237 FPS a drop to 120 FPS takes 8.3 ms and misses the normal 10.5 ms threshold.
+const fastFrameMs = 6;
+const fastHitchFactor = 1.6;
+const extraSampleGapMs = 1000;
 /** A frame this long is a loading screen or a freeze, not a hitch to analyse. */
 const loadingMs = 2000;
 const dominantShare = 0.4;
@@ -47,14 +51,20 @@ function megabytes(kib: number): string {
 export function createHitchDetector(this: void) {
     let average = 0;
     let seen = 0;
+    let cooldown = 0;
 
     function threshold(): number {
-        return seen < warmupFrames ? longFrameMs : Math.max(hitchFloorMs, average * hitchFactor);
+        if (seen < warmupFrames) return longFrameMs;
+        const factor = average <= fastFrameMs && cooldown <= 0 ? fastHitchFactor : hitchFactor;
+        return Math.max(hitchFloorMs, average * factor);
     }
 
     function observe(this: void, interval: number): boolean {
         if (interval > loadingMs) return false;
+        if (cooldown > 0) cooldown -= interval;
         const hitch = interval >= threshold();
+        // Only throttle the extra samples. A larger stall always gets a full profile.
+        if (hitch) cooldown = extraSampleGapMs;
         // A hitch must hardly move the average, or the next one would hide behind it. A tiny weight still lets the
         // detector follow a display that really changed its pace, which would otherwise flag every frame.
         const limited = seen === 0 ? interval : Math.min(interval, Math.max(1, average) * 3);
@@ -67,6 +77,7 @@ export function createHitchDetector(this: void) {
     function reset(this: void) {
         average = 0;
         seen = 0;
+        cooldown = 0;
     }
 
     return { observe, threshold, reset };
@@ -104,7 +115,7 @@ export interface SessionHooks {
     /** The latest value of every gauge, such as `plates=12`, or an empty string. Read once per second. */
     gauges(this: void): string;
     /** The costliest jobs or events so far as `label|runs|totalMs|maxMs|combatMs` lines. Read when the session is saved. */
-    totals?(this: void, kind: "job" | "event", limit: number): OwnedReadonlyArray<string>;
+    totals?(this: void, kind: "job" | "event" | "view", limit: number): OwnedReadonlyArray<string>;
 }
 
 function percentile(bins: OwnedReadonlyArray<number>, total: number, fraction: number): number {
@@ -139,6 +150,43 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
     let secondMax = 0;
     let secondCombat = 0;
     let secondHeap = 0;
+    // Keep sustained changes independently of the 160 worst individual frames. The hot path only
+    // touches counters. Ignore the longest frame when estimating the normal pace of each sample.
+    const dips = ownedArray<{ avg: number; line: string }>();
+    let baseline = 0;
+    let sampleMs = 0;
+    let sampleMax = 0;
+    let sampleCount = 0;
+    let slowCount = 0;
+
+    function samplePace(t: number, interval: number) {
+        sampleMs += interval;
+        sampleCount++;
+        if (interval > sampleMax) sampleMax = interval;
+        if (baseline > 0 && interval >= baseline * 1.35) slowCount++;
+        if (sampleMs < 250) return;
+        if (sampleCount >= 6) {
+            const avg = (sampleMs - sampleMax) / (sampleCount - 1);
+            if (baseline > 0 && slowCount * 2 >= sampleCount && avg >= baseline * 1.35) {
+                let at = dips.length;
+                if (at >= 40) {
+                    at = 0;
+                    for (let i = 1; i < dips.length; i++) if (dips[i].avg < dips[at].avg) at = i;
+                }
+                if (at === dips.length || avg > dips[at].avg) {
+                    const inside = describe(t, sampleMs);
+                    const line = plain(t - startedAt - sampleMs) + "|" + plain(sampleMs) + "|" + String(sampleCount)
+                        + "|" + plain(baseline) + "|" + plain(avg) + "|" + plain(sampleMax) + "|" + hooks.cpu()
+                        + "|" + hooks.gauges() + "|" + inside.notes;
+                    const entry = { avg, line };
+                    if (at === dips.length) dips.push(entry);
+                    else dips[at] = entry;
+                }
+            }
+            baseline = baseline === 0 ? avg : baseline + (avg - baseline) * 0.05;
+        }
+        sampleCount = sampleMs = sampleMax = slowCount = 0;
+    }
 
     /** The row for the window in progress, or undefined before the first frame. It does not change the session. */
     function openRow(): SessionRow | undefined {
@@ -219,6 +267,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
         if (interval > loadingMs) {
             loadingFrames += 1;
             previousHeap = heap;
+            sampleCount = sampleMs = sampleMax = slowCount = baseline = 0;
             return;
         }
         if (!started) {
@@ -226,6 +275,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
             startedAt = t - interval;
         }
         lastT = t;
+        samplePace(t, interval);
         let index = Math.floor((t - startedAt) / (rowSeconds * 1000));
         if (index !== second) {
             closeSecond();
@@ -293,6 +343,13 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
             + String(current.longFrames) + " ≥ " + String(longFrameMs) + " ms · " + String(ordered.length) + " hitches" + perMinute
             + " · " + clock(frames === 0 ? 0 : elapsed * combatFrames / frames) + " in combat"
             + (loadingFrames > 0 ? " · " + String(loadingFrames) + " loading frames skipped" : ""));
+        if (dips.length > 0) {
+            let worstDip = dips[0];
+            for (const dip of dips) if (dip.avg > worstDip.avg) worstDip = dip;
+            const fields = worstDip.line.split("|");
+            lines.push("Sustained slow windows kept " + String(dips.length) + " · worst +" + clock(Number(fields[0]))
+                + " · " + fields[3] + " → " + fields[4] + " ms excluding the longest frame · " + fields[6]);
+        }
         let minHeap = 0;
         let maxHeap = 0;
         let drops = 0;
@@ -344,7 +401,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
                 + " · " + (item.notes === "" ? "no measured Kumi work" : item.notes));
         }
         if (detailed.length > 0) lines.push("Worst hitches · " + detailed.join(" | "));
-        else lines.push("No frame reached the hitch threshold of " + plain(Math.max(hitchFloorMs, longFrameMs)) + " ms or twice the usual frame.");
+        else lines.push("No frame reached the hitch threshold for this session.");
         let text = lines.join("\n");
         if (text.length > 7600) text = text.slice(0, 7588) + "\n[truncated]";
         return text;
@@ -368,10 +425,13 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
         }
         const seconds = ownedArray<string>();
         for (const row of all) seconds.push(rowLine(row));
+        const slowWindows = ownedArray<string>();
+        for (const dip of dips) slowWindows.push(dip.line);
         const text = report(id, current, all);
         const result: TraceSnapshot = { id, reason: "session", takenAt, beforeMs: 0, afterMs: Math.round(lastT - startedAt), frames: triples.join(";"),
             spans, rates: ownedArray<string>(), seconds, summary: current,
-            jobs: hooks.totals?.("job", 40) ?? ownedArray<string>(), events: hooks.totals?.("event", 20) ?? ownedArray<string>() };
+            slowWindows, viewJobs: hooks.totals?.("view", 60) ?? ownedArray<string>(),
+            jobs: hooks.totals?.("job", 40) ?? ownedArray<string>(), events: hooks.totals?.("event", 40) ?? ownedArray<string>() };
         return { snapshot: result, report: text };
     }
 

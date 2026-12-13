@@ -69,7 +69,9 @@ class FixtureRegion {
         else this.hooks.set(name, callback);
     }
     Click() { this.hooks.get("OnClick")?.(this, "LeftButton", false); }
-    GetEffectiveScale() { return 1; }
+    scale = 1;
+    GetEffectiveScale() { return this.scale; }
+    notifySize() { this.hooks.get("OnSizeChanged")?.(this, this.width, this.height); }
     GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.width, this.height); }
     ClearAllPoints() {
         this.point = undefined;
@@ -382,6 +384,75 @@ function percentageSizes() {
     check(block.width === 50 && block.point?.point.endsWith("LEFT") === true,
         "An auto-width block keeps its leading anchor and applies the percentage cap");
     check(blockView.dispose().ok && test.failures.length === 0, "Dispose the limited block layout");
+}
+
+function stagedRows() {
+    const test = scene();
+    const refs = handles();
+    const initial: string[] = [];
+    for (let i = 0; i < 48; i++) initial.push("item" + String(i));
+    const rows = ref(initial);
+    let done = false;
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 30, style: { display: "flex", flexDirection: "column" } },
+            jsxMap(() => rows.value, id => id, id => createElement("div", { height: 3, ref: refs.capture(id) })),
+        ), { completeStagedMount: failure => {
+            check(failure === undefined, "Staged row mount failed");
+            done = true;
+        } }));
+    test.tick();
+    check(!done && refs.has("item0") && !refs.has("item47"), "A hidden window splits its initial list in source order");
+    test.drain();
+    check(done && refs.has("item47") && test.failures.length === 0, "A staged list finishes before the window opens");
+    const retained = refs.read("item47");
+    rows.value = ["item47", "added"];
+    test.drain();
+    check(refs.read("item47") === retained && !refs.has("item0") && refs.has("added"), "Later live row changes remain atomic");
+    check(mounted.dispose().ok && !refs.has("added"), "Staged children release all handles on dispose");
+}
+
+function nestedPlateScale() {
+    for (const relative of [true, false]) {
+        const test = scene();
+        const refs = handles();
+        const width = ref(28);
+        const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+            createElement("div", { width: 110, height: 15, style: { display: "flex" },
+                nativeRelativeLayout: relative ? true : undefined, ref: refs.capture("plate") },
+                createElement("div", { width, height: 14, ref: refs.capture("rank"),
+                    style: { position: "absolute", display: "flex", left: 0, top: 0 } },
+                    createElement("div", { width: 10, height: 10 }))),
+        ));
+        test.drain();
+        const initial = test.metrics.layouts;
+        const rank = refs.read("rank");
+        rank.scale = 1.15;
+        refs.read("plate").notifySize();
+        test.drain();
+        check(relative ? test.metrics.layouts === initial : test.metrics.layouts > initial,
+            "Scale changes only skip fixed descendants of relative roots");
+        width.value = 42;
+        test.drain();
+        check(test.metrics.layouts > initial && Math.abs(rank.width - 42) < 1, "Authored geometry changes still reflow");
+        check(mounted.dispose().ok, "Dispose nested scale test");
+    }
+}
+
+function absoluteCounter() {
+    const test = scene();
+    const counter = ref("9%");
+    const refs = handles();
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () =>
+        createElement("div", { width: 48, height: 12, style: { display: "flex" } },
+            createElement("span", { value: counter, ref: refs.capture("label"),
+                style: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 } })),
+    ));
+    test.drain();
+    const initial = test.metrics.layouts;
+    counter.value = "100%";
+    test.drain();
+    check(test.metrics.layouts === initial && refs.read("label").text === "100%", "Absolute text edits do not solve the parent flow");
+    check(mounted.dispose().ok, "Dispose fixed counter");
 }
 
 function keyedChildren() {
@@ -708,6 +779,9 @@ function sidebarLinks() {
 mixedChildren();
 reopenWithAnInvalidAnchor();
 percentageSizes();
+stagedRows();
+nestedPlateScale();
+absoluteCounter();
 keyedChildren();
 gridChildren();
 fontRetry();
