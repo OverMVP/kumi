@@ -7,13 +7,15 @@ export const longFrameMs = 25;
 export const rateEventNames = ownedArray<WoWEvent>([
     "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_AURA", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP",
     "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_THREAT_LIST_UPDATE", "UNIT_FLAGS",
-    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
+    "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "QUEST_LOG_UPDATE",
 ]);
 /** Events worth keeping one by one: rare, and each one can start a chain of work. */
 export const notableEventNames = ownedArray<WoWEvent>([
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "PLAYER_TARGET_CHANGED",
     "ADDON_RESTRICTION_STATE_CHANGED", "GROUP_ROSTER_UPDATE", "UNIT_PET", "DAMAGE_METER_COMBAT_SESSION_UPDATED",
     "DAMAGE_METER_CURRENT_SESSION_UPDATED", "DAMAGE_METER_RESET", "ENCOUNTER_START", "ENCOUNTER_END",
+    "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_ACCEPTED", "QUEST_PROGRESS",
+    "QUEST_COMPLETE", "QUEST_TURNED_IN", "QUEST_FINISHED", "QUEST_WATCH_LIST_CHANGED",
 ]);
 
 const frameCapacity = 2048;
@@ -62,6 +64,10 @@ export interface TraceSnapshot {
     readonly jobs?: OwnedReadonlyArray<string>;
     /** The same for event deliveries the recorder measures: `NAME|runs|totalMs|maxMs|combatMs`. */
     readonly events?: OwnedReadonlyArray<string>;
+    /** Nested jobs already included in their parent view's timing. */
+    readonly viewJobs?: OwnedReadonlyArray<string>;
+    /** Sustained dips independent of individual frame spikes. */
+    readonly slowWindows?: OwnedReadonlyArray<string>;
     readonly summary: TraceSummary;
 }
 
@@ -141,6 +147,7 @@ export function createTimeline(this: void) {
     // Running totals by job label and by event name. Spans keep only the recent work; these keep all of it.
     const jobTotals = ownedMap<string, WorkTotal>();
     const eventTotals = ownedMap<string, WorkTotal>();
+    const viewTotals = ownedMap<string, WorkTotal>();
     let frameWrite = 0;
     let frameCount = 0;
     let spanWrite = 0;
@@ -153,6 +160,7 @@ export function createTimeline(this: void) {
         spanCount = 0;
         jobTotals.clear();
         eventTotals.clear();
+        viewTotals.clear();
         for (let index = 0; index < bucketCount; index++) bucketIds[index] = -1;
     }
 
@@ -166,8 +174,8 @@ export function createTimeline(this: void) {
     }
 
     /** Add one run of a job or an event to its totals. The share in combat follows the latest frame's combat flag. */
-    function cost(this: void, kind: "job" | "event", label: string, ms: number) {
-        const table = kind === "job" ? jobTotals : eventTotals;
+    function cost(this: void, kind: "job" | "event" | "view", label: string, ms: number) {
+        const table = kind === "job" ? jobTotals : kind === "view" ? viewTotals : eventTotals;
         let total = table.get(label);
         if (total === undefined) {
             total = { n: 0, ms: 0, max: 0, fightMs: 0 };
@@ -180,8 +188,8 @@ export function createTimeline(this: void) {
     }
 
     /** The costliest jobs or events so far as `label|runs|totalMs|maxMs|combatMs`, largest total first. */
-    function totals(this: void, kind: "job" | "event", limit: number): OwnedArray<string> {
-        const table = kind === "job" ? jobTotals : eventTotals;
+    function totals(this: void, kind: "job" | "event" | "view", limit: number): OwnedArray<string> {
+        const table = kind === "job" ? jobTotals : kind === "view" ? viewTotals : eventTotals;
         const entries = ownedArray<{ label: string; total: WorkTotal }>();
         for (const [label, total] of table) entries.push({ label, total });
         entries.sort((left, right) => right.total.ms - left.total.ms);
