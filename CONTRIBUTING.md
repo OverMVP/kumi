@@ -17,6 +17,7 @@ You need Node.js 24, Rust with Cargo, and Lua 5.1 for the tests: `lua5.1`, `luaj
 npm run check                                   # TypeScript
 npm run test:unit                               # builder and build-script tests
 npm run test:lua -- --require-lua               # Lua 5.1 fixtures through the native compiler
+npm run test:performance                       # allocation budgets, diagnostics, generated Lua and README samples
 cargo fmt --manifest-path builder/Cargo.toml -- --check
 cargo clippy --manifest-path builder/Cargo.toml
 ```

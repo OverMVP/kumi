@@ -20,6 +20,8 @@ npm run build -- --target forever
 
 When the starter changes:
 
+- Keep allocation diagnostics in the SDK preset. Keep automatic event and reactive callback checks in `templates/addon/config/eslint/performance/`. Verify both through the generated project's ESLint configuration, including harmless forwarding and a fake SDK function.
+
 - Keep it on public APIs, following `api → services → model → ui/widgets`.
 - Update `templates/addon/README.md`, `AGENTS.md` and the project skills in `.agents/skills`. That is the only skills folder; `kumi init` links `.claude/skills` to it for Claude Code, and the link stays out of git.
 - Placeholders filled by `kumi init`: `__ADDON_NAME__`, `__ADDON_DB__`, `__ADDON_SLASH__`, `__PROJECT_NAME__`, `__KUMI_PACKAGE__`, `__KUMI_VERSION__`.

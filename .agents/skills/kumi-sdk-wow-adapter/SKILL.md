@@ -5,6 +5,15 @@ description: Add or change a WoW-facing API in the Kumi SDK - a readable operati
 
 # Add a WoW capability
 
+## Repeated native work
+
+- Prefer shared scoped hooks and stable protected call targets for frequent updates. Test disposal during dispatch and rebinding the same native frame. Stop a cast clock for reuse and dispose a manually owned clock on release.
+- For bags, retain one immutable snapshot per container. Check slot identity, unavailable data, locks and quest changes. Read cooldowns independently. Preserve raw SavedVariables keys using Lua pairs and test sparse numeric keys beside string metadata.
+- For window skins, separate appearance, content and layout. Revalidate live geometry before skipping placement. Test a moved native anchor and a combat-deferred reflow. Use the same color parser for CSS and utility colors.
+- See `docs/runtime-performance.md` for contracts and `npm run test:performance` for regressions.
+
+## Implementation
+
 1. Decide the layer. Code that calls the game, reads secret values or writes protected frames goes in `wow/`. Portable logic goes in `src/`, `state/` or `router/`.
 2. Check the client API in `build/types/wow-api.d.ts`. Optional functions (`api.C_X?.F`) may be missing on some clients; guard them.
 3. Read results through `reveal` and return plain values. A result that can be secret returns `undefined` when hidden. Keep `0` and `false`.

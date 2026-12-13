@@ -8,6 +8,7 @@ description: Run and write Kumi SDK tests - Lua 5.1 fixtures compiled by the nat
 ```powershell
 npm run check                                  # TypeScript over the SDK and tests
 npm run test:unit                              # builder, CSS compiler, build scripts
+npm run test:performance                       # runtime budgets, README examples, Lua output and diagnostics
 npm run test:lua -- --require-lua              # every fixture in tests/lua
 npm run test:lua -- --require-lua tests/lua/setup-store.ts   # one fixture
 node scripts/lua-tests.mjs --require-lua --workspace ../my-addon tests/bench.ts   # a test or bench of an addon, built with its tsconfig
@@ -15,7 +16,9 @@ node scripts/lua-tests.mjs --require-lua --workspace ../my-addon tests/bench.ts 
 
 Lua needs `lua5.1`, `luajit`, or Python with lupa (`KUMI_PYLIBS` points to its folder). The runner rebuilds `kumi-pack` with Cargo; after a change in `builder/src`, make sure that rebuild ran before trusting the results.
 
-Performance fixtures print numbers instead of failing: `tests/lua/reactive-bench.ts` (retained memory, mount garbage, frames per update), `tests/lua/getter-bindings.ts`, `tests/lua/element-node-budget.ts`, `tests/lua/layout-budget.ts`. Compare them before and after a change to the reactive core, the scheduler or the view.
+Use `tests/lua/sdk-performance.ts` for assertions on warmed calls. Warm the driver and caches, stop the collector for a bounded loop, restart it before assertions and check that the requested work ran. Include cancellation, disposal and a changed input beside unchanged data. Keep printed observations from `tests/lua/reactive-bench.ts` separate from allocation budgets. A mock Lua heap measurement cannot predict client FPS.
+
+Run `check:starter` separately from native fixture runs on Windows since both can rebuild the same executable.
 
 ## Write a Lua fixture
 

@@ -1,5 +1,7 @@
 # The WoW API
 
+See [runtime performance](runtime-performance.md) for `readBagContainerDelta`, `forEachRecordEntry`, `createNativeSkinUpdates`, health text and cast clock ownership.
+
 All WoW calls of a feature live in its `api/` folder, one small function per call. The rest of the feature calls these functions, never the game directly.
 
 ```ts

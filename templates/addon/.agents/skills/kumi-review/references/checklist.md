@@ -135,6 +135,8 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
   - A ref callback disposes the previous attachment.
   - Nothing survives a remount. (Case C-23)
 - **G5 Hot paths.** No tables or closures created on every update. Prefer maps and named functions to per-call closures.
+  - Check direct vararg forwarding, recurring frame jobs, listener disposal and stable keyed rows. Trace one real event to a write. Distinguish intentional new snapshots from repeated copies on unchanged input.
+  - Validate `@hot` and `@noalloc` findings against generated Lua. Local diagnostics cannot cover the body of a callee. Check bag locks and unavailable slots, sparse save keys, changed native anchors and deferred skin passes when relevant.
 - **G6 Copying a scope.** Use `scopeWith(scope, overrides)`, never an object spread.
 - **G7 Stores.**
   - Saved fields are listed in `persist.pick`.
