@@ -1,6 +1,6 @@
 import type { Binding, Element, RuntimeScope } from "../src";
 import { isBindingRef } from "../src/bindings";
-import { isIntrinsicWidth, layoutPercent, solveLayout, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
+import { createLayoutSolver, isIntrinsicWidth, layoutPercent, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
 import { ownedWeakMap, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -677,6 +677,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         else pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     }
     let pixel = 1;
+    const solveLayout = createLayoutSolver();
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue), () => pixel);
 
     function layout(this: void, initial?: true) {
