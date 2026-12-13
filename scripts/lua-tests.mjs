@@ -25,7 +25,7 @@ if not ok then error(failure, 0) end
 `;
 const pythonRunner = (pylibs) => [
     "import pathlib, sys",
-    `sys.path.insert(0, ${JSON.stringify(pylibs)})` ,
+    `sys.path.insert(0, ${JSON.stringify(pylibs)})`,
     "from lupa.lua51 import LuaRuntime",
     "lua = LuaRuntime()",
     "assert lua.eval('_VERSION') == 'Lua 5.1'",
@@ -74,13 +74,13 @@ function selectFixtures(selection, cwd) {
         .sort();
 }
 
-function compileFixture(file, bundle, workspace) {
+export function compileFixture(file, bundle, workspace) {
     const result = spawnSync(packer, [
         "--workspace", workspace, "compile", relative(workspace, file), "--tsconfig", "tsconfig.json",
         "--sdk-root", root, "--test-entry", "--compile-output", bundle,
     ], { encoding: "utf8", windowsHide: true });
     if (result.error) throw result.error;
-    if (result.status === 0) return;
+    if (result.status === 0) return result.stderr;
     const lines = (result.stderr || result.stdout).split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
     const reported = lines.find(line => line.startsWith("Error: "))?.slice("Error: ".length) ?? lines.at(-1);
     throw new Error("compile: " + (reported ?? "kumi-pack compile failed"));

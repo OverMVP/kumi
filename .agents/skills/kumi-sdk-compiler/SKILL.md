@@ -16,6 +16,10 @@ description: Change Kumi's TypeScript-to-Lua compiler - the frontend in builder/
 
 ## Workflow
 
+For allocation changes edit `builder/allocation-diagnostics.mjs`, shared by the frontend and typed ESLint. Keep `directRestUse` aligned with Lua lowering. Test both direct tail forwarding and a read that forces packing. Verify diagnostic code, location and severity on an annotated function and leave unannotated code alone. Check an identically named user method before treating a library operation as allocating.
+
+Run `npm run test:unit` and `npm run test:performance`. Inspect the emitted forwarding call in `build/native-tests/forwarding.lua`. Update `docs/rules.md` and the starter lint guide when changing diagnostics.
+
 1. Reproduce with a small fixture in `tests/lua` or a stand project.
 2. Read the generated Lua (`build/native-tests/<fixture>.lua`) to see what changes.
 3. Change the frontend, the backend or both. A new record needs both sides.
