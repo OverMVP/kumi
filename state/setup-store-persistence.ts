@@ -135,6 +135,7 @@ export function hydrateSetupStore(id: string, scope: RuntimeScope, pick: OwnedRe
     if (storage.claim !== undefined) requireSuccess(scope.onDispose(requireSuccess(storage.claim(id))));
     const restored = requireSuccess(storage.read());
     let committed: Snapshot = {};
+    let complete = true;
     let writing = false;
     let hydrated = false;
     let restoring = false;
@@ -148,11 +149,26 @@ export function hydrateSetupStore(id: string, scope: RuntimeScope, pick: OwnedRe
         return next;
     }
 
-    function write(next: Snapshot, name: string) {
+    function write(next: Snapshot, name: string, field?: string) {
         writing = true;
         try {
-            const written = storage.write(next);
+            let patch: Snapshot | undefined;
+            if (complete && storage.writeFields !== undefined && selected.length > 1) {
+                if (field !== undefined && next[field] !== undefined) patch = { [field]: next[field] };
+                else if (changed !== undefined && changed.size < selected.length) {
+                    patch = {};
+                    for (const key of changed) {
+                        if (next[key] === undefined) {
+                            patch = undefined;
+                            break;
+                        }
+                        patch[key] = next[key];
+                    }
+                }
+            }
+            const written = patch === undefined ? storage.write(next) : storage.writeFields!(patch);
             if (!written.ok) return fail("Could not save " + name + ": " + formatFailure(written));
+            complete = true;
             committed = next;
             return ok(undefined);
         } catch (problem) {
@@ -211,7 +227,7 @@ export function hydrateSetupStore(id: string, scope: RuntimeScope, pick: OwnedRe
                 }
                 return;
             }
-            const result = write({ ...(committed as OwnedRecord<Snapshot>), [key]: next }, "field " + name);
+            const result = write({ ...(committed as OwnedRecord<Snapshot>), [key]: next }, "field " + name, key);
             if (!result.ok) throw new Error(result.reason);
         });
         if (guard === undefined) throw new Error("Persisted field " + key + " already has a storage owner");
@@ -222,6 +238,7 @@ export function hydrateSetupStore(id: string, scope: RuntimeScope, pick: OwnedRe
         const { key, cell } = selected[index];
         const value = restored?.[key];
         if (value !== undefined) cell.value = value;
+        else complete = false;
         committed[key] = peek[index]();
     }
     hydrated = true;

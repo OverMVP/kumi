@@ -1,7 +1,7 @@
 import { fail, type Result } from "../src/result";
 import type { FontString } from "./frames";
 import { api, reveal, type SecretValue } from "./native";
-import { protect } from "./protect";
+import { protectNative, protectWrite } from "./protect";
 
 export type UnitHealthTextMode = "off" | "value" | "percent" | "both";
 
@@ -18,26 +18,44 @@ export interface UnitHealthTextOptions {
 }
 
 // The native formatter accepts the restricted health value and can return restricted text.
-const abbreviateHealth = api.AbbreviateNumbers as (this: void, health: ReturnType<typeof api.UnitHealth>) =>
+type AbbreviateHealth = (this: void, health: ReturnType<typeof api.UnitHealth>) =>
     string | SecretValue<string>;
 
+function clear(text: HealthTextRegion) { text.SetText(""); }
+
+/** @noalloc */
+function paintValue(text: HealthTextRegion, unit: string) {
+    const abbreviate = api.AbbreviateNumbers as AbbreviateHealth;
+    text.SetText(abbreviate(api.UnitHealth(unit)));
+}
+
+/** @noalloc */
+function paintPercent(text: HealthTextRegion, unit: string, format: string, scale: NonNullable<Parameters<typeof api.UnitHealthPercent>[2]>) {
+    text.SetFormattedText(format, api.UnitHealthPercent(unit, true, scale));
+}
+
+/** @noalloc */
 function renderPercent(text: HealthTextRegion, unit: string, format: string): Result<void> {
     const scale = reveal(api.CurveConstants?.ScaleTo100);
     if (scale === undefined) return fail("The native health percent scale is unavailable");
-    return protect(() => text.SetFormattedText(format, api.UnitHealthPercent(unit, true, scale)));
+    return protectWrite(paintPercent, text, unit, format, scale);
 }
 
+/** @noalloc */
 export function renderUnitHealthTextSlot(this: void, text: HealthTextRegion, unit: string,
     mode: Exclude<UnitHealthTextMode, "both">, format = "%.0f%%"): Result<void> {
-    if (mode === "off") return protect(() => text.SetText(""));
+    if (mode === "off") return protectWrite(clear, text);
     const result = mode === "value"
-        ? protect(() => text.SetText(abbreviateHealth(api.UnitHealth(unit))))
+        ? protectWrite(paintValue, text, unit)
         : renderPercent(text, unit, format);
-    if (!result.ok) protect(() => text.SetText(""));
+    if (!result.ok) protectNative(clear, text);
     return result;
 }
 
-/** Draw health text in two caller-owned font strings without reading restricted health values. */
+/**
+ * Draw health text in two caller-owned font strings without reading restricted health values.
+ * @noalloc
+ */
 export function renderUnitHealthText({ unit, primary, secondary, mode, percentFormat = "%.1f%%" }: UnitHealthTextOptions): Result<void> {
     const readableMode = reveal(mode);
     const mainMode = readableMode === "both" || readableMode === "value" ? "value"

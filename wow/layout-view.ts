@@ -28,7 +28,7 @@ export interface NativeLayoutDiagnostics {
     committed(this: void, writes: number): void;
 }
 
-const layoutJob = { label: "Native layout" };
+const layoutJob = { label: "Native layout", retain: true };
 const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink"] as const;
 const lengthKeys = ["width", "height", "flexBasis"] as const;
 const limitKeys = ["minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
@@ -49,7 +49,7 @@ const empty: LayoutSize = { width: 0, height: 0 };
 // The client gives a region with a zero side no rect, and its anchored children none either (a browser still paints
 // an empty box's overflow). Laid-out boxes keep a sliver instead (2026-11-21, owner's /ku probe dumps).
 const sliver = 0.01;
-const repairJob = { label: "Native layout anchors" };
+const repairJob = { label: "Native layout anchors", retain: true };
 // Frames a stale anchor is waited on: the page body around it gets its rect within a few frames.
 export const nativeAnchorRepairFrames = 20;
 const relativeRoots = ownedWeakMap<Geometry, true>();
@@ -616,7 +616,7 @@ export function isAbsoluteFill(this: void, props: Layout): boolean {
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
     diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout, measure?: Measure, label?: string): Result<NativeLayoutItem> {
     // A root made for a module view names it in its job, so a trace can tell which view a layout pass belongs to.
-    const job = label === undefined ? layoutJob : { label: layoutJob.label + " " + label };
+    const job = label === undefined ? layoutJob : { label: layoutJob.label + " " + label, retain: true };
     // The root keeps its own anchors. A zero-inset absolute root gets both axes from its containing block.
     const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;

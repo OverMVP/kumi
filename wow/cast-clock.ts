@@ -1,11 +1,16 @@
 import { createFrame, type AnimationGroup, type FontString, type Frame, type StatusBar } from "./frames";
 import { api, isSecret, reveal, type SecretValue } from "./native";
-import { protect } from "./protect";
+import { protectNative } from "./protect";
+import { hookVisibility } from "./native-hooks";
+import { currentScope } from "../src/reactive-scope";
+import type { RuntimeScope } from "../src/runtime";
 import { getUnitCastDuration, type UnitCast } from "./unit-cast";
 
 type CastTick = (this: void) => void;
 
 export interface CastClockOptions {
+    /** Defaults to the current scope. Call dispose yourself for an unscoped clock. */
+    scope?: RuntimeScope;
     view: Frame;
     bar: StatusBar;
     text?: FontString;
@@ -31,7 +36,7 @@ function drains(cast: UnitCast) {
 }
 
 /** Drive the fill natively when WoW supplies a duration, with a readable timing fallback. */
-export function createCastClock(this: void, { view, bar, text, hideOnFinish = true, onFinish, wrapTick }: CastClockOptions) {
+export function createCastClock(this: void, { view, bar, text, hideOnFinish = true, onFinish, wrapTick, scope = currentScope() }: CastClockOptions) {
     const clearTimer = (bar as CastBar).ClearTimerDuration;
     const enums = api.Enum;
     const directions = enums?.StatusBarTimerDirection;
@@ -41,6 +46,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
     let animation: AnimationGroup | undefined;
     let driver: Frame | undefined;
     let nextTextAt = 0;
+    let disposed = false;
 
     function pause(this: void) {
         animation?.Stop();
@@ -48,18 +54,20 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
     }
 
     function stop(this: void) {
+        if (disposed) return;
         active = undefined;
         pause();
-        if (clearTimer) protect(() => clearTimer.call(bar));
+        if (clearTimer) protectNative(clearTimer, bar);
     }
 
     function start(this: void, cast: UnitCast, showText = true) {
+        if (disposed) return false;
         const { duration } = cast;
         if (bar.SetTimerDuration && (isSecret(duration) || duration !== undefined)) {
             const direction = drains(cast) ? directions?.RemainingTime : directions?.ElapsedTime;
-            const applied = protect(() =>
-                bar.SetTimerDuration(duration as Parameters<StatusBar["SetTimerDuration"]>[0], interpolation, direction));
-            if (applied.ok) {
+            const [applied] = protectNative(bar.SetTimerDuration, bar,
+                duration as Parameters<StatusBar["SetTimerDuration"]>[0], interpolation, direction);
+            if (applied) {
                 active = { kind: "native", cast, showText };
                 driver?.Hide();
                 if (!showText) animation?.Stop();
@@ -79,17 +87,26 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
         return true;
     }
 
+    type Duration = Parameters<StatusBar["SetTimerDuration"]>[0];
+    /** @noalloc */
+    function paintRemaining(duration: Duration) {
+        formattedText!.call(text!, secondsFormat, duration.GetRemainingDuration());
+    }
+
+    function readEnd(duration: Duration) { return reveal(duration.GetEndTime()); }
+
+    /** @noalloc */
     function tickNative(this: void, cast: UnitCast) {
         if (text === undefined || formattedText === undefined) return;
         const refreshed = getUnitCastDuration(cast.unit, cast.channel, cast.empowerStages !== undefined);
         const duration = isSecret(refreshed) || refreshed !== undefined ? refreshed : cast.duration;
         if (isSecret(duration) || duration !== undefined) {
             const nativeDuration = duration as Parameters<StatusBar["SetTimerDuration"]>[0];
-            const remaining = protect(() => formattedText.call(text, secondsFormat, nativeDuration.GetRemainingDuration()));
-            if (remaining.ok) return;
-            const end = protect(() => reveal(nativeDuration.GetEndTime()));
-            if (end.ok && typeof end.value === "number") {
-                formattedText.call(text, secondsFormat, Math.max(0, end.value - api.GetTime()));
+            const [remaining] = protectNative(paintRemaining, nativeDuration);
+            if (remaining) return;
+            const [read, end] = protectNative(readEnd, nativeDuration);
+            if (read && typeof end === "number") {
+                formattedText.call(text, secondsFormat, Math.max(0, end - api.GetTime()));
                 return;
             }
         }
@@ -98,6 +115,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
         else formattedText.call(text, secondsFormat, Math.max(0, end / 1000 - api.GetTime()));
     }
 
+    /** @noalloc */
     function tickFallback(this: void) {
         if (active?.kind !== "fallback") {
             driver?.Hide();
@@ -147,7 +165,25 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
         }
     }
 
-    view.HookScript("OnShow", play);
-    view.HookScript("OnHide", pause);
-    return { start, play, stop };
+    const hooks = hookVisibility(view, scope, play, pause);
+    let unlink: (() => void) | undefined;
+    function dispose(this: void) {
+        if (disposed) return;
+        unlink?.();
+        unlink = undefined;
+        if (hooks.ok) hooks.value();
+        if (active !== undefined) stop();
+        disposed = true;
+        animation?.SetScript("OnLoop", undefined);
+        driver?.SetScript("OnUpdate", undefined);
+    }
+    if (!hooks.ok) {
+        disposed = true;
+        scope?.report(hooks);
+    } else {
+        const cleanup = scope?.onDispose(dispose);
+        if (cleanup !== undefined && !cleanup.ok) dispose();
+        else unlink = cleanup?.value;
+    }
+    return { start, play, stop, dispose };
 }
