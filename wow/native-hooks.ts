@@ -1,5 +1,5 @@
 import { currentScope } from "../src/reactive-scope";
-import { ownedSet, type OwnedSet } from "../src/owned-collections";
+import { ownedSet, type OwnedArray, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
@@ -34,6 +34,7 @@ interface Listener {
 interface Entry {
     installed: boolean;
     listeners: OwnedSet<Listener>;
+    snapshot?: OwnedArray<Listener>;
     dispatch?: Callback;
 }
 
@@ -52,12 +53,13 @@ function nativeFailure(problem: unknown) {
     return fail(typeof reason === "string" ? reason : "Native hook registration failed");
 }
 
-function subscribe(entry: Entry, scope: RuntimeScope, callback: Callback): Result<Cancel> {
+function subscribe(entry: Entry, scope: RuntimeScope | undefined, callback: Callback): Result<Cancel> {
     const listener: Listener = { scope, callback };
     let listeners: OwnedSet<Listener> | undefined = entry.listeners;
     function cancel() {
         if (listeners === undefined) return;
         listeners.delete(listener);
+        entry.snapshot = undefined;
         listeners = undefined;
         const unlink = listener.unlink;
         listener.unlink = undefined;
@@ -65,10 +67,13 @@ function subscribe(entry: Entry, scope: RuntimeScope, callback: Callback): Resul
         listener.scope = undefined;
         unlink?.();
     }
-    const cleanup = scope.onDispose(cancel);
-    if (!cleanup.ok) return cleanup;
-    listener.unlink = cleanup.value;
+    if (scope !== undefined) {
+        const cleanup = scope.onDispose(cancel);
+        if (!cleanup.ok) return cleanup;
+        listener.unlink = cleanup.value;
+    }
     listeners.add(listener);
+    entry.snapshot = undefined;
     return ok(cancel);
 }
 
@@ -76,22 +81,19 @@ function dispatcher(entry: Entry): Callback {
     return (self, ...args) => {
         const { listeners } = entry;
         if (!entry.installed || listeners.size === 0) return;
-        const single = listeners.size === 1;
-        const delivery: Iterable<Listener> = single ? listeners : [...listeners];
+        const delivery = entry.snapshot ??= [...listeners] as OwnedArray<Listener>;
         for (const listener of delivery) {
             const callback = listener.callback;
-            if (callback !== undefined && listener.scope?.isActive()) {
+            if (callback !== undefined && (listener.scope === undefined || listener.scope.isActive())) {
                 const [success, problem] = protectNative(callback, self, ...args);
                 if (!success) protectNative(() => api.geterrorhandler()(problem));
             }
-            // The sole listener can add another listener or dispatch a nested event.
-            if (single) break;
         }
     };
 }
 
 /** Subscribe to an installed hook or install one native hook that serves every later listener. */
-function attach(slots: Slots, key: string, scope: RuntimeScope, callback: Callback, prepare: (this: void) => Result<Install>): Result<Cancel> {
+function attach(slots: Slots, key: string, scope: RuntimeScope | undefined, callback: Callback, prepare: (this: void) => Result<Install>): Result<Cancel> {
     const existing = slots[key];
     if (existing === false) return fail("An earlier native hook install could not be confirmed");
     if (existing !== undefined) {
@@ -113,16 +115,16 @@ function attach(slots: Slots, key: string, scope: RuntimeScope, callback: Callba
         return nativeFailure(problem);
     }
     entry.installed = true;
-    if (!scope.isActive()) {
+    if (scope !== undefined && !scope.isActive()) {
         registered.value();
         return fail("The hook scope closed during installation");
     }
     return registered;
 }
 
-function register(registry: object, frame: Frame, key: string, callback: Callback, scope: RuntimeScope | undefined,
+function register(registry: object, frame: Frame, key: string, callback: Callback, scope: RuntimeScope | "manual" | undefined,
     prepare: (this: void) => Result<Install>): Result<Cancel> {
-    if (scope === undefined || !scope.isActive()) return fail("Native hooks require an active scope");
+    if (scope === undefined || (scope !== "manual" && !scope.isActive())) return fail("Native hooks require an active scope");
     const [readable, result] = protectNative(() => {
         if (!canAccessRegion(frame)) return fail("Frame is inaccessible");
         let slots = rawget(registry, frame);
@@ -131,7 +133,7 @@ function register(registry: object, frame: Frame, key: string, callback: Callbac
             slots = setmetatable<Slots>({}, { __mode: "v" });
             rawset(registry, frame, slots);
         }
-        return attach(slots, key, scope, callback, () => {
+        return attach(slots, key, scope === "manual" ? undefined : scope, callback, () => {
             const lockdown = reveal(api.InCombatLockdown());
             const [protectedState] = frame.IsProtected();
             const protectedFrame = reveal(protectedState);
@@ -155,6 +157,10 @@ export function hookScript<Native extends Frame, Script extends keyof CommonScri
     ownerScope?: RuntimeScope): Result<Cancel>;
 export function hookScript(this: void, frame: Frame, script: keyof CommonScripts | EditBoxScript | "OnEnable" | "OnDisable",
     callback: Callback, ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
+    return subscribeScript(frame, script, callback, ownerScope);
+}
+
+function subscribeScript(frame: Frame, script: string, callback: Callback, ownerScope: RuntimeScope | "manual" | undefined) {
     return register(scripts, frame, script, callback, ownerScope, () => {
         // One dispatcher serves frame, button and edit box scripts. The client reports which scripts the frame supports.
         const native = frame as unknown as ScriptHost;
@@ -162,6 +168,18 @@ export function hookScript(this: void, frame: Frame, script: keyof CommonScripts
             || reveal(native.HasScript(script)) !== true) return fail("Frame does not support the script");
         return ok<Install>(dispatch => native.HookScript(script, dispatch));
     });
+}
+
+/** @internal Unscoped cast clocks own the returned cancellation themselves. */
+export function hookVisibility(frame: Frame, scope: RuntimeScope | undefined, show: (this: void) => void, hide: (this: void) => void): Result<Cancel> {
+    const shown = subscribeScript(frame, "OnShow", show, scope ?? "manual");
+    if (!shown.ok) return shown;
+    const hidden = subscribeScript(frame, "OnHide", hide, scope ?? "manual");
+    if (!hidden.ok) {
+        shown.value();
+        return hidden;
+    }
+    return ok(() => { shown.value(); hidden.value(); });
 }
 
 /** Run after a native button's click script, with the mouse button and press phase, while its owner scope is active. */

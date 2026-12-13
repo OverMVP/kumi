@@ -18,6 +18,7 @@
     "check": "tsc -p tsconfig.json",
     "check:starter": "node scripts/check-starter.mjs",
     "test:lua": "node scripts/lua-tests.mjs",
+    "test:performance": "node scripts/sdk-performance.mjs",
     "test:unit": "node --import ./tests/support/ts-resolve.mjs --test builder/*.test.mjs tests/*.test.mjs scripts/*.test.mjs"
   },
   "dependencies": {

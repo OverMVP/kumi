@@ -1,10 +1,10 @@
-import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
-import { fail, type Result } from "../src/result";
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "../src/owned-collections";
+import { fail, ok, type Result } from "../src/result";
 import { canViewCharacterBank } from "./character-bank-window";
 import type { CooldownTiming } from "./cooldown-timing";
 import { rawField } from "./lua-table";
 import { api, isSecret, reveal, revealTable } from "./native";
-import { protect } from "./protect";
+import { protect, protectNative, protectResult } from "./protect";
 
 export interface BagItemSlot {
     readonly slot: number;
@@ -55,27 +55,48 @@ function whole(this: void, value: number): boolean {
     return !isSecret(value) && Number.isFinite(value) && Math.floor(value) === value;
 }
 
-function readSlot(this: void, bag: number, slot: number): BagSlot {
+function missing(slot: number, kind: "empty" | "unavailable", previous?: BagSlot): BagSlot {
+    if (previous?.kind === kind && previous.slot === slot) return previous;
+    return { slot, kind };
+}
+
+function readSlot(this: void, bag: number, slot: number, previous?: BagSlot): BagSlot {
     const raw = api.C_Container.GetContainerItemInfo(bag, slot);
-    if (isSecret(raw)) return { slot, kind: "unavailable" };
-    if (raw === undefined) return { slot, kind: "empty" };
+    if (isSecret(raw)) return missing(slot, "unavailable", previous);
+    if (raw === undefined) return missing(slot, "empty", previous);
     const item = revealTable(raw);
-    if (item === undefined) return { slot, kind: "unavailable" };
+    if (item === undefined) return missing(slot, "unavailable", previous);
     const itemId = reveal(item.itemID);
-    if (typeof itemId !== "number" || itemId <= 0 || !whole(itemId)) return { slot, kind: "unavailable" };
+    if (typeof itemId !== "number" || itemId <= 0 || !whole(itemId)) return missing(slot, "unavailable", previous);
     const quest = revealTable(api.C_Container.GetContainerItemQuestInfo?.(bag, slot));
     const questId = reveal(quest?.questID);
     const hasQuest = typeof questId === "number" && questId > 0;
-    return {
-        slot, kind: "item", itemId,
-        questItem: hasQuest || reveal(quest?.isQuestItem) === true ? true : undefined,
-        startsQuest: hasQuest && reveal(quest?.isActive) === false ? true : undefined,
-        name: reveal(item.itemName), link: reveal(item.hyperlink), icon: reveal(item.iconFileID),
-        count: reveal(item.stackCount), quality: reveal(item.quality), locked: reveal(item.isLocked),
-        filtered: reveal(item.isFiltered), bound: reveal(item.isBound), noVendorValue: reveal(item.hasNoValue),
-        newItem: bag >= 0 && bag <= (reveal(api.NUM_TOTAL_EQUIPPED_BAG_SLOTS) ?? 4)
-            ? reveal(api.C_NewItems?.IsNewItem?.(bag, slot)) : undefined,
-    };
+    const questItem = hasQuest || reveal(quest?.isQuestItem) === true ? true : undefined;
+    const startsQuest = hasQuest && reveal(quest?.isActive) === false ? true : undefined;
+    const name = reveal(item.itemName), link = reveal(item.hyperlink), icon = reveal(item.iconFileID);
+    const count = reveal(item.stackCount), quality = reveal(item.quality), locked = reveal(item.isLocked);
+    const filtered = reveal(item.isFiltered), bound = reveal(item.isBound), noVendorValue = reveal(item.hasNoValue);
+    const newItem = bag >= 0 && bag <= (reveal(api.NUM_TOTAL_EQUIPPED_BAG_SLOTS) ?? 4)
+        ? reveal(api.C_NewItems?.IsNewItem?.(bag, slot)) : undefined;
+    if (previous?.kind === "item" && previous.slot === slot && previous.itemId === itemId && previous.name === name
+        && previous.link === link && previous.icon === icon && previous.count === count && previous.quality === quality
+        && previous.locked === locked && previous.filtered === filtered && previous.bound === bound
+        && previous.noVendorValue === noVendorValue && previous.newItem === newItem
+        && previous.questItem === questItem && previous.startsQuest === startsQuest) return previous;
+    // A wide Lua constructor reserves room for every field, including missing ones.
+    const next: { -readonly [K in keyof BagItemSlot]: BagItemSlot[K] } = { slot, kind: "item", itemId, count };
+    if (name !== undefined) next.name = name;
+    if (link !== undefined) next.link = link;
+    if (icon !== undefined) next.icon = icon;
+    if (quality !== undefined) next.quality = quality;
+    if (locked !== undefined) next.locked = locked;
+    if (filtered !== undefined) next.filtered = filtered;
+    if (bound !== undefined) next.bound = bound;
+    if (noVendorValue !== undefined) next.noVendorValue = noVendorValue;
+    if (newItem !== undefined) next.newItem = newItem;
+    if (questItem !== undefined) next.questItem = questItem;
+    if (startsQuest !== undefined) next.startsQuest = startsQuest;
+    return next;
 }
 
 function bagSize(this: void, bag: number): number | undefined {
@@ -104,30 +125,50 @@ export function readBagSlot(this: void, bag: number, slot: number): Result<BagSl
 /** Read an active cooldown from its real container address. */
 export function readBagSlotCooldown(this: void, bag: number, slot: number): CooldownTiming | undefined {
     if (!whole(bag) || !whole(slot) || slot < 1) return;
-    const result = protect(() => {
-        if (typeof api.C_Container?.GetContainerItemCooldown !== "function") return;
-        const [rawStart, rawDuration, rawEnabled] = api.C_Container.GetContainerItemCooldown(bag, slot);
-        const start = reveal(rawStart);
-        const duration = reveal(rawDuration);
-        if (reveal(rawEnabled) === 1 && start !== undefined && duration !== undefined && duration > 0) {
-            return { start, duration, rate: 1 };
-        }
-    });
-    return result.ok ? result.value : undefined;
+    const [success, timing] = protectNative(readCooldown, bag, slot);
+    if (success) return timing;
+}
+
+function readCooldown(bag: number, slot: number) {
+    if (typeof api.C_Container?.GetContainerItemCooldown !== "function") return;
+    const [rawStart, rawDuration, rawEnabled] = api.C_Container.GetContainerItemCooldown(bag, slot);
+    const start = reveal(rawStart);
+    const duration = reveal(rawDuration);
+    if (reveal(rawEnabled) === 1 && start !== undefined && duration !== undefined && duration > 0) {
+        return { start, duration, rate: 1 };
+    }
 }
 
 /** Read a single container, preserving inaccessible slots separately from empty ones. */
 export function readBagContainer(this: void, bag: number): Result<BagContainer | undefined> {
+    return readBagContainerDelta(bag);
+}
+
+/** Re-read a container, sharing unchanged slots and returning the previous snapshot when nothing changed. */
+export function readBagContainerDelta(this: void, bag: number, previous?: BagContainer): Result<BagContainer | undefined> {
     if (!whole(bag)) return fail("Invalid container ID");
-    return protect(() => {
-        const size = bagSize(bag);
-        if (size === undefined) return;
-        const [free, family] = api.C_Container.GetContainerNumFreeSlots(bag);
-        const slots = ownedArray<BagSlot>();
-        for (let slot = 1; slot <= size; slot += 1) slots.push(readSlot(bag, slot));
-        return { id: bag, size, free: reveal(free), family: reveal(family),
-            name: reveal(api.C_Container.GetBagName(bag)), slots };
-    });
+    return protectResult(readContainer, bag, previous);
+}
+
+function readContainer(bag: number, previous: BagContainer | undefined): Result<BagContainer | undefined> {
+    const size = bagSize(bag);
+    if (size === undefined) return ok(undefined);
+    const [rawFree, rawFamily] = api.C_Container.GetContainerNumFreeSlots(bag);
+    const free = reveal(rawFree), family = reveal(rawFamily);
+    const prior = previous?.id === bag ? previous : undefined;
+    let slots: OwnedArray<BagSlot> | undefined = prior?.size === size ? undefined : ownedArray<BagSlot>();
+    for (let slot = 1; slot <= size; slot += 1) {
+        const old = prior?.slots[slot - 1];
+        const next = readSlot(bag, slot, old);
+        if (slots === undefined && old !== next) {
+            slots = ownedArray<BagSlot>();
+            for (let i = 0; i < slot - 1; i++) slots.push(prior!.slots[i]);
+        }
+        if (slots !== undefined) slots.push(next);
+    }
+    const name = reveal(api.C_Container.GetBagName(bag));
+    if (slots === undefined && prior && prior.free === free && prior.family === family && prior.name === name) return ok(prior);
+    return ok({ id: bag, size, free, family, name, slots: slots ?? prior!.slots });
 }
 
 /** Snapshot the player's equipped bag indices, including the reagent bag where available. */

@@ -5,6 +5,8 @@ description: Add a new feature module to a Kumi addon with its api, services, mo
 
 # Add a feature
 
+For repeated events and reactive work, read the [performance rules](../../../config/eslint/README.md). Decide who owns each job, snapshot and subscription. Check that release cancels pending work and a remount gets fresh state. Exercise an unchanged update and a changed update.
+
 1. Pick a short lowercase name, for example `loot`. Create `src/modules/loot/` with the folders you need: `api/`, `services/`, `model/`, `ui/`, `widgets/`.
 2. **api/**: one function per WoW call, returning plain values.
 
