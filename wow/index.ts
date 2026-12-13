@@ -62,7 +62,7 @@ export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFr
 export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameLocalScale, readFrameScale, readFrameShown, readFrameVisible, readFrameWidth,
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
-export { readBagContainer, readBagItemDetails, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,
+export { readBagContainer, readBagContainerDelta, readBagItemDetails, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,
     requestBagItemDetails, type BagContainer, type BagItemDetails, type BagItemSlot, type BagSlot } from "./bag-containers";
 export { createBagSlotInputPool, type BagSlotInputPool } from "./bag-slot-inputs";
 export { attachStockBagWindow, setStockBagsOpen, type BagWindowLease } from "./bag-window";
@@ -122,7 +122,7 @@ export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
-export { createNativeWindowSkin, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinGlyph, type NativeSkinSurface, type NativeSkinText,
+export { createNativeWindowSkin, createNativeSkinUpdates, type NativeSkinPasses, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinGlyph, type NativeSkinSurface, type NativeSkinText,
     type NativeWindowSkin, type NativeSkinEditBox } from "./native-window-skin";
 export type { NativeButtonChromeOptions, NativeButtonChromeStyle } from "./native-button-chrome";
 export type { NativeControlPlacement } from "./native-control-placement";
@@ -150,8 +150,8 @@ export { observeNativePanelTabs, observeNativeTabSystem, paintNativePanelTabs, p
 export { formatWoWNumber } from "./number-format";
 export { clampWoWNumber } from "./number-input";
 export { formatMapCoordinates, readPlayerMapPosition } from "./map-position";
-export { rawField, setRawField, weakKeys } from "./lua-table";
-export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions } from "./saved-variables";
+export { forEachRecordEntry, rawField, setRawField, weakKeys } from "./lua-table";
+export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions, type SavedVariablesStorage } from "./saved-variables";
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
 export { onCleanup, tryUseEvent, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";

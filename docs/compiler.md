@@ -33,6 +33,12 @@ Classes without accessors index their methods table directly, and a new instance
 
 `Map` and `Set` iterate without cursor objects: the loop's control value is the entry itself, and an entry deleted during the loop steps back to its nearest live predecessor (`builder/src/collections.lua`). The native signal cell is its own dependency node (`builder/src/native_signal.rs`). It keeps its value, and a custom comparison, in the array part, picks its equality rule by metatable, and reserves four hash keys: `version`, `subs`, `subsTail` and `value`. Lua 5.1 inserts a missing key before it calls `__newindex`, so the reserved `value` key keeps the first write from rehashing the cell.
 
+## Forwarding and allocation checks
+
+The frontend forwards a trailing rest directly through eligible calls in statements, local declarations, loops and returns. The Lua backend keeps `...` in the same function. A captured or indexed rest, a non-final spread or a protected function boundary can require a packed table. Forwarded sequences retain their argument count, including trailing `nil`.
+
+[Allocation diagnostics](rules.md#lua-allocation-diagnostics) run after rest-use analysis. `npm run test:performance` builds compiler fixtures, checks the emitted forwarding call, tests both annotation severities and executes the hot paths under Lua 5.1.
+
 ## Linking
 
 An addon with plugins is compiled per part. `builder/link-addon-package.mjs` moves modules used by several parts into `KumiShared.lua`, stamps all parts with one build ID and checks that no part bundles another part's files. At run time, every part shares one module registry inside the addon's private table.

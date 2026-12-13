@@ -234,7 +234,10 @@ impl<'a> Emitter<'a> {
             }
             (
                 "global",
-                [name @ ("wowReadable" | "wowReadableSecond" | "wowReadableThird" | "wowOptionalReadable")],
+                [name @ ("wowReadable"
+                | "wowReadableSecond"
+                | "wowReadableThird"
+                | "wowOptionalReadable")],
             ) => {
                 self.wow_reads = true;
                 Ok((*name).into())
@@ -242,7 +245,8 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("numberFinite" | "numberNaN" | "numberInteger" | "numberMin" | "numberMax"
-                | "numberMin2" | "numberMax2" | "numberValue" | "numberRound" | "numberFixed")],
+                | "numberMin2" | "numberMax2" | "numberValue" | "numberRound"
+                | "numberFixed")],
             ) => {
                 self.numbers = true;
                 Ok((*name).into())
@@ -330,10 +334,7 @@ impl<'a> Emitter<'a> {
             }
             (
                 "primitive-type-test",
-                [
-                    op @ ("==" | "~="),
-                    kind @ ("boolean" | "number" | "string" | "nil" | "table"),
-                ],
+                [op @ ("==" | "~="), kind @ ("boolean" | "number" | "string" | "nil" | "table")],
             ) => {
                 let value = self.expression(indent)?;
                 Ok(format!("(type(({value})) {op} {kind:?})"))
@@ -526,7 +527,10 @@ impl<'a> Emitter<'a> {
             ("nullish", []) => {
                 let left = self.expression(indent)?;
                 let right = self.expression(indent)?;
-                if simple_name(&right) || simple_literal(&right) || matches!(right.as_str(), "true" | "false" | "nil") {
+                if simple_name(&right)
+                    || simple_literal(&right)
+                    || matches!(right.as_str(), "true" | "false" | "nil")
+                {
                     self.tables = true;
                     return Ok(format!("nullishOr({left}, {right})"));
                 }
@@ -702,7 +706,11 @@ impl<'a> Emitter<'a> {
                 leading.push(format!("[{key}] = {value}"));
             }
         }
-        let mut out = if leading.is_empty() { "{}".to_string() } else { format!("{{ {} }}", leading.join(", ")) };
+        let mut out = if leading.is_empty() {
+            "{}".to_string()
+        } else {
+            format!("{{ {} }}", leading.join(", "))
+        };
         for part in parts {
             out = match part {
                 ObjectPart::Field(key, value) => format!("setField({out}, {key}, {value})"),
@@ -881,12 +889,7 @@ impl<'a> Emitter<'a> {
     }
 
     fn plan_update(&mut self, tag: &str, fields: &[&str], indent: usize) -> Compile<ScalarPlan> {
-        let [
-            operator @ ("+" | "-"),
-            result @ ("old" | "new"),
-            operands @ ..,
-        ] = fields
-        else {
+        let [operator @ ("+" | "-"), result @ ("old" | "new"), operands @ ..] = fields else {
             return Err("Invalid scalar update".into());
         };
         let mut setup = String::new();
@@ -979,7 +982,12 @@ impl<'a> Emitter<'a> {
 
     /// An optional call on a simple path needs no closure: the path is read again instead of cached in a local.
     /// Only a binding can be read again after the guard. Member lookups may invoke getters.
-    fn direct_optional_call(&mut self, tag: &str, fields: &[&str], indent: usize) -> Compile<Option<String>> {
+    fn direct_optional_call(
+        &mut self,
+        tag: &str,
+        fields: &[&str],
+        indent: usize,
+    ) -> Compile<Option<String>> {
         let checkpoint = self.position();
         match (tag, fields) {
             ("optional-call", [count]) => {
@@ -991,10 +999,7 @@ impl<'a> Emitter<'a> {
                 let args = self.arguments(count.parse()?, indent)?.join(", ");
                 Ok(Some(format!("({callback} and {callback}({args}))")))
             }
-            (
-                "optional-member-call",
-                [count, key, convention @ ("self" | "free"), "receiver"],
-            ) => {
+            ("optional-member-call", [count, key, convention @ ("self" | "free"), "receiver"]) => {
                 let receiver = self.expression(indent)?;
                 if !simple_name(&receiver) {
                     self.rewind(checkpoint);
@@ -1005,7 +1010,10 @@ impl<'a> Emitter<'a> {
                 if *convention == "self" {
                     args.insert(0, receiver.clone());
                 }
-                Ok(Some(format!("({receiver} and {member}({}))", args.join(", "))))
+                Ok(Some(format!(
+                    "({receiver} and {member}({}))",
+                    args.join(", ")
+                )))
             }
             _ => Ok(None),
         }
@@ -1066,7 +1074,12 @@ impl<'a> Emitter<'a> {
     }
 
     /// A guard on the initial binding can use `and`. Any later guard must save the preceding lookup or call.
-    fn direct_optional_chain(&mut self, target: &str, steps: usize, indent: usize) -> Compile<Option<String>> {
+    fn direct_optional_chain(
+        &mut self,
+        target: &str,
+        steps: usize,
+        indent: usize,
+    ) -> Compile<Option<String>> {
         let checkpoint = self.position();
         let mut path = target.to_string();
         let mut guarded = false;
@@ -1089,13 +1102,20 @@ impl<'a> Emitter<'a> {
                         self.rewind(checkpoint);
                         return Ok(None);
                     }
-                    path = if *kind == "array" { format!("{path}[({key}) + 1]") } else { format!("{path}[{key}]") };
+                    path = if *kind == "array" {
+                        format!("{path}[({key}) + 1]")
+                    } else {
+                        format!("{path}[{key}]")
+                    };
                 }
                 ("chain-call", ["0" | "1", count]) => {
                     let args = self.arguments(count.parse()?, indent)?.join(", ");
                     path = format!("({path}({args}))");
                 }
-                ("chain-member", ["0" | "1", guard @ ("0" | "1"), convention @ ("self" | "free"), count, key]) => {
+                (
+                    "chain-member",
+                    ["0" | "1", guard @ ("0" | "1"), convention @ ("self" | "free"), count, key],
+                ) => {
                     if *guard == "1" || (*convention == "self" && index != 0) {
                         self.rewind(checkpoint);
                         return Ok(None);
@@ -1178,7 +1198,13 @@ impl<'a> Emitter<'a> {
 
     /// An optional chain that is a whole statement value: closure-free when the path allows, otherwise a `repeat`
     /// block that breaks out on a missing step.
-    fn optional_chain_value(&mut self, steps: usize, indent: usize, out: &mut String, target: Option<&str>) -> Compile<()> {
+    fn optional_chain_value(
+        &mut self,
+        steps: usize,
+        indent: usize,
+        out: &mut String,
+        target: Option<&str>,
+    ) -> Compile<()> {
         let pad = "    ".repeat(indent);
         let start = self.position();
         let base = self.expression(indent)?;
@@ -1455,10 +1481,8 @@ impl<'a> Emitter<'a> {
             }
             (
                 "binary",
-                [
-                    operator @ ("==" | "~=" | "+" | "-" | "*" | "^" | "/" | "<" | "<=" | ">" | ">="
-                    | ".." | "%"),
-                ],
+                [operator @ ("==" | "~=" | "+" | "-" | "*" | "^" | "/" | "<" | "<=" | ">" | ">="
+                | ".." | "%")],
             ) => self.eager_binary(operator, *operator == "%", indent, lift),
             ("lua-modulo", []) => self.eager_binary("%", false, indent, lift),
             _ => Err("Invalid scalar operator".into()),
@@ -1804,7 +1828,9 @@ impl<'a> Emitter<'a> {
     fn has_scalar_branch(&self) -> bool {
         matches!(
             self.next_opcode(),
-            Some("nullish" | "select" | "optional-call" | "optional-member-call" | "optional-chain")
+            Some(
+                "nullish" | "select" | "optional-call" | "optional-member-call" | "optional-chain"
+            )
         )
     }
 
@@ -2927,7 +2953,10 @@ impl<'a> Emitter<'a> {
                 .map(|(key, _)| format!("[{key}] = {empty}"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            writeln!(out, "        if self == nil then self = setmetatable({{ {slots} }}, prototype) end")?;
+            writeln!(
+                out,
+                "        if self == nil then self = setmetatable({{ {slots} }}, prototype) end"
+            )?;
         }
         out.push_str(&base_init);
         out.push_str(&field_lines);
@@ -3361,6 +3390,9 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
             .into());
     }
     sent?;
+    if !result.stderr.is_empty() {
+        eprint!("{}", String::from_utf8_lossy(&result.stderr));
+    }
     let frontend = String::from_utf8(result.stdout)?;
     let lua = Emitter {
         records: frontend.lines(),
@@ -3474,7 +3506,9 @@ fn is_scalar_access(tag: &str) -> bool {
 /// A bare Lua name can be read more than once without invoking a getter or another metamethod.
 fn simple_name(expression: &str) -> bool {
     let mut bytes = expression.bytes();
-    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+    bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         && !matches!(expression, "nil" | "true" | "false")
 }
@@ -3493,7 +3527,9 @@ fn simple_literal(expression: &str) -> bool {
         return false;
     }
     if bytes[0] == b'"' {
-        return bytes.len() >= 2 && bytes[bytes.len() - 1] == b'"' && !expression[1..bytes.len() - 1].contains(['"', '\\']);
+        return bytes.len() >= 2
+            && bytes[bytes.len() - 1] == b'"'
+            && !expression[1..bytes.len() - 1].contains(['"', '\\']);
     }
     expression.parse::<f64>().is_ok()
 }

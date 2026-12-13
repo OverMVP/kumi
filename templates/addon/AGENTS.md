@@ -17,6 +17,9 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 
 ## Code
 
+- Follow the [Lua performance rules](config/eslint/README.md). Mark frequent helpers with `/** @hot */` for allocation warnings. Reserve `/** @noalloc */` for functions that must pass local allocation checks. Keep necessary snapshots independent and callbacks stable.
+- Create recurring frame jobs once per scope. Use immutable bag deltas, scoped hooks and independent skin passes. Keep manual per-character archive writes on a separate storage key from store persistence.
+
 - Components are PascalCase functions with one typed, read-only props object and an optional `ref` forwarded with `nodeRef`. Pass changing data as bindings (refs, computed values, `storeToRefs` fields); do not read `.value` once at setup.
 - Cut a frame job that can run for several milliseconds into tasks with `createFramePass`, so it yields to the frame budget.
 - Lists in JSX: `{items.value.map(item => <Row key={item.id} ... />)}` over a ref, so the list updates.

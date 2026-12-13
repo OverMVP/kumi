@@ -5,6 +5,8 @@ description: Create or change a Kumi store (defineStore) - state, computed value
 
 # Write a store
 
+Use independent refs for fields that change independently. Group related writes in a batch. Storage with `writeFields` receives concrete field patches once a complete record exists. Replacing a record ref still dirties the whole field. Keep a manually partitioned archive on a dedicated storage key and write one GUID with `writeEntry` through the API layer. Preserve sparse numeric keys and string metadata when migrating.
+
 ```ts
 // src/modules/loot/model/loot.store.ts
 import { batch, computed, defineStore, inject, readonly, ref } from "@kumi/state";

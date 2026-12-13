@@ -19,6 +19,10 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 
 ## Rules
 
+- For frequently called functions, follow [the runtime guide](docs/runtime-performance.md) and [Lua allocation rules](docs/rules.md#lua-allocation-diagnostics). Use `/** @hot */` to highlight candidate costs and `/** @noalloc */` for a checked local invariant. Keep the compiler and ESLint on the same analysis. Check emitted Lua and exercise both a failing case and a valid neighbour.
+- Create recurring jobs once per owner with `createFrameJob`. Retain only the latest pending inputs. Keep callbacks stable, forward varargs directly and release native listeners with their scope.
+- Preserve sparse and mixed Lua keys during persistence. Stage changed fields before committing. Keep manually partitioned archives separate from active stores. For UI deltas, test unchanged input, invalidation and recovery after a failed or deferred write.
+
 - Portable code stays out of `wow/`; WoW calls, secret values and protected writes stay in `wow/`.
 - SDK code compiles with Kumi's compiler. Loop over owned collections (`ownedArray`, `ownedMap`, or cast to `OwnedReadonlyArray`), no RegExp, no circular imports, destructure WoW multiple results directly. See `docs/rules.md`.
 - Use the existing `Result` for fallible operations. Forward failures through the owning runtime at UI and event boundaries with `scope.report(result)`. Avoid introducing `throw`.

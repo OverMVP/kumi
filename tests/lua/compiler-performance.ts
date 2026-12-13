@@ -84,6 +84,7 @@ function delayed(...args: unknown[]) {
     return () => signature(...args);
 }
 
+/** @noalloc */
 function inLoop(...args: unknown[]) {
     let result = "";
     for (let i = 0; i < 2; i++) {

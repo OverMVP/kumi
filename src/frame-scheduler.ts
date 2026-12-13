@@ -1,4 +1,5 @@
-import { direct, fail, type Failure, type Protect } from "./result";
+import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
+import type { RuntimeScope } from "./runtime";
 import type { Cancel, Clock } from "./scheduler";
 
 export type FrameLane = "user" | "normal" | "idle";
@@ -11,6 +12,28 @@ export interface FrameJobOptions {
     label?: string;
     /** @internal Keep the key's entry after it runs, so a job queued again and again allocates nothing. */
     retain?: boolean;
+}
+
+export interface ScopedFrameJob {
+    schedule(this: void): void;
+    cancel(this: void): void;
+    queued(this: void): FrameLane | undefined;
+}
+
+/** Reuse one scheduler entry for a recurring job. Disposal releases the key, even between runs. */
+export function createFrameJob(this: void, scope: RuntimeScope, run: FrameJob,
+    options?: Pick<FrameJobOptions, "label" | "lane">): Result<ScopedFrameJob> {
+    const key = {};
+    const scheduler = scope.frameJobs;
+    const job = { label: options?.label, lane: options?.lane, retain: true };
+    const cancel = () => scheduler.cancel(key);
+    const cleanup = scope.onDispose(cancel);
+    if (!cleanup.ok) return cleanup;
+    return ok({
+        schedule: () => { if (scope.isActive()) scheduler.queue(key, run, job); },
+        cancel,
+        queued: () => scheduler.queued(key),
+    });
 }
 
 export interface FrameTiming {

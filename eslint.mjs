@@ -7,6 +7,49 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { lintReactiveJsx } from "./builder/no-static-ref-read.mjs";
+import ts from "typescript";
+import { allocationDiagnostics } from "./builder/allocation-diagnostics.mjs";
+
+const allocationCache = new WeakMap();
+function allocationRule(strict) {
+    return {
+        meta: { type: "problem", schema: [], messages: { allocation: "{{message}}" } },
+        create(context) {
+            const { program, esTreeNodeToTSNodeMap } = context.sourceCode.parserServices;
+            if (!program) return {};
+            return {
+                "Program:exit"(root) {
+                    const source = esTreeNodeToTSNodeMap.get(root);
+                    let bySource = allocationCache.get(program);
+                    if (!bySource) {
+                        bySource = new WeakMap();
+                        allocationCache.set(program, bySource);
+                    }
+                    let issues = bySource.get(source);
+                    if (!issues) {
+                        issues = allocationDiagnostics(ts, program, source);
+                        bySource.set(source, issues);
+                    }
+                    for (const { node, message, strict: required } of issues) {
+                        if (required !== strict) continue;
+                        const start = source.getLineAndCharacterOfPosition(node.getStart(source));
+                        const end = source.getLineAndCharacterOfPosition(node.getEnd());
+                        context.report({
+                            loc: {
+                                start: { line: start.line + 1, column: start.character },
+                                end: { line: end.line + 1, column: end.character },
+                            },
+                            messageId: "allocation",
+                            data: { message },
+                        });
+                    }
+                },
+            };
+        },
+    };
+}
+
+const luaRules = { rules: { hot: allocationRule(false), noalloc: allocationRule(true) } };
 
 const sdkPackage = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).name;
 const reactiveDiagnostics = new WeakMap();
@@ -178,7 +221,7 @@ export function kumiRules({
     const base = {
         files,
         languageOptions: { parser },
-        plugins: { "@typescript-eslint": plugin },
+        plugins: { "@typescript-eslint": plugin, "kumi-lua": luaRules },
         rules: {
             ...(formatting
                 ? {
@@ -197,6 +240,8 @@ export function kumiRules({
                   }
                 : {}),
             "no-debugger": "error",
+            "kumi-lua/hot": "warn",
+            "kumi-lua/noalloc": "error",
             "no-restricted-globals": ["error", ...GAME_GLOBALS.map((name) => ({ name, message: messages.native }))],
             "no-restricted-imports": restrict([otherFeatureDeep], false),
             "no-restricted-syntax": ["error", ...SDK_WRAPPED],

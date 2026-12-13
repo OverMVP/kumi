@@ -1,6 +1,6 @@
 import type { WoWEvent, WoWEventMap } from "./contract";
 import { api, isSecret, reveal } from "./native";
-import { protect } from "./protect";
+import { protectNative } from "./protect";
 
 type CastingInfo = ReturnType<typeof api.UnitCastingInfo>;
 export type UnitCastDuration = NonNullable<ReturnType<typeof api.UnitCastingDuration>>;
@@ -28,10 +28,14 @@ function present(value: unknown): boolean {
     return isSecret(value) || value !== undefined;
 }
 
+function readDuration(unit: string, channel: boolean, empowered: boolean) {
+    if (empowered) return api.UnitEmpoweredChannelDuration?.(unit, true);
+    return channel ? api.UnitChannelDuration?.(unit) : api.UnitCastingDuration?.(unit);
+}
+
 export function getUnitCastDuration(this: void, unit: string, channel: boolean, empowered = false): UnitCastDuration | undefined {
-    const result = protect(() => empowered ? api.UnitEmpoweredChannelDuration?.(unit, true)
-        : channel ? api.UnitChannelDuration?.(unit) : api.UnitCastingDuration?.(unit));
-    return result.ok ? result.value : undefined;
+    const [success, value] = protectNative(readDuration, unit, channel, empowered);
+    if (success) return value;
 }
 
 function readCast(unit: string): UnitCast | undefined {
@@ -54,8 +58,8 @@ function readCast(unit: string): UnitCast | undefined {
     if (empowerStages !== undefined) {
         duration = getUnitCastDuration(unit, true, true);
         // Channel info ends at the last charge. Empowered duration and fallback timing include the hold.
-        const result = protect(() => api.GetUnitEmpowerHoldAtMaxTime?.(unit));
-        const hold = result.ok ? reveal(result.value) : undefined;
+        const [success, value] = protectNative(api.GetUnitEmpowerHoldAtMaxTime, unit);
+        const hold = success ? reveal(value) : undefined;
         const readableEnd = reveal(rawEndMS);
         if (hold !== undefined && hold > 0 && readableEnd !== undefined) endMS = readableEnd + hold;
     }
@@ -67,8 +71,8 @@ function readCast(unit: string): UnitCast | undefined {
 
 /** Read the active cast or channel while preserving values that the client marks secret. */
 export function readUnitCast(this: void, unit: string): UnitCast | undefined {
-    const result = protect(() => readCast(unit));
-    return result.ok ? result.value : undefined;
+    const [success, value] = protectNative(readCast, unit);
+    if (success) return value;
 }
 
 const interrupterPosition: Partial<Record<UnitCastEvent, number>> = {

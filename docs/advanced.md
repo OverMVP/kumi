@@ -1,5 +1,7 @@
 # Advanced
 
+For recurring work, use [scoped frame jobs](runtime-performance.md#frame-jobs). The same guide covers reusable layout storage and coalescing native window updates.
+
 Most addons need only modules, stores, components, views and the window. This page lists the lower-level tools behind them, for the cases that need more control. Each function has documentation comments in the SDK source.
 
 ## Mount a view yourself
