@@ -112,10 +112,14 @@ interface Item {
     lines?: OwnedArray<OwnedArray<number>>;
     /** An anonymous line box: its children's rects are moved into the block parent's space. */
     anonymous?: boolean;
-    result: FlexLayout;
+    result: { rect: LayoutRect; children: OwnedArray<FlexLayout> };
+    flexible?: FlexibleItem;
 }
 
+const zeroEdges = [0, 0, 0, 0] as const;
+
 function edges(insets: Insets = 0): readonly [number, number, number, number] {
+    if (insets === 0) return zeroEdges;
     if (typeof insets === "number") return [insets, insets, insets, insets];
     const [top, right, bottom = top, left = right] = insets;
     return [top, right, bottom, left];
@@ -140,20 +144,21 @@ export function isIntrinsicWidth(this: void, value: unknown): value is Intrinsic
     return value === "fit-content" || value === "min-content" || value === "max-content";
 }
 
-function axis(size: Size | IntrinsicWidth | undefined, minimum: LayoutLength | undefined, maximum: LayoutLength | undefined,
-    paddingStart: number, paddingEnd: number, marginStart: number, marginEnd: number): Axis {
+function resetAxis(box: Axis, size: Size | IntrinsicWidth | undefined, minimum: LayoutLength | undefined, maximum: LayoutLength | undefined,
+    paddingStart: number, paddingEnd: number, marginStart: number, marginEnd: number) {
     const floor = Math.max(paddingStart + paddingEnd, typeof minimum === "number" ? minimum : 0);
-    return {
-        paddingStart, paddingEnd, marginStart, marginEnd,
-        minimum: floor,
-        maximum: Math.max(floor, typeof maximum === "number" ? maximum : Infinity),
-        minimumPercent: layoutPercent(minimum),
-        maximumPercent: layoutPercent(maximum),
-        specified: typeof size === "number" ? size : undefined,
-        intrinsic: isIntrinsicWidth(size) ? size : undefined,
-        percent: layoutPercent(size),
-        preferred: 0,
-    };
+    box.paddingStart = paddingStart;
+    box.paddingEnd = paddingEnd;
+    box.marginStart = marginStart;
+    box.marginEnd = marginEnd;
+    box.minimum = floor;
+    box.maximum = Math.max(floor, typeof maximum === "number" ? maximum : Infinity);
+    box.minimumPercent = layoutPercent(minimum);
+    box.maximumPercent = layoutPercent(maximum);
+    box.specified = typeof size === "number" ? size : undefined;
+    box.intrinsic = isIntrinsicWidth(size) ? size : undefined;
+    box.percent = layoutPercent(size);
+    box.preferred = 0;
 }
 
 function axisWithBasis(box: Axis, basis: number | undefined): Axis {
@@ -163,8 +168,8 @@ function axisWithBasis(box: Axis, basis: number | undefined): Axis {
     return { ...box as OwnedRecord<Axis>, minimum, maximum: Math.max(minimum, maximum) };
 }
 
-function clamp(size: number, axis: Axis) {
-    return Math.max(axis.minimum, Math.min(axis.maximum, size));
+function clamp(size: number, axis: Axis, minimum = axis.minimum) {
+    return Math.max(minimum, Math.min(axis.maximum, size));
 }
 
 function innerSize(size: number, axis: Axis) {
@@ -185,69 +190,89 @@ function blockContainer(style: LayoutStyle) {
 
 /** The anonymous box CSS wraps around a run of inline-level children of a block: one wrapping row, bottoms aligned. */
 const lineBox: FlexNode = { style: { display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end" } };
+const idleSource: FlexNode = { style: {} };
 
-function emptyResult(): FlexLayout {
-    return { rect: { x: 0, y: 0, width: 0, height: 0 }, children: [] };
+interface LayoutWorkspace {
+    items: OwnedArray<Item>;
+    used: number;
 }
 
-function prepare(source: FlexNode, anonymous?: OwnedArray<Item>): Item {
+function prepare(source: FlexNode, workspace?: LayoutWorkspace, anonymous?: OwnedArray<Item>): Item {
     const { style } = source;
     const [top, right, bottom, left] = edges(style.padding);
     const [marginTop, marginRight, marginBottom, marginLeft] = edges(style.margin);
     const block = anonymous === undefined && blockContainer(style);
+    // Each slot is private to one traversal. A slot can change roles between
+    // passes (leaf, grid, inline run, absolute), so reset all derived state.
+    let item = workspace === undefined ? undefined : workspace.items[workspace.used];
+    if (workspace !== undefined) workspace.used++;
+    if (item === undefined) {
+        item = {
+            source, main: "width", width: {} as Axis, height: {} as Axis,
+            result: { rect: { x: 0, y: 0, width: 0, height: 0 }, children: ownedArray<FlexLayout>() },
+        };
+        if (workspace !== undefined) workspace.items.push(item);
+    }
+    item.source = source;
+    item.main = block || style.flexDirection === "column" ? "height" : "width";
+    resetAxis(item.width, style.width, style.minWidth, style.maxWidth, left, right, marginLeft, marginRight);
+    resetAxis(item.height, style.height, style.minHeight, style.maxHeight, top, bottom, marginTop, marginBottom);
+    item.lines = undefined;
+    item.block = block;
+    item.anonymous = anonymous !== undefined;
     let children = anonymous;
     let absolutes: OwnedArray<Item> | undefined;
-    const results: FlexLayout[] = [];
-    if (anonymous === undefined && source.children !== undefined) {
-        const flow = ownedArray<Item>();
+    const results = item.result.children;
+    results.length = 0;
+    if (anonymous !== undefined) {
+        for (const child of anonymous) results.push(child.result);
+    } else if (source.children !== undefined) {
+        const flow = item.children ?? ownedArray<Item>();
+        flow.length = 0;
         let run: OwnedArray<Item> | undefined;
         for (const child of source.children as OwnedReadonlyArray<FlexNode>) {
-            const prepared = prepare(child);
+            const prepared = prepare(child, workspace);
             results.push(prepared.result);
             if (child.style.position === "absolute") {
-                (absolutes ??= ownedArray<Item>()).push(prepared);
+                if (absolutes === undefined) {
+                    absolutes = item.absolutes ?? ownedArray<Item>();
+                    absolutes.length = 0;
+                }
+                absolutes.push(prepared);
                 continue;
             }
             if (block && inlineLevel(child)) {
                 (run ??= ownedArray<Item>()).push(prepared);
                 continue;
             }
-            if (run !== undefined) flow.push(prepare(lineBox, run));
+            if (run !== undefined) flow.push(prepare(lineBox, workspace, run));
             run = undefined;
             flow.push(prepared);
         }
-        if (run !== undefined) flow.push(prepare(lineBox, run));
+        if (run !== undefined) flow.push(prepare(lineBox, workspace, run));
         children = flow;
     }
-    const item: Item = {
-        source,
-        main: block || style.flexDirection === "column" ? "height" : "width",
-        width: axis(style.width, style.minWidth, style.maxWidth, left, right, marginLeft, marginRight),
-        height: axis(style.height, style.minHeight, style.maxHeight, top, bottom, marginTop, marginBottom),
-        children,
-        absolutes,
-        block: block || undefined,
-        anonymous: anonymous !== undefined || undefined,
-        grid: children !== undefined && style.display === "grid" ? prepareGrid(style, children) : undefined,
-        result: emptyResult(),
-    };
-    item.result.children = anonymous === undefined ? results : anonymous.map(child => child.result);
+    item.children = children;
+    item.absolutes = absolutes;
+    item.grid = children !== undefined && style.display === "grid" ? prepareGrid(style, children) : undefined;
     return item;
 }
 
 /** Anonymous line boxes are not in the result: move their children's rects into the block parent's space. */
 function settleAnonymous(item: Item) {
-    for (const child of item.children ?? []) {
+    // Drop the snapshot and any native measurement callbacks before caching the item.
+    item.source = idleSource;
+    if (item.children !== undefined) for (const child of item.children) {
         if (child.anonymous) {
             const { x, y } = child.result.rect;
-            for (const inline of child.children ?? []) {
+            for (const inline of child.children!) {
                 inline.result.rect.x += x;
                 inline.result.rect.y += y;
                 settleAnonymous(inline);
             }
         } else settleAnonymous(child);
     }
-    for (const child of item.absolutes ?? []) settleAnonymous(child);
+    if (item.absolutes !== undefined) for (const child of item.absolutes) settleAnonymous(child);
 }
 
 function flexBasis(item: Item, preferred: number, available?: number) {
@@ -290,9 +315,10 @@ function measurePreferred(item: Item, dimension: Dimension) {
     else if (!onMainAxis && item.lines !== undefined) content = wrappedExtent(item, children, dimension, child => child[dimension].preferred);
     else {
         for (const child of children) {
-            const box = onMainAxis ? automaticMinimum(child, dimension, child[dimension]) : child[dimension];
+            const box = child[dimension];
+            const minimum = onMainAxis ? automaticMinimum(child, dimension, box) : box.minimum;
             const base = onMainAxis ? flexBasis(child, box.preferred) : box.preferred;
-            const outer = clamp(base, box) + margins(box);
+            const outer = clamp(base, box, minimum) + margins(box);
             content = onMainAxis ? content + outer : Math.max(content, outer);
         }
         if (onMainAxis) content += Math.max(0, children.length - 1) * (item.source.style.gap ?? 0);
@@ -340,6 +366,7 @@ function preferredSize(item: Item, dimension: Dimension, available: number) {
 
 interface FlexibleItem {
     box: Axis;
+    minimum: number;
     base: number;
     hypothetical: number;
     grow: number;
@@ -390,7 +417,7 @@ function distribute(items: OwnedReadonlyArray<FlexibleItem>, space: FlexSpace) {
         const weight = grow ? item.grow : item.shrink * innerSize(item.base, item.box);
         const share = weights === 0 ? 0 : delta * (weight / weights);
         const proposed = item.base + share;
-        item.target = clamp(proposed, item.box);
+        item.target = clamp(proposed, item.box, item.minimum);
         item.violation = item.target - proposed;
         totalViolation += item.violation;
     }
@@ -406,11 +433,10 @@ function distribute(items: OwnedReadonlyArray<FlexibleItem>, space: FlexSpace) {
  * content when it is a container (2026-11-22: a `flex: 1` field with height 48 straight in a column resolved to 0 and the
  * next field overlapped it). Text and other leaves without a height keep no minimum here, nor does a row's width yet.
  */
-function automaticMinimum(child: Item, dimension: Dimension, box: Axis): Axis {
-    if (dimension !== "height" || child.source.style.minHeight !== undefined) return box;
-    if (box.specified === undefined && child.children === undefined) return box;
-    const floor = clamp(box.preferred, box);
-    return floor === box.minimum ? box : { ...box as OwnedRecord<Axis>, minimum: floor };
+function automaticMinimum(child: Item, dimension: Dimension, box: Axis): number {
+    if (dimension !== "height" || child.source.style.minHeight !== undefined) return box.minimum;
+    if (box.specified === undefined && child.children === undefined) return box.minimum;
+    return clamp(box.preferred, box);
 }
 
 function resolveMainAxis(children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, gap: number, block = false,
@@ -419,19 +445,23 @@ function resolveMainAxis(children: OwnedReadonlyArray<Item>, dimension: Dimensio
     let hypotheticalTotal = 0;
     const items = ownedArray<FlexibleItem>();
     for (const child of children) {
-        const bounds = axisWithBasis(child[dimension], inner);
-        const box = block ? bounds : automaticMinimum(child, dimension, bounds);
+        const box = axisWithBasis(child[dimension], inner);
+        const minimum = block ? box.minimum : automaticMinimum(child, dimension, box);
         const base = flexBasis(child, preferredSize(child, dimension, inner), basis);
-        const hypothetical = clamp(base, box);
+        const hypothetical = clamp(base, box, minimum);
         hypotheticalTotal += hypothetical;
         available -= margins(box);
-        items.push({
-            box, base, hypothetical,
-            // A block's children keep their size, as in CSS: no growing into free space, overflow instead of shrinking.
-            grow: block ? 0 : child.source.style.flexGrow ?? 0,
-            shrink: block ? 0 : child.source.style.flexShrink ?? 1,
-            target: hypothetical, violation: 0, frozen: false,
-        });
+        const item = child.flexible ??= {} as FlexibleItem;
+        item.box = box;
+        item.minimum = minimum;
+        item.base = base;
+        item.hypothetical = hypothetical;
+        // A block's children keep their size, overflowing instead of shrinking.
+        item.grow = block ? 0 : child.source.style.flexGrow ?? 0;
+        item.shrink = block ? 0 : child.source.style.flexShrink ?? 1;
+        item.target = hypothetical;
+        item.violation = 0;
+        items.push(item);
     }
 
     const grow = hypotheticalTotal < available;
@@ -552,7 +582,8 @@ function positionCross(item: Item, children: OwnedReadonlyArray<Item>, dimension
 
 /** Absolutely positioned children: insets from this item's box, stretched between two insets when sized auto. */
 function positionAbsolutes(item: Item, dimension: Dimension, size: number) {
-    for (const child of item.absolutes ?? []) {
+    if (item.absolutes === undefined) return;
+    for (const child of item.absolutes) {
         measureAxis(child, dimension);
         const box = axisWithBasis(child[dimension], size);
         const style = child.source.style;
@@ -834,10 +865,8 @@ function positionAxis(item: Item, dimension: Dimension, assigned: number | undef
     positionAbsolutes(item, dimension, size);
 }
 
-/** Calculate parent-local rectangles for a resolved snapshot: flow, block and grid children, relative shifts and
- *  absolutely positioned children. Results follow the source tree; anonymous line boxes are folded away. */
-export function solveLayout(this: void, root: FlexNode, assigned?: Partial<LayoutSize>, containing?: Partial<LayoutSize>): FlexLayout {
-    const item = prepare(root);
+function solve(item: Item, assigned?: Partial<LayoutSize>, containing?: Partial<LayoutSize>): FlexLayout {
+    const root = item.source;
     measureAxis(item, "width");
     positionAxis(item, "width", assigned?.width ?? resolveLayoutLength(root.style.width, containing?.width), 0,
         axisWithBasis(item.width, containing?.width));
@@ -846,6 +875,27 @@ export function solveLayout(this: void, root: FlexNode, assigned?: Partial<Layou
         axisWithBasis(item.height, containing?.height));
     settleAnonymous(item);
     return item.result;
+}
+
+/** Calculate parent-local rectangles for a resolved snapshot: flow, block and grid children, relative shifts and
+ *  absolutely positioned children. Results follow the source tree; anonymous line boxes are folded away. */
+export function solveLayout(this: void, root: FlexNode, assigned?: Partial<LayoutSize>, containing?: Partial<LayoutSize>): FlexLayout {
+    return solve(prepare(root), assigned, containing);
+}
+
+/** @internal One per native layout root. Consume the rectangles before the next solve. */
+export function createLayoutSolver(this: void): typeof solveLayout {
+    let idle: LayoutWorkspace | undefined;
+    return (root, assigned, containing) => {
+        // A measure callback can throw or start a nested solve. Only lend a completed workspace.
+        const workspace = idle ?? { items: ownedArray<Item>(), used: 0 };
+        idle = undefined;
+        workspace.used = 0;
+        const result = solve(prepare(root, workspace), assigned, containing);
+        while (workspace.items.length > workspace.used) workspace.items.pop();
+        idle = workspace;
+        return result;
+    };
 }
 
 export const solveFlex = solveLayout;
