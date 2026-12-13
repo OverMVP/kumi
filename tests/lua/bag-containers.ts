@@ -1,5 +1,7 @@
-import { readBagContainer, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
+import { readBagContainer, readBagContainerDelta, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
 import { pickUpMerchantBagSlot } from "../../wow/bag-merchant";
+import { createRuntime } from "@kumi/core";
+import { watchBackpack } from "../../examples/backpack";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -72,6 +74,34 @@ function check(condition: boolean, message: string) {
 const result = readBagContainer(0);
 if (!result.ok || result.value === undefined) error("Backpack snapshot is readable");
 const bag = result.value;
+const demo = createRuntime(() => () => {}).scope();
+let paints = 0;
+const refresh = watchBackpack(demo, () => { paints++; });
+if (!refresh.ok) error(refresh.reason);
+refresh.value.schedule();
+refresh.value.schedule();
+demo.frameJobs.step(true);
+refresh.value.schedule();
+demo.frameJobs.step(true);
+check(paints === 1, "README backpack example coalesces events and skips unchanged paints");
+demo.dispose();
+const same = readBagContainerDelta(0, bag);
+check(same.ok && same.value === bag, "A stable snapshot shares all item, empty and inaccessible slots");
+loadstring(`
+    local original = C_Container.GetContainerItemInfo
+    function C_Container.GetContainerItemInfo(bag, slot)
+        local item = original(bag, slot)
+        if slot == 7 then item.isLocked = true end
+        return item
+    end
+`)();
+const delta = readBagContainerDelta(0, bag);
+if (!delta.ok || !delta.value) error("A changed bag stays readable");
+const locked = delta.value.slots[6];
+check(delta.value !== bag && delta.value.slots[0] === bag.slots[0] && locked !== bag.slots[6] &&
+    locked.kind === "item" && locked.locked === true && delta.value.slots[8] === bag.slots[8], "Only a changed slot is replaced");
+const smaller = readBagContainerDelta(-2, bag);
+check(smaller.ok && smaller.value?.size === 2 && smaller.value.slots[0] !== bag.slots[0], "Separate bag addresses never share slot identities");
 check(bag.size === 9 && bag.free === 1 && bag.family === 0, "Container metadata is readable");
 check(bag.slots.length === 9, "Physical slots keep a dense mapping");
 const first = bag.slots[0];

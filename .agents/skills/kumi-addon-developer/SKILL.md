@@ -42,6 +42,9 @@ Open targeted guides from the workspace or repository `.agents/skills/` when rel
 
 ## Implement for the target client
 
+- Read `kumi/docs/runtime-performance.md` before changing frequent updates. Reuse scoped frame jobs, bag snapshots and existing native hooks. Separate skin paint from placement. For a manually partitioned archive, give its storage a dedicated key.
+- Use `/** @hot */` for allocation warnings and `/** @noalloc */` for checked leaf functions. Verify the generated Lua when relying on vararg forwarding. Run `npm run test:performance` from the SDK when changing those contracts.
+
 Build UI with JSX and CSS first. Use the `kumi-ui` skill to put normal flow and visual dimensions in adjacent CSS modules and identify placements that require a native anchor.
 
 - Read the existing SDK helper and generated WoW declarations before using a native API. Verify client-specific behavior against its Blizzard FrameXML. Handle unreadable and secret values at the boundary, and distinguish frame access from permission to write in combat.

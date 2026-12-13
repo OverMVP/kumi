@@ -50,5 +50,7 @@ Code in a feature depends in one direction: `ui/widgets → model → services �
 
 ## Learn more
 
+- [Project and Lua allocation rules](config/eslint/README.md). Run `node scripts/check-hot-path-work.mjs` to exercise the typed ESLint checks locally.
+
 - [Kumi guides](https://github.com/OverMVP/kumi/tree/main/docs)
 - `AGENTS.md` and `.agents/skills/` for AI coding agents

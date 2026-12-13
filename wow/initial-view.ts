@@ -1,8 +1,10 @@
 import { ownedArray, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { withReactiveScope } from "../src/reactive-scope";
-import { fail, type Failure } from "../src/result";
+import { fail, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Job } from "../src/scheduler";
+import type { ListHost, MountKeyedList } from "../src/keyed-list";
+import type { UIElement } from "../src/elements";
 
 /** Hold the first layout until the whole initial tree is available. */
 export function initialLayoutQueue() {
@@ -47,6 +49,56 @@ export interface InitialViewStages {
     accepts(this: void): boolean;
     push(this: void, owner: RuntimeScope, job: Job): void;
     start(this: void): void;
+}
+
+/** Split the first native reconciliation of a list in a hidden window. Keep subsequent updates atomic. */
+export function stageInitialRows(this: void, stages: InitialViewStages, mount: MountKeyedList): MountKeyedList {
+    return <View>(scope: RuntimeScope, host: ListHost<View>) => {
+        interface Row { view?: View }
+        const pending = ownedArray<{ row: Row; tree: UIElement; owner: RuntimeScope }>();
+        let collecting = true;
+        let published = false;
+        let latest: readonly Row[] = [];
+
+        function publish(rows: readonly Row[]) {
+            const views = ownedArray<View>();
+            for (const row of rows as OwnedReadonlyArray<Row>) if (row.view !== undefined) views.push(row.view);
+            host.order(views);
+        }
+
+        const failed = mount<Row>(scope, {
+            mount: (tree, owner): Result<Row> => {
+                if (!collecting) {
+                    const result = host.mount(tree, owner);
+                    return result.ok ? ok({ view: result.value }) : result;
+                }
+                const row: Row = {};
+                pending.push({ row, tree, owner });
+                return ok(row);
+            },
+            order: rows => {
+                if (published) publish(rows);
+                else latest = rows;
+            },
+        });
+        collecting = false;
+        if (failed !== undefined) return failed;
+        // The stage stack runs last-in first-out. Publish once, after all still-live rows and their children.
+        stages.push(scope, () => {
+            published = true;
+            publish(latest);
+            latest = [];
+        });
+        for (let index = pending.length - 1; index >= 0; index--) {
+            const item = pending[index];
+            stages.push(item.owner, () => {
+                const result = host.mount(item.tree, item.owner);
+                if (!result.ok) return result;
+                item.row.view = result.value;
+            });
+        }
+        pending.length = 0;
+    };
 }
 
 /** Drain the native children in mount order. First layout runs only after the last child. */

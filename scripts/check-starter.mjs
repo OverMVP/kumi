@@ -50,6 +50,7 @@ try {
         symlinkSync(toolchain, join(project, "build", "toolchain"), process.platform === "win32" ? "junction" : "dir");
     }
     runNpm(["run", "check"], project);
+    run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
     runNpm(["run", "build", "--", "--target", values.target], project);
     if (hasLupa()) run("python", ["-I", "-X", "utf8", join(root, "tests", "wow-mock", "smoke.py"), join(project, "build", "addons")]);
     else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");

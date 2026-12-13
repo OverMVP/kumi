@@ -19,6 +19,7 @@ declare function exactCastDelivered(this: void): boolean;
 declare function failHandler(this: void): void;
 declare function reports(this: void): number;
 declare function makeEventFrame(this: void): EventDispatcherFrame;
+declare function collectgarbage(this: void, action: "collect" | "stop" | "restart" | "count"): number;
 
 loadstring(`
     local frames, counts, pendingFailure, failGroup, errors, castDelivered = {}, {}, nil, nil, 0, false
@@ -163,6 +164,24 @@ get(events.on(single, heartbeat, () => {
 emit(heartbeat, false, true);
 check(singleOrder.join(",") === "only", "sole listener fast path defers later additions");
 single.dispose();
+
+const steady = runtime.scope();
+let deliveries = 0;
+const count = () => { deliveries++; };
+get(events.on(steady, heartbeat, count));
+const removeSecond = get(events.on(steady, heartbeat, count));
+emit(heartbeat, false, false);
+collectgarbage("collect");
+collectgarbage("stop");
+const before = collectgarbage("count");
+for (let i = 0; i < 256; i++) emit(heartbeat, false, false);
+const allocated = collectgarbage("count") - before;
+collectgarbage("restart");
+check(deliveries === 514 && allocated === 0, "Unchanged subscriptions forward events without allocating per delivery");
+removeSecond();
+emit(heartbeat, false, false);
+check(deliveries === 515, "Cancellation invalidates a reused snapshot");
+steady.dispose();
 
 let typedSecret = false;
 const cancelTyped = get(events.on(root, "UNIT_SPELLCAST_START", (_, guid: string | SecretValue<string>) => {

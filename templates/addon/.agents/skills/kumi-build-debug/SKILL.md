@@ -5,6 +5,8 @@ description: Run, build and debug a Kumi addon - check, build, link to the game,
 
 # Build and fix
 
+Check `KUMI-LUA001` to `005` against the function's annotation. `@hot` warns and `@noalloc` rejects local table creation, copying spreads, closures, collection helpers and packed rest. Inspect emitted Lua for direct `...` forwarding. Preserve optional arguments and trailing nils. Run the typed ESLint preset and compiler on the same input. Formatting fixes cannot decide whether a snapshot is safe to reuse.
+
 ```powershell
 npm run check
 npm run format                     # format source and tooling with Prettier

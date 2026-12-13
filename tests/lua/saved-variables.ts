@@ -1,4 +1,8 @@
-import { savedVariablesStorage } from "@kumi/wow";
+import { forEachRecordEntry, rawField, savedVariablesStorage } from "@kumi/wow";
+import { createRuntime, ownedArray, ref } from "@kumi/core";
+import { batch, createStateStore, type StoreStorage } from "@kumi/state";
+import { hydrateSetupStore } from "../../state/setup-store-persistence";
+import { saveCharacter } from "../../examples/archive";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -28,6 +32,8 @@ const storage = savedVariablesStorage({ global: "TestDB", key: "session", defaul
 const early = storage.read();
 check(!early.ok && early.reason.includes("not loaded yet"), "Reading before login explains when SavedVariables are ready");
 setLoggedIn(true);
+check(saveCharacter("demo", { slots: { 1: true, 30: true } }).ok, "README archive writes a character");
+loadstring("assert(MyAddonDB.bags.records.demo.slots[30] == true)")();
 const empty = storage.read();
 check(empty.ok && empty.value === undefined, "A missing global reads as no saved data");
 
@@ -65,6 +71,48 @@ check(rules.write({ pins: { "99": true } }).ok, "An empty default map accepts a 
 const pinned = rules.read();
 check(pinned.ok && pinned.value?.pins?.["99"] === true, "Populated records restore against an empty default");
 check(rules.write({ pins: {} }).ok, "Removing the last value still produces a readable empty Lua table");
+
+type Archive = { slots: Record<number, boolean>; name: string };
+const archives = savedVariablesStorage({
+    global: "TestDB", key: "bags", defaults: { selected: "", rank: 0, records: {} as Record<string, Archive> },
+});
+const data: Archive = { name: "main", slots: { 1: true, 30: true } };
+check(archives.write({ selected: "a", rank: 2, records: { a: data } }).ok, "Save sparse slots");
+const db = savedTable() as { bags: { selected: string; records: Record<string, Archive> } };
+const original = db.bags.records.a;
+const restoredArchive = archives.read();
+check(restoredArchive.ok && restoredArchive.value?.records?.a.slots[30] === true, "Sparse keys survive a round trip");
+check(archives.writeEntry("records", "b", data).ok && archives.writeFields({ selected: "b" }).ok,
+    "Update a single partition and a sibling field");
+data.slots[30] = false;
+check(db.bags.records.a === original && db.bags.records.b.slots[30] && db.bags.selected === "b",
+    "Unchanged partitions keep identity, changed ones are copied");
+check(!archives.writeFields({ selected: "a", rank: 0 / 0 }).ok && db.bags.selected === "b", "Validate a whole patch before publication");
+check(archives.writeEntry("records", "b", undefined).ok && db.bags.records.b === undefined, "Remove one partition");
+loadstring('TestDB.bags.records.a.slots = { [1]=true, [30]=false, mode="vendor" }')();
+const legacy = archives.read();
+const slots = legacy.ok ? legacy.value?.records?.a.slots : undefined;
+check(slots?.[1] === true && slots[30] === false && rawField(slots, "mode") === "vendor", "Read mixed legacy keys without renumbering");
+let visits = 0;
+forEachRecordEntry(original.slots, () => { visits++; });
+check(visits === 3, "Record traversal visits every native key");
+
+const initial = { selected: "default", rank: 0, records: { a: data } as Record<string, Archive> };
+const simple = createStateStore(initial, archives);
+if (!simple.ok) error(simple.reason);
+check(simple.value.set("selected", "a").ok && db.bags.records.a === original, "State stores retain unchanged archives");
+const scope = createRuntime(() => () => {}).scope();
+const selected = ref<unknown>(""), rank = ref<unknown>(0), records = ref<unknown>({});
+hydrateSetupStore("bags", scope, ownedArray(["selected", "rank", "records"]),
+    archives as unknown as StoreStorage<Record<string, unknown>>, { selected, rank, records });
+selected.value = "z";
+check(db.bags.selected === "z" && db.bags.records.a === original, "Setup signals patch one field");
+const grouped = batch(() => { selected.value = "y"; rank.value = 6; });
+check(grouped.ok && db.bags.selected === "y" && db.bags.records.a === original, "A batch copies only the touched fields");
+const rejected = batch(() => { selected.value = "lost"; rank.value = 0 / 0; });
+check(!rejected.ok && db.bags.selected === "y" && selected.value === "y" && rank.value === 6,
+    "Rejected patches leave saved and live values intact");
+scope.dispose();
 
 setSavedTable(5);
 const broken = storage.read();

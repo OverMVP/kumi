@@ -92,6 +92,7 @@ interface View {
 }
 
 let order: readonly View[] = [];
+let orders = 0;
 const mounts: View[] = [];
 const failure = list.props.mount(scope, {
     mount: (node, rowScope) => {
@@ -111,7 +112,7 @@ const failure = list.props.mount(scope, {
         });
         return color.ok ? ok(view) : color;
     },
-    order: rows => { order = rows; },
+    order: rows => { order = rows; orders++; },
 });
 check(!failure && mounts.length === 3, "The list mounts initial rows without an ambient reactive scope");
 const [firstView, middleView, secondView] = order;
@@ -129,8 +130,12 @@ check(firstView.color === "#224488" && first.renders === 2, "The current CSS var
 check(first.effects === 3 && second.effects === 2, "Superseded render effects are stopped");
 
 const changedMiddle = { ...entry("middle"), label: "updated" };
+items.value = [first, middle, second];
+flush();
+check(orders === 1 && keyReads === 6 && middle.renders === 1, "Identical rows only re-evaluate their keys");
 items.value = [first, changedMiddle, second];
 flush();
+check(orders === 1, "A compatible row change does not reorder the host");
 check(order[0] === firstView && order[1] === middleView && order[2] === secondView && mounts.length === 3,
     "Replacing a middle item under its existing key preserves all three mounted views");
 check(first.renders === 2 && second.renders === 1 && changedMiddle.renders === 1 && middleView.text === "middle at 1: updated",
@@ -159,6 +164,11 @@ check(wideView !== firstView && firstView.disposed && order[0] === secondView, "
 
 const staged = entry("staged");
 const blocked = entry("blocked");
+const replacement = { ...entry("second"), label: "replacement" };
+items.value = [replacement, changedMiddle, changedMiddle];
+flush();
+check(failures.pop() === "Duplicate reactive map key 'middle'" && secondView.text === "second at 0: second" && replacement.renders === 0,
+    "A duplicate after a matching prefix cannot commit earlier replacements");
 items.value = [first, staged, staged];
 flush();
 check(failures[0] === "Duplicate reactive map key 'staged'" && staged.renders === 0 && order[2] === wideView,
@@ -172,6 +182,10 @@ pulse.value++;
 flush();
 check(staged.effects === 1 && blocked.effects === 1, "Staged render effects are stopped after a failed mount");
 
+items.value = [replacement, first, changedMiddle];
+flush();
+check(order[0] === secondView && order[1] === wideView && secondView.text === "second at 0: replacement",
+    "Reordering the tail commits a staged replacement in the matching prefix");
 items.value = [first];
 flush();
 check(secondView.disposed && middleView.disposed && order[0] === wideView && order.length === 1
