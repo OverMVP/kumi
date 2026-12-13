@@ -19,6 +19,9 @@ import { sparkle } from "../../examples/animation";
 
 declare function print(this: void, ...values: unknown[]): void;
 declare function error(this: void, message: string): never;
+declare function loadstring(this: void, source: string): (this: void) => void;
+declare function observeControl(this: void, control: object): void;
+declare function liveControls(this: void): number;
 
 type Call = [string, ...unknown[]];
 let failures = 0;
@@ -92,6 +95,9 @@ class MockGroup {
 }
 
 class MockRegion {
+    IsProtected() { return false; }
+    IsForbidden() { return false; }
+    HasScript() { return true; }
     groups: MockGroup[] = [];
     alpha = 1;
     hooks: Record<string, ((this: void) => void)[]> = {};
@@ -108,6 +114,28 @@ class MockRegion {
 }
 
 const runtime = createRuntime(() => () => {});
+(api as unknown as Record<string, unknown>).InCombatLockdown = () => false;
+loadstring(`
+    local controls=setmetatable({}, {__mode="k"})
+    function observeControl(control) controls[control]=true end
+    function liveControls()
+        collectgarbage("collect"); collectgarbage("collect")
+        local n=0
+        for _ in pairs(controls) do n=n+1 end
+        return n
+    end
+`)();
+function temporaryPlayback(host: MockRegion) {
+    const owner = runtime.scope();
+    const playback = { resume: () => {}, stop: () => {} };
+    observeControl(playback);
+    playWhileVisible(host as never, owner, playback as never);
+    owner.dispose();
+}
+const permanent = new MockRegion();
+for (let i = 0; i < 40; i++) temporaryPlayback(permanent);
+check(liveControls() === 0 && permanent.hooks.OnShow.length === 1 && permanent.hooks.OnHide.length === 1,
+    "A long-lived frame releases every playback object after unmount");
 const asTarget = (region: MockRegion) => region as unknown as AnimationTarget;
 
 // 1. Timeline positions.
@@ -237,11 +265,19 @@ if (baked.ok) {
         host.fire("OnHide");
         host.fire("OnShow");
         check(!group.playing, "disposed scope ignores hooks");
+        const again = runtime.scope();
+        playWhileVisible(host as never, again, ring.value);
+        again.dispose();
+        check(host.hooks.OnShow.length === 1 && host.hooks.OnHide.length === 1, "Hooks are shared across remounts");
     }
 }
 
 // 6. Ticker.
 const tickerRegion = new MockRegion();
+const closed = runtime.scope();
+closed.dispose();
+check(!createTicker(asTarget(tickerRegion), 0.1, () => {}, closed).ok && tickerRegion.groups.length === 0,
+    "Disposed scopes cannot allocate a ticker");
 let ticks = 0;
 const ticker = createTicker(asTarget(tickerRegion), 0.1, () => {
     ticks++;
