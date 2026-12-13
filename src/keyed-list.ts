@@ -1,6 +1,6 @@
 import { captureContexts, withContexts } from "./context";
 import type { Element, ElementKey, UIElement } from "./elements";
-import type { OwnedArray, OwnedMap, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "./owned-collections";
+import { ownedArray, ownedMap, type OwnedArray, type OwnedMap, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "./owned-collections";
 import { withReactiveScope } from "./reactive-scope";
 import { ref, type ReadonlyRef, type Ref } from "./reactivity";
 import { fail, ok, type Failure, type Result } from "./result";
@@ -289,12 +289,15 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
     keyBy: (this: void, item: Item, index: number) => Key,
     render: (this: void, item: Item, index: number, key: Key) => UIElement,
     usesIndex: boolean, scope: RuntimeScope, host: ListHost<View>, contexts: ReturnType<typeof captureContexts>): Failure | undefined {
-    let rows = new Map<Key, MapRow<Item, View>>() as OwnedMap<Key, MapRow<Item, View>>;
+    let rows = ownedMap<Key, MapRow<Item, View>>();
+    let keys: OwnedArray<Key> | undefined;
     let orderPending = false;
 
     function orderRows() {
         orderPending = false;
-        host.order([...rows.values()].map(row => row.view()));
+        const views: View[] = [];
+        for (const [, row] of rows) views.push(row.view()!);
+        host.order(views);
     }
 
     function reorder() {
@@ -305,25 +308,42 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
         });
     }
 
-    function readInputs(): Result<OwnedMap<Key, MapInput<Item>>> {
-        const inputs = new Map<Key, MapInput<Item>>() as OwnedMap<Key, MapInput<Item>>;
+    function readInputs() {
         const items = read() as OwnedReadonlyArray<Item>;
-        let invalid: Failure | undefined;
-        items.forEach((item, index) => {
-            if (invalid) return;
+        let inputs = keys === undefined || keys.length !== items.length ? ownedMap<Key, MapInput<Item>>() : undefined;
+        let changes: OwnedArray<MapInput<Item>> | undefined;
+        for (let index = 0; index < items.length; index++) {
+            const item = items[index];
             const key = keyBy(item, index);
-            invalid = validateKey(key, inputs);
-            if (invalid) return;
-            // Keep structural dependencies limited to the source and key selector.
+            // The matching prefix is already known to have valid, unique keys.
+            // Stage replacements until the entire selector has succeeded.
+            if (inputs === undefined) {
+                if (keys![index] === key) {
+                    if (rows.get(key)!.committedInput.item !== item) {
+                        (changes ??= ownedArray<MapInput<Item>>()).push({ item, index });
+                    }
+                    continue;
+                }
+                inputs = ownedMap<Key, MapInput<Item>>();
+                for (let i = 0; i < index; i++) {
+                    const prior = keys![i];
+                    inputs.set(prior, rows.get(prior)!.committedInput);
+                }
+                if (changes !== undefined) for (const change of changes) inputs.set(keys![change.index], change);
+            }
+            const invalid = validateKey(key, inputs);
+            if (invalid) return invalid;
             const previous = rows.get(key)?.committedInput;
             const unchanged = previous && previous.item === item && (!usesIndex || previous.index === index);
             inputs.set(key, unchanged ? previous : { item, index });
-        });
-        return invalid ?? ok(inputs);
+        }
+        if (inputs === undefined && changes === undefined) return;
+        return ok({ inputs, changes });
     }
 
     function reconcile(inputs: OwnedMap<Key, MapInput<Item>>): Failure | undefined {
-        const next = new Map<Key, MapRow<Item, View>>();
+        const next = ownedMap<Key, MapRow<Item, View>>();
+        const nextKeys = ownedArray<Key>();
         const created: RuntimeScope[] = [];
         for (const [key, input] of inputs) {
             let row = rows.get(key);
@@ -337,6 +357,7 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
                 created.push(row.scope);
             }
             next.set(key, row);
+            nextKeys.push(key);
         }
 
         let failure: Failure | undefined;
@@ -350,13 +371,26 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
             row.committedInput = input;
             row.input.value = input;
         }
-        rows = next as OwnedMap<Key, MapRow<Item, View>>;
+        rows = next;
+        keys = nextKeys;
         orderRows();
         return failure;
     }
 
-    const subscription = scope.watch(readInputs, inputs => inputs.ok ? reconcile(inputs.value) : inputs, true);
-    scope.onDispose(() => rows.clear());
+    const subscription = scope.watch(readInputs, update => {
+        if (update === undefined || !update.ok) return update;
+        const { inputs, changes } = update.value;
+        if (inputs !== undefined) return reconcile(inputs);
+        if (changes !== undefined) for (const change of changes) {
+            const row = rows.get(keys![change.index])!;
+            row.committedInput = change;
+            row.input.value = change;
+        }
+    }, true);
+    scope.onDispose(() => {
+        keys = undefined;
+        rows.clear();
+    });
     return subscription.ok ? undefined : subscription;
 }
 
