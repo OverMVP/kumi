@@ -1,5 +1,5 @@
 import type { Binding, Element, RuntimeScope, StatusBarValue } from "../src";
-import { ok, type Failure, type Result } from "../src/result";
+import type { Failure } from "../src/result";
 import type { StatusBar } from "./frames";
 import { api } from "./native";
 
@@ -11,12 +11,13 @@ export function statusBarValue(this: void, value: NativeValue): StatusBarValue {
     return { nativeValue: value } as StatusBarValue;
 }
 
-function readBinding(binding: Binding<number>): Result<number>;
-function readBinding(binding: Binding<StatusBarValue>): Result<StatusBarValue>;
-function readBinding(binding: Binding<StatusBarValue>): Result<StatusBarValue> {
-    if (typeof binding === "number" || "nativeValue" in binding) return ok(binding);
+function readBinding(binding: Binding<number>): number | Failure;
+function readBinding(binding: Binding<StatusBarValue>): StatusBarValue | Failure;
+function readBinding(binding: Binding<StatusBarValue>): StatusBarValue | Failure {
+    if (typeof binding === "number" || "nativeValue" in binding) return binding;
     const value = binding.value;
-    return typeof value === "object" && "ok" in value ? value : ok(value);
+    if (typeof value === "object" && "ok" in value) return value.ok ? value.value : value;
+    return value;
 }
 
 function unwrap(value: StatusBarValue): NativeValue {
@@ -72,10 +73,10 @@ export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
         const nextMax = readBinding(max);
         const nextValue = readBinding(value);
         const nextKey = readBinding(resetKey);
-        if (!nextMin.ok) return nextMin;
-        if (!nextMax.ok) return nextMax;
-        if (!nextValue.ok) return nextValue;
-        if (!nextKey.ok) return nextKey;
+        if (typeof nextMin !== "number" && "ok" in nextMin) return nextMin;
+        if (typeof nextMax !== "number" && "ok" in nextMax) return nextMax;
+        if (typeof nextValue !== "number" && "ok" in nextValue) return nextValue;
+        if (typeof nextKey !== "number") return nextKey;
         if (orientation !== undefined) {
             const next = typeof orientation === "string" ? orientation : orientation.value;
             if (typeof next !== "string" && !next.ok) return next;
@@ -86,7 +87,7 @@ export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
             }
         }
 
-        paint(nextMin.value, nextMax.value, nextValue.value, nextKey.value);
+        paint(nextMin, nextMax, nextValue, nextKey);
     });
     return subscription.ok ? undefined : subscription;
 }
