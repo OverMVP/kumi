@@ -1026,9 +1026,19 @@ function directRestUse(spread, parameter) {
         if (call.arguments.some(other => other !== spread && ts.isSpreadElement(other))) return false;
         argument = outerExpression(call);
     }
-    const parent = argument.parent;
-    return ts.isReturnStatement(parent) && parent.parent === owner.body
-        || ts.isArrowFunction(owner) && argument === owner.body;
+    if (ts.isArrowFunction(owner) && argument === owner.body) return true;
+    // Lua varargs belong to the enclosing function. Only cross statements emitted
+    // inline, never a callback, try/catch (pcall) or an expression lowered to an IIFE.
+    let statement = argument.parent;
+    if (ts.isVariableDeclaration(statement) && statement.initializer === argument
+        && ts.isVariableDeclarationList(statement.parent) && ts.isVariableStatement(statement.parent.parent)) {
+        statement = statement.parent.parent;
+    } else if (!ts.isReturnStatement(statement) && !ts.isExpressionStatement(statement)) return false;
+    for (let block = statement.parent; block; block = block.parent) {
+        if (block === owner.body) return true;
+        if (!ts.isBlock(block) && !ts.isIfStatement(block) && !ts.isIterationStatement(block, false)) return false;
+    }
+    return false;
 }
 
 function validateForwardedRest(node) {

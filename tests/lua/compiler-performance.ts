@@ -84,6 +84,26 @@ function delayed(...args: unknown[]) {
     return () => signature(...args);
 }
 
+function inLoop(...args: unknown[]) {
+    let result = "";
+    for (let i = 0; i < 2; i++) {
+        if (i === 0) signature(...args);
+        else {
+            const value = signature(...args);
+            result = value;
+        }
+    }
+    return result;
+}
+
+function guarded(...args: unknown[]) {
+    try {
+        return signature(...args);
+    } catch {
+        return "caught";
+    }
+}
+
 function pushAll(target: OwnedArray<number>, ...args: number[]) {
     return target.push(...args as OwnedArray<number>);
 }
@@ -101,6 +121,8 @@ function indexedCall(receiver: IndexedReceiver, key: "read" | "spare", ...args: 
 check(tail() === "0:" && tail("player", undefined, 2, undefined) === "4:player,nil,2,nil",
     "direct rest keeps number of arguments and nil holes");
 check(nested(undefined) === "2:prefix,nil", "nested direct calls preserve forwarded arguments");
+check(inLoop(undefined, 2, undefined) === "3:nil,2,nil" && guarded(undefined, 2, undefined) === "3:nil,2,nil",
+    "Statement forwarding preserves nils in loops and packs across protected function boundaries");
 check(nonTail(undefined, 2) === "3:nil,2,suffix" && delayed(undefined)() === "1:nil",
     "non-tail and escaping rest preserve their local storage");
 const targetArray = ownedArray<number>();
