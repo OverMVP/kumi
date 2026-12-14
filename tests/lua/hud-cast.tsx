@@ -4,6 +4,7 @@ import { installAppUi } from "../../wow/app-ui";
 import { createEvents } from "../../wow/events";
 import type { FontString, StatusBar, Texture } from "../../wow/frames";
 import { protect } from "../../wow/protect";
+import { createUnitCastController } from "../../wow/unit-cast-bar";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -68,7 +69,7 @@ function meter()
         SetTimerDuration = function(self, d, i, dir) self.timer, self.dir = d, dir end,
         ClearTimerDuration = function(self) self.timer = nil end,
         CreateAnimationGroup = function(self)
-            assert(not group)
+            assert(not group or (not group.playing and not group.OnLoop))
             group = {
                 SetLooping = function() end,
                 CreateAnimation = function() return { SetDuration = function(_, s) assert(s == 0.1) end } end,
@@ -145,7 +146,18 @@ showTime.value = true;
 flush();
 loadstring('assert(group.playing and time.s == "1.0") last = 3500 emit("DELAYED",1,1)')();
 flush();
-loadstring('assert(time.s == "1.5") mode = nil emit("STOP",1,1) emit("INTERRUPTED",1,nil,1)')();
+loadstring('assert(time.s == "1.5")')();
+// Switching to a compact layout can drop Progress while keeping the label mounted.
+fill.props.ref?.(undefined);
+loadstring(
+    'assert(not bar.timer and not group.playing and not group.OnLoop and time.s == "", "Detached timer left stale text")',
+)();
+remaining.props.ref?.(undefined);
+loadstring('time.s = "previous cast"')();
+remaining.props.ref?.(time);
+loadstring('assert(time.s == "", "A recycled label must stay empty until Progress returns")')();
+fill.props.ref?.(bar);
+loadstring('assert(group.playing and time.s == "1.5") mode = nil emit("STOP",1,1) emit("INTERRUPTED",1,nil,1)')();
 flush();
 loadstring(
     'assert(feedback and not group.playing and not bar.timer and time.s == "" and label.s == "Interrupted" and resultBar.alpha == 1 and resultBar.value == 0.4)',
@@ -218,4 +230,26 @@ flush();
 loadstring("assert(not feedback and resultBar.alpha == 0)")();
 if (source.shown.value) error("Removed plate retained its cast");
 plates.dispose();
+const noOwner = protect(() => createUnitCastController(undefined, () => "nameplate1"));
+if (noOwner.ok || !noOwner.reason.includes("requires an active scope"))
+    error("A controller outside setup must require an explicit owner");
+const pool = runtime.scope();
+const inherited = withReactiveScope(pool, () => createUnitCastController(undefined, () => "nameplate1"));
+if (!inherited.ok) error(inherited.reason);
+const controller = inherited.value;
+const currentDisplay = () => controller.display.value;
+loadstring('mode = "cast"')();
+controller.seed();
+flush();
+if (currentDisplay()?.kind !== "timed") error("Pool owner should schedule the initial reading");
+loadstring("mode = nil")();
+controller.stop({ barID: 6 });
+controller.stop({ barID: 6 }, true);
+flush();
+if (currentDisplay()?.tone !== "interrupted") error("Pool owner must reconcile the interrupt");
+loadstring("assert(feedback)")();
+pool.dispose();
+loadstring("assert(not feedback)")();
+const closed = protect(() => createUnitCastController(pool, () => "nameplate1"));
+if (closed.ok || !closed.reason.includes("requires an active scope")) error("Cannot reuse a disposed owner");
 print("HUD cast parts ok");
