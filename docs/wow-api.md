@@ -452,3 +452,20 @@ Use a single native button as the input surface. Menu and ping are opt-in. The a
 ```
 
 For an existing frame and protected controller, install compiled callbacks together with `wrapSecureSnippets(frame, control, [enter, leave, hide], { scope })`. Each callback uses `secureSnippet` with its event. A collision rolls back the group. Use `secureAttributes(frame, [{ name: "shift-type1", value: "spell" }, { name: "shift-spell1", value: 123 }], { scope })` for temporary attributes. Check both results and dispose the handles on replacement. Installation requires unlocked access. Disposal can wait for combat to end and preserves later edits to the attributes. Use `secureOverrideBindings` for ordinary key routing.
+
+### Unit indicators
+
+For a fixed party member in setup, bind range to the existing visual and prediction to the health track and fill.
+
+```tsx
+const health = useUnitHealth("party1")
+const alpha = useRangeAlpha("party1", 0.6)
+const prediction = useUnitPrediction("party1", { instant: true })
+return <div ref={alpha}>
+    <div ref={prediction.trackRef}>
+        <UnitHealth unit={health} ref={prediction.barRef} />
+    </div>
+</div>
+```
+
+The clip must cover the health fill. Set your own geometry. The prediction adapter owns four native bars including overflow. Use `useHealthPrediction({ revision, rangeKey, draw })` with an existing update queue. An undefined revision value clears stale data and defers the initial allocation. Pass a range ref to `useRangeAlpha` to skip event registration. `useUnitThreat("target")` exposes status, tanking and percent independently. For pooled actors use `threatPercent(details, true)` to allow a raw or scaled fallback when lead is unavailable.
