@@ -1,7 +1,7 @@
 import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import type { Result } from "../src/result";
 import { ref, shallowRef } from "../src/reactivity";
-import { currentScope, watchEffect } from "../src/reactive-scope";
+import { computed, currentScope, watchEffect } from "../src/reactive-scope";
 import { isCombatLocked } from "./frame-access";
 import { useCombat, onCleanup } from "./hooks";
 import {
@@ -48,6 +48,7 @@ export interface AuraListPlan {
     readonly limits?: Readonly<Partial<Record<string, number>>>;
 }
 export interface AuraListOptions {
+    readonly profile?: never;
     readonly unit: AuraUnitBinding;
     readonly keys: readonly string[];
     readonly baseSize: number;
@@ -72,6 +73,46 @@ export interface AuraListOptions {
     onReady?(this: void, display?: AuraContainer): void;
     onLayoutApplied?(this: void): void;
 }
+type ProfileFields = "keys" | "baseSize" | "layout" | "placement" | "plan" | "sort" | "groupKeys";
+export type AuraListProfile = Pick<AuraListOptions, ProfileFields> & {
+    readonly template?: AuraListOptions["initialize"];
+};
+type ProfileBinding = Omit<AuraListOptions, ProfileFields | "profile" | "initialize"> & (
+    { readonly profile: AuraListProfile; readonly initialize: AuraListOptions["initialize"] } |
+    { readonly profile: AuraListProfile & { readonly template: AuraListOptions["initialize"] }; readonly initialize?: undefined }
+);
+
+function sharedValue<T>(read: (this: void) => T) {
+    const value = computed(read);
+    return () => {
+        const result = value.value;
+        if (!result.ok) throw new Error(result.reason);
+        return result.value;
+    };
+}
+
+/** One owner scope per set of equivalent lists. Never capture member state in this profile. */
+export function useAuraListProfile<T extends AuraListOptions["initialize"] | undefined = undefined>(this: void, input: Pick<AuraListOptions, ProfileFields> & {
+    readonly template?: T;
+    available?(this: void, key: string): boolean;
+}) {
+    const keys = input.keys as OwnedReadonlyArray<string>;
+    const available = input.available;
+    let registered: OwnedReadonlyArray<string> = ownedArray<string>();
+    const groupKeys = available === undefined ? input.groupKeys : sharedValue(() => {
+        // Native groups cannot be unregistered. Keep a stable ordered union as settings expand.
+        const next = ownedArray<string>();
+        for (const key of keys) if (registered.includes(key) || available(key)) next.push(key);
+        if (next.length !== registered.length) registered = next;
+        return registered;
+    });
+    return {
+        keys: input.keys, baseSize: input.baseSize, sort: input.sort, groupKeys,
+        plan: sharedValue(input.plan), layout: sharedValue(input.layout), placement: sharedValue(input.placement),
+        template: input.template as T,
+    };
+}
+
 type AuraGroupRules = AuraListPlan["rules"];
 
 function auraFlow(layout: AuraListLayout, baseSize: number) {
@@ -92,12 +133,14 @@ function samePlacement(left: AuraListPlacement, right: AuraListPlacement): boole
 }
 
 /** The client owns aura changes. Reconfigure only on owner, settings or layout changes. */
-export function useAuraList(this: void, options: AuraListOptions) {
+export function useAuraList(this: void, options: AuraListOptions | ProfileBinding) {
+    const profile = options.profile ?? options as AuraListOptions;
+    const initializeButton = options.initialize ?? options.profile.template;
     const scope = currentScope();
     const combat = useCombat();
     const suspended = ref(false);
     const initialized = options.scheduleInitialization === undefined ? undefined : ref(0);
-    let keys = options.keys as OwnedReadonlyArray<string>;
+    let keys = profile.keys as OwnedReadonlyArray<string>;
     const host = shallowRef<Frame | undefined>(undefined);
     let attached: Frame | undefined;
     let optionalWork: (() => boolean) | undefined;
@@ -188,7 +231,7 @@ export function useAuraList(this: void, options: AuraListOptions) {
 
     function initialize(parent: Frame, plan: AuraListPlan, layout: AuraListLayout, place: AuraListPlacement) {
         const { rules, limits, newLines, sortRevision } = plan;
-        const { gap, rowGap, lineWidth, maxFrameCount } = auraFlow(layout, options.baseSize);
+        const { gap, rowGap, lineWidth, maxFrameCount } = auraFlow(layout, profile.baseSize);
         const schedule = options.scheduleInitialization;
         let prepared: AuraContainer | undefined;
 
@@ -238,7 +281,7 @@ export function useAuraList(this: void, options: AuraListOptions) {
             },
             anchor: place.origin,
             grow: place.grow,
-            size: options.baseSize,
+            size: profile.baseSize,
             gap,
             rowGap,
             lineWidth,
@@ -249,8 +292,8 @@ export function useAuraList(this: void, options: AuraListOptions) {
                     filter: rules[key].filter,
                     candidateFilters: rules[key].candidateFilters,
                     forceNewLine: newLines?.[key],
-                    sort: options.sort?.(key),
-                    initializeFrame: (button) => options.initialize(button, key),
+                    sort: profile.sort?.(key),
+                    initializeFrame: (button) => initializeButton(button, key),
                 };
             }),
         });
@@ -303,14 +346,14 @@ export function useAuraList(this: void, options: AuraListOptions) {
         }
         rejectedWidth = undefined;
         if (flowChanged) {
-            const flow = auraFlow(layout, options.baseSize);
+            const flow = auraFlow(layout, profile.baseSize);
             if (!check(container.setFlowLayout({ ...flow, groupLimits: plan.limits, groupNewLines: breaks })))
                 return false;
         }
         if (moved && !check(container.setPlacement(place.origin, place.grow))) return false;
-        if (options.sort !== undefined && appliedSort !== sort) {
+        if (profile.sort !== undefined && appliedSort !== sort) {
             for (const key of keys) {
-                const next = options.sort(key);
+                const next = profile.sort(key);
                 if (next !== undefined && !check(container.setGroupSort(key, next))) return false;
             }
         }
@@ -338,7 +381,7 @@ export function useAuraList(this: void, options: AuraListOptions) {
             rejectedWidth = undefined;
             return true;
         }
-        const width = auraFlow(layout, options.baseSize).lineWidth;
+        const width = auraFlow(layout, profile.baseSize).lineWidth;
         if (rejectedWidth === width) return false;
         const result = container.setFlowWidth(width);
         rejectedWidth = result.ok ? undefined : width;
@@ -350,7 +393,7 @@ export function useAuraList(this: void, options: AuraListOptions) {
         void initialized?.value;
         const parent = host.value;
         if (parent === undefined || failed) return;
-        const requested = options.groupKeys?.() as OwnedReadonlyArray<string> | undefined;
+        const requested = profile.groupKeys?.() as OwnedReadonlyArray<string> | undefined;
         if (requested !== undefined && requested !== keys && !(isCombatLocked() && combat.value)) {
             if (display !== undefined || building !== undefined) release();
             keys = requested;
@@ -380,10 +423,10 @@ export function useAuraList(this: void, options: AuraListOptions) {
             options.onReady?.(undefined);
             return;
         }
-        const plan = options.plan();
+        const plan = profile.plan();
         const owner = options.owner?.() ?? 0;
-        const layout = options.layout();
-        const place = options.placement();
+        const layout = profile.layout();
+        const place = profile.placement();
         if (display === undefined && canPrepare && !(isCombatLocked() && combat.value)) {
             if (!allowInitialization && options.scheduleInitialization !== undefined) {
                 cancelInitialization ??= options.scheduleInitialization(() => {

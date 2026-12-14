@@ -427,6 +427,44 @@ For a pool of identical lists, keep each list bound to its original host for its
 - `groupKeys()` can select an immutable key array when capabilities change. Reuse its identity. A different array retires the previous registration when unlocked. Use plan rules for temporary visibility changes.
 - `scheduleInitialization(step, live, optionalWork)` may prioritize live work. The optional third getter identifies subsequent group registrations. Each registration runs synchronously, including any batch of button initializers the client requests.
 
+### Sharing aura profiles
+
+Create a profile once in the parent HUD scope. Each row has its own native host and owner revision. The profile shares layout, placement, filtering and the initializer across all members with the same rules.
+
+```tsx
+const buffs = useAuraListProfile({
+    keys: ["all", "combat"],
+    baseSize: 20,
+    available: key => key === "all" || adaptive.value,
+    layout: () => ({ size: iconSize.value, gap: 2, limit: 4, perRow: 4 }),
+    placement: () => ({ origin: "TOPLEFT", grow: ["Right", "Down"] }),
+    plan: () => {
+        const raidOnly = adaptive.value && combat.value;
+        return {
+            filterRevision: 0,
+            rules: {
+                all: { filter: "HELPFUL", enabled: !raidOnly },
+                combat: { filter: "HELPFUL|RAID_IN_COMBAT", enabled: raidOnly },
+            },
+        };
+    },
+    template: initializeBuff,
+});
+
+// In each member scope
+const source = useAuraList({
+    profile: buffs,
+    unit: member.unit,
+    owner: () => member.owner.value,
+    enabled: () => member.present.value,
+});
+return <Aura.List source={source} width={20} height={20} />;
+```
+
+`available` determines which groups must be prepared before combat. If omitted, all keys are prepared unless a custom `groupKeys` getter selects a subset. Enabling a previously unavailable group replaces the registration when unlocked. Prepared keys remain available in their original order for the lifetime of the profile. Use each rule's `enabled` flag to switch groups during combat. Set both flags consistently when changing modes.
+
+The optional `template(button, key)` initializes one native button. Pass an instance-specific `initialize` instead when artwork needs member-local state. Keep member units, eligibility that varies by member, refs, native handles and ownership outside the shared computations. Use separate profiles for distinct sets of filters.
+
 ### Action buttons
 
 Create one dispatcher and one key cache per group of bars during setup. In each button scope bind the visible slot. The optional second getter puts a hidden button to sleep. The owner releases its range checks on disposal.
