@@ -80,11 +80,12 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     const attachBudgetKey = prefix + "attach-budget";
     const earlyAddsKey = prefix + "clear-early-adds";
     const warmKey = prefix + "warm";
+    const warmHost = scope?.frameJobs.batchHost ?? scope?.frameJobs;
     const restoreKey = prefix + "restore";
     const firstPaintKey = prefix + "first-paint";
     // How long a bound slot waits for the view to show its surface before the driver retries it.
     const viewWaitMs = 5000;
-    const pool = createFramePool<Slot>();
+    const pool = createFramePool<Slot>(undefined, "recent");
     let lifetime: RuntimeScope | undefined;
     const slots = ref<OwnedReadonlyArray<Slot>>(ownedArray<Slot>());
     const frames = ownedMap<number, Frame>();
@@ -740,14 +741,14 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         applied = true;
         if (blockedSlots.size > 0 || pendingRestore.size > 0) scheduleSlowRecovery();
         observeDriver();
-        scope?.frameJobs.queue(warmKey, warm, { lane: "idle", label: "Nameplates visual pool" });
+        warmHost?.queue(warmKey, warm, { lane: "idle", label: "Nameplates visual pool", retain: true, warmup: true });
         queueScan();
         return ok(undefined);
     }
 
     function deactivate(this: void): Result<void> {
         applied = false;
-        scope?.frameJobs.cancel(warmKey);
+        warmHost?.cancel(warmKey);
         scope?.frameJobs.cancel(reconcileKey);
         scope?.frameJobs.cancel(attachKey);
         scope?.frameJobs.cancel(attachBudgetKey);

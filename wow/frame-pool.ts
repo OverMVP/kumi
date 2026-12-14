@@ -12,7 +12,7 @@ interface Entry<T> {
 
 /** Register a stable slot once. Keep unavailable or detached visuals outside the ready queue.
  * Only registration allocates entries. Capture generation(id) to validate deferred work. */
-export function createFramePool<T extends object>(this: void, scope?: RuntimeScope) {
+export function createFramePool<T extends object>(this: void, scope?: RuntimeScope, reuse: "fifo" | "recent" = "fifo") {
     const records = ownedMap<number, Entry<T>>();
     let head: Entry<T> | undefined;
     let tail: Entry<T> | undefined;
@@ -68,7 +68,15 @@ export function createFramePool<T extends object>(this: void, scope?: RuntimeSco
         if (entry === undefined || !entry.busy || (expected !== undefined && entry.generation !== expected))
             return false;
         entry.busy = false;
-        if (entry.ready) append(entry);
+        if (entry.ready) {
+            // First mounts keep registration order. Recycled slots can retain costly native children.
+            if (reuse === "recent" && head !== undefined) {
+                entry.next = head;
+                head.previous = entry;
+                head = entry;
+                count++;
+            } else append(entry);
+        }
         return true;
     }
     function clear(this: void) {
