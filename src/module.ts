@@ -2,6 +2,7 @@ import { direct, fail, ok, type Protect, type Result } from "./result";
 import { createServiceProvider, resolveProviders, serviceToken, type CheckedProviders, type ProviderDeclaration,
     type PublicServices, type ServiceExports, type ServiceProvider, type ServiceToken } from "./providers";
 import type { RuntimeScope } from "./runtime";
+import type { ScheduledStore, SchedulingPolicy } from "./scheduling";
 import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
 import type { OwnedReadonlyArray } from "./owned-collections";
 import { createStoreHost, openModuleStores, type AnyStoreFactory, type StoreHost } from "../state/setup-store";
@@ -17,6 +18,7 @@ export interface ModuleInput<Value extends object> extends ServiceToken<Value> {
 }
 
 export interface ModuleDeclaration<Exports extends object> {
+    readonly scheduling?: SchedulingPolicy;
     readonly kind: "module";
     readonly id: string;
     readonly serviceExports?: ServiceExports;
@@ -77,6 +79,8 @@ export interface Module<Exports extends object> {
 
 /** Public metadata for a module declared with @Module. */
 export interface ModuleMetadata extends ModuleUi {
+    /** One policy for this module, or opt in just the selected stores. */
+    readonly scheduling?: SchedulingPolicy | { readonly stores: readonly ScheduledStore[] };
     /** Stable, unique identifier within the addon's module graph. */
     readonly id: string;
     readonly imports?: readonly ModuleDependency<object>[];
@@ -169,9 +173,12 @@ function hostInputs(resolve: ResolveModule, scope?: ResolveModuleScope) {
 
 function createServiceModule<Exports extends ServiceExports>(id: string, imports: readonly ModuleDependency<object>[],
     providers: readonly ProviderDeclaration[], exports: Exports, feature?: boolean,
-    stores?: readonly AnyStoreFactory[], ui?: ModuleUi): ModuleDeclaration<PublicServices<Exports>> {
+    stores?: readonly AnyStoreFactory[], ui?: ModuleMetadata): ModuleDeclaration<PublicServices<Exports>> {
+    const scheduling = ui?.scheduling;
+    const selected = scheduling !== undefined && "stores" in scheduling ? scheduling.stores : undefined;
     return {
         kind: "module",
+        scheduling: scheduling !== undefined && "work" in scheduling ? scheduling : undefined,
         id,
         serviceExports: exports,
         feature,
@@ -216,7 +223,7 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                 const owning = scope();
                 if (!owning.ok) return owning;
                 if (hasStores && storeHost !== undefined) {
-                    const opened = openModuleStores(storeHost, id, owned, owning.value, inject);
+                    const opened = openModuleStores(storeHost, id, owned, owning.value, inject, selected);
                     if (!opened.ok) return opened;
                 }
                 if (ui === undefined) return ok(undefined);
@@ -280,9 +287,13 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
             return fail(`Circular module dependency: ${chain}${hint}`);
         }
 
+        const policy = reference.scheduling;
         let scope: RuntimeScope | undefined;
         function getScope(): Result<RuntimeScope> {
-            scope ??= options?.forkScope();
+            if (scope === undefined) {
+                scope = options?.forkScope();
+                if (scope !== undefined && policy !== undefined) scope.scheduling = policy;
+            }
             return scope?.isActive() === true ? ok(scope) : fail(`Module ${id}: no active module scope is available`);
         }
 

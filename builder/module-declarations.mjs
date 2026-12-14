@@ -7,6 +7,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
     const checker = file === original ? program.getTypeChecker() : undefined;
     const constants = new Map();
     const imports = new Map();
+    const storeSchedules = new Set();
     const markerImports = [];
     const addedImports = new Map();
     const loweredProviders = new Set();
@@ -23,6 +24,13 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
             const clause = node.importClause;
             const bindings = clause?.namedBindings;
             if (!clause || clause.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
+            if (node.moduleSpecifier.text === "@kumi/core") {
+                for (const binding of bindings.elements) {
+                    if (!binding.isTypeOnly && (binding.propertyName ?? binding.name).text === "scheduleStore") {
+                        storeSchedules.add(binding.name.text);
+                    }
+                }
+            }
             const special = bindings.elements.filter(element => markerImport(element) !== undefined);
             if (special.length) {
                 markerImports.push({ node, clause, bindings, special });
@@ -94,7 +102,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         changes.push([start, node.end, source.slice(start, node.end).replace(/[^\r\n]/g, " ")]);
     }
 
-    function validate(node) {
+    function validate(node, fieldPath = "") {
         node = unwrap(node);
         if (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNumericLiteral(node)
             || node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) return;
@@ -103,7 +111,12 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
             return;
         }
         if (ts.isArrayLiteralExpression(node)) {
-            for (const element of node.elements) validate(element);
+            for (const element of node.elements) validate(element, fieldPath + "[]");
+            return;
+        }
+        if (fieldPath === ".scheduling.stores[]" && ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+            && storeSchedules.has(node.expression.text) && node.arguments.length === 2) {
+            for (const argument of node.arguments) validate(argument);
             return;
         }
         if (ts.isObjectLiteralExpression(node)) {
@@ -112,7 +125,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
                 if (!ts.isPropertyAssignment(field) || ts.isComputedPropertyName(field.name)) {
                     error(field, "Use static properties in @Module metadata");
                 }
-                validate(field.initializer);
+                validate(field.initializer, fieldPath + "." + field.name.text);
             }
             return;
         }

@@ -99,7 +99,7 @@ function mountWindow(state: WindowState, owner: RuntimeScope,
         if (!layout.ok) throw new Error(layout.reason);
         return layout.value;
     }, {
-        cssFlow: true, initialLayout: "sync", ...context.theme as OwnedRecord<NativeViewOptions>,
+        cssFlow: true, initialLayout: "sync", ...context.theme as OwnedRecord<NativeViewOptions>, layoutLabel: "addon window",
         completeStagedMount: complete, unprotectedOnly: complete === undefined ? undefined : true,
     });
     if (!mounted.ok) return mounted;
@@ -154,7 +154,7 @@ function installWindowCombat(state: WindowState, events: EventApi): Result<void>
             if (target === undefined) return;
             const opened = openWindow(target);
             if (!opened.ok) return opened;
-        });
+        }, "Next tick / resume addon window");
     });
     return leaving.ok ? ok(undefined) : leaving;
 }

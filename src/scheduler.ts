@@ -1,7 +1,9 @@
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
+import { devBuild } from "./dev-build";
 import { createFrameDriver, createFrameScheduler, type FrameDriver, type FrameLimits, type FrameScheduler } from "./frame-scheduler";
 import type { OwnedReadonlyArray } from "./owned-collections";
 import type { ComputedEquality } from "./reactivity";
+import type { SchedulingPolicy } from "./scheduling";
 
 export type Cancel = (this: void) => void;
 export type Job = (this: void) => void | Failure;
@@ -18,12 +20,14 @@ export interface Scheduler {
     /** @internal Drop a queued reactive task. */
     dequeue: (this: void, task: ReactiveTask) => void;
     /** Runs after pending reactive work and the updates it schedules. */
-    nextTick: (this: void, job: Job) => void;
+    nextTick: (this: void, job: Job, label?: string) => void;
     /** @internal Host rule for comparing the readable payload of two computed results. */
     computedEquals: ComputedEquality;
 }
 
 export interface SchedulerOptions extends FrameLimits {
+    /** Policy inherited by root scopes of a nested runtime. */
+    scheduling?: SchedulingPolicy;
     driver?: FrameDriver;
     /** @internal Host rule for comparing the readable payload of two computed results. */
     computedEquals?: ComputedEquality;
@@ -46,10 +50,10 @@ interface ReactiveCause {
 interface ReactiveBatch {
     readonly order: number;
     pending: number;
-    closed?: { next: ReactiveBatch; callback: Job };
+    closed?: { next: ReactiveBatch; callback: Job; label: string };
 }
 
-const flushJob = { lane: "user" as const, label: "Reactive flush", retain: true };
+const flushJob = { lane: "user" as const, label: "Reactive flush", retain: true, startup: true };
 
 // One protected call reads the running task from here, so tasks pass through protect without a closure each.
 let running: ReactiveTask | undefined;
@@ -63,7 +67,6 @@ function runJob(this: void, task: ReactiveTask): void | Failure {
     return (task[6] as Job)();
 }
 const sameValue: ComputedEquality = (previous, next) => previous === next;
-const tick = { label: "Next tick" };
 const timerJob = { label: "Scheduled timer" };
 const settleLimit = 100;
 const maxCachedCauses = 128;
@@ -125,7 +128,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         while (firstBatch.pending === 0 && firstBatch.closed !== undefined) {
             const closed = firstBatch.closed;
             firstBatch = closed.next;
-            frames.queue(closed, closed.callback, tick);
+            frames.queue(closed, closed.callback, closed);
         }
     }
 
@@ -156,6 +159,8 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     }
 
     function flush(): true | void {
+        const from = head;
+        const driver = options.driver;
         let count = 0;
         let stride = initialBudgetStride;
         let previousBudget = tail - head > stride ? frames.remainingMs() : undefined;
@@ -168,7 +173,12 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
             count++;
             if (count === stride && head < tail) {
                 const remaining = frames.remainingMs();
-                if (remaining <= 0) return true;
+                if (remaining <= 0) {
+                    if (devBuild) {
+                        if (driver?.onJob !== undefined) driver.reactiveSteps = head - from;
+                    }
+                    return true;
+                }
                 // Cheap bindings can still run in groups. Expensive batches need earlier checks.
                 if (previousBudget !== undefined) {
                     const spent = previousBudget - remaining;
@@ -177,6 +187,9 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
                 previousBudget = remaining;
                 count = 0;
             }
+        }
+        if (devBuild) {
+            if (driver?.onJob !== undefined) driver.reactiveSteps = head - from;
         }
         head = 0;
         tail = 0;
@@ -264,10 +277,10 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         };
     }
 
-    function nextTick(job: Job) {
+    function nextTick(job: Job, label = "Next tick") {
         const closed = openBatch;
         openBatch = { order: closed.order + 1, pending: 0 };
-        closed.closed = { next: openBatch, callback: job };
+        closed.closed = { next: openBatch, callback: job, label };
         releaseCallbacks();
     }
 

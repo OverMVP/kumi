@@ -6,6 +6,20 @@ import { transformModuleDeclarations, viteModuleDeclarations } from "./module-de
 
 const load = createRequire(import.meta.url);
 const ts = load("typescript");
+
+test("store scheduling keeps static module metadata and the runtime import", () => {
+    const lower = (schedule, source = "@kumi/core") => transformModuleDeclarations(ts, "raid.ts", `
+        import { Module, ModuleType } from "@kumi/core";
+        import { scheduleStore as useBudget } from "${source}";
+        @Module({ id: "raid", stores: [useRaid], scheduling: { stores: [${schedule}] }, providers: [], exports: {} })
+        class Raid extends ModuleType {}
+    `);
+    const output = lower("useBudget(useRaid, hud.raid)");
+    assert.match(output, /scheduleStore as useBudget/);
+    assert.match(output, /useBudget\(useRaid, hud.raid\)/);
+    assert.throws(() => lower("useBudget(useRaid, readPolicy())"), /Use literals or named references/);
+    assert.throws(() => lower("useBudget(useRaid, hud.raid)", "./other"), /Use literals or named references/);
+});
 const core = `
 declare module "@kumi/core" {
     export interface RuntimeScope { readonly scope: true }

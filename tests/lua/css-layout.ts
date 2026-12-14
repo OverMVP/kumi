@@ -326,8 +326,10 @@ function scrolling() {
                 styleTokens: [{ path: ["overflow"], token: "--overflow", kind: "enum", fallback: "scroll", source: "scroll", values: ["scroll", "hidden"] }] } },
         createElement("div", { height: 20, ref: test.capture("first") }),
         createElement("div", { height: second, ref: test.capture("second") })),
-    ));
+    { layoutLabel: "addon window" }));
     test.drain();
+    check(test.labels.includes("Native layout addon window scroll content") && !test.labels.includes("Native layout"),
+        "Scroll content layout reports its owner separately from the outer window");
     const root = test.get("root");
     const a = test.get("first");
     const b = test.get("second");

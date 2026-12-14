@@ -14,6 +14,8 @@ export interface CastClockOptions {
     view: Frame;
     bar: StatusBar;
     text?: FontString;
+    /** Use a dedicated Kumi bar's OnUpdate slot for readable fallback timing. */
+    ownBarUpdate?: boolean;
     /** Hide the view when a numeric fallback finishes. Defaults to true. */
     hideOnFinish?: boolean;
     /** Called after a numeric fallback finishes and the clock stops. */
@@ -36,21 +38,32 @@ function drains(cast: UnitCast) {
 }
 
 /** Drive the fill natively when WoW supplies a duration, with a readable timing fallback. */
-export function createCastClock(this: void, { view, bar, text, hideOnFinish = true, onFinish, wrapTick, scope = currentScope() }: CastClockOptions) {
+export function createCastClock(this: void, { view, bar, text, ownBarUpdate = false, hideOnFinish = true, onFinish, wrapTick, scope = currentScope() }: CastClockOptions) {
     const clearTimer = (bar as CastBar).ClearTimerDuration;
     const enums = api.Enum;
     const directions = enums?.StatusBarTimerDirection;
     const interpolation = enums === undefined ? undefined : enums.StatusBarInterpolation?.Immediate;
-    const formattedText = text?.SetFormattedText as ((this: FontString, format: string, value: number | SecretValue<number>) => void) | undefined;
+    type Formatter = (this: FontString, format: string, value: number | SecretValue<number>) => void;
+    let formattedText = text?.SetFormattedText as Formatter | undefined;
     let active: ActiveCast | undefined;
     let animation: AnimationGroup | undefined;
     let driver: Frame | undefined;
+    let fallbackTick: CastTick | undefined;
+    let onBar = false;
     let nextTextAt = 0;
     let disposed = false;
 
+    function stopFallback(this: void) {
+        if (onBar) {
+            bar.SetScript("OnUpdate", undefined);
+            onBar = false;
+        }
+        driver?.Hide();
+    }
+
     function pause(this: void) {
         animation?.Stop();
-        driver?.Hide();
+        stopFallback();
     }
 
     function stop(this: void) {
@@ -69,7 +82,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
                 duration as Parameters<StatusBar["SetTimerDuration"]>[0], interpolation, direction);
             if (applied) {
                 active = { kind: "native", cast, showText };
-                driver?.Hide();
+                stopFallback();
                 if (!showText) animation?.Stop();
                 return true;
             }
@@ -118,7 +131,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
     /** @noalloc */
     function tickFallback(this: void) {
         if (active?.kind !== "fallback") {
-            driver?.Hide();
+            stopFallback();
             return;
         }
         const now = api.GetTime();
@@ -134,7 +147,7 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
                 view.Hide();
             } else {
                 active = undefined;
-                driver?.Hide();
+                stopFallback();
             }
             onFinish?.();
         }
@@ -147,11 +160,17 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
     function play(this: void) {
         if (!active || reveal(view.IsVisible()) !== true) return;
         if (active.kind === "fallback") {
-            if (driver === undefined) {
+            if (ownBarUpdate) {
+                if (!onBar) {
+                    fallbackTick ??= wrapTick?.(tickFallback) ?? tickFallback;
+                    bar.SetScript("OnUpdate", fallbackTick);
+                    onBar = true;
+                }
+            } else if (driver === undefined) {
                 driver = createFrame("Frame", undefined, view);
                 driver.SetScript("OnUpdate", wrapTick?.(tickFallback) ?? tickFallback);
             }
-            driver.Show();
+            driver?.Show();
             tickFallback();
         } else if (active.showText && text !== undefined && formattedText !== undefined) {
             tickNative(active.cast);
@@ -163,6 +182,15 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
             }
             if (reveal(animation.IsPlaying()) !== true) animation.Play();
         }
+    }
+
+    function setText(this: void, next?: FontString) {
+        if (disposed || text === next) return;
+        text = next;
+        formattedText = next?.SetFormattedText as Formatter | undefined;
+        nextTextAt = 0;
+        if (next === undefined) animation?.Stop();
+        else play();
     }
 
     const hooks = hookVisibility(view, scope, play, pause);
@@ -185,5 +213,5 @@ export function createCastClock(this: void, { view, bar, text, hideOnFinish = tr
         if (cleanup !== undefined && !cleanup.ok) dispose();
         else unlink = cleanup?.value;
     }
-    return { start, play, stop, dispose };
+    return { start, play, stop, setText, dispose };
 }

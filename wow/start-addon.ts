@@ -4,9 +4,10 @@ import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleIn
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
+import { startupFrames } from "../src/startup";
 import { clock } from "./clock";
 import type { EventApi } from "./contract";
-import { createEventDispatcher, type EventDispatchTiming } from "./event-dispatcher";
+import { createAddonDispatcher, type EventDispatchTiming } from "./event-dispatcher";
 import { rawField } from "./lua-table";
 import { moduleEvents } from "./module-events";
 import { api, reveal } from "./native";
@@ -86,10 +87,17 @@ export function startAddon<Exports extends object>(this: void,
         };
     }
     const registered = modules.resolve(moduleEvents);
-    const events = registered.ok ? registered.value : createEventDispatcher(undefined, options.eventTiming);
+    const immediate = options.phase === "immediate" || reveal(api.IsLoggedIn?.()) === true;
+    const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
+    function firstPaint(this: void, event: string, initialLogin?: unknown, reloadingUi?: unknown) {
+        // A module may first subscribe after login, in time for an ordinary zone transfer.
+        if (event === "PLAYER_ENTERING_WORLD" && reveal(initialLogin) !== true && reveal(reloadingUi) !== true) return;
+        if (scope.isActive() && activation.value?.ok === true) startupFrames(runtime.frameJobs).paint();
+    }
+    const events = registered.ok ? registered.value : createAddonDispatcher(undefined, options.eventTiming,
+        immediate ? undefined : firstPaint);
     const context = { runtime, scope, modules, events };
     installAppUi(runtime, scope, events, options.theme ?? {});
-    const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
 
     function release(failure: Failure): Failure {
         const cleaned = scope.dispose();
@@ -110,7 +118,7 @@ export function startAddon<Exports extends object>(this: void,
         return settled;
     }
 
-    if (options.phase === "immediate" || reveal(api.IsLoggedIn?.()) === true) {
+    if (immediate) {
         const started = activate();
         if (!started.ok) return started;
     } else {

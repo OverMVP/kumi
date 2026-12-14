@@ -1,5 +1,7 @@
 import type { UIElement } from "../src/elements";
+import { devBuild } from "../src/dev-build";
 import type { FrameDriver } from "../src/frame-scheduler";
+import { startupFrames } from "../src/startup";
 import { ownedMap, type OwnedRecord } from "../src/owned-collections";
 import { devViewTiming } from "./dev-mark";
 import { ref, type ReadonlyRef } from "../src/reactivity";
@@ -40,7 +42,8 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     const pixel = ref(physicalPixel(api.UIParent as Frame));
     const key = {};
     // The view's host job comes back with every update burst: keep its entry in the host queue.
-    const updateJob = { label, retain: true };
+    const parent = startupFrames(owner.frameJobs);
+    const updateJob = { label, retain: true, scheduling: owner.scheduling, startup: undefined as typeof parent | undefined };
     let measure = false;
     let flush = false;
     let refreshingInCombat = false;
@@ -61,6 +64,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         owner.frameJobs.cancel(key);
     };
     const driver: FrameDriver = {
+        batchHost: owner.frameJobs.batchHost ?? owner.frameJobs,
         nowMs: frameTiming.nowMs,
         remainingMs: owner.frameJobs.remainingMs,
         start: (_step, delay) => {
@@ -72,7 +76,10 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     // The view's own scheduler runs inside one host job, with the host's per-frame limits.
     const runtime = createRuntime(clock, report, protect, {
         ...host.frameLimits as OwnedRecord<typeof host.frameLimits>, driver, computedEquals: secretSafeEquals,
+        scheduling: owner.scheduling,
     });
+    const child = startupFrames(runtime.frameJobs);
+    updateJob.startup = child;
 
     let profileInner: FrameDriver["onJob"];
     function innerProfiler() {
@@ -83,7 +90,8 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
                 name = label + " / " + job;
                 names.set(job, name);
             }
-            devViewTiming()?.(name, ms);
+            if (job === "Reactive flush") devViewTiming()?.(name, ms, driver.reactiveSteps, options.layoutLabel);
+            else devViewTiming()?.(name, ms);
         };
     }
 
@@ -94,8 +102,9 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         }
         const urgent = flush;
         flush = false;
-        driver.onJob = devViewTiming() === undefined ? undefined : (profileInner ??= innerProfiler());
-        runtime.frameJobs.step(urgent);
+        if (devBuild) driver.onJob = devViewTiming() === undefined ? undefined : (profileInner ??= innerProfiler());
+        if (parent.painting?.()) child.paint();
+        else runtime.frameJobs.step(urgent);
     }
 
     const guarded = createProtectedLayoutUpdate(() => {

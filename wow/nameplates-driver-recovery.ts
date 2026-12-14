@@ -114,7 +114,7 @@ export function createNameplateRecovery(this: void, scope: RuntimeScope | undefi
                 if (rejected.get(host.unit) !== record) return;
                 record.readyToRetry = true;
                 queue();
-            });
+            }, "Next tick / retry plate");
         } else scheduleRecovery(record);
     }
 

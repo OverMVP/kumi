@@ -230,9 +230,13 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
         const inside = ownedArray<TraceSpan>();
         let client = "";
         const marks = ownedArray<string>();
+        const viewMarks = ownedArray<string>();
         for (const item of hooks.recent(begin - 40, t + 1)) {
             if (item.kind === "mark") {
                 if (item.label === "client") client = item.detail;
+                else if (item.label === "inside") {
+                    if (item.t >= begin && viewMarks.length < 2) viewMarks.push(item.detail);
+                }
                 else if (item.t >= begin && marks.length < 2) marks.push(item.label + " " + item.detail);
             } else if (item.t < t && item.t + item.ms >= begin) inside.push(item);
         }
@@ -248,6 +252,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
             parts.push(inside[index]!.kind + " " + inside[index]!.label + " " + plain(inside[index]!.ms));
         }
         for (const mark of marks) parts.push("mark " + mark);
+        for (const detail of viewMarks) parts.push("mark inside " + detail);
         if (client !== "") parts.push("client " + client);
         return { cause, kumiMs, notes: parts.join("; ") };
     }

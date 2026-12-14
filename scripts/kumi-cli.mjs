@@ -102,7 +102,7 @@ function createPackRunner(workspace) {
     const env = { ...process.env, CARGO_TARGET_DIR: target, CARGO_BUILD_JOBS: "1", UV_THREADPOOL_SIZE: "1" };
     const packer = join(target, "debug", process.platform === "win32" ? "kumi-pack.exe" : "kumi-pack");
     let ready = false;
-    return (args) => {
+    return (args, buildMode) => {
         if (!ready) {
             run(
                 "cargo",
@@ -118,7 +118,7 @@ function createPackRunner(workspace) {
                 ...(args.includes("compile") && !args.includes("--sdk-root") ? ["--sdk-root", sdk] : []),
                 ...args,
             ],
-            env,
+            { ...env, KUMI_ADDON_MODE: buildMode ?? "" },
         );
     };
 }

@@ -1,5 +1,8 @@
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
+import type { FrameWork, SchedulingPolicy } from "./scheduling";
+import { ownedMap, type OwnedMap } from "./owned-collections";
+import type { StartupFrames } from "./startup";
 import type { Cancel, Clock } from "./scheduler";
 
 export type FrameLane = "user" | "normal" | "idle";
@@ -10,11 +13,19 @@ export type FrameStep = (this: void) => number | undefined;
 export interface FrameJobOptions {
     lane?: FrameLane;
     label?: string;
+    /** Policy for this kind of recurring work. */
+    work?: FrameWork;
+    /** @internal Timestamp of the oldest unprocessed item, including across continuations. */
+    pending?: { since?: number };
+    /** @internal Scoped jobs inherit their owner's policy. */
+    scheduling?: SchedulingPolicy;
     /** @internal Keep the key's entry after it runs, so a job queued again and again allocates nothing. */
     retain?: boolean;
 }
 
 export interface ScopedFrameJob {
+    /** @internal Clock and deadline of the scheduler that runs this callback. */
+    readonly scheduler?: FrameScheduler;
     schedule(this: void): void;
     cancel(this: void): void;
     queued(this: void): FrameLane | undefined;
@@ -22,14 +33,19 @@ export interface ScopedFrameJob {
 
 /** Reuse one scheduler entry for a recurring job. Disposal releases the key, even between runs. */
 export function createFrameJob(this: void, scope: RuntimeScope, run: FrameJob,
-    options?: Pick<FrameJobOptions, "label" | "lane">): Result<ScopedFrameJob> {
+    options?: Pick<FrameJobOptions, "label" | "lane" | "work" | "pending">): Result<ScopedFrameJob> {
     const key = {};
-    const scheduler = scope.frameJobs;
-    const job = { label: options?.label, lane: options?.lane, retain: true };
+    const scheduler = options?.work !== undefined && scope.scheduling !== undefined
+        ? scope.frameJobs.batchHost ?? scope.frameJobs : scope.frameJobs;
+    const job = {
+        label: options?.label, lane: options?.lane, work: options?.work, pending: options?.pending,
+        scheduling: scope.scheduling, retain: true,
+    };
     const cancel = () => scheduler.cancel(key);
     const cleanup = scope.onDispose(cancel);
     if (!cleanup.ok) return cleanup;
     return ok({
+        scheduler,
         schedule: () => { if (scope.isActive()) scheduler.queue(key, run, job); },
         cancel,
         queued: () => scheduler.queued(key),
@@ -47,6 +63,10 @@ export interface FrameTiming {
 }
 
 export interface FrameDriver extends FrameTiming {
+    /** @internal Nested views can submit policy-controlled data work to the host without moving UI writes. */
+    readonly batchHost?: FrameScheduler;
+    /** @internal Queue entries visited in the latest reactive slice, for the driver's job observer. */
+    reactiveSteps?: number;
     start(this: void, step: FrameStep, delaySeconds: number): Cancel;
     /**
      * Keep stepping this long after the last job before stopping, so the next burst of work reuses the running
@@ -63,6 +83,8 @@ export interface FrameLimits {
 }
 
 export interface FrameScheduler {
+    /** @internal The host shares its budget across sibling data queues. */
+    readonly batchHost?: FrameScheduler;
     /** @internal Frame clock for animations, when supplied by the driver. */
     readonly nowMs?: FrameTiming["nowMs"];
     queue(this: void, key: FrameKey, run: FrameJob, options?: FrameJobOptions): void;
@@ -78,8 +100,11 @@ export interface FrameScheduler {
     inspect(this: void): FrameDiagnostics;
 }
 
-// Eight fields fill one Lua hash part of eight nodes.
+// Only opted-in jobs add fields beyond the eight original queue links and values.
 interface Entry {
+    owner?: FairShare;
+    targetMs?: number;
+    pending?: FrameJobOptions["pending"];
     key: FrameKey;
     run: FrameJob;
     lane: FrameLane;
@@ -91,8 +116,23 @@ interface Entry {
     next: Entry | undefined;
 }
 
+interface FairShare {
+    readonly weight: number;
+    scan: number;
+    pass: number;
+    spent: number;
+}
+
+function laneFor(options?: FrameJobOptions): FrameLane {
+    const priority = options?.work?.priority;
+    if (priority === "urgent") return "user";
+    if (priority === "background") return "idle";
+    return priority ?? options?.lane ?? "normal";
+}
+
 const running = 0;
 const idle = -1;
+const startupPaintBudgetMs = 500;
 
 interface Queue { head?: Entry; tail?: Entry }
 const lanes: readonly FrameLane[] = ["user", "normal", "idle"];
@@ -149,7 +189,9 @@ export function createFrameScheduler(
     const queues: Record<FrameLane, Queue> = { user: {}, normal: {}, idle: {} };
     const byKey = new Map<FrameKey, Entry>();
     // Keys whose entries stay in byKey between runs, and how many entries are queued or running.
-    const retained = new Set<FrameKey>();
+    // Only the SDK's retained reactive/layout jobs and the bridge to a child
+    // view participate in first paint.
+    const retained = new Map<FrameKey, boolean | StartupFrames>();
     let live = 0;
     const now = driver.nowMs ?? (() => 0);
     const maxJobs = Math.max(1, Math.floor(nonnegative(limits.maxJobs, 6)));
@@ -163,6 +205,11 @@ export function createFrameScheduler(
     let due: number | undefined;
     let busy = false;
     let deadline: number | undefined;
+    let sliceEnd: number | undefined;
+    let owners: OwnedMap<SchedulingPolicy, FairShare> | undefined;
+    let scan = 0;
+    let pass = 0;
+    let previousCutoff = 0;
     let nextLane = 0;
     let generation = 0;
     // The step handed to the driver. A new one is made only when an active driver is replaced, so a stale driver
@@ -267,7 +314,8 @@ export function createFrameScheduler(
     }
 
     function remainingMs() {
-        const own = deadline === undefined ? budget() : deadline - now();
+        const end = sliceEnd ?? deadline;
+        const own = end === undefined ? budget() : end - now();
         const parent = driver.remainingMs?.();
         const available = parent !== undefined && (parent < own || Number.isNaN(parent)) ? parent : own;
         return available <= 0 ? 0 : available;
@@ -287,18 +335,90 @@ export function createFrameScheduler(
         secondStart = time;
     }
 
-    function ready(lane: FrameLane, cutoff: number, time: number, waitForIdle: boolean) {
+    function assignOwner(entry: Entry, policy: SchedulingPolicy, options: FrameJobOptions) {
+        owners ??= ownedMap<SchedulingPolicy, FairShare>();
+        let owner = owners.get(policy);
+        if (owner === undefined) {
+            const weight = policy.weight;
+            owner = { weight: weight !== undefined && weight > 0 ? weight : 1, scan: 0, pass: 0, spent: 0 };
+            owners.set(policy, owner);
+        }
+        entry.owner = owner;
+        entry.targetMs = options.work?.targetMs;
+        entry.pending = options.pending;
+    }
+
+    function desiredFinish(entry: Entry) {
+        return entry.targetMs === undefined ? Infinity : (entry.pending?.since ?? entry.queuedAt) + entry.targetMs;
+    }
+
+    // A missed turn takes precedence over new work. Otherwise choose the earliest
+    // desired finish time. Only compare opted-in peers, leaving ordinary jobs in FIFO order.
+    function choose(first: Entry, cutoff: number) {
+        if (first.owner === undefined || first.next === undefined || first.next.order > cutoff) return first;
+        let best = first;
+        let dueAt = desiredFinish(first);
+        let total = 0;
+        let spent = 0;
+        scan++;
+        for (let item: Entry | undefined = first; item !== undefined && item.order <= cutoff; item = item.next) {
+            const owner = item.owner;
+            if (owner === undefined) continue;
+            if (owner.scan !== scan) {
+                owner.scan = scan;
+                if (owner.pass !== pass) {
+                    owner.pass = pass;
+                    owner.spent = 0;
+                }
+                total += owner.weight;
+                spent += owner.spent;
+            }
+            const due = desiredFinish(item);
+            if (best.order > previousCutoff && due < dueAt) {
+                dueAt = due;
+                best = item;
+            }
+        }
+        const selected = best.owner!;
+        if (selected.weight < total) {
+            const time = now();
+            const available = remainingMs();
+            const slice = (available + spent) * selected.weight / total - selected.spent;
+            sliceEnd = time + Math.max(0, Math.min(available, slice));
+        }
+        return best;
+    }
+
+    function ready(lane: FrameLane, cutoff: number, time: number, waitForIdle: boolean, unlimited: boolean) {
         const queue = queues[lane];
         while (queue.head && queue.head.order <= cutoff) {
-            const entry = queue.head;
+            const entry = unlimited || lane === "idle" || queue.head.owner === undefined
+                ? queue.head : choose(queue.head, cutoff);
             remove(entry);
             if (lane !== "idle" || !waitForIdle || time - entry.queuedAt >= idleWait) return entry;
             append(entry);
         }
     }
 
+    function runEntry(entry: Entry) {
+        entry.order = running;
+        const observe = driver.onJob;
+        const started = observe === undefined ? 0 : now();
+        const result = protect(entry.run);
+        if (byKey.get(entry.key) === entry) {
+            if (result.ok && result.value === true) {
+                current.sliced++;
+                append(entry);
+            } else finish(entry);
+        } else if (entry.order === running) entry.order = idle;
+        const failure = result.ok ? result.value : result;
+        if (typeof failure === "object") report(failure, entry.label);
+        if (observe !== undefined) emitTiming(observe, entry.label, started);
+    }
+
     function runFrame(unlimited: boolean) {
         busy = true;
+        pass++;
         const time = now();
         const inCombat = fighting();
         roll(time);
@@ -310,7 +430,7 @@ export function createFrameScheduler(
             let entry: Entry | undefined;
             for (let offset = 0; offset < lanes.length; offset++) {
                 const index = (nextLane + offset) % lanes.length;
-                entry = ready(lanes[index], cutoff, time, waitForIdle);
+                entry = ready(lanes[index], cutoff, time, waitForIdle, unlimited);
                 if (!entry) continue;
                 // Carry the turn across budget boundaries, including a frame spent on one slow job.
                 nextLane = (index + 1) % lanes.length;
@@ -318,20 +438,15 @@ export function createFrameScheduler(
             }
             if (!entry) break;
             count++;
-            entry.order = running;
-            const observe = driver.onJob;
-            const started = observe === undefined ? 0 : now();
-            const result = protect(entry.run);
-            if (byKey.get(entry.key) === entry) {
-                if (result.ok && result.value === true) {
-                    current.sliced++;
-                    append(entry);
-                } else finish(entry);
-            } else if (entry.order === running) entry.order = idle;
-            const failure = result.ok ? result.value : result;
-            if (typeof failure === "object") report(failure, entry.label);
-            if (observe !== undefined) emitTiming(observe, entry.label, started);
+            if (sliceEnd === undefined) runEntry(entry);
+            else {
+                const start = now();
+                runEntry(entry);
+                entry.owner!.spent += now() - start;
+                sliceEnd = undefined;
+            }
         }
+        previousCutoff = cutoff;
         deadline = undefined;
         busy = false;
         if (count > 0) lastWorkAt = time;
@@ -382,14 +497,14 @@ export function createFrameScheduler(
         const jobs: FrameDiagnostics["jobs"][number][] = [];
         for (const lane of lanes) {
             for (let entry = queues[lane].head; entry; entry = entry.next) {
-                jobs.push({ key: entry.key, lane, label: entry.label, waitedMs: time - entry.queuedAt });
+                jobs.push({ key: entry.key, lane, label: entry.label, waitedMs: time - (entry.pending?.since ?? entry.queuedAt) });
             }
         }
         return { jobs, last: snapshotStatistics(last), current: snapshotStatistics(current) };
     }
 
     function queue(key: FrameKey, run: FrameJob, options?: FrameJobOptions) {
-        const lane = options?.lane ?? "normal";
+        const lane = laneFor(options);
         const pending = byKey.get(key);
         if (pending !== undefined && pending.order === idle) {
             // A retained entry between runs queues again in place.
@@ -413,10 +528,14 @@ export function createFrameScheduler(
             const entry: Entry = {
                 key, run, lane, label: options?.label ?? "Frame job", queuedAt: now(), order: 0, previous: undefined, next: undefined,
             };
+            if (options?.scheduling !== undefined) assignOwner(entry, options.scheduling, options);
             // A job queued while its previous entry runs replaces that entry, which then finishes uncounted.
             if (pending === undefined) live++;
             byKey.set(key, entry);
-            if (options?.retain === true) retained.add(key);
+            if (options?.retain === true) {
+                const internal = options as FrameJobOptions & { startup?: true | StartupFrames };
+                retained.set(key, internal.startup ?? false);
+            }
             append(entry);
         }
         wake();
@@ -454,5 +573,51 @@ export function createFrameScheduler(
         return entry.lane;
     }
 
-    return { nowMs: driver.nowMs, queue, cancel, remainingMs, queued, combatChanged: wake, step, inspect, measure };
+    let painting = false;
+    function hasPaint() {
+        if (busy || live === 0) return false;
+        return nextPaint(queues.user, serial) !== undefined || nextPaint(queues.normal, serial) !== undefined;
+    }
+
+    function nextPaint(queue: Queue, cutoff: number) {
+        for (let entry = queue.head; entry !== undefined && entry.order <= cutoff; entry = entry.next) {
+            const target = retained.get(entry.key);
+            if (target === true || (typeof target === "object" && target.hasPaint())) return entry;
+        }
+    }
+
+    // A view can enqueue another layout or invalidate its owner. Respect the
+    // parent's deadline and bound turns even when the frame clock is frozen.
+    function paint() {
+        if (!hasPaint()) return;
+        if (cancelDriver !== undefined) stopWake();
+        const started = now();
+        deadline = started + startupPaintBudgetMs;
+        busy = painting = true;
+        let count = 0;
+        for (let pass = 0; pass < 8; pass++) {
+            const cutoff = serial;
+            const before = count;
+            while (count < 512 && remainingMs() > 0) {
+                const entry = nextPaint(queues.user, cutoff) ?? nextPaint(queues.normal, cutoff);
+                if (entry === undefined) break;
+                remove(entry);
+                count++;
+                runEntry(entry);
+            }
+            if (count === before) break;
+        }
+        busy = painting = false;
+        deadline = undefined;
+        current.ran += count;
+        current.worstMs = Math.max(current.worstMs, now() - started);
+        wake();
+    }
+
+    const frames: StartupFrames = {
+        batchHost: driver.batchHost,
+        nowMs: driver.nowMs, queue, cancel, remainingMs, queued, combatChanged: wake, step, inspect, measure,
+        hasPaint, painting: () => painting, paint,
+    };
+    return frames;
 }

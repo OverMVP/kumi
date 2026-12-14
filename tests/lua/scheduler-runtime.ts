@@ -29,6 +29,23 @@ function checkScopeDisposal() {
     check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
 }
 
+function checkNamedScopeTicks() {
+    const labels: string[] = [];
+    const driver: FrameDriver = { start: () => () => {}, nowMs: () => 0, onJob: label => { labels.push(label); } };
+    const runtime = createRuntime(() => () => {}, undefined, undefined, { driver });
+    const owner = runtime.scope();
+    const child = owner.fork();
+    let runs = 0;
+    owner.nextTick(() => { runs++; }, "Next tick / owner");
+    child.nextTick(() => { runs += 10; }, "Next tick / child");
+    owner.nextTick(() => { runs++; });
+    child.dispose();
+    runtime.frameJobs.step();
+    check(runs === 2 && labels.join(",") === "Next tick / owner,Next tick / child,Next tick",
+        "Scoped callbacks retain their labels and order while disposal still suppresses execution");
+    owner.dispose();
+}
+
 function checkScopeOwnership() {
     const runtime = createRuntime(() => () => {});
     const parent = runtime.scope();
@@ -187,10 +204,16 @@ function checkExpensiveReactiveBatch(cascade: boolean) {
     let now = 0;
     let finished = false;
     const order: number[] = [];
-    const scheduler = createScheduler(() => () => {}, undefined, undefined, {
-        maxJobs: 512,
-        driver: { start: () => () => {}, nowMs: () => now, inCombat: () => true },
-    });
+    let visited = 0;
+    let named = 0;
+    const driver: FrameDriver = {
+        start: () => () => {}, nowMs: () => now, inCombat: () => true,
+        onJob: label => {
+            if (label === "Reactive flush") visited += driver.reactiveSteps ?? 0;
+            if (label === "Next tick / after batch") named++;
+        },
+    };
+    const scheduler = createScheduler(() => () => {}, undefined, undefined, { maxJobs: 512, driver });
     const queueBatch = () => {
         for (let index = 0; index < 24; index++) scheduler.queue(() => {
             order.push(index);
@@ -199,12 +222,13 @@ function checkExpensiveReactiveBatch(cascade: boolean) {
     };
     if (cascade) scheduler.queue(queueBatch);
     else queueBatch();
-    scheduler.nextTick(() => { finished = true; });
+    scheduler.nextTick(() => { finished = true; }, "Next tick / after batch");
     scheduler.frames.step();
     check(order.length === 8 && now === 2 && !finished, "Expensive bindings yield at the combat budget");
     for (let frame = 0; frame < 4; frame++) scheduler.frames.step();
     check(finished && order.length === 24 && order.every((value, index) => value === index),
         "A sliced batch preserves update order and releases nextTick after the last binding");
+    check(named === 1 && visited === (cascade ? 25 : 24), "Each slice counts only its own steps and the named callback runs once");
 }
 
 function checkSteadyDerivedLoad() {
@@ -517,6 +541,7 @@ function checkFaultyFrameObservers() {
 }
 
 checkScopeDisposal();
+checkNamedScopeTicks();
 checkScopeOwnership();
 checkRetainedJobs();
 checkDriverKeepAlive();

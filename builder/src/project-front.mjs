@@ -14,6 +14,7 @@ const entryPath = realpathSync(entry);
 // SDK fixtures compile like an addon. Their ambient `declare` mocks bind to Lua globals.
 const testMode = mode === "test";
 const addon = mode === "addon" || testMode;
+const releaseAddon = mode === "addon" && process.env.KUMI_ADDON_MODE === "release";
 const rootSources = resolve(workspaceRoot, "src");
 const rootEntry = relative(resolve(rootSources, "app"), entryPath);
 const generatedLazyEntry = relative(resolve(workspaceRoot, "build/kumi/plugins"), entryPath);
@@ -477,6 +478,11 @@ function sdkVariable(symbol, name, path) {
     return symbol?.name === name && declaration && ts.isVariableDeclaration(declaration)
         && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === path
         && (declaration.parent.flags & ts.NodeFlags.Const) !== 0 ? declaration : undefined;
+}
+
+// Match the SDK declaration, including aliased imports. Never fold an addon's own devBuild variable.
+function isDevBuild(node) {
+    return ts.isIdentifier(node) && sdkVariable(valueSymbol(node), "devBuild", "src/dev-build.ts") !== undefined;
 }
 
 function readableMetatable(init, fieldCount) {
@@ -2272,6 +2278,7 @@ function expression(node) {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
         || ts.isSatisfiesExpression(node)) return expression(node.expression);
     if (node.kind === K.TrueKeyword || node.kind === K.FalseKeyword) {
+        if (releaseAddon && ts.isVariableDeclaration(node.parent) && isDevBuild(node.parent.name)) return emit("literal", "false");
         return emit("literal", node.kind === K.TrueKeyword ? "true" : "false");
     }
     if (node.kind === K.NullKeyword) return emit("literal", "nil");
@@ -3252,6 +3259,11 @@ function statement(node, predeclared = []) {
         return;
     }
     if (ts.isIfStatement(node)) {
+        if (isDevBuild(node.expression)) {
+            const branch = releaseAddon ? node.elseStatement : node.thenStatement;
+            emit("scoped-block");
+            return branch ? body(branch) : statements([]);
+        }
         emit("if", node.elseStatement ? 1 : 0);
         booleanCondition(node.expression);
         body(node.thenStatement);

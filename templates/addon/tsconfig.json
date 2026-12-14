@@ -13,6 +13,8 @@
         "paths": {
             "@kumi/core": ["./node_modules/__KUMI_PACKAGE__/src/index.ts"],
             "@kumi/state": ["./node_modules/__KUMI_PACKAGE__/state/index.ts"],
+            "kumi/ui": ["./node_modules/__KUMI_PACKAGE__/ui/index.ts"],
+            "@kumi/ui": ["./node_modules/__KUMI_PACKAGE__/ui/index.ts"],
             "@kumi/wow": ["./node_modules/__KUMI_PACKAGE__/wow/index.ts"],
             "@kumi/wow-generated": ["./build/types/wow-api.d.ts"],
             "@kumi/animation": ["./node_modules/__KUMI_PACKAGE__/animation/index.ts"],

@@ -1,5 +1,6 @@
 import { createModuleContainer, defineModule, moduleScope } from "../../src/module";
 import { serviceToken } from "../../src/providers";
+import { ref } from "../../src/reactivity";
 import type { Failure, Result } from "../../src/result";
 import type { Runtime, RuntimeScope } from "../../src/runtime";
 import { createEventDispatcher, type EventDispatcherFrame } from "../../wow/event-dispatcher";
@@ -12,7 +13,7 @@ declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, script: string): (this: void) => void;
 declare function makeEventFrame(this: void): EventDispatcherFrame;
-declare function emit(this: void, event: WoWEvent): void;
+declare function emit(this: void, event: WoWEvent, initialLogin?: boolean, reloadingUi?: boolean): void;
 declare function listening(this: void, event: WoWEvent): number;
 declare function markLoggedIn(this: void): void;
 
@@ -32,9 +33,9 @@ loadstring(`
         return frame
     end
     function CreateFrame(kind) return makeEventFrame() end
-    function emit(event)
+    function emit(event, ...)
         for _, frame in ipairs(frames) do
-            if frame.events[event] then frame:OnEvent(event) end
+            if frame.events[event] then frame:OnEvent(event, ...) end
         end
     end
     function listening(event)
@@ -127,6 +128,46 @@ expect(problems.length === 1 && problems[0] === result, "Deferred failure is rep
 expect(!failed.scope.isActive() && disposals === 4 && listening("PLAYER_REGEN_ENABLED") === 0,
     "Failed activation releases the attempted scope and native subscriptions");
 reject = false;
+// The addon's listeners run after SDK activation on the same event delivery.
+const paint = value(startAddon(AppModule, { driver: {
+    nowMs: () => 0, start: () => () => {},
+}, frameLimits: { maxJobs: 1 } }));
+const signal = ref(0);
+let painted = 0;
+let ticks = 0;
+let normal = 0;
+let idle = 0;
+value(paint.scope.watch(() => signal.value, value => { painted = value; }));
+value(paint.events.on(paint.scope, "PLAYER_LOGIN", () => {
+    signal.value = 1;
+    paint.scope.nextTick(() => { ticks++; });
+    paint.scope.frameJobs.queue("normal", () => { normal++; return true; });
+    paint.scope.frameJobs.queue("idle", () => { idle++; }, { lane: "idle" });
+}));
+value(paint.events.on(paint.scope, "PLAYER_ENTERING_WORLD", () => { signal.value++; }));
+emit("PLAYER_LOGIN");
+expect(painted === 1 && ticks === 0 && normal === 0 && idle === 0, "Login paints without stealing the next frame");
+emit("PLAYER_ENTERING_WORLD", false, true);
+expect(painted === 2 && ticks === 0 && normal === 0 && idle === 0, "First world delivery paints immediately");
+emit("PLAYER_ENTERING_WORLD", false, false);
+expect(painted === 2, "Ordinary zone changes stay asynchronous");
+paint.scope.frameJobs.step();
+expect(painted + ticks + normal + idle === 3, "The original frame limit still applies");
+paint.scope.frameJobs.step(true);
+expect(painted === 3 && ticks === 1 && normal > 0 && idle === 1, "Deferred work remains queued");
+paint.scope.frameJobs.cancel("normal");
+value(paint.dispose());
+
+const delayed = value(startAddon(AppModule, { driver: { nowMs: () => 0, start: () => () => {} } }));
+emit("PLAYER_LOGIN");
+emit("PLAYER_ENTERING_WORLD", true, false);
+value(delayed.scope.watch(() => signal.value, value => { painted = value; }));
+value(delayed.events.on(delayed.scope, "PLAYER_ENTERING_WORLD", () => { signal.value++; }));
+emit("PLAYER_ENTERING_WORLD", false, false);
+expect(painted === 3, "Subscribing late does not turn a transfer into startup");
+delayed.scope.frameJobs.step();
+expect(painted === 4, "A transfer still updates on the normal driver");
+value(delayed.dispose());
 markLoggedIn();
 const late = value(startAddon(AppModule));
 expect(late.activation.value?.ok === true && listening("PLAYER_LOGIN") === 0, "Load on demand starts after login");

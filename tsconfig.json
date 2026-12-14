@@ -38,6 +38,8 @@
       "@kumi/devtools": [
         "./devtools/index.ts"
       ],
+      "kumi/ui": ["./ui/index.ts"],
+      "@kumi/ui": ["./ui/index.ts"],
       "@kumi/wow": [
         "./wow/index.ts"
       ],
@@ -59,11 +61,14 @@
     "translate/**/*.ts",
     "router/**/*.ts",
     "wow/**/*.ts",
+    "ui/**/*.ts",
+    "ui/**/*.tsx",
     "motion/**/*.ts",
     "animation/**/*.ts",
     "devtools/**/*.ts",
     "utils/**/*.ts",
     "tests/**/*.ts",
+    "tests/**/*.tsx",
     "examples/**/*.ts",
     "examples/**/*.tsx"
   ]

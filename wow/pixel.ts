@@ -46,7 +46,7 @@ export function useFramePixel(this: void, readScale: (this: void) => number) {
     function refresh(this: void): void {
         if (frame !== undefined) pixel.value = physicalPixel(frame);
     }
-    function schedule(this: void): void { scope?.nextTick(refresh); }
+    function schedule(this: void): void { scope?.nextTick(refresh, "Next tick / refresh pixels"); }
     function bind(this: void, value?: Pick<Frame, "GetEffectiveScale">): void {
         frame = value;
         refresh();

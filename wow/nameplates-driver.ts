@@ -120,7 +120,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         for (const [unit, removal] of pendingRemovals) confirmRemoval(unit, removal);
         const restored = retryRestores();
         if (rejectedReady || discoveryReady || blockedSlots.size < blocked || pendingRestore.size < restoring) queueRecovery();
-        if (!restored.ok || blockedSlots.size > 0 || pendingRemovals.size > 0) scope?.nextTick(scheduleSlowRecovery);
+        if (!restored.ok || blockedSlots.size > 0 || pendingRemovals.size > 0) scope?.nextTick(scheduleSlowRecovery, "Next tick / plate recovery");
     }
 
     function requestRefresh(unit: string, reason: RefreshReason): void {
@@ -675,7 +675,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         queueAttachments();
         const more = discoveryBacklog.size > 0 || dirtyUnits.size > 0;
         if (failure !== undefined) {
-            if (more) scope?.nextTick(queue);
+            if (more) scope?.nextTick(queue, "Next tick / plate hosts");
             return failure;
         }
         return more;
@@ -871,7 +871,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             if (!confirmRemoval(readable, removal)) {
                 scheduleSlowRecovery();
             }
-        });
+        }, "Next tick / confirm plate removal");
     }
 
     function releaseOnDriverRemove(this: void, unit: unknown) {
