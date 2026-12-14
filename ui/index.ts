@@ -107,3 +107,16 @@ export {
 } from "./scroll";
 export { useScrollArea, attachRowWheel } from "../wow/scroll-controls";
 export { Tabs, Dialog, Accordion, Collapsible, useTabs, useDialog, useAccordion, useCollapsible } from "./disclosure";
+export {
+    Draggable,
+    Resizable,
+    useMove,
+    useDragDrop,
+    useResize,
+    constrainDimension,
+    type DragOptions,
+    type MoveBinding,
+    type MoveOptions,
+    type SizeRange,
+    type ResizeOptions,
+} from "./movement";
