@@ -18,6 +18,8 @@ export interface CastSource {
 export interface CastBarOptions extends UnitCastBarOptions {
     showTime?(this: void): boolean;
     translate?(this: void, key: string): string;
+    /** Prepare the surface after taking an interruption snapshot and before replacing the timer. */
+    beforePaint?(this: void, next?: CastDisplay): void;
     onPaint?(this: void, shown?: CastDisplay): void;
 }
 
@@ -68,7 +70,6 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
     function syncResult(next?: CastDisplay) {
         if (result === undefined) return;
         const interrupted = next?.kind === "result";
-        bar?.SetAlpha(interrupted ? 0 : 1);
         result.SetAlpha(interrupted ? 1 : 0);
         if (interrupted) {
             paintResult(result, next);
@@ -97,21 +98,20 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
             }
         }
         painted = next;
+        options?.beforePaint?.(next);
         syncResult(next);
         if (bar === undefined || clock === undefined) return;
         let shown = next;
-        if (next?.kind === "timed" && clock.start(next.cast)) {
-            clock.play();
+        if (next?.kind === "timed") {
+            if (clock.start(next.cast)) clock.play();
+            else {
+                time?.SetText("");
+                shown = undefined;
+            }
         } else {
             clock.stop();
             time?.SetText("");
-            if (next?.kind === "result") {
-                if (result === undefined) paintResult(bar, next);
-            } else {
-                bar.SetMinMaxValues(0, 1);
-                bar.SetValue(0);
-                shown = undefined;
-            }
+            if (next?.kind === "result" && result === undefined) paintResult(bar, next);
         }
         if (options?.onPaint !== undefined) options.onPaint(reveal(bar.IsVisible()) === true ? shown : undefined);
     }
@@ -156,7 +156,6 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         if (value === bar) return;
         clock?.dispose();
         clock = undefined;
-        if (resultFilled) bar?.SetAlpha(1);
         bar = value;
         if (value === undefined) {
             time?.SetText("");
@@ -185,6 +184,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         if (value === undefined) {
             if (bar !== undefined && next?.kind === "result") paintResult(bar, next);
         } else {
+            if (bar !== undefined && next?.kind === "result") bar.SetValue(0);
             syncResult(next);
         }
     }

@@ -28,8 +28,6 @@ type ActiveCast =
     | { kind: "native"; cast: UnitCast; showText: boolean }
     | { kind: "fallback"; start: number; end: number; drains: boolean; showText: boolean };
 
-type CastBar = StatusBar & { ClearTimerDuration?(this: object): void };
-
 const textInterval = 0.1;
 const secondsFormat = "%.1f";
 
@@ -38,8 +36,19 @@ function drains(cast: UnitCast) {
 }
 
 /** Drive the fill natively when WoW supplies a duration, with a readable timing fallback. */
-export function createCastClock(this: void, { view, bar, text, ownBarUpdate = false, hideOnFinish = true, onFinish, wrapTick, scope = currentScope() }: CastClockOptions) {
-    const clearTimer = (bar as CastBar).ClearTimerDuration;
+export function createCastClock(
+    this: void,
+    {
+        view,
+        bar,
+        text,
+        ownBarUpdate = false,
+        hideOnFinish = true,
+        onFinish,
+        wrapTick,
+        scope = currentScope(),
+    }: CastClockOptions,
+) {
     const enums = api.Enum;
     const directions = enums?.StatusBarTimerDirection;
     const interpolation = enums === undefined ? undefined : enums.StatusBarInterpolation?.Immediate;
@@ -70,7 +79,9 @@ export function createCastClock(this: void, { view, bar, text, ownBarUpdate = fa
         if (disposed) return;
         active = undefined;
         pause();
-        if (clearTimer) protectNative(clearTimer, bar);
+        // A manual value takes the bar off the previous duration, including on detach.
+        bar.SetMinMaxValues(0, 1);
+        bar.SetValue(0);
     }
 
     function start(this: void, cast: UnitCast, showText = true) {
@@ -78,9 +89,15 @@ export function createCastClock(this: void, { view, bar, text, ownBarUpdate = fa
         const { duration } = cast;
         if (bar.SetTimerDuration && (isSecret(duration) || duration !== undefined)) {
             const direction = drains(cast) ? directions?.RemainingTime : directions?.ElapsedTime;
-            const [applied] = protectNative(bar.SetTimerDuration, bar,
-                duration as Parameters<StatusBar["SetTimerDuration"]>[0], interpolation, direction);
+            const [applied] = protectNative(
+                bar.SetTimerDuration,
+                bar,
+                duration as Parameters<StatusBar["SetTimerDuration"]>[0],
+                interpolation,
+                direction,
+            );
             if (applied) {
+                if (bar.SetToTargetValue) protectNative(bar.SetToTargetValue, bar);
                 active = { kind: "native", cast, showText };
                 stopFallback();
                 if (!showText) animation?.Stop();
@@ -96,7 +113,6 @@ export function createCastClock(this: void, { view, bar, text, ownBarUpdate = fa
         stop();
         active = { kind: "fallback", start: start / 1000, end: end / 1000, drains: drains(cast), showText };
         nextTextAt = 0;
-        bar.SetMinMaxValues(0, 1);
         return true;
     }
 
@@ -106,7 +122,9 @@ export function createCastClock(this: void, { view, bar, text, ownBarUpdate = fa
         formattedText!.call(text!, secondsFormat, duration.GetRemainingDuration());
     }
 
-    function readEnd(duration: Duration) { return reveal(duration.GetEndTime()); }
+    function readEnd(duration: Duration) {
+        return reveal(duration.GetEndTime());
+    }
 
     /** @noalloc */
     function tickNative(this: void, cast: UnitCast) {
