@@ -10,6 +10,8 @@ const ts = require("typescript");
 const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets, fragments] = process.argv.slice(2);
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
+const { nativeLeaves } = await import(pathToFileURL(resolve(sdkRoot, "builder/native-jsx.mjs")).href);
+const nativeCalls = new WeakMap();
 const entryPath = realpathSync(entry);
 // SDK fixtures compile like an addon. Their ambient `declare` mocks bind to Lua globals.
 const testMode = mode === "test";
@@ -2261,6 +2263,15 @@ function jsx(node) {
             if (child.expression) children.push(child.expression);
         } else children.push(child);
     }
+    const leaf = nativeCalls.get(node);
+    if (leaf !== undefined) {
+        emit("call", 3);
+        emit("ref", leaf.helper);
+        expression(opening.tagName);
+        jsxProps(opening.attributes.properties);
+        emit("literal", leaf.plain ? "true" : "false");
+        return;
+    }
     emit("call", 2 + children.length);
     jsxFactory(automatic?.factory ?? pragma("jsx", "factory") ?? options.jsxFactory, node, true);
     if (fragment) jsxFactory(automatic?.fragment ?? pragma("jsxfrag", "factory") ?? options.jsxFragmentFactory, node);
@@ -3728,6 +3739,20 @@ async function visit(file, origin) {
         }
         for (const [operation, name, ...operands] of imports) {
             emit(operation, fragments ? identifier(name) : name, ...operands);
+        }
+        const factory = kumiJsxFactories.get(file.fileName)?.factory ?? jsxPragma(file, "jsx", "factory") ?? options.jsxFactory;
+        const leaves = nativeLeaves(ts, checker, file, factory, declaration =>
+            relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/"));
+        const helpers = new Map();
+        for (const [node, { spec, plain }] of leaves) {
+            const id = ids.get(realpathSync(resolve(sdkRoot, spec.file)));
+            if (id === undefined) continue;
+            if (!helpers.has(spec)) {
+                const name = `b${++unique}`;
+                emit("import", name, id, text(spec.helper));
+                helpers.set(spec, name);
+            }
+            nativeCalls.set(node, { helper: helpers.get(spec), plain });
         }
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
         for (const node of file.statements) {

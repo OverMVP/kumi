@@ -3,6 +3,7 @@ import { createElement, type NativeIntrinsicElements, type ElementRef } from "..
 import { currentScope, watch } from "../src/reactive-scope";
 import { renderHealthReading, renderUnitHealthTextSlot } from "../wow/unit-health-text";
 import type { UnitHealthSource } from "../wow/unit";
+import { attachMediaReads, finishLeaf, leafProps, markMediaReads } from "./native-leaf";
 
 export interface UnitHealthProps extends Omit<
     NativeIntrinsicElements["statusbar"],
@@ -13,14 +14,24 @@ export interface UnitHealthProps extends Omit<
 
 /** One native bar. Layout, texture, masks and optional smoothing belong to the caller. */
 export function UnitHealth(input: UnitHealthProps) {
-    const { unit, ...props } = input as OwnedRecord<UnitHealthProps>;
-    // Rest already made a private copy. Populate it in place once at mount.
-    const bar: Partial<NativeIntrinsicElements["statusbar"]> = props;
+    return healthBar(input);
+}
+
+/** @internal Named SDK import, with fresh JSX props. */
+export function jsxUnitHealth(component: typeof UnitHealth, input: UnitHealthProps, plain: boolean) {
+    if (component !== UnitHealth) return createElement(component, input);
+    const mark = markMediaReads();
+    return attachMediaReads(healthBar(input, plain), mark);
+}
+
+function healthBar(input: UnitHealthProps, plain?: boolean) {
+    const { unit } = input;
+    const bar: Partial<NativeIntrinsicElements["statusbar"]> = leafProps(input, "unit", plain);
     bar.min = 0;
     bar.max = unit.maxHealth;
     bar.value = unit.health;
     bar.resetKey = unit.resetKey;
-    return createElement("statusbar", bar as NativeIntrinsicElements["statusbar"]);
+    return finishLeaf("statusbar", bar as NativeIntrinsicElements["statusbar"], plain);
 }
 
 export interface UnitHealthTextProps extends Omit<

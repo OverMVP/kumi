@@ -2287,12 +2287,14 @@ export function mountNative(parent: FrameParent, runtime: Runtime, render: (this
 
 /** @internal Initialize native-owned aura art without retaining observers for its initial writes. */
 export function mountNativeArtwork(this: void, parent: FrameParent, runtime: Runtime,
-    render: (this: void, scope: RuntimeScope) => UIElement, options?: Omit<NativeViewOptions, "bindings" | "regionsOnly">) {
-    return mountNativeView(parent, runtime, render, { ...options as OwnedRecord<NativeViewOptions> | undefined, regionsOnly: "native-owned" }, true);
+    render: (this: void, scope: RuntimeScope) => UIElement, options?: Omit<NativeViewOptions, "bindings" | "regionsOnly">,
+    prepared?: { tree?: UIElement }) {
+    return mountNativeView(parent, runtime, render, { ...options as OwnedRecord<NativeViewOptions> | undefined, regionsOnly: "native-owned" },
+        prepared ?? true);
 }
 
 function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
-    options?: NativeViewOptions, snapshotArtwork = false) {
+    options?: NativeViewOptions, snapshotArtwork: boolean | { tree?: UIElement } = false) {
     if (options?.unprotectedOnly === true && options.regionsOnly) return fail("Combat-updating views require an owned root");
     const requestedLayer = options?.rootLayer;
     const checkedLayer = requestedLayer === undefined ? undefined : readRootLayer(requestedLayer);
@@ -2305,8 +2307,10 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
     const initialStages = complete === undefined || initial === undefined ? undefined : stageInitialView(scope, initial, complete);
     let mountedTree = false;
     const result = withReactiveScope(scope, () => {
-        const mark = markMediaReads();
-        let tree = attachMediaReads(render(scope), mark);
+        const prepared = typeof snapshotArtwork === "object" ? snapshotArtwork : undefined;
+        const cached = prepared?.tree;
+        const mark = cached === undefined ? markMediaReads() : 0;
+        let tree = cached ?? attachMediaReads(render(scope), mark);
         const mountedOptions: MountOptions = { ...options as OwnedRecord<NativeViewOptions> | undefined,
             newEventScope: () => runtime.scope(), stageInitialLayout: initial?.stage, initialStages };
         if (manual !== undefined) mountedOptions.manualControl = (owner, nested) => {
@@ -2324,7 +2328,7 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
                 return fail("Native root layer, scale and backdrop require a frame root");
             }
             const nativeOwned = options.regionsOnly === "native-owned";
-            if (!isNativeRegionTree(tree, nativeOwned)) return fail(nativeOwned
+            if (cached === undefined && !isNativeRegionTree(tree, nativeOwned)) return fail(nativeOwned
                 ? "Native-owned region mounts require passive artwork"
                 : "Native region mounts accept only text, images and fragments");
             if (!accessibleLayerRegion(parent)) return fail("Native region mounts require an accessible frame parent");
@@ -2335,12 +2339,14 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
             const theme = rootStyleEnvironment(options.theme);
             let bindings = owner;
             if (snapshotArtwork && (tree.kind !== "fragment" || (tree.children as NativeChildren).length !== 0)
-                && options.frame === undefined && options.text === undefined && !artworkNeedsLiveMount(tree)) {
+                && options.frame === undefined && options.text === undefined && (cached !== undefined || !artworkNeedsLiveMount(tree))) {
                 bindings = artworkBindings(owner);
                 mountedOptions.skipArtworkNodes = true;
             }
             const failure = mountChild(frame, tree, bindings, mountedOptions, { scope: bindings }, undefined, theme);
             if (failure !== undefined) return failure;
+            // Keep the passive description only. Regions and snapshots belong to each native button.
+            if (prepared !== undefined && mountedOptions.skipArtworkNodes && cached === undefined) prepared.tree = tree;
             mountedTree = true;
             return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
         }

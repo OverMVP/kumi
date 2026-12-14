@@ -1,0 +1,157 @@
+import { createElement, createRuntime, Fragment, ref, type UIElement } from "@kumi/core";
+import { Aura as Parts } from "kumi/ui";
+import { mountAuraButton, prepareAuraButton, type AuraButtonRegions } from "../../wow/aura-view";
+import type { AuraButton } from "../../wow/aura-container";
+import type { Texture } from "../../wow/frames";
+import { installAppUi } from "../../wow/app-ui";
+import { createEvents } from "../../wow/events";
+import { protect } from "../../wow/protect";
+
+declare function error(this: void, message: string): never;
+declare function print(this: void, message: string): void;
+declare function loadstring(this: void, source: string): (this: void) => void;
+declare function button(this: void): AuraButton;
+declare function verify(this: void, owner: AuraButton, icon: Texture | undefined, width: number): void;
+declare function cost(this: void, run: (this: void) => void): number;
+
+loadstring(`
+local methods = {}
+local mt = {__index=methods}
+local function noop() end
+function button() return setmetatable({}, mt) end
+function CreateFrame(kind, name, parent)
+    return setmetatable({parent=parent}, mt)
+end
+function methods:CreateTexture() return CreateFrame(nil,nil,self) end
+methods.CreateFontString = methods.CreateTexture
+function methods:IsForbidden() return false end
+function methods:IsProtected() return false,false end
+function methods:SetWidth(w) self.width=w end
+function methods:SetSize(w,h) self.width=w end
+function methods:SetIcon(t) self.icon=t end
+function methods:SetApplicationCount(t) self.stacks=t end
+function methods:SetDurationCooldown(t) self.swipe=t end
+function methods:SetDurationText(t) self.clock=t end
+function methods:SetMouseMotionEnabled(on) self.hover=on end
+function methods:SetMouseClickEnabled(on) self.click=on end
+methods.EnableMouse=noop
+methods.ClearAllPoints=noop
+methods.SetPoint=noop
+methods.SetHeight=noop
+methods.SetText=noop
+methods.SetTexture=noop
+methods.SetFrameLevel=noop
+methods.SetAllPoints=noop
+function methods:GetFrameLevel() return 1 end
+function verify(b,icon,w)
+    assert(icon and b.icon==icon and b.icon.width==w and b.width==20)
+    assert(b.icon.parent==b and b.swipe.parent==b and b.clock.parent==b and b.stacks.parent==b)
+    assert(b.stacks~=b.clock and b.hover==false and b.click==false)
+end
+function cost(run)
+    for i=1,10 do run() end
+    collectgarbage("collect")
+    collectgarbage("stop")
+    local before=collectgarbage("count")
+    for i=1,100 do run() end
+    local delta=collectgarbage("count")-before
+    collectgarbage("restart")
+    return delta
+end
+`)();
+
+const runtime = createRuntime(() => () => {}, failure => error(failure.reason), protect);
+const scope = runtime.scope();
+installAppUi(runtime, scope, createEvents(() => () => {}), {} as Parameters<typeof installAppUi>[3]);
+const width = ref(17);
+const layout = { width: 20, height: 20, tooltip: "hidden" } as const;
+interface Capture { icon?: Texture; cleared?: boolean; reject?: boolean }
+let renders = 0;
+function art(aura: AuraButtonRegions, current: () => Capture) {
+    renders++;
+    return <>
+        <Parts.Icon aura={aura} width={width} height={20} ref={texture => {
+            if (texture === undefined) current().cleared = true;
+            else if (current().reject) error("rejected icon");
+            else current().icon = texture;
+        }} />
+        <Parts.Cooldown aura={aura} />
+        <Parts.Stacks aura={aura} />
+        <Parts.Duration aura={aura} />
+    </>;
+}
+const prepared = prepareAuraButton<Capture>(layout, art);
+const first = button();
+const before: Capture = {};
+function apply(owner: AuraButton, target: Capture) {
+    const result = prepared(owner, target);
+    if (!result.ok) error(result.reason);
+    if (!target.cleared) error("Native ownership requires cleared refs");
+    verify(owner, target.icon, width.value);
+}
+apply(first, before);
+width.value = 19;
+const rejected = prepared(button(), { reject: true });
+if (rejected.ok || !rejected.reason.includes("rejected icon")) error("Must propagate ref failures");
+apply(button(), {});
+verify(first, before.icon, 17);
+if (renders !== 1) error("Expected one passive template across buttons");
+
+let queried = 0;
+const withNode = prepareAuraButton<Capture>(layout, (aura, current) => {
+    queried++;
+    return <>
+        <Parts.Icon aura={aura} width={20} height={20} nodeRef={node => {
+            if (node?.native !== undefined) current().icon = node.native;
+        }} />
+        <Parts.Stacks aura={aura} />
+        <Parts.Duration aura={aura} />
+    </>;
+});
+const a: Capture = {}, b: Capture = {};
+const mountedA = withNode(button(), a);
+if (!mountedA.ok) error(mountedA.reason);
+const mountedB = withNode(button(), b);
+if (!mountedB.ok) error(mountedB.reason);
+if (queried !== 2) error("Logical nodes must mount afresh");
+if (a.icon === undefined || b.icon === undefined || a.icon === b.icon) error("Logical nodes must have independent regions");
+
+const original = Parts.Icon;
+let calls = 0;
+const regions: AuraButtonRegions = { icon: () => {}, count: () => {}, duration: () => {}, cooldown: () => {} };
+function replacement(input: Parameters<typeof original>[0]) {
+    calls++;
+    return original(input);
+}
+const local: typeof Parts = { ...Parts, Icon: replacement };
+const localTree: UIElement = <local.Icon aura={regions} />;
+Parts.Icon = replacement;
+const replaced: UIElement = <Parts.Icon aura={regions} />;
+Parts.Icon = original;
+if (calls !== 2 || localTree.kind !== "texture" || replaced.kind !== "texture") error("Shadowed SDK members must run");
+const borrowed = { aura: regions, width: 18 };
+const spread: UIElement = <Parts.Icon {...borrowed} key="one" />;
+if (spread.key !== "one" || borrowed.aura !== regions) error("Spread and key fallback lost input");
+let getterReads = 0;
+const dynamic: UIElement = <Parts.Icon aura={regions} width={() => { getterReads++; return width.value; }} />;
+if (dynamic.kind !== "texture" || typeof dynamic.props.width !== "object" || getterReads !== 0 ||
+    dynamic.props.width.value !== 19) error("A getter must remain a lazy binding");
+const styled: UIElement = <Parts.Icon aura={regions} className={{ className: "icon", opacity: 0.8 }} />;
+if (styled.kind !== "texture" || styled.props.style?.opacity !== 0.8 ||
+    styled.props.className !== "icon") error("The static path must resolve the style class");
+const fast = () => <Parts.Icon aura={regions} width={18} />;
+const regular = () => createElement(original, { aura: regions, width: 18 });
+const direct = cost(fast);
+const generic = cost(regular);
+if (direct >= generic) error("Specialized JSX must allocate less than generic JSX");
+const reuse = cost(() => apply(button(), {}));
+const rebuild = cost(() => {
+    const target: Capture = {};
+    const owner = button();
+    const result = mountAuraButton(owner, layout, aura => art(aura, () => target));
+    if (!result.ok) error(result.reason);
+    verify(owner, target.icon, width.value);
+});
+if (reuse >= rebuild) error("Reusing the static descriptor must reduce allocations");
+scope.dispose();
+print("Lua 5.1 KiB / 100: generic " + generic + ", direct " + direct + ", one-shot " + rebuild + ", prepared " + reuse);

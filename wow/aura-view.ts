@@ -1,7 +1,7 @@
 import type { ElementRef, UIElement } from "../src/elements";
 import { fail, ok } from "../src/result";
 import { appContext } from "./app-ui";
-import { bindAuraDispelTexture, type AuraDispelTextureOptions, configureAuraMouse } from "./aura-button";
+import { bindAuraDispelTexture, type AuraDispelTextureOptions, type AuraTooltipMode, configureAuraMouse } from "./aura-button";
 import type { AuraButton } from "./aura-container";
 import { bindAuraDurationText, bindAuraStackText, type AuraDurationTextOptions } from "./aura-countdown";
 import type { FontString, FrameMap, Texture } from "./frames";
@@ -24,36 +24,74 @@ export interface AuraButtonLayout {
     readonly optionalLabels?: boolean;
     readonly count?: false;
     readonly duration?: false | AuraDurationTextOptions;
+    readonly tooltip?: AuraTooltipMode;
 }
 
 /** Mount static JSX regions before Blizzard binds and restricts the button. */
 export function mountAuraButton(this: void, button: AuraButton, size: number | AuraButtonLayout,
     render: (this: void, regions: AuraButtonRegions) => UIElement) {
-    const context = appContext();
-    if (context === undefined) return fail("Aura buttons require a running addon");
+    return createInitializer<undefined>(size, render)(button, undefined);
+}
+
+/**
+ * Prepare one immutable JSX shape for repeated synchronous native initializers.
+ * Render must be pure and independent of per-button data. Read current() only
+ * in ref callbacks. Use mountAuraButton for dynamic trees or setup hooks.
+ */
+export function prepareAuraButton<T extends object>(this: void, size: number | AuraButtonLayout,
+    render: (this: void, regions: AuraButtonRegions, current: (this: void) => T) => UIElement) {
+    return createInitializer<T>(size, render, {});
+}
+
+function createInitializer<T>(size: number | AuraButtonLayout,
+    render: (this: void, regions: AuraButtonRegions, current: (this: void) => T) => UIElement, prepared?: { tree?: UIElement }) {
     const layout: AuraButtonLayout = typeof size === "number" ? { width: size, height: size } : size;
     const { width, height } = layout;
-    if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) return fail("Invalid aura button size");
-    const sized = protect(() => button.SetSize(width, height));
-    if (!sized.ok) return sized;
+    let active = false;
+    let current: T | undefined;
     let dispel: Texture | undefined;
     let style: AuraDispelTextureOptions | undefined;
     let icon: Texture | undefined;
     let count: FontString | undefined;
     let duration: FontString | undefined;
     let cooldown: FrameMap["Cooldown"] | undefined;
-    const mounted = mountNativeArtwork(button, context.runtime, () => render({
+    const capture: AuraButtonRegions = {
         dispel: (region, options) => { dispel = region; style = options; },
         icon: region => { icon = region; },
         count: region => { count = region; },
         duration: region => { duration = region; },
         cooldown: region => { cooldown = region; },
-    }), context.theme);
-    if (!mounted.ok) return mounted;
-    const image = icon, stack = count, border = dispel, clock = duration, swipe = cooldown;
-    // Stop JSX bindings while the regions are still readable. Native updates own them from here.
-    const stopped = mounted.value.dispose();
-    if (!stopped.ok) return stopped;
+    };
+    const read = () => current as T;
+    const build = () => render(capture, read);
+    return (button: AuraButton, target: T) => {
+        const context = appContext();
+        if (context === undefined) return fail("Aura buttons require a running addon");
+        if (active) return fail("Cannot reenter an aura initializer");
+        if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) return fail("Invalid aura button size");
+        const sized = protect(() => button.SetSize(width, height));
+        if (!sized.ok) return sized;
+        active = true;
+        current = target;
+        const mounted = mountNativeArtwork(button, context.runtime, build, context.theme, prepared);
+        const image = icon, stack = count, border = dispel, clock = duration, swipe = cooldown, options = style;
+        // Clear JSX refs before handing the saved handles to the native owner.
+        const stopped = mounted.ok ? mounted.value.dispose() : mounted;
+        active = false;
+        current = undefined;
+        icon = undefined;
+        count = undefined;
+        dispel = undefined;
+        duration = undefined;
+        cooldown = undefined;
+        style = undefined;
+        if (!stopped.ok) return stopped;
+        return bindRegions(button, layout, image, stack, border, clock, swipe, options);
+    };
+}
+
+function bindRegions(button: AuraButton, layout: AuraButtonLayout, image?: Texture, stack?: FontString, border?: Texture,
+    clock?: FontString, swipe?: FrameMap["Cooldown"], style?: AuraDispelTextureOptions) {
     const setIcon = layout.icon === false ? undefined : button.SetIcon;
     const setCooldown = swipe === undefined ? undefined : button.SetDurationCooldown;
     if (layout.icon !== false && (image === undefined || setIcon === undefined)) return fail("Aura button icon region is unavailable");
@@ -77,5 +115,5 @@ export function mountAuraButton(this: void, button: AuraButton, size: number | A
         if (!stackBound.ok) return stackBound;
     }
     const clockBound = clock === undefined || layout.duration === false ? ok(undefined) : bindAuraDurationText(button, clock, layout.duration);
-    return clockBound.ok ? configureAuraMouse(button, "shown") : clockBound;
+    return clockBound.ok ? configureAuraMouse(button, layout.tooltip ?? "shown") : clockBound;
 }
