@@ -507,3 +507,7 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 ### Scrolling and carousels
 
 `useVirtualList` exposes a bounded set of stable row slots for fixed-height content. Bind `height`, `spacer`, `onScroll` and `at(slot)` to `VirtualList.Viewport`, `Content`, `Spacer` and your own rows. `useScrollArea` measures an existing slot and content. `useCarousel` separates browsing from selection and supports either axis through your layout. Attach `bind` to `Carousel.Root` for the wheel or call `move` directly.
+
+### Tabs and dialogs
+
+`useTabs` pairs each trigger with a controlled panel and skips repeated selections. `useCollapsible` controls independent sections and `useAccordion` controls a single selection. Pass `useDialog(open, onClose)` to `Dialog.Root` and `Dialog.Close`. Supply `shown` while animating the exit. Escape requires a close handler and outside clicks require opt-in.
