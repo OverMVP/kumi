@@ -406,3 +406,17 @@ For pooled nameplates, create one `createUnitCastController(scope, readUnit)` pe
 ### Aura processing
 
 Use `createAuraContainer(parent, { ...options, processAura: true })` for Blizzard classification metadata before candidate selection. Call `setProcessingPolicy(enabled)` before rebinding when switching modes. Clients without the policy API keep ordinary group filters. Classification alone does not reproduce CompactUnitFrame rendering.
+
+### Aura lists
+
+Use one source per host in setup. The client owns incremental updates, sorting and secret aura values. Artwork mounts once per native button. Include an icon and add optional Stacks, Duration, Cooldown or DispelBorder regions in your own composition.
+
+```tsx
+const debuffs = useUnitAuras("target", {
+    filter: "HARMFUL", size: 20, limit: 6, gap: 2,
+    render: aura => <Aura.Icon aura={aura} width={20} height={20} />,
+})
+return <Aura.List source={debuffs} width={130} height={20} />
+```
+
+For recycled tokens, supply a getter and an owner revision. For multiple groups, pass stable keys, immutable rules, layout and placement to `useAuraList`. Change filterRevision on filter or processing changes, sortRevision on sort changes. Keep limits and line breaks stable between changes. The host owns the scale relative to baseSize.
