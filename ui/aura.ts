@@ -1,7 +1,7 @@
 import { mergeRefs, type NativeIntrinsicElements, type UIElement } from "../src/elements";
 import { derived } from "../src/reactivity";
 import { attachMediaReads, fallbackLeaf, finishLeaf, leafProps, markMediaReads } from "./native-leaf";
-import type { AuraDispelTextureOptions } from "../wow/aura-button";
+import type { AuraDispelTextureOptions, PreparedAuraAnimation } from "../wow/aura-button";
 import type { AuraCandidateFilters, AuraGroupSort } from "../wow/aura-container";
 import { useAuraList, type AuraListPlacement, type AuraUnitBinding } from "../wow/aura-list";
 import { mountAuraButton, type AuraButtonRegions } from "../wow/aura-view";
@@ -51,7 +51,7 @@ export type AuraLabelProps = Part & Omit<NativeIntrinsicElements["text"], "child
 export type AuraIconProps = Part & Omit<NativeIntrinsicElements["texture"], "src">;
 export type AuraCooldownProps = Part & Omit<NativeIntrinsicElements["cooldown"], "value" | "deferMount">;
 export type AuraDispelProps = Part &
-    NativeIntrinsicElements["texture"] & { readonly dispelOptions?: AuraDispelTextureOptions };
+    NativeIntrinsicElements["texture"] & { readonly dispelOptions?: AuraDispelTextureOptions; readonly shownAnimation?: PreparedAuraAnimation };
 
 function list(input: AuraListProps, plain?: boolean) {
     const { source, ref } = input;
@@ -81,10 +81,10 @@ function cooldown(input: AuraCooldownProps, plain?: boolean) {
     return finishLeaf("cooldown", props, plain);
 }
 function border(input: AuraDispelProps, plain?: boolean) {
-    const { aura, dispelOptions, ref } = input;
-    const props: NativeIntrinsicElements["texture"] = leafProps(input, "aura", plain, "dispelOptions");
+    const { aura, dispelOptions, shownAnimation, ref } = input;
+    const props: NativeIntrinsicElements["texture"] = leafProps(input, "aura", plain, "dispelOptions", "shownAnimation");
     props.ref = (region) => {
-        aura.dispel?.(region, dispelOptions);
+        aura.dispel?.(region, dispelOptions, shownAnimation);
         ref?.(region);
     };
     return finishLeaf("texture", props, plain);

@@ -35,6 +35,30 @@ Use a stable callback that reads the latest state. Return a failure to report a 
 
 Native layout roots retain their layout and repair jobs. Each root reuses a workspace for boxes and measured geometry, discards surplus nodes after a smaller solve and releases references to native measurement callbacks. The public `solveLayout` still returns an independent result. Reusing the workspace trades a higher steady memory footprint for less garbage on repeated solves.
 
+## Preparing repeated views
+
+Create one queue in the scope that owns the pool. Hand its schedule function to all the lists in that pool.
+
+```ts
+import { createPreparationQueue, currentScope } from "@kumi/core";
+import { useCombat, useEvent } from "@kumi/wow";
+
+const combat = useCombat();
+const rows = createPreparationQueue(currentScope(), {
+    label: "Prepare raid rows",
+    blocked: () => combat.value,
+    limit: 6,
+});
+useEvent("PLAYER_REGEN_ENABLED", rows.resume);
+// Pass scheduleInitialization: rows.schedule to useAuraList.
+```
+
+The default limit is one distinct step per scheduler pass. The deadline can stop a pass sooner. Returning `true` keeps a step for the next pass. Scheduling the same function twice shares one entry. Use its cancellation callback to retire it. `cancel()` clears the queue and `pending()` counts outstanding entries. Scope disposal cancels everything.
+
+Use `active` to reject registrations while a feature is inactive. Use `blocked` to retain pending work without polling. Call `resume()` after the blocker clears. The queue checks both conditions between steps. Keep the actual protected operations guarded too. One synchronous step can exceed the remaining time.
+
+By default work runs in registration order. For pooled plates, `prioritizeLive: true` selects visible primary work, then visible optional work, then spare slots using the two getters passed to `schedule`. Enable `warmup` only for work that may use spare startup passes.
+
 ## Sharing the frame budget
 
 Set `frameLimits` once at startup. The default time budget is 2 ms in combat and 4 ms outside combat.

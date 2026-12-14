@@ -1,3 +1,5 @@
+import { configureAnimations, presets } from "../../animation";
+import { prepareAuraAnimation } from "../../wow/aura-button";
 import { createElement, createRuntime, Fragment, ref, type UIElement } from "@kumi/core";
 import { Aura as Parts } from "kumi/ui";
 import { mountAuraButton, prepareAuraButton, type AuraButtonRegions } from "../../wow/aura-view";
@@ -40,6 +42,9 @@ methods.SetPoint=noop
 methods.SetHeight=noop
 methods.SetText=noop
 methods.SetTexture=noop
+methods.SetVertexColor=noop
+methods.SetVertTile=noop
+methods.SetHorizTile=noop
 methods.SetFrameLevel=noop
 methods.SetAllPoints=noop
 function methods:GetFrameLevel() return 1 end
@@ -193,5 +198,32 @@ function mountCost(render: typeof fixed) {
 }
 print("100 templates JSX / literal " + cost(() => fixed(regions)) + " / " + cost(() => literal(regions)));
 print("100 warm mounts JSX / literal " + mountCost(fixed) + " / " + mountCost(literal as typeof fixed));
+loadstring(`
+Enum = { CustomAuraButtonDispelTypeTextureStyle = { PreserveAsset=1 } }
+local methods = getmetatable(button()).__index
+function methods:AddDispelTypeTexture(border) self.border=border end
+function methods:CreateAnimationGroup()
+    return { owner=self, SetLooping=function() end,
+        CreateAnimation=function() return setmetatable({},{__index=function() return function() end end}) end }
+end
+bound=0
+function methods:AddAuraShownAnimation(group)
+    assert(group.owner==self.border and not self.group)
+    self.group=group
+    bound=bound+1
+end
+`)();
+const pulse = prepareAuraAnimation(presets.flipbook({ columns: 4, rows: 4, frames: 16 }, 0.68));
+const highlight = prepareAuraButton({ ...layout, icon: false, count: false, duration: false }, aura =>
+    <Parts.DispelBorder aura={aura} width={20} height={20} src="art" shownAnimation={pulse} />);
+for (let i = 0; i < 40; i++) {
+    const mounted = highlight(button(), {});
+    if (!mounted.ok) error(mounted.reason);
+}
+configureAnimations({ motion: () => "reduced" });
+const still = highlight(button(), {});
+if (!still.ok) error(still.reason);
+loadstring("assert(bound==40)")();
+configureAnimations({});
 scope.dispose();
 print("Lua 5.1 KiB / 100: generic " + generic + ", direct " + direct + ", one-shot " + rebuild + ", prepared " + reuse);

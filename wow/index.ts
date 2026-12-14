@@ -94,7 +94,7 @@ export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-win
 export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
 export type { ElementTooltipPort, NativeElementEventHost } from "./element-events";
 export { createClassColorLookup, readClassColor, type ClassColorLookup } from "./class-colors";
-export { bindAuraDispelTexture, bindAuraShownAnimation, configureAuraMouse } from "./aura-button";
+export { bindAuraDispelTexture, bindAuraShownAnimation, prepareAuraAnimation, clearAuraAnimation, type PreparedAuraAnimation, configureAuraMouse } from "./aura-button";
 export type { AuraDispelColorMap, AuraDispelTextureOptions, AuraTooltipMode } from "./aura-button";
 export { createAuraContainer, readProcessedAuraTypes } from "./aura-container";
 export { mountAuraButton, prepareAuraButton, type AuraButtonLayout, type AuraButtonRegions } from "./aura-view";

@@ -465,6 +465,23 @@ return <Aura.List source={source} width={20} height={20} />;
 
 The optional `template(button, key)` initializes one native button. Pass an instance-specific `initialize` instead when artwork needs member-local state. Keep member units, eligibility that varies by member, refs, native handles and ownership outside the shared computations. Use separate profiles for distinct sets of filters.
 
+### Native aura animation
+
+Prepare motion once in the HUD. Pass it to a border in the aura render function.
+
+```tsx
+import { presets } from "@kumi/animation";
+import { prepareAuraAnimation } from "@kumi/wow";
+
+const dash = prepareAuraAnimation(presets.flipbook({ columns: 4, rows: 4, frames: 16 }, 0.68));
+// Inside the artwork returned by render(aura)
+<Aura.DispelBorder aura={aura} width={20} height={20} src={dashAtlas} shownAnimation={dash} />
+```
+
+Each button owns its own native animation group. The client starts playback when it displays the aura. The SDK skips registration if reduced motion is enabled at initialization or the client lacks the binding. The authored texture remains visible, so choose art that also works at rest.
+
+For switchable artwork call `dash(button, texture)` during initialization. Keep the group from the successful result. If it is absent or registration fails, use a static asset. Before swapping to static art, call `clearAuraAnimation(group)` and check its result. Restore motion with `dash(button, texture, group)` on the same pair only. This avoids duplicate registrations. Apply changes while access to the regions is allowed.
+
 ### Native JSX and repeated mounts
 
 Use self-closing tags with named imports from `kumi/ui`. Import aliases work. For example, `<UnitPower unit={member} />` lets the compiler pass fresh properties directly to the SDK. It applies the same optimization to `UnitName`, `UnitPortrait`, `UnitRaidMarker`, `UnitHealth` and the parts of `Aura`, including `Aura.List` and `Aura.DispelBorder`.

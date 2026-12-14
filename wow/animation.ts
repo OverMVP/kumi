@@ -135,6 +135,18 @@ function createStep(group: AnimationGroup, step: PlannedStep): NativeAnimation {
     }
 }
 
+/** @internal The native owner may need no per-step controls. */
+export function populateAnimation(group: AnimationGroup, plan: AnimationPlan, distance: number, animations?: OwnedArray<NativeAnimation>) {
+    if (plan.loop) group.SetLooping(looping[plan.loop]);
+    if (plan.keepFinalAlpha) group.SetToFinalAlpha(true);
+    for (const step of plan.steps as OwnedReadonlyArray<PlannedStep>) {
+        const animation = createStep(group, step);
+        applyTiming(animation, step);
+        applyValues(animation, step.step, distance);
+        animations?.push(animation);
+    }
+}
+
 function patchSteps(supplied: readonly AnimationStep[], id: string, patch: StepPatch): Result<{ steps: OwnedArray<AnimationStep>; index: number }> {
     const steps = supplied as OwnedReadonlyArray<AnimationStep>;
     const index = steps.findIndex(step => step.id === id);
@@ -172,15 +184,8 @@ function build(target: AnimationTarget, spec: AnimationSpec, options: Omit<Nativ
 
     const created = protect(() => {
         const group = target.CreateAnimationGroup();
-        if (planned.value.loop) group.SetLooping(looping[planned.value.loop]);
-        if (planned.value.keepFinalAlpha) group.SetToFinalAlpha(true);
         const animations = ownedArray<NativeAnimation>();
-        for (const step of planned.value.steps as OwnedReadonlyArray<PlannedStep>) {
-            const animation = createStep(group, step);
-            applyTiming(animation, step);
-            applyValues(animation, step.step, distance);
-            animations.push(animation);
-        }
+        populateAnimation(group, planned.value, distance, animations);
         return { group, animations };
     });
     if (!created.ok) return created;
