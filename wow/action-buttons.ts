@@ -6,13 +6,15 @@ import { clock } from "./clock";
 import { frameTiming } from "./frame-timing";
 import { api, reveal } from "./native";
 import { ActionButtonState } from "./action-state";
+import { devBuild } from "../src/dev-build";
+import { devMark } from "./dev-mark";
 import {
     readActionContents,
     readActionCooldown,
     readActionChargeCooldown,
     readActionHasCharges,
     readActionCount,
-    readActionUsability,
+    readActionUsabilityInto,
     readActionInRange,
     isActionCurrent,
     isSpellOverlayed,
@@ -63,9 +65,11 @@ export function useActionButtons(this: void, scope = currentScope()) {
     if (scope === undefined) throw new Error("useActionButtons requires setup");
     const owner = scope;
     const shown = ownedMap<number, OwnedSet<ActionButtonState>>();
+    const occupied = ownedMap<number, OwnedSet<ActionButtonState>>();
     const rangeChecks = ownedMap<number, number>();
     const spellSlots = ownedMap<number, OwnedSet<number>>();
     const dirty = ownedMap<number, number>();
+    const usability = { usable: true, noResource: false };
     let allFlags = 0;
     const inventorySlots = ownedSet<number>();
     const chargeSlots = ownedSet<number>();
@@ -118,7 +122,7 @@ export function useActionButtons(this: void, scope = currentScope()) {
         } else rangeChecks.set(slot, count - 1);
     }
 
-    function paint(state: ActionButtonState, slot: number, flags: number) {
+    function paint(state: ActionButtonState, slot: number, states: OwnedSet<ActionButtonState>, flags: number) {
         if (has(flags, CONTENTS)) {
             const contents = readActionContents(slot);
             state.setContents(contents.present, contents.texture, contents.label, contents.flyout);
@@ -128,12 +132,14 @@ export function useActionButtons(this: void, scope = currentScope()) {
             state.uncertain = contents.uncertain;
             include(inventorySlots, slot, state.inventory);
             if (!has(flags, COUNT)) flags += COUNT;
-        }
-        if (!state.hasAction()) {
-            forgetCounts(slot);
-            state.clear();
-            return;
-        }
+            if (!contents.present) {
+                occupied.delete(slot);
+                forgetCounts(slot);
+                state.clear();
+                return;
+            }
+            occupied.set(slot, states);
+        } else if (!state.hasAction()) return;
         if (has(flags, CONTENTS) || has(flags, CHARGES)) {
             state.setChargeCapability(readActionHasCharges(slot));
             include(chargeSlots, slot, state.hasCharges !== false || state.uncertain);
@@ -153,7 +159,7 @@ export function useActionButtons(this: void, scope = currentScope()) {
             else restrictedSlots.delete(slot);
         }
         if (has(flags, USABLE)) {
-            const usability = readActionUsability(slot);
+            readActionUsabilityInto(slot, usability);
             state.setUsability(usability.usable, usability.noResource);
         }
         if (has(flags, CURRENT)) state.current.value = isActionCurrent(slot);
@@ -161,12 +167,45 @@ export function useActionButtons(this: void, scope = currentScope()) {
         if (has(flags, RANGE)) state.inRange.value = readActionInRange(slot);
     }
 
+    // Two visible bars can resolve to the same page. Share the slot's native readings,
+    // including opaque cooldowns and counts, while retaining independent reactive state.
+    function mirror(state: ActionButtonState, source: ActionButtonState, flags: number) {
+        if (has(flags, CONTENTS)) {
+            state.spell = source.spell;
+            if (!source.hasAction()) {
+                state.clear();
+                return;
+            }
+            const visual = source.visual;
+            state.setContents(true, visual.texture, visual.label, visual.flyout);
+            state.inventory = source.inventory;
+            state.uncertain = source.uncertain;
+            state.setChargeCapability(source.hasCharges);
+            state.count.value = source.count.value;
+        } else {
+            if (!source.hasAction()) return;
+            if (has(flags, CHARGES)) state.setChargeCapability(source.hasCharges);
+            if (has(flags, COUNT)) state.count.value = source.count.value;
+        }
+        if (has(flags, COOLDOWN)) state.setTimers(source.cooldown, source.recharge);
+        if (has(flags, USABLE)) state.setUsability(source.usable.value, source.noResource.value);
+        if (has(flags, CURRENT)) state.current.value = source.current.value;
+        if (has(flags, PROC)) state.proc.value = source.proc.value;
+        if (has(flags, RANGE)) state.inRange.value = source.inRange.value;
+    }
+
     function paintSlot(slot: number, states: OwnedSet<ActionButtonState>, flags: number) {
         if (performance !== undefined) {
             performance.slots++;
             performance.paints += states.size;
         }
-        for (const state of states) paint(state, slot, flags);
+        let source: ActionButtonState | undefined;
+        for (const state of states) {
+            if (source === undefined) {
+                paint(state, slot, states, flags);
+                source = state;
+            } else mirror(state, source, flags);
+        }
     }
 
     function flush(this: void) {
@@ -176,16 +215,23 @@ export function useActionButtons(this: void, scope = currentScope()) {
         // A cooldown, usability and state broadcast can all land in one frame.
         // Merge broadcasts once, then walk visible slots once, including local dirties.
         const broadcast = allFlags;
+        if (devBuild) devMark("actions", "broadcast flags / dirty slots", broadcast, dirty.size);
         allFlags = 0;
-        if (broadcast !== 0) {
+        if (has(broadcast, CONTENTS)) {
             for (const [slot, states] of shown) {
                 const extra = dirty.get(slot);
                 paintSlot(slot, states, extra === undefined ? broadcast : combine(broadcast, extra));
             }
         } else {
+            // Local slot replacements may add/remove occupied entries. Apply those before iteration.
             for (const [slot, flags] of dirty) {
                 const states = shown.get(slot);
-                if (states !== undefined) paintSlot(slot, states, flags);
+                if (states !== undefined) paintSlot(slot, states, combine(broadcast, flags));
+            }
+            if (broadcast !== 0) {
+                for (const [slot, states] of occupied) {
+                    if (!dirty.has(slot)) paintSlot(slot, states, broadcast);
+                }
             }
         }
         dirty.clear();
@@ -262,6 +308,7 @@ export function useActionButtons(this: void, scope = currentScope()) {
         states?.delete(state);
         if (states !== undefined && states.size === 0) {
             shown.delete(slot);
+            occupied.delete(slot);
             forgetCounts(slot);
             dirty.delete(slot);
             trackSpell(slot, state.spell, undefined);
@@ -281,7 +328,7 @@ export function useActionButtons(this: void, scope = currentScope()) {
         states.add(state);
         retainRange(slot);
         // A new slot paints at once so a page change never shows the previous page's icon for a frame.
-        paint(state, slot, EVERYTHING);
+        paint(state, slot, states, EVERYTHING);
     }
 
     /** Point a button at another slot, or none. */
@@ -348,7 +395,8 @@ export function useActionButtons(this: void, scope = currentScope()) {
             const states = shown.get(slot);
             if (states === undefined) continue;
             for (const state of states) {
-                state.setUsability(reveal(change.usable) !== false, reveal(change.noMana) === true);
+                if (state.hasAction())
+                    state.setUsability(reveal(change.usable) !== false, reveal(change.noMana) === true);
             }
         }
     });
@@ -359,7 +407,9 @@ export function useActionButtons(this: void, scope = currentScope()) {
     useEvent("ACTION_RANGE_CHECK_UPDATE", (slot, inRange, checksRange) => {
         const states = shown.get(slot);
         if (states === undefined) return;
-        for (const state of states) state.inRange.value = checksRange ? inRange : undefined;
+        for (const state of states) {
+            if (state.hasAction()) state.inRange.value = checksRange ? inRange : undefined;
+        }
     });
     useEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", (spell) => {
         markSpell(spell, PROC);
