@@ -194,3 +194,4 @@ export { createNativeTooltipPort } from "./native-tooltip";
 
 /** Minimap launcher placement and drag lifecycle. */
 export { readMinimap, minimapOffset, bindMinimapButton, type MinimapDirection, type MinimapDragOptions } from "./minimap";
+export {readActionContents, readActionCooldown, readActionChargeCooldown, readActionCount, readActionHasCharges, readActionUsability, readActionInRange, readBindingKeys, readKeyText,type ActionCount,type ActionSlotSnapshot,type ActionUsability} from "./action-read";
