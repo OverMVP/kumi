@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Movement and resizing.** `useMove`, `useDragDrop` and `useResize` separate a preview from the final write.
+
 - **Tabs and dialogs.** `useTabs` pairs each trigger with a controlled panel and skips repeated selections.
 
 - **Scrolling and carousels.** `useVirtualList` exposes a bounded set of stable row slots for fixed-height content.
