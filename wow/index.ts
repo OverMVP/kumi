@@ -126,7 +126,7 @@ export { createScrollMotion, type ScrollMotionOptions } from "./scroll-motion";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
-export { attachPixelPanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
+export { attachPixelPanel, prepareNativePanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";
 export { createNativeWindowSkin, createNativeSkinUpdates, type NativeSkinPasses, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinGlyph, type NativeSkinSurface, type NativeSkinText,
     type NativeWindowSkin, type NativeSkinEditBox } from "./native-window-skin";
 export type { NativeButtonChromeOptions, NativeButtonChromeStyle } from "./native-button-chrome";

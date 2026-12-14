@@ -1,6 +1,6 @@
 import type { Frame } from "../../wow/frames";
 import type { RGB } from "../../utils";
-import { attachPixelPanel } from "../../wow/pixel-panel";
+import { attachPixelPanel, prepareNativePanel, reusePixelPanel } from "../../wow/pixel-panel";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -9,6 +9,7 @@ declare function loadstring(this: void, code: string): (this: void) => void;
 declare function makePanelHost(this: void): Frame;
 /** Alpha of the shown textures on a draw layer, or -1 when they disagree. */
 declare function layerAlpha(this: void, host: Frame, layer: "BACKGROUND" | "BORDER"): number;
+declare function textureCount(this: void, host: Frame): number;
 declare function shownTextures(this: void, host: Frame): number;
 
 loadstring(`
@@ -50,6 +51,7 @@ loadstring(`
         return alpha or -1
     end
 
+    function textureCount(host) return #host.textures end
     function shownTextures(host)
         local count = 0
         for _, texture in ipairs(host.textures) do
@@ -70,8 +72,24 @@ const host = makePanelHost();
 const panel = attachPixelPanel(host, () => corner);
 const style = { width: 120, height: 60, pixel: 1, fill: [0.1, 0.1, 0.1] as RGB, border: [0.4, 0.4, 0.4] as RGB };
 
+const slot = makePanelHost();
+prepareNativePanel(slot);
+check(textureCount(slot) === 5 && shownTextures(slot) === 0, "Hidden equipment creates no visible art");
+const live = reusePixelPanel(slot);
+live.apply(style);
+prepareNativePanel(slot);
+check(
+    textureCount(slot) === 5 && shownTextures(slot) === 5,
+    "First paint reuses prepared layers and late warmup leaves an active skin alone",
+);
+live.dispose();
+check(shownTextures(slot) === 0, "Prepared layers follow the normal lease cleanup");
+
 panel.apply({ ...style, opacity: 0.5 });
-check(layerAlpha(host, "BACKGROUND") === 0.5 && layerAlpha(host, "BORDER") === 0.5, "The outline follows the fill opacity by default");
+check(
+    layerAlpha(host, "BACKGROUND") === 0.5 && layerAlpha(host, "BORDER") === 0.5,
+    "The outline follows the fill opacity by default",
+);
 
 panel.apply({ ...style, opacity: 0.5, borderOpacity: 0.25 });
 check(layerAlpha(host, "BACKGROUND") === 0.5, "Border opacity leaves the fill alone");
