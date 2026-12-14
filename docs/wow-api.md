@@ -511,3 +511,7 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 ### Tabs and dialogs
 
 `useTabs` pairs each trigger with a controlled panel and skips repeated selections. `useCollapsible` controls independent sections and `useAccordion` controls a single selection. Pass `useDialog(open, onClose)` to `Dialog.Root` and `Dialog.Close`. Supply `shown` while animating the exit. Escape requires a close handler and outside clicks require opt-in.
+
+### Movement and resizing
+
+`useMove`, `useDragDrop` and `useResize` separate a preview from the final write. Supply a projection of the total pointer delta relative to the initial position. Bind `move`, `drop` and `cancel` to a custom button or use `Draggable.Handle` or `Resizable.Handle`. Call `interrupt` when the backing profile or list changes. The bottom-right grip uses `constrainDimension` with inclusive bounds.
