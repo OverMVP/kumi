@@ -196,3 +196,5 @@ export { createNativeTooltipPort } from "./native-tooltip";
 export { readMinimap, minimapOffset, bindMinimapButton, type MinimapDirection, type MinimapDragOptions } from "./minimap";
 export {readActionContents, readActionCooldown, readActionChargeCooldown, readActionCount, readActionHasCharges, readActionUsability, readActionInRange, readBindingKeys, readKeyText,type ActionCount,type ActionSlotSnapshot,type ActionUsability} from "./action-read";
 export { secureAttributes, type SecureAttribute } from "./secure-attributes";
+export { threatPercent } from "./unit-indicators";
+export { drawUnitPrediction, hasUnitPrediction } from "./unit-prediction";

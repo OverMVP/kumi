@@ -26,3 +26,5 @@ export { useActionButtons,useActionKeyText } from "../wow/action-buttons";
 export { ActionButtonState } from "../wow/action-state";
 export { ActionButton,type ActionRootProps,type ActionIconProps,type ActionTimerProps,type ActionTextProps,type ActionKeyProps } from "./action-button";
 export { SecureUnitButton, SecureActionButton, type SecureUnitButtonProps, type SecureActionButtonProps } from "./secure-button";
+export { useUnitThreat, useRangeAlpha, type UnitThreatSource } from "../wow/unit-indicators";
+export { useUnitPrediction, useHealthPrediction, type PredictionOptions, type PredictionSource } from "../wow/unit-prediction";
