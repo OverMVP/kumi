@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Aura lists.** `useUnitAuras` and `useAuraList` bind native groups and expose unstyled `Aura` parts.
+
 - **Scheduling.** Module scheduling policies and `useFrameBatch` share frame time across bounded queues. A batch can prioritize a pending target while counting it against the same limit.
 - **Unit frames.** `kumi/ui` exposes headless health, power, name, portrait and raid marker parts. `UnitHealthText` reports failed native writes through the owning runtime.
 - **Cast bars.** `CastBar` parts share a native timer. Removing `Progress` clears the time label. Pooled controllers inherit the active setup scope when passed `undefined` and reject missing or disposed owners.
