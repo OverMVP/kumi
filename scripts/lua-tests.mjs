@@ -1,7 +1,7 @@
 // Compile each Lua fixture with Kumi's native compiler and run it in Lua 5.1.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -75,9 +75,11 @@ function selectFixtures(selection, cwd) {
 }
 
 export function compileFixture(file, bundle, workspace) {
+    // Imported textures use content hashes. Keep them alongside the test bundles, away from live addon output.
+    const assets = resolve(dirname(bundle), "assets");
     const result = spawnSync(packer, [
         "--workspace", workspace, "compile", relative(workspace, file), "--tsconfig", "tsconfig.json",
-        "--sdk-root", root, "--test-entry", "--compile-output", bundle,
+        "--sdk-root", root, "--test-entry", "--addon-assets-dir", assets, "--compile-output", bundle,
     ], { encoding: "utf8", windowsHide: true });
     if (result.error) throw result.error;
     if (result.status === 0) return result.stderr;
