@@ -421,6 +421,12 @@ return <Aura.List source={debuffs} width={130} height={20} />
 
 For recycled tokens, supply a getter and an owner revision. For multiple groups, pass stable keys, immutable rules, layout and placement to `useAuraList`. Change filterRevision on filter or processing changes, sortRevision on sort changes. Keep limits and line breaks stable between changes. The host owns the scale relative to baseSize.
 
+For a pool of identical lists, keep each list bound to its original host for its lifetime. Supply `destination()` to move the prepared native container to the current visual host. The destination owns the anchor, scale and opacity. Return undefined to suspend presentation. Disable the lease with `enabled()` when its unit leaves. A move disables the container before reparenting, checks frame access and refreshes the new unit. A locked move waits for combat to end.
+
+- `onPrepared()` signals completed native registration, including idle warmup. Use `onReady(display)` to hand off visibility from the stock UI. Reset pool readiness on `onRelease()`.
+- `groupKeys()` can select an immutable key array when capabilities change. Reuse its identity. A different array retires the previous registration when unlocked. Use plan rules for temporary visibility changes.
+- `scheduleInitialization(step, live, optionalWork)` may prioritize live work. The optional third getter identifies subsequent group registrations. Each registration runs synchronously, including any batch of button initializers the client requests.
+
 ### Action buttons
 
 Create one dispatcher and one key cache per group of bars during setup. In each button scope bind the visible slot. The optional second getter puts a hidden button to sleep. The owner releases its range checks on disposal.

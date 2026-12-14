@@ -20,6 +20,7 @@ export type AuraInitializationScheduler = (
     this: void,
     build: AuraInitializationStep,
     live: (this: void) => boolean,
+    optionalWork?: (this: void) => boolean,
 ) => (() => void) | undefined;
 
 export interface AuraListLayout {
@@ -50,6 +51,11 @@ export interface AuraListOptions {
     readonly unit: AuraUnitBinding;
     readonly keys: readonly string[];
     readonly baseSize: number;
+    /** Return stable arrays. Changes replace the native registration when unlocked. */
+    groupKeys?(this: void): readonly string[];
+    /** A prepared list can follow a different visual host without rebuilding its native buttons. */
+    destination?(this: void): Frame | undefined;
+    onPrepared?(this: void): void;
     readonly liveFlowWidth?: boolean;
     readonly scheduleInitialization?: AuraInitializationScheduler;
     prepareEmptySlot?(this: void): boolean;
@@ -91,8 +97,10 @@ export function useAuraList(this: void, options: AuraListOptions) {
     const combat = useCombat();
     const suspended = ref(false);
     const initialized = options.scheduleInitialization === undefined ? undefined : ref(0);
-    const keys = options.keys as OwnedReadonlyArray<string>;
+    let keys = options.keys as OwnedReadonlyArray<string>;
     const host = shallowRef<Frame | undefined>(undefined);
+    let attached: Frame | undefined;
+    let optionalWork: (() => boolean) | undefined;
     let display: AuraContainer | undefined;
     let building: AuraContainer | undefined;
     let pendingStep: AuraInitializationStep | undefined;
@@ -153,6 +161,8 @@ export function useAuraList(this: void, options: AuraListOptions) {
         pendingStep = undefined;
         scope?.report(display?.retire());
         display = undefined;
+        attached = undefined;
+        optionalWork = undefined;
         filters = undefined;
         lastUnit = undefined;
         appliedLayout = undefined;
@@ -185,6 +195,7 @@ export function useAuraList(this: void, options: AuraListOptions) {
         function finish(container: AuraContainer) {
             building = undefined;
             display = container;
+            attached = parent;
             appliedAnyEnabled = false;
             for (const key of keys) {
                 if (rules[key].enabled) appliedAnyEnabled = true;
@@ -197,6 +208,7 @@ export function useAuraList(this: void, options: AuraListOptions) {
             appliedSort = sortRevision;
             appliedNewLines = newLines;
             options.onLayoutApplied?.();
+            options.onPrepared?.();
         }
 
         const created = createAuraContainer(parent, {
@@ -205,15 +217,20 @@ export function useAuraList(this: void, options: AuraListOptions) {
                 schedule === undefined
                     ? undefined
                     : (_, step) => {
+                          let registered = 0;
+                          optionalWork = () => registered > 0 && registered < keys.length;
                           pendingStep = () => {
-                              if (step() === true) return true;
+                              if (step() === true) {
+                                  registered++;
+                                  return true;
+                              }
                               if (prepared === undefined || building !== prepared) return;
                               cancelInitialization = undefined;
                               pendingStep = undefined;
                               finish(prepared);
                               if (initialized !== undefined) initialized.value++;
                           };
-                          cancelInitialization = schedule(pendingStep, options.enabled);
+                          cancelInitialization = schedule(pendingStep, options.enabled, optionalWork);
                           return cancelBuild;
                       },
             onBuildFailure: (failure) => {
@@ -333,13 +350,19 @@ export function useAuraList(this: void, options: AuraListOptions) {
         void initialized?.value;
         const parent = host.value;
         if (parent === undefined || failed) return;
+        const requested = options.groupKeys?.() as OwnedReadonlyArray<string> | undefined;
+        if (requested !== undefined && requested !== keys && !(isCombatLocked() && combat.value)) {
+            if (display !== undefined || building !== undefined) release();
+            keys = requested;
+        }
+        if (keys.length === 0) return;
         const enabled = options.enabled();
         const unit = typeof options.unit === "string" ? options.unit : options.unit();
         const canPrepare = unit === undefined ? options.prepareEmptySlot?.() === true : enabled;
         if (building !== undefined) {
             if (!canPrepare) cancelBuild();
             else if (pendingStep !== undefined)
-                cancelInitialization ??= options.scheduleInitialization?.(pendingStep, options.enabled);
+                cancelInitialization ??= options.scheduleInitialization?.(pendingStep, options.enabled, optionalWork);
             return;
         }
         if (!canPrepare && display === undefined) {
@@ -373,6 +396,20 @@ export function useAuraList(this: void, options: AuraListOptions) {
         }
         const container = display;
         if (container === undefined || appliedPlan === undefined) return;
+        if (shown && options.destination !== undefined) {
+            const destination = options.destination();
+            if (destination === undefined) {
+                if (active && !retryAfterCombat(container.disable())) return;
+                active = false;
+                options.onReady?.();
+                return;
+            }
+            if (destination !== attached) {
+                active = false;
+                if (!retryAfterCombat(container.moveTo(destination, place.origin))) return;
+                attached = destination;
+            }
+        }
         const previous = appliedPlan.rules;
         const rebind = retryBinding || appliedPlan.filterRevision !== plan.filterRevision;
         if (
