@@ -1,8 +1,10 @@
 // Only these SDK leaves accept a fresh JSX props table. The normal component
 // entry points must still accept borrowed props and arbitrary children.
+const unitPart = { file: "ui/unit-parts.ts", helper: "jsxUnitPart", input: "unit" };
 const leaves = new Map([
-    ["Aura", { file: "ui/aura.ts", helper: "jsxAuraPart", input: "aura", parts: ["Icon", "Cooldown", "Stacks", "Duration"] }],
+    ["Aura", { file: "ui/aura.ts", helper: "jsxAuraPart", input: "aura", inputs: { List: "source" }, parts: ["Icon", "Cooldown", "Stacks", "Duration", "List", "DispelBorder"] }],
     ["CastBar", { file: "ui/cast-bar.ts", helper: "jsxCastPart", input: "cast", parts: ["Progress", "Result", "Latency", "Name", "Time", "Icon"] }],
+    ["UnitName", unitPart], ["UnitPortrait", unitPart], ["UnitRaidMarker", unitPart], ["UnitPower", unitPart],
     ["UnitHealth", { file: "ui/unit-health.ts", helper: "jsxUnitHealth", input: "unit" }],
 ]);
 
@@ -26,11 +28,12 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath) {
         if (!symbol.valueDeclaration || sdkPath(symbol.valueDeclaration) !== spec.file) return;
         const create = imported(checker.resolveName(factory, node, ts.SymbolFlags.Value, false));
         if (create?.name !== "createElement" || !create.valueDeclaration || sdkPath(create.valueDeclaration) !== "src/elements.ts") return;
+        const required = (member && spec.inputs?.[tag.name.text]) || spec.input;
         let input = false, plain = true;
         for (const attr of node.attributes.properties) {
             if (!ts.isJsxAttribute(attr) || !ts.isIdentifier(attr.name)) return;
             if (attr.name.text === "children" || attr.name.text === "key") return;
-            if (attr.name.text === spec.input) input = true;
+            if (attr.name.text === required) input = true;
             else if (!["className", "style", "ref", "nodeRef", "cssVars", "swipeTexture"].includes(attr.name.text)
                 && attr.initializer && !ts.isStringLiteral(attr.initializer)
                 && !(ts.isJsxExpression(attr.initializer) && attr.initializer.expression

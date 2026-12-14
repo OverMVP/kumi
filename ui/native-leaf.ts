@@ -4,17 +4,19 @@ import type { OwnedRecord } from "../src/owned-collections";
 
 /** Reuse the compiler's fresh leaf props. Called functions and dynamic JSX keep
  * their borrowed inputs. No component registry or extra scope per instance. */
-export function leafProps<Props extends object>(input: Props, source: string, plain?: boolean): Props {
+export function leafProps<Props extends object>(input: Props, source: string, plain?: boolean, extra?: string, second?: string): Props {
     const props = plain !== undefined ? input : { ...input as OwnedRecord<Props> };
     const fields = props as Record<string, unknown>;
     fields[source] = undefined;
+    if (extra !== undefined) fields[extra] = undefined;
+    if (second !== undefined) fields[second] = undefined;
     if (plain !== undefined) fields.children = [];
     return props;
 }
 
 // Only compiler-proven leaves can skip child normalization and getter discovery.
 // The renderer still binds reactive values and resolves CSS variables per owner.
-export function finishLeaf<K extends "text" | "texture" | "cooldown" | "statusbar">(
+export function finishLeaf<K extends "frame" | "text" | "texture" | "cooldown" | "statusbar">(
     kind: K, input: NativeIntrinsicElements[K], plain?: boolean,
 ): Element<K> {
     if (!plain) return createElement(kind, input as IntrinsicElements[K]) as Element<K>;
