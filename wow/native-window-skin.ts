@@ -12,7 +12,7 @@ import { createNativeControlPlacement, type NativeControlPlacement } from "./nat
 import { hookScript } from "./native-hooks";
 import { physicalPixel } from "./pixel";
 import { reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
-import { protect, protectResult } from "./protect";
+import { protect, protectNative, protectResult } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
 
 type NativeHtml = FrameMap["SimpleHTML"];
@@ -30,44 +30,60 @@ type NativeSkinTargets = {
 };
 
 /** Look up a documented global or parent-key path and verify the region's native type. */
-export function readNativeSkinRegion<K extends keyof NativeSkinTargets>(this: void, kind: K, path: string, root?: Frame): NativeSkinTargets[K] | undefined {
-    const result = lookupRegion(kind, path, root);
-    return result.ok && result.value !== unavailableRegion ? result.value as NativeSkinTargets[K] | undefined : undefined;
+export function readNativeSkinRegion<K extends keyof NativeSkinTargets>(
+    this: void,
+    kind: K,
+    path: string,
+    root?: Frame,
+): NativeSkinTargets[K] | undefined {
+    const [read, value] = protectNative(lookupRegion, kind, path, root);
+    return read && value !== unavailableRegion ? (value as NativeSkinTargets[K] | undefined) : undefined;
 }
 
 /** Separate a missing optional region from an unreadable region before coordinated paint. */
-export function inspectNativeSkinRegion<K extends keyof NativeSkinTargets>(this: void, kind: K, path: string,
-    root?: Frame): Result<NativeSkinTargets[K] | undefined> {
-    const result = lookupRegion(kind, path, root);
+export function inspectNativeSkinRegion<K extends keyof NativeSkinTargets>(
+    this: void,
+    kind: K,
+    path: string,
+    root?: Frame,
+): Result<NativeSkinTargets[K] | undefined> {
+    const result = protect(() => lookupRegion(kind, path, root));
     if (!result.ok) return result;
-    return result.value === unavailableRegion ? unavailableRegion : ok(result.value as NativeSkinTargets[K] | undefined);
+    return result.value === unavailableRegion
+        ? unavailableRegion
+        : ok(result.value as NativeSkinTargets[K] | undefined);
 }
 
 const unavailableRegion = fail("Native skin region is inaccessible or unreadable");
 
-function lookupRegion<K extends keyof NativeSkinTargets>(kind: K, path: string, root?: Frame) {
-    return protect(() => {
-        if (root !== undefined && !canAccessRegion(root)) return unavailableRegion;
-        let value: unknown = root ?? api;
-        for (const key of path.split(".")) {
-            const index = Number(key);
-            const raw = rawField(value, Number.isInteger(index) && String(index) === key ? index : key);
-            if (isSecret(raw)) return unavailableRegion;
-            value = raw;
-            if (typeof value !== "object" || value === null) return;
-            const candidate = value as Partial<Region>;
-            const access = candidate.IsForbidden;
-            if (isSecret(access) || typeof access === "function" && !canAccessRegion(value as Region)) {
-                return unavailableRegion;
-            }
+function lookupRegion(this: void, kind: keyof NativeSkinTargets, path: string, root?: Frame) {
+    if (root !== undefined && !canAccessRegion(root)) return unavailableRegion;
+    let value: unknown = root ?? api;
+    // Most lookups are one parent key. Walk longer paths without allocating a split array.
+    let start = 0;
+    while (true) {
+        const separator = path.indexOf(".", start);
+        const key = separator < 0 ? (start === 0 ? path : path.slice(start)) : path.slice(start, separator);
+        const index = Number(key);
+        const raw = rawField(value, Number.isInteger(index) && String(index) === key ? index : key);
+        if (isSecret(raw)) return unavailableRegion;
+        if (typeof raw !== "object" || raw === null) return;
+        const candidate = raw as Partial<Region>;
+        const access = candidate.IsForbidden;
+        if (isSecret(access) || (typeof access === "function" && !canAccessRegion(raw as Region))) {
+            return unavailableRegion;
         }
-        if (typeof value !== "object") return;
-        const region = value as Region;
-        if (!canAccessRegion(region)) return;
-        const matches = reveal(region.IsObjectType(kind));
-        if (matches === undefined) return unavailableRegion;
-        if (matches === true) return region as NativeSkinTargets[K];
-    });
+        if (separator < 0) {
+            if (typeof access !== "function") return unavailableRegion;
+            const region = raw as Region;
+            const matches = reveal(region.IsObjectType(kind));
+            if (matches === undefined) return unavailableRegion;
+            if (matches === true) return region as NativeSkinTargets[keyof NativeSkinTargets];
+            return;
+        }
+        value = raw;
+        start = separator + 1;
+    }
 }
 
 export interface NativeSkinSurface {

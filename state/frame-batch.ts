@@ -34,7 +34,9 @@ export interface FrameBatchOptions<Key, Data, Change> {
 
 /** One reusable record per stable slot in a bounded pool. Process a burst in first-request order. */
 export function useFrameBatch<Key extends object, Data extends object, Change>(
-    this: void, work: FrameWork, options: FrameBatchOptions<Key, Data, Change>,
+    this: void,
+    work: FrameWork,
+    options: FrameBatchOptions<Key, Data, Change>,
 ) {
     const scope = options.scope ?? currentScope();
     if (scope === undefined) throw new Error("useFrameBatch needs a runtime scope");
@@ -83,6 +85,10 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
 
     function drain(this: void) {
         if (!options.finishBurst || head === undefined || head.order > cutoff) cutoff = serial;
+        // The absolute scheduler deadline stays fixed for this job. An unlimited flush has no deadline.
+        const remaining = work.sliceMs === undefined ? 0 : jobs.remainingMs();
+        const reserve =
+            work.sliceMs === undefined || !Number.isFinite(remaining) ? 0 : Math.max(0, remaining - work.sliceMs);
         let count = 0;
         const key = yieldToBacklog ? undefined : options.first?.();
         yieldToBacklog = false;
@@ -90,7 +96,7 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
         if (first !== undefined && first.order !== 0) {
             visit(first);
             count++;
-            if (count >= limit || jobs.remainingMs() <= 0) {
+            if (count >= limit || jobs.remainingMs() <= reserve) {
                 yieldToBacklog = head !== undefined && head.order <= cutoff;
                 return;
             }
@@ -98,7 +104,7 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
         while (head !== undefined && head.order <= cutoff) {
             visit(head);
             count++;
-            if (count >= limit || jobs.remainingMs() <= 0) break;
+            if (count >= limit || jobs.remainingMs() <= reserve) break;
         }
     }
 
@@ -140,5 +146,12 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
         }
     }
 
-    return { request, pending: () => pending, cancel(this: void) { job.cancel(); clear(); } };
+    return {
+        request,
+        pending: () => pending,
+        cancel(this: void) {
+            job.cancel();
+            clear();
+        },
+    };
 }
