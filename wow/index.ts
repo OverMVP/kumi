@@ -39,7 +39,7 @@ export { bindNativeSpellFlyout, type NativeSpellFlyout, type NativeSpellFlyoutOp
 export { createSecureGroupHeader, type SecureGroupHeader, type SecureGroupLayout } from "./secure-group-header";
 export { secureOverrideBindings, secureWindowShortcut, type SecureOverrideBindingInstallation, type SecureOverrideClick,
     type SecureWindowClick, type SecureWindowShortcut } from "./secure-bindings";
-export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet } from "./secure-snippet";
+export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet, wrapSecureSnippets } from "./secure-snippet";
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, finishProtectedRestore, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
@@ -195,3 +195,4 @@ export { createNativeTooltipPort } from "./native-tooltip";
 /** Minimap launcher placement and drag lifecycle. */
 export { readMinimap, minimapOffset, bindMinimapButton, type MinimapDirection, type MinimapDragOptions } from "./minimap";
 export {readActionContents, readActionCooldown, readActionChargeCooldown, readActionCount, readActionHasCharges, readActionUsability, readActionInRange, readBindingKeys, readKeyText,type ActionCount,type ActionSlotSnapshot,type ActionUsability} from "./action-read";
+export { secureAttributes, type SecureAttribute } from "./secure-attributes";

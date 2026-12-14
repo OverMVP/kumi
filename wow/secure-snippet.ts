@@ -234,3 +234,35 @@ export function secureChildUpdateSnippet(this: void, frame: SecureFrame, control
         return handler.ok ? ok({ dispose }) : handler;
     });
 }
+
+/** Attach a set of scripts to one controller, with a single rollback and combat cleanup. */
+export function wrapSecureSnippets(this: void, frame: SecureFrame, control: SecureFrame,
+    snippets: readonly SecureSnippet<SecureScript>[], options: SecureOptions = {}): Result<SecureInstallation> {
+    const group = snippets as OwnedReadonlyArray<SecureSnippet<SecureScript>>;
+    if (isSecret(group) || group.length === 0) return fail("Expected at least one secure script");
+    const scripts = ownedArray<SnippetCode>();
+    const identity = ownedArray<unknown>([control]);
+    let key = "scripts";
+    for (const snippet of group) {
+        const decoded = decode(snippet);
+        if (!decoded.ok) return decoded;
+        const code = decoded.value;
+        if (!isWrapEvent(code.event)) return fail("Unsupported secure script");
+        scripts.push(code);
+        key += ":" + code.event;
+        for (const value of signature(code)) identity.push(value);
+    }
+    return installSecure(frame, key, options, identity, (transaction, dispose) => {
+        const target = secureFrame(frame);
+        if (!target.ok) return target;
+        const header = secureFrame(control, true);
+        if (!header.ok) return header;
+        for (const code of scripts) {
+            const linked = retainRefs(transaction, control, code.refs);
+            if (!linked.ok) return linked;
+            const wrapped = transaction.wrap(frame, code.event as SecureScript, control, code.body);
+            if (!wrapped.ok) return wrapped;
+        }
+        return ok({ dispose });
+    });
+}
