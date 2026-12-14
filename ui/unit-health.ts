@@ -33,43 +33,63 @@ export interface UnitHealthTextProps extends Omit<
     enabled?(this: void): boolean;
 }
 
+export interface HealthTextBinding {
+    readonly health: UnitHealthSource["health"];
+    readonly maxHealth: UnitHealthSource["maxHealth"];
+    readonly revision?: UnitHealthSource["resetKey"];
+    token(this: void): string | undefined;
+    mode(this: void): "value" | "percent" | "hidden";
+    readonly percentFormat?: string;
+}
+
+/** Bind an existing text region to a fixed or recycled unit without a second health read. */
+export function useHealthText(source: HealthTextBinding, ref?: ElementRef<"text">): ElementRef<"text"> {
+    const scope = currentScope();
+    let region: Parameters<ElementRef<"text">>[0];
+    function read(this: void) {
+        const mode = source.mode();
+        if (mode === "hidden" || source.token() === undefined) return "hidden";
+        void source.health.value;
+        if (mode === "percent") {
+            void source.maxHealth.value;
+            void source.revision?.value;
+        }
+        return mode;
+    }
+    function draw(this: void, mode: ReturnType<typeof read>) {
+        if (region === undefined) return;
+        const token = mode === "hidden" ? undefined : source.token();
+        const result =
+            token === undefined
+                ? renderUnitHealthTextSlot(region, "", "off")
+                : mode === "value"
+                  ? renderHealthReading(region, source.health.value)
+                  : renderUnitHealthTextSlot(region, token, "percent", source.percentFormat);
+        if (!result.ok) scope?.report(result);
+    }
+    watch(read, draw, { equals: false, label: "Health text" });
+    return (text) => {
+        region = text;
+        if (text !== undefined) draw(read());
+        ref?.(text);
+    };
+}
+
 /** One native FontString. Disabled slots release their dependencies on the readings. */
 export function UnitHealthText(input: UnitHealthTextProps) {
     const { unit, format, enabled, percentFormat, ref, ...props } = input as OwnedRecord<UnitHealthTextProps>;
-    const scope = currentScope();
-    let region: Parameters<ElementRef<"text">>[0];
-    function active() {
-        return enabled?.() !== false && unit.visible.value;
-    }
-    function draw(this: void, show: boolean) {
-        if (region === undefined) return;
-        const result = !show
-            ? renderUnitHealthTextSlot(region, unit.token, "off")
-            : format === "value"
-              ? renderHealthReading(region, unit.health.value)
-              : renderUnitHealthTextSlot(region, unit.token, "percent", percentFormat);
-        if (!result.ok) scope?.report(result);
-    }
-    watch(
-        () => {
-            if (!active()) return false;
-            void unit.health.value;
-            if (format === "percent") {
-                void unit.maxHealth.value;
-                void unit.resetKey.value;
-            }
-            return true;
-        },
-        draw,
-        { equals: false, label: format === "value" ? "Health value" : "Health percent" },
-    );
-    const mount: ElementRef<"text"> = (text) => {
-        region = text;
-        if (text !== undefined) draw(active());
-        ref?.(text);
-    };
     const label: NativeIntrinsicElements["text"] = props;
     label.value = "";
-    label.ref = mount;
+    label.ref = useHealthText(
+        {
+            health: unit.health,
+            maxHealth: unit.maxHealth,
+            revision: unit.resetKey,
+            token: () => (unit.visible.value ? unit.token : undefined),
+            mode: () => (enabled?.() === false ? "hidden" : format),
+            percentFormat,
+        },
+        ref,
+    );
     return createElement("text", label);
 }
