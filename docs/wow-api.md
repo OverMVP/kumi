@@ -420,3 +420,24 @@ return <Aura.List source={debuffs} width={130} height={20} />
 ```
 
 For recycled tokens, supply a getter and an owner revision. For multiple groups, pass stable keys, immutable rules, layout and placement to `useAuraList`. Change filterRevision on filter or processing changes, sortRevision on sort changes. Keep limits and line breaks stable between changes. The host owns the scale relative to baseSize.
+
+### Action buttons
+
+Create one dispatcher and one key cache per group of bars during setup. In each button scope bind the visible slot. The optional second getter puts a hidden button to sleep. The owner releases its range checks on disposal.
+
+```tsx
+const buttons = useActionButtons()
+const keys = useActionKeyText()
+function FirstSlot() {
+    const action = buttons.useSlot(() => 1)
+    return <ActionButton.Root slot={1}>
+        <ActionButton.Icon action={action} />
+        <ActionButton.Cooldown action={action} />
+        <ActionButton.Recharge action={action} />
+        <ActionButton.Count action={action} />
+        <ActionButton.Key command="ACTIONBUTTON1" keyText={keys.keyText} />
+    </ActionButton.Root>
+}
+```
+
+Set your own sizes, position, tint and typography. Bind usability to `action.usable.value`, `action.noResource.value` and `action.inRange.value`. Recharge remains eligible when the client restricts charge data. The slot binding writes outside combat. Secure paging still belongs to the bar owner. A key caption only displays the binding.

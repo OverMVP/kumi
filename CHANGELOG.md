@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Action buttons.** Share slot dispatch, cooldowns, charge state, usability, range and key captions with `useActionButtons`, `useActionKeyText` and `ActionButton` parts.
+
 - **Aura lists.** `useUnitAuras` and `useAuraList` bind native groups and expose unstyled `Aura` parts.
 
 - **Scheduling.** Module scheduling policies and `useFrameBatch` share frame time across bounded queues. A batch can prioritize a pending target while counting it against the same limit.
