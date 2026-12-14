@@ -12,7 +12,7 @@ import { installAppUi } from "../../wow/app-ui";
 import { createEvents } from "../../wow/events";
 import { CustomHealth } from "../../examples/UnitHealth";
 import { bindStatusBar, statusBarValue } from "../../wow/status-bar";
-import type { StatusBar } from "../../wow/frames";
+import type { FontString, StatusBar } from "../../wow/frames";
 import { protect } from "../../wow/protect";
 
 declare function assert(this: void, value: boolean, reason: string): asserts value;
@@ -137,4 +137,50 @@ function exerciseOwner(token: string, event: string, payload?: string) {
 exerciseOwner("focus", "PLAYER_FOCUS_CHANGED");
 exerciseOwner("pet", "UNIT_PET", "player");
 exerciseOwner("boss1", "INSTANCE_ENCOUNTER_ENGAGE_UNIT");
+
+declare const percentLabel: FontString;
+loadstring(`
+CurveConstants = { ScaleTo100 = {} }
+function UnitHealthPercent() return 75 end
+percentLabel = {
+    SetText = function(self, text) self.text = text end,
+    SetFormattedText = function(self, fmt, value)
+        if not available then error("native percent write rejected") end
+        self.text = string.format(fmt, value)
+    end
+}
+`)();
+function exerciseLabelErrors() {
+    let failures = 0;
+    const runtime = createRuntime(
+        () => () => {},
+        (failure) => {
+            assert(failure.reason.includes("native percent write rejected"), "Preserve the native error reason");
+            failures++;
+        },
+        protect,
+    );
+    const scope = runtime.scope();
+    const unit = { token: "target", health: ref(70), maxHealth: ref(100), visible: ref(true), resetKey: ref(0) };
+    const setup = withReactiveScope(scope, () => UnitHealthText({ unit, format: "percent" }));
+    if (!setup.ok) throw new Error(setup.reason);
+    const label = setup.value;
+    if (label.kind !== "text") throw new Error("Expected a native label");
+    label.props.ref?.(percentLabel);
+    function check(expected: number) {
+        runtime.frameJobs.step(true);
+        runtime.frameJobs.step(true);
+        assert(failures === expected, "Report each failed native write exactly once to the owner");
+    }
+    check(1);
+    loadstring('assert(percentLabel.text == "") available = true')();
+    unit.health.value = 75;
+    check(1);
+    loadstring('assert(percentLabel.text == "75%") available = false')();
+    unit.health.value = 80;
+    check(2);
+    loadstring('assert(percentLabel.text == "")')();
+    scope.dispose();
+}
+exerciseLabelErrors();
 print("HUD health bindings ok");

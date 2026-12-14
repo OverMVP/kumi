@@ -1,6 +1,6 @@
 import type { OwnedRecord } from "../src/owned-collections";
 import { createElement, type NativeIntrinsicElements, type ElementRef } from "../src/elements";
-import { watch } from "../src/reactive-scope";
+import { currentScope, watch } from "../src/reactive-scope";
 import { renderHealthReading, renderUnitHealthTextSlot } from "../wow/unit-health-text";
 import type { UnitHealthSource } from "../wow/unit";
 
@@ -36,15 +36,19 @@ export interface UnitHealthTextProps extends Omit<
 /** One native FontString. Disabled slots release their dependencies on the readings. */
 export function UnitHealthText(input: UnitHealthTextProps) {
     const { unit, format, enabled, percentFormat, ref, ...props } = input as OwnedRecord<UnitHealthTextProps>;
+    const scope = currentScope();
     let region: Parameters<ElementRef<"text">>[0];
     function active() {
         return enabled?.() !== false && unit.visible.value;
     }
     function draw(this: void, show: boolean) {
         if (region === undefined) return;
-        if (!show) renderUnitHealthTextSlot(region, unit.token, "off");
-        else if (format === "value") renderHealthReading(region, unit.health.value);
-        else renderUnitHealthTextSlot(region, unit.token, "percent", percentFormat);
+        const result = !show
+            ? renderUnitHealthTextSlot(region, unit.token, "off")
+            : format === "value"
+              ? renderHealthReading(region, unit.health.value)
+              : renderUnitHealthTextSlot(region, unit.token, "percent", percentFormat);
+        if (!result.ok) scope?.report(result);
     }
     watch(
         () => {
