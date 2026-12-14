@@ -491,3 +491,7 @@ The pool keeps records and does not create, hide or reparent native frames. Rese
 Use `createFrameJob(scope, prepareOne, { warmup: true, lane: "idle" })` for incremental preparation that can run during login or UI reload. Schedule the job once and return `true` while more steps remain. Each step must be safe to run on its own. Visible work takes priority and the scheduler checks the shared 500 ms deadline between steps. Combat skips the startup shortcut. Once normal gameplay resumes the job follows its usual lane and combat policy.
 
 In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffect(sync, "Aura list")` expose subscriber timings in development traces. Use static labels. These measurements are part of the parent reactive flush and overlap its duration.
+
+### Pooled health labels
+
+`useHealthText` binds an existing text region to a pooled owner and reuses the health bar reading. Pass `token`, `mode`, `health`, `maxHealth` and optionally `revision` for same-token replacements. Attach the returned ref to a single text region. Percent mode uses the native percent formatter. Hidden and unassigned labels drop their meter dependencies.
