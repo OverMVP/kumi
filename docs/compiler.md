@@ -11,6 +11,26 @@ Kumi compiles TypeScript to Lua 5.1 in two steps:
 
 Before the records, the frontend rewrites an inline `computed(() => ...)` in a JSX attribute to the `derived` getter ref when the attribute also takes the plain value (`builder/jsx-getters.mjs`).
 
+## Native JSX leaves
+
+The [design principle](../README.md) in the maintainer's original wording
+
+> Разработчик платит в runtime только за поведение, которое действительно требуется его интерфейсу. Абстракции, которые можно разрешить при компиляции, должны исчезать при сборке.
+
+`builder/native-jsx.mjs` recognizes self-closing `Aura.Icon`, `Aura.Stacks`, `Aura.Duration`, `Aura.Cooldown`, the six `CastBar` parts and `UnitHealth`. The frontend checks the named import, its resolved SDK declaration and the JSX factory. The type of a member alone is insufficient. A local object can have the same type and different behavior.
+
+The frontend emits an ordinary call to a shared helper from the defining module. The helper receives the actual function and the one fresh props table. It checks identity before consuming the table, so a replaced member still runs. Spreads, keys, children, custom factories and unrecognized components keep their ordinary JSX path. Function calls can pass borrowed tables and always retain ownership.
+
+The compiler emits a constant indicating whether getter discovery can be skipped. A literal width needs no getter scan. A width supplied as an expression can still be a getter, so the helper delegates that case to normal intrinsic creation. Both paths preserve refs, CSS classes and the renderer's per-property reactive bindings.
+
+### Repeated native artwork
+
+Use `prepareAuraButton` for repeated, structurally identical passive artwork. Create one initializer per shape. The first successful passive mount saves the JSX description. Each button still gets independent native regions, CSS environment, snapshots and ref cleanup. The scope ends before Blizzard takes over. A node query, media reads or host frame/text callbacks keep the full mount path. The initializer cannot be reentered.
+
+Use `current()` only during synchronous ref delivery to write handles to the current button's record. Keep hooks, changing branches and per-button data reads out of the render factory. Use `mountAuraButton` when each button needs a different tree. Assigning a new unit to an existing container does not require preparing the tree again.
+
+`npm run test:performance` compares identical work under Lua 5.1 with the collector stopped for a bounded loop. The counters measure allocated KiB, including temporary objects. They do not measure client frame time or native frame memory.
+
 ## Lua shape
 
 The generated Lua avoids closures and temporary tables on the paths that run often. A construct that would need a temporary value is lowered without an immediately invoked function where its semantics allow:

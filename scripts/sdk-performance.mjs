@@ -16,9 +16,15 @@ const suite = [
     "compiler-performance", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
     "layout-workspace", "sdk-performance", "bag-containers", "saved-variables", "native-window-skin", "animation",
 ];
-const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tests, "lua", name + ".ts"))]);
+const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tests, "lua", name + ".ts")),
+    join(tests, "lua", "native-leaves.tsx")]);
 if (status !== 0) process.exitCode = status;
 else {
+    const leaves = readFileSync(join(output, "native-leaves.lua"), "utf8");
+    const helper = /local (v_\w+) = modules\[\d+\]\["jsxAuraPart"\]/.exec(leaves)?.[1];
+    assert.ok(helper, "Named SDK alias must use the native JSX helper");
+    assert.ok(leaves.split("\n").some(line => line.includes("(" + helper + ")") && line.includes('["width"] = 18') &&
+        line.includes("}, true)")), "Literal icon must take the static path");
     function compile(name) {
         return compileFixture(join(tests, "performance", name + ".ts"), join(output, name + ".lua"), tests);
     }
