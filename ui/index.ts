@@ -106,3 +106,4 @@ export {
     type VirtualListOptions,
 } from "./scroll";
 export { useScrollArea, attachRowWheel } from "../wow/scroll-controls";
+export { Tabs, Dialog, Accordion, Collapsible, useTabs, useDialog, useAccordion, useCollapsible } from "./disclosure";
