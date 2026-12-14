@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Scrolling and carousels.** `useVirtualList` exposes a bounded set of stable row slots for fixed-height content.
+
 - **Select, menu, popover and tooltip.** `usePopover` provides a stable anchor ref, optional opening guard, automatic dismissal on disable and explicit show, toggle and close operations.
 
 - **Form controls.** `Slider.Root` edits a draft until pointer release, or forwards changes immediately with `live`.
