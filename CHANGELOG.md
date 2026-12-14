@@ -1,6 +1,13 @@
 
 # Changelog
 
+## Unreleased
+
+- **Scheduling.** Module scheduling policies and `useFrameBatch` share frame time across bounded queues. A batch can prioritize a pending target while counting it against the same limit.
+- **Unit frames.** `kumi/ui` exposes headless health, power, name, portrait and raid marker parts. `UnitHealthText` reports failed native writes through the owning runtime.
+- **Cast bars.** `CastBar` parts share a native timer. Removing `Progress` clears the time label. Pooled controllers inherit the active setup scope when passed `undefined` and reject missing or disposed owners.
+- **Tests.** The Lua fixture runner converts imported textures into the test output directory, including when running against an addon workspace.
+
 ## 0.10.0
 
 - **Rendering.** Stable keyed rows skip reconciliation, flex roots reuse their layout workspace, and absolute descendants avoid redundant layout work. Initial view work can be spread across frames.
