@@ -82,6 +82,7 @@ loadstring("assert(unitReads == 0 and marks == 0 and names == 0)")();
 const view = runtime.scope();
 const surname = ref(false);
 const artwork = ref(0);
+const showFace = ref(true);
 const onFace = ref(true);
 const showAmount = ref(true);
 let formats = 0;
@@ -98,7 +99,9 @@ const mounted = withReactiveScope(view, () => {
         />
     );
     const name: UIElement = <UnitName unit={unit} surname={() => surname.value} nativeMaxLines={1} />;
-    const face: UIElement = <UnitPortrait unit={unit} redrawKey={() => artwork.value} width={48} />;
+    const face: UIElement = (
+        <UnitPortrait enabled={() => showFace.value} unit={unit} redrawKey={() => artwork.value} width={48} />
+    );
     const mark: UIElement = <UnitRaidMarker unit={unit} enabled={() => onFace.value} />;
     const inline: UIElement = <UnitRaidMarker unit={unit} enabled={() => !onFace.value} />;
     return { power, amount, name, face, mark, inline };
@@ -244,6 +247,16 @@ loadstring("failPortrait = false")();
 artwork.value++;
 flush();
 verify(portrait, "Custom artwork revision repaints the portrait");
+showFace.value = false;
+flush();
+verify(!portrait, "Disabled portrait cleared");
+fire("UNIT_PORTRAIT_UPDATE", "target");
+artwork.value++;
+flush();
+verify(!portrait, "Disabled texture ignores portrait and theme changes");
+showFace.value = true;
+flush();
+verify(portrait, "Reopening paints current portrait");
 loadstring("player, who, suffix, cell, mana, cap = false, 'Wolf', 'Realm', 4, 20, 80")();
 surname.value = true;
 fire("PLAYER_TARGET_CHANGED");
