@@ -1,6 +1,14 @@
 import { createFrameJob, createRuntime, type FrameStep } from "@kumi/core";
-import { createCastClock, hookScript, renderUnitHealthText, type Frame, type FontString, type StatusBar,
-    type UnitHealthTextOptions, type UnitCast } from "@kumi/wow";
+import {
+    createCastClock,
+    hookScript,
+    renderUnitHealthText,
+    type Frame,
+    type FontString,
+    type StatusBar,
+    type UnitHealthTextOptions,
+    type UnitCast,
+} from "@kumi/wow";
 import { readCssColor } from "../../wow/css-color";
 
 declare function error(this: void, message: string): never;
@@ -41,7 +49,7 @@ loadstring(`
     local formatted
     testText={SetText=function(self,n) assert(n==secret or n=="") end,
         SetFormattedText=function(self,fmt,n) formatted=n end}
-    testBar={SetTimerDuration=noop,ClearTimerDuration=noop}
+    testBar={SetTimerDuration=noop,SetValue=noop,SetMinMaxValues=noop}
     local duration={GetRemainingDuration=function() return 7 end}
     testCast={unit="player", channel=false, duration=duration}
     local fresh={GetRemainingDuration=function() return secret end}
@@ -68,21 +76,33 @@ const runtime = createRuntime(() => () => {});
 let advance: FrameStep | undefined;
 const recurring = createRuntime(() => () => {}, undefined, undefined, {
     driver: {
-        start: step => { advance = step; return () => { advance = undefined; }; },
+        start: (step) => {
+            advance = step;
+            return () => {
+                advance = undefined;
+            };
+        },
         nowMs: () => 1,
         keepAliveMs: 500,
     },
 }).scope();
 let frames = 0;
-const repeated = createFrameJob(recurring, () => { frames++; });
+const repeated = createFrameJob(recurring, () => {
+    frames++;
+});
 if (!repeated.ok) error(repeated.reason);
 const schedule = repeated.value.schedule;
-noGarbage("repeated frame job", () => { schedule(); advance?.(); });
+noGarbage("repeated frame job", () => {
+    schedule();
+    advance?.();
+});
 check(frames === 522, "A retained entry runs every requested frame");
 recurring.dispose();
 const scope = runtime.scope();
 const health: UnitHealthTextOptions = { unit: "player", primary: testText, secondary: testText, mode: "both" };
-noGarbage("health", () => { check(renderUnitHealthText(health).ok, "native health paint"); });
+noGarbage("health", () => {
+    check(renderUnitHealthText(health).ok, "native health paint");
+});
 loadstring('function UnitHealth() error("offline") end')();
 check(!renderUnitHealthText(health).ok, "A failed health call stays a failure");
 const clock = createCastClock({ view: testView, bar: testBar, text: testText, scope });
@@ -96,12 +116,23 @@ const second = createCastClock({ view: testView, bar: testBar, text: testText, s
 check(second.start(testCast) && hookCount() === 2, "A second clock reuses the view hooks");
 second.play();
 let events = 0;
-const count = () => { events++; };
-check(hookScript(testView, "OnUpdate", count, scope).ok && hookScript(testView, "OnUpdate", count, scope).ok, "shared hook");
+const count = () => {
+    events++;
+};
+check(
+    hookScript(testView, "OnUpdate", count, scope).ok && hookScript(testView, "OnUpdate", count, scope).ok,
+    "shared hook",
+);
 noGarbage("hooks", emitHook);
 check(events === 1044, "Both hooks delivered");
 let calls = 0;
-const job = createFrameJob(scope, () => { calls++; }, { lane: "user" });
+const job = createFrameJob(
+    scope,
+    () => {
+        calls++;
+    },
+    { lane: "user" },
+);
 if (!job.ok) error(job.reason);
 job.value.schedule();
 job.value.schedule();
@@ -116,6 +147,14 @@ scope.dispose();
 job.value.schedule();
 scope.frameJobs.step(true);
 noGarbage("inactive hooks", emitHook);
-check(!liveTick() && calls === 1 && events === 1044 && !createFrameJob(scope, count).ok, "Shutdown releases all subscriptions");
-check(readCssColor("#AABBCC80")?.[3] === 128 / 255 && readCssColor("AABBCC80") === undefined
-    && readCssColor("aabbcc")?.[3] === 1 && readCssColor("#AABBCCgg") === undefined, "Preserve CSS color syntax");
+check(
+    !liveTick() && calls === 1 && events === 1044 && !createFrameJob(scope, count).ok,
+    "Shutdown releases all subscriptions",
+);
+check(
+    readCssColor("#AABBCC80")?.[3] === 128 / 255 &&
+        readCssColor("AABBCC80") === undefined &&
+        readCssColor("aabbcc")?.[3] === 1 &&
+        readCssColor("#AABBCCgg") === undefined,
+    "Preserve CSS color syntax",
+);
