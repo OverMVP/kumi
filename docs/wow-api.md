@@ -441,3 +441,14 @@ function FirstSlot() {
 ```
 
 Set your own sizes, position, tint and typography. Bind usability to `action.usable.value`, `action.noResource.value` and `action.inRange.value`. Recharge remains eligible when the client restricts charge data. The slot binding writes outside combat. Secure paging still belongs to the bar owner. A key caption only displays the binding.
+
+### Secure interactions
+
+Use a single native button as the input surface. Menu and ping are opt-in. The action variant accepts one action, macro or named click target.
+
+```tsx
+<SecureUnitButton unit="party1" menu ping className={styles.input} />
+<SecureActionButton action={{ kind: "spell", id: 123 }} />
+```
+
+For an existing frame and protected controller, install compiled callbacks together with `wrapSecureSnippets(frame, control, [enter, leave, hide], { scope })`. Each callback uses `secureSnippet` with its event. A collision rolls back the group. Use `secureAttributes(frame, [{ name: "shift-type1", value: "spell" }, { name: "shift-spell1", value: 123 }], { scope })` for temporary attributes. Check both results and dispose the handles on replacement. Installation requires unlocked access. Disposal can wait for combat to end and preserves later edits to the attributes. Use `secureOverrideBindings` for ordinary key routing.
