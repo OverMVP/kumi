@@ -1,4 +1,7 @@
 import type { OwnedReadonlyArray } from "../src/owned-collections";
+import { devBuild } from "../src/dev-build";
+import { devViewTiming } from "./dev-mark";
+import { frameTiming } from "./frame-timing";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { AuraDispelTarget } from "./aura-button";
 import type { FontString, Frame, FrameMap, FrameParent, Texture } from "./frames";
@@ -606,6 +609,11 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         const direction = sortDirection === undefined ? undefined : sortDirections?.[sortDirection];
         if (sort !== undefined && method !== undefined) groupSorts.set(key, sort);
         if (direction !== undefined) groupSortDirections.set(key, direction);
+        let started: number | undefined;
+        let initializedCount = 0;
+        if (devBuild) {
+            if (devViewTiming() !== undefined) started = frameTiming.nowMs();
+        }
         const added = protect(() => add.call(container, key, filter, {
             maxFrameCount,
             candidateFilters,
@@ -619,11 +627,21 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
                     return;
                 }
                 rawset(initialized, button, true);
+                if (devBuild) {
+                    if (started !== undefined) initializedCount++;
+                }
                 const result = protect(() => initializeFrame(button));
                 if (!result.ok) initializationFailure = result;
             },
             layout: nativeGroupLayout(registeredGroups.size, gap, rowGap, lineSpacing, group.forceNewLine),
         }));
+        if (devBuild) {
+            if (started !== undefined) {
+                const elapsed = frameTiming.nowMs() - started;
+                started = undefined;
+                devViewTiming()?.("Aura registration / " + key + " / buttons " + String(initializedCount), elapsed);
+            }
+        }
         return added.ok ? initializationFailure ?? added : added;
     }
 

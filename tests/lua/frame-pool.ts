@@ -4,13 +4,29 @@ import { createFramePool } from "kumi/ui";
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 const scope = createRuntime(() => () => {}).scope();
-const pool = createFramePool<{ index: number }>(scope);
+const pool = createFramePool<{ index: number }>(scope, "recent");
 for (let index = 1; index <= 40; index++) pool.register(index, { index }, false);
 if (pool.acquire() !== undefined) error("Mounted before frame ref");
 for (let index = 1; index <= 40; index++) pool.setReady(index, true);
 const first = pool.acquire();
 const old = pool.generation(1);
 if (first?.index !== 1 || old === undefined) error("First mount order");
+const other = pool.acquire();
+if (other?.index !== 2) error("Initial mounts must start in registration order");
+let generation = pool.generation(2);
+for (let mob = 0; mob < 29; mob++) {
+    if (!pool.release(2, generation) || pool.peek() !== other || pool.acquire() !== other)
+        error("Rotated into a cold slot while a prepared plate was available");
+    if (pool.release(2, generation)) error("A delayed removal stole a recycled slot");
+    generation = pool.generation(2);
+}
+pool.release(2, generation);
+const fifo = createFramePool<{ index: number }>();
+fifo.register(1, first);
+fifo.register(2, other);
+fifo.acquire();
+fifo.release(1);
+if (fifo.peek() !== other) error("Default pool should preserve FIFO order");
 pool.setReady(2, false);
 pool.setReady(21, false);
 pool.setReady(40, false);

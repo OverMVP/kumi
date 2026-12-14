@@ -11,6 +11,8 @@ export type FrameJob = (this: void) => void | boolean | Failure;
 export type FrameStep = (this: void) => number | undefined;
 
 export interface FrameJobOptions {
+    /** Allow retained, incremental preparation to use spare login time after visible work. */
+    warmup?: boolean;
     lane?: FrameLane;
     label?: string;
     /** Policy for this kind of recurring work. */
@@ -33,13 +35,15 @@ export interface ScopedFrameJob {
 
 /** Reuse one scheduler entry for a recurring job. Disposal releases the key, even between runs. */
 export function createFrameJob(this: void, scope: RuntimeScope, run: FrameJob,
-    options?: Pick<FrameJobOptions, "label" | "lane" | "work" | "pending">): Result<ScopedFrameJob> {
+    options?: Pick<FrameJobOptions, "label" | "lane" | "work" | "pending" | "warmup">): Result<ScopedFrameJob> {
     const key = {};
-    const scheduler = options?.work !== undefined && scope.scheduling !== undefined
-        ? scope.frameJobs.batchHost ?? scope.frameJobs : scope.frameJobs;
+    // Queue preparation on the host so a nested view cannot spend the shared
+    // deadline before sibling views have painted or bypass the host combat check.
+    const shared = options?.warmup === true || (options?.work !== undefined && scope.scheduling !== undefined);
+    const scheduler = shared ? scope.frameJobs.batchHost ?? scope.frameJobs : scope.frameJobs;
     const job = {
         label: options?.label, lane: options?.lane, work: options?.work, pending: options?.pending,
-        scheduling: scope.scheduling, retain: true,
+        scheduling: scope.scheduling, retain: true, warmup: options?.warmup,
     };
     const cancel = () => scheduler.cancel(key);
     const cleanup = scope.onDispose(cancel);
@@ -189,9 +193,8 @@ export function createFrameScheduler(
     const queues: Record<FrameLane, Queue> = { user: {}, normal: {}, idle: {} };
     const byKey = new Map<FrameKey, Entry>();
     // Keys whose entries stay in byKey between runs, and how many entries are queued or running.
-    // Only the SDK's retained reactive/layout jobs and the bridge to a child
-    // view participate in first paint.
-    const retained = new Map<FrameKey, boolean | StartupFrames>();
+    // Visible jobs and child bridges take precedence over incremental warmup.
+    const retained = new Map<FrameKey, boolean | StartupFrames | "warmup">();
     let live = 0;
     const now = driver.nowMs ?? (() => 0);
     const maxJobs = Math.max(1, Math.floor(nonnegative(limits.maxJobs, 6)));
@@ -534,7 +537,7 @@ export function createFrameScheduler(
             byKey.set(key, entry);
             if (options?.retain === true) {
                 const internal = options as FrameJobOptions & { startup?: true | StartupFrames };
-                retained.set(key, internal.startup ?? false);
+                retained.set(key, internal.startup ?? (options.warmup === true ? "warmup" : false));
             }
             append(entry);
         }
@@ -576,7 +579,16 @@ export function createFrameScheduler(
     let painting = false;
     function hasPaint() {
         if (busy || live === 0) return false;
-        return nextPaint(queues.user, serial) !== undefined || nextPaint(queues.normal, serial) !== undefined;
+        return nextPaint(queues.user, serial) !== undefined || nextPaint(queues.normal, serial) !== undefined || nextWarmup() !== undefined;
+    }
+
+    function nextWarmup() {
+        if (driver.batchHost !== undefined || fighting()) return;
+        for (const lane of lanes) {
+            for (let entry = queues[lane].head; entry !== undefined; entry = entry.next) {
+                if (retained.get(entry.key) === "warmup") return entry;
+            }
+        }
     }
 
     function nextPaint(queue: Queue, cutoff: number) {
@@ -595,7 +607,8 @@ export function createFrameScheduler(
         deadline = started + startupPaintBudgetMs;
         busy = painting = true;
         let count = 0;
-        for (let pass = 0; pass < 8; pass++) {
+        let passes = 0;
+        while (passes < 8 && count < 512 && remainingMs() > 0) {
             const cutoff = serial;
             const before = count;
             while (count < 512 && remainingMs() > 0) {
@@ -605,7 +618,18 @@ export function createFrameScheduler(
                 count++;
                 runEntry(entry);
             }
-            if (count === before) break;
+            if (count !== before) {
+                passes++;
+                continue;
+            }
+            // Only explicitly opted-in steps may run here. Process any resulting mount/layout
+            // before starting another step. A frozen clock is still bounded by the job limit.
+            const warm = nextWarmup();
+            if (warm === undefined) break;
+            remove(warm);
+            count++;
+            runEntry(warm);
+            passes = 0;
         }
         busy = painting = false;
         deadline = undefined;
