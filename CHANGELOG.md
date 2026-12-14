@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Form controls.** `Slider.Root` edits a draft until pointer release, or forwards changes immediately with `live`.
+
 - **Pooled health labels.** `useHealthText` binds an existing text region to a pooled owner and reuses the health bar reading.
 
 - **HUD performance.** Nameplates reuse recently released visuals and can prepare native aura groups during login. Action bars share per-slot reads and skip empty slots on state broadcasts. Relative units keep a stable portrait across owner events when the client confirms continuity. Development traces include named view subscribers and native aura registration costs.
