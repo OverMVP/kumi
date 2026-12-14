@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Frame pools.** `createFramePool` maintains a ready queue with generation-checked release. Nameplate slots receive a pool lifetime for their event and timer cleanup.
+
 - **Unit indicators.** Use independent threat signals, range opacity and native incoming-heal, absorb and heal-absorb overlays with fixed units or existing HUD queues.
 
 - **Secure interactions.** `SecureUnitButton`, `SecureActionButton`, `wrapSecureSnippets` and `secureAttributes` expose scoped secure input primitives.
