@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Unit indicators.** Use independent threat signals, range opacity and native incoming-heal, absorb and heal-absorb overlays with fixed units or existing HUD queues.
+
 - **Secure interactions.** `SecureUnitButton`, `SecureActionButton`, `wrapSecureSnippets` and `secureAttributes` expose scoped secure input primitives.
 
 - **Action buttons.** Share slot dispatch, cooldowns, charge state, usability, range and key captions with `useActionButtons`, `useActionKeyText` and `ActionButton` parts.
