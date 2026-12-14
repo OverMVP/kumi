@@ -84,7 +84,8 @@ function createPower(unit: UnitModel): PowerPart {
 
     function refresh(this: void, present: boolean) {
         if (present) {
-            powerType.value = readUnitPowerType(token);
+            // A new owner still snaps the meter, but an identical palette needs no restyle.
+            refreshType(true);
             update(true);
             return;
         }
@@ -95,11 +96,17 @@ function createPower(unit: UnitModel): PowerPart {
         resetKey.value++;
     }
 
-    function poll(this: void, unknownOwner: boolean, details: boolean) {
+    function refreshType(details: boolean) {
         const previous = powerType.value;
-        const next = readUnitPowerType(token, details || unknownOwner ? undefined : previous);
+        const next = readUnitPowerType(token, details ? undefined : previous);
         const changed = previous?.id !== next.id || previous?.token !== next.token;
-        if (changed || previous?.color !== next.color || previous?.palette !== next.palette) powerType.value = next;
+        if (previous === undefined || changed || previous.color !== next.color || previous.palette !== next.palette)
+            powerType.value = next;
+        return changed;
+    }
+
+    function poll(this: void, unknownOwner: boolean, details: boolean) {
+        const changed = refreshType(details || unknownOwner);
         update(unknownOwner || changed);
     }
 

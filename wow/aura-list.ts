@@ -429,7 +429,7 @@ export function useAuraList(this: void, options: AuraListOptions) {
         sync();
     }
 
-    watchEffect(sync);
+    watchEffect(sync, "Aura list");
     onCleanup(() => bind(undefined));
     return { suspended, bind };
 }

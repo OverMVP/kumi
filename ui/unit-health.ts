@@ -61,7 +61,7 @@ export function UnitHealthText(input: UnitHealthTextProps) {
             return true;
         },
         draw,
-        { equals: false },
+        { equals: false, label: format === "value" ? "Health value" : "Health percent" },
     );
     const mount: ElementRef<"text"> = (text) => {
         region = text;

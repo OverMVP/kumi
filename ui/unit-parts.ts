@@ -68,7 +68,7 @@ export function UnitName(input: UnitNameProps) {
             return full();
         },
         draw,
-        { equals: false },
+        { equals: false, label: "Unit name" },
     );
     const label: NativeIntrinsicElements["text"] = props;
     label.value = "";
@@ -99,7 +99,7 @@ export function UnitPortrait(input: UnitPortraitProps) {
             redrawKey?.();
         },
         draw,
-        { equals: false },
+        { equals: false, label: "Portrait texture" },
     );
     const region: Partial<NativeIntrinsicElements["texture"]> = props;
     region.src = undefined;
@@ -130,7 +130,7 @@ export function UnitRaidMarker(input: UnitRaidMarkerProps) {
         void marker.value;
         return true;
     }
-    watch(read, draw, { equals: false });
+    watch(read, draw, { equals: false, label: "Raid marker" });
     const region: Partial<NativeIntrinsicElements["texture"]> = props;
     region.src = raidMarkerTexture;
     region.shown = false;

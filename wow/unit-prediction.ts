@@ -6,7 +6,7 @@ import { useUnitOwnerChange } from "./unit-owner";
 import { createHealPrediction, type HealPrediction, type HealPredictionLook } from "./heal-prediction";
 import type { Frame, StatusBar, MaskTexture } from "./frames";
 import { api, isSecret, reveal, type SecretValue } from "./native";
-import { protect } from "./protect";
+import { protectNative } from "./protect";
 
 export function drawUnitPrediction(
     this: void,
@@ -23,16 +23,19 @@ function mayShowPrediction(amount: number | SecretValue<number> | undefined): bo
     return typeof amount === "number" && amount > 0;
 }
 
+function readPrediction(this: void, unit: string) {
+    return (
+        reveal(api.UnitGetTotalAbsorbs?.(unit)) !== 0 ||
+        mayShowPrediction(api.UnitGetIncomingHeals?.(unit)) ||
+        mayShowPrediction(api.UnitGetTotalHealAbsorbs?.(unit))
+    );
+}
+
 /** Skip an empty prediction only when the client's absorb reading confirms zero. */
 export function hasUnitPrediction(this: void, unit: string | undefined): boolean {
     if (unit === undefined) return false;
-    const result = protect(
-        () =>
-            reveal(api.UnitGetTotalAbsorbs?.(unit)) !== 0 ||
-            mayShowPrediction(api.UnitGetIncomingHeals?.(unit)) ||
-            mayShowPrediction(api.UnitGetTotalHealAbsorbs?.(unit)),
-    );
-    return !result.ok || result.value;
+    const [ok, active] = protectNative(readPrediction, unit);
+    return !ok || active;
 }
 
 export interface PredictionOptions {
@@ -102,7 +105,7 @@ export function useHealthPrediction(this: void, source: PredictionSource) {
         }
     };
     const { revision, shape } = source;
-    if (revision !== undefined) watch(() => revision.value, sync);
+    if (revision !== undefined) watch(() => revision.value, sync, { label: "Heal prediction" });
     if (shape !== undefined)
         watch(
             () => shape.value,
