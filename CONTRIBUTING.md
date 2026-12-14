@@ -22,6 +22,12 @@ cargo fmt --manifest-path builder/Cargo.toml -- --check
 cargo clippy --manifest-path builder/Cargo.toml
 ```
 
+To run an addon's fixtures, pass its workspace and the test files to the same Lua runner. Converted textures go to `build/native-tests/assets` in the SDK checkout. The runner leaves the installed addon's assets untouched.
+
+```powershell
+node scripts/lua-tests.mjs --require-lua --workspace ../MyAddon ../MyAddon/tests/hud.ts
+```
+
 For changes to the starter, the CLI or the compiler, also try a fresh project. The fastest way links the SDK checkout:
 
 ```powershell
