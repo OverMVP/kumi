@@ -76,9 +76,17 @@ export function isActionCoolingDown(this: void, slot: number): boolean {
     return active !== false && global !== true;
 }
 
-export function readActionUsability(this: void, slot: number): ActionUsability {
+/** @internal The dispatcher owns its scratch result. Never retain it on a button. */
+export function readActionUsabilityInto(this: void, slot: number, result: { usable: boolean; noResource: boolean }) {
     const [usable, noResource] = api.C_ActionBar.IsUsableAction(slot);
-    return { usable: reveal(usable) !== false, noResource: reveal(noResource) === true };
+    result.usable = reveal(usable) !== false;
+    result.noResource = reveal(noResource) === true;
+}
+
+export function readActionUsability(this: void, slot: number): ActionUsability {
+    const result = { usable: true, noResource: false };
+    readActionUsabilityInto(slot, result);
+    return result;
 }
 
 /** Undefined when the action has no range or the client cannot tell. */

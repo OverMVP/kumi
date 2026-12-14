@@ -80,7 +80,7 @@ const result = withReactiveScope(scope, () => {
             <ActionButton.Key command="ACTIONBUTTON2" keyText={keys.keyText} />
         </ActionButton.Root>
     );
-    return { action, root, keys };
+    return { action, root, keys, buttons };
 });
 if (!result.ok) error(result.reason);
 const { action, root, keys } = result.value;
@@ -115,6 +115,45 @@ flush();
 if (action.cooldown !== undefined || action.recharge !== undefined || action.countText !== "" || action.visual.present)
     error("Unassigned slot has stale artwork");
 verify(1, 3, 2, 2);
+const other = withReactiveScope(scope, () => result.value.buttons.useSlot(() => 2));
+if (!other.ok) error(other.reason);
+slot.value = 2;
+flush();
+verify(1, 5, 2, 3);
+loadstring(`
+currentReads, usableReads, timerReads = 0, 0, 0
+C_ActionBar.IsCurrentAction = function(i) currentReads=currentReads+1 return i==2 end
+C_ActionBar.IsUsableAction = function(i) usableReads=usableReads+1 return i~=2,i==2 end
+C_ActionBar.GetActionCooldownDuration = function(i) timerReads=timerReads+1 end
+`)();
+fire("PLAYER_REGEN_DISABLED");
+fire("PLAYER_ENTER_COMBAT");
+fire("ACTIONBAR_UPDATE_USABLE");
+fire("ACTIONBAR_UPDATE_COOLDOWN");
+flush();
+verify(1, 6, 3, 3);
+loadstring("assert(currentReads==3 and usableReads==3 and timerReads==3)")();
+if (!action.current.value || !other.value.current.value || other.value.usable.value || !action.noResource.value)
+    error("Overlapping pages missed combat updates");
+if (action.cooldown !== undefined || other.value.cooldown !== undefined || other.value.recharge !== action.recharge)
+    error("Duplicate action timers diverged");
+loadstring("C_ActionBar.HasAction=function(i) return i~=2 end")();
+fire("ACTIONBAR_SLOT_CHANGED", 2);
+fire("ACTIONBAR_UPDATE_STATE");
+flush();
+if (action.visual.present || other.value.visual.present || other.value.recharge !== undefined)
+    error("Clearing a shared slot did not clear both bars");
+fire("PLAYER_REGEN_ENABLED");
+fire("PLAYER_LEAVE_COMBAT");
+flush();
+verify(1, 6, 4, 3);
+loadstring("assert(currentReads==7) C_ActionBar.HasAction=function() return true end")();
+fire("ACTIONBAR_UPDATE_STATE");
+fire("ACTIONBAR_SLOT_CHANGED", 2);
+flush();
+verify(1, 7, 4, 3);
+if (!other.value.visual.present || !action.current.value) error("A local change must repopulate an empty slot");
+loadstring("assert(currentReads==10)")();
 scope.dispose();
-verify(1, 3, 2, 0);
+verify(1, 7, 4, 0);
 print("Shared action dispatch, restricted charges and range lifecycle OK");
