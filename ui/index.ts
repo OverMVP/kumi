@@ -120,3 +120,4 @@ export {
     type SizeRange,
     type ResizeOptions,
 } from "./movement";
+export { createMeterSource, type MeterReading, type MeterSource } from "./meter-source";
