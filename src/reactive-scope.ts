@@ -52,5 +52,5 @@ export function followRef<Value>(read: (this: void) => Value, options?: RefOptio
 export const watch: RuntimeScope["watch"] = (read, change, options) =>
     context.use()?.watch(read, change, options) ?? missingScope;
 
-export const watchEffect: RuntimeScope["watchEffect"] = effect =>
-    context.use()?.watchEffect(effect) ?? missingScope;
+export const watchEffect: RuntimeScope["watchEffect"] = (effect, label) =>
+    context.use()?.watchEffect(effect, label) ?? missingScope;

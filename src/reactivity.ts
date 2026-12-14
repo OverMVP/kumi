@@ -1,4 +1,5 @@
 import type { Cancel, Job, ReactiveTask, Scheduler } from "./scheduler";
+import { devBuild } from "./dev-build";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
 import { ownedArray, ownedWeakMap, type OwnedArray } from "./owned-collections";
@@ -36,6 +37,8 @@ export interface ComputedOptions<T> {
 }
 
 export interface WatchOptions<T> {
+    /** Static subscriber name for nested view timings in development traces. */
+    label?: string;
     immediate?: boolean;
     equals?: Equality<T>;
 }
@@ -597,7 +600,7 @@ export interface ReactiveScope {
     /** A cached derived value. Pass a name for diagnostics, or options with a name and an `equals` that decides when a recomputed value is unchanged. */
     computed<T>(this: void, read: (this: void) => T, options?: string | ComputedOptions<T>): ComputedRef<T>;
     computedResult<T>(this: void, read: (this: void) => Result<T>, options?: string | ComputedOptions<T>): ComputedRef<T>;
-    watchEffect(this: void, effect: Job): Result<Cancel>;
+    watchEffect(this: void, effect: Job, label?: string): Result<Cancel>;
     /** @internal An effect owned by the scope alone: no cancel function and no Result on success. A binding passes
      * its state instead of a function, which keeps the binding free of closures. */
     bindEffect(this: void, effect: Job | BindingState): Failure | undefined;
@@ -640,8 +643,17 @@ function scopeComputed(scope: Scope, read: (this: void) => unknown, plain: boole
     return value as unknown as ComputedRef<unknown>;
 }
 
-function observe(scope: Scope, effect: Job, everyInvalidation: boolean): Result<Cancel> {
+function observe(scope: Scope, effect: Job, everyInvalidation: boolean, label?: string): Result<Cancel> {
     if (scope.stale < 0) return closed;
+    if (devBuild) {
+        // Only nested view timings may overlap their reactive flush.
+        const frames = scope.scheduler.frames;
+        const measure = frames.measure;
+        if (label !== undefined && frames.batchHost !== undefined && measure !== undefined) {
+            const run = effect;
+            effect = () => measure(label, run);
+        }
+    }
     let kind = effectKind;
     if (everyInvalidation) kind = everyKind;
     const node: EffectNode = [kind, undefined, undefined, executeEffect, undefined, undefined, scope.scheduler, effect];
@@ -791,7 +803,7 @@ function scopeWatch<T>(scope: Scope, read: (this: void) => T, change: (this: voi
     const equals = typeof options === "boolean" ? undefined : options.equals;
     let initialized = false;
     let previous: T | undefined;
-    return observe(scope, () => {
+    const run: Job = () => {
         const value = read();
         if (initialized) {
             if (equals === undefined) {
@@ -809,7 +821,8 @@ function scopeWatch<T>(scope: Scope, read: (this: void) => T, change: (this: voi
         const outcome = change(value, before);
         activeSub = previousSub;
         return outcome;
-    }, equals === false);
+    };
+    return observe(scope, run, equals === false, typeof options === "boolean" ? undefined : options.label);
 }
 
 /** @internal The methods a scope has created so far. */
@@ -890,7 +903,7 @@ export class Scope {
         const bound = boundMethods(this);
         let method = bound.watchEffect;
         if (method === undefined) {
-            method = (effect: Job) => observe(this, effect, false);
+            method = (effect: Job, label?: string) => observe(this, effect, false, label);
             bound.watchEffect = method;
         }
         return method;

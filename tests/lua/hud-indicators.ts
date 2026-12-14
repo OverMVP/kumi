@@ -141,4 +141,12 @@ verify(8, 0, 0, 0, 0, 0.5);
 scope.dispose();
 verify(8, 0, 0, 0, 0, 1);
 if (!hasUnitPrediction("party1")) error("Restricted prediction suppressed");
+loadstring(`
+UnitGetTotalAbsorbs = function() return 0 end
+UnitGetIncomingHeals = function() return 0 end
+UnitGetTotalHealAbsorbs = function() return 0 end
+`)();
+if (hasUnitPrediction("target")) error("Empty prediction triggered native work");
+loadstring("UnitGetIncomingHeals = function() error('unavailable') end")();
+if (!hasUnitPrediction("target")) error("A failed read cannot establish an empty prediction");
 print("Threat, opaque range, incoming healing, shields and recycled bars OK");

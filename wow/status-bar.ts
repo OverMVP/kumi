@@ -88,6 +88,6 @@ export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
         }
 
         paint(nextMin, nextMax, nextValue, nextKey);
-    });
+    }, "Status bar");
     return subscription.ok ? undefined : subscription;
 }

@@ -144,7 +144,15 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         inWorld = false;
         clear();
     });
-    useUnitOwnerChange(token, refresh, clear);
+    function ownerChanged(this: void) {
+        // PLAYER_TARGET_CHANGED followed by UNIT_TARGET can resolve to the same relative.
+        // Keep its meters current, but only a readable GUID can prove continuity.
+        if (parent === undefined || !visible.value) return refresh();
+        if (!reveal(api.UnitExists(parent))) return clear();
+        if (guid === undefined) return refresh();
+        poll(api.GetTime(), true);
+    }
+    useUnitOwnerChange(token, ownerChanged, clear);
     if (parent === undefined) {
         const filter = { unit: token };
         useEvent(
