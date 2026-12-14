@@ -7,6 +7,7 @@ import type { AuraDispelTarget } from "./aura-button";
 import type { FontString, Frame, FrameMap, FrameParent, Texture } from "./frames";
 import { rawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
+import { canWriteRegion } from "./frame-access";
 import { protect } from "./protect";
 
 export type AuraButton = Frame & AuraDispelTarget & {
@@ -123,6 +124,7 @@ export interface AuraContainer {
     setFlowLayout(this: void, layout: AuraFlowLayout): Result<void>;
     /** Change only the native line limit of an already mounted grouped display. */
     setFlowWidth(this: void, width: number): Result<void>;
+    moveTo(this: void, destination: Frame, point: AuraContainerOptions["anchor"]): Result<void>;
     setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void>;
     /** Hide the display and keep its native groups and slots for reuse. */
     disable(this: void): Result<void>;
@@ -554,6 +556,20 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         });
     }
 
+    function moveTo(this: void, destination: Frame, point: AuraContainerOptions["anchor"]): Result<void> {
+        if (retired || building) return fail("Aura container is unavailable");
+        if (destination === parent) return ok(undefined);
+        const idle = disable();
+        if (!idle.ok) return idle;
+        if (!canWriteRegion(container) || !canWriteRegion(destination)) return fail("Aura parent is locked");
+        return protect(() => {
+            container.ClearAllPoints();
+            container.SetParent(destination);
+            container.SetPoint(point, destination, point);
+            parent = destination;
+        });
+    }
+
     const idle = disable();
     if (!idle.ok) {
         retire();
@@ -706,7 +722,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     }
 
     const auraContainer: AuraContainer = {
-        frame: container, addSlot, activate, rebind, setGroupEnabled, setProcessingPolicy, setGroupSort, setFlowLayout, setFlowWidth, setPlacement, disable, retire,
+        frame: container, addSlot, activate, rebind, setGroupEnabled, setProcessingPolicy, setGroupSort, setFlowLayout, setFlowWidth, setPlacement, moveTo, disable, retire,
     };
     if (defer === undefined) {
         for (const group of groups) {
