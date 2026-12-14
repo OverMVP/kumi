@@ -495,3 +495,7 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 ### Pooled health labels
 
 `useHealthText` binds an existing text region to a pooled owner and reuses the health bar reading. Pass `token`, `mode`, `health`, `maxHealth` and optionally `revision` for same-token replacements. Attach the returned ref to a single text region. Percent mode uses the native percent formatter. Hidden and unassigned labels drop their meter dependencies.
+
+### Form controls
+
+`Slider.Root` edits a draft until pointer release, or forwards changes immediately with `live`. Supply `art={{thumbSize, render}}` for independent track, fill and thumb nodes. `Checkbox.Root` and `Switch.Root` take a controlled `checked` ref and `onChange`. Use `Checkbox.Indicator`, `Switch.Thumb` or custom children. `useRadioGroup(value, change)` gives each `RadioGroup.Item` an `item={group.item(id)}` binding that also works with a custom button. `useCheckbox` exposes the controlled toggle for custom buttons.
