@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **HUD performance.** Nameplates reuse recently released visuals and can prepare native aura groups during login. Action bars share per-slot reads and skip empty slots on state broadcasts. Relative units keep a stable portrait across owner events when the client confirms continuity. Development traces include named view subscribers and native aura registration costs.
+
 - **Frame pools.** `createFramePool` maintains a ready queue with generation-checked release. Nameplate slots receive a pool lifetime for their event and timer cleanup.
 
 - **Unit indicators.** Use independent threat signals, range opacity and native incoming-heal, absorb and heal-absorb overlays with fixed units or existing HUD queues.

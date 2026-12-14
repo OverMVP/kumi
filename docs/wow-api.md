@@ -472,7 +472,7 @@ The clip must cover the health fill. Set your own geometry. The prediction adapt
 
 ### Frame pools
 
-Register one entry per stable visual. Mounted, idle entries form a FIFO queue. A hidden or inaccessible carrier can be held back with `setReady(id, false)` while a release is pending. Re-enable it only after the native operation succeeds. Querying the next slot, acquiring and releasing use constant-time queue operations.
+Register one entry per stable visual. Mounted, idle entries form a FIFO queue by default. Pass `"recent"` as the second argument to reuse the last released visual first. The nameplate driver uses this policy to retain initialized aura groups. Both policies append newly mounted entries in registration order. A hidden or inaccessible carrier can be held back with `setReady(id, false)` while a release is pending. Re-enable it only after the native operation succeeds. Querying the next slot, acquiring and releasing use constant-time queue operations.
 
 ```ts
 const pool = createFramePool<{ index: number }>(scope)
@@ -487,3 +487,7 @@ if (item !== undefined) {
 ```
 
 The pool keeps records and does not create, hide or reparent native frames. Reset presentation and return native frames before releasing their records. Clearing the pool invalidates earlier generations. The nameplate driver passes its lifetime as the second argument of `createSlot`. Pass the slot as the last argument to `bind` and `bindSurface` so delayed unmounts cannot clear a replacement.
+
+Use `createFrameJob(scope, prepareOne, { warmup: true, lane: "idle" })` for incremental preparation that can run during login or UI reload. Schedule the job once and return `true` while more steps remain. Each step must be safe to run on its own. Visible work takes priority and the scheduler checks the shared 500 ms deadline between steps. Combat skips the startup shortcut. Once normal gameplay resumes the job follows its usual lane and combat policy.
+
+In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffect(sync, "Aura list")` expose subscriber timings in development traces. Use static labels. These measurements are part of the parent reactive flush and overlap its duration.
