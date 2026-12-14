@@ -1,13 +1,17 @@
 import type { FrameLimits, FrameScheduler } from "./frame-scheduler";
+import type { SchedulingPolicy } from "./scheduling";
 import { Scope, adoptChild, boundMethods, ref, type ReactiveScope, type ReadonlyRef } from "./reactivity";
 import { direct, fail, type Failure, type Protect, type Result } from "./result";
 import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep, type SchedulerOptions } from "./scheduler";
 
 export interface RuntimeScope extends ReactiveScope {
+    /** Assigned at scope creation by the owning module or store. */
+    scheduling?: SchedulingPolicy;
     /** @internal The owning frame budget for scoped platform integrations. */
     readonly frameJobs: FrameScheduler;
     fork(this: void): RuntimeScope;
-    nextTick(this: void, job: Job): void;
+    /** Run after pending reactive work. Use a stable label to identify this callback in frame traces. */
+    nextTick(this: void, job: Job, label?: string): void;
     /**
      * Report a failed result through the runtime on the next tick, and do nothing for a success or `undefined`.
      * It is the same as `if (!result.ok) scope.nextTick(() => result)`: the failure reaches the runtime's error
@@ -38,6 +42,7 @@ export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<Ru
         protect: overrides.protect ?? scope.protect,
         isActive: overrides.isActive ?? scope.isActive,
         frameJobs: overrides.frameJobs ?? scope.frameJobs,
+        scheduling: overrides.scheduling ?? scope.scheduling,
         fork: overrides.fork ?? scope.fork,
         nextTick: overrides.nextTick ?? scope.nextTick,
         report: overrides.report ?? scope.report,
@@ -47,6 +52,7 @@ export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<Ru
 
 /** A runtime scope: the reactive scope plus frame work, created lazily like its reactive methods. */
 class RuntimeScopeValue extends Scope {
+    scheduling?: SchedulingPolicy;
     get frameJobs(): FrameScheduler {
         return this.scheduler.frames;
     }
@@ -56,7 +62,11 @@ class RuntimeScopeValue extends Scope {
         let method = bound.fork as RuntimeScope["fork"] | undefined;
         if (method === undefined) {
             // The parent owns the child directly: no cleanup callbacks or removal functions link the two.
-            method = () => adoptChild(this, new RuntimeScopeValue(this.scheduler)) as unknown as RuntimeScope;
+            method = () => {
+                const child = new RuntimeScopeValue(this.scheduler);
+                if (this.scheduling !== undefined) child.scheduling = this.scheduling;
+                return adoptChild(this, child) as unknown as RuntimeScope;
+            };
             bound.fork = method;
         }
         return method;
@@ -66,7 +76,7 @@ class RuntimeScopeValue extends Scope {
         const bound = boundMethods(this);
         let method = bound.nextTick as RuntimeScope["nextTick"] | undefined;
         if (method === undefined) {
-            method = (job: Job) => this.scheduler.nextTick(() => { if (this.stale >= 0) return job(); });
+            method = (job: Job, label?: string) => this.scheduler.nextTick(() => { if (this.stale >= 0) return job(); }, label);
             bound.nextTick = method;
         }
         return method;
@@ -111,7 +121,9 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
     }, protect, options);
 
     function scope(): RuntimeScope {
-        return new RuntimeScopeValue(scheduler) as unknown as RuntimeScope;
+        const root = new RuntimeScopeValue(scheduler);
+        if (options?.scheduling !== undefined) root.scheduling = options.scheduling;
+        return root as unknown as RuntimeScope;
     }
 
     const limits: FrameLimits = {

@@ -54,9 +54,14 @@ export { createFrameTicker, type FrameTicker } from "./frame-ticker";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
 export type { UnitCast, UnitCastDuration, UnitCastEvent, UnitCastInterrupter } from "./unit-cast";
 export { createCastClock, type CastClockOptions } from "./cast-clock";
+export { createUnitCastController, useUnitCastEvents, useUnitCastBar, type CastController, type UnitCastBarOptions } from "./unit-cast-bar";
+export { castTimeMS, interruptedCast, presentCast, readCastDisplay, type CastDisplay, type CastLatency, type CastTone } from "./cast-display";
 export { readCooldownTiming, type CooldownTiming } from "./cooldown-timing";
 export { paintCastInterruption, paintCastSpell, type CastSpellDisplay } from "./cast-text";
 export { renderUnitHealthText, renderUnitHealthTextSlot, type UnitHealthTextMode, type UnitHealthTextOptions } from "./unit-health-text";
+export { readUnitPowerType, type UnitPowerType } from "./unit-power";
+export { readUnitNames, paintUnitName, type UnitNames } from "./unit-name";
+export { paintUnitPortrait } from "./unit-art";
 export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFrame, BackdropInfo, Button, FontString, Frame, FrameEventRegistration, FrameMap, MaskTexture, FrameType, FrameParent, MinimapFrame,
     Region, StatusBar, Texture } from "./frames";
 export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameLocalScale, readFrameScale, readFrameShown, readFrameVisible, readFrameWidth,
@@ -79,7 +84,7 @@ export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
 export { moduleEvents, OnEvent } from "./module-events";
-export { devMark, readDevGauges, registerDevGauge, setDevMarkSink, setDevViewTiming } from "./dev-mark";
+export { devMark, devViewInput, readDevGauges, registerDevGauge, setDevMarkSink, setDevViewTiming } from "./dev-mark";
 export {
     observeFrameDurations, readClientFrameCosts, readLiveAddonCpu, readLuaHeapKib, readPreciseTimeMs, readServerClockSeconds,
     type AddonFrameCost, type ClientFrameCost, type LiveAddonCpu,

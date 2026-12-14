@@ -28,7 +28,7 @@ export interface NativeLayoutDiagnostics {
     committed(this: void, writes: number): void;
 }
 
-const layoutJob = { label: "Native layout", retain: true };
+const layoutJob = { label: "Native layout", retain: true, startup: true };
 const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink"] as const;
 const lengthKeys = ["width", "height", "flexBasis"] as const;
 const limitKeys = ["minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
@@ -616,7 +616,7 @@ export function isAbsoluteFill(this: void, props: Layout): boolean {
 export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
     diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout, measure?: Measure, label?: string): Result<NativeLayoutItem> {
     // A root made for a module view names it in its job, so a trace can tell which view a layout pass belongs to.
-    const job = label === undefined ? layoutJob : { label: layoutJob.label + " " + label, retain: true };
+    const job = label === undefined ? layoutJob : { label: layoutJob.label + " " + label, retain: true, startup: true };
     // The root keeps its own anchors. A zero-inset absolute root gets both axes from its containing block.
     const supported = acceptParent(parent, "ancestor");
     if (!supported.ok) return supported;
@@ -678,7 +678,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     }
     let pixel = 1;
     const solveLayout = createLayoutSolver();
-    const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue), () => pixel);
+    const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue, "Next tick / remeasure text"), () => pixel);
 
     function layout(this: void, initial?: true) {
         const attempt = protect(() => {

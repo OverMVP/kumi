@@ -1,6 +1,27 @@
 # Runtime performance
 
+## Initial HUD paint
+
+With the default login lifecycle and SDK-owned event dispatcher, Kumi processes pending reactive
+updates and native layout after the addon's login listeners and its first world-entry delivery.
+Nested views share the parent's time limit and keep their usual combat protection. Each pass
+stops between jobs after 500 ms, 512 jobs or eight turns per scheduler, whichever comes first.
+Login and initial world entry each get their own budget. A pass ends as soon as its work is done.
+Remaining work resumes on the regular frame driver. Later zone changes use normal frame budgets.
+
+This is an internal scheduling step. Timers, explicit `nextTick` callbacks and application frame jobs
+stay asynchronous. Immediate startup and externally provided event dispatchers retain their own timing.
+
 ## Frame jobs
+
+Give `scope.nextTick(job, "Next tick / action slots")` a stable label when the deferred work can be expensive.
+The label travels with the existing callback record. It does not change order, batching or cancellation.
+Use `layoutLabel` on manually mounted native views. Scroll content inherits its owner's label with a suffix.
+
+Import `devBuild` from `@kumi/core` and guard trace-only calls and gauge registration with `if (devBuild)`.
+The addon compiler omits the guarded branch in release builds, including plugin entries. Keep diagnostic
+arguments inside the guard. Use bounded slot numbers and fixed categories for `devViewInput(view, slot, kind)`.
+The recorder counts distinct input slots between reactive slices. An input may resolve to an unchanged value.
 
 Use `createFrameJob(scope, run, options)` from `@kumi/core` when one view needs the same work across frames. Create the job once and check the returned `Result`. The handle owns a private key and retains a scheduler entry between runs.
 
@@ -13,6 +34,55 @@ Use `createFrameJob(scope, run, options)` from `@kumi/core` when one view needs 
 Use a stable callback that reads the latest state. Return a failure to report a problem through the scheduler. Returning `true` requests another step. Disposing the scope releases queued and idle entries and prevents future scheduling. A job that queues itself while running can create a replacement entry. Frequent cancellation also forfeits reuse.
 
 Native layout roots retain their layout and repair jobs. Each root reuses a workspace for boxes and measured geometry, discards surplus nodes after a smaller solve and releases references to native measurement callbacks. The public `solveLayout` still returns an independent result. Reusing the workspace trades a higher steady memory footprint for less garbage on repeated solves.
+
+## Sharing the frame budget
+
+Set `frameLimits` once at startup. The default time budget is 2 ms in combat and 4 ms outside combat.
+`maxJobs` counts scheduled callbacks. A callback can process several units, so a separate
+`maxItems` caps the number of records processed by a batch. Both limits are cooperative.
+The scheduler can yield between units. It cannot interrupt a native call already running.
+
+```ts
+import { defineScheduling, scheduleStore } from "@kumi/core"
+
+export const hud = defineScheduling({
+    raid: { weight: 3, work: { health: { priority: "urgent", targetMs: 16, maxItems: 12 } } },
+    plates: { weight: 2, work: { health: { priority: "urgent", targetMs: 33, maxItems: 12 } } },
+})
+```
+
+In `@Module`, use `scheduling: hud.plates` for the whole module. For a module containing both
+gameplay and settings, declare all stores as usual and set
+`scheduling: { stores: [scheduleStore(useRaidFrames, hud.raid)] }`. Assign `scheduling: hud.raid`
+to the separate HUD module. Scopes inherit their owner's policy. Reading an imported store
+keeps the original owner's policy. An unconfigured module keeps its existing scheduling.
+
+Use `useFrameBatch` from `@kumi/state` during component or store setup for a bounded set of slots.
+
+```ts
+const updates = useFrameBatch<Member, { range: boolean }, boolean>(hud.raid.work.health, {
+    label: "Raid health",
+    revision: member => member.owner.value,
+    create: () => ({ range: false }),
+    merge: (flags, range, fresh) => { flags.range = fresh ? range : flags.range || range },
+    apply: (member, flags) => { member.refreshHealth(flags.range) },
+})
+```
+
+Call `updates.request(member, false)` on a health change and `updates.request(member, true)` on a
+maximum change. Both requests share one slot record. Changing the revision invalidates pending
+work. Read the flags before triggering any operation that could enqueue the same member again.
+Use `first` to select a pending target inside the same limit and `finishBurst` to drain older requests first.
+Disposing the scope releases the queue. Calling `cancel()` clears it while keeping the handle usable.
+Inside a scheduled HUD, data batches share the host scheduler with module stores. Closing the HUD
+cancels its pending batch. Keep native writes in the view so its own combat and layout rules still apply.
+
+Priority selects the existing user, normal or idle lane. A background job follows the idle lane's combat delay.
+The optional `targetMs` helps choose between ready peers based on the oldest pending change.
+It is a latency goal. The client frame rate and non-interruptible work affect actual latency.
+Weights divide available time among competing owners in the same foreground lane.
+With weights 3 and 2 and 2 ms available, the first share is about 1.2 ms for raid or 0.8 ms for plates.
+Unused time stays available to subsequent jobs. A callback must yield between items to respect its share.
 
 ## Reading a container
 

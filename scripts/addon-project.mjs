@@ -142,5 +142,6 @@ export async function buildAddon(workspace, args, pack) {
     }
     const project = await readProject(workspace);
     const styles = prepareProject(workspace, project, pack);
-    await buildProject(workspace, { ...project, ...styles }, interfaceFor(project, target, values.toc), pack, mode);
+    await buildProject(workspace, { ...project, ...styles }, interfaceFor(project, target, values.toc),
+        command => pack(command, mode), mode);
 }

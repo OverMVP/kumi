@@ -952,7 +952,8 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
     let childParent = frame;
     let childrenLayout = container ? flex?.value.group : undefined;
     if (style !== undefined && (style.border !== undefined || style.overflow !== undefined)) {
-        const content = mountCssContent(scope, frame, style, childrenLayout, options, liveStyle, decorativeBorder, options.stageInitialLayout);
+        const content = mountCssContent(scope, frame, style, childrenLayout, options, liveStyle, decorativeBorder,
+            options.stageInitialLayout, options.layoutLabel);
         if (!content.ok) return content;
         childParent = content.value.frame;
         childrenLayout = content.value.layout;

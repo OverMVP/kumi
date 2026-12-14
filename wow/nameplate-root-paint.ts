@@ -68,7 +68,7 @@ export function holdNameplateRoot(this: void, root: Frame, children: OwnedReadon
         scope.nextTick(() => {
             repairQueued = false;
             if (held) lost();
-        });
+        }, "Next tick / plate opacity");
     }, scope);
     if (!hook.ok) return hook;
     const stopHolding = hook.value;

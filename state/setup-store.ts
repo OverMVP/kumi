@@ -2,6 +2,7 @@ import { direct, fail, formatFailure, ok, type Result } from "../src/result";
 import { withReactiveScope } from "../src/reactive-scope";
 import { registerRefView, setupRefKind, type ComputedRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
 import type { RuntimeScope } from "../src/runtime";
+import type { ScheduledStore, SchedulingPolicy } from "../src/scheduling";
 import type { ServiceToken } from "../src/providers";
 import { ownedArray, ownedMap, ownedWeakMap, type OwnedMap, type OwnedReadonlyArray, type OwnedWeakMap } from "../src/owned-collections";
 import { batch, deferStoreWatches, hydrateSetupStore, type StorePersistence } from "./setup-store-persistence";
@@ -81,6 +82,7 @@ interface StoreSlot {
 }
 
 interface Registration {
+    readonly scheduling?: SchedulingPolicy;
     readonly owner: RuntimeScope;
     readonly resolve?: Inject;
 }
@@ -197,7 +199,7 @@ function defaultsOf(pick: OwnedReadonlyArray<string>, cells: Readonly<Record<str
 
 /** Open one instance in a registry, or return the instance it already holds. */
 function openStore(definition: StoreDefinition, owner: RuntimeScope, registry: OwnedMap<string, StoreSlot>,
-    resolve: Inject | undefined, storage: DefaultStorage | undefined): object {
+    resolve: Inject | undefined, storage: DefaultStorage | undefined, scheduling?: SchedulingPolicy): object {
     const { id, setup, persistence } = definition;
     if (!owner.isActive()) throw new Error("Store " + id + " needs an active owner");
     const existing = registry.get(id);
@@ -208,6 +210,7 @@ function openStore(definition: StoreDefinition, owner: RuntimeScope, registry: O
     }
 
     const scope = owner.fork();
+    if (scheduling !== undefined) scope.scheduling = scheduling;
     if (scope.protect === direct) scope.protect = protectLocalSetup;
     const slot: StoreSlot = { definition };
     registry.set(id, slot);
@@ -268,7 +271,7 @@ function openHosted(host: StoreHost, definition: StoreDefinition) {
     const registration = host.registrations.get(definition);
     const owner = registration?.owner ?? host.root();
     if (owner === undefined) throw new Error("Store " + definition.id + " needs a running addon");
-    return openStore(definition, owner, host.instances, registration?.resolve, host.storage);
+    return openStore(definition, owner, host.instances, registration?.resolve, host.storage, registration?.scheduling);
 }
 
 /**
@@ -319,7 +322,7 @@ export function activateStoreHost(this: void, host: StoreHost): void {
 
 /** @internal Register and open a module's stores in the module scope. */
 export function openModuleStores(this: void, host: StoreHost, moduleId: string, stores: OwnedReadonlyArray<AnyStoreFactory>,
-    owner: RuntimeScope, resolve: Inject): Result<void> {
+    owner: RuntimeScope, resolve: Inject, selected?: readonly ScheduledStore[]): Result<void> {
     const chosen = ownedArray<StoreDefinition>();
     for (const factory of stores) {
         const definition = definitions.get(factory);
@@ -329,13 +332,23 @@ export function openModuleStores(this: void, host: StoreHost, moduleId: string, 
         chosen.push(definition);
     }
     for (const definition of chosen) host.registrations.set(definition, { owner, resolve });
+    if (selected !== undefined) {
+        for (const entry of selected as OwnedReadonlyArray<ScheduledStore>) {
+            const definition = definitions.get(entry.store);
+            if (definition === undefined || host.registrations.get(definition)?.owner !== owner) {
+                for (const local of chosen) host.registrations.delete(local);
+                return fail("Module " + moduleId + ": scheduleStore requires a store declared in this module");
+            }
+            host.registrations.set(definition, { owner, resolve, scheduling: entry.policy });
+        }
+    }
     const released = owner.onDispose(() => {
         for (const definition of chosen) host.registrations.delete(definition);
     });
     if (!released.ok) return released;
     activeHost = host;
     for (const definition of chosen) {
-        const opened = protectLocalSetup(() => openStore(definition, owner, host.instances, resolve, host.storage));
+        const opened = protectLocalSetup(() => openHosted(host, definition));
         if (!opened.ok) return fail("Module " + moduleId + ": " + opened.reason);
     }
     return ok(undefined);

@@ -305,7 +305,7 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
         orderPending = true;
         scope.nextTick(() => {
             if (orderPending) orderRows();
-        });
+        }, "Next tick / reorder keyed rows");
     }
 
     function readInputs() {

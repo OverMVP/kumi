@@ -111,7 +111,7 @@ function insetContent(scope: RuntimeScope, frame: Frame, style: NativeStyle, liv
 /** Choose native clipping and the standalone flow root for a CSS scrolling box. */
 export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, style: NativeStyle,
     layout: NativeLayoutGroup | undefined, scrollHost: ScrollViewHost, live?: ReadCssStyle, decorativeBorder = false,
-    stageInitial?: StageInitialLayout): Result<Content> {
+    stageInitial?: StageInitialLayout, layoutLabel?: string): Result<Content> {
     const overflow = style.overflow;
     const needsInset = layout === undefined && (decorativeBorder ? style.padding !== undefined : style.border !== undefined);
     const content = needsInset ? insetContent(scope, frame, style, live, decorativeBorder) : ok(frame);
@@ -143,7 +143,8 @@ export function mountCssContent(this: void, scope: RuntimeScope, frame: Frame, s
     // A custom host may reserve part of the CSS box for its scrollbar.
     const widthOwner = scrollHost.scrollArea === undefined ? content.value
         : (reveal(scroll.content.GetParent()) as FrameParent | undefined) ?? scroll.frame;
-    const root = mountLayoutRoot(scroll.content, widthOwner, { style: contentStyle, fullWidth: true }, scope, undefined, stageInitial);
+    const root = mountLayoutRoot(scroll.content, widthOwner, { style: contentStyle, fullWidth: true }, scope, undefined,
+        stageInitial, undefined, layoutLabel === undefined ? "scroll content" : layoutLabel + " scroll content");
     if (!root.ok) return root;
     scroll.notifyVisible();
     return ok({ frame: scroll.content, layout: root.value.group });

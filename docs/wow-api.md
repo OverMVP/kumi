@@ -302,6 +302,101 @@ Use `readPopoverPlacement(trigger, { contentHeight, contentWidth, borderHeight, 
 
 `SecureGroupHeader.visitButtons(visit)` returns `Result<void>` and visits every prepared input button, including hidden slots. Unlike `units()`, it does not filter visibility or require a current unit token. It performs no protected writes and stops visiting after retirement. The callback owns any combat/taint policy for its writes. The header's prepared capacity stays private.
 
+### Headless unit health
+
+The addon template maps `kumi/ui` and `@kumi/ui` to the same entry point. In an existing project, add either alias to `compilerOptions.paths` alongside `@kumi/wow`, pointing to `./node_modules/@overmvp/kumi/ui/index.ts`.
+
+```tsx
+import { useUnit, UnitHealth, UnitHealthText } from "kumi/ui";
+
+function Target() {
+    const unit = useUnit("target");
+    return (
+        <frame shown={unit.visible}>
+            <UnitHealth unit={unit} smooth />
+            <UnitHealthText unit={unit} format="value" />
+            <UnitHealthText unit={unit} format="percent" />
+        </frame>
+    );
+}
+```
+
+The example omits layout. Supply your own classes and anchors. Each part creates one native element and forwards its native ref. The enclosing frame is optional. For direct control use `<statusbar min={0} max={unit.maxHealth} value={unit.health} resetKey={unit.resetKey} />`.
+
+Call `useUnit` once during component or store setup. Share it with the bar and both labels. `useUnitHealth(unit)` returns the same source with a narrower type. `useUnitHealth("player")` starts a new standalone source on each call. There is no global token cache. Disposing the owning scope removes its event handlers.
+
+- `revision` changes on an owner refresh or removal. `resetKey` also changes when the range needs a snap. `restoreHealthRange()` forces the range to be written again after a loading screen.
+- An amount label reuses the bar's current reading. Percent labels use the native formatter and support `percentFormat`. Use `enabled={() => !showThreat.value}` to clear a slot and suspend its health dependencies. Use `shown` to control visibility independently. Opaque HP and maximum values can go directly to the native bar. Avoid arithmetic on them.
+- Owner events cover target, focus, pet and boss1 through boss5. For relative frames pass `{ pollParent: "target" }` to `useUnit("targettarget", ...)` and call `unit.poll(now, parentVisible)` on your existing clock. This mode skips direct health subscriptions. For tokens managed by your own roster, call `refresh()` on reassignment.
+- Use `{ active: false }` for a frame that starts disabled. Call `setActive(true)` when the slot is ready. Optional `onBind`, `onClear`, `onPoll` and `onHealthChanged` callbacks let a store keep its own identity, power and prediction data in sync. Initial binding is synchronous when active.
+
+### Power, name, portrait and raid marker
+
+Each part in `kumi/ui` accepts the same model returned by `useUnit`. Requesting a part for the first time installs its data source on the model's scope. A second label or marker shares that source. Unmounting a child view releases its native bindings. The subscriptions live until the model's scope is disposed.
+
+```tsx
+import { useUnit, useUnitPower, UnitPower, UnitPowerText, UnitName, UnitPortrait, UnitRaidMarker } from "kumi/ui";
+
+function TargetDetails() {
+    const unit = useUnit("target");
+    const resource = useUnitPower(unit);
+    return (
+        <frame shown={unit.visible}>
+            <UnitName unit={unit} surname nativeMaxLines={1} />
+            <UnitPortrait unit={unit} width={48} height={48} />
+            <UnitRaidMarker unit={unit} width={20} height={20} />
+            <UnitPower unit={unit} shown={resource.hasPower} smooth />
+            <UnitPowerText unit={unit} format={(value) => String(value)} />
+        </frame>
+    );
+}
+```
+
+Supply your own layout and styles. The frame in the example belongs to the caller. Each component creates a single native element.
+
+| Component | Native element | Lower-level API |
+| --- | --- | --- |
+| `UnitPower` | StatusBar | `useUnitPower(unit)` exposes `power`, `maxPower`, `hasPower`, `powerType` and `resetKey` |
+| `UnitPowerText` | FontString | The optional formatter receives readable numbers. Missing or restricted amounts clear the label. An `enabled` getter can suspend updates. |
+| `UnitName` | FontString | `useUnitName(unit)` returns a ref with the name and optional full name. Set `surname` to a boolean or getter. Native text accepts restricted names. |
+| `UnitPortrait` | Texture | `useUnitPortrait(unit)` returns the portrait revision. Use `redrawKey={() => artwork.value}` to repaint after an artwork change. |
+| `UnitRaidMarker` | Texture | `useUnitRaidMarker(unit)` returns a potentially restricted cell index. Pass it to `paintRaidMarker` for direct rendering. Use an `enabled` getter to switch positions. |
+
+Use the native resource bindings directly with `<statusbar min={0} value={resource.power} max={resource.maxPower} resetKey={resource.resetKey} />` when you need custom composition. The bar forwards opaque numbers to native setters. Use `hasPower` for layout, since the absence of a resource uses a safe range of 0 to 1.
+
+With `pollParent`, call `poll(now, parentVisible)` using the game's time in seconds. Power and health update on each poll. A change of owner refreshes all attached parts. For a stable owner, `detailInterval` controls the slower name, portrait and marker refresh and defaults to one second. The third argument to `onPoll` tells an addon when that refresh is due. Explicit raid marker events remain immediate.
+
+### Headless cast bars
+
+`useCastBar` takes a unit token, an existing `useUnit` model or a shared cast source. Each part renders one native region. The caller owns the layout, visibility, colors and artwork.
+
+```tsx
+import { CastBar, useCastBar } from "kumi/ui";
+
+function PlayerCast() {
+    const cast = useCastBar("player", { feedbackSeconds: 1.3 });
+    return (
+        <frame shown={cast.shown} className={styles.frame}>
+            <CastBar.Progress cast={cast} className={styles.fill} />
+            <CastBar.Result cast={cast} className={styles.interruption} />
+            <CastBar.Latency cast={cast} className={styles.band} />
+            <CastBar.Icon cast={cast} className={styles.icon} />
+            <CastBar.Name cast={cast} className={styles.name} />
+            <CastBar.Time cast={cast} className={styles.time} />
+        </frame>
+    );
+}
+```
+
+Use one binding per view and at most one of each part. For two views of the same unit, call `useUnitCastBar(unit, { enabled, feedbackSeconds })` once and pass the source to each `useCastBar(source, { showTime, translate, onPaint })`. The two visibility options are reactive getters. A preview can supply a `display` ref and optional `expire(completed)` callback. For a minimal view, place just `Progress` on an existing frame.
+
+- `Progress` drives the native duration timer. Channels drain and empowered spells fill through their hold time. Without a native duration, readable start and end times drive the bar's own `OnUpdate`. Hiding or detaching the bar stops these updates. `Time` shares this clock and refreshes at 0.1 second intervals while visible. Omit it or return false from `showTime` to skip recurring text work.
+- `Result` shows interrupted progress. Without it, `Progress` holds the result itself. A standalone `Result` can display a readable fraction. Restricted timing requires a mounted `Progress` to copy a native snapshot. Set `feedbackSeconds` to zero to clear immediately.
+- `Name` displays the spell or translated interruption text. `Icon` forwards the spell texture. `Latency` uses the player's world latency and reverses with the timer direction. Use `cast.latencyFraction` to hide the band when unavailable.
+- `cast.display.value` is absent, timed or an interruption result. A timed presentation exposes its tone and optional `nativeLock`. Keep restricted values in native sinks. `onPaint` reports a visible bar with usable timing or a result, and receives no display when the bar cannot present it.
+
+For pooled nameplates, create one `createUnitCastController(scope, readUnit)` per reusable slot and install `useUnitCastEvents(selectController)` once on the pool via `@kumi/wow`. Call `retarget(stockCastShown)` after binding and `clear()` on release. Check `nativeFallback` after the deferred retry when deciding whether to leave a stock cast visible. Pass the controller directly to `useCastBar` to reuse its subscriptions.
+
 ## Native input and tooltip composition
 
 `skin.editBox(field, { normal, focused?, text, hint, replaceRim? })` composes the skin's panel, text and fade operations. It paints the focused surface when appropriate, styles optional `Instructions` and fades `Left`, `Mid`, `Middle`, `Right` plus optional `NineSlice` art. Palette and focus-observation policy remain with the caller. It preserves edit box scripts and text insets. `ok(false)` means paint could not be completed now; retry through the owner's existing protected refresh. Partial paint is tracked by the same skin and restored by `restore()` / scope disposal.

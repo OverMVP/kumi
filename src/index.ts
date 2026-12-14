@@ -1,6 +1,7 @@
 /// <reference path="./image-imports.d.ts" />
 /// <reference path="./jsx.d.ts" />
 export * from "./elements";
+export { devBuild } from "./dev-build";
 export type { StatePaint, StateStyleVariant, StyleState } from "./style-states";
 export { clsx, type ClassNames, type ClassValue, type StyleClass } from "./style-classes";
 export type { KumiNode, MountedElementKind, NodeRect, NodeRef } from "./element-node";
@@ -10,6 +11,7 @@ export * from "./context";
 export * from "./cvars";
 export * from "./frame-scheduler";
 export * from "./frame-pass";
+export * from "./scheduling";
 export { solveLayout, type LayoutRect, type LayoutSize, type LayoutStyle } from "./flex-layout";
 export * from "./module";
 export { Extensions, modulePages, type ExtensionComponent, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "./module-ui";

@@ -44,7 +44,7 @@ export function attachStockCharacterBank(this: void, scope: RuntimeScope,
         scope.nextTick(() => {
             queued = false;
             if (active && readFrameShown(frame) === false) closeRequested();
-        });
+        }, "Next tick / bank window");
     }, scope);
     if (!observe.ok) return observe;
     const stop = observe.value;

@@ -1,4 +1,4 @@
-import { ownedArray, type OwnedReadonlyArray, type RuntimeScope } from "@kumi/core";
+import { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedSet, type OwnedReadonlyArray, type RuntimeScope } from "@kumi/core";
 import {
     frameDriver, readLuaHeapKib, readPreciseTimeMs, setDevViewTiming, type AddonStartOptions, type EventApi, type EventDispatchTiming, type WoWEvent,
 } from "@kumi/wow";
@@ -130,19 +130,45 @@ function watchLive(this: void, next?: LiveObserver) {
     syncTiming();
 }
 
-/** Record scheduler jobs and event deliveries into a trace timeline until `traceOff`. */
-function onViewJob(this: void, name: string, ms: number) {
-    trace?.cost("view", name, ms);
-    if (ms >= 2) trace?.span("mark", readPreciseTimeMs(), "inside", 0, name + " " + String(Math.round(ms * 10) / 10));
+// Inputs are hints, not dependencies. A write can be a no-op, and the scheduler may split a batch.
+const inputs = ownedMap<string, { slots: OwnedSet<number>; kinds: OwnedMap<string, number> }>();
+function onViewInput(this: void, view: string, slot: number, kind: string) {
+    let pending = inputs.get(view);
+    if (pending === undefined) {
+        pending = { slots: ownedSet<number>(), kinds: ownedMap<string, number>() };
+        inputs.set(view, pending);
+    }
+    pending.slots.add(slot);
+    pending.kinds.set(kind, (pending.kinds.get(kind) ?? 0) + 1);
 }
 
+function onViewJob(this: void, name: string, ms: number, steps?: number, view?: string) {
+    trace?.cost("view", name, ms);
+    const pending = view === undefined ? undefined : inputs.get(view);
+    if (ms >= 2 && trace !== undefined) {
+        let detail = name + " " + String(Math.round(ms * 10) / 10);
+        if (steps !== undefined) detail += " steps=" + String(steps);
+        if (pending !== undefined && pending.slots.size > 0) {
+            detail += " inputSlots=" + String(pending.slots.size);
+            for (const [kind, count] of pending.kinds) detail += " " + kind + "=" + String(count);
+        }
+        trace.span("mark", readPreciseTimeMs(), "inside", 0, detail);
+    }
+    if (pending !== undefined && pending.slots.size > 0) {
+        pending.slots.clear();
+        pending.kinds.clear();
+    }
+}
+
+/** Record scheduler jobs and event deliveries into a trace timeline until `traceOff`. */
 function traceOn(this: void, timeline: TraceTimeline) {
     if (trace === undefined) {
         want(rateEventNames, 1);
         want(notableEventNames, 1);
     }
     trace = timeline;
-    setDevViewTiming(onViewJob);
+    inputs.clear();
+    setDevViewTiming(onViewJob, onViewInput);
     syncTiming();
 }
 
@@ -150,6 +176,7 @@ function traceOff(this: void) {
     if (trace === undefined) return;
     trace = undefined;
     setDevViewTiming();
+    inputs.clear();
     want(rateEventNames, -1);
     want(notableEventNames, -1);
     syncTiming();

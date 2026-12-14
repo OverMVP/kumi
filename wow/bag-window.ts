@@ -92,7 +92,7 @@ export function attachStockBagWindow(this: void, scope: RuntimeScope,
         scope.nextTick(() => {
             queued = false;
             read();
-        });
+        }, "Next tick / bag window");
     }
 
     function toggle(this: void) {
