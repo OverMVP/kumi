@@ -43,7 +43,7 @@ export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecure
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
 export type { SecureButton, SecureFrame, SecureInstallation, SecureOptions } from "./secure-transaction";
 export { createProtectedLayoutUpdate, finishProtectedRestore, type ProtectedLayoutOptions, type ProtectedLayoutUpdate } from "./protected-layout";
-export { fitStockBagRailArt, isStockRailButtonSelected, observeStockButtonRail, readStockButtonRail, readStockRailOrigin, relayoutStockButtonRail,
+export { fitStockBagRailArt, isStockRailButtonSelected, stockRailGlyphState, observeStockButtonRail, readStockButtonRail, readStockRailOrigin, relayoutStockButtonRail,
     type StockButtonRail, type StockButtonRailKind, type StockRailButton } from "./native-button-rail";
 export { createNativeAlertContainerAnchor, type NativeAlertContainerAnchor } from "./alert-container-anchor";
 export { mountProtectedView, type ProtectedViewOptions } from "./protected-view";

@@ -82,19 +82,22 @@ export function UnitName(input: UnitNameProps) {
 
 export interface UnitPortraitProps extends Omit<NativeIntrinsicElements["texture"], "src"> {
     readonly unit: UnitModel;
+    enabled?(this: void): boolean;
     /** Extra invalidation, for example when custom masks finish loading. */
     redrawKey?(this: void): unknown;
 }
 
 export function UnitPortrait(input: UnitPortraitProps) {
-    const { unit, redrawKey, ref, ...props } = input as OwnedRecord<UnitPortraitProps>;
+    const { unit, enabled, redrawKey, ref, ...props } = input as OwnedRecord<UnitPortraitProps>;
     const revision = useUnitPortrait(unit);
     let texture: Parameters<ElementRef<"image">>[0];
     function draw(this: void) {
-        if (texture !== undefined) paintUnitPortrait(unit.visible.value ? unit.token : undefined, texture);
+        if (texture !== undefined)
+            paintUnitPortrait(enabled?.() !== false && unit.visible.value ? unit.token : undefined, texture);
     }
     watch(
         () => {
+            if (enabled?.() === false) return;
             void revision.value;
             redrawKey?.();
         },
