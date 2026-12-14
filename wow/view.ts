@@ -1642,7 +1642,7 @@ function mountRange(parent: Frame, node: Element<"range">, scope: RuntimeScope, 
             }, scope);
             if (!hooked.ok) return hooked;
         }
-        const captionFailure = caption === undefined ? undefined : bindSkinCaption(caption, label, rangeSkin.caption, scope, options, environment);
+        const captionFailure = caption === undefined || options.rangeSkin === undefined ? undefined : bindSkinCaption(caption, label, options.rangeSkin.caption, scope, options, environment);
         if (captionFailure !== undefined) return captionFailure;
         const art = mountRangeArtView(slider, rangeSkin.thumbSize, rangeSkin.render, scope, options, logical, environment);
         if (!art.ok) return art;

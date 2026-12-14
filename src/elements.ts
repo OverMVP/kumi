@@ -335,6 +335,11 @@ interface NativeProps {
         value: Binding<number>;
         disabled?: Binding<boolean>;
         label: string;
+        /** Replace the native artwork without adding another slider or input frame. */
+        art?: {
+            readonly thumbSize: number;
+            render(this: void): { track: UIElement; fill: UIElement; thumb: UIElement };
+        };
         /** The label may be presented by the containing field. */
         hideLabel?: true;
         min: Binding<number>;
