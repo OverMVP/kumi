@@ -503,3 +503,7 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 ### Select, menu, popover and tooltip
 
 `usePopover` provides a stable anchor ref, optional opening guard, automatic dismissal on disable and explicit show, toggle and close operations. Connect `Popover.Trigger` and `Popover.Content` with the same state or pass `bind`, `toggle` and `open` to custom buttons. Use `useSelect` with `Select.Item`, `useDropdownMenu` with `DropdownMenu.Item`, and `Tooltip.Trigger` with a click-through `Tooltip.Content`. The trigger is inside the dismissal boundary by default.
+
+### Scrolling and carousels
+
+`useVirtualList` exposes a bounded set of stable row slots for fixed-height content. Bind `height`, `spacer`, `onScroll` and `at(slot)` to `VirtualList.Viewport`, `Content`, `Spacer` and your own rows. `useScrollArea` measures an existing slot and content. `useCarousel` separates browsing from selection and supports either axis through your layout. Attach `bind` to `Carousel.Root` for the wheel or call `move` directly.
