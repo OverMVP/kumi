@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Secure interactions.** `SecureUnitButton`, `SecureActionButton`, `wrapSecureSnippets` and `secureAttributes` expose scoped secure input primitives.
+
 - **Action buttons.** Share slot dispatch, cooldowns, charge state, usability, range and key captions with `useActionButtons`, `useActionKeyText` and `ActionButton` parts.
 
 - **Aura lists.** `useUnitAuras` and `useAuraList` bind native groups and expose unstyled `Aura` parts.
