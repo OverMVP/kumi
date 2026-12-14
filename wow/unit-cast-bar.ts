@@ -41,14 +41,19 @@ interface PendingStop {
     interrupter?: UnitCastInterrupter;
 }
 
-/** Per-owner cast state. A pooled view can reuse the state by retargeting it. */
+/** A pooled view can retarget the controller. Pass undefined to inherit the current setup scope. */
 export function createUnitCastController(
     this: void,
-    scope: RuntimeScope | undefined,
+    owner: RuntimeScope | undefined,
     readUnit: (this: void) => string | undefined,
     isPlayer = false,
     feedbackSeconds = defaultFeedbackSeconds,
 ) {
+    const activeScope = owner ?? currentScope();
+    if (activeScope === undefined || !activeScope.isActive()) {
+        throw new Error("createUnitCastController requires an active scope");
+    }
+    const scope = activeScope;
     const display = ref<CastDisplay | undefined>(undefined);
     const nativeFallback = ref(false);
     let active: CastIdentity = unknownCast;
@@ -106,7 +111,7 @@ export function createUnitCastController(
         active = event;
         knownInterruptible = undefined;
         display.value = undefined;
-        scope?.nextTick(() => {
+        scope.nextTick(() => {
             if (expected === revision && !refresh(event) && expectedCast) nativeFallback.value = true;
         }, "Next tick / retry cast");
     }
@@ -147,7 +152,7 @@ export function createUnitCastController(
             interrupter: hasInterrupter ? interrupter : undefined,
         };
         pendingStop = pending;
-        scope?.nextTick(() => {
+        scope.nextTick(() => {
             if (pendingStop !== pending || pending.revision !== revision) return;
             pendingStop = undefined;
             // STOP and INTERRUPTED can arrive together. Reconcile once and keep the explicit feedback.
@@ -204,12 +209,12 @@ export function createUnitCastController(
 
     function seed(this: void) {
         const expected = revision;
-        scope?.nextTick(() => {
+        scope.nextTick(() => {
             if (revision === expected) enterWorld();
         }, "Next tick / seed cast");
     }
 
-    scope?.onDispose(clear);
+    scope.onDispose(clear);
     return {
         display: readonly(display),
         nativeFallback: readonly(nativeFallback),

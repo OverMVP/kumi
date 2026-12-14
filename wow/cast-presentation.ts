@@ -135,7 +135,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
 
     function syncText(this: void) {
         const text = activeText();
-        if (text === undefined || display.value?.kind !== "timed") time?.SetText("");
+        if (clock === undefined || text === undefined || display.value?.kind !== "timed") time?.SetText("");
         clock?.setText(text);
     }
 
@@ -145,6 +145,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         clock = undefined;
         bar = value;
         if (value === undefined) {
+            time?.SetText("");
             painted = undefined;
             held = undefined;
             options?.onPaint?.();
