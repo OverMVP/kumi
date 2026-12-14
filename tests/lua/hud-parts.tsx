@@ -10,6 +10,20 @@ declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, source: string): (this: void) => void;
 
+declare function cost(this: void, run: (this: void) => void): number;
+loadstring(`
+function cost(run)
+    for i=1,5 do run() end
+    collectgarbage("collect")
+    collectgarbage("stop")
+    local before = collectgarbage("count")
+    for i=1,40 do run() end
+    local delta = collectgarbage("count") - before
+    collectgarbage("restart")
+    return delta
+end
+`)();
+
 function verify(ok: boolean, message: string) {
     if (!ok) error(message);
 }
@@ -271,6 +285,22 @@ view.dispose();
 loadstring("present, mana = true, 30")();
 fire("PLAYER_TARGET_CHANGED");
 verify(resource.power.value === 30 && value === 0 && !portrait, "Store survives view disposal without stale writes");
+function compare(label: string, regular: () => UIElement, fast: () => UIElement) {
+    function mount(render: () => UIElement) {
+        const owner = runtime.scope();
+        const result = withReactiveScope(owner, render);
+        if (!result.ok) error(result.reason);
+        owner.dispose();
+    }
+    const before = cost(() => mount(regular));
+    const after = cost(() => mount(fast));
+    verify(after < before, label + " must reduce allocation");
+    print(label + " 40 owners KiB " + before + " -> " + after);
+}
+compare("Power", () => createElement(UnitPower, { unit }), () => <UnitPower unit={unit} />);
+compare("Name", () => createElement(UnitName, { unit }), () => <UnitName unit={unit} />);
+compare("Portrait", () => createElement(UnitPortrait, { unit }), () => <UnitPortrait unit={unit} />);
+compare("Raid marker", () => createElement(UnitRaidMarker, { unit }), () => <UnitRaidMarker unit={unit} />);
 scope.dispose();
 verify(handlers.size === 0, "All subscriptions released");
 print("HUD unit parts ok");

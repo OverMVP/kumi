@@ -465,6 +465,14 @@ return <Aura.List source={source} width={20} height={20} />;
 
 The optional `template(button, key)` initializes one native button. Pass an instance-specific `initialize` instead when artwork needs member-local state. Keep member units, eligibility that varies by member, refs, native handles and ownership outside the shared computations. Use separate profiles for distinct sets of filters.
 
+### Native JSX and repeated mounts
+
+Use self-closing tags with named imports from `kumi/ui`. Import aliases work. For example, `<UnitPower unit={member} />` lets the compiler pass fresh properties directly to the SDK. It applies the same optimization to `UnitName`, `UnitPortrait`, `UnitRaidMarker`, `UnitHealth` and the parts of `Aura`, including `Aura.List` and `Aura.DispelBorder`.
+
+The compiler checks symbol identity and the JSX factory. Spread attributes, explicit keys, children and custom factories keep normal JSX behavior. Function calls still accept borrowed properties. Getters remain lazy and refs belong to the receiving view. No wrapper frame is added.
+
+For repeated aura buttons, share the artwork description at the profile level. Native regions must still be mounted for every button. The Lua experiment in `tests/lua/native-leaves.tsx` compares JSX with a hand-lowered literal for the same four regions. With a prepared template, the literal saves less than one percent of allocated memory on repeated mounts. We keep the regular renderer for both paths.
+
 ### Action buttons
 
 Create one dispatcher and one key cache per group of bars during setup. In each button scope bind the visible slot. The optional second getter puts a hidden button to sleep. The owner releases its range checks on disposal.

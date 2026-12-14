@@ -153,5 +153,45 @@ const rebuild = cost(() => {
     verify(owner, target.icon, width.value);
 });
 if (reuse >= rebuild) error("Reusing the static descriptor must reduce allocations");
+const source = { bind: () => {}, suspended: ref(false) } as Parameters<typeof Parts.List>[0]["source"];
+const listInput = { source };
+Parts.List(listInput);
+if (listInput.source !== source) error("A called component must preserve borrowed props");
+const list = cost(() => <Parts.List source={source} />);
+const oldList = cost(() => createElement(Parts.List, { source }));
+const border = cost(() => <Parts.DispelBorder aura={regions} src="art" />);
+const oldBorder = cost(() => createElement(Parts.DispelBorder, { aura: regions, src: "art" }));
+if (list >= oldList || border >= oldBorder) error("Aura leaves must reduce allocations");
+print("100 List " + oldList + " -> " + list + ", DispelBorder " + oldBorder + " -> " + border);
+
+// G04 upper bound: even an ideal compiler emitting only literal descriptors
+// must still bind the same regions to every distinct native button.
+function fixed(aura: AuraButtonRegions) {
+    return <>
+        <Parts.Icon aura={aura} width={20} height={20} />
+        <Parts.Stacks aura={aura} />
+        <Parts.Duration aura={aura} />
+        <Parts.Cooldown aura={aura} />
+    </>;
+}
+function literal(aura: AuraButtonRegions): UIElement {
+    return { kind: "fragment", props: {}, children: [
+        { kind: "texture", props: { width: 20, height: 20, ref: aura.icon }, children: [] },
+        { kind: "text", props: { value: "", ref: aura.count }, children: [] },
+        { kind: "text", props: { value: "", ref: aura.duration }, children: [] },
+        { kind: "cooldown", props: { ref: aura.cooldown }, children: [] },
+    ] } as UIElement;
+}
+function mountCost(render: typeof fixed) {
+    const init = prepareAuraButton(layout, render);
+    return cost(() => {
+        const owner = button();
+        const result = init(owner, {});
+        if (!result.ok) error(result.reason);
+        verify(owner, (owner as AuraButton & { icon: Texture }).icon, 20);
+    });
+}
+print("100 templates JSX / literal " + cost(() => fixed(regions)) + " / " + cost(() => literal(regions)));
+print("100 warm mounts JSX / literal " + mountCost(fixed) + " / " + mountCost(literal as typeof fixed));
 scope.dispose();
 print("Lua 5.1 KiB / 100: generic " + generic + ", direct " + direct + ", one-shot " + rebuild + ", prepared " + reuse);

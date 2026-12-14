@@ -1,5 +1,4 @@
-import { createElement, mergeRefs, type NativeIntrinsicElements, type UIElement } from "../src/elements";
-import type { OwnedRecord } from "../src/owned-collections";
+import { mergeRefs, type NativeIntrinsicElements, type UIElement } from "../src/elements";
 import { derived } from "../src/reactivity";
 import { attachMediaReads, fallbackLeaf, finishLeaf, leafProps, markMediaReads } from "./native-leaf";
 import type { AuraDispelTextureOptions } from "../wow/aura-button";
@@ -54,12 +53,12 @@ export type AuraCooldownProps = Part & Omit<NativeIntrinsicElements["cooldown"],
 export type AuraDispelProps = Part &
     NativeIntrinsicElements["texture"] & { readonly dispelOptions?: AuraDispelTextureOptions };
 
-function List(this: void, input: AuraListProps) {
-    const { source, ref, ...rest } = input as OwnedRecord<AuraListProps>;
-    const props: NativeIntrinsicElements["div"] = rest;
+function list(input: AuraListProps, plain?: boolean) {
+    const { source, ref } = input;
+    const props: NativeIntrinsicElements["div"] = leafProps(input, "source", plain);
     props.ref = ref === undefined ? source.bind : mergeRefs(source.bind, ref);
     props.shown = derived(() => !source.suspended.value);
-    return createElement("div", props);
+    return finishLeaf("frame", props, plain);
 }
 function icon(input: AuraIconProps, plain?: boolean) {
     const { aura, ref } = input;
@@ -81,15 +80,17 @@ function cooldown(input: AuraCooldownProps, plain?: boolean) {
     props.ref = ref === undefined ? aura.cooldown : mergeRefs(aura.cooldown, ref);
     return finishLeaf("cooldown", props, plain);
 }
-function DispelBorder(this: void, input: AuraDispelProps) {
-    const { aura, dispelOptions, ref, ...rest } = input as OwnedRecord<AuraDispelProps>;
-    const props: NativeIntrinsicElements["texture"] = rest;
+function border(input: AuraDispelProps, plain?: boolean) {
+    const { aura, dispelOptions, ref } = input;
+    const props: NativeIntrinsicElements["texture"] = leafProps(input, "aura", plain, "dispelOptions");
     props.ref = (region) => {
         aura.dispel?.(region, dispelOptions);
         ref?.(region);
     };
-    return createElement("texture", props);
+    return finishLeaf("texture", props, plain);
 }
+const List = (props: AuraListProps) => list(props);
+const DispelBorder = (props: AuraDispelProps) => border(props);
 const Icon = (props: AuraIconProps) => icon(props);
 const Cooldown = (props: AuraCooldownProps) => cooldown(props);
 const Stacks = (props: AuraLabelProps) => label(props, "count");
@@ -97,11 +98,13 @@ const Duration = (props: AuraLabelProps) => label(props, "duration");
 export const Aura = { List, Icon, Cooldown, Stacks, Duration, DispelBorder };
 
 /** @internal Entry for self-closing SDK JSX only. Members may have been replaced. */
-export function jsxAuraPart(component: unknown, props: AuraIconProps | AuraLabelProps | AuraCooldownProps, plain: boolean): UIElement {
+export function jsxAuraPart(component: unknown, props: AuraIconProps | AuraLabelProps | AuraCooldownProps | AuraListProps | AuraDispelProps, plain: boolean): UIElement {
     const mark = markMediaReads();
     if (component === Icon) return attachMediaReads(icon(props as AuraIconProps, plain), mark);
     if (component === Cooldown) return attachMediaReads(cooldown(props as AuraCooldownProps, plain), mark);
     if (component === Stacks) return attachMediaReads(label(props as AuraLabelProps, "count", plain), mark);
     if (component === Duration) return attachMediaReads(label(props as AuraLabelProps, "duration", plain), mark);
+    if (component === List) return attachMediaReads(list(props as AuraListProps, plain), mark);
+    if (component === DispelBorder) return attachMediaReads(border(props as AuraDispelProps, plain), mark);
     return fallbackLeaf(component, props);
 }

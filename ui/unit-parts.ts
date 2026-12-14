@@ -1,5 +1,6 @@
+import { attachMediaReads, fallbackLeaf, finishLeaf, leafProps, markMediaReads } from "./native-leaf";
 import type { OwnedRecord } from "../src/owned-collections";
-import { createElement, type NativeIntrinsicElements, type ElementRef } from "../src/elements";
+import { createElement, type NativeIntrinsicElements, type UIElement, type ElementRef } from "../src/elements";
 import { watch } from "../src/reactive-scope";
 import { derived } from "../src/reactivity";
 import { paintRaidMarker, raidMarkerTexture } from "../wow/raid-marker";
@@ -16,14 +17,19 @@ export interface UnitPowerProps extends Omit<
 }
 
 export function UnitPower(input: UnitPowerProps) {
-    const { unit, ...props } = input as OwnedRecord<UnitPowerProps>;
+    return unitPower(input);
+}
+
+function unitPower(input: UnitPowerProps, plain?: boolean) {
+    const { unit } = input;
+    const props = leafProps(input, "unit", plain);
     const resource = useUnitPower(unit);
     const bar: Partial<NativeIntrinsicElements["statusbar"]> = props;
     bar.min = 0;
     bar.max = resource.maxPower;
     bar.value = resource.power;
     bar.resetKey = resource.resetKey;
-    return createElement("statusbar", bar as NativeIntrinsicElements["statusbar"]);
+    return finishLeaf("statusbar", bar as NativeIntrinsicElements["statusbar"], plain);
 }
 
 export interface UnitPowerTextProps extends Omit<NativeIntrinsicElements["text"], "children" | "value"> {
@@ -55,7 +61,12 @@ export interface UnitNameProps extends Omit<
 }
 
 export function UnitName(input: UnitNameProps) {
-    const { unit, surname, ref, ...props } = input as OwnedRecord<UnitNameProps>;
+    return unitName(input);
+}
+
+function unitName(input: UnitNameProps, plain?: boolean) {
+    const { unit, surname, ref } = input;
+    const props = leafProps(input, "unit", plain, "surname");
     const names = useUnitName(unit);
     let text: Parameters<ElementRef<"text">>[0];
     const full = () => (typeof surname === "function" ? surname() : surname === true);
@@ -77,7 +88,7 @@ export function UnitName(input: UnitNameProps) {
         if (value !== undefined) draw(full());
         ref?.(value);
     };
-    return createElement("text", label);
+    return finishLeaf("text", label, plain);
 }
 
 export interface UnitPortraitProps extends Omit<NativeIntrinsicElements["texture"], "src"> {
@@ -88,7 +99,12 @@ export interface UnitPortraitProps extends Omit<NativeIntrinsicElements["texture
 }
 
 export function UnitPortrait(input: UnitPortraitProps) {
-    const { unit, enabled, redrawKey, ref, ...props } = input as OwnedRecord<UnitPortraitProps>;
+    return unitPortrait(input);
+}
+
+function unitPortrait(input: UnitPortraitProps, plain?: boolean) {
+    const { unit, enabled, redrawKey, ref } = input;
+    const props = leafProps(input, "unit", plain, "enabled", "redrawKey");
     const revision = useUnitPortrait(unit);
     let texture: Parameters<ElementRef<"image">>[0];
     function draw(this: void) {
@@ -111,7 +127,7 @@ export function UnitPortrait(input: UnitPortraitProps) {
         ref?.(value);
         draw();
     };
-    return createElement("texture", region as NativeIntrinsicElements["texture"]);
+    return finishLeaf("texture", region as NativeIntrinsicElements["texture"], plain);
 }
 
 export interface UnitRaidMarkerProps extends Omit<NativeIntrinsicElements["texture"], "src" | "shown" | "texCoords"> {
@@ -120,7 +136,12 @@ export interface UnitRaidMarkerProps extends Omit<NativeIntrinsicElements["textu
 }
 
 export function UnitRaidMarker(input: UnitRaidMarkerProps) {
-    const { unit, enabled, ref, ...props } = input as OwnedRecord<UnitRaidMarkerProps>;
+    return unitRaidMarker(input);
+}
+
+function unitRaidMarker(input: UnitRaidMarkerProps, plain?: boolean) {
+    const { unit, enabled, ref } = input;
+    const props = leafProps(input, "unit", plain, "enabled");
     const marker = useUnitRaidMarker(unit);
     let texture: Parameters<ElementRef<"image">>[0];
     function draw(this: void, show: boolean) {
@@ -142,5 +163,15 @@ export function UnitRaidMarker(input: UnitRaidMarkerProps) {
         if (value !== undefined) draw(read());
         ref?.(value);
     };
-    return createElement("texture", region as NativeIntrinsicElements["texture"]);
+    return finishLeaf("texture", region as NativeIntrinsicElements["texture"], plain);
+}
+
+/** @internal Fresh props from a verified SDK import. */
+export function jsxUnitPart(component: unknown, props: UnitPowerProps | UnitNameProps | UnitPortraitProps | UnitRaidMarkerProps, plain: boolean): UIElement {
+    const mark = markMediaReads();
+    if (component === UnitPower) return attachMediaReads(unitPower(props as UnitPowerProps, plain), mark);
+    if (component === UnitName) return attachMediaReads(unitName(props as UnitNameProps, plain), mark);
+    if (component === UnitPortrait) return attachMediaReads(unitPortrait(props as UnitPortraitProps, plain), mark);
+    if (component === UnitRaidMarker) return attachMediaReads(unitRaidMarker(props as UnitRaidMarkerProps, plain), mark);
+    return fallbackLeaf(component, props);
 }
