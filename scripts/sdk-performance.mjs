@@ -17,7 +17,8 @@ const suite = [
     "layout-workspace", "sdk-performance", "bag-containers", "saved-variables", "native-window-skin", "animation",
 ];
 const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tests, "lua", name + ".ts")),
-    join(tests, "lua", "native-leaves.tsx")]);
+    join(tests, "lua", "native-leaves.tsx"), join(tests, "lua", "hud-parts.tsx"),
+    join(tests, "lua", "preparation-queue.ts"), join(tests, "lua", "aura-profile.ts")]);
 if (status !== 0) process.exitCode = status;
 else {
     const leaves = readFileSync(join(output, "native-leaves.lua"), "utf8");

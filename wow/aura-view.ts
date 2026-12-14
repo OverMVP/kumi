@@ -1,7 +1,7 @@
 import type { ElementRef, UIElement } from "../src/elements";
 import { fail, ok } from "../src/result";
 import { appContext } from "./app-ui";
-import { bindAuraDispelTexture, type AuraDispelTextureOptions, type AuraTooltipMode, configureAuraMouse } from "./aura-button";
+import { bindAuraDispelTexture, type AuraDispelTextureOptions, type PreparedAuraAnimation, type AuraTooltipMode, configureAuraMouse } from "./aura-button";
 import type { AuraButton } from "./aura-container";
 import { bindAuraDurationText, bindAuraStackText, type AuraDurationTextOptions } from "./aura-countdown";
 import type { FontString, FrameMap, Texture } from "./frames";
@@ -9,7 +9,7 @@ import { protect } from "./protect";
 import { mountNativeArtwork } from "./view";
 
 export interface AuraButtonRegions {
-    dispel?(this: void, texture?: Texture, options?: AuraDispelTextureOptions): void;
+    dispel?(this: void, texture?: Texture, options?: AuraDispelTextureOptions, animation?: PreparedAuraAnimation): void;
     readonly icon: ElementRef<"image">;
     readonly count: ElementRef<"text">;
     readonly duration: ElementRef<"text">;
@@ -50,13 +50,14 @@ function createInitializer<T>(size: number | AuraButtonLayout,
     let active = false;
     let current: T | undefined;
     let dispel: Texture | undefined;
+    let shown: PreparedAuraAnimation | undefined;
     let style: AuraDispelTextureOptions | undefined;
     let icon: Texture | undefined;
     let count: FontString | undefined;
     let duration: FontString | undefined;
     let cooldown: FrameMap["Cooldown"] | undefined;
     const capture: AuraButtonRegions = {
-        dispel: (region, options) => { dispel = region; style = options; },
+        dispel: (region, options, animation) => { dispel = region; style = options; shown = animation; },
         icon: region => { icon = region; },
         count: region => { count = region; },
         duration: region => { duration = region; },
@@ -74,7 +75,7 @@ function createInitializer<T>(size: number | AuraButtonLayout,
         active = true;
         current = target;
         const mounted = mountNativeArtwork(button, context.runtime, build, context.theme, prepared);
-        const image = icon, stack = count, border = dispel, clock = duration, swipe = cooldown, options = style;
+        const image = icon, stack = count, border = dispel, clock = duration, swipe = cooldown, options = style, animation = shown;
         // Clear JSX refs before handing the saved handles to the native owner.
         const stopped = mounted.ok ? mounted.value.dispose() : mounted;
         active = false;
@@ -85,8 +86,12 @@ function createInitializer<T>(size: number | AuraButtonLayout,
         duration = undefined;
         cooldown = undefined;
         style = undefined;
+        shown = undefined;
         if (!stopped.ok) return stopped;
-        return bindRegions(button, layout, image, stack, border, clock, swipe, options);
+        const bound = bindRegions(button, layout, image, stack, border, clock, swipe, options);
+        // Optional motion must never prevent an otherwise valid static button.
+        if (bound.ok && border !== undefined && animation !== undefined) animation(button, border);
+        return bound;
     };
 }
 
