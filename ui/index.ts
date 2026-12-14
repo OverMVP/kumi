@@ -29,6 +29,8 @@ export {
 } from "./unit-parts";
 export {
     useAuraList,
+    useAuraListProfile,
+    type AuraListProfile,
     type AuraListOptions,
     type AuraListPlan,
     type AuraListLayout,

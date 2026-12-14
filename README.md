@@ -9,7 +9,7 @@
 
 Kumi compiles your code to plain Lua 5.1 that the game runs. There is no interpreter and no JavaScript engine inside the client: components, stores and bindings become Lua functions and native frames.
 
-**Design principle.** At runtime, developers should pay only for the behavior their interface needs. Abstractions the compiler can resolve should disappear from the build.
+**Design principle.** At runtime, developers should pay only for the behavior their interface needs. Abstractions the compiler can resolve should disappear from the build. Compute values shared by multiple instances once within their common lifetime.
 
 ```tsx
 export const useCounter = defineStore("counter", () => {
