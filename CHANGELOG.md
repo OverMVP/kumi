@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Select, menu, popover and tooltip.** `usePopover` provides a stable anchor ref, optional opening guard, automatic dismissal on disable and explicit show, toggle and close operations.
+
 - **Form controls.** `Slider.Root` edits a draft until pointer release, or forwards changes immediately with `live`.
 
 - **Pooled health labels.** `useHealthText` binds an existing text region to a pooled owner and reuses the health bar reading.

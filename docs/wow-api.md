@@ -499,3 +499,7 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 ### Form controls
 
 `Slider.Root` edits a draft until pointer release, or forwards changes immediately with `live`. Supply `art={{thumbSize, render}}` for independent track, fill and thumb nodes. `Checkbox.Root` and `Switch.Root` take a controlled `checked` ref and `onChange`. Use `Checkbox.Indicator`, `Switch.Thumb` or custom children. `useRadioGroup(value, change)` gives each `RadioGroup.Item` an `item={group.item(id)}` binding that also works with a custom button. `useCheckbox` exposes the controlled toggle for custom buttons.
+
+### Select, menu, popover and tooltip
+
+`usePopover` provides a stable anchor ref, optional opening guard, automatic dismissal on disable and explicit show, toggle and close operations. Connect `Popover.Trigger` and `Popover.Content` with the same state or pass `bind`, `toggle` and `open` to custom buttons. Use `useSelect` with `Select.Item`, `useDropdownMenu` with `DropdownMenu.Item`, and `Tooltip.Trigger` with a click-through `Tooltip.Content`. The trigger is inside the dismissal boundary by default.
