@@ -43,6 +43,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
     const translate = options?.translate ?? defaultLabel;
     let bar: StatusBar | undefined;
     let result: StatusBar | undefined;
+    let resultFilled = false;
     let latency: StatusBar | undefined;
     let name: FontString | undefined;
     let time: FontString | undefined;
@@ -64,6 +65,22 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         target.SetValue(next.fill ?? 0);
     }
 
+    function syncResult(next?: CastDisplay) {
+        if (result === undefined) return;
+        const interrupted = next?.kind === "result";
+        bar?.SetAlpha(interrupted ? 0 : 1);
+        result.SetAlpha(interrupted ? 1 : 0);
+        if (interrupted) {
+            paintResult(result, next);
+            resultFilled = true;
+        } else if (resultFilled) {
+            // A native fade or a reused frame can restore alpha independently of the cast.
+            result.SetMinMaxValues(0, 1);
+            result.SetValue(0);
+            resultFilled = false;
+        }
+    }
+
     function paintProgress(next?: CastDisplay) {
         if (next !== painted) {
             held = undefined;
@@ -80,11 +97,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
             }
         }
         painted = next;
-        if (result !== undefined) {
-            bar?.SetAlpha(next?.kind === "result" ? 0 : 1);
-            result.SetAlpha(next?.kind === "result" ? 1 : 0);
-            if (next?.kind === "result") paintResult(result, next);
-        }
+        syncResult(next);
         if (bar === undefined || clock === undefined) return;
         let shown = next;
         if (next?.kind === "timed" && clock.start(next.cast)) {
@@ -143,6 +156,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         if (value === bar) return;
         clock?.dispose();
         clock = undefined;
+        if (resultFilled) bar?.SetAlpha(1);
         bar = value;
         if (value === undefined) {
             time?.SetText("");
@@ -164,23 +178,23 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
     }
 
     function bindResult(this: void, value?: StatusBar) {
+        if (result === value) return;
+        if (resultFilled) syncResult();
         result = value;
         const next = display.value;
         if (value === undefined) {
-            bar?.SetAlpha(1);
             if (bar !== undefined && next?.kind === "result") paintResult(bar, next);
         } else {
-            value.SetAlpha(next?.kind === "result" ? 1 : 0);
-            if (next?.kind === "result") {
-                bar?.SetAlpha(0);
-                paintResult(value, next);
-            }
+            syncResult(next);
         }
     }
 
     watch(() => display.value, sync);
     if (options?.showTime !== undefined) watch(options.showTime, syncText);
-    onCleanup(() => bindProgress(undefined));
+    onCleanup(() => {
+        bindProgress(undefined);
+        bindResult(undefined);
+    });
 
     return {
         display,

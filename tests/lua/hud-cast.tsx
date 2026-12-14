@@ -42,7 +42,7 @@ function GetTime() return now end
 function GetNetStats() return 0,0,20,100 end
 function UnitCastingInfo(unit)
     assert(unit == "player")
-    if mode == "cast" then return "Heal",nil,456,1000,last,false,"Cast-"..id,false,123,id end
+    if mode == "cast" then return "Heal",nil,456,first or 1000,last,false,"Cast-"..id,false,123,id end
 end
 function UnitChannelInfo()
     if mode == "channel" or mode == "empower" then
@@ -162,7 +162,25 @@ flush();
 loadstring(
     'assert(feedback and not group.playing and not bar.timer and time.s == "" and label.s == "Interrupted" and resultBar.alpha == 1 and resultBar.value == 0.4)',
 )();
-loadstring('mode,id = "channel",2 emit("CHANNEL_START",2,2) emit("STOP",1,1)')();
+// Restart the same spell before the interruption fade finishes.
+loadstring(`
+now,first,last,mode,id = 2.1,2100,3600,"cast",11
+duration = { GetRemainingDuration = function() return last/1000-now end }
+emit("START",11,11)
+`)();
+flush();
+loadstring(`
+assert(not feedback and group.playing and bar.timer == duration and bar.alpha == 1 and label.s == "Heal" and time.s == "1.5")
+assert(resultBar.alpha == 0 and resultBar.lo == 0 and resultBar.hi == 1 and resultBar.value == 0, "Previous interruption fill survived restart")
+now = 3
+group:OnLoop()
+assert(time.s == "0.6")
+mode = nil
+emit("INTERRUPTED",11,nil,11)
+`)();
+flush();
+loadstring("assert(feedback and resultBar.alpha == 1 and resultBar.value == 0.6)")();
+loadstring('now,first,last,mode,id = 2,nil,3500,"channel",2 emit("CHANNEL_START",2,2) emit("STOP",11,11)')();
 flush();
 loadstring(
     'assert(not feedback and bar.timer == duration and bar.dir == 2 and not latency.reverse and label.s == "Beam" and resultBar.alpha == 0)',
@@ -188,7 +206,7 @@ loadstring('mode = nil emit("INTERRUPTED",5,nil,5)')();
 flush();
 loadstring("assert(feedback)")();
 scope.dispose();
-loadstring("assert(empty() and not feedback and not bar.OnUpdate and not group.OnLoop)")();
+loadstring("assert(empty() and not feedback and not bar.OnUpdate and not group.OnLoop and resultBar.value == 0)")();
 const plates = runtime.scope();
 installAppUi(
     runtime,
@@ -227,7 +245,7 @@ loadstring(
     'assert(feedback and resultBar.alpha == 1 and resultBar.value == 0.5) plate("NAME_PLATE_UNIT_REMOVED","nameplate1")',
 )();
 flush();
-loadstring("assert(not feedback and resultBar.alpha == 0)")();
+loadstring("assert(not feedback and resultBar.alpha == 0 and resultBar.value == 0)")();
 if (source.shown.value) error("Removed plate retained its cast");
 plates.dispose();
 const noOwner = protect(() => createUnitCastController(undefined, () => "nameplate1"));
