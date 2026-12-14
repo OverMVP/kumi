@@ -20,3 +20,5 @@ export {
     type UnitPortraitProps,
     type UnitRaidMarkerProps,
 } from "./unit-parts";
+export { useAuraList, type AuraListOptions, type AuraListPlan, type AuraListLayout, type AuraListPlacement, type AuraListRule, type AuraInitializationScheduler, type AuraInitializationStep, type AuraUnitBinding } from "../wow/aura-list";
+export { Aura, useUnitAuras, type UnitAurasOptions, type AuraListProps, type AuraIconProps, type AuraLabelProps, type AuraCooldownProps, type AuraDispelProps } from "./aura";
