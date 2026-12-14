@@ -96,3 +96,13 @@ export {
     type PopupState,
     type SelectOptions,
 } from "./popover";
+export {
+    ScrollArea,
+    VirtualList,
+    Carousel,
+    useCarousel,
+    useVirtualList,
+    type CarouselOptions,
+    type VirtualListOptions,
+} from "./scroll";
+export { useScrollArea, attachRowWheel } from "../wow/scroll-controls";
