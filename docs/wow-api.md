@@ -469,3 +469,21 @@ return <div ref={alpha}>
 ```
 
 The clip must cover the health fill. Set your own geometry. The prediction adapter owns four native bars including overflow. Use `useHealthPrediction({ revision, rangeKey, draw })` with an existing update queue. An undefined revision value clears stale data and defers the initial allocation. Pass a range ref to `useRangeAlpha` to skip event registration. `useUnitThreat("target")` exposes status, tanking and percent independently. For pooled actors use `threatPercent(details, true)` to allow a raw or scaled fallback when lead is unavailable.
+
+### Frame pools
+
+Register one entry per stable visual. Mounted, idle entries form a FIFO queue. A hidden or inaccessible carrier can be held back with `setReady(id, false)` while a release is pending. Re-enable it only after the native operation succeeds. Querying the next slot, acquiring and releasing use constant-time queue operations.
+
+```ts
+const pool = createFramePool<{ index: number }>(scope)
+pool.register(1, { index: 1 }, false)
+pool.setReady(1, true) // the frame ref has arrived
+const item = pool.acquire()
+if (item !== undefined) {
+    const generation = pool.generation(item.index)
+    // Capture the number before deferring work. Only this owner may return the slot.
+    if (generation !== undefined) pool.release(item.index, generation)
+}
+```
+
+The pool keeps records and does not create, hide or reparent native frames. Reset presentation and return native frames before releasing their records. Clearing the pool invalidates earlier generations. The nameplate driver passes its lifetime as the second argument of `createSlot`. Pass the slot as the last argument to `bind` and `bindSurface` so delayed unmounts cannot clear a replacement.
