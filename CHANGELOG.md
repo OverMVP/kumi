@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- **Reactive meter readings.** `createMeterSource` separates availability, amount, range and tint without replacing the reading on a value change.
+
 - **Movement and resizing.** `useMove`, `useDragDrop` and `useResize` separate a preview from the final write.
 
 - **Tabs and dialogs.** `useTabs` pairs each trigger with a controlled panel and skips repeated selections.

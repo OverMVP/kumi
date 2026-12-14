@@ -515,3 +515,7 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 ### Movement and resizing
 
 `useMove`, `useDragDrop` and `useResize` separate a preview from the final write. Supply a projection of the total pointer delta relative to the initial position. Bind `move`, `drop` and `cancel` to a custom button or use `Draggable.Handle` or `Resizable.Handle`. Call `interrupt` when the backing profile or list changes. The bottom-right grip uses `constrainDimension` with inclusive bounds.
+
+### Reactive meter readings
+
+`createMeterSource` separates availability, amount, range and tint without replacing the reading on a value change. `reading.value` stays live until `clear`. Read the fields inside a binding or an effect. Call `set` for initial and range updates and `setValue` for frequent samples. Pass wrapped native values through unchanged.
