@@ -225,6 +225,15 @@ export function attachPixelPanel(
 
 const retainedLayers = weakKeys({});
 
+export function isRetainedPanelTexture(this: void, host: Frame, texture: Texture): boolean {
+    const layers = rawField<PanelLayers>(retainedLayers, host);
+    if (layers === undefined) return false;
+    if (layers.body === texture || layers.top === texture || layers.edges.includes(texture)) return true;
+    const rounded = layers.rounded;
+    return rounded !== undefined && (rounded.bands.includes(texture) || rounded.fill.includes(texture)
+        || rounded.outline.includes(texture));
+}
+
 /** Reuse the host's pixels across skin leases. Keep host-capturing closures out of the weak table. */
 export function reusePixelPanel(
     this: void,
