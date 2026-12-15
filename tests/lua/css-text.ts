@@ -9,6 +9,7 @@ import { luaString } from "../../wow/lua-string";
 import type { LuaMultiReturn, SecretValue } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { createNativePaintState } from "../../wow/state-paint";
+import { prepareCssStyle } from "../../wow/css-style";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -110,6 +111,15 @@ const parent: NativeStyle = {
 };
 const parentState = createNativePaintState(parent);
 const inherited = inheritTextStyle(undefined, parent, name => ok(name === "--ink" ? baseColor.value : undefined), parentState);
+const placeholder = prepareCssStyle(scope, { style: {
+    textShadow: { x: 1, y: 0, color: "#ffffff" },
+    styleTokens: [{ path: ["textShadow", "color"], token: "--kumi-current-color", kind: "color", fallback: "#ffffff" }],
+} }, undefined, false, undefined, undefined, inherited?.color);
+if (!placeholder.ok) error(placeholder.reason);
+const hint = new TextRegion();
+const hintStyle = inheritTextStyle(inherited, placeholder.value.props.style, undefined, undefined, undefined, placeholder.value.read);
+check(bindTextTypography(hint.native(), scope, {}, hintStyle, { fontFile: () => "hint.ttf" }) === undefined
+    && hint.shadow.join(",") === "1,0,0,1", "currentColor follows inherited ink without local variables");
 check(inherited !== undefined && inheritTextStyle(inherited, { height: 24 }) === inherited,
     "A logical branch without text declarations preserves the inherited recipe identity");
 const child = inheritTextStyle(inherited, { fontSize: 20 }, () => ok("#0000FF"));
@@ -158,6 +168,7 @@ check(closedBinding?.ok === false && closedText.align === "LEFT" && closedText.f
 
 parentState?.set("hover", true);
 flush();
+check(hint.shadow.join(",") === "0,0,1,1", "The inherited shadow responds to the ancestor's hover color");
 check(foreground.color.join(",") === "0,0,1,1" && overridden.color.join(",") === "0,1,1,1" && metrics === 1 && foreground.fontWrites === 1,
     "Hover inherited paint changes only the descendant color and queues no font layout");
 baseColor.value = "#00FF00";

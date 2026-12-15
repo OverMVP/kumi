@@ -2,6 +2,7 @@ import ts from "typescript";
 import { sdkDataModule } from "./sdk-data.mjs";
 import { areaName, gridAreas } from "./grid-areas.mjs";
 import { lengthMath } from "./css-math.mjs";
+import { colorMix } from "./css-colors.mjs";
 import { parseLinearGradient, parseMaskGradient } from "./css-gradients.mjs";
 import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
@@ -218,6 +219,17 @@ function bind(input, spec, tokens) {
         return { value, token: name, source: raw, kind: spec.kind, add, values: spec.values };
     }
     const source = token === undefined ? input : tokenValue(tokens, token, fallback);
+    if (spec.kind === "color") {
+        if (source.toLowerCase() === "currentcolor") return { value: "#ffffff", token: "--kumi-current-color", kind: "color" };
+        if (source.startsWith("color-mix(")) {
+            return colorMix(source, text => {
+                if (text.startsWith("color-mix(")) return;
+                const ref = reference.exec(text);
+                if (ref && tokenValue(tokens, ref[1], ref[2]).startsWith("color-mix(")) return;
+                return bind(text, spec, tokens);
+            });
+        }
+    }
     const value = spec.parse(source);
     if (value === undefined) return;
     return token === undefined || spec.kind === undefined ? { value }
@@ -321,6 +333,7 @@ export function compileCssDeclarations(declarations, {
         if (resolved.operands?.some(operand => !operand.path.length)) return;
         if (live && token !== undefined) {
             recipes.set(key, { path, token, kind, fallback: value, source,
+                ...(resolved.mix === undefined ? {} : { mix: resolved.mix }),
                 ...(fallbackExpression === undefined ? {} : { fallbackExpression }),
                 ...(add === undefined ? {} : { add }), ...(part === undefined ? {} : { part }),
                 ...(values === undefined ? {} : { values }) });
@@ -328,6 +341,7 @@ export function compileCssDeclarations(declarations, {
     }
 
     function declare(property, source) {
+        if (property === "color" && source.toLowerCase() === "currentcolor") return true;
         if (property === "gap" || property === "place-items" || property === "place-self") {
             const parts = pieces(source);
             if (!parts.length || parts.length > 2) return false;
@@ -471,7 +485,7 @@ export function compileCssDeclarations(declarations, {
         const resolved = bind(source, spec, tokens);
         if (resolved === undefined) return false;
         const { value, token, fallbackExpression } = resolved;
-        if ((key === "color" || key === "backgroundColor") && token !== undefined) {
+        if ((key === "color" || key === "backgroundColor") && token !== undefined && !resolved.mix && token !== "--kumi-current-color") {
             write([key], { value: `var(${token}, ${fallbackExpression ?? value})` });
         }
         else write([key], resolved, key !== "overflow");

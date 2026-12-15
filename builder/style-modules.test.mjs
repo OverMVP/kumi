@@ -3,6 +3,41 @@ import { test } from "node:test";
 import postcss from "postcss";
 import { compileLocalStyleModule, readStyleTokens } from "./style-modules.mjs";
 
+test("composes keeps shared states and queries while local declarations win", () => {
+    const shared = postcss.parse(`
+        .card { display: flex; padding: 8px; }
+        .card:hover { opacity: 0.8; }
+        @container (max-width: 420px) { .card { padding: 4px; } }
+    `, { from: "shared.module.css" });
+    const compile = s => compileLocalStyleModule(postcss.parse(s), new Map(), new Map(), () => shared);
+    const { editor } = compile(`
+        .editor { composes: panel; padding: 12px; }
+        .panel { composes: card from "./shared.module.css"; gap: 8px; }
+    `);
+    assert.equal(editor.padding, 12);
+    assert.equal(editor.gap, 8);
+    assert.equal(editor.display, "flex");
+    assert.equal(editor.stateStyles[0].paint.opacity, 0.8);
+    assert.equal(editor.mediaStyles[0].style.padding, 4);
+    assert.throws(() => compile(".a { composes: b; } .b { composes: a; }"), /Circular/);
+    assert.throws(() => compile(".a { composes: missing; }"), /Unknown/);
+});
+
+test("normalizes perceptual colors and folds sRGB mixtures with transparency", () => {
+    const tokens = readStyleTokens(postcss.parse(":root { --tint: hsl(240deg 100% 50%); }"));
+    const compile = s => compileLocalStyleModule(postcss.parse(s), new Map(), tokens);
+    const { card, label } = compile(`
+        .card { color: oklch(62.7955% 0.25768 29.234); background-color: color-mix(in srgb, var(--tint) 25%, transparent); }
+        .label { color: color-mix(in srgb, hsl(0 100% 50%) 20%, #0000ff 20%); border: 1px solid currentColor; }
+    `);
+    assert.equal(card.color, "#ff0000");
+    assert.equal(card.backgroundColor, "#0000ff40");
+    assert.equal(card.styleTokens[0].mix.from, "var(--tint, #0000ff)");
+    assert.equal(label.color, "#80008066");
+    assert.equal(label.styleTokens.length, 4);
+    assert.throws(() => compile(".bad { color: color-mix(in srgb, #000000 0%, #ffffff 0%); }"));
+});
+
 test("loads standard CSS defaults in base, state and media declarations", () => {
     const tokens = readStyleTokens(postcss.parse(`
         :root { --Accent: #224466; --accent: var(--Accent); --panel-width: 280px; }

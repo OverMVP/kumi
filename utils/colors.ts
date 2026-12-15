@@ -94,3 +94,15 @@ export function hexToRGBA(this: void, value: string): RGBA | undefined {
     if (red === undefined || green === undefined || blue === undefined || alpha === undefined) return undefined;
     return [red, green, blue, alpha];
 }
+
+/** @internal CSS premultiplied sRGB interpolation with the sub-100% alpha multiplier. */
+export function mixCssHex(this: void, from: string, to: string, left: number, right: number): string | undefined {
+    const first = hexToRGBA(from);
+    const second = hexToRGBA(to);
+    if (first === undefined || second === undefined) return;
+    const a = first[3] * left, b = second[3] * right;
+    const sum = a + b;
+    if (sum === 0) return "#00000000";
+    return rgbaToHex((first[0] * a + second[0] * b) / sum, (first[1] * a + second[1] * b) / sum,
+        (first[2] * a + second[2] * b) / sum, sum / Math.max(1, left + right));
+}

@@ -1,5 +1,6 @@
 import { compileCssDeclarations } from "./css-v1.mjs";
-import { assertMediaProperties, compareStyleStates, parseLocalStyleSelector, parseMediaQuery } from "./style-states.mjs";
+import { composeClasses } from "./css-compose.mjs";
+import { assertMediaProperties, compareStyleStates, parseLocalStyleSelector, parseMediaQuery, parseStyleColor } from "./style-states.mjs";
 
 function declarations(rule) {
     return rule.nodes.filter(node => {
@@ -41,13 +42,15 @@ export function readStyleTokens(root) {
             if (!/^--[\w-]+$/u.test(prop) || !value.trim() || important) {
                 throw declaration.error("Expected a CSS custom property with a value");
             }
-            tokens.set(prop, value.trim());
+            const text = value.trim();
+            tokens.set(prop, /^(hsla?|oklch)\(/i.test(text) ? parseStyleColor(text) ?? text : text);
         }
     }
     return tokens;
 }
 
-export function compileLocalStyleModule(root, breakpoints, tokens) {
+export function compileLocalStyleModule(root, breakpoints, tokens, load) {
+    root = composeClasses(root, load);
     const classes = Object.create(null);
     const rules = new Map();
     const states = new Map();
