@@ -2261,6 +2261,26 @@ function jsxProps(attributes) {
     }
 }
 
+// A 17th field doubles Lua 5.1's initial hash reservation even when its value is nil.
+// For sparse native props, append the last optional expression in source order.
+function nativeProps(attributes) {
+    const count = attributes.length;
+    if (count > 16 && ((count - 1) & (count - 2)) === 0) {
+        const last = attributes[count - 1];
+        const value = last.initializer && ts.isJsxExpression(last.initializer) && last.initializer.expression;
+        const type = value && checker.getTypeAtLocation(value);
+        if (type && type.isUnion() && type.types.some(part => part.flags & T.Undefined)) {
+            emit("call", 3);
+            emit("global", "setField");
+            jsxProps(attributes.slice(0, -1));
+            emit("string", text(propertyName(last.name)));
+            expression(value);
+            return;
+        }
+    }
+    jsxProps(attributes);
+}
+
 function jsx(node) {
     const pragma = (key, argument) => jsxPragma(node.getSourceFile(), key, argument);
     const automatic = kumiJsxFactories.get(node.getSourceFile().fileName);
@@ -2285,7 +2305,7 @@ function jsx(node) {
             emit("call", 2 + leaf.checks.length);
             emit("ref", leaf.helper);
             emit("string", text(leaf.kind));
-            jsxProps(opening.attributes.properties);
+            nativeProps(opening.attributes.properties);
             for (const name of leaf.checks) emit("string", text(name));
             return;
         }

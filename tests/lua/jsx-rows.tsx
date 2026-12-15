@@ -70,3 +70,23 @@ compare(5, false);
 compare(40, false);
 compare(20, false);
 compare(96, true);
+
+// Match the optional surface of Forever's Image. The final field can be absent or false.
+function wide(desaturated?: boolean): UIElement {
+    return <texture src={123} width={32} height={32} shown={true} opacity={1} className="slot"
+        ref={undefined} nodeRef={undefined} anchor={undefined} nativePixelSnap={undefined}
+        style={undefined} cssVars={undefined} inheritColor={undefined} texCoords={undefined}
+        blendMode={undefined} rotation={undefined} nativeDesaturated={desaturated} />;
+}
+for (const state of [false, true]) {
+    const icon = wide(state);
+    assert(icon.kind === "texture" && icon.props.nativeDesaturated === state, "Keep the last optional texture field");
+}
+const wideCost = allocated(() => {
+    for (let i = 0; i < 96; i++) {
+        const icon = wide();
+        assert(icon.kind === "texture" && icon.props.src === 123 && icon.props.nativeDesaturated === undefined,
+            "Preserve sparse textures");
+    }
+});
+print("96 sparse texture elements KiB " + wideCost);
