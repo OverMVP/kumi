@@ -90,7 +90,7 @@ export function parseMediaQuery(condition, breakpoints) {
     return width[1] === "min" ? { minWidth: breakpoint } : { maxWidth: breakpoint };
 }
 
-const mediaProperties = new Set([
+export const mediaProperties = new Set([
     "color", "background-color", "opacity", "display", "width", "height", "min-width", "min-height", "max-width", "max-height",
     "top", "right", "bottom", "left", "padding", "margin", "gap", "row-gap", "column-gap", "flex-grow", "flex-shrink",
     "flex-basis", "flex-direction", "justify-content", "align-items", "align-self", "justify-items", "grid-template-columns",

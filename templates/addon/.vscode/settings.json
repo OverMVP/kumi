@@ -1,4 +1,6 @@
 {
+    "eslint.validate": ["javascript", "javascriptreact", "typescript", "typescriptreact", "css"],
+    "eslint.run": "onType",
     "prettier.requireConfig": true,
     "[typescript]": {
         "editor.defaultFormatter": "esbenp.prettier-vscode",

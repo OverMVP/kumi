@@ -1,5 +1,7 @@
 # Project rules
 
+The SDK preset includes `kumi-css/supported-property` for `src/**/*.module.css`. The VS Code ESLint extension checks properties while you type. Sass and cross-declaration checks run through `kumi check`.
+
 KUMI-LUA006 reports JSX construction inside an explicitly annotated hot function. Mount the row once, then bind the changing value. Ordinary view setup stays unrestricted.
 
 These TypeScript rules are part of your project. `eslint.config.mjs` registers them through the SDK preset.

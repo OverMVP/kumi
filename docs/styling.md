@@ -2,6 +2,8 @@
 
 Kumi compiles `.module.css` and `.module.scss` files under `src` into typed classes. The compiler turns the supported declarations into frame sizes, anchors, colors and textures.
 
+The `kumiRules` ESLint preset checks property names while you edit `src/**/*.module.css`. The starter enables CSS in the VS Code ESLint extension. In an existing project, include `"css"` in `eslint.validate` and use `"eslint.run": "onType"`. The rule `kumi-css/supported-property` points at the declaration and accounts for states, parts, decorations, media and container queries, keyframes and transition channels. Use `kumi check` for Sass, resolved values, tokens and constraints across declarations.
+
 For an addon-owned visual attached to a native nameplate, set `nativeRelativeLayout` on the JSX frame that owns the visual subtree. Give the root and any size-dependent children explicit dimensions, and keep borrowed native regions outside the subtree. Kumi uses those dimensions and native relative anchors without measuring restricted frame geometry. The native client controls protected frames and may reject a write.
 
 ```tsx
