@@ -3,6 +3,7 @@ import { test } from "node:test";
 import ts from "typescript";
 import { readFileSync } from "node:fs";
 import { getterProps, nativeLeaves } from "./native-jsx.mjs";
+import { componentTemplates } from "./jsx-templates.mjs";
 
 test("the compiler recognizes exactly the runtime getter keys", () => {
     const source = readFileSync(new URL("../src/elements.ts", import.meta.url), "utf8");
@@ -15,6 +16,8 @@ test("native JSX requires the original component owner and the Kumi factory", ()
         ["src/elements.ts", "export function createElement() {}"],
         ["ui/aura.ts", "export const Aura = { Icon: (p: any) => p, List: (p: any) => p };"],
         ["ui/unit-parts.ts", "export function UnitName(p: any) {}"],
+        ["ui/action-button.ts", "export const ActionButton = { Icon: (p: any) => p };"],
+        ["components.ts", "export function Row(props: any) { return props }"],
         ["index.ts", 'export { Aura } from "./ui/aura";'],
         ["view.tsx", `
             import { UnitName as Name } from "./ui/unit-parts";
@@ -38,6 +41,13 @@ test("native JSX requires the original component owner and the Kumi factory", ()
             const m = <ActionButton />;
             function wrap(A: typeof local) { return <A.Icon aura={{}} />; }
             function custom() {}
+            import { ActionButton as Action } from "./ui/action-button";
+            import { Row } from "./components";
+            function Local(props: any) { return props; }
+            const icon = <Action.Icon action={input} />;
+            const label = <Local><Row /></Local>;
+            const conditional = <Local visible>{input && <Row />}</Local>;
+            const group = [<Row><Row /></Row>, <Row><Row /></Row>, <Row><Row /></Row>];
         `],
     ]);
     const options = { jsx: ts.JsxEmit.React, noLib: true, types: [], moduleResolution: ts.ModuleResolutionKind.Bundler };
@@ -54,13 +64,21 @@ test("native JSX requires the original component owner and the Kumi factory", ()
     const sites = new Map();
     const find = (factory, report) => nativeLeaves(ts, program.getTypeChecker(), file, factory,
         declaration => declaration.getSourceFile().fileName.replace(/^\//, ""), report);
-    assert.deepEqual([...find("make")].map(([node, plan]) => [node.getText(), plan.spec.helper, plan.plain]), [
+    const calls = find("make");
+    const plans = componentTemplates(ts, program.getTypeChecker(), calls);
+    assert.deepEqual(plans.map(group => group.length), [3]);
+    assert.deepEqual([...calls].map(([node, plan]) => [node.getText(), plan.spec.helper, plan.plain]), [
         ["<A.Icon aura={{}} width={18} />", "jsxAuraPart", true],
         ["<A.Icon aura={{}} width={() => 19} />", "jsxAuraPart", false],
         ["<A.List source={{}} />", "jsxAuraPart", true],
         ["<Name unit={{}} />", "jsxUnitPart", true],
         ['<span value="abc" onClick={() => 1} opacity={() => 0.5} />', "jsxNativeLeaf", false],
         ["<texture src={123} width={16} />", "jsxNativeLeaf", true],
+        ["<Action.Icon action={input} />", "jsxActionPart", true],
+        ["<Local>", "jsxComponent", true],
+        ["<Row />", "jsxComponent", true],
+        ["<Row />", "jsxComponent", true],
+        ...Array(3).fill([["<Row>", "jsxComponent", true], ["<Row />", "jsxComponent", true]]).flat(),
     ]);
     const report = { record(node, plan, reason) { sites.set(node.getText(), reason ?? plan.checks); } };
     assert.deepEqual(find("make", report), find("make"));
@@ -68,6 +86,7 @@ test("native JSX requires the original component owner and the Kumi factory", ()
     assert.equal(sites.get('<A.Icon aura={{}} key="first" />'), "key");
     assert.equal(sites.get("<Name unit={{}}>"), "children");
     assert.equal(sites.get("<ActionButton />"), "local");
+    assert.equal(sites.get("<Local visible>"), "children");
     assert.deepEqual(sites.get('<span value="abc" onClick={() => 1} opacity={() => 0.5} />'), ["opacity"]);
     assert.equal(find("custom", report).size, 0);
     assert.equal(sites.get("<Name unit={{}} />"), "factory");

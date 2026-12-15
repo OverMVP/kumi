@@ -93,6 +93,19 @@ export function batchInputs<T>(this: void, run: (this: void, a: unknown, b: unkn
     return finishBatch(result);
 }
 
+/** @internal Forward a lifted result callback without wrapping a failure as a success. */
+export function batchResultInputs<T>(this: void, run: (this: void, a: unknown, b: unknown, c: unknown) => Result<T>,
+    a: unknown, b?: unknown, c?: unknown): Result<T> {
+    batchDepth++;
+    let result: Result<T>;
+    try {
+        result = run(a, b, c);
+    } catch (problem) {
+        result = fail(String(problem));
+    }
+    return finishBatch(result);
+}
+
 /** Roll back pending persisted writes when this action or a nested batch returns a failure. */
 export function batchResult<T>(this: void, run: (this: void) => Result<T>): Result<T> {
     return runBatch(run);

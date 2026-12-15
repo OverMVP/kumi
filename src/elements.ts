@@ -551,25 +551,28 @@ function prepareNativeProps(input: Record<string, unknown>, first?: string, seco
     }
 }
 
-/** @internal Only for fresh JSX inputs without key, spread or children. */
+/** @internal Only for fresh JSX inputs without key, spread or a children prop. */
 export function jsxComponent(this: void, component: (this: void, props: Record<string, unknown>) => UIElement,
-    input: Record<string, unknown>): UIElement {
-    input.children = ownedArray<UIElement>();
+    input: Record<string, unknown>, children?: OwnedArray<UIElement>): UIElement {
+    input.children = children === undefined ? ownedArray<UIElement>() : denseChildren(children);
     const mark = markMediaReads();
     return attachMediaReads(component(input), mark);
+}
+
+function denseChildren(children: OwnedArray<UIElement>) {
+    for (const child of children) {
+        if (child.kind === "fragment" && child.key === undefined) {
+            return normalizeChildren(children);
+        }
+    }
+    return children;
 }
 
 /** @internal Only JSX elements, never nullable expressions or lists. A component can still return a fragment. */
 export function jsxNativeFrame(this: void, input: Record<string, unknown>, children: OwnedArray<UIElement>,
     first?: string, second?: string, third?: string): UIElement {
-    for (const child of children) {
-        if (child.kind === "fragment" && child.key === undefined) {
-            children = normalizeChildren(children);
-            break;
-        }
-    }
     prepareNativeProps(input, first, second, third);
-    return { kind: "frame", props: input, children } as UIElement;
+    return { kind: "frame", props: input, children: denseChildren(children) } as UIElement;
 }
 
 export function createElement<K extends IntrinsicTag>(

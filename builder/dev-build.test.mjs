@@ -15,6 +15,8 @@ test("addon modes fold the SDK guard through aliases and preserve unrelated iden
         });
         const contains = value => output.includes(Buffer.from(value).toString("hex"));
         assert.equal(contains("diagnostic marker"), mode === "dev");
+        assert.equal(contains("devMark"), mode === "dev");
+        assert.equal(contains("readDevGauges"), mode === "dev");
         assert.equal(contains("release marker"), mode === "release");
         assert.equal(contains("ordinary parameter"), true);
     }

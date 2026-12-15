@@ -195,9 +195,11 @@ export function useActionButtons(this: void, scope = currentScope()) {
     }
 
     function paintSlot(slot: number, states: OwnedSet<ActionButtonState>, flags: number) {
-        if (performance !== undefined) {
-            performance.slots++;
-            performance.paints += states.size;
+        if (devBuild) {
+            if (performance !== undefined) {
+                performance.slots++;
+                performance.paints += states.size;
+            }
         }
         let source: ActionButtonState | undefined;
         for (const state of states) {
@@ -210,8 +212,10 @@ export function useActionButtons(this: void, scope = currentScope()) {
 
     function flush(this: void) {
         queued = false;
-        const sample = performance;
-        const started = sample === undefined ? 0 : frameTiming.nowMs();
+        let started = 0;
+        if (devBuild) {
+            if (performance !== undefined) started = frameTiming.nowMs();
+        }
         // A cooldown, usability and state broadcast can all land in one frame.
         // Merge broadcasts once, then walk visible slots once, including local dirties.
         const broadcast = allFlags;
@@ -235,11 +239,14 @@ export function useActionButtons(this: void, scope = currentScope()) {
             }
         }
         dirty.clear();
-        if (sample !== undefined) {
-            const elapsed = Math.max(0, frameTiming.nowMs() - started);
-            sample.flushes++;
-            sample.totalMs += elapsed;
-            sample.longestMs = Math.max(sample.longestMs, elapsed);
+        if (devBuild) {
+            if (performance !== undefined) {
+                const sample = performance;
+                const elapsed = Math.max(0, frameTiming.nowMs() - started);
+                sample.flushes++;
+                sample.totalMs += elapsed;
+                sample.longestMs = Math.max(sample.longestMs, elapsed);
+            }
         }
     }
 
@@ -254,24 +261,26 @@ export function useActionButtons(this: void, scope = currentScope()) {
             rangedSlots: number,
         ) => void,
     ): boolean {
-        if (performance !== undefined || !owner.isActive()) return false;
-        const sample = { flushes: 0, slots: 0, paints: 0, totalMs: 0, longestMs: 0 };
-        const started = api.GetTime();
-        const cancel = clock(seconds, () => {
-            performance = undefined;
-            if (cleanup.ok) cleanup.value();
-            report(sample, api.GetTime() - started, shown.size, rangeChecks.size);
-        });
-        const cleanup = owner.onDispose(() => {
-            cancel();
-            performance = undefined;
-        });
-        if (!cleanup.ok) {
-            cancel();
-            return false;
-        }
-        performance = sample;
-        return true;
+        if (devBuild) {
+            if (performance !== undefined || !owner.isActive()) return false;
+            const sample = { flushes: 0, slots: 0, paints: 0, totalMs: 0, longestMs: 0 };
+            const started = api.GetTime();
+            const cancel = clock(seconds, () => {
+                performance = undefined;
+                if (cleanup.ok) cleanup.value();
+                report(sample, api.GetTime() - started, shown.size, rangeChecks.size);
+            });
+            const cleanup = owner.onDispose(() => {
+                cancel();
+                performance = undefined;
+            });
+            if (!cleanup.ok) {
+                cancel();
+                return false;
+            }
+            performance = sample;
+            return true;
+        } else return false;
     }
 
     function queueFlush() {

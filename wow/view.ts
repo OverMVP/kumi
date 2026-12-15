@@ -1,5 +1,6 @@
 import type { Anchor, Binding, Cancel, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Runtime, RuntimeScope, StyleClass, TransitionOptions, UIElement } from "../src";
 import { scopeWith } from "../src/runtime";
+import { devBuild } from "../src/dev-build";
 import { bindingJob, snapshotBinding, type BindingState } from "../src/reactivity";
 import { bindValue, isBindingRef } from "../src/bindings";
 import type { TextureCoordinates } from "../src/elements";
@@ -1669,23 +1670,27 @@ let profiledChildren = 0;
 
 /** Install or clear the mount profiler. It costs two heap reads per element, so use it only while measuring. */
 export function setMountProfiler(this: void, profiler: MountProfiler | undefined): void {
-    mountProfiler = profiler;
+    if (devBuild) mountProfiler = profiler;
 }
 
 function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
-    const profiler = mountProfiler;
-    if (profiler === undefined) return mountElement(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
-    const outer = profiledChildren;
-    profiledChildren = 0;
-    const start = profiler.count();
-    const failure = mountElement(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
-    const total = profiler.count() - start;
-    const className = (node.props as { className?: unknown }).className;
-    profiler.record(node.kind, typeof className === "string" ? className : undefined, total - profiledChildren);
-    profiledChildren = outer + total;
-    return failure;
+    if (devBuild) {
+        const profiler = mountProfiler;
+        if (profiler !== undefined) {
+            const outer = profiledChildren;
+            profiledChildren = 0;
+            const start = profiler.count();
+            const failure = mountElement(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
+            const total = profiler.count() - start;
+            const className = (node.props as { className?: unknown }).className;
+            profiler.record(node.kind, typeof className === "string" ? className : undefined, total - profiledChildren);
+            profiledChildren = outer + total;
+            return failure;
+        }
+    }
+    return mountElement(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
 }
 
 function deferCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,

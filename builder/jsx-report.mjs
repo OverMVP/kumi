@@ -6,9 +6,14 @@ import { createHash } from "node:crypto";
 export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
     const sites = [];
     const batches = [];
-    function batch(node, captures) {
+    const templates = [];
+    function template(node, uses) {
         const file = node.getSourceFile();
-        batches.push({ module: local(file.fileName), line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, captures });
+        templates.push({ module: local(file.fileName), line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, uses });
+    }
+    function batch(node, captures, kind) {
+        const file = node.getSourceFile();
+        batches.push({ module: local(file.fileName), line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, captures, kind });
     }
     const allocations = [];
     function allocation(node, message) {
@@ -46,7 +51,17 @@ export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
         mkdirSync(directory, { recursive: true });
         const suffix = createHash("sha256").update(local(entry)).digest("hex").slice(0, 10);
         writeFileSync(join(directory, basename(entry) + "-" + suffix + ".json"),
-            JSON.stringify({ entry: local(entry), modules: Object.fromEntries(modules), sites, batches, allocations }, null, 2) + "\n");
+            JSON.stringify({ entry: local(entry), modules: Object.fromEntries(modules), sites, batches, templates, allocations }, null, 2) + "\n");
     }
-    return { record, allocation, batch, write };
+    const lists = [sites, batches, templates, allocations];
+    function checkpoint() { return lists.map(list => list.length); }
+    function snapshot(start, file) {
+        const name = local(file.fileName);
+        return { name, summary: modules.get(name), lists: lists.map((list, i) => list.slice(start[i])) };
+    }
+    function replay(data) {
+        if (data.summary) modules.set(data.name, data.summary);
+        data.lists.forEach((items, i) => { for (const item of items) lists[i].push(item); });
+    }
+    return { record, allocation, batch, template, write, checkpoint, snapshot, replay };
 }

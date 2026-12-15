@@ -11,6 +11,7 @@ const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets, f
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const { nativeLeaves } = await import(pathToFileURL(resolve(sdkRoot, "builder/native-jsx.mjs")).href);
+const { componentTemplates } = await import(pathToFileURL(resolve(sdkRoot, "builder/jsx-templates.mjs")).href);
 const { batchPlans } = await import(pathToFileURL(resolve(sdkRoot, "builder/batch-plans.mjs")).href);
 const entries = [entry, ...process.argv.slice(12)];
 const reportDir = process.env.KUMI_JSX_REPORT;
@@ -178,22 +179,70 @@ const checkedAt = performance.now();
 const { directRestUse, allocationDiagnostics } = await import(pathToFileURL(resolve(sdkRoot, "builder/allocation-diagnostics.mjs")).href);
 const checker = program.getTypeChecker();
 const { SyntaxKind: K, TypeFlags: T } = ts;
-// Share only the checked program. Each entry has its own symbol numbers, captures, assets and imports.
-for (const [index, path] of entries.entries()) {
-    if (index) process.stdout.write("\0");
-    await emitEntry(path, index);
+const { captureModule, replayModule, incrementalIR } = await import(pathToFileURL(resolve(sdkRoot, "builder/module-ir.mjs")).href);
+const entryPaths = new Set(entries.map(path => realpathSync(path)));
+const modules = new Map(), textures = new Map();
+let conversionMs = 0, restoredTextures = 0;
+let disk, reused = 0, restored = 0, loweredCount = 0;
+if (fragments && mode === "addon" && !reportDir && process.env.KUMI_BUILD_CACHE === "1") {
+    try { disk = incrementalIR(ts, program, workspaceRoot, sdkRoot, releaseAddon ? "release" : "dev"); }
+    catch (error) { console.warn("Kumi IR cache bypassed:", error.message); }
 }
+function writeEntry(records, index) {
+    const started = performance.now();
+    // Defer conversion until release liveness has dropped dev-only assets.
+    for (let i = 0; i < records.length; i++) {
+        if (!records[i].startsWith("addon-texture\t")) continue;
+        const image = textures.get(records[i].split("\t")[2]);
+        if (!image.dimensions) {
+            const { source, hash, path, format } = image;
+            const cache = checkAssets ? undefined : disk;
+            image.dimensions = cache?.restoreTexture(assets, path, format);
+            if (image.dimensions) restoredTextures++;
+            if (!image.dimensions) {
+                const args = ["image", "-", "--image-output", resolve(assets, path)];
+                if (format === "tga") args.push("--image-input-tga");
+                if (checkAssets) args.push("--check");
+                const input = readFileSync(source);
+                if (createHash("sha256").update(input).digest("hex") !== hash) throw new Error("Texture changed during compilation: " + source);
+                const converted = execFileSync(pack, args, { input, encoding: "utf8", windowsHide: true });
+                image.dimensions = converted.trim().split(/\s+/u).join("\t");
+                cache?.storeTexture(assets, path, format, image.dimensions);
+            }
+        }
+        records[i] += "\t" + image.dimensions;
+    }
+    conversionMs += performance.now() - started;
+    if (index) process.stdout.write("\0");
+    process.stdout.write(records.join("\n") + "\n");
+}
+if (releaseAddon) {
+    const { shakeIR } = await import(pathToFileURL(resolve(sdkRoot, "builder/shake-ir.mjs")).href);
+    const graphs = [];
+    for (const [index, path] of entries.entries()) graphs.push(await emitEntry(path, index));
+    shakeIR(graphs).forEach(writeEntry);
+} else {
+    for (const [index, path] of entries.entries()) writeEntry(await emitEntry(path, index), index);
+}
+if (process.env.KUMI_BUILD_TIMING) {
+    console.error(`Kumi modules lowered ${loweredCount}, reused ${reused}, restored ${restored}`);
+    console.error(`Kumi textures ${Math.round(conversionMs)} ms, restored ${restoredTextures}`);
+}
+try { disk?.save(); } catch (error) { console.warn("Kumi IR cache write skipped:", error.message); }
 
 async function emitEntry(entry, index) {
 const loweringAt = performance.now();
 const entryPath = realpathSync(entry);
 const nativeCalls = new WeakMap();
+const templates = new WeakMap();
+const templateInputs = new WeakMap();
 const liftedBatches = new WeakMap();
 const records = ["kumi-project-1"];
 const emit = (...parts) => records.push(parts.join("\t"));
 const text = value => Buffer.from(value, "utf8").toString("hex");
 const ids = new Map();
 const textureIds = new Map();
+const pathsById = [];
 const stack = [];
 const bindings = new Map();
 const forwardedRest = new WeakSet();
@@ -2292,8 +2341,21 @@ function generatedStyle(attr) {
     const rule = table.properties.find(field => ts.isPropertyAssignment(field) && field.name.text === value.name.text)?.initializer;
     if (!rule || !ts.isObjectLiteralExpression(rule) || rule.properties.length > 12 || !staticData(rule)) return;
     const name = rule.properties.find(field => field.name.text === "className")?.initializer;
-    if (!name || !ts.isStringLiteral(name) || rule.properties.some(field => ["stateStyles", "mediaStyles"].includes(field.name.text))) return;
-    return { name: name.text, value, fields: rule.properties.filter(field => field.initializer !== name) };
+    if (!name || !ts.isStringLiteral(name)) return;
+    for (const field of rule.properties) {
+        if (["stateStyles", "mediaStyles"].includes(field.name.text) && !ts.isArrayLiteralExpression(field.initializer)) return;
+    }
+    return { name: name.text, value, fields: rule.properties.filter(field => field.initializer !== name
+        && (field.name.text !== "stateStyles" || field.initializer.elements.length > 0)) };
+}
+
+function jsxInput(attr) {
+    const input = templateInputs.get(attr);
+    if (input) emit("ref", input);
+    else if (!attr.initializer) emit("literal", "true");
+    else if (ts.isStringLiteral(attr.initializer)) emit("string", text(jsxString(attr, attr.initializer.text)));
+    else if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) expression(attr.initializer.expression);
+    else unsupported(attr, "Unsupported JSX property value");
 }
 
 function jsxProps(attributes, style) {
@@ -2313,16 +2375,14 @@ function jsxProps(attributes, style) {
             for (const field of style.fields) {
                 emit("field", text(field.name.text));
                 if (ts.isArrayLiteralExpression(field.initializer) || ts.isObjectLiteralExpression(field.initializer)) {
+                    if (field.name.text === "stateStyles" || field.name.text === "mediaStyles") emit("array-copy");
                     emit("property", text(field.name.text));
                     expression(style.value);
                 } else expression(field.initializer);
             }
             continue;
         }
-        if (!attr.initializer) emit("literal", "true");
-        else if (ts.isStringLiteral(attr.initializer)) emit("string", text(jsxString(attr, attr.initializer.text)));
-        else if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) expression(attr.initializer.expression);
-        else unsupported(attr, "Unsupported JSX property value");
+        jsxInput(attr);
     }
 }
 
@@ -2355,6 +2415,13 @@ function jsx(node) {
     }
     const fragment = ts.isJsxFragment(node);
     const opening = ts.isJsxElement(node) ? node.openingElement : node;
+    const template = templates.get(opening);
+    if (template) {
+        emit("call", template.args.length);
+        emit("ref", template.name);
+        for (const input of template.args) jsxInput(input);
+        return;
+    }
     const children = [];
     for (const child of node.children ?? []) {
         if (ts.isJsxText(child)) {
@@ -2381,11 +2448,15 @@ function jsx(node) {
             return;
         }
         if (leaf.component) {
-            emit("call", 2);
+            emit("call", children.length ? 3 : 2);
             emit("ref", leaf.helper);
             expression(opening.tagName);
             if (attrs.length) jsxProps(attrs);
             else emit("object", 0);
+            if (children.length) {
+                emit("array", children.length);
+                for (const child of children) expression(child);
+            }
             return;
         }
         if (leaf.kind) {
@@ -3608,14 +3679,13 @@ function addonTexture(node) {
     if (!textureIds.has(path)) {
         const id = ids.size + textureIds.size + 1;
         textureIds.set(path, id);
+        pathsById[id] = path;
         if (link) emit("linked-module", text(`asset/${path}`), hash);
         if (direct) emit("direct-tga", id, text(path));
         else {
-            const args = ["image", "-", "--image-output", resolve(assets, path)];
-            if (extension === "tga") args.push("--image-input-tga");
-            if (checkAssets) args.push("--check");
-            const converted = execFileSync(pack, args, { input: data, encoding: "utf8", windowsHide: true });
-            emit("addon-texture", id, text(path), ...converted.trim().split(/\s+/u));
+            const encoded = text(path);
+            if (!textures.has(encoded)) textures.set(encoded, { path, hash, source, format: extension });
+            emit("addon-texture", id, encoded);
         }
     }
     return textureIds.get(path);
@@ -3799,17 +3869,6 @@ async function visit(file, origin) {
         moduleIdentity(path, file.text);
         emit("native-signal", ids.size + textureIds.size + 1, lowered.source, lowered.fingerprint);
     } else {
-        rememberForwardedRest(file);
-        rememberCapturedVariables(file);
-        validateForwardedRest(file);
-        for (const diagnostic of allocationDiagnostics(ts, program, file,
-            param => !forwardedRest.has(param) || packedRest.has(param), report?.allocation)) {
-            const { node, message, strict } = diagnostic;
-            report?.allocation(node, message);
-            if (strict) unsupported(node, message);
-            const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
-            console.warn(`${file.fileName}:${line + 1}:${character + 1}: warning ${message}`);
-        }
         const imports = [];
         const forwarded = new Map();
         const exports = exportSymbols(file);
@@ -3859,7 +3918,35 @@ async function visit(file, origin) {
             }
         }
         moduleIdentity(path, file.text);
-        emit("module", ids.size + textureIds.size + 1);
+        const id = ids.size + textureIds.size + 1;
+        const cacheable = fragments && !entryPaths.has(path);
+        const cached = cacheable && modules.get(path);
+        const tape = cacheable && (cached?.tape ?? disk?.read(file));
+        if (tape && replayModule(tape, records, id, key => ids.get(key) ?? textureIds.get(key))) {
+            if (cached) reused++;
+            else restored++;
+            report?.replay(cached.report);
+            modules.set(path, cached || { tape });
+            stack.pop();
+            pathsById[id] = path;
+            ids.set(path, id);
+            return id;
+        }
+        loweredCount++;
+        const start = records.length;
+        const checkpoint = report?.checkpoint();
+        rememberForwardedRest(file);
+        rememberCapturedVariables(file);
+        validateForwardedRest(file);
+        for (const diagnostic of allocationDiagnostics(ts, program, file,
+            param => !forwardedRest.has(param) || packedRest.has(param), report?.allocation)) {
+            const { node, message, strict } = diagnostic;
+            report?.allocation(node, message);
+            if (strict) unsupported(node, message);
+            const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
+            console.warn(`${file.fileName}:${line + 1}:${character + 1}: warning ${message}`);
+        }
+        emit("module", id);
         if (fragments) {
             // Module locals have no cross-file identity. Start at the same slot in every entry graph.
             bindings.clear();
@@ -3892,21 +3979,38 @@ async function visit(file, origin) {
             nativeCalls.set(node, { helper: helpers.get(spec), component: spec.helper === "jsxComponent", plain, kind, checks, literal, style });
         }
         const plans = batchPlans(ts, checker, file, sdkPath);
-        let batchHelper;
-        if (plans.some(plan => plan.inputs.length)) {
+        const batchHelpers = new Map();
+        for (const { kind, inputs } of plans) {
+            if (!inputs.length || batchHelpers.has(kind)) continue;
             const id = ids.get(realpathSync(resolve(sdkRoot, "state/setup-store-persistence.ts")));
             if (id !== undefined) {
-                batchHelper = `b${++unique}`;
-                emit("import", batchHelper, id, text("batchInputs"));
+                const helper = `b${++unique}`;
+                batchHelpers.set(kind, helper);
+                emit("import", helper, id, text(kind + "Inputs"));
             }
         }
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
-        for (const { call, inputs } of plans) {
+        for (const sites of componentTemplates(ts, checker, leaves)) {
+            const first = sites[0];
+            const name = `b${++unique}`;
+            const params = first.args.map(() => `b${++unique}`);
+            emit("binding", "-", name);
+            emit("arrow", ...params);
+            emit("block", 1);
+            emit("return");
+            first.args.forEach((attr, i) => templateInputs.set(attr, params[i]));
+            jsx(first.root.parent);
+            for (const attr of first.args) templateInputs.delete(attr);
+            for (const { root, args } of sites) templates.set(root, { name, args });
+            report?.template(first.root, sites.length);
+        }
+        for (const { call, inputs, kind } of plans) {
+            const batchHelper = batchHelpers.get(kind);
             if (inputs.length && !batchHelper) continue;
             const arrow = call.arguments[0];
             const name = `b${++unique}`;
             liftedBatches.set(call, { name, inputs, helper: batchHelper });
-            report?.batch(call, inputs.length);
+            report?.batch(call, inputs.length, kind);
             emit("binding", "-", name);
             emit("arrow", ...inputs.map(identifier));
             if (ts.isBlock(arrow.body)) body(arrow.body, arrow.parameters);
@@ -3995,9 +4099,15 @@ async function visit(file, origin) {
             if (!emitCanonicalReveal(node, exports, params)) body(node.body, node.parameters);
         }
         emit("end-module");
+        if (cacheable) {
+            const tape = captureModule(records, start, pathsById);
+            modules.set(path, { tape, report: report?.snapshot(checkpoint, file) });
+            disk?.store(file, tape);
+        }
     }
     stack.pop();
     const id = ids.size + textureIds.size + 1;
+    pathsById[id] = path;
     ids.set(path, id);
     return id;
 }
@@ -4022,5 +4132,5 @@ report?.write();
 if (process.env.KUMI_BUILD_TIMING) {
     console.error(`Kumi TypeScript ${index ? 0 : Math.round(checkedAt - checkingAt)} ms, IR ${Math.round(performance.now() - loweringAt)} ms`);
 }
-process.stdout.write(records.join("\n") + "\n");
+return records;
 }

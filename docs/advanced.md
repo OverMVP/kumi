@@ -118,7 +118,7 @@ bindValue(scope, opacity, applyAlpha, undefined, undefined, texture);
 
 ## Memory diagnostics
 
-`setMountProfiler({ count, record })` receives every mounted element's kind, class and the heap growth of its own mount, without its children. A frame driver's `measure(label, run)` wraps view mounts and native replacement adapters. Together they show which views and which element classes allocate the most. Both cost heap reads per element, so install them only while measuring.
+In development builds, `setMountProfiler({ count, record })` receives every mounted element's kind, class and the heap growth of its own mount, without its children. A frame driver's `measure(label, run)` wraps view mounts and native replacement adapters. Together they show which views and which element classes allocate the most. Both cost heap reads per element, so install them only while measuring.
 
 `tests/lua/reactive-bench.ts` mounts 150 action-button-shaped elements on WoW mocks and prints retained memory, mount garbage and the frames each update needs. Run it before and after a change to the reactive core or the view.
 

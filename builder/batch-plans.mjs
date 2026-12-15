@@ -32,9 +32,14 @@ export function batchPlans(ts, checker, file, sdkPath) {
             && !node.arguments[0].modifiers && ts.findAncestor(node, ts.isFunctionLike)) {
             const symbol = checker.getSymbolAtLocation(node.expression);
             const target = symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : undefined;
-            if (target?.name === "batch" && target.valueDeclaration && sdkPath(target.valueDeclaration) === "state/setup-store-persistence.ts") {
+            if (!target?.valueDeclaration) return ts.forEachChild(node, visit);
+            const batch = (target.name === "batch" || target.name === "batchResult")
+                && sdkPath(target.valueDeclaration) === "state/setup-store-persistence.ts";
+            const protect = target.name === "protect" && sdkPath(target.valueDeclaration) === "wow/protect.ts";
+            if (batch || protect) {
                 const inputs = captures(node.arguments[0]);
-                if (inputs) plans.push({ call: node, inputs });
+                // xpcall in Lua 5.1 cannot forward inputs. Keep its original error boundary.
+                if (inputs && (batch || !inputs.length)) plans.push({ call: node, inputs, kind: target.name });
             }
         }
         ts.forEachChild(node, visit);
