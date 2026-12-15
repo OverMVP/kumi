@@ -1,5 +1,7 @@
 import type { Anchor, Binding, NativeStyle } from "../src/elements";
 import type { ReadonlyRef } from "../src/reactivity";
+import { resolveLayoutLength, type LayoutLength } from "../src/layout-length";
+import { observeCssParent, type CssParentSize } from "./css-parent";
 import { fail, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { canAccessRegion } from "./frame-access";
@@ -30,7 +32,7 @@ function finiteInset(value: number | undefined): boolean {
 type Points = LuaMultiReturn<[Anchor["point"], Anchor["point"] | undefined, number, number, number, number]>;
 
 function absolutePoints(left: number | undefined, right: number | undefined, top: number | undefined, bottom: number | undefined,
-    width: number | string | undefined, height: number | string | undefined, fullWidth: boolean | undefined, shift: number,
+    width: LayoutLength | string | undefined, height: LayoutLength | string | undefined, fullWidth: boolean | undefined, shift: number,
     auto?: readonly [boolean, boolean, boolean, boolean]): Points {
     const centerX = fullWidth !== true && auto?.[1] === true && auto[3] === true && left !== undefined && right !== undefined;
     const centerY = auto?.[0] === true && auto[2] === true && top !== undefined && bottom !== undefined;
@@ -75,6 +77,7 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
     let previousStart: Frame | undefined;
     let previousEnd: FontString | undefined;
     let needsRepair = false;
+    let size: CssParentSize | undefined;
     let x = 0, y = 0, oppositeX = 0, oppositeY = 0;
     const observe = scope.watchEffect(() => {
         const left = readLayoutValue(style.left);
@@ -93,10 +96,26 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
         if (!w.ok) return w;
         if (!h.ok) return h;
         if (!shift.ok) return shift;
-        if (!finiteInset(left.value) || !finiteInset(right.value) || !finiteInset(top.value) || !finiteInset(bottom.value)) {
+        const relative = typeof left.value === "string" || typeof left.value === "object"
+            || typeof right.value === "string" || typeof right.value === "object"
+            || typeof top.value === "string" || typeof top.value === "object"
+            || typeof bottom.value === "string" || typeof bottom.value === "object";
+        if (relative && size === undefined) {
+            const observed = observeCssParent(parent, scope);
+            if (!observed.ok) return observed;
+            if (observed.value === undefined) return fail("Percentage insets require readable parent geometry");
+            size = observed.value;
+        }
+        const l = relative ? resolveLayoutLength(left.value, size?.width.value, true) : left.value as number | undefined;
+        const r = relative ? resolveLayoutLength(right.value, size?.width.value, true) : right.value as number | undefined;
+        const t = relative ? resolveLayoutLength(top.value, size?.height.value, true) : top.value as number | undefined;
+        const b = relative ? resolveLayoutLength(bottom.value, size?.height.value, true) : bottom.value as number | undefined;
+        if (!finiteInset(l) || !finiteInset(r) || !finiteInset(t) || !finiteInset(b)
+            || left.value !== undefined && l === undefined || right.value !== undefined && r === undefined
+            || top.value !== undefined && t === undefined || bottom.value !== undefined && b === undefined) {
             return fail("Invalid CSS absolute inset");
         }
-        const [next, second, nextX, nextY, anotherX, anotherY] = absolutePoints(left.value, right.value, top.value, bottom.value,
+        const [next, second, nextX, nextY, anotherX, anotherY] = absolutePoints(l, r, t, b,
             w.value, h.value, fullWidth, shift.value ?? 0, margins.value);
         if (startAfter?.kind === "text" && (next !== "LEFT" || second !== "RIGHT")) {
             return fail("A native text start target requires centered CSS text stretched between left and right insets");

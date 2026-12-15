@@ -71,11 +71,15 @@ function color(text: string): string | undefined {
     return text;
 }
 
-function edges(text: string, signed: boolean, side: unknown) {
+function edges(text: string, signed: boolean, side: unknown, inset = false) {
     const tokens = words(text);
     if (tokens.length === 0 || tokens.length > 4) return;
-    const sizes: number[] = [];
+    const sizes: (number | string)[] = [];
     for (const token of tokens) {
+        if (inset && token.endsWith("%") && decimal(token.slice(0, -1)) !== undefined) {
+            sizes.push(token);
+            continue;
+        }
         const size = pixels(token);
         if (size === undefined || (!signed && size < 0)) return;
         sizes.push(size);
@@ -154,8 +158,16 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
     const choices = values as OwnedReadonlyArray<Field> | undefined;
     if (kind === "color") return color(text);
     if (kind === "enum") return choices !== undefined && choices.includes(text) ? text : undefined;
+    if (kind === "mathNumber") return decimal(text);
+    if (kind === "mathPercent") return text.endsWith("%") ? decimal(text.slice(0, -1)) : undefined;
+    if (kind === "insetLength") {
+        if (text.endsWith("%") && add === undefined && decimal(text.slice(0, -1)) !== undefined) return text;
+        const offset = pixels(text);
+        return offset === undefined ? undefined : offset + (add ?? 0);
+    }
     if (kind === "backgroundImage") return image(text);
     if (kind === "margin" || kind === "padding") return edges(text, kind === "margin", part);
+    if (kind === "inset") return edges(text, true, part, true);
     if (kind === "border") return edge(text, part);
     if (kind === "textShadow") return shadow(text, part);
     if (kind === "gridColumn" || kind === "gridRow") return parseGridPlacement(text) === undefined ? undefined : text;

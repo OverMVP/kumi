@@ -1,25 +1,25 @@
 import { isBindingRef } from "../src/bindings";
 import type { Binding, NativeStyle } from "../src/elements";
-import { layoutPercent, resolveLayoutLength } from "../src/flex-layout";
+import { relativeLength, resolveLayoutLength, type LayoutLength } from "../src/layout-length";
 import type { ImageSizeLimits } from "../src/images";
-import { ref } from "../src/reactivity";
+import { observeCssParent } from "./css-parent";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { FrameParent } from "./frames";
-import { insetLayoutSize, layoutSizeParent, readLayoutParentSize, readLayoutValue } from "./layout-view";
+import { insetLayoutSize, readLayoutValue } from "./layout-view";
 import { isSecret } from "./native";
-import { hookScript } from "./native-hooks";
+
 
 type Size = NativeStyle["width"];
 type Limit = NativeStyle["minWidth"];
 type Style = Pick<NativeStyle, "width" | "height" | "minWidth" | "minHeight" | "maxWidth" | "maxHeight"
     | "top" | "right" | "bottom" | "left" | "autoMargin" | "aspectRatio">;
 type Basis = (this: void) => number | undefined;
-type Insets = readonly [Binding<number>, Binding<number>];
+type Insets = readonly [Binding<LayoutLength>, Binding<LayoutLength>];
 const limits = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
 
 export function mayUsePercentage(this: void, value: Size | Limit): boolean {
-    return !isSecret(value) && (isBindingRef(value) || layoutPercent(value) !== undefined);
+    return !isSecret(value) && (isBindingRef(value) || relativeLength(value) !== undefined);
 }
 
 function bindSize(scope: RuntimeScope, size: Size, minimum: Limit, maximum: Limit,
@@ -41,7 +41,7 @@ function bindSize(scope: RuntimeScope, size: Size, minimum: Limit, maximum: Limi
             resolved = insetLayoutSize(extent, start.value, end.value);
         }
         if (resolved === undefined) {
-            if (layoutPercent(requested.value) !== undefined) return ok(image ? 0 : "auto");
+            if (relativeLength(requested.value) !== undefined) return ok(image ? 0 : "auto");
             if (image && insets !== undefined) return ok(0);
             return ok(requested.value ?? "auto");
         }
@@ -99,23 +99,11 @@ export function bindCssSizes(this: void, scope: RuntimeScope, parent: FrameParen
     let readWidth: Basis | undefined;
     let readHeight: Basis | undefined;
     if (relativeWidth || relativeHeight) {
-        const initial = readLayoutParentSize(parent);
-        const parentWidth = ref(initial?.width);
-        const parentHeight = ref(initial?.height);
-        if (relativeWidth) readWidth = () => parentWidth.value;
-        if (relativeHeight) readHeight = () => parentHeight.value;
-        const frame = layoutSizeParent(parent);
-        if (frame !== undefined) {
-            const update = () => {
-                const next = readLayoutParentSize(frame);
-                parentWidth.value = next?.width;
-                parentHeight.value = next?.height;
-            };
-            const resized = hookScript(frame, "OnSizeChanged", update, scope);
-            if (!resized.ok) return resized;
-            const shown = hookScript(frame, "OnShow", update, scope);
-            if (!shown.ok) { resized.value(); return shown; }
-        }
+        const parentSize = observeCssParent(parent, scope);
+        if (!parentSize.ok) return parentSize;
+        const size = parentSize.value;
+        if (relativeWidth) readWidth = () => size?.width.value;
+        if (relativeHeight) readHeight = () => size?.height.value;
     }
     let w = bindSize(scope, width ?? style.width, image && ratio === undefined ? undefined : style.minWidth,
         image && ratio === undefined ? undefined : style.maxWidth, readWidth, image, widthInsets);

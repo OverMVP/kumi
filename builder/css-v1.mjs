@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { sdkDataModule } from "./sdk-data.mjs";
 import { areaName, gridAreas } from "./grid-areas.mjs";
+import { lengthMath } from "./css-math.mjs";
 import { parseLinearGradient, parseMaskGradient } from "./css-gradients.mjs";
 import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
@@ -44,6 +45,8 @@ const length = numeric("length", "px", value => value >= 0);
 const signedLength = numeric("signedLength", "px", () => true);
 const positiveLength = numeric("positiveLength", "px", value => value > 0);
 const percent = new RegExp(`^${decimal}%$`);
+const insetLength = { ...signedLength, kind: "insetLength", parse: value =>
+    percent.test(value.replace(/^[+-]/, "")) ? value : signedLength.parse(value) };
 // Keep percentages as authored strings until there is a containing box to resolve them against.
 const dimension = { ...length, kind: "size", parse(value) {
     if (percent.test(value)) {
@@ -188,6 +191,16 @@ function tokenValue(tokens, name, fallback) {
 }
 
 function bind(input, spec, tokens) {
+    if ((spec.kind === "size" || spec.kind === "insetLength") && /^(calc|min|max|clamp)\(/.test(input) && !arithmetic.test(input)) {
+        let plan;
+        try { plan = lengthMath(input, (name, fallback) => tokenValue(tokens, name, fallback)); }
+        catch (error) {
+            if (error.message.startsWith("Unknown token")) throw error;
+            return;
+        }
+        if (typeof plan?.value === "number" && spec.kind === "size" && plan.value < 0) return;
+        return plan;
+    }
     const [, token, fallback] = reference.exec(input) ?? [];
     const calc = arithmetic.exec(input);
     if (calc) {
@@ -264,7 +277,7 @@ function compileInsets(source, property, spec, tokens) {
     const resolved = tokenValue(tokens, token, fallback);
     const values = readInsets(resolved, input => spec.parse(input));
     if (values === undefined) return;
-    const binding = { token, source: resolved, fallbackExpression: fallback?.trim(), kind: property === "padding" ? "padding" : "margin" };
+    const binding = { token, source: resolved, fallbackExpression: fallback?.trim(), kind: property };
     if (property === "padding" && values.length === 1) return [{ ...binding, value: values[0] }];
     return rectangle(values).map((value, part) => ({ ...binding, value, part }));
 }
@@ -295,6 +308,14 @@ export function compileCssDeclarations(declarations, {
         const { value, token, source, fallbackExpression, kind, add, part, values } = resolved;
         parent[path.at(-1)] = value;
         const key = JSON.stringify(path);
+        if (path.length === 1 && recipes.size) {
+            for (const [k, old] of recipes) if (old.path[0] === path[0] && old.path.length > 1) recipes.delete(k);
+        }
+        if (resolved.operands) for (const operand of resolved.operands) {
+            const fullPath = [...path, ...operand.path];
+            recipes.set(JSON.stringify(fullPath), { ...operand, path: fullPath });
+        }
+        if (resolved.operands?.some(operand => !operand.path.length)) return;
         if (live && token !== undefined) {
             recipes.set(key, { path, token, kind, fallback: value, source,
                 ...(fallbackExpression === undefined ? {} : { fallbackExpression }),
@@ -411,7 +432,7 @@ export function compileCssDeclarations(declarations, {
             return true;
         }
         if (property === "margin" || property === "padding" || property === "inset") {
-            const values = compileInsets(source, property, property === "padding" ? length : signedLength, tokens);
+            const values = compileInsets(source, property, property === "padding" ? length : property === "inset" ? insetLength : signedLength, tokens);
             if (values === undefined) return false;
             if (property === "padding") {
                 if (values.length === 1) write(["padding"], values[0]);
@@ -420,7 +441,7 @@ export function compileCssDeclarations(declarations, {
             return true;
         }
         if (side) {
-            const resolved = bind(source, signedLength, tokens);
+            const resolved = bind(source, side[0] === "margin" ? signedLength : insetLength, tokens);
             if (resolved === undefined) return false;
             if (side[0] === "margin") output.margin ??= [0, 0, 0, 0];
             write(side, resolved);
@@ -456,6 +477,7 @@ export function compileCssDeclarations(declarations, {
     }
 
     let borderDeclaration;
+    let centered;
     for (const declaration of declarations) {
         const { prop } = declaration;
         if (prop.startsWith("border") && prop !== "border-radius") borderDeclaration = declaration;
@@ -463,6 +485,11 @@ export function compileCssDeclarations(declarations, {
             if (state && !supportsStateProperty(prop)) throw new Error(`Unsupported property ${prop} in a style state`);
             if (reactive && prop === "overflow") throw new Error("Overflow is fixed at mount");
             if (seen.has(prop) && !ordered.has(prop)) throw new Error(`Duplicate property ${prop}`);
+            if (prop === "transform" && /^translate\(\s*-50%\s*,\s*-50%\s*\)$/.test(declaration.value.trim())) {
+                centered = declaration;
+                seen.add(prop);
+                continue;
+            }
             if (!declare(prop, declaration.value.trim())) {
                 const hint = prop === "border-radius" ? ` (allowed radii: ${allowedRadii.map(value => `${value}px`).join(", ")})`
                     : prop === "font-weight" ? ` (allowed weights: ${allowedWeights.join(", ")})` : "";
@@ -479,6 +506,15 @@ export function compileCssDeclarations(declarations, {
         if (!invertedPixels && !invertedPercent) continue;
         const unit = invertedPixels ? "px" : "";
         throw declarationError(bounds.get(`max-${axis}`), `min-${axis} (${min}${unit}) exceeds max-${axis} (${max}${unit})`);
+    }
+    if (centered) {
+        if (output.position !== "absolute" || output.top !== "50%" || output.left !== "50%"
+            || output.right !== undefined || output.bottom !== undefined || output.margin || output.autoMargin
+            || recipes.has('["top"]') || recipes.has('["left"]')) {
+            throw declarationError(centered, "Centered translation requires absolute positioning, static top and left of 50% and no other insets or margins");
+        }
+        output.top = output.right = output.bottom = output.left = 0;
+        output.autoMargin = [true, true, true, true];
     }
     const border = output.border;
     if (border !== undefined && !state) {

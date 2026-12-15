@@ -14,6 +14,27 @@ const auto = { kind: "auto" };
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const childRects = layout => layout.children.map(child => child.rect);
 
+test("Folds numeric expressions and solves mixed units against the owning box", () => {
+    const { chip, compact, icon, center } = compileLocalStyleModule(postcss.parse(`
+        .chip { width: clamp(120px, 40% - 8px, 260px); height: calc(2 * (8px + 4px)); }
+        .compact { width: min(450px, calc(100% - var(--padding, 8px) * 2)); height: max(4px, 8px); }
+        .icon { position: absolute; inset: 10% 5% 20% calc(10% + 2px); }
+        .center { position: absolute; transform: translate(-50%, -50%); top: 50%; left: 50%; }
+    `), new Map(), new Map());
+    assert.equal(chip.height, 24);
+    assert.equal(compact.height, 8);
+    assert.deepEqual(compact.styleTokens[0].path, ["width", "b", "b", "a"]);
+    assert.equal(solveLayout(node(compact), undefined, { width: 200 }).rect.width, 184);
+    for (const [width, expected] of [[200, 120], [500, 192], [800, 260]]) {
+        assert.equal(solveLayout(node(chip), undefined, { width }).rect.width, expected);
+    }
+    const panel = solveLayout(node({ width: 300, height: 100 }, [node(icon)]));
+    assert.deepEqual(childRects(panel), [rect(32, 10, 253, 70)]);
+    assert.deepEqual(center.autoMargin, [true, true, true, true]);
+    assert.equal(center.left, 0);
+    assert.equal(center.top, 0);
+});
+
 test("Named slots follow their parent's template, including empty cells", () => {
     const compile = s => compileLocalStyleModule(postcss.parse(s), new Map(), new Map());
     const { narrow, wide, bar, icon } = compile(`
