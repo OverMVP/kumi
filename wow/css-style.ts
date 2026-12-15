@@ -19,6 +19,7 @@ const layoutValues = new Set<keyof NativeStyle>([
     "padding", "margin", "gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "flexBasis", "flexDirection", "justifyContent",
     "alignItems", "alignSelf", "alignContent", "justifyItems", "justifySelf", "flexWrap",
     "gridTemplateColumns", "gridTemplateRows", "gridAutoRows", "gridColumn", "gridRow",
+    "gridTemplateAreas", "gridArea", "order", "aspectRatio",
 ]);
 
 /** Bind token-backed layout fields while leaving the renderer's topology fixed. */

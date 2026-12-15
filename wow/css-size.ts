@@ -13,7 +13,7 @@ import { hookScript } from "./native-hooks";
 type Size = NativeStyle["width"];
 type Limit = NativeStyle["minWidth"];
 type Style = Pick<NativeStyle, "width" | "height" | "minWidth" | "minHeight" | "maxWidth" | "maxHeight"
-    | "top" | "right" | "bottom" | "left" | "autoMargin">;
+    | "top" | "right" | "bottom" | "left" | "autoMargin" | "aspectRatio">;
 type Basis = (this: void) => number | undefined;
 type Insets = readonly [Binding<number>, Binding<number>];
 const limits = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
@@ -63,6 +63,20 @@ function readImageLimits(style: Style, width?: number, height?: number): Result<
     return ok(result);
 }
 
+function fromRatio(scope: RuntimeScope, source: Size, ratio: NonNullable<Style["aspectRatio"]>, horizontal: boolean): Size {
+    if (typeof source === "number" && typeof ratio === "number" && !isSecret(source) && !isSecret(ratio)
+        && Number.isFinite(ratio) && ratio > 0) return horizontal ? source * ratio : source / ratio;
+    return scope.computedResult<number | "auto">(() => {
+        const extent = readLayoutValue(source);
+        if (!extent.ok) return extent;
+        const factor = readLayoutValue(ratio);
+        if (!factor.ok) return factor;
+        if (typeof extent.value !== "number" || factor.value === undefined) return ok("auto" as const);
+        if (!Number.isFinite(factor.value) || factor.value <= 0) return fail("Invalid aspect ratio");
+        return ok(horizontal ? extent.value * factor.value : extent.value / factor.value);
+    }, "CSS aspect ratio");
+}
+
 /** Resolve the CSS lengths of regions sized outside the flow solver. */
 export function bindCssSizes(this: void, scope: RuntimeScope, parent: FrameParent, width: Binding<number> | undefined,
     height: Binding<number> | undefined, style?: Style, mode?: "image" | "absolute"): Result<{
@@ -80,7 +94,8 @@ export function bindCssSizes(this: void, scope: RuntimeScope, parent: FrameParen
     const relativeHeight = heightInsets !== undefined || height === undefined && mayUsePercentage(style.height)
         || mayUsePercentage(style.minHeight) || mayUsePercentage(style.maxHeight);
     const bounded = limits.some(key => style[key] !== undefined);
-    if (!relativeWidth && !relativeHeight && !bounded) return;
+    const ratio = style.aspectRatio;
+    if (!relativeWidth && !relativeHeight && !bounded && ratio === undefined) return;
     let readWidth: Basis | undefined;
     let readHeight: Basis | undefined;
     if (relativeWidth || relativeHeight) {
@@ -102,9 +117,22 @@ export function bindCssSizes(this: void, scope: RuntimeScope, parent: FrameParen
             if (!shown.ok) { resized.value(); return shown; }
         }
     }
+    let w = bindSize(scope, width ?? style.width, image && ratio === undefined ? undefined : style.minWidth,
+        image && ratio === undefined ? undefined : style.maxWidth, readWidth, image, widthInsets);
+    let h = bindSize(scope, height ?? style.height, image && ratio === undefined ? undefined : style.minHeight,
+        image && ratio === undefined ? undefined : style.maxHeight, readHeight, image, heightInsets);
+    if (ratio !== undefined) {
+        const autoWidth = width === undefined && (style.width === undefined || style.width === "auto");
+        const autoHeight = height === undefined && (style.height === undefined || style.height === "auto");
+        if (autoWidth && !autoHeight && !(absolute && style.left !== undefined && style.right !== undefined)) {
+            w = bindSize(scope, fromRatio(scope, h, ratio, true), style.minWidth, style.maxWidth, readWidth);
+        } else if (autoHeight && !autoWidth && !(absolute && style.top !== undefined && style.bottom !== undefined)) {
+            h = bindSize(scope, fromRatio(scope, w, ratio, false), style.minHeight, style.maxHeight, readHeight);
+        }
+    }
     return ok({
-        width: bindSize(scope, width ?? style.width, image ? undefined : style.minWidth, image ? undefined : style.maxWidth, readWidth, image, widthInsets),
-        height: bindSize(scope, height ?? style.height, image ? undefined : style.minHeight, image ? undefined : style.maxHeight, readHeight, image, heightInsets),
+        width: w,
+        height: h,
         limits: image && bounded ? () => readImageLimits(style, readWidth?.(), readHeight?.()) : undefined,
     });
 }

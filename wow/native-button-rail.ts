@@ -52,6 +52,7 @@ export interface StockButtonRail {
     readonly vertical: boolean;
     readonly reversed: boolean;
     readonly corner: "BOTTOMLEFT" | "BOTTOMRIGHT" | "TOPLEFT" | "TOPRIGHT";
+    /** Stable source order. Apply reversed through row-reverse or column-reverse at layout time. */
     readonly buttons: readonly StockRailButton[];
 }
 
@@ -179,9 +180,7 @@ export function readStockButtonRail(this: void, kind: StockButtonRailKind): Stoc
     const cluster = kind === "bags" ? readNativeSkinRegion("Frame", "BagSlotCluster") : undefined;
     const railCluster = cluster !== undefined && reveal(cluster.GetParent()) === host ? cluster : undefined;
     const buttons = ownedArray<StockRailButton>();
-    for (let cursor = 0; cursor < names.length; cursor++) {
-        const index = reversed ? names.length - 1 - cursor : cursor;
-        const id = names[index];
+    for (const id of names) {
         const button = readNativeSkinRegion("Button", id);
         if (button === undefined || readFrameShown(button) !== true) continue;
         const owner = reveal(button.GetParent());

@@ -406,7 +406,7 @@ function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle[
 
 function placeNativeArtwork(region: Region, parent: FrameParent, props: Layout): false | Failure | undefined {
     const { anchor, style, shown, fullWidth } = props;
-    if (anchor !== undefined || style === undefined || style.position !== "absolute" || style.minWidth !== undefined
+    if (anchor !== undefined || style === undefined || style.position !== "absolute" || style.aspectRatio !== undefined || style.minWidth !== undefined
         || style.maxWidth !== undefined || style.minHeight !== undefined || style.maxHeight !== undefined) return false;
     const opacity = props.opacity ?? style.opacity;
     if (isSecret(opacity) || opacity !== undefined && typeof opacity !== "number"
@@ -1068,9 +1068,10 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
     const fillsWidth = stretchesWidth && !widthLimits;
     const fillsHeight = stretchesHeight && !heightLimits;
     const relative = width === undefined && mayUsePercentage(style?.width) || height === undefined && mayUsePercentage(style?.height);
-    const sized = relative || widthLimits || heightLimits;
+    const sized = relative || widthLimits || heightLimits || style?.aspectRatio !== undefined;
     const manual = !(fillsWidth && fillsHeight) && (!automatic || style?.position === "absolute" && sized);
     const lengths = manual && sized ? bindCssSizes(scope, parent, width, height, {
+        aspectRatio: style?.aspectRatio,
         width: fillsWidth ? undefined : style?.width, height: fillsHeight ? undefined : style?.height,
         minWidth: style?.minWidth, maxWidth: style?.maxWidth, minHeight: style?.minHeight, maxHeight: style?.maxHeight,
         left: stretchesWidth && widthLimits ? style?.left : undefined, right: stretchesWidth && widthLimits ? style?.right : undefined,
@@ -2064,7 +2065,9 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
             }
             const gridColumn = style && "gridColumn" in style ? style.gridColumn : undefined;
             const gridRow = style && "gridRow" in style ? style.gridRow : undefined;
-            const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn, gridRow } },
+            const gridArea = style && "gridArea" in style ? style.gridArea : undefined;
+            const order = style && "order" in style ? style.order : undefined;
+            const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn, gridRow, gridArea, order } },
                 rowScope, true, undefined, true);
             if (!item.ok) return item;
             const failure = mountChild(frame, tree, rowScope, rowMount, row, motion, environment, item.value.group, typography);

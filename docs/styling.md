@@ -52,11 +52,11 @@ For an existing project's `tsconfig.json`, enable `allowArbitraryExtensions` and
 
 | Group | Properties |
 | --- | --- |
-| Box | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, `margin`, `padding`, `opacity`, `z-index` |
+| Box | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, `aspect-ratio`, `margin`, `padding`, `opacity`, `z-index` |
 | Position | `position: absolute`, `inset`, `top`, `right`, `bottom`, `left` |
-| Shared layout | `gap`, `row-gap`, `column-gap`, `justify-content`, `align-content`, `align-items`, `align-self` |
+| Shared layout | `gap`, `row-gap`, `column-gap`, `justify-content`, `align-content`, `align-items`, `align-self`, `order` |
 | Flex layout | `display: flex`, `flex-flow`, `flex-direction`, `flex-wrap`, `flex`, `flex-grow`, `flex-shrink`, `flex-basis` |
-| Grid layout | `display: grid`, `grid-template-columns`, `grid-template-rows`, `grid-auto-rows`, `grid-column`, `grid-row`, `justify-items`, `justify-self`, `place-items`, `place-self` |
+| Grid layout | `display: grid`, `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-area`, `grid-auto-rows`, `grid-column`, `grid-row`, `justify-items`, `justify-self`, `place-items`, `place-self` |
 | Paint | `background-color`, `background-image`, `mask-image`, `color` |
 | Border | `border`, `border-width`, `border-color`, `border-<side>`, `border-<side>-width`, `border-<side>-color`, `border: none`, `border-radius` |
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
@@ -84,6 +84,10 @@ On an unprotected frame, a uniform `1px` border with an explicit radius can use 
 To opt a square border into physical-pixel rendering, declare `border-radius: 0` and supply outline art with a one-texel opaque perimeter and a transparent center. Kumi slices the outermost texel on each side. The square fill and background paint directly to the frame edges. When outline art is unavailable, square borders use solid bands.
 
 ## Flex and spacing
+
+Use `width: 24px; aspect-ratio: 1` for square icons, or `width: 100%; aspect-ratio: 16 / 9` for a preview. Leave the derived dimension automatic. The solver uses the final width to derive a preferred height, or an explicit pixel height to derive width. Two explicit dimensions take priority. Flexible items still participate in shrinking, so use `flex-shrink: 0` for fixed slots.
+
+`row-reverse` starts at the right and `column-reverse` starts at the bottom. Use signed integer `order` values to place children before or after their peers in Flex or Grid. Equal values preserve source order. The logical tree and native identities stay in source order. The stock button rail adapter returns source order too. Apply the adapter's `reversed` flag using the corresponding flex direction.
 
 Use `flex: 1` for equal shares of the available space. It expands to `1 1 0%`. Use `flex: auto` to start from measured content, `flex: none` for a fixed control or `flex: 0 1 120px` for a control that can shrink. The builder expands these declarations into the existing longhand fields.
 
@@ -126,6 +130,22 @@ The grid reserves explicitly positioned rectangles first, then places children w
 - `grid-column` and `grid-row` accept `auto`, `span 2`, a positive start line or a pair such as `1 / 3`, `2 / span 2` or `span 2 / 4`. End lines are exclusive. Start lines and spans are bounded by 1,024 tracks. Negative lines and named areas are unsupported.
 
 For example, use `grid-template-columns: repeat(3, minmax(0, 1fr))` with `grid-auto-rows: 32px` to keep the last row of an icon grid the same height as the others. Static templates are parsed at build time. A CSS variable or breakpoint can replace a whole template. A changed variable produces a new plan local to the resolved style.
+
+### Named areas
+
+```css
+.flight {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 106px;
+    grid-template-areas: "wing destination timer";
+    gap: 8px;
+}
+.icon { grid-area: wing; }
+.label { grid-area: destination; }
+.time { grid-area: timer; }
+```
+
+Use a quoted string per row and dots for empty cells. Repeat the same name to span a rectangle. The compiler rejects mismatched row lengths and nonrectangular areas. It stores one map per parent template so the same child can move to a different area rectangle under a breakpoint. Unmatched names use automatic placement. Prefer either named areas or numeric line placement per item.
 
 ## Scrolling
 
