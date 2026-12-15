@@ -141,7 +141,7 @@ exerciseOwner("boss1", "INSTANCE_ENCOUNTER_ENGAGE_UNIT");
 declare const percentLabel: FontString;
 loadstring(`
 CurveConstants = { ScaleTo100 = {} }
-function UnitHealthPercent() return 75 end
+function UnitHealthPercent() return ownerPercent or 75 end
 percentLabel = {
     SetText = function(self, text) self.text = text end,
     SetFormattedText = function(self, fmt, value)
@@ -162,7 +162,9 @@ function exerciseLabelErrors() {
     );
     const scope = runtime.scope();
     const unit = { token: "target", health: ref(70), maxHealth: ref(100), visible: ref(true), resetKey: ref(0) };
-    const setup = withReactiveScope(scope, () => UnitHealthText({ unit, format: "percent" }));
+    const enabled = ref(true);
+    const setup = withReactiveScope(scope, (): UIElement =>
+        <UnitHealthText unit={unit} format="percent" enabled={() => enabled.value} />);
     if (!setup.ok) throw new Error(setup.reason);
     const label = setup.value;
     if (label.kind !== "text") throw new Error("Expected a native label");
@@ -176,7 +178,18 @@ function exerciseLabelErrors() {
     loadstring('assert(percentLabel.text == "") available = true')();
     unit.health.value = 75;
     check(1);
-    loadstring('assert(percentLabel.text == "75%") available = false')();
+    loadstring('assert(percentLabel.text == "75%") ownerPercent = 50')();
+    unit.resetKey.value++;
+    check(1);
+    loadstring('assert(percentLabel.text == "50%")')();
+    enabled.value = false;
+    check(1);
+    unit.health.value = 76;
+    check(1);
+    loadstring('assert(percentLabel.text == "") ownerPercent = 51')();
+    enabled.value = true;
+    check(1);
+    loadstring('assert(percentLabel.text == "51%") available = false')();
     unit.health.value = 80;
     check(2);
     loadstring('assert(percentLabel.text == "")')();

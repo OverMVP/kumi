@@ -17,11 +17,19 @@ The [design principle](../README.md) in the maintainer's original wording
 
 > Разработчик платит в runtime только за поведение, которое действительно требуется его интерфейсу. Абстракции, которые можно разрешить при компиляции, должны исчезать при сборке.
 
-`builder/native-jsx.mjs` recognizes self-closing `Aura.Icon`, `Aura.Stacks`, `Aura.Duration`, `Aura.Cooldown`, the six `CastBar` parts and `UnitHealth`. The frontend checks the named import, its resolved SDK declaration and the JSX factory. The type of a member alone is insufficient. A local object can have the same type and different behavior.
+The compiler resolves the named import, its SDK declaration and the Kumi JSX factory. The registered self-closing components are `Aura.Icon`, `Aura.Stacks`, `Aura.Duration`, `Aura.Cooldown`, `Aura.List`, `Aura.DispelBorder`, `CastBar.Progress`, `CastBar.Result`, `CastBar.Latency`, `CastBar.Name`, `CastBar.Time`, `CastBar.Icon`, `UnitHealth`, `UnitHealthText`, `UnitPower`, `UnitPowerText`, `UnitName`, `UnitPortrait` and `UnitRaidMarker`.
 
-The frontend emits an ordinary call to a shared helper from the defining module. The helper receives the actual function and the one fresh props table. It checks identity before consuming the table, so a replaced member still runs. Spreads, keys, children, custom factories and unrecognized components keep their ordinary JSX path. Function calls can pass borrowed tables and always retain ownership.
+The helper receives the actual component and a fresh props table. It checks identity before consuming the table, so a replaced member still runs. Spreads, keys, children, custom factories and unrecognized components keep ordinary construction. Function calls retain ownership of borrowed inputs. For recycled regions, `useHealthText` can bind directly to a FontString that the pool already owns.
 
-The compiler emits a constant indicating whether getter discovery can be skipped. A literal width needs no getter scan. A width supplied as an expression can still be a getter, so the helper delegates that case to normal intrinsic creation. Both paths preserve refs, CSS classes and the renderer's per-property reactive bindings.
+Self-closing `text`, `span`, `image`, `texture`, `cooldown`, `statusbar`, `frame` and `div` with explicit properties can use `jsxNativeLeaf`. The compiler passes up to three possible getter keys for runtime checks. Literal values, refs and callbacks such as `ref`, `nodeRef` and `onClick` need no scan. Ambiguous values keep the type check. More than three possible getters use ordinary construction. The renderer still owns CSS, media, native regions, subscriptions and cleanup.
+
+Before list and JSX lowering, `builder/jsx-bindings.mjs` checks the original ref declaration, expression and contextual binding type. A direct ref read forwards the ref when assignable. A permitted scalar expression becomes a lazy `derived` getter. This transformation is independent of the leaf optimization. See [binding examples](reactivity-and-hooks.md#bindings-in-jsx).
+
+### Inspecting JSX decisions
+
+Set `KUMI_JSX_REPORT` to an output directory for a build. Each entry writes a JSON file with per-module totals and a `sites` list. A site identifies its tag, declaration when available, source line and column, selected helper, possible getters and fallback reason. `direct` skips getter discovery, `specialized` retains dynamic checks and `generic` uses normal JSX construction. A location marked `transformedLocation` refers to rewritten source. Plugin entries can share modules, so deduplicate by source location before counting unique sites. Remove the environment variable to disable reporting. Reports stay outside the Lua output.
+
+Run `npm run test:performance` to compare element construction and mounted rows separately. The Lua 5.1 fixture mounts 5 party rows, 40 raid rows, 20 plates, 96 action slots and 150 settings rows with fixed inputs. It checks region counts, updates, owner changes, idle frames and disposal with stand-ins for game regions. KiB here measure Lua allocations in each phase, excluding the client's graphics and frame time.
 
 ### Repeated native artwork
 

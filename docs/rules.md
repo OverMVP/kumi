@@ -2,6 +2,8 @@
 
 Kumi checks two kinds of rules: where code may live, and what TypeScript the compiler turns into Lua. Both come with a message that says what to do instead.
 
+`KUMI001` shares [automatic binding recognition](reactivity-and-hooks.md#bindings-in-jsx) with the addon compiler. A typed `opacity={active.value ? 1 : 0.5}` can stay reactive. A call such as `opacity={choose(active.value)}` needs a getter. Spreads, keys, plain scalar props and custom factories keep snapshot diagnostics.
+
 ## Lua allocation diagnostics
 
 The starter also warns through `kumi/hot-path-work` without annotations. It checks frequent SDK event handlers and frame tickers for collection copies. In reactive callbacks it flags copying spreads and discarded watch payloads. See [the starter rule guide](../templates/addon/config/eslint/README.md) for scope and examples. Project owners can tune this rule independently of the compiler.

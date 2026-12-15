@@ -13,14 +13,14 @@ const ts = createRequire(import.meta.url)("typescript");
 const fixturePath = fileURLToPath(new URL("./no-static-ref-fixture.tsx", import.meta.url)).replaceAll("\\", "/");
 const packagePath = path => fileURLToPath(new URL(path, import.meta.url)).replaceAll("\\", "/");
 
-function diagnostics(text) {
+function diagnostics(text, jsxFactory = "UI.createElement") {
     const options = {
         strict: true,
         target: ts.ScriptTarget.ES2020,
         module: ts.ModuleKind.ESNext,
         moduleResolution: ts.ModuleResolutionKind.Bundler,
         jsx: ts.JsxEmit.React,
-        jsxFactory: "UI.createElement",
+        jsxFactory,
         jsxFragmentFactory: "UI.Fragment",
         types: [],
         paths: {
@@ -41,9 +41,33 @@ function diagnostics(text) {
         assert.match(message, /JSX snapshots this Kumi ref|makes the keyed row reactive|used to construct JSX identity/);
         const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
         result.push({ line: line + 1, column: character + 1, text: node.getText(source) });
-    });
+    }, options);
     return result;
 }
+
+test("only automatic scalar bindings suppress a snapshot warning", () => {
+    const text = `
+import { createElement, ref, type Binding } from "@kumi/core";
+const active = ref(true);
+let count = ref(3);
+function Wrap(p: { opacity: Binding<number> }) { return <div opacity={p.opacity} />; }
+function Plain(p: { opacity: number }) { return <div opacity={p.opacity} />; }
+function read(x: boolean) { return x ? 1 : 0; }
+const a = <div shown={active.value} opacity={active.value ? 1 : 0.5} />;
+const b = <Wrap opacity={active.value ? 1 : 0.5} />;
+const c = <Plain opacity={active.value ? 1 : 0.5} />; // error active.value
+const d = <div opacity={read(active.value)} />; // error active.value
+const e = <div width={count.value} />; // error count.value
+const f = <div {...{ width: 10 }} shown={active.value} />; // error active.value
+const g = <div shown={() => active.value} />;
+function Reassigned(current: typeof active) {
+    const h = <div opacity={current.value ? 1 : 0} />; // error current.value
+    current = ref(false);
+    return h;
+}
+`;
+    assert.deepEqual(diagnostics(text, "createElement"), expected(text));
+});
 
 function expected(text) {
     return text.split("\n").flatMap((line, index) => {

@@ -1,4 +1,3 @@
-import type { OwnedRecord } from "../src/owned-collections";
 import { createElement, type NativeIntrinsicElements, type ElementRef } from "../src/elements";
 import { currentScope, watch } from "../src/reactive-scope";
 import { renderHealthReading, renderUnitHealthTextSlot } from "../wow/unit-health-text";
@@ -88,7 +87,19 @@ export function useHealthText(source: HealthTextBinding, ref?: ElementRef<"text"
 
 /** One native FontString. Disabled slots release their dependencies on the readings. */
 export function UnitHealthText(input: UnitHealthTextProps) {
-    const { unit, format, enabled, percentFormat, ref, ...props } = input as OwnedRecord<UnitHealthTextProps>;
+    return healthText(input);
+}
+
+/** @internal Same native label and region lifetime, fresh JSX properties only. */
+export function jsxUnitHealthText(component: typeof UnitHealthText, input: UnitHealthTextProps, plain: boolean) {
+    if (component !== UnitHealthText) return createElement(component, input);
+    const mark = markMediaReads();
+    return attachMediaReads(healthText(input, plain), mark);
+}
+
+function healthText(input: UnitHealthTextProps, plain?: boolean) {
+    const { unit, format, enabled, percentFormat, ref } = input;
+    const props = leafProps(input, "unit", plain, "format", "enabled", "percentFormat");
     const label: NativeIntrinsicElements["text"] = props;
     label.value = "";
     label.ref = useHealthText(
@@ -102,5 +113,5 @@ export function UnitHealthText(input: UnitHealthTextProps) {
         },
         ref,
     );
-    return createElement("text", label);
+    return finishLeaf("text", label, plain);
 }

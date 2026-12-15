@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import ts from "typescript";
-import { nativeLeaves } from "./native-jsx.mjs";
+import { readFileSync } from "node:fs";
+import { getterProps, nativeLeaves } from "./native-jsx.mjs";
+
+test("the compiler recognizes exactly the runtime getter keys", () => {
+    const source = readFileSync(new URL("../src/elements.ts", import.meta.url), "utf8");
+    const list = /const getterProps = (\[[^\]]+\])/.exec(source);
+    assert.deepEqual([...getterProps], JSON.parse(list[1]));
+});
 
 test("native JSX requires the original component owner and the Kumi factory", () => {
     const files = new Map([
@@ -24,6 +31,11 @@ test("native JSX requires the original component owner and the Kumi factory", ()
             const g = <Name unit={{}} />;
             const h = <A.List aura={{}} />;
             const i = <Name {...input} />;
+            const j = <Name unit={{}}>child</Name>;
+            const k = <span value="abc" onClick={() => 1} opacity={() => 0.5} />;
+            const l = <texture src={123} width={16} />;
+            function ActionButton() { return null; }
+            const m = <ActionButton />;
             function wrap(A: typeof local) { return <A.Icon aura={{}} />; }
             function custom() {}
         `],
@@ -39,13 +51,24 @@ test("native JSX requires the original component owner and the Kumi factory", ()
     };
     const program = ts.createProgram(["view.tsx"], options, host);
     const file = program.getSourceFile("view.tsx");
-    const find = factory => nativeLeaves(ts, program.getTypeChecker(), file, factory,
-        declaration => declaration.getSourceFile().fileName.replace(/^\//, ""));
+    const sites = new Map();
+    const find = (factory, report) => nativeLeaves(ts, program.getTypeChecker(), file, factory,
+        declaration => declaration.getSourceFile().fileName.replace(/^\//, ""), report);
     assert.deepEqual([...find("make")].map(([node, plan]) => [node.getText(), plan.spec.helper, plan.plain]), [
         ["<A.Icon aura={{}} width={18} />", "jsxAuraPart", true],
         ["<A.Icon aura={{}} width={() => 19} />", "jsxAuraPart", false],
         ["<A.List source={{}} />", "jsxAuraPart", true],
         ["<Name unit={{}} />", "jsxUnitPart", true],
+        ['<span value="abc" onClick={() => 1} opacity={() => 0.5} />', "jsxNativeLeaf", false],
+        ["<texture src={123} width={16} />", "jsxNativeLeaf", true],
     ]);
-    assert.equal(find("custom").size, 0);
+    const report = { record(node, plan, reason) { sites.set(node.getText(), reason ?? plan.checks); } };
+    assert.deepEqual(find("make", report), find("make"));
+    assert.equal(sites.get("<A.Icon {...input} />"), "spread");
+    assert.equal(sites.get('<A.Icon aura={{}} key="first" />'), "key");
+    assert.equal(sites.get("<Name unit={{}}>"), "children");
+    assert.equal(sites.get("<ActionButton />"), "local");
+    assert.deepEqual(sites.get('<span value="abc" onClick={() => 1} opacity={() => 0.5} />'), ["opacity"]);
+    assert.equal(find("custom", report).size, 0);
+    assert.equal(sites.get("<Name unit={{}} />"), "factory");
 });

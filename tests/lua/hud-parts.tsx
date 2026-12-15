@@ -1,5 +1,7 @@
 import { createElement, createRuntime, ownedMap, ref, withReactiveScope, type UIElement } from "@kumi/core";
-import { UnitName, UnitPortrait, UnitPower, UnitPowerText, UnitRaidMarker, useUnit, useUnitPower } from "kumi/ui";
+import {
+    UnitHealthText, UnitName, UnitPortrait, UnitPower, UnitPowerText, UnitRaidMarker, useHealthText, useUnit, useUnitPower,
+} from "kumi/ui";
 import { installAppUi } from "../../wow/app-ui";
 import { createEvents } from "../../wow/events";
 import { bindStatusBar } from "../../wow/status-bar";
@@ -296,7 +298,21 @@ function compare(label: string, regular: () => UIElement, fast: () => UIElement)
     const after = cost(() => mount(fast));
     verify(after < before, label + " must reduce allocation");
     print(label + " 40 owners KiB " + before + " -> " + after);
+    return after;
 }
+const declarative = compare("Health label", () => createElement(UnitHealthText, { unit, format: "value" as const }),
+    () => <UnitHealthText unit={unit} format="value" />);
+const pooled = cost(() => {
+    const owner = runtime.scope();
+    const result = withReactiveScope(owner, () => useHealthText({
+        health: unit.health, maxHealth: unit.maxHealth, revision: unit.resetKey,
+        token: () => unit.visible.value ? unit.token : undefined, mode: () => "value",
+    }));
+    if (!result.ok) error(result.reason);
+    owner.dispose();
+});
+print("Health label 40 owners KiB fresh JSX " + declarative + ", existing FontString " + pooled);
+compare("Power label", () => createElement(UnitPowerText, { unit }), () => <UnitPowerText unit={unit} />);
 compare("Power", () => createElement(UnitPower, { unit }), () => <UnitPower unit={unit} />);
 compare("Name", () => createElement(UnitName, { unit }), () => <UnitName unit={unit} />);
 compare("Portrait", () => createElement(UnitPortrait, { unit }), () => <UnitPortrait unit={unit} />);

@@ -83,7 +83,7 @@ export function reactiveJsxRule(ts) {
                             const diagnostics = bySource.get(source) ?? [];
                             diagnostics.push({ target, message });
                             bySource.set(source, diagnostics);
-                        });
+                        }, program.getCompilerOptions());
                         reactiveDiagnostics.set(program, bySource);
                     }
                     const source = services.esTreeNodeToTSNodeMap.get(node);
