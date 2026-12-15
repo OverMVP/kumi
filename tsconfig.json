@@ -17,6 +17,7 @@
       "@kumi/core": [
         "./src/index.ts"
       ],
+      "@kumi/search": ["./search/index.ts"],
       "@kumi/form": [
         "./form/index.ts"
       ],
@@ -55,6 +56,7 @@
     "config.ts",
     "builder/native-lua.d.ts",
     "src/**/*.ts",
+    "search/**/*.ts",
     "state/**/*.ts",
     "form/**/*.ts",
     "validate/**/*.ts",

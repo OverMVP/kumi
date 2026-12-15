@@ -144,7 +144,7 @@ Start with the [1.0 guide and migration checklist](docs/sdk-1.md). The [combat U
 7. [Styling](docs/styling.md)
 8. [Forms](docs/forms.md)
 9. [Animation](docs/animation.md)
-10. [Windows and pages](docs/windows-and-pages.md)
+10. [Windows and pages](docs/windows-and-pages.md) and [headless search](docs/search.md)
 
 **The game**
 

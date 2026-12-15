@@ -180,6 +180,9 @@ const program = await checkedProgram();
 const checkedAt = performance.now();
 const { directRestUse, allocationDiagnostics } = await import(pathToFileURL(resolve(sdkRoot, "builder/allocation-diagnostics.mjs")).href);
 const checker = program.getTypeChecker();
+const { searchCompiler, emitSearchPlan } = await import(pathToFileURL(resolve(sdkRoot, "builder/search-index.mjs")).href);
+const staticSearch = program.getSourceFiles().some(file => file.fileName.replaceAll("\\", "/").endsWith("/search/index.ts"))
+    ? await searchCompiler(ts) : undefined;
 const { SyntaxKind: K, TypeFlags: T } = ts;
 const { captureModule, replayModule, incrementalIR } = await import(pathToFileURL(resolve(sdkRoot, "builder/module-ir.mjs")).href);
 const entryPaths = new Set(entries.map(path => realpathSync(path)));
@@ -1841,6 +1844,16 @@ function returnValue(node, owner) {
 }
 
 function call(node, mode = "scalar") {
+    if (staticSearch && ts.isIdentifier(node.expression) && !(node.flags & ts.NodeFlags.OptionalChain)
+        && sdkVariable(valueSymbol(node.expression), "createSearchIndex", "search/search-index.ts")) {
+        const plan = staticSearch(node.arguments);
+        if (plan) {
+            emit("call", 3);
+            expression(node.expression);
+            callArguments(node.arguments);
+            return emitSearchPlan(plan, emit, text);
+        }
+    }
     const lifted = liftedBatches.get(node);
     if (lifted) {
         emit("call", 1 + lifted.inputs.length);

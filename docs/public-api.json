@@ -216,6 +216,14 @@
     "watchEffect": "e0b14171d692cff53302",
     "withReactiveScope": "b128388b46b5752106c2"
   },
+  "@kumi/search": {
+    "SearchController": "3528a3e382a46ec320f8",
+    "SearchIndex": "3e7ef851d0f0893dc597",
+    "SearchOptions": "3d02db522a1c233fe559",
+    "createSearchIndex": "5e505985b82ffbed455f",
+    "normalizeSearchText": "2ed235b842891e032174",
+    "useSearch": "a4e38edd7546a0125441"
+  },
   "@kumi/form": {
     "Field": "3d6e29b82a2145eab52b",
     "Form": "a19ca7ba9e749f9cdfb9",
