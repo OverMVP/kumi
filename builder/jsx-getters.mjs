@@ -39,6 +39,16 @@ export function transformJsxGetters(ts, path, source, { program, isComputedSymbo
                 return;
             }
             const call = unwrap(ts, node.initializer.expression);
+            // A custom component can distinguish a callback from a ref even when its types allow both.
+            const tag = node.parent.parent.tagName;
+            if (call && ts.isArrowFunction(call) && !call.parameters.length && !call.modifiers
+                && ts.isIdentifier(tag) && ts.isIntrinsicJsxName(tag.text)) {
+                const read = unwrap(ts, call.body);
+                if (ts.isPropertyAccessExpression(read) && automaticBinding(ts, checker, node, program.getCompilerOptions(), read) === "ref") {
+                    edits.push([call.getStart(file), call.end, read.expression.getText(file)]);
+                    return;
+                }
+            }
             if (call !== undefined && ts.isCallExpression(call) && computedCallee(call)) {
                 const signature = checker.getSignatureFromDeclaration(call.arguments[0]);
                 const expected = checker.getContextualType(node.initializer.expression);

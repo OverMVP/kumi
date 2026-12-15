@@ -52,8 +52,8 @@ function stableName(ts, checker, node) {
 
 /** Shared by the compiler and diagnostics. Only defer scalar, side-effect-free reads
  * accepted by an actual binding. Never use a structural match on { value: T }. */
-export function automaticBinding(ts, checker, attr, options = {}) {
-    const expression = attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression;
+export function automaticBinding(ts, checker, attr, options = {}, read) {
+    const expression = read ?? (attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression);
     if (!expression || !ts.isIdentifier(attr.name) || !["opacity", "shown", "width", "height", "nativeScale",
         "fontSize", "value", "color", "src", "nativeDesaturated", "disabled", "checked", "min", "max"].includes(attr.name.text)
         || !expression.getText().includes(".value") || !kumiFactory(ts, checker, attr, options)) return;
@@ -63,7 +63,7 @@ export function automaticBinding(ts, checker, attr, options = {}) {
     const every = (type, accept) => type.isUnion() ? type.types.every(accept) : accept(type);
     const result = checker.getTypeAtLocation(expression);
     if (!every(result, part => part.flags & scalar)) return;
-    const expected = checker.getContextualType(expression);
+    const expected = checker.getContextualType(read ? attr.initializer.expression : expression);
     if (!expected?.isUnion() || !expected.types.some(part => part.getSymbol()?.name === "ReadonlyRef"
         && isCanonicalValue(ts, checker, part) && checker.isTypeAssignableTo(result,
             checker.getTypeOfSymbolAtLocation(part.getProperty("value"), expression)))) return;

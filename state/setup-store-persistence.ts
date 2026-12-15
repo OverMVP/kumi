@@ -80,6 +80,19 @@ export function batch<T>(this: void, run: (this: void) => T): Result<T> {
     return finishBatch(result);
 }
 
+/** @internal The compiler passes up to three immutable captures to a lifted batch body. */
+export function batchInputs<T>(this: void, run: (this: void, a: unknown, b: unknown, c: unknown) => T,
+    a: unknown, b?: unknown, c?: unknown): Result<T> {
+    batchDepth++;
+    let result: Result<T>;
+    try {
+        result = ok(run(a, b, c));
+    } catch (problem) {
+        result = fail(String(problem));
+    }
+    return finishBatch(result);
+}
+
 /** Roll back pending persisted writes when this action or a nested batch returns a failure. */
 export function batchResult<T>(this: void, run: (this: void) => Result<T>): Result<T> {
     return runBatch(run);

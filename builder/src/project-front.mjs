@@ -11,7 +11,8 @@ const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets, f
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const { nativeLeaves } = await import(pathToFileURL(resolve(sdkRoot, "builder/native-jsx.mjs")).href);
-const nativeCalls = new WeakMap();
+const { batchPlans } = await import(pathToFileURL(resolve(sdkRoot, "builder/batch-plans.mjs")).href);
+const entries = [entry, ...process.argv.slice(12)];
 const reportDir = process.env.KUMI_JSX_REPORT;
 const sourceSites = reportDir ? new Map() : undefined;
 const entryPath = realpathSync(entry);
@@ -81,7 +82,7 @@ function withKumiJsx(file, source) {
 }
 
 async function checkedProgram() {
-    const paths = [entry, ...declarations];
+    const paths = [...entries, ...declarations];
     const host = ts.createCompilerHost(options);
     const frontend = name => import(pathToFileURL(resolve(sdkRoot, `builder/${name}.mjs`)).href);
     if (addon) {
@@ -161,12 +162,33 @@ function secureSnippetMarker(symbol) {
         && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "wow/secure-snippet.ts";
 }
 
+function inRoot(root, file) {
+    const path = relative(root, file);
+    return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
+}
+
+function compilerOwnsPath(path) {
+    const root = inRoot(sdkRoot, path) ? sdkRoot : workspaceRoot;
+    return inRoot(root, path) && !relative(root, path).split(/[\\/]/).some(part => part.toLowerCase() === "node_modules");
+}
+
 const checkingAt = performance.now();
 const program = await checkedProgram();
-const loweringAt = performance.now();
+const checkedAt = performance.now();
 const { directRestUse, allocationDiagnostics } = await import(pathToFileURL(resolve(sdkRoot, "builder/allocation-diagnostics.mjs")).href);
 const checker = program.getTypeChecker();
 const { SyntaxKind: K, TypeFlags: T } = ts;
+// Share only the checked program. Each entry has its own symbol numbers, captures, assets and imports.
+for (const [index, path] of entries.entries()) {
+    if (index) process.stdout.write("\0");
+    await emitEntry(path, index);
+}
+
+async function emitEntry(entry, index) {
+const loweringAt = performance.now();
+const entryPath = realpathSync(entry);
+const nativeCalls = new WeakMap();
+const liftedBatches = new WeakMap();
 const records = ["kumi-project-1"];
 const emit = (...parts) => records.push(parts.join("\t"));
 const text = value => Buffer.from(value, "utf8").toString("hex");
@@ -1741,6 +1763,15 @@ function returnValue(node, owner) {
 }
 
 function call(node, mode = "scalar") {
+    const lifted = liftedBatches.get(node);
+    if (lifted) {
+        emit("call", 1 + lifted.inputs.length);
+        if (lifted.inputs.length) emit("ref", lifted.helper);
+        else expression(node.expression);
+        emit("ref", lifted.name);
+        for (const input of lifted.inputs) emit("ref", identifier(input));
+        return;
+    }
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
     const brand = hasNativeMultiReturn(node, checker.getReturnTypeOfSignature(signature));
@@ -2246,9 +2277,28 @@ function jsxFactory(name, node, invoke = false) {
     reference(symbol, node);
 }
 
-function jsxProps(attributes) {
+// Generated CSS modules have a closed set of fields. Resolve primitive styles at
+// compile time, keeping a fresh style table per instance and token data by reference.
+function generatedStyle(attr) {
+    const value = attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression;
+    if (!value || !ts.isPropertyAccessExpression(value) || !ts.isIdentifier(value.expression)) return;
+    const clause = checker.getSymbolAtLocation(value.expression)?.declarations?.[0];
+    if (!clause || !ts.isImportClause(clause) || clause.name?.text !== value.expression.text) return;
+    const file = moduleOf(clause.parent);
+    if (!inRoot(resolve(workspaceRoot, "build/styles"), file.fileName)) return;
+    const exported = file.statements.find(ts.isExportAssignment)?.expression;
+    const table = exported && ts.isSatisfiesExpression(exported) ? exported.expression : exported;
+    if (!table || !ts.isObjectLiteralExpression(table)) return;
+    const rule = table.properties.find(field => ts.isPropertyAssignment(field) && field.name.text === value.name.text)?.initializer;
+    if (!rule || !ts.isObjectLiteralExpression(rule) || rule.properties.length > 12 || !staticData(rule)) return;
+    const name = rule.properties.find(field => field.name.text === "className")?.initializer;
+    if (!name || !ts.isStringLiteral(name) || rule.properties.some(field => ["stateStyles", "mediaStyles"].includes(field.name.text))) return;
+    return { name: name.text, value, fields: rule.properties.filter(field => field.initializer !== name) };
+}
+
+function jsxProps(attributes, style) {
     if (!attributes?.length) return emit("literal", "nil");
-    emit("object", attributes.length);
+    emit("object", attributes.length + (style ? 1 : 0));
     for (const attr of attributes) {
         if (ts.isJsxSpreadAttribute(attr)) {
             emit("spread-fields", nativeSpread(attr.expression));
@@ -2256,6 +2306,19 @@ function jsxProps(attributes) {
             continue;
         }
         emit("field", text(propertyName(attr.name)));
+        if (style && attr.name.text === "className") {
+            emit("string", text(style.name));
+            emit("field", text("style"));
+            emit("object", style.fields.length);
+            for (const field of style.fields) {
+                emit("field", text(field.name.text));
+                if (ts.isArrayLiteralExpression(field.initializer) || ts.isObjectLiteralExpression(field.initializer)) {
+                    emit("property", text(field.name.text));
+                    expression(style.value);
+                } else expression(field.initializer);
+            }
+            continue;
+        }
         if (!attr.initializer) emit("literal", "true");
         else if (ts.isStringLiteral(attr.initializer)) emit("string", text(jsxString(attr, attr.initializer.text)));
         else if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression) expression(attr.initializer.expression);
@@ -2265,7 +2328,8 @@ function jsxProps(attributes) {
 
 // A 17th field doubles Lua 5.1's initial hash reservation even when its value is nil.
 // For sparse native props, append the last optional expression in source order.
-function nativeProps(attributes) {
+function nativeProps(attributes, style) {
+    if (style) return jsxProps(attributes, style);
     const count = attributes.length;
     if (count > 16 && ((count - 1) & (count - 2)) === 0) {
         const last = attributes[count - 1];
@@ -2301,13 +2365,39 @@ function jsx(node) {
             if (child.expression) children.push(child.expression);
         } else children.push(child);
     }
-    const leaf = nativeCalls.get(node);
+    const leaf = nativeCalls.get(opening);
     if (leaf !== undefined) {
+        const attrs = opening.attributes.properties;
+        if (leaf.literal) {
+            emit("object", 3);
+            emit("field", text("kind"));
+            emit("string", text(leaf.kind));
+            emit("field", text("props"));
+            if (attrs.length) nativeProps(attrs, leaf.style);
+            else emit("object", 0);
+            emit("field", text("children"));
+            emit("array", children.length);
+            for (const child of children) expression(child);
+            return;
+        }
+        if (leaf.component) {
+            emit("call", 2);
+            emit("ref", leaf.helper);
+            expression(opening.tagName);
+            if (attrs.length) jsxProps(attrs);
+            else emit("object", 0);
+            return;
+        }
         if (leaf.kind) {
             emit("call", 2 + leaf.checks.length);
             emit("ref", leaf.helper);
-            emit("string", text(leaf.kind));
-            nativeProps(opening.attributes.properties);
+            if (!children.length) emit("string", text(leaf.kind));
+            if (attrs.length) nativeProps(attrs, leaf.style);
+            else emit("object", 0);
+            if (children.length) {
+                emit("array", children.length);
+                for (const child of children) expression(child);
+            }
             for (const name of leaf.checks) emit("string", text(name));
             return;
         }
@@ -3469,16 +3559,6 @@ function moduleOf(node) {
     return file;
 }
 
-function inRoot(root, file) {
-    const path = relative(root, file);
-    return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
-}
-
-function compilerOwnsPath(path) {
-    const root = inRoot(sdkRoot, path) ? sdkRoot : workspaceRoot;
-    return inRoot(root, path) && !relative(root, path).split(/[\\/]/).some(part => part.toLowerCase() === "node_modules");
-}
-
 function usesAddonUi(file, symbol) {
     const jsx = file.fileName.endsWith(".tsx") && [options.jsxFactory, options.jsxFragmentFactory]
         .some(factory => factory?.startsWith("UI."));
@@ -3799,19 +3879,42 @@ async function visit(file, origin) {
         const leaves = nativeLeaves(ts, checker, file, factory, sdkPath, report, spec => {
             if (!leafIds.has(spec.file)) leafIds.set(spec.file, ids.get(realpathSync(resolve(sdkRoot, spec.file))));
             return leafIds.get(spec.file) !== undefined;
-        });
+        }, generatedStyle);
         const helpers = new Map();
-        for (const [node, { spec, plain, kind, checks }] of leaves) {
+        for (const [node, { spec, plain, kind, checks, literal, style }] of leaves) {
             const id = leafIds.get(spec.file);
             if (id === undefined) continue;
-            if (!helpers.has(spec)) {
+            if (!literal && !helpers.has(spec)) {
                 const name = `b${++unique}`;
                 emit("import", name, id, text(spec.helper));
                 helpers.set(spec, name);
             }
-            nativeCalls.set(node, { helper: helpers.get(spec), plain, kind, checks });
+            nativeCalls.set(node, { helper: helpers.get(spec), component: spec.helper === "jsxComponent", plain, kind, checks, literal, style });
+        }
+        const plans = batchPlans(ts, checker, file, sdkPath);
+        let batchHelper;
+        if (plans.some(plan => plan.inputs.length)) {
+            const id = ids.get(realpathSync(resolve(sdkRoot, "state/setup-store-persistence.ts")));
+            if (id !== undefined) {
+                batchHelper = `b${++unique}`;
+                emit("import", batchHelper, id, text("batchInputs"));
+            }
         }
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
+        for (const { call, inputs } of plans) {
+            if (inputs.length && !batchHelper) continue;
+            const arrow = call.arguments[0];
+            const name = `b${++unique}`;
+            liftedBatches.set(call, { name, inputs, helper: batchHelper });
+            report?.batch(call, inputs.length);
+            emit("binding", "-", name);
+            emit("arrow", ...inputs.map(identifier));
+            if (ts.isBlock(arrow.body)) body(arrow.body, arrow.parameters);
+            else {
+                emit("block", 1);
+                returnValue(arrow.body, arrow);
+            }
+        }
         for (const node of file.statements) {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
             if (ts.isClassDeclaration(node) && node.name && moduleMarker(checker.getSymbolAtLocation(node.name))) continue;
@@ -3917,6 +4020,7 @@ if (addonBinding(ui) === "addonUi") {
 emit("entry", await visit(file, file));
 report?.write();
 if (process.env.KUMI_BUILD_TIMING) {
-    console.error(`Kumi TypeScript ${Math.round(loweringAt - checkingAt)} ms, IR ${Math.round(performance.now() - loweringAt)} ms`);
+    console.error(`Kumi TypeScript ${index ? 0 : Math.round(checkedAt - checkingAt)} ms, IR ${Math.round(performance.now() - loweringAt)} ms`);
 }
 process.stdout.write(records.join("\n") + "\n");
+}

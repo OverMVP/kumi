@@ -1,4 +1,4 @@
-import { direct, fail, formatFailure, ok, type Result } from "../src/result";
+import { direct, fail, formatFailure, ok, protectLocalSetup, type Result } from "../src/result";
 import { withReactiveScope } from "../src/reactive-scope";
 import { registerRefView, setupRefKind, type ComputedRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
 import type { RuntimeScope } from "../src/runtime";
@@ -178,14 +178,6 @@ function createStoreFields(id: string, source: Record<string, unknown>) {
         }
     });
     return { store: createSetupStoreView(fields, accessors), refs, cells };
-}
-
-function protectLocalSetup<T>(this: void, run: (this: void) => T): Result<T> {
-    try {
-        return ok(run());
-    } catch (problem) {
-        return fail(String(problem));
-    }
 }
 
 function defaultsOf(pick: OwnedReadonlyArray<string>, cells: Readonly<Record<string, Ref<unknown>>>) {

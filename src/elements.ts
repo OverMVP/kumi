@@ -534,17 +534,42 @@ function wrapGetter(props: Record<string, unknown>, key: string) {
  * The ordinary createElement path still owns children, keyed nodes and borrowed inputs. */
 export function jsxNativeLeaf(this: void, kind: "text" | "image" | "texture" | "statusbar" | "cooldown" | "frame",
     input: Record<string, unknown>, first?: string, second?: string, third?: string): UIElement {
+    prepareNativeProps(input, first, second, third);
+    if (kind === "text" && input.value === undefined) input.value = "";
+    return { kind, props: input, children: [] } as UIElement;
+}
+
+function prepareNativeProps(input: Record<string, unknown>, first?: string, second?: string, third?: string) {
     if (first !== undefined) wrapGetter(input, first);
     if (second !== undefined) wrapGetter(input, second);
     if (third !== undefined) wrapGetter(input, third);
-    if (kind === "text" && input.value === undefined) input.value = "";
     const props = input as { className?: ClassNames; style?: NativeStyle };
     if (props.className !== undefined && typeof props.className !== "string") {
         const resolved = resolveStyleClasses(props.className, props.style);
         props.style = resolved.style;
         props.className = resolved.className;
     }
-    return { kind, props: input, children: [] } as UIElement;
+}
+
+/** @internal Only for fresh JSX inputs without key, spread or children. */
+export function jsxComponent(this: void, component: (this: void, props: Record<string, unknown>) => UIElement,
+    input: Record<string, unknown>): UIElement {
+    input.children = ownedArray<UIElement>();
+    const mark = markMediaReads();
+    return attachMediaReads(component(input), mark);
+}
+
+/** @internal Only JSX elements, never nullable expressions or lists. A component can still return a fragment. */
+export function jsxNativeFrame(this: void, input: Record<string, unknown>, children: OwnedArray<UIElement>,
+    first?: string, second?: string, third?: string): UIElement {
+    for (const child of children) {
+        if (child.kind === "fragment" && child.key === undefined) {
+            children = normalizeChildren(children);
+            break;
+        }
+    }
+    prepareNativeProps(input, first, second, third);
+    return { kind: "frame", props: input, children } as UIElement;
 }
 
 export function createElement<K extends IntrinsicTag>(

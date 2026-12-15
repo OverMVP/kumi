@@ -13,9 +13,13 @@ Before the records, the frontend rewrites an inline `computed(() => ...)` in a J
 
 ## Native JSX leaves
 
-The [design principle](../README.md) in the maintainer's original wording
+The [design principles](../README.md#design-principles) in the maintainer's original wording
 
 > Разработчик платит в runtime только за поведение, которое действительно требуется его интерфейсу. Абстракции, которые можно разрешить при компиляции, должны исчезать при сборке.
+>
+> Одинаковые для нескольких экземпляров интерфейса вычисления должны выполняться один раз в пределах их общего жизненного цикла.
+>
+> Статическая структура интерфейса должна компилироваться один раз. При создании экземпляра должна выполняться только работа, зависящая от его индивидуального состояния.
 
 The compiler resolves the named import, its SDK declaration and the Kumi JSX factory. The registered self-closing components are `Aura.Icon`, `Aura.Stacks`, `Aura.Duration`, `Aura.Cooldown`, `Aura.List`, `Aura.DispelBorder`, `CastBar.Progress`, `CastBar.Result`, `CastBar.Latency`, `CastBar.Name`, `CastBar.Time`, `CastBar.Icon`, `UnitHealth`, `UnitHealthText`, `UnitPower`, `UnitPowerText`, `UnitName`, `UnitPortrait` and `UnitRaidMarker`.
 
@@ -27,11 +31,19 @@ Before list and JSX lowering, `builder/jsx-bindings.mjs` checks the original ref
 
 Lua 5.1 doubles the initial hash capacity when a table constructor crosses a power of two. For a wide native leaf with 17, 33 or more fields at this boundary, the compiler can append the last optional expression with `setField`. The table stays private and expressions run once in source order. This avoids reserving 32 fields for a sparse 17-property texture.
 
+### Shared plans
+
+The compiler emits one definition per imported function. For a named function component used as `<Badge unit={unit} />` with fresh inputs, `jsxComponent` attaches empty children and preserves media reads without copying the inputs. A native frame with explicit JSX children receives its dense list directly. An unkeyed fragment returned by a component still flattens. Conditional children, lists, spreads, explicit keys and foreign factories retain normal construction.
+
+When the tag and normalization rules are fixed, the plan is a Lua table constructor. Every mount still gets private props, a child list and native regions. The compiler can expand a small generated class without inline overrides into a class name and fresh style. Token descriptors keep their identity. State styles, media variants and runtime class compositions keep runtime resolution. Treat generated class exports as immutable.
+
+The compiler can lift synchronous SDK `batch` arrows with no captures or up to three immutable local inputs into module functions. Passing the inputs as arguments preserves per-call values. Mutable captures, nested functions and arbitrary callbacks retain their closures. The report lists lifted `batches` and their capture counts, `literal` constructors and `staticStyle` names. [Shared sources](reactivity-and-hooks.md#shared-sources) own live data separately.
+
 ### Inspecting JSX decisions
 
 The report also lists `allocations` from annotated hot functions and local event and watch callbacks. Callback entries are candidates for inspection. Frequency comes from runtime traces. `KUMI-LUA006` warns when a hot function constructs JSX on every invocation. The compiler keeps calls and getters lazy in conditional expressions. It can select between inert locals and nil without allocating a closure. A boolean literal on either arm also permits a short-circuit expression.
 
-Use `KUMI_BUILD_TIMING=1` for CSS, TypeScript, IR, Rust emission, linking and asset-copy times. Asset conversion is included in IR time. Each plugin gets a separate TypeScript program to preserve entry-specific imports and side effects. `KUMI_BUILD_CACHE=1` optionally skips an unchanged whole build after verifying both input and output hashes. This is for standard self-contained projects with pinned dependencies. Leave it off for custom roots, external styles, dynamic configuration or patched dependency trees. A changed input rebuilds every entry. JSX reporting forces compilation.
+Use `KUMI_BUILD_TIMING=1` for CSS, TypeScript, IR, Rust emission, linking and asset-copy times. Asset conversion is included in IR time. A linked build checks all entries in one TypeScript project. Each entry retains its own import graph, bindings and side effects. `KUMI_BUILD_CACHE=1` optionally skips an unchanged whole build after verifying both input and output hashes. This is for standard self-contained projects with pinned dependencies. Leave it off for custom roots, external styles, dynamic configuration or patched dependency trees. A changed input rebuilds every entry. JSX reporting forces compilation.
 
 Set `KUMI_JSX_REPORT` to an output directory for a build. Each entry writes a JSON file with per-module totals and a `sites` list. A site identifies its tag, declaration when available, source line and column, selected helper, possible getters and fallback reason. `direct` skips getter discovery, `specialized` retains dynamic checks and `generic` uses normal JSX construction. A location marked `transformedLocation` refers to rewritten source. Plugin entries can share modules, so deduplicate by source location before counting unique sites. Remove the environment variable to disable reporting. Reports stay outside the Lua output.
 
@@ -75,7 +87,7 @@ The frontend forwards a trailing rest directly through eligible calls in stateme
 
 ## Linking
 
-An addon with plugins is compiled per part. `builder/link-addon-package.mjs` moves modules used by several parts into `KumiShared.lua`, stamps all parts with one build ID and checks that no part bundles another part's files. At run time, every part shares one module registry inside the addon's private table.
+The linker moves identical factories into `KumiShared.lua`, stamps all parts with one build ID and checks plugin ownership. The host publishes its module slots before startup can request a plugin. A plugin reads an existing host slot only when the module key, fingerprint and emitted factory match. Plugin-only factories still initialize on demand. A folder named `shared` gives no special runtime privileges.
 
 ## Builds
 

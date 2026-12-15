@@ -5,6 +5,11 @@ import { createHash } from "node:crypto";
 /** Per-entry files keep separate plugin compilations independent. Never include report data in the IR. */
 export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
     const sites = [];
+    const batches = [];
+    function batch(node, captures) {
+        const file = node.getSourceFile();
+        batches.push({ module: local(file.fileName), line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, captures });
+    }
     const allocations = [];
     function allocation(node, message) {
         const file = node.getSourceFile();
@@ -34,13 +39,14 @@ export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
         sites.push({ module, line: position.line + 1, column: position.character + 1,
             tag: tag.getText(file), symbol: symbol?.name, transformedLocation: original ? undefined : true,
             declaration: declaration && local(declaration.getSourceFile().fileName),
-            path, helper: plan?.spec.helper, checks: plan?.checks, reason });
+            path, helper: plan?.literal ? "literal" : plan?.spec.helper, checks: plan?.checks,
+            staticStyle: plan?.style?.name, reason });
     }
     function write() {
         mkdirSync(directory, { recursive: true });
         const suffix = createHash("sha256").update(local(entry)).digest("hex").slice(0, 10);
         writeFileSync(join(directory, basename(entry) + "-" + suffix + ".json"),
-            JSON.stringify({ entry: local(entry), modules: Object.fromEntries(modules), sites, allocations }, null, 2) + "\n");
+            JSON.stringify({ entry: local(entry), modules: Object.fromEntries(modules), sites, batches, allocations }, null, 2) + "\n");
     }
-    return { record, allocation, write };
+    return { record, allocation, batch, write };
 }
