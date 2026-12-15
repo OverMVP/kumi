@@ -2,7 +2,7 @@ import type { CssTokenRecipe } from "./css-v1";
 import { mergeCssTokens } from "./css-tokens";
 import type { OwnedArray, OwnedReadonlyArray } from "./owned-collections";
 
-export type StyleState = "hover" | "active" | "focus" | "disabled" | "checked";
+export type StyleState = "hover" | "active" | "focus" | "disabled" | "checked" | `state(${string})`;
 
 export interface CssLinearGradient {
     readonly axis: "HORIZONTAL" | "VERTICAL";
@@ -41,7 +41,7 @@ interface StyleRule {
     readonly priority: number;
 }
 
-const bits: Readonly<Record<StyleState, number>> = { hover: 1, active: 2, focus: 4, disabled: 8, checked: 16 };
+const nativeBits: Readonly<Record<StyleState, number>> = { hover: 1, active: 2, focus: 4, disabled: 8, checked: 16 };
 
 function has(mask: number, bit: number) {
     // Use arithmetic masks on Lua 5.1.
@@ -77,11 +77,18 @@ function sameTokens(left: StatePaint["styleTokens"], right: StatePaint["styleTok
 /** Compile state conditions once. More conditions win, then disabled, then author order. */
 export function prepareStyleStates(this: void, base: Readonly<StatePaint>, variants: readonly StateStyleVariant[]): PreparedStyleStates {
     let needed = 0;
+    let bits = nativeBits;
+    let nextBit = 32;
     const rules = (variants as OwnedReadonlyArray<StateStyleVariant>).map((variant, order) => {
         const { when, paint } = variant;
         let mask = 0;
         let count = 0;
         for (const state of when as OwnedReadonlyArray<StyleState>) {
+            if (bits[state] === undefined) {
+                if (bits === nativeBits) bits = { ...nativeBits };
+                (bits as Record<StyleState, number>)[state] = nextBit;
+                nextBit *= 2;
+            }
             const bit = bits[state];
             if (!has(mask, bit)) { mask += bit; count++; }
             if (!has(needed, bit)) needed += bit;
@@ -120,21 +127,22 @@ export function prepareStyleStates(this: void, base: Readonly<StatePaint>, varia
         return paint;
     }
 
-    for (let mask = 0; mask <= needed; mask++) {
+    // Only cache combinations actually reached when a component declares custom flags.
+    for (let mask = 0; mask <= (bits === nativeBits ? needed : 0); mask++) {
         if (matches(mask, needed)) paints[mask] = resolve(mask);
     }
 
     let active = 0;
     return {
         current: () => paints[active]!,
-        needs: state => has(needed, bits[state]),
-        isActive: state => has(active, bits[state]),
+        needs: state => bits[state] !== undefined && has(needed, bits[state]),
+        isActive: state => bits[state] !== undefined && has(active, bits[state]),
         set: (state, on) => {
             const bit = bits[state];
-            if (!has(needed, bit) || has(active, bit) === on) return;
+            if (bit === undefined || !has(needed, bit) || has(active, bit) === on) return;
             const previous = paints[active];
             active += on ? bit : -bit;
-            const next = paints[active];
+            const next = paints[active] ?? (paints[active] = resolve(active));
             return next === previous ? undefined : next;
         },
     };

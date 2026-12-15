@@ -23,6 +23,7 @@ import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
 import { needsMedia, prepareCssStyle, type CssContainer, type ReadCssStyle } from "./css-style";
 import { bindCssSizes, mayUsePercentage } from "./css-size";
 import { readCssColor } from "./css-color";
+
 import { mountImageMask } from "./css-image-mask";
 import { bindEditTextAlign, bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
 import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurface } from "./css-box";
@@ -63,7 +64,7 @@ type Region = Pick<FontString, "ClearAllPoints" | "SetWidth" | "SetHeight" | "Se
     | "SetAlpha" | "GetSize" | "IsForbidden" | "GetObjectType">;
 type LayoutParent = NativeLayoutGroup | NativeLayoutItem;
 /** Layout props shared by every native element. Each kind keeps its own typed `ref`. */
-type Layout = Pick<Element<"frame">["props"], "width" | "height" | "fullWidth" | "anchor" | "shown" | "opacity" | "style"> & {
+type Layout = Pick<Element<"frame">["props"], "width" | "height" | "fullWidth" | "anchor" | "shown" | "opacity" | "style" | "cssStates"> & {
     unanchored?: boolean;
 };
 type StatusBarProps = Element<"statusbar">["props"];
@@ -225,6 +226,7 @@ type MountOptions = NativeViewOptions & {
     manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
     cssContainer?: CssContainer;
+    cssParts?: NativeStyle["parts"];
     stageInitialLayout?: StageInitialLayout;
     initialStages?: InitialViewStages;
 };
@@ -251,8 +253,9 @@ function interactiveControlPaint(paint: NativePaintState | undefined, flush?: Ma
 
 function childMountOptions(options: MountOptions, frame: Frame, owner: RuntimeScope, style?: NativeStyle, media = false): MountOptions {
     const scoped = style?.containerType === "inline-size";
-    if (!scoped && (!media || options.media === undefined)) return options;
+    if (!scoped && !style?.parts && (!media || options.media === undefined)) return options;
     const next = { ...options as OwnedRecord<MountOptions> };
+    if (style?.parts) next.cssParts = style.parts;
     if (scoped) next.cssContainer = { name: style.containerName, parent: options.cssContainer, frame, owner };
     if (media) next.mediaContainer = frame;
     return next;
@@ -439,6 +442,14 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
     afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean,
     paintReady?: ReadonlyRef<boolean>) {
+    if (props.cssStates && paint) {
+        for (const [name, source] of Object.entries(props.cssStates as OwnedRecord<typeof props.cssStates>)) {
+            const flag: StyleState = `state(${name})`;
+            if (!paint.needs(flag)) continue;
+            const failure = bind(scope, source, value => paint.set(flag, reveal(value) === true));
+            if (failure) return failure;
+        }
+    }
     if (nativeArtwork === true && motion === undefined && flex === undefined && paint?.usesOpacity !== true
         && afterWidth === undefined && startAfter === undefined && endBefore === undefined) {
         const placed = placeNativeArtwork(region, parent, props);
@@ -659,12 +670,14 @@ function mediaPaint(style: NativeStyle | undefined, field: "color" | "background
     return false;
 }
 
+
+
 function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor,
     nativeRoundedArt?: true, buttonTiming?: ButtonPaintTiming) {
     if (nativeRoundedArt === true && style === undefined) return fail("Native rounded art requires CSS surface styles");
-    if (style && (style.boxShadow || style.outline || style.borderImage || style.cornerStroke)) {
-        const failure = mountDecorations(scope, frame, style, liveStyle, paint);
+    if (style && (style.before || style.after || style.boxShadow || style.outline || style.borderImage || style.cornerStroke)) {
+        const failure = mountDecorations(scope, frame, style, liveStyle, paint, environment, place);
         if (failure) return failure;
     }
     if (style?.overflow === "hidden") {
@@ -1814,6 +1827,13 @@ function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, op
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
     const denied = rejectProtectedElement(node, options);
     if (denied !== undefined) return denied;
+    if (options.cssParts && "part" in node.props && node.props.part !== undefined) {
+        const part = options.cssParts[node.props.part];
+        if (part) {
+            const { style } = resolveStyleClasses(part, node.props.style);
+            node = { ...node as OwnedRecord<UIElement>, props: { ...node.props as OwnedRecord<typeof node.props>, style } } as UIElement;
+        }
+    }
     const checkboxSkin = node.kind === "checkbox" ? options.checkboxSkin : undefined;
     const rangeSkin = node.kind === "range" ? options.rangeSkin : undefined;
     const listboxSkin = node.kind === "listbox" ? options.listboxSkin : undefined;

@@ -137,6 +137,8 @@ class Region {
     CreateTexture() { return new Region("Texture", this.metrics, this); }
     CreateMaskTexture() { return new Region("MaskTexture", this.metrics, this); }
     SetColorTexture() { this.metrics.writes++; }
+    alpha = 1;
+    SetAlpha(value: number) { this.alpha = value; this.metrics.writes++; }
     SetVertexColor() { this.metrics.writes++; }
     SetTexture() { this.metrics.writes++; return true; }
     coords?: number[];
@@ -227,6 +229,33 @@ const border: CssBorder = {
     top: { width: 1, color: "#ffffff" }, right: { width: 2, color: "#ffffff" },
     bottom: { width: 3, color: "#ffffff" }, left: { width: 4, color: "#ffffff" },
 };
+
+function profileParts() {
+    const test = fixture();
+    const pending = ref(false);
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 100, height: 40, ref: test.capture("root"), style: {
+            display: "flex", before: { position: "absolute", left: 1, top: 3, bottom: 3, width: 2, backgroundColor: "#00ffff" },
+            parts: { badge: { className: "summary::part(badge)", width: 20, height: 10,
+                stateStyles: [{ when: ["state(pending)"], paint: { opacity: 0.4 } }] } },
+        } }, createElement("div", { part: "badge", cssStates: { pending }, ref: test.capture("badge") }))));
+    test.drain();
+    const root = test.get("root"), badge = test.get("badge");
+    check(root.children.length === 2 && root.children[0]?.kind === "Texture", "Decoration adds a texture only");
+    rect(root.children[0]!, root, 1, 3, 2, 34, "Decoration uses absolute insets");
+    check(badge.bounds().width === 20 && badge.alpha === 1, "The part styles an existing child");
+    const layouts = test.metrics.layouts;
+    pending.value = true;
+    test.drain();
+    check(badge.alpha === 0.4 && layouts === test.metrics.layouts, "State paint does not run layout");
+    pending.value = false;
+    test.drain();
+    check(badge.alpha === 1, "The part restores base opacity");
+    value(mounted.dispose());
+    pending.value = true;
+    test.idle();
+}
+profileParts();
 
 function flexAndBorderBox() {
     const test = fixture();

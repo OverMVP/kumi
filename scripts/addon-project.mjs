@@ -63,7 +63,7 @@ export function prepareStyles(workspace, addonName) {
             throw new Error(`Style modules ${styleOutputs.get(output)} and ${path} have the same import name`);
         styleOutputs.set(output, path);
         const classes = compileLocalStyleModule(stylesheet(path), breakpoints, tokens, loadComposition);
-        for (const style of Object.values(classes)) {
+        for (const style of Object.values(classes).flatMap(owner => [owner, ...Object.values(owner.parts ?? {})])) {
             if (!style.fontFamily) continue;
             for (const [weight, file] of Object.entries(style.fontFamily)) {
                 if (!existsSync(join(workspace, file))) throw new Error("Missing font file " + file);

@@ -271,6 +271,23 @@ Use an imported image with known dimensions for `object-fit: cover` or `contain`
 
 Up to eight background images paint from front to back in declaration order. The bottom image accepts `background-size` and `background-position` for local TGA files in Assets. Overlays fill the box. Use one background image for state changes. Blend modes on image and texture elements are normal, plus-lighter and multiply. Grayscale is a native on/off switch. Mirror accepts x, y or both. Explicit texture coordinates take precedence.
 
+## Parts and local paint
+
+```css
+.switch::part(track) { color: #8396ad; }
+.switch::part(track):state(on) { color: #52d1bd; }
+.summary::before { content: ""; left: 0; top: 4px; bottom: 4px; width: 2px; background-color: #52d1bd; }
+```
+
+Attach `className={styles.switch}` to the owner and `part="track" cssStates={{ on: checked }}`
+to its existing texture. The closest part map supplies defaults. The child's own class and
+inline styles take precedence. Flags accept boolean bindings and only change paint. Custom
+combinations are cached on first use. Put states on the part itself.
+
+On a frame or button, each `::before` or `::after` creates one noninteractive texture
+in the artwork or overlay layer. Use absolute offsets, dimensions, opacity and one
+background color or image. No generated text, new frames or layout items are involved.
+
 ## Native typography
 
 ```css
