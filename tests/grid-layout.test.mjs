@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import postcss from "postcss";
+import { compileLocalStyleModule } from "../builder/style-modules.mjs";
+import { parseGridSpan, parseGridTracks } from "../src/grid-tracks.ts";
 import { solveLayout } from "../src/flex-layout.ts";
 
 const node = (style, children) => ({ style, children });
@@ -14,6 +18,37 @@ const measured = (width, height, style = {}, minContentWidth) => ({
     style,
     measure: () => ({ width, height }),
     minContentWidth,
+});
+
+test("The documented CSS module lays out a heading and two pairs of controls", () => {
+    const guide = readFileSync(new URL("../docs/styling.md", import.meta.url), "utf8");
+    const css = guide.split("## Grid layout")[1].split("```css")[1].split("```")[0];
+    const { formGrid, formHeading } = compileLocalStyleModule(postcss.parse(css), new Map(), new Map());
+    const layout = solveLayout(node({
+        ...formGrid, width: 360,
+        gridTemplateColumns: parseGridTracks(formGrid.gridTemplateColumns),
+        gridTemplateRows: parseGridTracks(formGrid.gridTemplateRows),
+    }, [measured(100, 18, { gridColumn: parseGridSpan(formHeading.gridColumn) }),
+        measured(40, 14), measured(50, 20), measured(42, 14), measured(50, 20)]));
+    assert.deepEqual(childRects(layout), [rect(0, 0, 360, 18), rect(0, 36, 140, 14), rect(152, 33, 208, 20),
+        rect(0, 78, 140, 14), rect(152, 75, 208, 20)]);
+});
+
+test("Grid declarations validate track lists and column spans with the same limits as Lua", () => {
+    const compile = css => compileLocalStyleModule(postcss.parse(css), new Map(), new Map()).item;
+    for (const [property, parse, values] of [
+        ["grid-template-columns", parseGridTracks, ["34px auto 1fr", "repeat(3, 10px minmax(0, .5fr))", "repeat(1024, 1fr)",
+            "repeat(513, auto 1fr)", "minmax(10%, 1fr)", "repeat(2, repeat(2, 1fr))", "1fr -2px", "repeat(0, 1fr)"]],
+        ["grid-column", parseGridSpan, ["span 2", "span 1024", "span 1025", "span 0", "1 / 3"]],
+    ]) {
+        for (const value of values) {
+            const attempt = () => compile(`.item { ${property}: ${value}; }`);
+            if (parse(value) === undefined) assert.throws(attempt, /Invalid value/);
+            else assert.doesNotThrow(attempt);
+        }
+    }
+    const item = compile(".item { grid-template-rows: var(--rows, auto 20px); grid-column: var(--span, span 2); }");
+    assert.deepEqual(item.styleTokens.map(t => t.kind), ["gridTracks", "gridColumn"]);
 });
 
 test("Mixes fixed, auto and fractional columns with an axis-specific gap", () => {

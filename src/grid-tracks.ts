@@ -62,7 +62,10 @@ function readFraction(value: string): number | undefined {
 
 class GridInput {
     private position = 0;
-    constructor(private readonly value: string) {}
+    private readonly value: string;
+    constructor(value: string) {
+        this.value = value;
+    }
 
     skipSpace(): boolean {
         const start = this.position;

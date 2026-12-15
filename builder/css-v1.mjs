@@ -132,6 +132,42 @@ function pieces(source) {
     return words;
 }
 
+// Match src/grid-tracks.ts without expanding repeat() in the build output.
+const gridNumber = new RegExp(`^[+-]?${decimal}(?:e[+-]?\\d+)?$`);
+const maxTracks = 1024;
+function gridSize(word, unit) {
+    const hasUnit = word.endsWith(unit);
+    const amount = hasUnit ? word.slice(0, -unit.length) : word;
+    if (!gridNumber.test(amount)) return false;
+    const value = Number(amount);
+    return hasUnit ? Number.isFinite(value) && value >= 0 : unit === "px" && value === 0;
+}
+
+function gridCount(source, allowRepeat) {
+    let count = 0;
+    for (const word of pieces(source)) {
+        const repeat = allowRepeat && /^repeat\(\s*\+?(\d+)\s*,\s*(.+)\)$/su.exec(word);
+        if (repeat) {
+            const pattern = gridCount(repeat[2], false);
+            if (!pattern || Number(repeat[1]) < 1) return 0;
+            count += Number(repeat[1]) * pattern;
+        } else {
+            const range = /^minmax\(\s*([^,\s]+)\s*,\s*([^,\s]+)\s*\)$/u.exec(word);
+            if (range ? !gridSize(range[1], "px") || !gridSize(range[2], "fr")
+                : word !== "auto" && !gridSize(word, "px") && !gridSize(word, "fr")) return 0;
+            count++;
+        }
+        if (count > maxTracks) return 0;
+    }
+    return count;
+}
+
+const gridTracks = { kind: "gridTracks", parse: value => gridCount(value.toLowerCase(), true) ? value : undefined };
+const gridSpan = { kind: "gridColumn", parse(value) {
+    const span = /^span\s+\+?(\d+)$/iu.exec(value);
+    if (span && Number(span[1]) > 0 && Number(span[1]) <= maxTracks) return value;
+} };
+
 function resolveToken(tokens, name, fallback, chain) {
     const raw = chain.has(name) ? undefined : tokens.get(name)?.trim();
     if (raw !== undefined) {
@@ -379,7 +415,9 @@ export function compileCssDeclarations(declarations, {
             const [key, parse] = legacyProperties[property];
             const kind = property === "grid-column" ? "gridColumn" : property.startsWith("grid-template-") ? "gridTracks" : undefined;
             entry = [key, { kind, parse }];
-        }
+        } else if (property === "grid-template-columns") entry = ["gridTemplateColumns", gridTracks];
+        else if (property === "grid-template-rows") entry = ["gridTemplateRows", gridTracks];
+        else if (property === "grid-column") entry = ["gridColumn", gridSpan];
         if (!entry) throw new Error(`Unsupported property ${property}`);
         const [key, spec] = entry;
         const resolved = bind(source, spec, tokens);

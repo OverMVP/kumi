@@ -55,6 +55,7 @@ For an existing project's `tsconfig.json`, enable `allowArbitraryExtensions` and
 | Box | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, `margin`, `padding`, `opacity`, `z-index` |
 | Position | `position: absolute`, `inset`, `top`, `right`, `bottom`, `left` |
 | Flex layout | `display: flex`, `flex-direction`, `flex-wrap`, `gap`, `row-gap`, `column-gap`, `justify-content`, `align-items`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis` |
+| Grid layout | `display: grid`, `grid-template-columns`, `grid-template-rows`, `grid-column: span N`, `gap`, `row-gap`, `column-gap`, `justify-items`, `align-items` |
 | Paint | `background-color`, `background-image`, `mask-image`, `color` |
 | Border | `border`, `border-width`, `border-color`, `border-<side>`, `border-<side>-width`, `border-<side>-color`, `border: none`, `border-radius` |
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
@@ -80,6 +81,41 @@ Square fills and `1px` borders use solid paint across the whole box. For wider s
 On an unprotected frame, a uniform `1px` border with an explicit radius can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat the rounded fill, background image and outline on the same pixel grid. Background gradients and textures share a positive radius through a sliced mask unless the style supplies its own `mask-image`. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for a positive integer radius, including radii without a legacy Round texture.
 
 To opt a square border into physical-pixel rendering, declare `border-radius: 0` and supply outline art with a one-texel opaque perimeter and a transparent center. Kumi slices the outermost texel on each side. The square fill and background paint directly to the frame edges. When outline art is unavailable, square borders use solid bands.
+
+## Grid layout
+
+Use flex for a single row or column of controls. Use grid when labels and controls need to align across several rows. This example places a heading across both columns, followed by pairs of labels and fields.
+
+```css
+.formGrid {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    grid-template-rows: auto repeat(2, 34px);
+    row-gap: 8px;
+    column-gap: 12px;
+    align-items: center;
+}
+.formHeading {
+    grid-column: span 2;
+}
+```
+
+```tsx
+<div className={styles.formGrid}>
+    <Text className={styles.formHeading} value="Cast bar" />
+    <Text value="Width" />
+    <WidthControl />
+    <Text value="Height" />
+    <HeightControl />
+</div>
+```
+
+Children fill a row in source order. A span that cannot fit starts on the next row. Extra rows size to content. Absolutely positioned children and children with `display: none` take no cells. The default grid has one automatic column.
+
+- Use `px` for a fixed track, `auto` for measured content and `fr` to share remaining space after gaps. A bare `1fr` respects the content minimum. Use `minmax(0, 1fr)` to allow a long label to shrink, or `minmax(80px, 1fr)` to set a floor.
+- `repeat(N, pattern)` accepts a positive integer and one or more tracks. Templates expand to at most 1,024 tracks per axis. Nested repeats, percentage tracks, `auto-fit` and `auto-fill` are unsupported.
+- `justify-items` aligns horizontally and `align-items` vertically. Both default to `stretch` and accept `start`, `center` and `end`.
+- `grid-column` accepts a span of 1–1,024 columns. Explicit line numbers, row spans and named areas are unsupported. For a responsive template, replace the whole track list using a CSS variable or a breakpoint.
 
 ## Scrolling
 
