@@ -335,6 +335,8 @@ function declarationError(declaration, message) {
 
 const weightAlias = value => value === "normal" ? 400 : value === "bold" ? 700 : undefined;
 
+export class UnsupportedProperty extends Error {}
+
 /** Compile PostCSS-style ordered {prop, value, error?} records to one native style or state paint. */
 export function compileCssDeclarations(declarations, {
     tokens = new Map(), legacyProperties = {}, radii = cssRadii, fontWeights = cssFontWeights, state = false, reactive = false,
@@ -571,7 +573,7 @@ export function compileCssDeclarations(declarations, {
         else if (property === "grid-auto-rows") entry = ["gridAutoRows", gridTracks];
         else if (property === "grid-column") entry = ["gridColumn", placement];
         else if (property === "grid-row") entry = ["gridRow", { ...placement, kind: "gridRow" }];
-        if (!entry) throw new Error(`Unsupported property ${property}`);
+        if (!entry) throw new UnsupportedProperty(`Unsupported property ${property}`);
         const [key, spec] = entry;
         const resolved = bind(source, spec, tokens);
         if (resolved === undefined) return false;
@@ -605,7 +607,10 @@ export function compileCssDeclarations(declarations, {
                     : prop === "font-weight" ? ` (allowed weights: ${allowedWeights.join(", ")})` : "";
                 throw new Error(`Invalid value for ${prop}: ${declaration.value}${hint}`);
             }
-        } catch (error) { throw declarationError(declaration, error.message); }
+        } catch (error) {
+            if (typeof declaration.error !== "function") throw error;
+            throw declarationError(declaration, error.message);
+        }
         seen.add(prop);
         if (/^(min|max)-(width|height)$/.test(prop)) bounds.set(prop, declaration);
     }

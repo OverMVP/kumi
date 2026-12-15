@@ -15,6 +15,7 @@ const output = join(root, "build", "native-tests");
 const suite = [
     "compiler-performance", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
     "layout-workspace", "sdk-performance", "bag-containers", "saved-variables", "native-window-skin", "animation",
+    "css-motion-bench", "style-states", "native-style-states", "color-transition", "css-surfaces", "css-text", "css-tokens", "css-layout",
 ];
 const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tests, "lua", name + ".ts")),
     join(tests, "lua", "native-leaves.tsx"), join(tests, "lua", "hud-parts.tsx"),

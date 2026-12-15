@@ -9,6 +9,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { lintReactiveJsx } from "./builder/no-static-ref-read.mjs";
 import ts from "typescript";
 import { allocationDiagnostics } from "./builder/allocation-diagnostics.mjs";
+import { cssLint } from "./builder/css-lint.mjs";
 
 const allocationCache = new WeakMap();
 function allocationRule(strict) {
@@ -253,6 +254,7 @@ export function kumiRules({
         base.rules["no-restricted-imports"] = ["error", { paths: [legacyModule] }];
         return [
             base,
+            cssLint,
             {
                 files,
                 settings: { kumiRoot: root },
@@ -270,6 +272,7 @@ export function kumiRules({
     }
     return [
         base,
+        cssLint,
         layer(
             "api",
             [{ regex: "^(?:\\.\\./)+(?:services|model|ui|widgets)(?:/|$)", message: messages.api }, otherFeatureDeep],

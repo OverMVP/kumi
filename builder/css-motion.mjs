@@ -4,7 +4,7 @@ function seconds(value) {
     return time ? Number(time[1]) / (time[2] === "ms" ? 1000 : 1) : 0;
 }
 
-function track(field) {
+export function track(field) {
     const { prop, value } = field;
     if (prop === "opacity" && /^(?:0|0?\.\d+|1(?:\.0+)?)$/.test(value)) return Number(value);
     if (prop === "rotate" && /^-?\d*\.?\d+deg$/.test(value)) return parseFloat(value);

@@ -49,39 +49,53 @@ function playback(scope: RuntimeScope, region: FrameParent, shown: Binding<boole
     return watched.ok ? undefined : watched;
 }
 
-const job = { lane: "normal", label: "CSS opacity" } as const;
+const job = { lane: "normal", label: "CSS opacity", retain: true } as const;
 
 function tween(scope: RuntimeScope, options: TransitionOptions, draw: (this: void, value: number) => void,
     visibility?: (this: void, shown: boolean) => void) {
     const key = {};
     let current: number | undefined;
     let desired: number | undefined;
+    let from = 0;
+    let start = 0;
+    const duration = options.duration ?? 0;
     const jobs = scope.frameJobs;
     scope.onDispose(() => jobs.cancel(key));
+
+    function finish(to: number) {
+        current = to;
+        draw(to);
+        if (to === 0 && desired === to) visibility?.(false);
+    }
+
+    function step(this: void) {
+        const to = desired;
+        if (to === undefined) return false;
+        const progress = (api.GetTime() - start) / duration;
+        if (progress >= 1 || isReducedMotion()) {
+            finish(to);
+            return false;
+        }
+        current = from + (to - from) * transitionProgress(options.timing, Math.max(0, progress));
+        draw(current);
+        return true;
+    }
+
     return (to: number) => {
         const reduced = isReducedMotion();
-        if (desired === to && !reduced) return;
+        if (desired === to && (!reduced || current === to)) return;
         desired = to;
-        jobs.cancel(key);
-        const duration = options.duration ?? 0;
         if (visibility && to === 1) visibility(true);
-        const from = current ?? (visibility ? 0 : to);
-        function finish() {
-            current = to;
-            draw(to);
-            if (to === 0) visibility?.(false);
+        from = current ?? (visibility ? 0 : to);
+        if (from === to || duration <= 0 || reduced) {
+            if (jobs.queued(key) !== undefined) jobs.cancel(key);
+            return finish(to);
         }
-        if (from === to || duration <= 0 || reduced) return finish();
         current = from;
         draw(from);
-        const start = api.GetTime();
-        jobs.queue(key, () => {
-            const progress = (api.GetTime() - start) / duration;
-            if (progress >= 1 || isReducedMotion()) { finish(); return false; }
-            current = from + (to - from) * transitionProgress(options.timing, Math.max(0, progress));
-            draw(current);
-            return true;
-        }, job);
+        start = api.GetTime();
+        // Reversals reuse the pending job and begin at the last displayed opacity.
+        jobs.queue(key, step, job);
     };
 }
 

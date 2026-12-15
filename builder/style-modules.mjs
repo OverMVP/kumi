@@ -3,6 +3,8 @@ import { readFrames, readMotion } from "./css-motion.mjs";
 import { composeClasses } from "./css-compose.mjs";
 import { assertMediaProperties, compareStyleStates, parseLocalStyleSelector, parseMediaQuery, parseStyleColor, parseTexturePath } from "./style-states.mjs";
 
+export const decorationProperty = /^(position|inset|left|right|top|bottom|width|height|opacity|background-color|background-image)$/;
+
 function declarations(rule) {
     return rule.nodes.filter(node => {
         if (node.type === "decl") return true;
@@ -150,7 +152,7 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
             if (content && !["''", '""'].includes(content.value)) throw content.error("Decorations have no text");
             contents.delete("content");
             for (const field of contents.values()) {
-                if (!/^(position|inset|left|right|top|bottom|width|height|opacity|background-color|background-image)$/.test(field.prop)
+                if (!decorationProperty.test(field.prop)
                     || (field.prop === "position" && field.value !== "absolute")) throw field.error("Unsupported decoration property");
             }
         }

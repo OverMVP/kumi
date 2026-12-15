@@ -1,4 +1,4 @@
-import { createColorTransitions, type ColorTransitions } from "../animation/color-transition";
+import { createStyleTransitions, type ColorTransitions } from "../animation/color-transition";
 import type { CssFontWeight, CssTextAlign, CssTextShadow, CssTokenRecipe, CssV1Style } from "../src/css-v1";
 import type { Binding, Element, NativeStyle } from "../src/elements";
 import type { OwnedReadonlyArray } from "../src/owned-collections";
@@ -163,7 +163,7 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
     const duration = motion === undefined ? undefined : (change: TextColorStateChange) =>
         reveal(text.IsVisible()) === true && reduceMotion?.() !== true ? motion.duration(change) : 0;
     if (duration !== undefined) {
-        transition = createColorTransitions(scope, {
+        transition = createStyleTransitions(scope, {
             now: () => api.GetTime(),
             maxStep: 0.05,
             paint: (_, value) => {
@@ -173,7 +173,7 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
                 const next = finish ? target ?? value : value;
                 text.SetTextColor(next[0], next[1], next[2], next[3]);
                 // The transition owns intermediate samples. Only keep colors that outlive the track.
-                if (finish || !running) drawn = next;
+                if (finish || !running) drawn = target ?? next;
             },
         });
     }

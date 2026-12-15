@@ -528,6 +528,7 @@ check(sheet.cropped && !sheet.groups[0].playing && book.last("frames")?.[1] === 
 sheetOwner.dispose();
 configureAnimations({});
 const cssVisible = signal(true);
+const jobsBeforePulse = runtime.frameJobs.inspect().jobs.length;
 let cssFrame: MockFrame | undefined;
 const cssView = mountNative(hostFrame as never, runtime, () => createElement("div", {
     width: 20, height: 20, shown: cssVisible, style: { animation: { loop: "bounce", steps: [{ alpha: [1, 0.62], duration: 1.1 }] } },
@@ -540,6 +541,7 @@ cssFrame!.fire("OnHide");
 check(!pulseGroup.playing, "CSS animation stops when the native frame hides");
 cssFrame!.fire("OnShow");
 check(pulseGroup.playing && cssFrame!.groups.length === 1, "CSS animation reuses the group on show");
+check(runtime.frameJobs.inspect().jobs.length === jobsBeforePulse, "Native CSS keyframes need no recurring Lua job");
 cssView.value.dispose();
 check(!pulseGroup.playing, "CSS animation stops when the owner is released");
 created.pop();

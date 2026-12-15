@@ -1,4 +1,4 @@
-import { createColorTransitions, type ColorTransitions } from "../animation/color-transition";
+import { createStyleTransitions, type ColorTransitions } from "../animation/color-transition";
 import type { Ease } from "../animation/spec";
 import { resolveCssTokens } from "../src/css-tokens";
 import type { Binding, NativeStyle } from "../src/elements";
@@ -131,7 +131,7 @@ export function bindColorChannel(this: void, scope: RuntimeScope,
         return timing !== undefined && change !== undefined && timing.visible() && options.visible?.() !== false
             && options.reduceMotion?.() !== true ? timing.duration(change) : 0;
     }
-    const transition: ColorTransitions<object> | undefined = duration > 0 || timing !== undefined ? createColorTransitions(scope, {
+    const transition: ColorTransitions<object> | undefined = duration > 0 || timing !== undefined ? createStyleTransitions(scope, {
         now: () => api.GetTime(),
         maxStep: timing?.maxStep ?? 0.05,
         paint: (_, value) => {
