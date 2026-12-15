@@ -544,10 +544,10 @@ function wrapGetter(props: Record<string, unknown>, key: string) {
 
 /** @internal The compiler supplies a fresh props object and only the possible getter names.
  * The ordinary createElement path still owns borrowed inputs. */
-export function jsxNativeLeaf(this: void, kind: "text" | "image" | "texture" | "statusbar" | "cooldown" | "frame",
+export function jsxNativeLeaf(this: void, kind: "text" | "image" | "texture" | "statusbar" | "cooldown" | "frame" | "button" | "editbox",
     input: Record<string, unknown>, first?: string, second?: string, third?: string): UIElement {
     prepareNativeProps(input, first, second, third);
-    if (kind === "text" && input.value === undefined) input.value = "";
+    if ((kind === "text" || kind === "button") && input.value === undefined) input.value = "";
     return { kind, key: input.key, props: input, children: [] } as UIElement;
 }
 
@@ -575,6 +575,19 @@ export function jsxChildren(this: void, a?: UINode, b?: UINode, c?: UINode, d?: 
     return nodes;
 }
 
+/** @internal Evaluate all siblings before walking any nested lists. */
+export function jsxWideChildren(this: void, a: UINode, b: UINode, c: UINode, d: UINode, e: UINode, f: UINode,
+    g: UINode, h?: UINode, i?: UINode, j?: UINode, k?: UINode, l?: UINode) {
+    const nodes = jsxChildren(a, b, c, d, e, f);
+    appendChild(g, nodes);
+    if (h !== undefined) appendChild(h, nodes);
+    if (i !== undefined) appendChild(i, nodes);
+    if (j !== undefined) appendChild(j, nodes);
+    if (k !== undefined) appendChild(k, nodes);
+    if (l !== undefined) appendChild(l, nodes);
+    return nodes;
+}
+
 /** @internal Only for fresh JSX inputs. Capture the key before invoking user code. */
 export function jsxComponent(this: void, component: (this: void, props: Record<string, unknown>) => UIElement,
     input: Record<string, unknown>, children?: OwnedArray<UIElement>): UIElement {
@@ -593,6 +606,14 @@ function denseChildren(children: OwnedArray<UIElement>) {
         }
     }
     return children;
+}
+
+/** @internal Unstyled buttons retain normalized children and an independent caption. */
+export function jsxNativeButton(this: void, input: Record<string, unknown> & Partial<Props["button"]>, children: OwnedArray<UIElement>,
+    first?: string, second?: string, third?: string): UIElement {
+    prepareNativeProps(input, first, second, third);
+    if (input.value === undefined) input.value = "";
+    return { kind: "button", key: input.key as ElementKey | undefined, props: input as Props["button"], children: denseChildren(children) };
 }
 
 /** @internal Only JSX elements, never nullable expressions or lists. A component can still return a fragment. */

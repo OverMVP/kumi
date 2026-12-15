@@ -11,6 +11,7 @@ const [entry, workspace, sdk, tsconfig, mode, link, assets, pack, checkAssets, f
 const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const { nativeLeaves } = await import(pathToFileURL(resolve(sdkRoot, "builder/native-jsx.mjs")).href);
+const { stableName } = await import(pathToFileURL(resolve(sdkRoot, "builder/jsx-bindings.mjs")).href);
 const { componentTemplates } = await import(pathToFileURL(resolve(sdkRoot, "builder/jsx-templates.mjs")).href);
 const { batchPlans } = await import(pathToFileURL(resolve(sdkRoot, "builder/batch-plans.mjs")).href);
 const { eventCallbacks } = await import(pathToFileURL(resolve(sdkRoot, "builder/event-callbacks.mjs")).href);
@@ -1455,6 +1456,32 @@ function arrayCallbackTarget(node, method) {
     return arrayCallbacks[method];
 }
 
+// Share record searches with an immutable comparison operand. Plain scalar
+// membership (notably raid unit tokens) stays in the direct numeric loop.
+function emitArraySearch(method, target, arrow) {
+    const mode = method === "some" ? 0 : method === "find" ? 1 : method === "findIndex" ? 2 : undefined;
+    if (mode === undefined || !ts.isArrowFunction(arrow) || arrow.parameters.length !== 1 || arrow.modifiers) return false;
+    const [param] = arrow.parameters;
+    const body = arrow.body;
+    if (!ts.isIdentifier(param.name) || param.dotDotDotToken || param.initializer ||
+        !ts.isBinaryExpression(body) || body.operatorToken.kind !== K.EqualsEqualsEqualsToken) return false;
+    const field = body.left, expected = body.right;
+    if (!ts.isPropertyAccessExpression(field) || field.questionDotToken || !ts.isIdentifier(field.name)
+        || !ts.isIdentifier(field.expression) || field.expression.text !== param.name.text || field.name.text === "length") return false;
+    if (!stableReadableArgument(expected) || ts.isIdentifier(expected)
+        && (expected.text === param.name.text || !stableName(ts, checker, expected))) return false;
+    const decl = checker.getSymbolAtLocation(field.name)?.valueDeclaration;
+    if (!decl || !(ts.isPropertySignature(decl) || ts.isPropertyAssignment(decl))) return false;
+    emit("call", 4);
+    emit("global", "arraySearch");
+    expression(target);
+    expression(expected);
+    emit("number", mode);
+    emit("string", text(field.name.text));
+    report?.resolved(arrow, "arraySearch");
+    return true;
+}
+
 function arrayChainTarget(node, declaration) {
     const method = arrayMethod(declaration);
     const count = node.arguments.length;
@@ -2050,6 +2077,7 @@ function call(node, mode = "scalar") {
         }
         const callback = arrayCallbackTarget(node, method);
         if (callback) {
+            if (emitArraySearch(method, target, node.arguments[0])) return;
             emit("call", 2);
             emit("global", callback);
             expression(target);
@@ -3568,6 +3596,7 @@ function statement(node, predeclared = []) {
                 expression(arrow);
                 subscriptionRefs.set(arrow, name);
                 report?.batch(arrow, 0, "event");
+                report?.resolved(arrow, "subscription");
             }
         }
         let value = node.expression;

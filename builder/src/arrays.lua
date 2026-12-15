@@ -125,6 +125,21 @@ local function arrayEvery(array, test)
     return true
 end
 
+-- The frontend only passes stable equality operands. Keep the comparison
+-- identical to the predicate, including false fields and nil searches.
+function arrays.search(array, expected, mode, field)
+    for index = 1, #array do
+        local item = array[index]
+        if item[field] == expected then
+            if mode == 0 then return true end
+            if mode == 1 then return item end
+            return index - 1
+        end
+    end
+    if mode == 0 then return false end
+    if mode == 2 then return -1 end
+end
+
 local function arraySome(array, test)
     for index = 1, #array do
         if test(array[index], index - 1, array) then return true end

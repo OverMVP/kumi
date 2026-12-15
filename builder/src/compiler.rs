@@ -38,13 +38,32 @@ fn decode(value: &str) -> Compile<String> {
 }
 
 fn identifier(name: &str) -> Compile<String> {
+    // The frontend numbers bindings per factory. Encode the number, never
+    // source text: keys, global names and diagnostics keep their spelling.
+    if let Some(digits) = name.strip_prefix('b').filter(|s| {
+        s.as_bytes()
+            .first()
+            .is_some_and(|c| matches!(c, b'1'..=b'9'))
+    }) {
+        if let Ok(mut id) = digits.parse::<u32>() {
+            const ALPHABET: &[u8] =
+                b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            let mut short = String::with_capacity(8);
+            short.push_str("v_");
+            while id != 0 {
+                short.push(ALPHABET[(id % 62) as usize] as char);
+                id /= 62;
+            }
+            return Ok(short);
+        }
+    }
     let mut bytes = name.bytes();
     if !matches!(bytes.next(), Some(b'A'..=b'Z' | b'a'..=b'z' | b'_'))
         || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
         return Err(format!("Invalid identifier in compiler input: {name:?}").into());
     }
-    Ok(format!("v_{name}"))
+    Ok(format!("v__{name}"))
 }
 
 fn parameters(names: &[&str], receiver: bool, indent: usize) -> Compile<(String, String)> {
@@ -257,18 +276,18 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("isLuaArray" | "arrayIncludes" | "arrayIndexOf" | "arrayJoin"
-                | "arraySlice" | "arrayTakeTail" | "arraySplice" | "arraySpliceInsert"
-                | "arraySort" | "arrayEvery" | "arraySome" | "arrayForEach" | "arrayMap"
-                | "arrayFilter" | "arrayFind" | "arrayFindIndex" | "arrayFlatMap"
-                | "arrayPushAll" | "arrayPushValues" | "arrayPushSlots" | "arrayFromLength"
-                | "arrayConcat" | "arrayUnshift" | "arrayReduce" | "arrayPop"
-                | "arrayShift" | "arrayReverse")],
+                | "arraySearch" | "arraySlice" | "arrayTakeTail" | "arraySplice"
+                | "arraySpliceInsert" | "arraySort" | "arrayEvery" | "arraySome"
+                | "arrayForEach" | "arrayMap" | "arrayFilter" | "arrayFind"
+                | "arrayFindIndex" | "arrayFlatMap" | "arrayPushAll" | "arrayPushValues"
+                | "arrayPushSlots" | "arrayFromLength" | "arrayConcat" | "arrayUnshift"
+                | "arrayReduce" | "arrayPop" | "arrayShift" | "arrayReverse")],
             ) => {
                 self.arrays = true;
-                Ok(if *name == "arrayPop" {
-                    "arrays.pop"
-                } else {
-                    name
+                Ok(match *name {
+                    "arrayPop" => "arrays.pop",
+                    "arraySearch" => "arrays.search",
+                    _ => name,
                 }
                 .into())
             }
@@ -2741,7 +2760,21 @@ impl<'a> Emitter<'a> {
         };
         self.lift_operands = true;
         self.snapshot_inline_operands = true;
-        Ok(output)
+        if !self.fragments {
+            return Ok(output);
+        }
+        // Only generated statements are indented here. quote() escapes all
+        // embedded newlines. Preserve line numbers for client stack traces.
+        let mut compact = String::with_capacity(output.len());
+        for line in output.split_inclusive('\n') {
+            let mut rest = line;
+            while let Some(tail) = rest.strip_prefix("    ") {
+                compact.push('\t');
+                rest = tail;
+            }
+            compact.push_str(rest);
+        }
+        Ok(compact)
     }
 
     fn module_body(&mut self, id: usize, dependencies: &mut Vec<usize>) -> Compile<String> {
@@ -2850,8 +2883,8 @@ impl<'a> Emitter<'a> {
         }
         let mut out = String::from("local module = {}\n");
         out.push_str(&declarations);
-        for local in locals {
-            writeln!(out, "local {local}")?;
+        for group in locals.chunks(12) {
+            writeln!(out, "local {}", group.join(", "))?;
         }
         out.push_str(&functions);
         out.push_str(&initialization);
@@ -3604,4 +3637,23 @@ fn simple_literal(expression: &str) -> bool {
             && !expression[1..bytes.len() - 1].contains(['"', '\\']);
     }
     expression.parse::<f64>().is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_bindings_remain_unique_across_large_graphs() {
+        let mut names = BTreeSet::new();
+        for id in 1..=16_384 {
+            let name = identifier(&format!("b{id}")).unwrap();
+            assert!(simple_name(&name) && name.starts_with("v_"));
+            assert!(names.insert(name));
+        }
+        for legacy in ["b", "b01", "a", "Z", "self"] {
+            assert!(names.insert(identifier(legacy).unwrap()));
+        }
+        assert!(identifier("b+1").is_err());
+    }
 }

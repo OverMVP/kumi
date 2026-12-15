@@ -35,7 +35,7 @@ function kumiFactory(ts, checker, node, options) {
     return target?.name === "createElement" && target.valueDeclaration && sameFile(ts, target.valueDeclaration, elements);
 }
 
-function stableName(ts, checker, node) {
+export function stableName(ts, checker, node) {
     const symbol = checker.getSymbolAtLocation(node);
     let source = symbol?.valueDeclaration;
     while (source && ts.isBindingElement(source)) source = source.parent.parent;

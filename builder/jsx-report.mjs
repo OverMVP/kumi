@@ -16,10 +16,17 @@ export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
         batches.push({ module: local(file.fileName), line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, captures, kind });
     }
     const allocations = [];
+    const candidates = new WeakMap();
     function allocation(node, message) {
         const file = node.getSourceFile();
         const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
-        allocations.push({ module: local(file.fileName), line: line + 1, column: character + 1, message });
+        const item = { module: local(file.fileName), line: line + 1, column: character + 1, message };
+        allocations.push(item);
+        candidates.set(node, item);
+    }
+    function resolved(node, lowering) {
+        const item = candidates.get(node);
+        if (item) item.lowering = lowering;
     }
     const modules = new Map();
     const local = path => relative(root, path).replaceAll("\\", "/");
@@ -64,5 +71,5 @@ export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
         if (data.summary) modules.set(data.name, data.summary);
         data.lists.forEach((items, i) => { for (const item of items) lists[i].push(item); });
     }
-    return { record, allocation, batch, template, write, checkpoint, snapshot, replay };
+    return { record, allocation, resolved, batch, template, write, checkpoint, snapshot, replay };
 }

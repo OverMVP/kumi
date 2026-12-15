@@ -943,7 +943,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         readyRejected();
         resumeDiscovery();
         queueRecovery();
-        if (notified?.ok === false) scope?.nextTick(() => notified);
+        if (notified?.ok === false) scope?.report(notified);
         if (!restored.ok) return restored;
     });
     function refreshStockLayout(this: void) {
@@ -972,9 +972,11 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         target = aliasUnit("target", previous);
         if (target === previous) return;
         const onTargetChanged = adapter.onTargetChanged;
-        if (onTargetChanged !== undefined) batch(() => {
-            const old = previous === undefined ? undefined : active.get(previous);
-            const next = target === undefined ? undefined : active.get(target);
+        if (onTargetChanged === undefined) return;
+        const old = previous === undefined ? undefined : active.get(previous);
+        const next = target === undefined ? undefined : active.get(target);
+        if (old === undefined && next === undefined) return;
+        batch(() => {
             if (old !== undefined) onTargetChanged(old.slot, false);
             if (next !== undefined) onTargetChanged(next.slot, true);
         });

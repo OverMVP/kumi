@@ -57,6 +57,14 @@ const roster = ["raid1", "raid2", "raid3", "raid4"];
 function member(token: string) { return roster.some(unit => unit === token); }
 function checkMember() { assert(member("raid4") && !member("party1"), "membership"); }
 measureHot(checkMember);
+const members = [{ name: "party1", ready: false }, { name: "party2", ready: true }];
+const available = members.find(member => member.ready === false);
+assert(available === members[0] && members.findIndex(member => member.name === "party2") === 1, "Search an ordinary field");
+assert(!members.some(member => member.name === "raid2") && members.findIndex(member => member.ready === true) === 1, "Search miss and hit");
+assert(roster.some(token => token.length === 5), "Keep string length lowering");
+let seen = 0;
+const missing = members.find(member => member.name === String(++seen));
+assert(missing === undefined && seen === 2, "Keep effectful comparisons inside the loop");
 let reads = 0;
 function sample(unit: string) { reads++; return unit === "raid2"; }
 const early = roster.find(unit => sample(unit));
@@ -83,6 +91,15 @@ assert(visible.key === "group" && visible.children.length === 7 && visible.child
 assert(hidden.children.length === 5 && hidden.children[4].key === "last", "nil hole before list");
 const sparse = <div>{sparseLabels(first, second)}</div>;
 assert(sparse.children.length === 2 && sparse.children[0] === first && sparse.children[1] === second, "Keep sparse Lua lists in order");
+const wide = <button unstyled key="secure" ariaLabel="Action">
+    {first}{undefined}{second}{false}{first}{second}{undefined}{first}{false}{second}{first}{second}
+</button>;
+assert(wide.kind === "button" && wide.props.value === "" && wide.key === "secure" && wide.children.length === 8 &&
+    wide.children[7] === second, "Wide unstyled button preserves holes and child order");
+const edit = <input type="text" value="unit" />;
+assert(edit.kind === "editbox" && edit.props.value === "unit", "Plain input is an editbox");
+const caption = <button ariaLabel="Normal">Save</button>;
+assert(caption.kind === "button" && caption.props.value === "Save" && caption.children.length === 0, "Ordinary button keeps its caption");
 const rows = <div>
     <Row width={10}><Pair value="a" /><Pair value="b" /></Row>
     <Row width={11}><Pair value="c" /><Pair value="d" /></Row>
