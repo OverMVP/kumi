@@ -1,3 +1,4 @@
+import { devWork } from "./dev-work";
 import type { Cancel, Job, ReactiveTask, Scheduler } from "./scheduler";
 import { devBuild } from "./dev-build";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
@@ -366,6 +367,7 @@ let comparing = false;
 let evaluated: Result<unknown> = closed;
 
 function runComputed(this: void): void {
+    if (devBuild) devWork()?.count("computed");
     const sub = computing as ComputedSubscriber;
     const compare = comparing;
     const previous = sub[5];
@@ -446,6 +448,7 @@ let currentBinding: BindingState | undefined;
 
 /** The run of every binding: read the source, compare, and apply untracked. Its state is the running node. */
 function runBinding(this: void, state = currentBinding as BindingState): void | Failure {
+    if (devBuild) devWork()?.count("bindings");
     let next: unknown;
     if (state[0] === getterBindingKind) next = (state[7] as (this: void) => unknown)();
     else next = (state[7] as ReadonlyRef<unknown>).value;
@@ -468,6 +471,7 @@ function runBinding(this: void, state = currentBinding as BindingState): void | 
     const previous = state[11];
     if (previous === unapplied || !state[9](previous as never, current as never)) {
         state[8](current as never, state[12] as never);
+        if (devBuild) devWork()?.count("applied");
         state[11] = current;
     }
     activeSub = outer;
@@ -514,7 +518,10 @@ function runEffect(node: ReactiveNode): Failure | undefined {
         currentBinding = node as BindingState;
         result = collect(node, runBinding, protect);
         currentBinding = outer;
-    } else result = collect(node, (node as EffectNode)[7], protect);
+    } else {
+        if (devBuild) devWork()?.count("effects");
+        result = collect(node, (node as EffectNode)[7], protect);
+    }
     if (node[0] === stoppedKind) unlinkAll(node);
     if (!result.ok) return result;
     const value = result.value;

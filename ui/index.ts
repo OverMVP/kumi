@@ -42,6 +42,8 @@ export {
 } from "../wow/aura-list";
 export {
     Aura,
+    matchesAuraStacks,
+    type AuraStackRule,
     useUnitAuras,
     type UnitAurasOptions,
     type AuraListProps,
@@ -54,6 +56,7 @@ export { useActionButtons, useActionKeyText } from "../wow/action-buttons";
 export { ActionButtonState } from "../wow/action-state";
 export {
     ActionButton,
+    actionBindings,
     type ActionRootProps,
     type ActionIconProps,
     type ActionTimerProps,

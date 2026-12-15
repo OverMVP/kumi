@@ -3,6 +3,17 @@ import type { OwnedRecord } from "../src/owned-collections";
 import { derived } from "../src/reactivity";
 import type { ActionButtonState } from "../wow/action-state";
 
+/** Reuse the same lazy readings with a custom surface, without mounting an SDK part. */
+export const actionBindings = {
+    icon: (action: ActionButtonState) => derived(() => action.visual.texture),
+    count: (action: ActionButtonState) => derived(() => action.countText),
+    label: (action: ActionButtonState) => derived(() => action.visual.label),
+    cooldown: (action: ActionButtonState) => derived(() => action.cooldown),
+    recharge: (action: ActionButtonState) => derived(() => action.recharge),
+    key: (command: ActionKeyProps["command"], keyText: ActionKeyProps["keyText"], enabled?: (this: void) => boolean) =>
+        derived(() => enabled?.() === false ? "" : keyText(typeof command === "string" ? command : command())),
+};
+
 interface Part {
     readonly action: ActionButtonState;
 }
@@ -30,25 +41,25 @@ function Root(this: void, input: ActionRootProps) {
 function Icon(this: void, input: ActionIconProps) {
     const { action, ...rest } = input as OwnedRecord<ActionIconProps>;
     const props: Partial<NativeIntrinsicElements["texture"]> = rest;
-    props.src = derived(() => action.visual.texture);
+    props.src = actionBindings.icon(action);
     return createElement("texture", props as NativeIntrinsicElements["texture"]);
 }
 function timer(input: ActionTimerProps, kind: "cooldown" | "recharge") {
     const { action, ...rest } = input as OwnedRecord<ActionTimerProps>;
     const props: NativeIntrinsicElements["cooldown"] = rest;
-    props.value = derived(() => action[kind]);
+    props.value = kind === "cooldown" ? actionBindings.cooldown(action) : actionBindings.recharge(action);
     return createElement("cooldown", props);
 }
 function text(input: ActionTextProps, kind: "count" | "label") {
     const { action, ...rest } = input as OwnedRecord<ActionTextProps>;
     const props: NativeIntrinsicElements["text"] = rest;
-    props.value = derived(() => (kind === "label" ? action.visual.label : action.countText));
+    props.value = kind === "label" ? actionBindings.label(action) : actionBindings.count(action);
     return createElement("text", props);
 }
 function Key(this: void, input: ActionKeyProps) {
     const { command, keyText, ...rest } = input as OwnedRecord<ActionKeyProps>;
     const props: NativeIntrinsicElements["text"] = rest;
-    props.value = derived(() => keyText(typeof command === "string" ? command : command()));
+    props.value = actionBindings.key(command, keyText);
     return createElement("text", props);
 }
 export const ActionButton = {

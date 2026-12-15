@@ -1,13 +1,14 @@
 // Check the starter end to end: pack the SDK, create a project from the archive, check, build and run it under the WoW mock.
 // Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep]
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const area = join(root, "build", "starter-check");
+const area = mkdtempSync(join(tmpdir(), "kumi-starter-"));
 const project = join(area, "KumiCheck");
 const npm = process.env.npm_execpath;
 
@@ -33,8 +34,7 @@ const { values } = parseArgs({ args: process.argv.slice(2), options: {
 const install = ["install", "--no-audit", "--no-fund", ...(values.offline ? ["--offline"] : [])];
 
 try {
-    rmSync(area, { recursive: true, force: true });
-    mkdirSync(area, { recursive: true });
+    console.log("Starter workspace", area);
     const packed = spawnSync(process.execPath, [npm, "pack", "--json", "--pack-destination", area], {
         cwd: root, encoding: "utf8", windowsHide: true,
     });
@@ -43,15 +43,14 @@ try {
     run(process.execPath, [join(root, "scripts", "kumi-cli.mjs"), "init", project]);
     runNpm(["pkg", "set", "devDependencies.@overmvp/kumi=file:" + archive], project);
     runNpm(install, project);
-    // Reuse the SDK checkout's compiled kumi-pack instead of building Rust again.
-    const toolchain = join(root, "build", "toolchain");
-    if (existsSync(toolchain)) {
-        mkdirSync(join(project, "build"), { recursive: true });
-        symlinkSync(toolchain, join(project, "build", "toolchain"), process.platform === "win32" ? "junction" : "dir");
-    }
+    // Use this project's own Cargo target. Another active build may hold the checkout binary open.
     runNpm(["run", "check"], project);
     run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
-    runNpm(["run", "build", "--", "--target", values.target], project);
+    copyFileSync(join(root, "examples/CombatParts.tsx"), join(project, "src/app/CombatParts.tsx"));
+    appendFileSync(join(project, "src/app/main.dev.ts"), '\nimport "./CombatParts";\n');
+    for (const mode of ["dev", "release"]) {
+        runNpm(["run", "build", "--", "--target", values.target, "--mode", mode], project);
+    }
     if (hasLupa()) run("python", ["-I", "-X", "utf8", join(root, "tests", "wow-mock", "smoke.py"), join(project, "build", "addons")]);
     else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");
     console.log("Starter check passed.");

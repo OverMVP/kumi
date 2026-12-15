@@ -1,5 +1,7 @@
 # __ADDON_NAME__
 
+Use `npm run build -- --target forever --mode dev` for local work. `src/app/main.dev.ts` imports the shared entry and is the place for development tools. Release builds start directly at `src/app/main.ts`.
+
 A World of Warcraft addon built with [Kumi](https://github.com/OverMVP/kumi): TypeScript and TSX, compiled to Lua.
 
 ## Commands

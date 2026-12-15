@@ -1,3 +1,5 @@
+import { devBuild } from "../src/dev-build";
+import { devWork } from "../src/dev-work";
 import type { Binding, Element, RuntimeScope } from "../src";
 import { isBindingRef } from "../src/bindings";
 import { createLayoutSolver, isIntrinsicWidth, layoutPercent, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
@@ -704,7 +706,11 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             committing = true;
             const moved = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
-            const writes = diagnostics?.enabled() === true ? { count: 0 } : undefined;
+            const measuring = diagnostics?.enabled() === true;
+            let writes = measuring ? { count: 0 } : undefined;
+            if (devBuild) {
+                if (devWork() !== undefined && writes === undefined) writes = { count: 0 };
+            }
             commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved, writes);
             for (const item of [...visibility]) item.commitVisibility(writes);
             if (hiddenAnchors && reveal(frame.IsVisible()) === true) hiddenAnchors = false;
@@ -714,7 +720,11 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
                 repairs = 0;
                 scope.frameJobs.queue(repairKey, repair, repairJob);
             }
-            if (writes !== undefined) diagnostics?.committed(writes.count);
+            if (devBuild) {
+                devWork()?.count("layouts");
+                devWork()?.count("writes", writes?.count ?? 0);
+            }
+            if (measuring && writes !== undefined) diagnostics?.committed(writes.count);
             return ok(undefined);
         });
         committing = false;

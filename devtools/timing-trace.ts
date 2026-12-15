@@ -4,6 +4,8 @@ import {
 } from "@kumi/wow";
 import type { CaptureTiming, FrameTimingContext, TimedWork } from "./types";
 import { notableEventNames, rateEventNames, type createTimeline } from "./timeline";
+import { createWorkTrace } from "./work";
+import { observeWork } from "../src/dev-work";
 
 const capacity = 192;
 const detailLimit = 8;
@@ -160,6 +162,7 @@ function onViewJob(this: void, name: string, ms: number, steps?: number, view?: 
     }
 }
 
+let work: ReturnType<typeof createWorkTrace> | undefined;
 /** Record scheduler jobs and event deliveries into a trace timeline until `traceOff`. */
 function traceOn(this: void, timeline: TraceTimeline) {
     if (trace === undefined) {
@@ -167,6 +170,8 @@ function traceOn(this: void, timeline: TraceTimeline) {
         want(notableEventNames, 1);
     }
     trace = timeline;
+    work = createWorkTrace();
+    observeWork(work.observer);
     inputs.clear();
     setDevViewTiming(onViewJob, onViewInput);
     syncTiming();
@@ -175,6 +180,8 @@ function traceOn(this: void, timeline: TraceTimeline) {
 function traceOff(this: void) {
     if (trace === undefined) return;
     trace = undefined;
+    observeWork();
+    work = undefined;
     setDevViewTiming();
     inputs.clear();
     want(rateEventNames, -1);
@@ -246,6 +253,7 @@ function listenForLoot(this: void, scope: RuntimeScope) {
 }
 
 export const devTrace = {
+    work: () => work?.snapshot() ?? ownedArray<string>(),
     driver,
     eventTiming,
     measureStartup,

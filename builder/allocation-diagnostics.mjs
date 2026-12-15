@@ -68,11 +68,12 @@ function collectionCall(ts, program, node) {
 }
 
 /** Intraprocedural diagnostics. Do not infer heap behaviour from a user function's spelling. */
-export function allocationDiagnostics(ts, program, source, packed = param => packsRest(ts, program, param)) {
+export function allocationDiagnostics(ts, program, source, packed = param => packsRest(ts, program, param), candidate) {
     const issues = [];
-    if (!source.text.includes("@noalloc") && !source.text.includes("@hot")) return issues;
-    function inspect(owner, strict) {
+    if (!candidate && !source.text.includes("@noalloc") && !source.text.includes("@hot")) return issues;
+    function inspect(owner, strict, trigger) {
         function report(node, code, reason) {
+            if (trigger) return candidate(node, trigger + " KUMI-LUA" + code + " " + reason);
             issues.push({ node, strict, message: `KUMI-LUA${code} ${strict ? "@noalloc" : "@hot"}: ${reason}` });
         }
         function visit(node) {
@@ -86,6 +87,8 @@ export function allocationDiagnostics(ts, program, source, packed = param => pac
                 const spread = entries.find(entry => ts.isSpreadElement(entry) || ts.isSpreadAssignment(entry));
                 if (spread) report(spread, "002", "A spread copies a collection into a new Lua table.");
                 else report(node, "001", "A literal creates a Lua table. Consider reusing owned storage.");
+            } else if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+                report(node, "006", "JSX constructs a new element table on every run. Mount once and bind the varying property.");
             } else if (ts.isNewExpression(node)) {
                 report(node, "001", "Construction creates a new Lua object.");
             } else if (ts.isBindingElement(node) && node.dotDotDotToken) {
@@ -103,6 +106,23 @@ export function allocationDiagnostics(ts, program, source, packed = param => pac
         visit(owner.body);
     }
     function find(node) {
+        if (candidate && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+            const name = node.expression.text;
+            const event = name === "useEvent" || name === "tryUseEvent";
+            if (event || name === "watchEffect" || name === "watch") {
+                const checker = program.getTypeChecker();
+                const signature = checker.getResolvedSignature(node)?.getDeclaration();
+                const path = signature?.getSourceFile().fileName.replaceAll("\\", "/");
+                if (path && /\/(wow\/(?:events|app-ui|hooks)|src\/reactive-scope)\.ts$/.test(path)) {
+                    for (const arg of event ? node.arguments.slice(1, 2) : node.arguments.slice(0, name === "watch" ? 2 : 1)) {
+                        const owner = ts.isIdentifier(arg) ? checker.getSymbolAtLocation(arg)?.valueDeclaration : arg;
+                        if (owner && ts.isFunctionLike(owner) && owner.body && owner.getSourceFile() === source) {
+                            inspect(owner, false, event ? node.arguments[0].getText(source) : name);
+                        }
+                    }
+                }
+            }
+        }
         if (ts.isFunctionLike(node) && node.body) {
             const tags = ts.getJSDocTags(node);
             const strict = tags.some(tag => tag.tagName.text === "noalloc");

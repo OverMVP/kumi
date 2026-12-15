@@ -122,7 +122,7 @@ Log in and type `/myaddon` to open the addon's window. After a code change, run 
 
 ## Documentation
 
-Read the guides in order the first time.
+Start with the [1.0 guide and migration checklist](docs/sdk-1.md). The [combat UI example](examples/CombatParts.tsx) combines a health bar, an aura list, an action slot and a setting through public imports.
 
 **Basics**
 

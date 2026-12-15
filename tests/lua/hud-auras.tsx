@@ -6,7 +6,12 @@ import { protect } from "../../wow/protect";
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, source: string): (this: void) => void;
-import { Aura, useUnitAuras } from "kumi/ui";
+import { Aura, matchesAuraStacks, useUnitAuras } from "kumi/ui";
+declare const hiddenCount: number;
+loadstring("hiddenCount = {} function issecretvalue(x) return x == hiddenCount end")();
+if (!matchesAuraStacks("any", 2, hiddenCount) || matchesAuraStacks("atLeast", 2, hiddenCount)
+    || !matchesAuraStacks("equal", 1, 0) || matchesAuraStacks("equal", 2, 3) || !matchesAuraStacks("atLeast", 2, 3)
+    || matchesAuraStacks("equal", 1, undefined)) error("Aura stack visibility");
 import type { Frame } from "../../wow/frames";
 declare const parent: Frame;
 declare function listen(this: void, event: string, handler?: unknown): void;

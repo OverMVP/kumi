@@ -1,5 +1,13 @@
 # Development tools
 
+### Combat work in a development trace
+
+`devTrace.traceOn` starts attribution for UNIT_HEALTH, UNIT_POWER_UPDATE, UNIT_AURA, PLAYER_TARGET_CHANGED and ACTIONBAR_UPDATE_COOLDOWN. Persist `devTrace.work()` before calling `traceOff`, or pass `work: devTrace.work` to `createSessionTrace`. The optional `work` field has one delimited row per observed event.
+
+`event | deliveries | listeners | computed evaluations | effects | binding reads | applied bindings | layouts | geometry writes`
+
+Counters accumulate from the start of recording. A coalesced job belongs to the first event that queued it. The scheduler carries attribution through deferred effects and layout jobs and forgets cancelled work. Two health events may produce one binding write. A binding can invoke several client methods, and direct client calls outside bindings are outside this count. No payloads or unit identities are recorded. The release compiler removes the guarded calls.
+
 `@kumi/devtools` records what an addon does frame by frame: scheduler jobs, game events, hitches and the Lua heap. It is a development tool. Import it from the addon's `devEntry` and from nothing the release build reaches, so the release Lua bundle carries none of it (see [Development entry](configuration.md#development-entry)). The package has no interface: an addon draws its own HUD and page over the numbers it returns.
 
 ## Wire it into the development entry

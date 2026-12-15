@@ -1,5 +1,9 @@
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
+import { bindValue } from "../../src/bindings";
+import { ref } from "../../src/reactivity";
+import { observeWork } from "../../src/dev-work";
+import { createWorkTrace } from "../../devtools/work";
 import type { WoWEvent } from "../../wow/contract";
 import { createEventDispatcher, type EventDispatcherFrame } from "../../wow/event-dispatcher";
 import { createEvents } from "../../wow/events";
@@ -244,4 +248,24 @@ get(legacyEvents.on(legacyOwner, heartbeat, (login, reload) => {
 legacyOwner.dispose();
 check(legacyDelivered && legacyCanceled, "legacy subscribe still delivers payload and cancels on scope disposal");
 
+const trace = createWorkTrace();
+const watch = runtime.scope();
+const hp = ref(75);
+const power = ref(15);
+let shown = 0;
+const health = watch.computed(() => hp.value * 2);
+bindValue<number>(watch, health, amount => { shown = amount; });
+bindValue(watch, power, () => {});
+get(events.on(watch, "UNIT_HEALTH", () => { hp.value++; }));
+get(events.on(watch, "UNIT_POWER_UPDATE", () => { power.value++; }));
+observeWork(trace.observer);
+emit("UNIT_HEALTH", "player");
+emit("UNIT_HEALTH", "player");
+emit("UNIT_POWER_UPDATE", "player", "MANA");
+runtime.frameJobs.step(true);
+const totals = trace.snapshot().join(",");
+check(shown === 154 && totals.includes("UNIT_HEALTH|2|2|1|0|1|1|0|0")
+    && totals.includes("UNIT_POWER_UPDATE|1|1|0|0|1|1|0|0"), "Deferred work stays with the right input: " + totals);
+watch.dispose();
+observeWork();
 print("event dispatcher OK");

@@ -523,6 +523,28 @@ impl<'a> Emitter<'a> {
                 let condition = self.expression(indent)?;
                 let then_value = self.expression(indent)?;
                 let else_value = self.expression(indent)?;
+                // The selected operand can itself be false or nil. Only the test is coerced.
+                match (then_value.as_str(), else_value.as_str()) {
+                    ("true", _) => {
+                        return Ok(format!("((not not ({condition})) or ({else_value}))"))
+                    }
+                    ("false", _) => return Ok(format!("((not ({condition})) and ({else_value}))")),
+                    (_, "true") => return Ok(format!("((not ({condition})) or ({then_value}))")),
+                    (_, "false") => {
+                        return Ok(format!("((not not ({condition})) and ({then_value}))"))
+                    }
+                    _ => {}
+                }
+                // Local reads and constants cannot invoke a getter or run a discarded arm.
+                let inert = |v: &str| {
+                    v == "nil" || simple_literal(v) || (v.starts_with("v_") && simple_name(v))
+                };
+                if inert(&then_value) && inert(&else_value) {
+                    self.tables = true;
+                    return Ok(format!(
+                        "selectValue({condition}, {then_value}, {else_value})"
+                    ));
+                }
                 Ok(format!("(function() if {condition} then return {then_value} else return {else_value} end end)()"))
             }
             ("nullish", []) => {
@@ -3395,6 +3417,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         eprint!("{}", String::from_utf8_lossy(&result.stderr));
     }
     let frontend = String::from_utf8(result.stdout)?;
+    let emit_started = std::time::Instant::now();
     let lua = Emitter {
         records: frontend.lines(),
         collections: false,
@@ -3417,6 +3440,12 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         snapshot_inline_operands: true,
     }
     .project(workspace, addon, link, plugin)?;
+    if std::env::var_os("KUMI_BUILD_TIMING").is_some() {
+        eprintln!(
+            "Kumi Rust emission {} ms",
+            emit_started.elapsed().as_millis()
+        );
+    }
     if fs::read(output).ok().as_deref() != Some(&lua) {
         if check {
             return Err(format!("{} is stale; run kumi-pack compile", output.display()).into());

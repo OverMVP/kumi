@@ -1,3 +1,4 @@
+import { devWork } from "./dev-work";
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import { devBuild } from "./dev-build";
 import { createFrameDriver, createFrameScheduler, type FrameDriver, type FrameLimits, type FrameScheduler } from "./frame-scheduler";
@@ -145,7 +146,9 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         task[5] = undefined;
         const previousRunning = running;
         running = task;
+        if (devBuild) devWork()?.take(task);
         const result = protect(runCurrent);
+        if (devBuild) devWork()?.leave();
         running = previousRunning;
         if (activeCause !== undefined) releaseCause(activeCause);
         activeTask = previousTask;
@@ -231,6 +234,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         task[4] = batch;
         batch.pending++;
         pending[tail] = task;
+        if (devBuild) devWork()?.queue(task);
         tail++;
         if (!flushQueued) {
             flushQueued = true;
@@ -239,6 +243,7 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
     }
 
     function dequeue(task: ReactiveTask) {
+        if (devBuild) devWork()?.cancel(task);
         const batch = task[4];
         if (batch === undefined) return;
         task[4] = undefined;
