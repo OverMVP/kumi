@@ -81,6 +81,10 @@ export interface CssV1Style {
     grayscale?: boolean;
     maskImage?: Readonly<{ path: string }>;
     fontWeight?: CssFontWeight;
+    fontFamily?: Readonly<Partial<Record<"400" | "600" | "700", string>>>;
+    textOutline?: "none" | "outline" | "thick";
+    lineHeight?: { px: number } | { factor: number };
+    lineClamp?: number;
     textAlign?: CssTextAlign;
     textShadow?: CssTextShadow;
     textTransform?: "uppercase" | "lowercase" | "capitalize" | "none";

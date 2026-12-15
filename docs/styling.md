@@ -271,6 +271,19 @@ Use an imported image with known dimensions for `object-fit: cover` or `contain`
 
 Up to eight background images paint from front to back in declaration order. The bottom image accepts `background-size` and `background-position` for local TGA files in Assets. Overlays fill the box. Use one background image for state changes. Blend modes on image and texture elements are normal, plus-lighter and multiply. Grayscale is a native on/off switch. Mirror accepts x, y or both. Explicit texture coordinates take precedence.
 
+## Native typography
+
+```css
+@font-face { font-family: "UI Sans"; src: url("Assets/Fonts/UI.ttf"); font-weight: 400; }
+.label { font-family: "UI Sans"; line-height: 1.2; text-outline: outline; line-clamp: 2; }
+```
+
+Declare each local TTF or OTF weight (400, 600, 700) once per module. Family, line height
+and outline (`none`, `outline`, `thick`) inherit. An explicit font template takes precedence.
+Line height sets nonnegative extra spacing in pixels or as a multiple of the font size.
+Line clamp limits measured and painted lines on the text element itself. Native truncation
+depends on the client and font.
+
 ## Box decorations
 
 ```css

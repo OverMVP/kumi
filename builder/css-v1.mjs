@@ -96,6 +96,15 @@ const keywords = (...values) => ({ kind: "enum", values, parse: value => values.
 const distribution = ["flex-start", "start", "center", "end", "flex-end", "space-between", "space-around", "space-evenly", "stretch"];
 const alignment = ["flex-start", "center", "flex-end", "stretch"];
 const scalarProperties = {
+    "font-family": ["fontFamily", { parse: value => /^["']?([\w -]+)["']?$/.exec(value)?.[1] }],
+    "line-height": ["lineHeight", { parse(value) {
+        const px = positiveLength.parse(value);
+        if (px !== undefined) return { px };
+        const factor = number.parse(value);
+        if (factor > 0) return { factor };
+    } }],
+    "line-clamp": ["lineClamp", { parse: value => /^[1-9]\d*$/.test(value) ? Number(value) : undefined }],
+    "text-outline": ["textOutline", keywords("none", "outline", "thick")],
     color: ["color", color],
     "background-color": ["backgroundColor", color],
     "object-fit": ["objectFit", keywords("fill", "contain", "cover")],

@@ -339,7 +339,7 @@ export interface NativeLayoutGroup {
     readonly enqueue: (this: void, container?: NativeLayoutItem) => void;
     readonly children: OwnedArray<Flow>;
     readonly visibility: OwnedSet<NativeLayoutItem>;
-    readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined, nowrap?: boolean) => Measure;
+    readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined, nowrap?: boolean, maxLines?: number) => Measure;
 }
 export type StageInitialLayout = (this: void, job: Job) => boolean;
 
@@ -582,7 +582,7 @@ function readableString(value: unknown): string | undefined {
 
 function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (this: void) => number): NativeLayoutGroup["textMeasure"] {
     let scratch: FontString | undefined;
-    return (text, source, nowrap) => {
+    return (text, source, nowrap, maxLines) => {
         let lastText: string | undefined;
         let lastPath: string | undefined;
         let lastSize: number | undefined;
@@ -603,7 +603,8 @@ function createTextMeasurer(root: Frame, retry: (this: void) => void, pixel: (th
             const measurement = scratch;
             measurement.SetShown(false);
             measurement.SetFont(lastPath, lastSize, lastFlags);
-            if (lastSpacing !== undefined) measurement.SetSpacing(lastSpacing);
+            measurement.SetSpacing(lastSpacing ?? 0);
+            measurement.SetMaxLines?.(nowrap ? 1 : maxLines ?? 0);
             measurement.SetWordWrap(lastWrap);
             measurement.SetWidth(0);
             measurement.SetText(lastText);
