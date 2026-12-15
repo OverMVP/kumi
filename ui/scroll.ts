@@ -14,6 +14,8 @@ function Viewport(props: NativeIntrinsicElements["scrollview"]) {
 
 export interface VirtualListOptions<T> {
     items(this: void): readonly T[];
+    /** Suspend the source while the viewport is closed. Retain the physical slot identities. */
+    enabled?(this: void): boolean;
     readonly rowHeight: number;
     readonly visibleRows: number;
     readonly overscan?: number;
@@ -25,7 +27,7 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
     const capacity = Math.max(1, Math.floor(options.visibleRows)) + 2 * overscan;
     const slots = ref(ownedArray<number>());
     const row = ref(0);
-    const length = () => (options.items() as OwnedReadonlyArray<T>).length;
+    const length = () => options.enabled?.() === false ? 0 : (options.items() as OwnedReadonlyArray<T>).length;
     const first = derived(() => Math.max(0, Math.min(row.value - overscan, length() - capacity)));
     const height = derived(() => length() * rowHeight);
     const spacer = derived(() => first.value * rowHeight);
@@ -44,6 +46,7 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
         row.value = Math.max(0, Math.floor(offset / rowHeight));
     }
     function at(this: void, index: number): T | undefined {
+        if (options.enabled?.() === false) return undefined;
         return (options.items() as OwnedReadonlyArray<T>)[first.value + index];
     }
     return { slots, first, height, spacer, onScroll, at };

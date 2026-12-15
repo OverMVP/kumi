@@ -161,7 +161,9 @@ function secureSnippetMarker(symbol) {
         && relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/") === "wow/secure-snippet.ts";
 }
 
+const checkingAt = performance.now();
 const program = await checkedProgram();
+const loweringAt = performance.now();
 const { directRestUse, allocationDiagnostics } = await import(pathToFileURL(resolve(sdkRoot, "builder/allocation-diagnostics.mjs")).href);
 const checker = program.getTypeChecker();
 const { SyntaxKind: K, TypeFlags: T } = ts;
@@ -3720,8 +3722,10 @@ async function visit(file, origin) {
         rememberForwardedRest(file);
         rememberCapturedVariables(file);
         validateForwardedRest(file);
-        for (const diagnostic of allocationDiagnostics(ts, program, file, param => !forwardedRest.has(param) || packedRest.has(param))) {
+        for (const diagnostic of allocationDiagnostics(ts, program, file,
+            param => !forwardedRest.has(param) || packedRest.has(param), report?.allocation)) {
             const { node, message, strict } = diagnostic;
+            report?.allocation(node, message);
             if (strict) unsupported(node, message);
             const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
             console.warn(`${file.fileName}:${line + 1}:${character + 1}: warning ${message}`);
@@ -3912,4 +3916,7 @@ if (addonBinding(ui) === "addonUi") {
 }
 emit("entry", await visit(file, file));
 report?.write();
+if (process.env.KUMI_BUILD_TIMING) {
+    console.error(`Kumi TypeScript ${Math.round(loweringAt - checkingAt)} ms, IR ${Math.round(performance.now() - loweringAt)} ms`);
+}
 process.stdout.write(records.join("\n") + "\n");

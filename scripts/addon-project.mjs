@@ -8,6 +8,7 @@ import { prepareCssMaskImages } from "../builder/css-mask-assets.mjs";
 import { compileLocalStyleModule, readStyleBreakpoints, readStyleTokens } from "../builder/style-modules.mjs";
 import { addonTypeDiagnostics } from "../builder/addon-type-diagnostics.mjs";
 import { buildProject, interfaceFor, readProject, writePluginSources } from "./addon-build.mjs";
+import { projectCache } from "../builder/build-cache.mjs";
 
 function readCss(file) {
     const css = file.endsWith(".scss") ? compile(file).css : readFileSync(file, "utf8");
@@ -76,7 +77,9 @@ export function prepareStyles(workspace, addonName) {
 }
 
 function prepareProject(workspace, project, pack) {
+    const start = performance.now();
     const styles = prepareStyles(workspace, project.name);
+    if (process.env.KUMI_BUILD_TIMING) console.log("Kumi styles " + Math.round(performance.now() - start) + " ms");
     if (!existsSync(join(workspace, "build", "types", "wow-api.d.ts"))) pack(["wow-api"]);
     if (existsSync(join(workspace, "src", "app", "routes"))) pack(["routes"]);
     return styles;
@@ -142,6 +145,14 @@ export async function buildAddon(workspace, args, pack) {
     }
     const project = await readProject(workspace);
     const styles = prepareProject(workspace, project, pack);
-    await buildProject(workspace, { ...project, ...styles }, interfaceFor(project, target, values.toc),
+    const toc = interfaceFor(project, target, values.toc);
+    if (process.env.KUMI_BUILD_CACHE === "1") await writePluginSources(workspace, project);
+    const cache = projectCache(workspace, project, mode, target, toc);
+    if (cache?.hit) {
+        console.log("Kumi verified unchanged inputs and outputs");
+        return;
+    }
+    await buildProject(workspace, { ...project, ...styles }, toc,
         command => pack(command, mode), mode);
+    cache?.save();
 }

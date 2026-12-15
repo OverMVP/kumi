@@ -14,6 +14,15 @@ function fixture(code) {
     return { source, program, issues: allocationDiagnostics(ts, program, source) };
 }
 
+test("hot JSX warns on construction and leaves ordinary setup alone", () => {
+    const source = ts.createSourceFile("row.tsx", `const setup = <div />;
+        /** @hot */
+        function paint() { return <texture src={123} />; }`, ts.ScriptTarget.Latest, true);
+    const issues = allocationDiagnostics(ts, {}, source);
+    assert.equal(issues.length, 1);
+    assert.match(issues[0].message, /KUMI-LUA006/);
+});
+
 test("allocation annotations distinguish library calls, spreads, closures and packed rest", () => {
     const { source, program, issues } = fixture(`
         declare function sink(...values: number[]): void;

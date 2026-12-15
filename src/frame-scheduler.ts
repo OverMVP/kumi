@@ -1,3 +1,5 @@
+import { devBuild } from "./dev-build";
+import { devWork } from "./dev-work";
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import type { FrameWork, SchedulingPolicy } from "./scheduling";
@@ -407,7 +409,12 @@ export function createFrameScheduler(
         entry.order = running;
         const observe = driver.onJob;
         const started = observe === undefined ? 0 : now();
+        if (devBuild) devWork()?.take(entry);
         const result = protect(entry.run);
+        if (devBuild) {
+            if (result.ok && result.value === true && byKey.get(entry.key) === entry) devWork()?.queue(entry);
+            devWork()?.leave();
+        }
         if (byKey.get(entry.key) === entry) {
             if (result.ok && result.value === true) {
                 current.sliced++;
@@ -515,6 +522,7 @@ export function createFrameScheduler(
             pending.lane = lane;
             pending.label = options?.label ?? pending.label;
             pending.queuedAt = now();
+            if (devBuild) devWork()?.queue(pending);
             live++;
             append(pending);
         } else if (pending !== undefined && pending.order !== running) {
@@ -535,6 +543,7 @@ export function createFrameScheduler(
             // A job queued while its previous entry runs replaces that entry, which then finishes uncounted.
             if (pending === undefined) live++;
             byKey.set(key, entry);
+            if (devBuild) devWork()?.queue(entry);
             if (options?.retain === true) {
                 const internal = options as FrameJobOptions & { startup?: true | StartupFrames };
                 retained.set(key, internal.startup ?? (options.warmup === true ? "warmup" : false));
@@ -547,6 +556,7 @@ export function createFrameScheduler(
     function cancel(key: FrameKey) {
         const entry = byKey.get(key);
         if (!entry) return;
+        if (devBuild) devWork()?.cancel(entry);
         byKey.delete(key);
         retained.delete(key);
         if (entry.order === idle) return;

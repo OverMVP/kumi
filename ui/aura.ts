@@ -5,6 +5,19 @@ import type { AuraDispelTextureOptions, PreparedAuraAnimation } from "../wow/aur
 import type { AuraCandidateFilters, AuraGroupSort } from "../wow/aura-container";
 import { useAuraList, type AuraListPlacement, type AuraUnitBinding } from "../wow/aura-list";
 import { mountAuraButton, type AuraButtonRegions } from "../wow/aura-view";
+import { reveal, type SecretValue } from "../wow/native";
+
+export type AuraStackRule = "any" | "equal" | "atLeast";
+
+/** Call for an existing aura. Zero applications means the single active instance. */
+export function matchesAuraStacks(this: void, rule: AuraStackRule, threshold: number,
+    applications: number | SecretValue<number> | undefined): boolean {
+    if (rule === "any") return true;
+    const count = reveal(applications);
+    if (typeof count !== "number") return false;
+    const stacks = count === 0 ? 1 : count;
+    return rule === "equal" ? stacks === threshold : stacks >= threshold;
+}
 
 export interface UnitAurasOptions {
     readonly filter: string;

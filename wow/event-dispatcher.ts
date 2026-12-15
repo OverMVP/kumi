@@ -1,3 +1,5 @@
+import { devBuild } from "../src/dev-build";
+import { devWork } from "../src/dev-work";
 import type { Cancel } from "../src";
 import { ownedArray, type OwnedArray, type OwnedMap, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
@@ -70,9 +72,11 @@ function createChannel(makeFrame: (this: void) => EventDispatcherFrame, timing?:
                 const [measured, start] = protectNative(begin, event);
                 if (measured) startedAt = start;
             }
+            if (devBuild) devWork()?.event(event);
             for (const listener of delivery) {
                 const dispatch = listener.dispatch;
                 if (dispatch !== undefined) {
+                    if (devBuild) devWork()?.count("listeners");
                     const [delivered, problem] = protectNative(dispatch, event, ...payload);
                     if (!delivered) report(problem);
                 }
@@ -84,6 +88,7 @@ function createChannel(makeFrame: (this: void) => EventDispatcherFrame, timing?:
                 const [painted, problem] = protectNative(run, event, ...payload);
                 if (!painted) report(problem);
             }
+            if (devBuild) devWork()?.leave();
             if (timing !== undefined && startedAt !== undefined) protectNative(timing.end, event, startedAt);
         });
         return native;

@@ -5,6 +5,12 @@ import { createHash } from "node:crypto";
 /** Per-entry files keep separate plugin compilations independent. Never include report data in the IR. */
 export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
     const sites = [];
+    const allocations = [];
+    function allocation(node, message) {
+        const file = node.getSourceFile();
+        const { line, character } = file.getLineAndCharacterOfPosition(node.getStart(file));
+        allocations.push({ module: local(file.fileName), line: line + 1, column: character + 1, message });
+    }
     const modules = new Map();
     const local = path => relative(root, path).replaceAll("\\", "/");
     function record(node, plan, reason) {
@@ -34,7 +40,7 @@ export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
         mkdirSync(directory, { recursive: true });
         const suffix = createHash("sha256").update(local(entry)).digest("hex").slice(0, 10);
         writeFileSync(join(directory, basename(entry) + "-" + suffix + ".json"),
-            JSON.stringify({ entry: local(entry), modules: Object.fromEntries(modules), sites }, null, 2) + "\n");
+            JSON.stringify({ entry: local(entry), modules: Object.fromEntries(modules), sites, allocations }, null, 2) + "\n");
     }
-    return { record, write };
+    return { record, allocation, write };
 }

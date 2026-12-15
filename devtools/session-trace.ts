@@ -116,6 +116,7 @@ export interface SessionHooks {
     gauges(this: void): string;
     /** The costliest jobs or events so far as `label|runs|totalMs|maxMs|combatMs` lines. Read when the session is saved. */
     totals?(this: void, kind: "job" | "event" | "view", limit: number): OwnedReadonlyArray<string>;
+    work?(this: void): OwnedReadonlyArray<string>;
 }
 
 function percentile(bins: OwnedReadonlyArray<number>, total: number, fraction: number): number {
@@ -435,7 +436,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
         const text = report(id, current, all);
         const result: TraceSnapshot = { id, reason: "session", takenAt, beforeMs: 0, afterMs: Math.round(lastT - startedAt), frames: triples.join(";"),
             spans, rates: ownedArray<string>(), seconds, summary: current,
-            slowWindows, viewJobs: hooks.totals?.("view", 60) ?? ownedArray<string>(),
+            slowWindows, work: hooks.work?.(), viewJobs: hooks.totals?.("view", 60) ?? ownedArray<string>(),
             jobs: hooks.totals?.("job", 40) ?? ownedArray<string>(), events: hooks.totals?.("event", 40) ?? ownedArray<string>() };
         return { snapshot: result, report: text };
     }

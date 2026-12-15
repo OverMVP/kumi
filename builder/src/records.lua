@@ -57,6 +57,11 @@ local function copyNullableFields(target, source)
     return target
 end
 
+local function selectValue(test, yes, no)
+    if test then return yes end
+    return no
+end
+
 local function setField(target, key, value)
     target[key] = value
     return target

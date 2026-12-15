@@ -66,6 +66,8 @@ export interface TraceSnapshot {
     readonly events?: OwnedReadonlyArray<string>;
     /** Nested jobs already included in their parent view's timing. */
     readonly viewJobs?: OwnedReadonlyArray<string>;
+    /** Event | deliveries | listeners | computed | effects | binding reads | applied | layouts | geometry writes. */
+    readonly work?: OwnedReadonlyArray<string>;
     /** Sustained dips independent of individual frame spikes. */
     readonly slowWindows?: OwnedReadonlyArray<string>;
     readonly summary: TraceSummary;

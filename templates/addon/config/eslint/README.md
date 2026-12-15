@@ -1,5 +1,7 @@
 # Project rules
 
+KUMI-LUA006 reports JSX construction inside an explicitly annotated hot function. Mount the row once, then bind the changing value. Ordinary view setup stays unrestricted.
+
 These TypeScript rules are part of your project. `eslint.config.mjs` registers them through the SDK preset.
 `kumi check` typechecks both `src` and this folder, checks Prettier formatting when configured, then runs ESLint. Node 24 runs the erasable TypeScript directly.
 Keep tooling imports here; these files are outside the addon's Lua input.

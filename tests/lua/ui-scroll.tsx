@@ -29,8 +29,12 @@ const runtime = createRuntime(
 const scope = runtime.scope();
 const data = ref(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]);
 const key = ref("e");
+const visible = ref(true);
+let reads = 0;
 const setup = withReactiveScope(scope, () => {
-    const virtual = useVirtualList({ items: () => data.value, rowHeight: 20, visibleRows: 3 });
+    const virtual = useVirtualList({
+        items: () => { reads++; return data.value; }, enabled: () => visible.value, rowHeight: 20, visibleRows: 3,
+    });
     const carousel = useCarousel({
         items: () => data.value,
         selected: () => key.value,
@@ -73,8 +77,15 @@ runtime.frameJobs.step(true);
 if (virtual.at(2) !== undefined || virtual.at(0) !== "a" || virtual.slots.value !== slots || carousel.at(0) !== "a")
     error("Shrink");
 checkWheel(false);
+visible.value = false;
+runtime.frameJobs.step(true);
+const asleep = reads;
 data.value = ["a", "b", "c", "d"];
 runtime.frameJobs.step(true);
+if (virtual.at(0) !== undefined || Number(virtual.height.value) !== 0 || reads !== asleep) error("Hidden list read stale data");
+visible.value = true;
+runtime.frameJobs.step(true);
+if (virtual.at(0) !== "a" || virtual.slots.value !== slots) error("Wake should reuse slots with fresh data");
 checkWheel(true);
 scope.dispose();
 checkWheel(false);

@@ -1,7 +1,7 @@
 {
   "name": "@overmvp/kumi",
-  "version": "0.10.0",
-  "description": "Write World of Warcraft addons in TypeScript and TSX: components, stores and modules compiled to allocation-free Lua 5.1 for Retail and Forever clients",
+  "version": "1.0.0",
+  "description": "Build World of Warcraft addons with reactive TypeScript and headless JSX components compiled to Lua 5.1 for Retail and Forever",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
   "homepage": "https://github.com/OverMVP/kumi#readme",
@@ -15,7 +15,8 @@
   ],
   "publishConfig": { "access": "public" },
   "scripts": {
-    "check": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json && node scripts/public-api.mjs",
+    "check:api": "node scripts/public-api.mjs",
     "check:starter": "node scripts/check-starter.mjs",
     "test:lua": "node scripts/lua-tests.mjs",
     "test:performance": "node scripts/sdk-performance.mjs",

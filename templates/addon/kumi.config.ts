@@ -1,6 +1,7 @@
 import type { KumiConfig } from "__KUMI_PACKAGE__/config";
 
 export default {
+    devEntry: "src/app/main.dev.ts",
     addon: {
         name: "__ADDON_NAME__",
         title: "__ADDON_NAME__",
