@@ -272,6 +272,7 @@ impl<'a> Emitter<'a> {
             (
                 "global",
                 [name @ ("copyFields"
+                | "setField"
                 | "copyAllFields"
                 | "copyStructuralSources"
                 | "objectFromEntries"

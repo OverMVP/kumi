@@ -23,7 +23,9 @@ const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tes
     join(tests, "lua", "preparation-queue.ts"), join(tests, "lua", "aura-profile.ts")]);
 if (status !== 0) process.exitCode = status;
 else {
-    assert.match(readFileSync(join(output, "jsx-rows.lua"), "utf8"), /modules\[\d+\]\["jsxNativeLeaf"\]/);
+    const rows = readFileSync(join(output, "jsx-rows.lua"), "utf8");
+    assert.match(rows, /modules\[\d+\]\["jsxNativeLeaf"\]/);
+    assert.match(rows, /setField\)?\(\{[^\n]*\}, "nativeDesaturated", /);
     const leaves = readFileSync(join(output, "native-leaves.lua"), "utf8");
     const helper = /local (v_\w+) = modules\[\d+\]\["jsxAuraPart"\]/.exec(leaves)?.[1];
     assert.ok(helper, "Named SDK alias must use the native JSX helper");

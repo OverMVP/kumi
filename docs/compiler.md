@@ -25,6 +25,8 @@ Self-closing `text`, `span`, `image`, `texture`, `cooldown`, `statusbar`, `frame
 
 Before list and JSX lowering, `builder/jsx-bindings.mjs` checks the original ref declaration, expression and contextual binding type. A direct ref read forwards the ref when assignable. A permitted scalar expression becomes a lazy `derived` getter. This transformation is independent of the leaf optimization. See [binding examples](reactivity-and-hooks.md#bindings-in-jsx).
 
+Lua 5.1 doubles the initial hash capacity when a table constructor crosses a power of two. For a wide native leaf with 17, 33 or more fields at this boundary, the compiler can append the last optional expression with `setField`. The table stays private and expressions run once in source order. This avoids reserving 32 fields for a sparse 17-property texture.
+
 ### Inspecting JSX decisions
 
 Set `KUMI_JSX_REPORT` to an output directory for a build. Each entry writes a JSON file with per-module totals and a `sites` list. A site identifies its tag, declaration when available, source line and column, selected helper, possible getters and fallback reason. `direct` skips getter discovery, `specialized` retains dynamic checks and `generic` uses normal JSX construction. A location marked `transformedLocation` refers to rewritten source. Plugin entries can share modules, so deduplicate by source location before counting unique sites. Remove the environment variable to disable reporting. Reports stay outside the Lua output.
