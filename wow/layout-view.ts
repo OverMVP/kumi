@@ -186,7 +186,7 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         const plan = key === "gridTemplateColumns" ? style?.gridTemplateColumnsPlan
             : key === "gridTemplateRows" ? style?.gridTemplateRowsPlan : style?.gridAutoRowsPlan;
         const tracks = plan !== undefined && plan.source === value.value ? plan.tracks
-            : typeof value.value === "string" ? parseGridTracks(value.value) : undefined;
+            : typeof value.value === "string" ? parseGridTracks(value.value, key === "gridTemplateColumns") : undefined;
         if (tracks === undefined) return fail("Invalid " + key);
         result[key] = tracks;
     }

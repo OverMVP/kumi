@@ -229,6 +229,22 @@ Both module formats can reference these values with `var(--space-panel)` in supp
 
 Use `theme.theme` in the options passed to `startAddon` to override defaults across app views. Use the JSX `cssVars` prop to override variables for an element and its descendants. Sass imports and Sass variables are also supported in `.module.scss`.
 
+## Responsive panels
+
+Give a frame, button or scroll view a definite width or let its parent stretch it. Descendants can query its width without a breakpoint table.
+
+```css
+.editor { container-type: inline-size; container-name: editor; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(156px, 1fr)); gap: 10px; }
+@container editor (max-width: 560px) {
+    .fields { column-gap: 4px; }
+}
+```
+
+The nearest matching ancestor supplies the measured frame width. Omit the name to use the nearest inline-size container. One inclusive min-width or max-width in pixels is supported per rule. Missing containers leave the base style in effect. Siblings share the measurement and each threshold. Keep the container width independent of its children.
+
+Use one repeated column definition with a positive pixel minimum and a positive fraction for uniform, automatically placed cells. Gaps count towards the required space. `auto-fill` reserves empty columns and `auto-fit` collapses them. With indefinite width the grid starts at one track. Use explicit templates for named areas, spans and explicit placement.
+
 ## Breakpoints
 
 To change a layout when a window is narrow, put breakpoints in `src/shared/styles/breakpoints.tokens.scss`:

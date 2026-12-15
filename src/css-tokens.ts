@@ -235,7 +235,7 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
         if (token === false || token === recipe.source) continue;
         const path = recipe.path as OwnedReadonlyArray<Field>;
         const source = recipe.kind === "gridTracks" ? token.trim() : undefined;
-        const tracks = source === undefined ? undefined : parseGridTracks(source);
+        const tracks = source === undefined ? undefined : parseGridTracks(source, path[0] === "gridTemplateColumns");
         const parsed = source === undefined ? decode(token, recipe) : tracks === undefined ? undefined : source;
         if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${path.join(".")}: ${token.slice(0, 80)}`);
         if (parsed === recipe.fallback) continue;

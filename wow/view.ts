@@ -20,7 +20,7 @@ import { canAccessRegion } from "./frame-access";
 import { bindAbsolutePosition, placeAbsoluteArtwork, type NativeEndTarget, type NativeStartTarget, type NativeTextEndTarget } from "./absolute-position";
 import { createAuraFollowerFrame } from "./aura-follower";
 import { bindBorrowedSlot, type BorrowedSlot } from "./borrowed-slot";
-import { prepareCssStyle, type ReadCssStyle } from "./css-style";
+import { needsMedia, prepareCssStyle, type CssContainer, type ReadCssStyle } from "./css-style";
 import { bindCssSizes, mayUsePercentage } from "./css-size";
 import { readCssColor } from "./css-color";
 import { mountImageMask } from "./css-image-mask";
@@ -222,6 +222,7 @@ type MountOptions = NativeViewOptions & {
     newEventScope(this: void): RuntimeScope;
     manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
+    cssContainer?: CssContainer;
     stageInitialLayout?: StageInitialLayout;
     initialStages?: InitialViewStages;
 };
@@ -244,6 +245,15 @@ function interactiveControlPaint(paint: NativePaintState | undefined, flush?: Ma
             if (paint.current() !== previous || bindingsChanged) flush?.();
         },
     };
+}
+
+function childMountOptions(options: MountOptions, frame: Frame, owner: RuntimeScope, style?: NativeStyle, media = false): MountOptions {
+    const scoped = style?.containerType === "inline-size";
+    if (!scoped && (!media || options.media === undefined)) return options;
+    const next = { ...options as OwnedRecord<MountOptions> };
+    if (scoped) next.cssContainer = { name: style.containerName, parent: options.cssContainer, frame, owner };
+    if (media) next.mediaContainer = frame;
+    return next;
 }
 
 function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptions) {
@@ -964,7 +974,7 @@ function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, s
         const layers = mountImageLayers(childParent, scope, node.props.nativeImageLayers);
         if (layers !== undefined) return layers;
     }
-    const childOptions = container && options.media !== undefined ? { ...options as OwnedRecord<MountOptions>, mediaContainer: frame } : options;
+    const childOptions = childMountOptions(options, frame, scope, style, container);
     const finish = () => attachRef(scope, node.props.ref, frame)
         ?? (options.passiveStockArtwork === true ? undefined
             : bindElementEvents(frame, node.props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint))
@@ -1179,8 +1189,9 @@ function mountButtonContent(button: FrameMap["Button"], node: Element<"button">,
     buttonTiming: ButtonPaintTiming | undefined, flow?: NativeLayoutGroup): Failure | undefined {
     const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle,
         options.inheritedTextColorDuration, buttonTiming);
+    const nested = childMountOptions(options, button, scope, node.props.style);
     const childOptions = atomicMount(node.props.nativeBinding === undefined
-        ? options : { ...options as OwnedRecord<MountOptions>, passiveStockArtwork: true });
+        ? nested : { ...nested as OwnedRecord<MountOptions>, passiveStockArtwork: true });
     for (const child of node.children as NativeChildren) {
         const failure = mountChild(button, child, scope, childOptions, group, undefined, environment, flow, appearance);
         if (failure) return failure;
@@ -1742,6 +1753,40 @@ function mountElement(parent: Frame, node: UIElement, scope: RuntimeScope, optio
     return mountElementNow(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
 }
 
+function mountScrollOrSlot(parent: Frame, node: Element<"scrollview"> | Element<"slot">, scope: RuntimeScope,
+    options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment,
+    flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle): Failure | undefined {
+    switch (node.kind) {
+        case "scrollview": {
+            const scroll = mountScrollView(parent, scope, node.props, options);
+            const paint = createNativePaintState(node.props.style, environment);
+            const failure = placeFrame(scroll.frame, parent, node.props, scope, motion, false, flow, paint)
+                ?? scroll.failure ?? bindControlPaint(scroll.frame, node.props.style, paint, scope, options, motion, environment, liveStyle);
+            if (failure) return failure;
+            const logical = mountViewNode(scope, group, "scrollview", scroll.frame, node.props);
+            const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
+            const childOptions = childMountOptions(options, scroll.frame, scope, node.props.style, true);
+            return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
+                child => mountChild(scroll.content, child, scope, childOptions, logical, undefined, environment, undefined, appearance),
+                () => {
+                    scroll.notifyVisible();
+                    return attachRef(scope, node.props.ref, scroll.frame) ?? finishViewNode(scope, logical, node.props.nodeRef);
+                });
+        }
+        case "slot": {
+            const borrowed = options.borrowedSlot?.(parent, node.props.name);
+            if (borrowed !== undefined) return bindBorrowedSlot(parent, borrowed, scope, group, node.props, motion !== undefined);
+            const widget = options?.slot?.(parent, node.props.name, scope);
+            if (widget === undefined) {
+                if (node.props.optional === true) return;
+                return fail(`No native widget for slot '${node.props.name}'`);
+            }
+            return place(widget, parent, node.props, scope, motion, flow)
+                ?? finishViewNode(scope, mountViewNode(scope, group, "slot", widget, node.props), node.props.nodeRef);
+        }
+    }
+}
+
 function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
@@ -1777,11 +1822,11 @@ function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, op
             return value.ok && value.value === undefined ? defaults(name) : value;
         };
     const environment = "cssVars" in node.props ? extendStyleEnvironment(parentEnvironment, node.props.cssVars, isSecret) : parentEnvironment;
-    const media = node.mediaReads !== undefined || style?.mediaStyles !== undefined ? bindViewMedia(node, scope, options) : undefined;
+    const media = node.mediaReads !== undefined || needsMedia(style) ? bindViewMedia(node, scope, options) : undefined;
     if (media?.ok === false) return media;
     let liveStyle: ReadCssStyle | undefined;
     if (props && (style?.mediaStyles !== undefined || style?.styleTokens !== undefined && environment !== undefined)) {
-        const prepared = prepareCssStyle(scope, props, environment, node.kind === "frame", media?.value);
+        const prepared = prepareCssStyle(scope, props, environment, node.kind === "frame", media?.value, options.cssContainer);
         if (!prepared.ok) return prepared;
         liveStyle = prepared.value.read;
         style = prepared.value.props.style;
@@ -1841,33 +1886,9 @@ function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, op
             return bindFrameScale(frame, scope, node.props.nativeScale)
                 ?? mountFrame(frame, parent, node, scope, options, group, motion, environment, false, flow, typography, liveStyle);
         }
-        case "scrollview": {
-            const scroll = mountScrollView(parent, scope, node.props, options);
-            const paint = createNativePaintState(node.props.style, environment);
-            const failure = placeFrame(scroll.frame, parent, node.props, scope, motion, false, flow, paint)
-                ?? scroll.failure ?? bindControlPaint(scroll.frame, node.props.style, paint, scope, options, motion, environment, liveStyle);
-            if (failure) return failure;
-            const logical = mountViewNode(scope, group, "scrollview", scroll.frame, node.props);
-            const appearance = inheritTextStyle(typography, node.props.style, environment, paint, undefined, liveStyle);
-            const childOptions = options.media === undefined ? options : { ...options as OwnedRecord<MountOptions>, mediaContainer: scroll.frame };
-            return mountViewChildren(node.children as NativeChildren, scope, options.initialStages,
-                child => mountChild(scroll.content, child, scope, childOptions, logical, undefined, environment, undefined, appearance),
-                () => {
-                    scroll.notifyVisible();
-                    return attachRef(scope, node.props.ref, scroll.frame) ?? finishViewNode(scope, logical, node.props.nodeRef);
-                });
-        }
-        case "slot": {
-            const borrowed = options.borrowedSlot?.(parent, node.props.name);
-            if (borrowed !== undefined) return bindBorrowedSlot(parent, borrowed, scope, group, node.props, motion !== undefined);
-            const widget = options?.slot?.(parent, node.props.name, scope);
-            if (widget === undefined) {
-                if (node.props.optional === true) return;
-                return fail(`No native widget for slot '${node.props.name}'`);
-            }
-            return place(widget, parent, node.props, scope, motion, flow)
-                ?? finishViewNode(scope, mountViewNode(scope, group, "slot", widget, node.props), node.props.nodeRef);
-        }
+        case "scrollview":
+        case "slot":
+            return mountScrollOrSlot(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
         case "text": {
             const failure = mountText(parent, node, scope, options, group, motion, environment, flow, typography, liveStyle);
             if (failure === undefined && captureText && manualControl !== undefined) manualText.capture(manualControl.flush);
@@ -2408,12 +2429,12 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
         const scaleFailure = bindFrameScale(frame, rootScale === undefined ? owner : scope, rootScale ?? tree.props.nativeScale);
         if (scaleFailure !== undefined) return scaleFailure;
         const theme = extendStyleEnvironment(rootStyleEnvironment(options?.theme), tree.props.cssVars, isSecret);
-        const media = tree.mediaReads !== undefined || tree.props.style?.mediaStyles !== undefined
+        const media = tree.mediaReads !== undefined || needsMedia(tree.props.style)
             ? bindViewMedia(tree, owner, mountedOptions) : undefined;
         if (media?.ok === false) return media;
         let liveStyle: ReadCssStyle | undefined;
         if (tree.props.style?.mediaStyles !== undefined || tree.props.style?.styleTokens !== undefined && theme !== undefined) {
-            const styled = prepareCssStyle(owner, tree.props, theme, true, media?.value);
+            const styled = prepareCssStyle(owner, tree.props, theme, true, media?.value, mountedOptions.cssContainer);
             if (!styled.ok) return styled;
             tree = { ...tree as OwnedRecord<typeof tree>, props: styled.value.props };
             liveStyle = styled.value.read;
