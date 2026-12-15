@@ -7,6 +7,9 @@ import { api, isSecret, reveal, type SecretValue } from "./native";
 import { statusBarValue } from "./status-bar";
 import { useUnitOwnerChange } from "./unit-owner";
 
+// A target change and UNIT_TARGET can be delivered before the new model has streamed in.
+const portraitRetryDelay = 0.05;
+
 export interface UnitHealthSource {
     readonly token: string;
     readonly visible: ReadonlyRef<boolean>;
@@ -49,6 +52,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
     const parts: UnitParts = { scope, relative: parent !== undefined };
     const detailInterval = options?.detailInterval ?? 1;
     let nextDetails = 0;
+    let retryPortraitAt: number | undefined;
     const visible = ref(false);
     const revision = ref(0);
     const health = ref<StatusBarValue>(0);
@@ -69,6 +73,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
     function clear() {
         if (!visible.value) return;
         guid = undefined;
+        retryPortraitAt = undefined;
         visible.value = false;
         revision.value++;
         health.value = 0;
@@ -82,7 +87,11 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
     function bind(owner?: string) {
         guid = owner;
         revision.value++;
-        if (parent !== undefined) nextDetails = api.GetTime() + detailInterval;
+        if (parent !== undefined) {
+            const now = api.GetTime();
+            nextDetails = now + detailInterval;
+            if (parts.portrait !== undefined) retryPortraitAt = now + portraitRetryDelay;
+        }
         options?.onBind?.();
         parts.power?.refresh(true);
         refreshDetails(parts, true);
@@ -118,7 +127,13 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         const details = now >= nextDetails;
         if (details) {
             nextDetails = now + detailInterval;
+            retryPortraitAt = undefined;
             refreshDetails(parts, true);
+        } else if (retryPortraitAt !== undefined && now >= retryPortraitAt) {
+            // SetPortraitTexture can succeed with a blank texture. Retry only the portrait
+            // once on the existing relative clock, after verifying the current owner.
+            retryPortraitAt = undefined;
+            parts.portrait?.refresh(true);
         }
         options?.onPoll?.(now, current === undefined, details);
         parts.power?.poll(current === undefined, details);
