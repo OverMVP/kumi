@@ -33,7 +33,7 @@ Rules for every component:
 
 ```tsx
 <span value="Ready" />
-<span value={message} />
+<span value={message} opacity={active.value ? 1 : 0.5} />
 <span value={computed(() => String(count.value) + " left")} />
 ```
 

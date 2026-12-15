@@ -1,0 +1,40 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, join, relative } from "node:path";
+import { createHash } from "node:crypto";
+
+/** Per-entry files keep separate plugin compilations independent. Never include report data in the IR. */
+export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
+    const sites = [];
+    const modules = new Map();
+    const local = path => relative(root, path).replaceAll("\\", "/");
+    function record(node, plan, reason) {
+        const file = node.getSourceFile();
+        const module = local(file.fileName);
+        const tag = node.tagName;
+        const ref = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag);
+        const symbol = ref && ref.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(ref) : ref;
+        const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+        const path = plan ? plan.plain ? "direct" : "specialized" : "generic";
+        let summary = modules.get(module);
+        if (!summary) {
+            summary = { direct: 0, specialized: 0, generic: 0, reasons: {} };
+            modules.set(module, summary);
+        }
+        const source = sourceSites.get(file.fileName)?.[summary.direct + summary.specialized + summary.generic];
+        const original = source?.tag === tag.getText(file);
+        const position = original ? source : file.getLineAndCharacterOfPosition(node.getStart(file));
+        summary[path]++;
+        if (reason) summary.reasons[reason] = (summary.reasons[reason] ?? 0) + 1;
+        sites.push({ module, line: position.line + 1, column: position.character + 1,
+            tag: tag.getText(file), symbol: symbol?.name, transformedLocation: original ? undefined : true,
+            declaration: declaration && local(declaration.getSourceFile().fileName),
+            path, helper: plan?.spec.helper, checks: plan?.checks, reason });
+    }
+    function write() {
+        mkdirSync(directory, { recursive: true });
+        const suffix = createHash("sha256").update(local(entry)).digest("hex").slice(0, 10);
+        writeFileSync(join(directory, basename(entry) + "-" + suffix + ".json"),
+            JSON.stringify({ entry: local(entry), modules: Object.fromEntries(modules), sites }, null, 2) + "\n");
+    }
+    return { record, write };
+}

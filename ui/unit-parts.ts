@@ -1,6 +1,5 @@
 import { attachMediaReads, fallbackLeaf, finishLeaf, leafProps, markMediaReads } from "./native-leaf";
-import type { OwnedRecord } from "../src/owned-collections";
-import { createElement, type NativeIntrinsicElements, type UIElement, type ElementRef } from "../src/elements";
+import type { NativeIntrinsicElements, UIElement, ElementRef } from "../src/elements";
 import { watch } from "../src/reactive-scope";
 import { derived } from "../src/reactivity";
 import { paintRaidMarker, raidMarkerTexture } from "../wow/raid-marker";
@@ -40,7 +39,12 @@ export interface UnitPowerTextProps extends Omit<NativeIntrinsicElements["text"]
 
 /** Custom formatters only receive readable numbers. The bar still accepts opaque readings. */
 export function UnitPowerText(input: UnitPowerTextProps) {
-    const { unit, enabled, format, ...props } = input as OwnedRecord<UnitPowerTextProps>;
+    return unitPowerText(input);
+}
+
+function unitPowerText(input: UnitPowerTextProps, plain?: boolean) {
+    const { unit, enabled, format } = input;
+    const props = leafProps(input, "unit", plain, "enabled", "format");
     const resource = useUnitPower(unit);
     const label: NativeIntrinsicElements["text"] = props;
     label.value = derived(() => {
@@ -49,7 +53,7 @@ export function UnitPowerText(input: UnitPowerTextProps) {
         if (typeof value !== "number") return "";
         return format === undefined ? String(value) : format(value);
     });
-    return createElement("text", label);
+    return finishLeaf("text", label, plain);
 }
 
 export interface UnitNameProps extends Omit<
@@ -167,9 +171,10 @@ function unitRaidMarker(input: UnitRaidMarkerProps, plain?: boolean) {
 }
 
 /** @internal Fresh props from a verified SDK import. */
-export function jsxUnitPart(component: unknown, props: UnitPowerProps | UnitNameProps | UnitPortraitProps | UnitRaidMarkerProps, plain: boolean): UIElement {
+export function jsxUnitPart(component: unknown, props: UnitPowerProps | UnitPowerTextProps | UnitNameProps | UnitPortraitProps | UnitRaidMarkerProps, plain: boolean): UIElement {
     const mark = markMediaReads();
     if (component === UnitPower) return attachMediaReads(unitPower(props as UnitPowerProps, plain), mark);
+    if (component === UnitPowerText) return attachMediaReads(unitPowerText(props as UnitPowerTextProps, plain), mark);
     if (component === UnitName) return attachMediaReads(unitName(props as UnitNameProps, plain), mark);
     if (component === UnitPortrait) return attachMediaReads(unitPortrait(props as UnitPortraitProps, plain), mark);
     if (component === UnitRaidMarker) return attachMediaReads(unitRaidMarker(props as UnitRaidMarkerProps, plain), mark);

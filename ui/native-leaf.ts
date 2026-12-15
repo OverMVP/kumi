@@ -4,12 +4,14 @@ import type { OwnedRecord } from "../src/owned-collections";
 
 /** Reuse the compiler's fresh leaf props. Called functions and dynamic JSX keep
  * their borrowed inputs. No component registry or extra scope per instance. */
-export function leafProps<Props extends object>(input: Props, source: string, plain?: boolean, extra?: string, second?: string): Props {
+export function leafProps<Props extends object>(input: Props, source: string, plain?: boolean,
+    extra?: string, second?: string, third?: string): Props {
     const props = plain !== undefined ? input : { ...input as OwnedRecord<Props> };
     const fields = props as Record<string, unknown>;
     fields[source] = undefined;
     if (extra !== undefined) fields[extra] = undefined;
     if (second !== undefined) fields[second] = undefined;
+    if (third !== undefined) fields[third] = undefined;
     if (plain !== undefined) fields.children = [];
     return props;
 }

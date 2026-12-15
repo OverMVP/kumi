@@ -12,7 +12,7 @@ Keep tooling imports here; these files are outside the addon's Lua input.
 | `release-devtools` | error | Release main and configured plugin graphs. Dev entry-only imports and type contracts are allowed. Run `kumi check` after changing config to refresh plugin entries. |
 | `css-layout` | error | Proven fixed own-container geometry. Ordinary JSX layout belongs in CSS modules. |
 | `native-button-view` | error | Proven non-button roots returned from SDK native button `view` functions. Unknown custom components are not guessed. |
-| `reactive-jsx` | error | The SDK's existing KUMI001 analyzer, once per TypeScript program, including imported row components. |
+| `reactive-jsx` | error | KUMI001 checks eager reads across the program. Typed scalar bindings like `opacity={active.value ? 1 : 0.5}` stay reactive. Use an explicit getter for calls or nested paths. |
 | `ref-shape-test` | error | Shape/array tests on known refs. Use `isRef`; inspecting the ref's contents remains legal. |
 | `retained-job-key` | error | Fresh object/array/new keys in actual retained frame scheduler jobs. |
 | `unused-source` | error | Discarded or unread `useNow`/`useScreenSize` results. Effect and event hooks remain legal. |

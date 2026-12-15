@@ -46,11 +46,20 @@ A comparison you pass to a computed value replaces the comparison of its scope. 
 
 ### Bindings in JSX
 
-A native prop takes a ref, a computed value or a getter. A getter is the lightest: the binding runs it on each update and keeps no separate cache.
+A native prop takes a ref, a computed value or a getter. In a Kumi addon build, a simple scalar expression on a typed binding can read a ref directly.
 
 ```tsx
-<texture width={() => size.value} src={() => icon.value} />
+const active = ref(true);
+const size = ref(24);
+const panel = <div opacity={active.value ? 1 : 0.5} width={size} />;
+const icon = <texture shown={active.value} src={123} />;
 ```
+
+`shown={active.value}` forwards the ref when its type fits. The conditional becomes a lazy getter without a separate cache. Only the branch that runs supplies dependencies. Disposal releases the binding. Reading a ref into a local number during setup still takes a snapshot.
+
+The compiler accepts scalar `opacity`, `shown`, `width`, `height`, `nativeScale`, `fontSize`, `value`, `color`, `src`, `nativeDesaturated`, `disabled`, `checked`, `min` and `max` when the expected type accepts a matching Kumi ref. This includes styled components with a matching `Binding<T>` prop. Use local constant refs or stable parameters, literals, arithmetic, comparisons, boolean operators and conditionals. Plain data objects keep ordinary JavaScript semantics.
+
+Use an explicit getter for calls, nested property paths, mutable sources or spread attributes. For example, write `value={() => formatMoney(gold.value)}` on a native label. Pass `derived(() => formatMoney(gold.value))` to a component expecting a binding. Event handlers, keys and plain scalar props retain their own contracts.
 
 The compiler turns an inline `computed(() => ...)` in a JSX attribute into a getter ref (`derived`) when the attribute also takes the plain value, so existing code gets the saving without changes. A computed kept in a variable stays a computed: its cache is shared by every reader. Use `derived(() => ...)` to pass a getter where a component expects a ref.
 

@@ -12,6 +12,8 @@ const workspaceRoot = realpathSync(workspace);
 const sdkRoot = realpathSync(sdk);
 const { nativeLeaves } = await import(pathToFileURL(resolve(sdkRoot, "builder/native-jsx.mjs")).href);
 const nativeCalls = new WeakMap();
+const reportDir = process.env.KUMI_JSX_REPORT;
+const sourceSites = reportDir ? new Map() : undefined;
 const entryPath = realpathSync(entry);
 // SDK fixtures compile like an addon. Their ambient `declare` mocks bind to Lua globals.
 const testMode = mode === "test";
@@ -88,6 +90,20 @@ async function checkedProgram() {
     }
     const original = ts.createProgram(paths, options, host);
     diagnostics(ts.getPreEmitDiagnostics(original));
+    if (sourceSites) {
+        for (const file of original.getSourceFiles()) {
+            if (!file.fileName.endsWith(".tsx")) continue;
+            const sites = [];
+            function visit(node) {
+                if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+                    sites.push({ tag: node.tagName.getText(file), ...file.getLineAndCharacterOfPosition(node.getStart(file)) });
+                }
+                ts.forEachChild(node, visit);
+            }
+            visit(file);
+            sourceSites.set(file.fileName, sites);
+        }
+    }
     const candidates = original.getSourceFiles().filter(file => !file.isDeclarationFile && compilerOwnsPath(file.fileName)
         && (file.text.includes("@") || file.text.includes("secureSnippet") || file.fileName.endsWith(".tsx"))).map(file => file.fileName);
     if (!candidates.length) return original;
@@ -2265,6 +2281,14 @@ function jsx(node) {
     }
     const leaf = nativeCalls.get(node);
     if (leaf !== undefined) {
+        if (leaf.kind) {
+            emit("call", 2 + leaf.checks.length);
+            emit("ref", leaf.helper);
+            emit("string", text(leaf.kind));
+            jsxProps(opening.attributes.properties);
+            for (const name of leaf.checks) emit("string", text(name));
+            return;
+        }
         emit("call", 3);
         emit("ref", leaf.helper);
         expression(opening.tagName);
@@ -3741,18 +3765,27 @@ async function visit(file, origin) {
             emit(operation, fragments ? identifier(name) : name, ...operands);
         }
         const factory = kumiJsxFactories.get(file.fileName)?.factory ?? jsxPragma(file, "jsx", "factory") ?? options.jsxFactory;
-        const leaves = nativeLeaves(ts, checker, file, factory, declaration =>
-            relative(sdkRoot, realpathSync(declaration.getSourceFile().fileName)).replaceAll("\\", "/"));
+        const sdkPaths = new Map();
+        function sdkPath(declaration) {
+            const source = declaration.getSourceFile().fileName;
+            if (!sdkPaths.has(source)) sdkPaths.set(source, relative(sdkRoot, realpathSync(source)).replaceAll("\\", "/"));
+            return sdkPaths.get(source);
+        }
+        const leafIds = new Map();
+        const leaves = nativeLeaves(ts, checker, file, factory, sdkPath, report, spec => {
+            if (!leafIds.has(spec.file)) leafIds.set(spec.file, ids.get(realpathSync(resolve(sdkRoot, spec.file))));
+            return leafIds.get(spec.file) !== undefined;
+        });
         const helpers = new Map();
-        for (const [node, { spec, plain }] of leaves) {
-            const id = ids.get(realpathSync(resolve(sdkRoot, spec.file)));
+        for (const [node, { spec, plain, kind, checks }] of leaves) {
+            const id = leafIds.get(spec.file);
             if (id === undefined) continue;
             if (!helpers.has(spec)) {
                 const name = `b${++unique}`;
                 emit("import", name, id, text(spec.helper));
                 helpers.set(spec, name);
             }
-            nativeCalls.set(node, { helper: helpers.get(spec), plain });
+            nativeCalls.set(node, { helper: helpers.get(spec), plain, kind, checks });
         }
         for (const [name, forward] of forwarded) emit("re-export", text(name), ...forward);
         for (const node of file.statements) {
@@ -3842,6 +3875,9 @@ async function visit(file, origin) {
     return id;
 }
 
+const report = reportDir
+    ? (await import(pathToFileURL(resolve(sdkRoot, "builder/jsx-report.mjs")).href)).jsxReport(ts, checker, workspaceRoot, entryPath, reportDir, sourceSites)
+    : undefined;
 const file = program.getSourceFile(entry);
 const platform = addon && program.getSourceFile(addonPlatform);
 const ui = platform && checker.resolveName("UI", platform, ts.SymbolFlags.Value, false);
@@ -3855,4 +3891,5 @@ if (addonBinding(ui) === "addonUi") {
     }
 }
 emit("entry", await visit(file, file));
+report?.write();
 process.stdout.write(records.join("\n") + "\n");

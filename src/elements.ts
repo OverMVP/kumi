@@ -525,6 +525,28 @@ function wrapGetters(props: Record<string, unknown>) {
     }
 }
 
+function wrapGetter(props: Record<string, unknown>, key: string) {
+    const value = props[key];
+    if (typeof value === "function") props[key] = derived(value as (this: void) => unknown);
+}
+
+/** @internal The compiler supplies a fresh props object and only the possible getter names.
+ * The ordinary createElement path still owns children, keyed nodes and borrowed inputs. */
+export function jsxNativeLeaf(this: void, kind: "text" | "image" | "texture" | "statusbar" | "cooldown" | "frame",
+    input: Record<string, unknown>, first?: string, second?: string, third?: string): UIElement {
+    if (first !== undefined) wrapGetter(input, first);
+    if (second !== undefined) wrapGetter(input, second);
+    if (third !== undefined) wrapGetter(input, third);
+    if (kind === "text" && input.value === undefined) input.value = "";
+    const props = input as { className?: ClassNames; style?: NativeStyle };
+    if (props.className !== undefined && typeof props.className !== "string") {
+        const resolved = resolveStyleClasses(props.className, props.style);
+        props.style = resolved.style;
+        props.className = resolved.className;
+    }
+    return { kind, props: input, children: [] } as UIElement;
+}
+
 export function createElement<K extends IntrinsicTag>(
     this: void, component: K, props: IntrinsicElements[K] | (K extends NativeTag ? undefined : never), ...children: UINode[]
 ): Element<IntrinsicKind<K>>;

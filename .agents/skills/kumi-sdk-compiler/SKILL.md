@@ -16,6 +16,8 @@ description: Change Kumi's TypeScript-to-Lua compiler - the frontend in builder/
 
 ## Workflow
 
+For JSX binding changes keep `builder/jsx-bindings.mjs` shared by diagnostics and lowering. Validate a typed conditional, a plain scalar prop, an ordinary object, a callback and a foreign factory. For native leaves compare the getter keys with `src/elements.ts`. Set `KUMI_JSX_REPORT` to a separate directory to inspect symbols, helpers and fallback reasons, then compare generated Lua with reporting disabled.
+
 For allocation changes edit `builder/allocation-diagnostics.mjs`, shared by the frontend and typed ESLint. Keep `directRestUse` aligned with Lua lowering. Test both direct tail forwarding and a read that forces packing. Verify diagnostic code, location and severity on an annotated function and leave unannotated code alone. Check an identically named user method before treating a library operation as allocating.
 
 Run `npm run test:unit` and `npm run test:performance`. Inspect the emitted forwarding call in `build/native-tests/forwarding.lua`. Update `docs/rules.md` and the starter lint guide when changing diagnostics.
