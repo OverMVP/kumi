@@ -5,6 +5,8 @@ const intrinsic = { file: "src/elements.ts", helper: "jsxNativeLeaf" };
 const frame = { file: intrinsic.file, helper: "jsxNativeFrame" };
 const component = { file: intrinsic.file, helper: "jsxComponent" };
 const childrenHelper = { file: intrinsic.file, helper: "jsxChildren" };
+const wideChildren = { file: intrinsic.file, helper: "jsxWideChildren" };
+const button = { file: intrinsic.file, helper: "jsxNativeButton" };
 const tags = new Map(["text", "texture", "image", "cooldown", "statusbar", "frame"].map(kind => [kind, kind]));
 tags.set("span", "text");
 tags.set("div", "frame");
@@ -60,22 +62,31 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked
         const member = ts.isPropertyAccessExpression(tag);
         const owner = member ? tag.expression : tag;
         if (!ts.isIdentifier(owner)) return "local";
-        const kind = !member ? tags.get(owner.text) : undefined;
+        const attrs = node.attributes.properties;
+        let kind = !member ? tags.get(owner.text) : undefined;
         const container = ts.isJsxOpeningElement(node);
+        if (!member && owner.text === "button" && attrs.some(attr => ts.isJsxAttribute(attr)
+            && attr.name.text === "unstyled" && !attr.initializer)) kind = "button";
+        if (!member && owner.text === "input" && !container && attrs.some(attr => ts.isJsxAttribute(attr)
+            && attr.name.text === "type" && attr.initializer && ts.isStringLiteral(attr.initializer)
+            && attr.initializer.text === "text")) kind = "editbox";
         const dynamic = container && !denseChildren(ts, node);
-        if (container && kind && kind !== "frame") return "children";
+        let normalizer;
+        if (container && kind && kind !== "frame" && kind !== "button") return "children";
         if (dynamic) {
             const children = node.parent.children;
-            if (children.length > 12 || children.some(child => ts.isJsxExpression(child)
+            if (children.some(child => ts.isJsxExpression(child)
                 && (child.dotDotDotToken || mayBeGetter(ts, checker, child)))) return "children";
             const count = children.filter(child => ts.isJsxExpression(child) ? !!child.expression
                 : !ts.isJsxText(child) || !child.containsOnlyTriviaWhiteSpaces || !/[\r\n]/u.test(child.text)).length;
-            if (!count || count > 6) return "children";
+            if (!count || count > 12) return "children";
+            normalizer = count > 6 ? wideChildren : childrenHelper;
         }
         const local = !kind && checker.getSymbolAtLocation(owner);
         const symbol = local && imported(local);
         const registered = leaves.get(symbol?.name);
         let spec = kind ? (container ? frame : intrinsic) : undefined;
+        if (container && kind === "button") spec = button;
         if (!container && registered && symbol.valueDeclaration && sdkPath(symbol.valueDeclaration) === registered.file
             && (member ? registered.parts?.includes(tag.name.text) : !registered.parts)) {
             spec = registered;
@@ -114,17 +125,16 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked
         if (!input) return "missing-source";
         if (kind && checks.length > 3) return "dynamic-props";
         if (!linked(spec)) return "unlinked";
-        const attrs = node.attributes.properties;
         const css = kind && attrs.find(attr => attr.name.text === "className");
         const style = css && !attrs.some(attr => attr.name.text === "style") && stylePlan(css);
-        const literal = !!kind && !keyed && !dynamic && !checks.length && (!css || style || css.initializer && ts.isStringLiteral(css.initializer))
+        const literal = !!kind && kind !== "button" && !keyed && !dynamic && !checks.length && (!css || style || css.initializer && ts.isStringLiteral(css.initializer))
             && (kind !== "text" || attrs.some(attr => attr.name.text === "value" && attr.initializer && ts.isStringLiteral(attr.initializer)))
             && (!container || node.parent.children.every(child => {
                 const childTag = (ts.isJsxElement(child) ? child.openingElement : child).tagName;
                 return !childTag || ts.isIdentifier(childTag) && tags.has(childTag.text);
             }));
         calls.set(node, { spec, plain: !checks.length, kind, checks, literal, style: style || undefined,
-            keyed, spread, dynamic: dynamic ? childrenHelper : undefined });
+            keyed, spread, dynamic: normalizer });
     }
     function walk(node) {
         if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {

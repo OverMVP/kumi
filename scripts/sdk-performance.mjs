@@ -24,6 +24,11 @@ const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tes
 if (status !== 0) process.exitCode = status;
 else {
     const hot = readFileSync(join(output, "compiler-hot.lua"), "utf8");
+    assert.match(hot, /\(arrays\.search\)\(v_\w+, "party2", 2, "name"\)/, "Share stable record searches");
+    const membership = hot.slice(hot.lastIndexOf('["jsxWideChildren"]'), hot.lastIndexOf('"membership"'));
+    assert.match(membership, /for __op\d+ = 1, #__op\d+ do/, "Keep direct unit membership inline");
+    assert.match(hot, /modules\[\d+\]\["jsxWideChildren"\]/);
+    assert.match(hot, /modules\[\d+\]\["jsxNativeButton"\]/);
     const handler = hot.slice(hot.lastIndexOf('("UNIT_NAME_UPDATE", function'), hot.indexOf('"Forward direct scalar refs"'));
     assert.match(handler, /do \(v_\w+\)\(v_\w+\) end/, "Reuse the owner callback");
     assert.match(handler, /do \(v_\w+\)\(function\(/, "Keep the per-event payload capture");
