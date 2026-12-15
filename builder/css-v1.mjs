@@ -3,7 +3,8 @@ import { sdkDataModule } from "./sdk-data.mjs";
 import { areaName, gridAreas } from "./grid-areas.mjs";
 import { lengthMath } from "./css-math.mjs";
 import { colorMix } from "./css-colors.mjs";
-import { parseLinearGradient, parseMaskGradient } from "./css-gradients.mjs";
+import { parseLinearGradient } from "./css-gradients.mjs";
+import { clipShape, rasterGradient } from "./css-raster.mjs";
 import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
 // These are the radii with shipped fill and outline textures.
@@ -366,18 +367,24 @@ export function compileCssDeclarations(declarations, {
             if (parts.length === 1 && ["wrap", "nowrap"].includes(parts[0])) parts.unshift("row");
             return declare("flex-direction", parts[0]) && declare("flex-wrap", parts[1] ?? "nowrap");
         }
-        if (property === "mask-image") {
-            const value = parseTexturePath(source) ?? parseMaskGradient(source, input => gradientColor.parse(input));
+        if (property === "mask-image" || property === "clip-path") {
+            if (output.maskImage) throw new Error("Use one mask-image or clip-path per texture");
+            const shape = property === "clip-path" ? clipShape(source) : undefined;
+            const value = property === "mask-image" ? parseTexturePath(source) ?? rasterGradient(source, gradientColor.parse, true)
+                : shape ? { raster: shape } : undefined;
             if (value === undefined) return false;
             write(["maskImage"], { value });
             return true;
         }
-        if (property === "background-image" && source.startsWith("linear-gradient(")) {
+        if (property === "background-image" && /^(linear|radial)-gradient\(/.test(source)) {
             const value = parseLinearGradient(source, input => {
                 const stop = bind(input, gradientColor, tokens);
-                if (stop === undefined) return;
+                if (stop === undefined || stop.mix || stop.token === "--kumi-current-color") return;
                 if (stop.token === undefined) return stop.value;
                 return `var(${stop.token}, ${stop.fallbackExpression ?? stop.value})`;
+            }) ?? rasterGradient(source, text => {
+                const color = bind(text, gradientColor, tokens);
+                return color?.token === undefined ? color?.value : undefined;
             });
             if (value === undefined) return false;
             write(["backgroundImage"], { value });

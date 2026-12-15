@@ -159,7 +159,7 @@ test("accepts a single quoted local URL or atlas using the same grammar in base 
             'url("textures/../tab.tga")', 'url("textures/%2e%2e/tab.tga")', 'url("textures\\..\\tab.tga")',
             'url("textures//tab.tga")', 'url("tab.tga?query")', 'url("tab.tga#fragment")', 'url("tab.tga"), atlas(other)',
             'url("tab.tga") center', 'url("")', "url(tab.tga)", "atlas()", 'atlas("x/y")', 'atlas("x y")',
-            "linear-gradient(45deg, #123456, #ffffff)", "none",
+            "linear-gradient(45px, #123456, #ffffff)", "none",
         ]) assert.throws(() => single("background-image", value, { state }), /Invalid value for background-image/, value);
     }
 });
@@ -174,20 +174,18 @@ test("compiles cardinal background gradients with live color stop variables", ()
     assert.deepEqual(single("background-image", "linear-gradient(black, white)"), {
         backgroundImage: { gradient: { axis: "VERTICAL", min: "#ffffff", max: "#000000" } },
     });
-    for (const source of ["linear-gradient(black)", "linear-gradient(black, white, black)",
-        "linear-gradient(black 25%, white)", "linear-gradient(var(--missing), white)"]) {
+    for (const source of ["linear-gradient(black)", "linear-gradient(black 101%, white)",
+        "linear-gradient(black -25%, white)", "linear-gradient(var(--missing), white)"]) {
         assert.throws(() => single("background-image", source), /Invalid value for|Unknown token/);
     }
 });
 
 test("compiles static alpha masks with CSS percentage stop placement", () => {
     assert.deepEqual(single("mask-image", 'url("Assets/Art/Moon.tga")'), { maskImage: { path: "Assets/Art/Moon.tga" } });
-    assert.deepEqual(single("mask-image", "linear-gradient(to bottom, transparent, black 22%, white, black 86%, transparent)"), {
-        maskImage: { gradient: { axis: "VERTICAL", reverse: true, stops: [
-            { position: 0, alpha: 0 }, { position: 0.22, alpha: 255 }, { position: 0.54, alpha: 255 },
-            { position: 0.86, alpha: 255 }, { position: 1, alpha: 0 },
-        ] } },
-    });
+    const mask = single("mask-image", "linear-gradient(to bottom, transparent, black 22%, white, black 86%, transparent)");
+    assert.equal(mask.maskImage.raster.angle, 180);
+    assert.deepEqual(mask.maskImage.raster.stops.map(stop => [stop.position, stop.alpha]),
+        [[0, 0], [0.22, 255], [0.54, 255], [0.86, 255], [1, 0]]);
     for (const source of ['url("../outside.tga")', "linear-gradient(black 120%, white)", "linear-gradient(black)", "atlas(Moon)"]) {
         assert.throws(() => single("mask-image", source), /Invalid value for mask-image/);
     }
