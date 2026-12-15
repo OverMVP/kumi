@@ -26,6 +26,7 @@ import { readCssColor } from "./css-color";
 import { mountImageMask } from "./css-image-mask";
 import { bindEditTextAlign, bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
 import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurface } from "./css-box";
+import { mountDecorations } from "./css-decorations";
 import type { CssSurfaceOptions } from "./css-surfaces";
 import { prepareDropdownArt } from "./dropdown-art";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
@@ -661,6 +662,10 @@ function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaint
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor,
     nativeRoundedArt?: true, buttonTiming?: ButtonPaintTiming) {
     if (nativeRoundedArt === true && style === undefined) return fail("Native rounded art requires CSS surface styles");
+    if (style && (style.boxShadow || style.outline || style.borderImage || style.cornerStroke)) {
+        const failure = mountDecorations(scope, frame, style, liveStyle, paint);
+        if (failure) return failure;
+    }
     if (style?.overflow === "hidden") {
         if (typeof frame.SetClipsChildren !== "function") return fail("CSS overflow hidden requires native clipping");
         frame.SetClipsChildren(true);

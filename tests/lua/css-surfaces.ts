@@ -7,6 +7,11 @@ import { api, type LuaMultiReturn } from "../../wow/native";
 import type { RGBA } from "../../utils/colors";
 import { protect } from "../../wow/protect";
 import { createRoundedTextures } from "../../wow/rounded-texture";
+import { mountDecorations } from "../../wow/css-decorations";
+import { ref } from "../../src/reactivity";
+import type { NativeStyle } from "../../src/elements";
+import type { FrameStep } from "../../src/frame-scheduler";
+declare function loadstring(this: void, source: string): (this: void) => void;
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -147,6 +152,41 @@ class NativeFrame {
 const runtime = createRuntime(() => () => undefined, undefined, protect);
 const scope = runtime.scope();
 const frame = new NativeFrame();
+function decorations() {
+    const host = new NativeFrame();
+    let flush: FrameStep | undefined;
+    const owner = createRuntime(() => () => undefined, undefined, protect, { driver: {
+        start(step) { flush = step; return () => { flush = undefined; }; },
+    } }).scope();
+    const live = ref<NativeStyle>({ outline: { width: 2, color: "#00ff00" }, outlineOffset: -2 });
+    check(mountDecorations(owner, host.native(), live.value, () => live.value) === undefined, "Mount plate outline");
+    const top = host.textures[0], left = host.textures[2];
+    check(host.textures.length === 4 && top.points[0].x === 0 && top.points[1].y === -2
+        && left.points[0].y === -2 && left.points[1].y === 2, "Outline covers four sides without overlapping corners");
+    const geometry = host.geometry;
+    live.value = { outline: { width: 2, color: "#ff0000" }, outlineOffset: -2 };
+    flush?.();
+    check(top.tint?.[0] === 1 && left.tint?.[1] === 0 && geometry === host.geometry, "Threat changes tint without touching anchors");
+    live.value = { outline: { width: 3, color: "#ff0000" }, outlineOffset: -3 };
+    flush?.();
+    check(host.textures.length === 4 && top.points[1].y === -3 && left.points[1].y === 3, "Target reuses the same strips");
+    owner.dispose();
+    check(!top.shown && !left.shown, "Plate disposal hides all strips");
+    loadstring("Enum = { UITextureSliceMode = { Stretched = 1 } }")();
+    const sliced = new NativeFrame();
+    const slices = runtime.scope();
+    get(createCssSurface(slices, sliced.native(), { color: true, cornerMask: { path: "round-top", slice: 7 } }));
+    check(sliced.textures[0].mask?.margin === 7 && sliced.masks[0].stretched === 1, "Asymmetric corner mask stays sliced on resize");
+    check(mountDecorations(slices, sliced.native(), {
+        boxShadow: { pad: 14, color: "#00000080", image: { path: "shadow", slice: 19 } },
+        borderImage: { path: "edge", slice: 6 },
+    }) === undefined, "Mount sliced border and shadow");
+    check(sliced.textures[1].layer === "BACKGROUND" && sliced.textures[1].points[0].x === -14
+        && sliced.textures[2].margin === 6 && sliced.textures[2].layer === "OVERLAY", "Shadow expands outside border");
+    slices.dispose();
+    check(sliced.textures[0].mask === undefined && !sliced.textures[1].shown, "Dispose masks and sliced regions");
+}
+decorations();
 const registry = createRoundedTextures({
     radii: [2, 4, 8],
     fallback: () => "fallback",

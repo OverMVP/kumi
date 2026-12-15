@@ -44,7 +44,18 @@ export interface CssTokenRecipe {
     readonly values?: readonly (string | number)[];
 }
 
+export interface CssSlice {
+    readonly path: string;
+    readonly slice: number;
+}
+
 export interface CssV1Style {
+    outline?: { width: number; color: string; image?: CssSlice };
+    outlineOffset?: LayoutLength;
+    borderImage?: CssSlice;
+    cornerMask?: CssSlice;
+    cornerStroke?: CssSlice;
+    boxShadow?: { pad: number; image: CssSlice; color: string };
     /** `static` (default), `relative` (shifted after layout) or `absolute` (out of flow, in the containing block). */
     position?: LayoutPosition;
     top?: Binding<LayoutLength>;
