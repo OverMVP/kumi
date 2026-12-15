@@ -93,7 +93,7 @@ const mediaProperties = new Set([
     "top", "right", "bottom", "left", "padding", "margin", "gap", "row-gap", "column-gap", "flex-grow", "flex-shrink",
     "flex-basis", "flex-direction", "justify-content", "align-items", "align-self", "justify-items", "grid-template-columns",
     "grid-template-rows", "grid-column", "grid-row", "grid-auto-rows", "align-content", "justify-self", "place-items",
-    "place-self", "flex", "flex-wrap", "flex-flow",
+    "place-self", "flex", "flex-wrap", "flex-flow", "order", "aspect-ratio", "grid-template-areas", "grid-area",
 ]);
 
 export function assertMediaProperties(declarations) {

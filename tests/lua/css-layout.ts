@@ -298,6 +298,42 @@ function gridAndPosition() {
     value(mounted.dispose());
 }
 
+function hudFlow() {
+    const test = fixture();
+    const width = ref(100);
+    const order = ref(1);
+    const direction = ref<"row-reverse" | "column-reverse">("row-reverse");
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width, height: 48, style: {
+            display: "grid", gridTemplateColumns: "1fr 30px", gridTemplateRows: "24px 24px",
+            gridTemplateAreas: { columns: 2, rows: 2, slots: {
+                rail: { column: 0, row: 0, span: 1, rowSpan: 2 },
+                icon: { column: 1, row: 0, span: 1, rowSpan: 1 },
+            } },
+        } },
+        createElement("div", { ref: test.capture("icon"), style: { gridArea: "icon", width: "60%", aspectRatio: 1 } }),
+        createElement("div", { ref: test.capture("rail"), style: {
+            display: "flex", flexDirection: direction, gridArea: "rail", gap: 2,
+        } },
+        createElement("div", { ref: test.capture("a"), style: { height: 10, aspectRatio: 2, order } }),
+        createElement("div", { ref: test.capture("b"), width: 15, height: 12 })))));
+    test.drain();
+    const root = test.get("root");
+    const rail = test.get("rail");
+    rect(rail, root, 0, 0, 70, 48, "Grid rail spans both rows");
+    rect(test.get("icon"), root, 70, 0, 18, 18, "Square sized from grid cell width");
+    rect(test.get("b"), rail, 55, 0, 15, 12, "Reverse rail starts at the right");
+    rect(test.get("a"), rail, 33, 0, 20, 10, "Order and aspect ratio from height");
+    order.value = -1;
+    direction.value = "column-reverse";
+    width.value = 140;
+    test.drain();
+    rect(test.get("a"), rail, 0, 38, 20, 10, "Live order change keeps native identity");
+    rect(test.get("b"), rail, 0, 24, 15, 12, "Column reverse runs upwards");
+    rect(test.get("icon"), root, 110, 0, 18, 18, "Area follows resize");
+    value(mounted.dispose());
+}
+
 function trackerGrid() {
     const test = fixture();
     const columns = ref("repeat(3, minmax(0, 1fr))");
@@ -506,6 +542,9 @@ function absoluteImagesWithOneStretchedAxis() {
     }), createElement("image", {
         src: { path: "Icon", width: 6, height: 12 }, width: 3,
         style: { position: "absolute", left: 9, top: 5, height: "auto" }, ref: test.capture("intrinsic"),
+    }), createElement("image", {
+        src: { path: "Icon", width: 6, height: 12 }, ref: test.capture("square"),
+        style: { position: "absolute", left: 4, top: 7, width: "10%", height: "auto", aspectRatio: 1 },
     }))));
     test.drain();
     const root = test.get("root");
@@ -515,11 +554,13 @@ function absoluteImagesWithOneStretchedAxis() {
     rect(horizontal, root, 5, 114, 188, 2, "Horizontal image uses both insets and a fixed height");
     rect(test.get("fill"), root, 0, 0, 200, 120, "An absolute image can still fill both axes");
     rect(test.get("intrinsic"), root, 9, 5, 3, 6, "An intrinsic aspect ratio still determines auto height");
+    rect(test.get("square"), root, 4, 7, 20, 20, "Explicit ratio overrides the image's natural ratio");
     const allocated = test.metrics.created;
     width.value = 240;
     height.value = 160;
     test.drain();
     rect(vertical, root, 233, 6, 3, 146, "Vertical image follows the resized parent");
+    rect(test.get("square"), root, 4, 7, 24, 24, "Aspect ratio follows the resized parent");
     rect(horizontal, root, 5, 154, 228, 2, "Horizontal image follows the resized parent");
     check(test.metrics.created === allocated, "Resizing an inset image keeps its native region");
     test.idle();
@@ -594,6 +635,7 @@ viewLabel();
 gridAndPosition();
 gridLines();
 trackerGrid();
+hudFlow();
 nativeSizePairs();
 directKeyedButtons();
 clippingAndManualContent();

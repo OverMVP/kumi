@@ -20,7 +20,9 @@ export interface FlexStyle {
     padding?: Insets;
     margin?: Insets;
     gap?: number;
-    flexDirection?: "row" | "column";
+    flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
+    order?: number;
+    aspectRatio?: number;
     flexWrap?: "nowrap" | "wrap";
     justifyContent?: Distribution;
     alignContent?: Distribution;
@@ -58,6 +60,12 @@ export interface LayoutStyle extends Omit<FlexStyle, "alignItems"> {
     gridRow?: number;
     gridColumnStart?: number;
     gridRowStart?: number;
+    gridArea?: string;
+    gridTemplateAreas?: {
+        readonly columns: number;
+        readonly rows: number;
+        readonly slots: Readonly<Record<string, Readonly<GridCell> | undefined>>;
+    };
 }
 
 export interface LayoutSize {
@@ -221,9 +229,12 @@ function prepare(source: FlexNode, workspace?: LayoutWorkspace, anonymous?: Owne
         if (workspace !== undefined) workspace.items.push(item);
     }
     item.source = source;
-    item.main = block || style.flexDirection === "column" ? "height" : "width";
+    item.main = block || style.flexDirection === "column" || style.flexDirection === "column-reverse" ? "height" : "width";
     resetAxis(item.width, style.width, style.minWidth, style.maxWidth, left, right, marginLeft, marginRight);
     resetAxis(item.height, style.height, style.minHeight, style.maxHeight, top, bottom, marginTop, marginBottom);
+    if (style.aspectRatio !== undefined && item.height.specified !== undefined && (style.width === undefined || style.width === "auto")) {
+        item.width.specified = clamp(item.height.specified, item.height) * style.aspectRatio;
+    }
     item.lines = undefined;
     item.block = block;
     item.anonymous = anonymous !== undefined;
@@ -254,7 +265,16 @@ function prepare(source: FlexNode, workspace?: LayoutWorkspace, anonymous?: Owne
             }
             if (run !== undefined) flow.push(prepare(lineBox, workspace, run));
             run = undefined;
-            flow.push(prepared);
+            // Sort only the flow references. Results and native children keep their source indices.
+            let at = flow.length;
+            if (!block) {
+                const order = child.style.order ?? 0;
+                while (at > 0 && (flow[at - 1].source.style.order ?? 0) > order) {
+                    flow[at] = flow[at - 1];
+                    at--;
+                }
+            }
+            flow[at] = prepared;
         }
         if (run !== undefined) flow.push(prepare(lineBox, workspace, run));
         children = flow;
@@ -295,6 +315,10 @@ function measureLeaf(item: Item, dimension: Dimension) {
 }
 
 function measureAxis(item: Item, dimension: Dimension) {
+    if (dimension === "height" && item.source.style.aspectRatio !== undefined
+        && item.height.specified === undefined && item.height.percent === undefined) {
+        item.height.specified = item.result.rect.width / item.source.style.aspectRatio;
+    }
     measurePreferred(item, dimension);
     if (item[dimension].intrinsic === "min-content") item.width.preferred = minContentBox(item);
 }
@@ -510,14 +534,18 @@ function positionRun(item: Item, children: OwnedReadonlyArray<Item>, dimension: 
     const sizes = resolveMainAxis(children, dimension, inner, gap, false, basis);
     let space = inner - gap * Math.max(0, children.length - 1);
     for (const child of sizes) space -= child.target + margins(child.box);
-    let cursor = item[dimension].paddingStart + alignedOffset(justifyContent, space, children.length);
+    const direction = item.source.style.flexDirection;
+    const reverse = direction === "row-reverse" || direction === "column-reverse";
+    const offset = reverse && justifyContent === "start" ? space : reverse && justifyContent === "end" ? 0
+        : alignedOffset(justifyContent, space, children.length);
+    let cursor = item[dimension].paddingStart + (reverse ? inner - offset : offset);
     const between = distributedGap(justifyContent, space, children.length);
 
     for (let index = 0; index < children.length; index++) {
         const { target, box } = sizes[index];
-        cursor += box.marginStart;
+        cursor += reverse ? -box.marginEnd - target : box.marginStart;
         positionAxis(children[index], dimension, target, cursor, box);
-        cursor += target + box.marginEnd + gap + between;
+        cursor += reverse ? -box.marginStart - gap - between : target + box.marginEnd + gap + between;
     }
 }
 
@@ -767,7 +795,8 @@ function prepareGrid(style: LayoutStyle, children: OwnedReadonlyArray<Item>, pre
     grid.columns.spanning.length = 0;
     grid.rows.spanning.length = 0;
     const columnTracks = style.gridTemplateColumns as OwnedReadonlyArray<GridTrack> | undefined;
-    let columns = Math.max(1, columnTracks === undefined ? 0 : columnTracks.length);
+    const areas = style.gridTemplateAreas;
+    let columns = Math.max(areas?.columns ?? 1, columnTracks === undefined ? 0 : columnTracks.length);
     let complex = false;
     while (cells.length > children.length) cells.pop();
     for (let i = 0; i < children.length; i++) {
@@ -777,17 +806,18 @@ function prepareGrid(style: LayoutStyle, children: OwnedReadonlyArray<Item>, pre
             cell = { column: -1, row: -1, span: 1, rowSpan: 1 };
             cells.push(cell);
         }
-        cell.column = (child.gridColumnStart ?? 0) - 1;
-        cell.row = (child.gridRowStart ?? 0) - 1;
-        cell.span = child.gridColumn ?? 1;
-        cell.rowSpan = child.gridRow ?? 1;
+        const area = areas !== undefined && child.gridArea !== undefined ? areas.slots[child.gridArea] : undefined;
+        cell.column = child.gridColumnStart !== undefined ? child.gridColumnStart - 1 : area?.column ?? -1;
+        cell.row = child.gridRowStart !== undefined ? child.gridRowStart - 1 : area?.row ?? -1;
+        cell.span = child.gridColumn ?? area?.span ?? 1;
+        cell.rowSpan = child.gridRow ?? area?.rowSpan ?? 1;
         if (cell.column >= 0 || cell.row >= 0 || cell.rowSpan > 1) complex = true;
         columns = Math.max(columns, Math.max(cell.column, 0) + cell.span);
         addSpan(grid.columns, cells, i, "span");
         addSpan(grid.rows, cells, i, "rowSpan");
     }
     columns = placeGrid(cells, columns, complex);
-    let rows = 0;
+    let rows = areas?.rows ?? 0;
     for (const cell of cells) rows = Math.max(rows, cell.row + cell.rowSpan);
     resetTracks(grid.columns, columnTracks, columns, style.columnGap ?? style.gap ?? 0);
     resetTracks(grid.rows, style.gridTemplateRows as OwnedReadonlyArray<GridTrack> | undefined, rows, style.rowGap ?? style.gap ?? 0,

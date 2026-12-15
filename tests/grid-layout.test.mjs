@@ -14,6 +14,35 @@ const auto = { kind: "auto" };
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const childRects = layout => layout.children.map(child => child.rect);
 
+test("Named slots follow their parent's template, including empty cells", () => {
+    const compile = s => compileLocalStyleModule(postcss.parse(s), new Map(), new Map());
+    const { narrow, wide, bar, icon } = compile(`
+      .narrow {display:grid; grid-template-areas: "icon ." "bar bar"; }
+      .wide {display:grid; grid-template-areas: "icon bar" "icon ."; }
+      .icon {grid-area: icon;}
+      .bar {grid-area: bar;}
+    `);
+    const positions = style => childRects(solveLayout(node({ ...style,
+        gridTemplateColumns: [fixed(18), fixed(60)], gridAutoRows: [fixed(20)], gap: 2,
+    }, [node(bar), node(icon)])));
+    assert.deepEqual(positions(wide), [rect(20, 0, 60, 20), rect(0, 0, 18, 42)]);
+    assert.deepEqual(positions(narrow), [rect(0, 22, 80, 20), rect(0, 0, 18, 20)]);
+    for (const invalid of ['"a a" "a b"', '"a a" "b"', '"a . a"', '"a b" garbage']) {
+        assert.throws(() => compile(".panel {grid-template-areas: " + invalid + ";}"), /Invalid value/);
+    }
+});
+
+test("Reverse flex wraps in stable order while results stay in source order", () => {
+    const { rail, badge } = compileLocalStyleModule(postcss.parse(`
+        .rail { display:flex; flex-flow:row-reverse wrap; width:48px; gap:4px; }
+        .badge { width:20px; aspect-ratio: 2 / 1; order:-1; }`), new Map(), new Map());
+    assert.deepEqual(childRects(solveLayout(node(rail, [
+        node({ width: 18, height: 8 }), node(badge), node(badge),
+    ]))), [rect(30, 14, 18, 8), rect(28, 0, 20, 10), rect(4, 0, 20, 10)]);
+    assert.deepEqual(solveLayout(node({ width: "50%", aspectRatio: 2 }), undefined, { width: 280 }).rect, rect(0,0,140,70));
+    assert.deepEqual(solveLayout(node({ height: 20, width: 100, aspectRatio: 2 })).rect, rect(0,0,100,20));
+});
+
 test("Prepares reusable templates without leaking sizes between instances", () => {
     const { cards } = compileLocalStyleModule(postcss.parse(`.cards {
         display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 12px 9px;

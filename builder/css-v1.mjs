@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { sdkDataModule } from "./sdk-data.mjs";
+import { areaName, gridAreas } from "./grid-areas.mjs";
 import { parseLinearGradient, parseMaskGradient } from "./css-gradients.mjs";
 import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
@@ -99,7 +100,17 @@ const scalarProperties = {
     columns: ["columns", columnCount],
     "max-scale": ["maxScale", number],
     "z-index": ["zIndex", integer],
-    "flex-direction": ["flexDirection", keywords("row", "column")],
+    "flex-direction": ["flexDirection", keywords("row", "column", "row-reverse", "column-reverse")],
+    order: ["order", integer],
+    "grid-template-areas": ["gridTemplateAreas", { parse: gridAreas }],
+    "grid-area": ["gridArea", { parse: areaName }],
+    "aspect-ratio": ["aspectRatio", { parse: source => {
+        const parts = source.split("/");
+        if (parts.length > 2) return;
+        const width = numberIn(parts[0].trim(), "");
+        const height = numberIn(parts[1]?.trim() ?? "1", "");
+        if (width > 0 && height > 0 && Number.isFinite(width / height)) return width / height;
+    } }],
     "flex-wrap": ["flexWrap", keywords("nowrap", "wrap")],
     "justify-content": ["justifyContent", keywords(...distribution)],
     "align-items": ["alignItems", keywords(...alignment, "start", "end")],

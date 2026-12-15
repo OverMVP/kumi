@@ -31,7 +31,7 @@ export interface NativeLayoutDiagnostics {
 }
 
 const layoutJob = { label: "Native layout", retain: true, startup: true };
-const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink"] as const;
+const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "order", "aspectRatio"] as const;
 const lengthKeys = ["width", "height", "flexBasis"] as const;
 const limitKeys = ["minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
 const insetKeys = ["top", "right", "bottom", "left"] as const;
@@ -41,7 +41,7 @@ const placementKeys = ["gridColumn", "gridRow"] as const;
 const alignment = ["flex-start", "center", "flex-end", "stretch"] as const;
 const distribution = ["flex-start", "center", "flex-end", "start", "end", "space-between", "space-around", "space-evenly", "stretch"] as const;
 const enums = {
-    flexDirection: ["row", "column"],
+    flexDirection: ["row", "column", "row-reverse", "column-reverse"],
     flexWrap: ["nowrap", "wrap"],
     position: ["static", "relative", "absolute"],
     justifyContent: distribution,
@@ -125,7 +125,8 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         const next = readLayoutValue(style?.[key]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
-        if (!validNumber(next.value)) return fail("Invalid layout " + key);
+        if (!validNumber(next.value, key === "order") || key === "order" && !Number.isInteger(next.value)
+            || key === "aspectRatio" && next.value === 0) return fail("Invalid layout " + key);
         result[key] = next.value;
     }
     for (const key of lengthKeys) {
@@ -166,6 +167,16 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         if (next.value === undefined) continue;
         if (!(choices as readonly string[] as OwnedReadonlyArray<string>).includes(next.value)) return fail("Invalid layout " + key);
         (result as Record<string, unknown>)[key] = next.value;
+    }
+    if (style?.gridTemplateAreas !== undefined) {
+        const areas = readLayoutValue(style.gridTemplateAreas);
+        if (!areas.ok) return areas;
+        result.gridTemplateAreas = areas.value;
+    }
+    if (style?.gridArea !== undefined) {
+        const area = readLayoutValue(style.gridArea);
+        if (!area.ok) return area;
+        result.gridArea = area.value;
     }
     for (const key of trackKeys) {
         const value = readLayoutValue(style?.[key]);
