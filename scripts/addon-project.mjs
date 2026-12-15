@@ -42,6 +42,18 @@ export function prepareStyles(workspace, addonName) {
     const styleOutputs = new Map();
     const typeOutputs = new Set();
     const styleMaskAssets = new Map();
+    const sources = new Map();
+    function stylesheet(path) {
+        if (!sources.has(path)) sources.set(path, readCss(path));
+        return sources.get(path);
+    }
+    function loadComposition(module, relativePath) {
+        const path = join(dirname(module.source.input.file), relativePath);
+        if (!/\.module\.(css|scss)$/.test(path) || relative(source, path).startsWith("..")) {
+            throw module.error("Composed styles must come from a CSS module inside src");
+        }
+        return stylesheet(path);
+    }
     for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
         if (!entry.isFile() || !/\.module\.(css|scss)$/u.test(entry.name)) continue;
         const path = join(entry.parentPath, entry.name);
@@ -50,7 +62,7 @@ export function prepareStyles(workspace, addonName) {
         if (styleOutputs.has(output))
             throw new Error(`Style modules ${styleOutputs.get(output)} and ${path} have the same import name`);
         styleOutputs.set(output, path);
-        const classes = compileLocalStyleModule(readCss(path), breakpoints, tokens);
+        const classes = compileLocalStyleModule(stylesheet(path), breakpoints, tokens, loadComposition);
         prepareCssMaskImages(classes, addonName, styleMaskAssets);
         const implementation = join(styles, output);
         writeGenerated(

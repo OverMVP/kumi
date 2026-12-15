@@ -59,6 +59,18 @@ const environment: StyleEnvironment = token => {
 };
 
 const computed = resolveCssTokens(style, environment);
+const summary: NativeStyle = {
+    backgroundColor: "#0000ff40",
+    styleTokens: [{ token: "--accent", path: ["backgroundColor"], kind: "color", fallback: "#0000ff40",
+        mix: { from: "var(--accent, #0000ff)", to: "#00000000", left: 0.25, right: 0.75, key: "summary" } }],
+};
+overrides["--accent"] = "#00ff00";
+const green = resolveCssTokens(summary, environment);
+check(green.ok && green.value.backgroundColor === "#00ff0040", "Mix keeps hue against transparent");
+overrides["--accent"] = "#ff000080";
+const red = resolveCssTokens(summary, environment);
+check(red.ok && red.value.backgroundColor === "#ff000020" && summary.backgroundColor === "#0000ff40",
+    "Theme replacement invalidates the shared mix without changing defaults");
 if (!computed.ok) error("Typed runtime overrides: " + computed.reason);
 checks++;
 const changed = computed.value;

@@ -5,9 +5,9 @@ const directions = new Map([
     ["to bottom", ["VERTICAL", true]], ["180deg", ["VERTICAL", true]],
 ]);
 
-function argumentsOf(value) {
-    if (!value.startsWith("linear-gradient(") || !value.endsWith(")")) return;
-    const body = value.slice(16, -1);
+export function argumentsOf(value, name = "linear-gradient") {
+    if (!value.startsWith(name + "(") || !value.endsWith(")")) return;
+    const body = value.slice(name.length + 1, -1);
     const result = [];
     let depth = 0;
     let start = 0;

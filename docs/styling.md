@@ -229,6 +229,22 @@ Both module formats can reference these values with `var(--space-panel)` in supp
 
 Use `theme.theme` in the options passed to `startAddon` to override defaults across app views. Use the JSX `cssVars` prop to override variables for an element and its descendants. Sass imports and Sass variables are also supported in `.module.scss`.
 
+## Composing classes and colors
+
+Use `composes: panel` in a plain local class or import a class by relative module path. The builder expands declarations, state rules and queries before compiling the target class. Local declarations win. Unknown names and cycles fail the build.
+
+```css
+.summary {
+    composes: panel from "./Panel.module.css";
+    color: var(--color-ink);
+    border-left: 2px solid currentColor;
+    background-color: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface));
+}
+.hint { color: oklch(78% 0.06 240); text-shadow: 1px 0 currentColor; }
+```
+
+Literal HSL, OKLCH and two-color sRGB mixes become hex colors at build time. Out-of-gamut channels clip to sRGB. For dynamic mixes use hex theme variables and a single mix level. The runtime shares the result per expression and variable environment, including transparent operands. Set `currentColor` on a border, shadow or background to follow the local text color or its inherited value.
+
 ## Responsive panels
 
 Give a frame, button or scroll view a definite width or let its parent stretch it. Descendants can query its width without a breakpoint table.

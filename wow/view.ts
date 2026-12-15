@@ -639,6 +639,11 @@ function bindRegionEvents(parent: Frame, region: Region, props: Element<"text" |
 function mediaPaint(style: NativeStyle | undefined, field: "color" | "backgroundColor"): style is NativeStyle {
     type Variant = NonNullable<NativeStyle["mediaStyles"]>[number];
     const variants = style?.mediaStyles as OwnedReadonlyArray<Variant> | undefined;
+    if (style?.styleTokens !== undefined) {
+        for (const recipe of style.styleTokens as OwnedReadonlyArray<CssTokenRecipe>) {
+            if ((recipe.path as OwnedReadonlyArray<string | number>)[0] === field) return true;
+        }
+    }
     if (variants === undefined) return false;
     for (const variant of variants) {
         if (variant.style[field] !== undefined) return true;
@@ -1825,8 +1830,8 @@ function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, op
     const media = node.mediaReads !== undefined || needsMedia(style) ? bindViewMedia(node, scope, options) : undefined;
     if (media?.ok === false) return media;
     let liveStyle: ReadCssStyle | undefined;
-    if (props && (style?.mediaStyles !== undefined || style?.styleTokens !== undefined && environment !== undefined)) {
-        const prepared = prepareCssStyle(scope, props, environment, node.kind === "frame", media?.value, options.cssContainer);
+    if (props && (style?.mediaStyles !== undefined || style?.styleTokens !== undefined)) {
+        const prepared = prepareCssStyle(scope, props, environment, node.kind === "frame", media?.value, options.cssContainer, typography?.color);
         if (!prepared.ok) return prepared;
         liveStyle = prepared.value.read;
         style = prepared.value.props.style;

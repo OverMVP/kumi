@@ -4,6 +4,7 @@ import { parseGridPlacement, parseGridTracks } from "./grid-tracks";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import { fail, ok, type Result } from "./result";
 import { resolveStyleValue, type StyleEnvironment } from "./style-variables";
+import { mixCssHex } from "../utils/colors";
 
 type WithRecipes = { readonly styleTokens?: readonly CssTokenRecipe[] };
 type Field = string | number;
@@ -213,6 +214,28 @@ function invertedLimits(minimum: unknown, maximum: unknown): boolean {
     return min !== undefined && max !== undefined && min > max;
 }
 
+type MixEntry = { from: string; to: string; color: string };
+const mixes = new WeakMap<StyleEnvironment, Record<string, MixEntry>>();
+
+function resolveMix(plan: NonNullable<CssTokenRecipe["mix"]>, lookup: StyleEnvironment): Result<string> {
+    const from = resolveStyleValue(plan.from, lookup);
+    if (!from.ok) return from;
+    const to = resolveStyleValue(plan.to, lookup);
+    if (!to.ok) return to;
+    if (from.value === undefined || to.value === undefined) return fail("Missing color-mix operand");
+    let cache = mixes.get(lookup);
+    if (cache === undefined) {
+        cache = {};
+        mixes.set(lookup, cache);
+    }
+    const previous = cache[plan.key];
+    if (previous !== undefined && previous.from === from.value && previous.to === to.value) return ok(previous.color);
+    const mixed = mixCssHex(from.value, to.value, plan.left, plan.right);
+    if (mixed === undefined) return fail("Invalid color-mix operand");
+    cache[plan.key] = { from: from.value, to: to.value, color: mixed };
+    return ok(mixed);
+}
+
 export function resolveCssTokens<Style extends WithRecipes>(this: void, base: Style, environment?: StyleEnvironment): Result<Style> {
     const recipes = base.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
     if (recipes === undefined || environment === undefined) return ok(base);
@@ -220,6 +243,15 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
     // Token names start with "--". A plain table avoids Lua Map descriptors; false records a missing value.
     const sourced: Record<string, string | false | undefined> = {};
     for (const recipe of recipes) {
+        if (recipe.mix !== undefined) {
+            const result = resolveMix(recipe.mix, environment);
+            if (!result.ok) return result;
+            if (result.value !== recipe.fallback) {
+                values ??= { ...(base as OwnedRecord<Style>) };
+                replace(values, recipe.path as OwnedReadonlyArray<Field>, 0, result.value);
+            }
+            continue;
+        }
         let token = sourced[recipe.token];
         if (token === undefined) {
             const authored = environment(recipe.token);

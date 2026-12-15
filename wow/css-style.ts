@@ -6,7 +6,7 @@ import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord 
 import { ref } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
-import type { StyleEnvironment } from "../src/style-variables";
+import { resolveStyleValue, type StyleEnvironment } from "../src/style-variables";
 import { readLayoutValue } from "./layout-view";
 import { observeCssParent, type CssParentSize } from "./css-parent";
 import type { Frame } from "./frames";
@@ -70,7 +70,7 @@ const layoutValues = new Set<keyof NativeStyle>([
 
 /** Bind token-backed layout fields while leaving the renderer's topology fixed. */
 export function prepareCssStyle<Props extends Layout>(this: void, scope: RuntimeScope, props: Props, environment?: StyleEnvironment,
-    canContainLayout = false, media?: MediaObserver<string>, container?: CssContainer):
+    canContainLayout = false, media?: MediaObserver<string>, container?: CssContainer, inheritedColor?: (this: void) => Result<string | undefined>):
     Result<{ readonly props: Props; readonly read: ReadCssStyle }> {
     const base = props.style!;
     let variants: OwnedArray<ActiveMediaStyle> | undefined;
@@ -87,10 +87,12 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
         variants = observed;
     }
     const roots = new Set<string>();
+    let usesCurrent = false;
     function collectRoots(style: NativeStyle) {
         const recipes = style.styleTokens;
         if (recipes === undefined) return;
         for (const recipe of recipes as OwnedReadonlyArray<CssTokenRecipe>) {
+            if (recipe.token === "--kumi-current-color" || recipe.mix?.to.startsWith("var(--kumi-current-color,")) usesCurrent = true;
             const field = (recipe.path as OwnedReadonlyArray<string | number>)[0];
             if (typeof field === "string") roots.add(field);
         }
@@ -102,8 +104,14 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
             collectRoots(variant.style);
         }
     }
+    let colorSource = base.color;
+    const lookup: StyleEnvironment | undefined = !usesCurrent ? environment : name => {
+        if (name !== "--kumi-current-color") return environment?.(name) ?? ok(undefined);
+        if (colorSource !== undefined) return resolveStyleValue(colorSource, environment);
+        return inheritedColor?.() ?? ok(undefined);
+    };
     function readStyle() {
-        if (variants === undefined) return resolveCssTokens(base, environment);
+        if (variants === undefined) return resolveCssTokens(base, lookup);
         const current = { ...base as OwnedRecord<NativeStyle> };
         for (const variant of variants) {
             if (!variant.active.value) continue;
@@ -111,7 +119,8 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
             Object.assign(current, variant.style as OwnedRecord<NativeStyle>);
             current.styleTokens = tokens;
         }
-        return resolveCssTokens(current, environment);
+        colorSource = current.color;
+        return resolveCssTokens(current, lookup);
     }
     let initial: NativeStyle | undefined;
     const live = ref<NativeStyle>(base);

@@ -1,3 +1,5 @@
+import { extendedColor } from "./css-colors.mjs";
+
 const localClass = /^\.([a-z][a-zA-Z0-9]*)$/;
 const styleStates = new Set(["hover", "active", "focus", "disabled", "checked"]);
 const hexColor = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
@@ -37,7 +39,7 @@ function parseBackgroundImage(value) {
 export function parseStyleColor(value) {
     if (hexColor.test(value)) return value;
     const rgba = rgbaColor.exec(value);
-    if (!rgba) return;
+    if (!rgba) return extendedColor(value);
     const [red, green, blue, alpha] = rgba.slice(1).map(Number);
     if (red > 255 || green > 255 || blue > 255 || alpha > 1) return;
     const bytes = alpha === 1 ? [red, green, blue] : [red, green, blue, alpha * 255];

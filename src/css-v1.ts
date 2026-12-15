@@ -30,6 +30,7 @@ export interface CssTextShadow {
 }
 
 export interface CssTokenRecipe {
+    readonly mix?: { from: string; to: string; left: number; right: number; key: string };
     readonly path: readonly (string | number)[];
     readonly token: `--${string}`;
     readonly kind: string;
