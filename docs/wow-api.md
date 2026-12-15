@@ -196,6 +196,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 `readNativeSkinRegion(kind, path, root?)` resolves a known native global or parent-key path and checks its native type. Use `createNativeWindowSkin(scope, resolveCorner?)` to apply a pixel panel, mute a confirmed decoration, or style a label. The `button` method is for a stock text button with a decorative normal texture. Its hitbox, input and native click scripts stay in place. Keep the same surface object across geometry refreshes to reuse its paint.
 
+When scanning a borrowed frame's textures, use `isNativeSkinTexture(host, texture)` to skip Kumi's retained panel, glyph and button artwork. Pass the direct owner, including the button itself for button textures. The check works across skin leases. Keep native content icons and masks separately. Layout flags such as `ignoreInLayout` can also occur on Blizzard art.
+
 `skin.place` can lease a frame's local scale alongside its geometry. Pass the imported `ImageAsset` to `skin.iconButton` when the glyph uses a bundled image so the sampled region follows its texture coordinates.
 
 Set `singleLine: true` in `skin.text(label, style)` for a FontString with a bounded width. The native widget handles truncation and keeps the full value available through `GetText()`. The skin restores the wrapping settings it still owns.

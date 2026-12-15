@@ -57,6 +57,12 @@ interface DropdownChrome extends Button {
 }
 
 const controlsArt = weakKeys({});
+
+export function isButtonChromeTexture(this: void, host: Frame, texture: Texture): boolean {
+    const art = rawField<ChromeArtwork>(controlsArt, host);
+    return art !== undefined && (art.highlight === texture || art.arrow === texture);
+}
+
 const dropdownChanges = ["OnMenuOpened", "OnMenuClosed"] as const;
 
 function artwork(button: Button, layer: "HIGHLIGHT" | "OVERLAY") {

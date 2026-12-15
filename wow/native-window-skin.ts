@@ -7,11 +7,11 @@ import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHe
 import type { Button, FontString, Frame, FrameMap, Region, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
-import { createNativeButtonChrome, type NativeButtonChromeOptions, type NativeButtonChromeStyle } from "./native-button-chrome";
+import { createNativeButtonChrome, isButtonChromeTexture, type NativeButtonChromeOptions, type NativeButtonChromeStyle } from "./native-button-chrome";
 import { createNativeControlPlacement, type NativeControlPlacement } from "./native-control-placement";
 import { hookScript } from "./native-hooks";
 import { physicalPixel } from "./pixel";
-import { reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
+import { isRetainedPanelTexture, reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
 import { protect, protectNative, protectResult } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
 
@@ -249,6 +249,12 @@ const htmlOwners = weakKeys({});
 const buttonGlyphs = weakKeys({});
 const captionLabels = weakKeys({});
 const captionOwners = weakKeys({});
+
+/** Match retained skin art by identity. Blizzard's own regions can also opt out of layout. */
+export function isNativeSkinTexture(this: void, host: Frame, texture: Texture): boolean {
+    return rawField<Texture>(buttonGlyphs, host) === texture || isRetainedPanelTexture(host, texture)
+        || isButtonChromeTexture(host, texture);
+}
 
 function available(registry: object, target: Region, owner: object) {
     const current = rawField(registry, target);
