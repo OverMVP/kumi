@@ -1,0 +1,88 @@
+import { isReducedMotion } from "../animation/motion-policy";
+import type { AnimationSpec } from "../animation/spec";
+import type { Binding } from "../src/elements";
+import type { OwnedReadonlyArray } from "../src/owned-collections";
+import { fail, type Failure } from "../src/result";
+import type { RuntimeScope } from "../src/runtime";
+import { transitionProgress, type TransitionOptions } from "../src/transition";
+import { createAnimation } from "./animation";
+import type { Frame, Texture, FrameParent } from "./frames";
+import { readLayoutValue } from "./layout-view";
+import { api, reveal } from "./native";
+import { hookVisibility } from "./native-hooks";
+import { animateVisibility } from "./transition";
+
+function playback(scope: RuntimeScope, region: FrameParent, shown: Binding<boolean> | undefined, spec: AnimationSpec): Failure | undefined {
+    const target = region as Texture;
+    const texture = region.GetObjectType() === "Texture";
+    const steps = spec.steps as OwnedReadonlyArray<AnimationSpec["steps"][number]>;
+    for (const step of steps) {
+        if (!texture && (step.rotate !== undefined || step.flipbook !== undefined)) return fail("Rotation and flipbooks require a texture");
+    }
+    const created = createAnimation(target, spec, { scope });
+    if (!created.ok) return created;
+    const control = created.value;
+    const host = texture || region.GetObjectType() === "FontString" ? target.GetParent() as Frame | undefined : region as Frame;
+    let visible = host === undefined || reveal(host.IsVisible()) === true;
+    let enabled = false;
+    let running = false;
+    function sync() {
+        const play = visible && enabled;
+        if (play === running) return;
+        running = play;
+        if (play) control.play();
+        else control.stop();
+    }
+    if (host) {
+        const hooked = hookVisibility(host as Frame, scope, () => { visible = true; sync(); }, () => { visible = false; sync(); });
+        if (!hooked.ok) return hooked;
+    }
+    const watched = scope.watchEffect(() => {
+        const active = readLayoutValue(shown);
+        if (!active.ok) return active;
+        const reduced = isReducedMotion();
+        enabled = active.value !== false && !reduced;
+        sync();
+        const book = steps[0]?.flipbook;
+        if (book && reduced) target.SetTexCoord(0, 1 / book.columns, 0, 1 / book.rows);
+    });
+    return watched.ok ? undefined : watched;
+}
+
+const job = { lane: "normal", label: "CSS opacity" } as const;
+
+function tween(scope: RuntimeScope, options: TransitionOptions, draw: (this: void, value: number) => void,
+    visibility?: (this: void, shown: boolean) => void) {
+    const key = {};
+    let current: number | undefined;
+    let desired: number | undefined;
+    const jobs = scope.frameJobs;
+    scope.onDispose(() => jobs.cancel(key));
+    return (to: number) => {
+        const reduced = isReducedMotion();
+        if (desired === to && !reduced) return;
+        desired = to;
+        jobs.cancel(key);
+        const duration = options.duration ?? 0;
+        if (visibility && to === 1) visibility(true);
+        const from = current ?? (visibility ? 0 : to);
+        function finish() {
+            current = to;
+            draw(to);
+            if (to === 0) visibility?.(false);
+        }
+        if (from === to || duration <= 0 || reduced) return finish();
+        current = from;
+        draw(from);
+        const start = api.GetTime();
+        jobs.queue(key, () => {
+            const progress = (api.GetTime() - start) / duration;
+            if (progress >= 1 || isReducedMotion()) { finish(); return false; }
+            current = from + (to - from) * transitionProgress(options.timing, Math.max(0, progress));
+            draw(current);
+            return true;
+        }, job);
+    };
+}
+
+export const cssMotion = { playback, tween, animateVisibility };

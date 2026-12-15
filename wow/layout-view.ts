@@ -368,7 +368,8 @@ export class NativeLayoutItem {
         const sub = scope.watchEffect(() => {
             const next = resolveLayout(props);
             if (!next.ok) return next;
-            const shown = props.style?.display === "none" ? ok(false) : readLayoutValue(props.shown);
+            const shown = props.style?.display === "none" ? ok(false) : props.style?.transitions?.visibility
+                ? ok(this.shown) : readLayoutValue(props.shown);
             if (!shown.ok) return shown;
             const visible = shown.value !== false;
             const changed = this.style === undefined || !sameLayoutValue(this.style, next.value);
@@ -385,7 +386,11 @@ export class NativeLayoutItem {
         return ok(undefined);
     }
 
-    visibility(shown: boolean): void {
+    visibility(shown: boolean, collapse = false): void {
+        if (collapse && this.shown !== shown) {
+            this.shown = shown;
+            if (this.inFlow) this.group.enqueue(this.container);
+        }
         this.visual = shown;
         this.updateVisibility();
     }

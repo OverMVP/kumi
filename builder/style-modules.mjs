@@ -1,4 +1,5 @@
 import { compileCssDeclarations } from "./css-v1.mjs";
+import { readFrames, readMotion } from "./css-motion.mjs";
 import { composeClasses } from "./css-compose.mjs";
 import { assertMediaProperties, compareStyleStates, parseLocalStyleSelector, parseMediaQuery, parseStyleColor, parseTexturePath } from "./style-states.mjs";
 
@@ -56,6 +57,7 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
     const states = new Map();
     const media = new Map();
     const families = new Map();
+    const keyframes = new Map();
 
     function classFor(name) {
         return classes[name] ??= { className: name };
@@ -103,6 +105,11 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
     }
 
     for (const node of root.nodes) {
+        if (node.type === "atrule" && node.name === "keyframes") {
+            if (keyframes.has(node.params)) throw node.error("Duplicate local animation");
+            keyframes.set(node.params, readFrames(node));
+            continue;
+        }
         if (node.type === "atrule" && node.name === "font-face") {
             const fields = Object.fromEntries(declarations(node).map(d => [d.prop, d.value]));
             const family = fields["font-family"]?.replace(/^["']|["']$/g, "");
@@ -147,7 +154,8 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
                     || (field.prop === "position" && field.value !== "absolute")) throw field.error("Unsupported decoration property");
             }
         }
-        const style = compileCssDeclarations([...contents.values()], { tokens, state: when.length !== 0 });
+        const motion = when.length === 0 ? readMotion(contents, keyframes) : undefined;
+        const style = Object.assign(compileCssDeclarations([...contents.values()], { tokens, state: when.length !== 0 }), motion);
         if (decoration) {
             if (style.backgroundLayers || (style.backgroundColor === undefined) === (style.backgroundImage === undefined)) {
                 throw root.error("Use one background color or image per decoration");
