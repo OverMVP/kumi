@@ -4,6 +4,7 @@ const unitPart = { file: "ui/unit-parts.ts", helper: "jsxUnitPart", input: "unit
 const intrinsic = { file: "src/elements.ts", helper: "jsxNativeLeaf" };
 const frame = { file: intrinsic.file, helper: "jsxNativeFrame" };
 const component = { file: intrinsic.file, helper: "jsxComponent" };
+const childrenHelper = { file: intrinsic.file, helper: "jsxChildren" };
 const tags = new Map(["text", "texture", "image", "cooldown", "statusbar", "frame"].map(kind => [kind, kind]));
 tags.set("span", "text");
 tags.set("div", "frame");
@@ -61,7 +62,16 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked
         if (!ts.isIdentifier(owner)) return "local";
         const kind = !member ? tags.get(owner.text) : undefined;
         const container = ts.isJsxOpeningElement(node);
-        if (container && (kind && kind !== "frame" || !denseChildren(ts, node))) return "children";
+        const dynamic = container && !denseChildren(ts, node);
+        if (container && kind && kind !== "frame") return "children";
+        if (dynamic) {
+            const children = node.parent.children;
+            if (children.length > 12 || children.some(child => ts.isJsxExpression(child)
+                && (child.dotDotDotToken || mayBeGetter(ts, checker, child)))) return "children";
+            const count = children.filter(child => ts.isJsxExpression(child) ? !!child.expression
+                : !ts.isJsxText(child) || !child.containsOnlyTriviaWhiteSpaces || !/[\r\n]/u.test(child.text)).length;
+            if (!count || count > 6) return "children";
+        }
         const local = !kind && checker.getSymbolAtLocation(owner);
         const symbol = local && imported(local);
         const registered = leaves.get(symbol?.name);
@@ -86,12 +96,18 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked
         if (create?.name !== "createElement" || !create.valueDeclaration || sdkPath(create.valueDeclaration) !== "src/elements.ts") return "factory";
         const required = (member && spec.inputs?.[tag.name.text]) || spec.input;
         let input = !!kind || spec === component;
+        let keyed = false, spread = false;
         const checks = [];
         if (kind && !container && !node.attributes.properties.length) return "empty";
         for (const attr of node.attributes.properties) {
+            if (spec === component && ts.isJsxSpreadAttribute(attr)) {
+                spread = true;
+                continue;
+            }
             if (!ts.isJsxAttribute(attr) || !ts.isIdentifier(attr.name)) return "spread";
             const name = attr.name.text;
-            if (name === "children" || name === "key") return name;
+            if (name === "children" || name === "key" && !kind && spec !== component) return name;
+            if (name === "key") keyed = true;
             if (name === required) input = true;
             else if (spec !== component && getterProps.has(name) && mayBeGetter(ts, checker, attr.initializer)) checks.push(name);
         }
@@ -101,13 +117,14 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked
         const attrs = node.attributes.properties;
         const css = kind && attrs.find(attr => attr.name.text === "className");
         const style = css && !attrs.some(attr => attr.name.text === "style") && stylePlan(css);
-        const literal = !!kind && !checks.length && (!css || style || css.initializer && ts.isStringLiteral(css.initializer))
+        const literal = !!kind && !keyed && !dynamic && !checks.length && (!css || style || css.initializer && ts.isStringLiteral(css.initializer))
             && (kind !== "text" || attrs.some(attr => attr.name.text === "value" && attr.initializer && ts.isStringLiteral(attr.initializer)))
             && (!container || node.parent.children.every(child => {
                 const childTag = (ts.isJsxElement(child) ? child.openingElement : child).tagName;
                 return !childTag || ts.isIdentifier(childTag) && tags.has(childTag.text);
             }));
-        calls.set(node, { spec, plain: !checks.length, kind, checks, literal, style: style || undefined });
+        calls.set(node, { spec, plain: !checks.length, kind, checks, literal, style: style || undefined,
+            keyed, spread, dynamic: dynamic ? childrenHelper : undefined });
     }
     function walk(node) {
         if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {

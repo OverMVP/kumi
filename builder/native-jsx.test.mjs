@@ -48,6 +48,10 @@ test("native JSX requires the original component owner and the Kumi factory", ()
             const label = <Local><Row /></Local>;
             const conditional = <Local visible>{input && <Row />}</Local>;
             const group = [<Row><Row /></Row>, <Row><Row /></Row>, <Row><Row /></Row>];
+            const siblings = [
+                <Row><Row /><Row width={10} /></Row>, <Row><Row /><Row width={20} /></Row>,
+                <Row><Row /><Row width={30} /></Row>, <Row><Row /><Row width={custom()} /></Row>,
+            ];
         `],
     ]);
     const options = { jsx: ts.JsxEmit.React, noLib: true, types: [], moduleResolution: ts.ModuleResolutionKind.Bundler };
@@ -66,12 +70,14 @@ test("native JSX requires the original component owner and the Kumi factory", ()
         declaration => declaration.getSourceFile().fileName.replace(/^\//, ""), report);
     const calls = find("make");
     const plans = componentTemplates(ts, program.getTypeChecker(), calls);
-    assert.deepEqual(plans.map(group => group.length), [3]);
+    assert.deepEqual(plans.map(group => [group.length, group[0].siblings]), [[3, false], [3, true]]);
+    assert.ok(plans[1].every(site => !site.root.parent.getText().includes("custom()")));
     assert.deepEqual([...calls].map(([node, plan]) => [node.getText(), plan.spec.helper, plan.plain]), [
         ["<A.Icon aura={{}} width={18} />", "jsxAuraPart", true],
         ["<A.Icon aura={{}} width={() => 19} />", "jsxAuraPart", false],
         ["<A.List source={{}} />", "jsxAuraPart", true],
         ["<Name unit={{}} />", "jsxUnitPart", true],
+        ["<Name unit={{}}>", "jsxComponent", true],
         ['<span value="abc" onClick={() => 1} opacity={() => 0.5} />', "jsxNativeLeaf", false],
         ["<texture src={123} width={16} />", "jsxNativeLeaf", true],
         ["<Action.Icon action={input} />", "jsxActionPart", true],
@@ -79,12 +85,16 @@ test("native JSX requires the original component owner and the Kumi factory", ()
         ["<Row />", "jsxComponent", true],
         ["<Row />", "jsxComponent", true],
         ...Array(3).fill([["<Row>", "jsxComponent", true], ["<Row />", "jsxComponent", true]]).flat(),
+        ...["10", "20", "30", "custom()"].flatMap(value => [
+            ["<Row>", "jsxComponent", true], ["<Row />", "jsxComponent", true],
+            ["<Row width={" + value + "} />", "jsxComponent", true],
+        ]),
     ]);
     const report = { record(node, plan, reason) { sites.set(node.getText(), reason ?? plan.checks); } };
     assert.deepEqual(find("make", report), find("make"));
     assert.equal(sites.get("<A.Icon {...input} />"), "spread");
     assert.equal(sites.get('<A.Icon aura={{}} key="first" />'), "key");
-    assert.equal(sites.get("<Name unit={{}}>"), "children");
+    assert.ok([...calls].find(([node]) => node.getText() === "<Name unit={{}}>")[1].dynamic);
     assert.equal(sites.get("<ActionButton />"), "local");
     assert.equal(sites.get("<Local visible>"), "children");
     assert.deepEqual(sites.get('<span value="abc" onClick={() => 1} opacity={() => 0.5} />'), ["opacity"]);

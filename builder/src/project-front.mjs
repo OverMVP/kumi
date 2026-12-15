@@ -13,6 +13,7 @@ const sdkRoot = realpathSync(sdk);
 const { nativeLeaves } = await import(pathToFileURL(resolve(sdkRoot, "builder/native-jsx.mjs")).href);
 const { componentTemplates } = await import(pathToFileURL(resolve(sdkRoot, "builder/jsx-templates.mjs")).href);
 const { batchPlans } = await import(pathToFileURL(resolve(sdkRoot, "builder/batch-plans.mjs")).href);
+const { eventCallbacks } = await import(pathToFileURL(resolve(sdkRoot, "builder/event-callbacks.mjs")).href);
 const entries = [entry, ...process.argv.slice(12)];
 const reportDir = process.env.KUMI_JSX_REPORT;
 const sourceSites = reportDir ? new Map() : undefined;
@@ -237,6 +238,7 @@ const nativeCalls = new WeakMap();
 const templates = new WeakMap();
 const templateInputs = new WeakMap();
 const liftedBatches = new WeakMap();
+const subscriptionGroups = new WeakMap(), subscriptionRefs = new WeakMap();
 const records = ["kumi-project-1"];
 const emit = (...parts) => records.push(parts.join("\t"));
 const text = value => Buffer.from(value, "utf8").toString("hex");
@@ -2328,8 +2330,7 @@ function jsxFactory(name, node, invoke = false) {
 
 // Generated CSS modules have a closed set of fields. Resolve primitive styles at
 // compile time, keeping a fresh style table per instance and token data by reference.
-function generatedStyle(attr) {
-    const value = attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression;
+function generatedClass(value) {
     if (!value || !ts.isPropertyAccessExpression(value) || !ts.isIdentifier(value.expression)) return;
     const clause = checker.getSymbolAtLocation(value.expression)?.declarations?.[0];
     if (!clause || !ts.isImportClause(clause) || clause.name?.text !== value.expression.text) return;
@@ -2345,8 +2346,28 @@ function generatedStyle(attr) {
     for (const field of rule.properties) {
         if (["stateStyles", "mediaStyles"].includes(field.name.text) && !ts.isArrayLiteralExpression(field.initializer)) return;
     }
-    return { name: name.text, value, fields: rule.properties.filter(field => field.initializer !== name
-        && (field.name.text !== "stateStyles" || field.initializer.elements.length > 0)) };
+    return { name: name.text, fields: rule.properties.filter(field => field.initializer !== name
+        && (field.name.text !== "stateStyles" || field.initializer.elements.length > 0)).map(field => ({ field, value })) };
+}
+
+function generatedStyle(attr) {
+    const value = attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression;
+    if (!value || !ts.isArrayLiteralExpression(value)) return generatedClass(value);
+    if (value.elements.length < 2 || value.elements.length > 4) return;
+    const fields = new Map(), names = [];
+    for (const element of value.elements) {
+        const rule = generatedClass(element);
+        // A later class can invalidate recipes by path. Keep that case and
+        // concatenated state/media lists on the runtime resolver.
+        if (!rule || fields.has("styleTokens")) return;
+        names.push(rule.name);
+        for (const item of rule.fields) {
+            const key = item.field.name.text;
+            if ((key === "stateStyles" || key === "mediaStyles") && fields.has(key)) return;
+            fields.set(key, item);
+        }
+    }
+    if (fields.size <= 12) return { name: names.join(" "), fields: [...fields.values()] };
 }
 
 function jsxInput(attr) {
@@ -2372,12 +2393,12 @@ function jsxProps(attributes, style) {
             emit("string", text(style.name));
             emit("field", text("style"));
             emit("object", style.fields.length);
-            for (const field of style.fields) {
+            for (const { field, value } of style.fields) {
                 emit("field", text(field.name.text));
                 if (ts.isArrayLiteralExpression(field.initializer) || ts.isObjectLiteralExpression(field.initializer)) {
                     if (field.name.text === "stateStyles" || field.name.text === "mediaStyles") emit("array-copy");
                     emit("property", text(field.name.text));
-                    expression(style.value);
+                    expression(value);
                 } else expression(field.initializer);
             }
             continue;
@@ -2405,6 +2426,17 @@ function nativeProps(attributes, style) {
         }
     }
     jsxProps(attributes);
+}
+
+function emitChildren(children, helper) {
+    if (helper) {
+        emit("call", children.length);
+        emit("ref", helper);
+    } else emit("array", children.length);
+    for (const child of children) {
+        if (typeof child === "string") emit("string", text(child));
+        else expression(child);
+    }
 }
 
 function jsx(node) {
@@ -2453,10 +2485,7 @@ function jsx(node) {
             expression(opening.tagName);
             if (attrs.length) jsxProps(attrs);
             else emit("object", 0);
-            if (children.length) {
-                emit("array", children.length);
-                for (const child of children) expression(child);
-            }
+            if (children.length) emitChildren(children, leaf.dynamic);
             return;
         }
         if (leaf.kind) {
@@ -2465,10 +2494,7 @@ function jsx(node) {
             if (!children.length) emit("string", text(leaf.kind));
             if (attrs.length) nativeProps(attrs, leaf.style);
             else emit("object", 0);
-            if (children.length) {
-                emit("array", children.length);
-                for (const child of children) expression(child);
-            }
+            if (children.length) emitChildren(children, leaf.dynamic);
             for (const name of leaf.checks) emit("string", text(name));
             return;
         }
@@ -2491,7 +2517,27 @@ function jsx(node) {
     }
 }
 
+// A spread of a fresh literal has no externally visible identity. Restrict
+// flattening to disjoint named fields: nil in a spread cannot erase an earlier key.
+function objectFields(node) {
+    if (!node.properties.some(ts.isSpreadAssignment)) return node.properties;
+    const fields = [], seen = new Set();
+    for (const prop of node.properties) {
+        const spread = ts.isSpreadAssignment(prop);
+        if (spread && !ts.isObjectLiteralExpression(prop.expression)) return node.properties;
+        for (const field of spread ? prop.expression.properties : [prop]) {
+            if (!ts.isPropertyAssignment(field) && !ts.isShorthandPropertyAssignment(field)
+                || !ts.isIdentifier(field.name) && !ts.isStringLiteral(field.name)
+                || seen.has(field.name.text) || field.name.text === "__proto__") return node.properties;
+            seen.add(field.name.text);
+            fields.push(field);
+        }
+    }
+    return fields;
+}
+
 function expression(node) {
+    if (subscriptionRefs.has(node)) return emit("ref", subscriptionRefs.get(node));
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) return jsx(node);
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)
         || ts.isSatisfiesExpression(node)) return expression(node.expression);
@@ -2711,6 +2757,8 @@ function expression(node) {
         }
         if (node.elements.length === 1 && ts.isSpreadElement(node.elements[0])) {
             const source = node.elements[0].expression;
+            if (ts.isArrayLiteralExpression(source) && source.elements.every(item => !ts.isOmittedExpression(item)
+                && !ts.isSpreadElement(item) && knownPresent(checker.getTypeAtLocation(item)))) return expression(source);
             if (nativeMultiCall(source)) {
                 emit("multi-array");
                 return call(source, "multi");
@@ -2756,8 +2804,9 @@ function expression(node) {
         return;
     }
     if (ts.isObjectLiteralExpression(node)) {
-        emit("object", node.properties.length);
-        for (const property of node.properties) {
+        const properties = objectFields(node);
+        emit("object", properties.length);
+        for (const property of properties) {
             if (ts.isShorthandPropertyAssignment(property) && !property.objectAssignmentInitializer) {
                 emit("field", text(property.name.text));
                 reference(checker.getShorthandAssignmentValueSymbol(property), property.name);
@@ -3509,6 +3558,18 @@ function statement(node, predeclared = []) {
     if (ts.isContinueStatement(node) && !node.label) return emit("continue");
     if (ts.isSwitchStatement(node)) return nativeSwitch(node);
     if (ts.isExpressionStatement(node)) {
+        const group = subscriptionGroups.get(node);
+        if (group) {
+            emit("scoped-block");
+            emit("block", group.length + 1);
+            for (const arrow of group) {
+                const name = `b${++unique}`;
+                emit("local", name);
+                expression(arrow);
+                subscriptionRefs.set(arrow, name);
+                report?.batch(arrow, 0, "event");
+            }
+        }
         let value = node.expression;
         while (ts.isParenthesizedExpression(value)) value = value.expression;
         if (ts.isVoidExpression(value) || ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) {
@@ -3968,7 +4029,7 @@ async function visit(file, origin) {
             return leafIds.get(spec.file) !== undefined;
         }, generatedStyle);
         const helpers = new Map();
-        for (const [node, { spec, plain, kind, checks, literal, style }] of leaves) {
+        for (const [node, { spec, plain, kind, checks, literal, style, dynamic }] of leaves) {
             const id = leafIds.get(spec.file);
             if (id === undefined) continue;
             if (!literal && !helpers.has(spec)) {
@@ -3976,9 +4037,17 @@ async function visit(file, origin) {
                 emit("import", name, id, text(spec.helper));
                 helpers.set(spec, name);
             }
-            nativeCalls.set(node, { helper: helpers.get(spec), component: spec.helper === "jsxComponent", plain, kind, checks, literal, style });
+            if (dynamic && !helpers.has(dynamic)) {
+                const name = `b${++unique}`;
+                emit("import", name, id, text(dynamic.helper));
+                helpers.set(dynamic, name);
+            }
+            nativeCalls.set(node, { helper: helpers.get(spec), component: spec.helper === "jsxComponent",
+                plain, kind, checks, literal, style, dynamic: helpers.get(dynamic) });
         }
-        const plans = batchPlans(ts, checker, file, sdkPath);
+        const subscriptions = eventCallbacks(ts, checker, file, sdkPath, isDevBuild);
+        for (const [node, group] of subscriptions.groups) subscriptionGroups.set(node, group);
+        const plans = batchPlans(ts, checker, file, sdkPath).filter(plan => !subscriptions.lifted.has(plan.call));
         const batchHelpers = new Map();
         for (const { kind, inputs } of plans) {
             if (!inputs.length || batchHelpers.has(kind)) continue;
@@ -4002,7 +4071,7 @@ async function visit(file, origin) {
             jsx(first.root.parent);
             for (const attr of first.args) templateInputs.delete(attr);
             for (const { root, args } of sites) templates.set(root, { name, args });
-            report?.template(first.root, sites.length);
+            report?.template(first.root, sites.length, first.siblings);
         }
         for (const { call, inputs, kind } of plans) {
             const batchHelper = batchHelpers.get(kind);
