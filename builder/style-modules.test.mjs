@@ -38,6 +38,25 @@ test("normalizes perceptual colors and folds sRGB mixtures with transparency", (
     assert.throws(() => compile(".bad { color: color-mix(in srgb, #000000 0%, #ffffff 0%); }"));
 });
 
+test("lowers local animation steps and individual transitions without runtime parsing", () => {
+    const compile = s => compileLocalStyleModule(postcss.parse(s), new Map());
+    const { mark, sheet } = compile(`
+        .mark { transition: visibility 180ms ease-out, opacity .2s linear; animation: pulse 2s ease-in-out infinite; }
+        @keyframes pulse {
+            from { opacity: 1; rotate: 0deg; }
+            50% { opacity: .6; rotate: 180deg; }
+            to { opacity: 1; rotate: 360deg; }
+        }
+        .sheet { animation: flipbook(8 8 32) 1.8s infinite; }
+    `);
+    assert.equal(mark.transitions.visibility.duration, 0.18);
+    assert.equal(mark.animation.steps[3].rotate, -180);
+    assert.equal(mark.animation.steps[3].at, 1);
+    assert.equal(sheet.animation.steps[0].flipbook.frames, 32);
+    assert.throws(() => compile(".sheet { animation: flipbook(2 2 5) 1s; }"));
+    assert.throws(() => compile(".sheet { animation: missing 1s; }"));
+});
+
 test("scopes native decoration, part and custom state recipes", () => {
     const compile = s => compileLocalStyleModule(postcss.parse(s), new Map());
     const { card } = compile(`

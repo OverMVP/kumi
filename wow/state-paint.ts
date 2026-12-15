@@ -7,6 +7,7 @@ import { ref, type ReadonlyRef } from "../src/reactivity";
 import { ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { prepareStyleStates, type StatePaint, type StateStyleVariant, type StyleState } from "../src/style-states";
+import { isReducedMotion } from "../animation/motion-policy";
 import { resolveStyleValue, styleValue, type StyleEnvironment } from "../src/style-variables";
 import type { TransitionOptions } from "../src/transition";
 import type { RGBA } from "../utils/colors";
@@ -116,11 +117,12 @@ function easing(motion?: TransitionOptions): Ease {
 
 export function bindColorChannel(this: void, scope: RuntimeScope,
     read: (this: void) => Result<Binding<string> | undefined>, fallback: Color | undefined,
-    write: ColorWriter, options: ThemePaint, restore?: (this: void) => void): Failure | undefined {
+    write: ColorWriter, options: ThemePaint, restore?: (this: void) => void, css?: TransitionOptions): Failure | undefined {
     const key = {};
-    const duration = options.motion === undefined ? 0 : options.motion.duration ?? 0.18;
-    const timing = options.buttonTiming;
-    const ease = timing === undefined ? easing(options.motion) : "out";
+    const motion = css ?? options.motion;
+    const duration = motion === undefined ? 0 : motion.duration ?? 0.18;
+    const timing = css === undefined ? options.buttonTiming : undefined;
+    const ease = timing === undefined ? easing(motion) : "out";
     let current: Color | undefined;
     let previous: string | undefined;
     let previousChange: TextColorStateChange | undefined;
@@ -168,7 +170,7 @@ export function bindColorChannel(this: void, scope: RuntimeScope,
             return;
         }
         const interval = timing === undefined ? duration : seconds(change);
-        if (transition !== undefined && current !== undefined && !force && interval > 0 && options.reduceMotion?.() !== true
+        if (transition !== undefined && current !== undefined && !force && interval > 0 && options.reduceMotion?.() !== true && !isReducedMotion()
             && (timing === undefined || changed || transition.running(key))) {
             const failure = timing !== undefined && !changed ? transition.retarget(key, next) : transition.start(key, current, next, interval, ease);
             if (failure !== undefined) return failure;
@@ -198,7 +200,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
                 if (appearance.value.color !== undefined) return ok(appearance.value.color);
             }
             return color.fallback?.() ?? ok(color.base ?? state?.style.color);
-        }, color.read === undefined ? undefined : readColor(color.read), color.write, options, color.restore);
+        }, color.read === undefined ? undefined : readColor(color.read), color.write, options, color.restore, state?.style.transitions?.color);
         if (failure !== undefined) return failure;
     }
     if (surface === undefined) return;
@@ -214,7 +216,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
                 if (baseColor === undefined) return ok(undefined);
                 const current = appearance.value;
                 return current.ok ? ok(reveal(current.value.borderColor) ?? baseColor) : current;
-            }, undefined, (r, g, b, a) => border.write(side, r, g, b, a), options);
+            }, undefined, (r, g, b, a) => border.write(side, r, g, b, a), options, undefined, base.transitions?.["border-color"]);
             if (failure !== undefined) return failure;
         }
     }
@@ -227,7 +229,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
         }, transparent, surface.css?.setBackgroundColor ?? ((r, g, b, a) => {
             background!.SetColorTexture(r, g, b, a);
             background!.SetShown(a > 0);
-        }), options);
+        }), options, undefined, base?.transitions?.["background-color"]);
         if (failure !== undefined) return failure;
     }
     if (state?.usesBackgroundImage === true || surface.base?.backgroundImage !== undefined) {

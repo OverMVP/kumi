@@ -60,7 +60,11 @@ For an existing project's `tsconfig.json`, enable `allowArbitraryExtensions` and
 | Paint | `background-color`, `background-image`, `mask-image`, `clip-path`, `color` |
 | Border | `border`, `border-width`, `border-color`, `border-<side>`, `border-<side>-width`, `border-<side>-color`, `border: none`, `border-radius` |
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
-| Other | `overflow`, `columns` |
+| Typography | `@font-face`, `font-family`, `line-height`, `line-clamp`, `text-outline` |
+| Surfaces | `box-shadow`, `border-image`, `outline`, `outline-offset`, `background-size`, `background-position` |
+| Images | `object-fit`, `object-position`, `mix-blend-mode`, `filter`, `-kumi-tint`, `-kumi-mirror` |
+| Motion | `transition`, `animation`, `@keyframes` |
+| Other | `overflow`, `columns`, `composes`, `container-type`, `container-name`, `@container` |
 
 Use `%` for `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, and `flex-basis`. Flow items use the parent content box. A grid item uses its grid area, and a flex basis uses the container's main axis. Absolutely positioned regions and view roots use the native containing frame's readable dimensions and update when that frame resizes.
 
@@ -145,11 +149,11 @@ Use flex for a single row or column of controls. Use grid when labels and contro
 The grid reserves explicitly positioned rectangles first, then places children with a fixed row. Remaining children fill free cells in source order. A span that cannot fit starts on the next row. Absolutely positioned children and children with `display: none` take no cells. The default grid has one automatic column.
 
 - Use `px` for a fixed track, `auto` for measured content and `fr` to share remaining space after gaps. A bare `1fr` respects the content minimum. Use `minmax(0, 1fr)` to allow a long label to shrink, or `minmax(80px, 1fr)` to set a floor.
-- `repeat(N, pattern)` accepts a positive integer and one or more tracks. Templates expand to at most 1,024 tracks per axis. Nested repeats, percentage tracks, `auto-fit` and `auto-fill` are unsupported.
+- `repeat(N, pattern)` accepts a positive integer and one or more tracks. Templates expand to at most 1,024 tracks per axis. Nested repeats and percentage tracks are unsupported. For responsive columns see the uniform collection example below.
 - `justify-items` aligns horizontally and `align-items` vertically. Both default to `stretch` and accept `start`, `center` and `end`.
 - `place-items: center stretch` sets vertical alignment first and horizontal alignment second. Override these per child with `align-self`, `justify-self` or `place-self`. Use `align-content` and `justify-content` to distribute spare space around the tracks.
 - `grid-auto-rows` controls rows beyond the explicit template. It defaults to `auto`. A list such as `32px 18px` repeats in order.
-- `grid-column` and `grid-row` accept `auto`, `span 2`, a positive start line or a pair such as `1 / 3`, `2 / span 2` or `span 2 / 4`. End lines are exclusive. Start lines and spans are bounded by 1,024 tracks. Negative lines and named areas are unsupported.
+- `grid-column` and `grid-row` accept `auto`, `span 2`, a positive start line or a pair such as `1 / 3`, `2 / span 2` or `span 2 / 4`. End lines are exclusive. Start lines and spans are bounded by 1,024 tracks. Use positive lines or assign a child to a rectangle declared in `grid-template-areas` with `grid-area`.
 
 For example, use `grid-template-columns: repeat(3, minmax(0, 1fr))` with `grid-auto-rows: 32px` to keep the last row of an icon grid the same height as the others. Static templates are parsed at build time. A CSS variable or breakpoint can replace a whole template. A changed variable produces a new plan local to the resolved style.
 
@@ -191,7 +195,7 @@ Set `smoothScroll: true` in `AppTheme` or `NativeViewOptions` to animate the whe
 }
 ```
 
-A background gradient takes two endpoint colors and one of four directions: `to right`, `to left`, `to top` or `to bottom` (the default). The equivalent angles are 90°, 270°, 0° and 180°. Stops accept hex, RGBA, black, white and transparent. A color stop can use a CSS variable. Use hex values for live overrides via `cssVars`.
+A live background gradient takes two endpoint colors and one of four directions: `to right`, `to left`, `to top` or `to bottom` (the default). The equivalent angles are 90°, 270°, 0° and 180°. Stops accept hex, RGBA, black, white and transparent. A color stop can use a CSS variable. Use hex values for live overrides via `cssVars`.
 
 Apply `mask-image` to an `image` or `texture`, or to a frame with a CSS background image. The mask spans the texture and uses its source alpha. Text, child elements, the solid background color and the frame border retain their own paint. Local mask textures in `Assets/` are packaged with the addon. You can also use a full in-game texture path.
 
@@ -270,6 +274,33 @@ Use an imported image with known dimensions for `object-fit: cover` or `contain`
 ```
 
 Up to eight background images paint from front to back in declaration order. The bottom image accepts `background-size` and `background-position` for local TGA files in Assets. Overlays fill the box. Use one background image for state changes. Blend modes on image and texture elements are normal, plus-lighter and multiply. Grayscale is a native on/off switch. Mirror accepts x, y or both. Explicit texture coordinates take precedence.
+
+## Native motion
+
+```css
+@keyframes pulse {
+    from { opacity: 1; }
+    to { opacity: 0.62; }
+}
+.combat { animation: pulse 1.1s ease-in-out infinite alternate; }
+.rest { animation: flipbook(8 8 32) 1.8s infinite; }
+.warning { transition: visibility 140ms ease-out; }
+.option { transition: background-color 100ms linear, opacity 120ms ease-out; }
+```
+
+Local keyframes compile into native animation steps. Use the same properties at every
+stop, including the endpoints. Supported tracks are opacity, uniform scale, two pixel
+translate offsets and texture rotation in degrees. Start translation and rotation at
+zero. Use `infinite` for repeat and `infinite alternate` for bounce. A flipbook takes
+rows, columns and frame count on a texture containing the sheet. Use an ordinary
+readable `shown` binding. The group stops with the owner and reuses the same group
+when shown. Reduced motion keeps the first flipbook cell and skips playback.
+
+Transitions accept independent timings for color, background-color, border-color,
+opacity and visibility. Visibility fades when the mounted element's `shown` changes.
+Keep the element mounted through exit. Flow releases space only at the end of exit.
+This does not defer unmount or animate `display: none`. Reversals continue from
+the current alpha. These transitions use the scope's frame queue.
 
 ## Parts and local paint
 

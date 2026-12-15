@@ -50,7 +50,7 @@ import { observeContainer, type NativeMediaOptions } from "./media-query";
 import { mountRangeArt } from "./range-art";
 import { protect } from "./protect";
 import { initialLayoutQueue, stageInitialRows, stageInitialView, type InitialViewStages } from "./initial-view";
-import { animateVisibility } from "./transition";
+import { cssMotion } from "./css-motion";
 import { attachLayoutItem, isAbsoluteFill, markRelativeLayout, mountLayoutRoot, NativeLayoutItem, readLayoutValue, type NativeLayoutDiagnostics, type NativeLayoutGroup, type StageInitialLayout } from "./layout-view";
 import { attachViewRef, finishViewNode, mountLogicalGroup, mountViewNode, orderLogicalRows, type LogicalGroup, type LogicalNode } from "./view-nodes";
 import { bindStatePaint, createNativePaintState, type ButtonPaintTiming, type NativeButtonPaintMotion, type NativePaintState,
@@ -450,7 +450,11 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
             if (failure) return failure;
         }
     }
-    if (nativeArtwork === true && motion === undefined && flex === undefined && paint?.usesOpacity !== true
+    if (props.style?.animation) {
+        const failure = cssMotion.playback(scope, region, props.shown, props.style.animation);
+        if (failure) return failure;
+    }
+    if (nativeArtwork === true && motion === undefined && props.style?.transitions === undefined && flex === undefined && paint?.usesOpacity !== true
         && afterWidth === undefined && startAfter === undefined && endBefore === undefined) {
         const placed = placeNativeArtwork(region, parent, props);
         if (placed !== false) return placed;
@@ -479,8 +483,17 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
     const height = dimensions?.value.height ?? props.height ?? props.style?.height;
     const absoluteOffset = absolute && motion !== undefined ? ref(0) : undefined;
     const baseOpacity = props.opacity ?? props.style?.opacity;
-    const drawAlpha = paint?.usesOpacity === true || paintReady !== undefined ? (force = false) => {
-        const next = paintReady?.value === false ? 0 : (stateOpacity ?? opacity) * motionAlpha;
+    const fade = style?.transitions?.visibility;
+    const alpha = style?.transitions?.opacity;
+    let paintedOpacity = 1;
+    const interpolate = alpha && cssMotion.tween(scope, alpha, value => {
+        paintedOpacity = value;
+        region.SetAlpha(paintReady?.value === false ? 0 : value * motionAlpha);
+    });
+    const drawAlpha = paint?.usesOpacity === true || paintReady !== undefined || fade || alpha ? (force = false) => {
+        const base = stateOpacity ?? opacity;
+        if (interpolate) interpolate(base);
+        const next = paintReady?.value === false ? 0 : (interpolate ? paintedOpacity : base) * motionAlpha;
         if (!force && lastAlpha === next) return;
         region.SetAlpha(next);
         lastAlpha = next;
@@ -537,6 +550,11 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
         region.SetShown(false);
         return;
     }
+    if (fade) {
+        const start = cssMotion.tween(scope, fade, value => { motionAlpha = value; drawAlpha?.(true); },
+            shown => { if (item) item.visibility(shown, true); else region.SetShown(shown); });
+        return bind(scope, props.shown ?? true, shown => { const next = reveal(shown); if (next !== undefined) start(next ? 1 : 0); });
+    }
     if (!motion) {
         // Without motion a region's visibility is one shared write; a layout item reports its own visibility.
         if (item === undefined && props.shown !== undefined) return bindOn(scope, props.shown, region, applyRegionShown);
@@ -554,7 +572,7 @@ function place(region: Region, parent: FrameParent, props: Layout, scope: Runtim
             else drawAlpha();
         },
     } : region;
-    const show = animateVisibility(visibilityTarget, parent, scope, motion, offset => {
+    const show = cssMotion.animateVisibility(visibilityTarget, parent, scope, motion, offset => {
         if (absoluteOffset !== undefined) {
             absoluteOffset.value = offset;
             return;
@@ -795,6 +813,7 @@ function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: Nati
     const hasColor = inheritedColor !== undefined || style?.color !== undefined || paint?.usesColor === true
         || mediaPaint(style, "color");
     if (!hasColor) return;
+    motion ??= style?.transitions?.color;
     const authored = style?.color;
     // Most regions paint one authored color: without states, transitions, inheritance or media rules it needs no
     // paint machinery, only a write, or one effect when the color reads variables.
@@ -1063,7 +1082,7 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
     const vertical = reveal(node.props.nativeTextVerticalAlign);
     if (vertical !== undefined) text.SetJustifyV(vertical);
     return (paint?.usesColor === true ? undefined : bindTextColor(text, scope, typographyStyle?.color,
-        undefined, typographyStyle?.colorMotion, options.reduceMotion, typographyStyle?.buttonTiming))
+        undefined, typographyStyle?.colorMotion, options.reduceMotion, typographyStyle?.buttonTiming, style?.transitions?.color))
         ?? bindRegionPaint(parent, text, style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true ? undefined
             : { base: color, fallback: typographyStyle?.color, read: () => text.GetTextColor(),
                 write: (r, g, b, a) => text.SetTextColor(r, g, b, a) })

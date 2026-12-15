@@ -148,6 +148,8 @@ export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
     parts?: Readonly<Record<string, import("./style-classes").StyleClass>>;
     before?: NativeStyle;
     after?: NativeStyle;
+    animation?: import("../animation/spec").AnimationSpec;
+    transitions?: Partial<Record<"color" | "background-color" | "border-color" | "opacity" | "visibility", TransitionOptions>>;
     mediaStyles?: readonly MediaStyleVariant[];
     containerType?: "inline-size";
     containerName?: string;

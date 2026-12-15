@@ -140,10 +140,11 @@ function nativeColor(text: FontString): RGBA {
 /** Subscribe only when a color source is present, and never schedule geometry from a paint write. */
 export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined,
     onTextPaint?: (this: void, paint: (this: void) => Failure | undefined) => void,
-    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean, buttonTiming?: ButtonPaintTiming): Failure | undefined {
+    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean, buttonTiming?: ButtonPaintTiming,
+    css?: import("../src/transition").TransitionOptions): Failure | undefined {
     if (source === undefined) return;
     const readColor = source;
-    if (buttonTiming !== undefined) {
+    if (buttonTiming !== undefined || css !== undefined) {
         let original: RGBA | undefined;
         return bindColorChannel(scope, readColor, undefined, (r, g, b, a) => {
             original ??= nativeColor(text);
@@ -151,7 +152,7 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
         }, { buttonTiming, reduceMotion, visible: () => reveal(text.IsVisible()) === true }, () => {
             if (original !== undefined) text.SetTextColor(...original);
             original = undefined;
-        });
+        }, css);
     }
     let fallback: RGBA | undefined;
     let previous: string | undefined;

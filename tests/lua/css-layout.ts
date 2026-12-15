@@ -212,7 +212,11 @@ function fixture() {
         check(metrics.created === created && metrics.writes === writes && metrics.layouts === layouts,
             "An unchanged view allocates, solves, and writes nothing on idle frames");
     }
-    return { runtime, parent: parent as unknown as FrameParent, metrics, errors, capture, labels,
+    function tick() {
+        const step = next;
+        if (step && step() === undefined && next === step) next = undefined;
+    }
+    return { runtime, parent: parent as unknown as FrameParent, metrics, errors, capture, labels, tick,
         get: (name: string) => defined(refs.get(name), "Expected mounted native region: " + name), drain, idle };
 }
 
@@ -229,6 +233,42 @@ const border: CssBorder = {
     top: { width: 1, color: "#ffffff" }, right: { width: 2, color: "#ffffff" },
     bottom: { width: 3, color: "#ffffff" }, left: { width: 4, color: "#ffffff" },
 };
+
+function fadeRow() {
+    const test = fixture();
+    const shown = ref(true);
+    let seconds = 0;
+    (api as unknown as Record<string, unknown>).GetTime = () => seconds;
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 100, height: 20, style: { display: "flex" } },
+            createElement("div", { shown, ref: test.capture("warning"), width: 40, height: 20,
+                style: { transitions: { visibility: { duration: 1, timing: "linear" } } } }),
+            createElement("div", { width: 20, height: 20, ref: test.capture("next") }))));
+    const warning = test.get("warning"), sibling = test.get("next");
+    test.tick();
+    seconds = 1;
+    test.drain();
+    const placed = sibling.bounds().x;
+    shown.value = false;
+    test.tick();
+    seconds = 1.5;
+    test.tick();
+    check(warning.IsShown() && warning.alpha === 0.5 && sibling.bounds().x === placed, "Leaving keeps the row in flow");
+    shown.value = true;
+    test.tick();
+    check(warning.alpha === 0.5, "Reversal continues from the painted opacity");
+    seconds = 2.5;
+    test.drain();
+    check(warning.alpha === 1 && warning.IsShown(), "A cancelled exit cannot hide the row");
+    shown.value = false;
+    test.tick();
+    seconds = 3.5;
+    test.drain();
+    check(!warning.IsShown() && sibling.bounds().x === placed - 40, "Exit releases space after the fade");
+    value(mounted.dispose());
+    test.idle();
+}
+fadeRow();
 
 function profileParts() {
     const test = fixture();

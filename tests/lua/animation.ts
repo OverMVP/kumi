@@ -13,6 +13,7 @@ import { ref as signal } from "../../src/reactivity";
 import { withReactiveScope } from "../../src/reactive-scope";
 import type { Job } from "../../src/scheduler";
 import { mountNative } from "../../wow/view";
+import { cssMotion } from "../../wow/css-motion";
 import { api } from "../../wow/native";
 import type { Texture } from "../../wow/frames";
 import { sparkle } from "../../examples/animation";
@@ -58,6 +59,9 @@ class MockAnimation {
     SetScaleTo(x: number, y: number) { this.record("SetScaleTo", x, y); }
     SetOrigin(point: string, x: number, y: number) { this.record("SetOrigin", point, x, y); }
     SetDegrees(value: number) { this.record("SetDegrees", value); }
+    SetFlipBookRows(value: number) { this.record("rows", value); }
+    SetFlipBookColumns(value: number) { this.record("columns", value); }
+    SetFlipBookFrames(value: number) { this.record("frames", value); }
     SetOffset(x: number, y: number) { this.record("SetOffset", x, y); }
     last(name: string) {
         for (let index = this.calls.length - 1; index >= 0; index--) if (this.calls[index][0] === name) return this.calls[index];
@@ -479,6 +483,7 @@ class MockText extends MockRegion {
     SetTextColor() {}
 }
 class MockFrame extends MockRegion {
+    GetObjectType() { return "Frame"; }
     shown = true;
     texts: MockText[] = [];
     constructor(readonly parent?: MockFrame) { super(); }
@@ -506,6 +511,38 @@ const created: MockFrame[] = [];
     return frame;
 };
 const hostFrame = new MockFrame();
+class RestSheet extends MockRegion {
+    cropped = false;
+    GetObjectType() { return "Texture"; }
+    GetParent() { return hostFrame; }
+    SetTexCoord(l: number, r: number, t: number, b: number) { this.cropped = l === 0 && r === 0.125 && t === 0 && b === 0.125; }
+}
+const sheet = new RestSheet();
+const sheetOwner = runtime.scope();
+configureAnimations({ motion: () => "reduced" });
+check(cssMotion.playback(sheetOwner, sheet as unknown as Texture, true,
+    presets.flipbook({ rows: 8, columns: 8, frames: 32 }, 1.8)) === undefined, "Bind CSS flipbook");
+const book = sheet.groups[0].animations[0];
+check(sheet.cropped && !sheet.groups[0].playing && book.last("frames")?.[1] === 32
+    && book.last("rows")?.[1] === 8 && book.last("columns")?.[1] === 8, "Reduced motion shows a single rest cell");
+sheetOwner.dispose();
+configureAnimations({});
+const cssVisible = signal(true);
+let cssFrame: MockFrame | undefined;
+const cssView = mountNative(hostFrame as never, runtime, () => createElement("div", {
+    width: 20, height: 20, shown: cssVisible, style: { animation: { loop: "bounce", steps: [{ alpha: [1, 0.62], duration: 1.1 }] } },
+    ref: frame => { cssFrame = frame as unknown as MockFrame; },
+}));
+if (!cssView.ok) error(cssView.reason);
+const pulseGroup = cssFrame!.groups[0]!;
+check(pulseGroup.playing, "CSS animation plays on mount");
+cssFrame!.fire("OnHide");
+check(!pulseGroup.playing, "CSS animation stops when the native frame hides");
+cssFrame!.fire("OnShow");
+check(pulseGroup.playing && cssFrame!.groups.length === 1, "CSS animation reuses the group on show");
+cssView.value.dispose();
+check(!pulseGroup.playing, "CSS animation stops when the owner is released");
+created.pop();
 const banner = useAnimation(presets.popIn(), { autoplay: true });
 let seen: unknown;
 const mounted = mountNative(hostFrame as never, runtime, () => createElement("div", { width: 120, height: 40, ref: (frame?: unknown) => { seen = frame; } },
