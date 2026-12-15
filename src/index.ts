@@ -10,6 +10,7 @@ export * from "./bindings";
 export * from "./context";
 export * from "./cvars";
 export * from "./frame-scheduler";
+export * from "./shared-source";
 export * from "./preparation-queue";
 export * from "./frame-pass";
 export * from "./scheduling";

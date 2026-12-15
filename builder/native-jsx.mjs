@@ -1,10 +1,24 @@
-// Only these SDK leaves accept a fresh JSX props table. The normal component
-// entry points must still accept borrowed props and arbitrary children.
+// Only compiler-owned JSX inputs may skip the copy. Normal component
+// entry points still accept borrowed props and arbitrary children.
 const unitPart = { file: "ui/unit-parts.ts", helper: "jsxUnitPart", input: "unit" };
 const intrinsic = { file: "src/elements.ts", helper: "jsxNativeLeaf" };
+const frame = { file: intrinsic.file, helper: "jsxNativeFrame" };
+const component = { file: intrinsic.file, helper: "jsxComponent" };
 const tags = new Map(["text", "texture", "image", "cooldown", "statusbar", "frame"].map(kind => [kind, kind]));
 tags.set("span", "text");
 tags.set("div", "frame");
+tags.set("box", "frame");
+
+function denseChildren(ts, opening) {
+    let count = 0;
+    for (const child of opening.parent.children) {
+        if (ts.isJsxText(child) && child.containsOnlyTriviaWhiteSpaces && /[\r\n]/u.test(child.text)) continue;
+        if (ts.isJsxExpression(child) && !child.expression) continue;
+        if (!ts.isJsxElement(child) && !ts.isJsxSelfClosingElement(child)) return false;
+        count++;
+    }
+    return count > 0;
+}
 // Keep this in sync with getterProps in src/elements.ts (checked by native-jsx.test).
 export const getterProps = new Set(["anchor", "width", "height", "opacity", "shown", "nativeScale",
     "nativeImageLayers", "nativeDesaturated", "verticalGradient", "src", "value", "color", "fontSize",
@@ -30,7 +44,7 @@ const leaves = new Map([
 
 /** Match the actual named import. A member of a structurally typed local can
  * resolve to the SDK's property declaration even when the value is different. */
-export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked = () => true) {
+export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked = () => true, stylePlan = () => undefined) {
     const calls = new Map();
     if (!file.fileName.endsWith(".tsx")) return calls;
     function imported(symbol) {
@@ -39,37 +53,49 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked
     }
     function match(node) {
         if (!factory || factory.includes(".")) return "factory";
-        if (!ts.isJsxSelfClosingElement(node)) return "children";
         const tag = node.tagName;
         const member = ts.isPropertyAccessExpression(tag);
         const owner = member ? tag.expression : tag;
         if (!ts.isIdentifier(owner)) return "local";
         const kind = !member ? tags.get(owner.text) : undefined;
+        const container = ts.isJsxOpeningElement(node);
+        if (container && (kind !== "frame" || !denseChildren(ts, node))) return "children";
         const symbol = !kind && imported(checker.getSymbolAtLocation(owner));
         if (!kind && !symbol && (member || /^[A-Z]/.test(owner.text))) return "local";
-        const spec = kind ? intrinsic : leaves.get(symbol?.name);
+        let spec = kind ? (container ? frame : intrinsic) : leaves.get(symbol?.name);
+        if (!spec && !member && /^[A-Z]/.test(owner.text) && symbol?.valueDeclaration
+            && ts.isFunctionDeclaration(symbol.valueDeclaration) && symbol.valueDeclaration.body) spec = component;
         if (!spec || (member ? !spec.parts?.includes(tag.name.text) : spec.parts !== undefined)) return "unsupported-tag";
-        if (!kind && (!symbol?.valueDeclaration || sdkPath(symbol.valueDeclaration) !== spec.file)) return "local";
+        if (!kind && spec !== component && (!symbol?.valueDeclaration || sdkPath(symbol.valueDeclaration) !== spec.file)) return "local";
         const create = imported(checker.resolveName(factory, node, ts.SymbolFlags.Value, false));
         if (create?.name !== "createElement" || !create.valueDeclaration || sdkPath(create.valueDeclaration) !== "src/elements.ts") return "factory";
         const required = (member && spec.inputs?.[tag.name.text]) || spec.input;
-        let input = !!kind;
+        let input = !!kind || spec === component;
         const checks = [];
-        if (kind && !node.attributes.properties.length) return "empty";
+        if (kind && !container && !node.attributes.properties.length) return "empty";
         for (const attr of node.attributes.properties) {
             if (!ts.isJsxAttribute(attr) || !ts.isIdentifier(attr.name)) return "spread";
             const name = attr.name.text;
             if (name === "children" || name === "key") return name;
             if (name === required) input = true;
-            else if (getterProps.has(name) && mayBeGetter(ts, checker, attr.initializer)) checks.push(name);
+            else if (spec !== component && getterProps.has(name) && mayBeGetter(ts, checker, attr.initializer)) checks.push(name);
         }
         if (!input) return "missing-source";
         if (kind && checks.length > 3) return "dynamic-props";
         if (!linked(spec)) return "unlinked";
-        calls.set(node, { spec, plain: !checks.length, kind, checks });
+        const attrs = node.attributes.properties;
+        const css = kind && attrs.find(attr => attr.name.text === "className");
+        const style = css && !attrs.some(attr => attr.name.text === "style") && stylePlan(css);
+        const literal = !!kind && !checks.length && (!css || style || css.initializer && ts.isStringLiteral(css.initializer))
+            && (kind !== "text" || attrs.some(attr => attr.name.text === "value" && attr.initializer && ts.isStringLiteral(attr.initializer)))
+            && (!container || node.parent.children.every(child => {
+                const childTag = (ts.isJsxElement(child) ? child.openingElement : child).tagName;
+                return !childTag || ts.isIdentifier(childTag) && tags.has(childTag.text);
+            }));
+        calls.set(node, { spec, plain: !checks.length, kind, checks, literal, style: style || undefined });
     }
     function walk(node) {
-        if (ts.isJsxSelfClosingElement(node) || report && ts.isJsxOpeningElement(node)) {
+        if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
             const reason = match(node);
             report?.record(node, calls.get(node), reason);
         }

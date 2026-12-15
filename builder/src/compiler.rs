@@ -3337,12 +3337,14 @@ fn update_number(preparation: &str, target: &str, operator: &str, result: &str) 
     format!("(function() {preparation}local old = {target}; local new = old {operator} 1; {target} = new; return {result} end)()")
 }
 
+#[derive(Clone, Copy)]
 pub enum AddonPlugin {
     External,
     Embeddable,
 }
 
 pub struct ProjectCompile<'a> {
+    pub chunks: Vec<(PathBuf, PathBuf)>,
     pub workspace: &'a Path,
     pub sdk: &'a Path,
     pub config: Option<&'a Path>,
@@ -3360,6 +3362,7 @@ pub struct ProjectCompile<'a> {
 
 pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
     let ProjectCompile {
+        chunks,
         workspace,
         sdk,
         config,
@@ -3395,6 +3398,7 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         })
         .arg(if check { "check" } else { "" })
         .arg(if fragments { "fragments" } else { "" })
+        .args(chunks.iter().map(|(path, _)| path))
         .env("UV_THREADPOOL_SIZE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -3417,50 +3421,63 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         eprint!("{}", String::from_utf8_lossy(&result.stderr));
     }
     let frontend = String::from_utf8(result.stdout)?;
-    let emit_started = std::time::Instant::now();
-    let lua = Emitter {
-        records: frontend.lines(),
-        collections: false,
-        arrays: false,
-        classes: false,
-        types: false,
-        numbers: false,
-        wow_reads: false,
-        store_views: false,
-        strings: false,
-        tables: false,
-        errors: false,
-        addon_args: false,
-        addon_locale: false,
-        fragments,
-        addon_globals: BTreeSet::new(),
-        loop_wrappers: Vec::new(),
-        temporary: 0,
-        lift_operands: true,
-        snapshot_inline_operands: true,
+    // Text fields in the IR are hex-encoded. A NUL unambiguously separates entry graphs.
+    let graphs = frontend.split('\0');
+    if graphs.clone().count() != chunks.len() + 1 {
+        return Err("Missing or unexpected Kumi entry graph".into());
     }
-    .project(workspace, addon, link, plugin)?;
-    if std::env::var_os("KUMI_BUILD_TIMING").is_some() {
-        eprintln!(
-            "Kumi Rust emission {} ms",
-            emit_started.elapsed().as_millis()
-        );
+    let entries = std::iter::once((source, output)).chain(
+        chunks
+            .iter()
+            .map(|(path, target)| (path.as_path(), target.as_path())),
+    );
+    for ((source, output), frontend) in entries.zip(graphs) {
+        let emit_started = std::time::Instant::now();
+        let lua = Emitter {
+            records: frontend.lines(),
+            collections: false,
+            arrays: false,
+            classes: false,
+            types: false,
+            numbers: false,
+            wow_reads: false,
+            store_views: false,
+            strings: false,
+            tables: false,
+            errors: false,
+            addon_args: false,
+            addon_locale: false,
+            fragments,
+            addon_globals: BTreeSet::new(),
+            loop_wrappers: Vec::new(),
+            temporary: 0,
+            lift_operands: true,
+            snapshot_inline_operands: true,
+        }
+        .project(workspace, addon, link, plugin)?;
+        if std::env::var_os("KUMI_BUILD_TIMING").is_some() {
+            eprintln!(
+                "Kumi Rust emission {} ms",
+                emit_started.elapsed().as_millis()
+            );
+        }
+        if fs::read(output).ok().as_deref() != Some(&lua) {
+            if check {
+                return Err(format!("{} is stale; run kumi-pack compile", output.display()).into());
+            }
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let temporary = output.with_extension(format!("lua.{}.tmp", std::process::id()));
+            let published =
+                fs::write(&temporary, lua).and_then(|()| fs::rename(&temporary, output));
+            if published.is_err() {
+                let _ = fs::remove_file(&temporary);
+            }
+            published?;
+        }
+        println!("{} -> {}", source.display(), output.display());
     }
-    if fs::read(output).ok().as_deref() != Some(&lua) {
-        if check {
-            return Err(format!("{} is stale; run kumi-pack compile", output.display()).into());
-        }
-        if let Some(parent) = output.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let temporary = output.with_extension(format!("lua.{}.tmp", std::process::id()));
-        let published = fs::write(&temporary, lua).and_then(|()| fs::rename(&temporary, output));
-        if published.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        published?;
-    }
-    println!("{} -> {}", source.display(), output.display());
     Ok(())
 }
 

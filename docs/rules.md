@@ -4,6 +4,12 @@ Kumi checks two kinds of rules: where code may live, and what TypeScript the com
 
 `KUMI001` shares [automatic binding recognition](reactivity-and-hooks.md#bindings-in-jsx) with the addon compiler. A typed `opacity={active.value ? 1 : 0.5}` can stay reactive. A call such as `opacity={choose(active.value)}` needs a getter. Spreads, keys, plain scalar props and custom factories keep snapshot diagnostics.
 
+## Static structure and ownership
+
+Compile static interface structure once. When creating an instance, perform only the work that depends on that instance.
+
+Use the resolved symbol, ownership of inputs and lifetime of captured data to decide what can be shared. A directory name alone conveys no permission to share mutable state. A shared definition can serve many independent owners. Keep input order, child normalization, keys, media reads, refs, native objects and disposal observable exactly as on the general path. Test two simultaneous owners, a replacement and a fallback before enabling a compiler shortcut.
+
 ## Lua allocation diagnostics
 
 The starter also warns through `kumi/hot-path-work` without annotations. It checks frequent SDK event handlers and frame tickers for collection copies. In reactive callbacks it flags copying spreads and discarded watch payloads. See [the starter rule guide](../templates/addon/config/eslint/README.md) for scope and examples. Project owners can tune this rule independently of the compiler.
@@ -29,6 +35,10 @@ function scale(value: number, factor: number) {
 | KUMI-LUA003 | Creating a nested function, including a callback capturing local state |
 | KUMI-LUA004 | Known standard collection calls such as `Object.keys`, `map`, `slice` and `filter` |
 | KUMI-LUA005 | Materializing a rest parameter as a Lua table |
+| KUMI-LUA006 | Constructing a JSX element inside an annotated hot function |
+| KUMI-LUA007 | Creating a source or shared computation in a hot function instead of its owner setup |
+
+Lifted synchronous batch callbacks are checked at the call site. Their bodies still count toward allocations. A callback that captures a mutable local stays on the ordinary path and still counts as a closure.
 
 `kumi-lua/hot` warns. `kumi-lua/noalloc` reports an error and compilation rejects a detected operation in that function. ESLint uses TypeScript project services. The compiler checks the emitted function's actual rest-packing decision. Forwarding a tail rest directly in a loop can pass, while reading `args[0]` requires storage.
 

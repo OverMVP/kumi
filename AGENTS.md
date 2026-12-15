@@ -19,6 +19,8 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 
 ## Rules
 
+- Compile static interface structure once. When creating an instance, perform only the work that depends on that instance. Verify shared plans with independent owners and a generic fallback. See [static structure and ownership](docs/rules.md#static-structure-and-ownership).
+
 - For frequently called functions, follow [the runtime guide](docs/runtime-performance.md) and [Lua allocation rules](docs/rules.md#lua-allocation-diagnostics). Use `/** @hot */` to highlight candidate costs and `/** @noalloc */` for a checked local invariant. Keep the compiler and ESLint on the same analysis. Check emitted Lua and exercise both a failing case and a valid neighbour.
 - Create recurring jobs once per owner with `createFrameJob`. Retain only the latest pending inputs. Keep callbacks stable, forward varargs directly and release native listeners with their scope.
 - Preserve sparse and mixed Lua keys during persistence. Stage changed fields before committing. Keep manually partitioned archives separate from active stores. For UI deltas, test unchanged input, invalidation and recovery after a failed or deferred write.

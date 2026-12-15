@@ -337,9 +337,11 @@ export async function buildProject(workspace, project, interfaceVersion, pack, m
             const common = ["--tsconfig", "tsconfig.json", "--addon-entry", "--addon-link", LINK_STAMP,
                 "--addon-fragments", "--addon-assets-dir", assetsDir];
             const chunks = [];
+            const command = [];
             const compile = (entry, chunk, lua, plugin) => {
                 const fragment = join(stage, chunk + ".fragment");
-                pack(["compile", entry, ...common, "--compile-output", relative(workspace, fragment)]);
+                if (!plugin) command.push("compile", entry, ...common, "--compile-output", relative(workspace, fragment));
+                else command.push("--addon-chunk", entry, relative(workspace, fragment));
                 chunks.push({ fragment, lua, name: chunk, lazyModule: plugin?.moduleKey, ownedFolder: plugin?.folderKey, pluginId: plugin?.id });
             };
             compile(entry, project.name, join(main, mainLua));
@@ -350,6 +352,7 @@ export async function buildProject(workspace, project, interfaceVersion, pack, m
                     join(folder, plugin.addon + ".lua"), plugin);
                 await writeGeneratedText(join(folder, plugin.addon + ".toc"), pluginToc(project, plugin, interfaceVersion));
             }
+            pack(command);
             const linkStart = performance.now();
             await linkAddonPackage(chunks, join(main, SHARED), false, LINK_STAMP);
             if (process.env.KUMI_BUILD_TIMING) console.log("Kumi link " + Math.round(performance.now() - linkStart) + " ms");

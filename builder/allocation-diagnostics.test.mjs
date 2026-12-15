@@ -14,6 +14,24 @@ function fixture(code) {
     return { source, program, issues: allocationDiagnostics(ts, program, source) };
 }
 
+test("source lifetime and lifted batches use real SDK symbols", () => {
+    const { issues } = fixture(`
+        import { createSharedComputed } from "./src/shared-source";
+        import { batch as group } from "./state/setup-store-persistence";
+        function read(id: number) { return id; }
+        /** @noalloc */
+        function paint() {
+            const id = 1;
+            group(() => read(id));
+            group(() => []);
+            createSharedComputed(read);
+        }
+        /** @hot */
+        function unrelated(createSharedComputed: Function) { createSharedComputed(read); }
+    `);
+    assert.deepEqual(issues.map(issue => issue.message.split(" ")[0]), ["KUMI-LUA001", "KUMI-LUA007"]);
+});
+
 test("hot JSX warns on construction and leaves ordinary setup alone", () => {
     const source = ts.createSourceFile("row.tsx", `const setup = <div />;
         /** @hot */

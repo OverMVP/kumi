@@ -85,6 +85,28 @@ return <>{visibleRows().map(id => <Setting key={id} id={id} />)}</>;
 
 Use the item's identity as the key. A field value or slider limit can change while its control stays mounted. The check inspects direct reads and one synchronous selector body. Regular TypeScript diagnostics are available on their own with `kumi check --types-only`.
 
+## Shared sources
+
+Define a source once in a store or parent setup. Acquire it once per consumer during setup. Read the returned ref inside bindings. Calling the acquisition function inside a getter would add a lease on every read.
+
+```ts
+const useLevel = createFrameSource<string, number>({
+    label: "roster.level",
+    work: { priority: "normal" },
+    read: unit => service.level(unit),
+    subscribe(unit, invalidate, reset) {
+        useEvent("UNIT_LEVEL", invalidate, { unit });
+        useUnitOwnerChange(unit, () => reset(0));
+    },
+});
+// Called in two different view setups under this store
+const level = useLevel("party1");
+```
+
+The first acquisition reads immediately. Event bursts queue a single job under the owner's scheduling policy. Reset clears stale data immediately, then schedules a read. The last release cancels pending work, disposes listeners and evicts the key. Disposing the owner retires all keys even if a consumer lives longer.
+
+Use `createSharedComputed(key => read(key))` for a lazy computation over existing refs. Its value is a Result. Use `createSharedSource(setup, keyOf)` for a group of readings and derived values, optionally calling `useFrameSource(input, options)` inside setup. Equal keys must describe the same input for the entire lease. For an aura, include polarity, unit and spell in the key. Keep each widget's stack threshold, timer visibility, refs and native regions in that widget. Only pass readable values to comparisons and keys.
+
 ## Hooks
 
 Call hooks during the setup of a component or a store. They stop when the component unmounts or the store closes.
