@@ -57,7 +57,7 @@ For an existing project's `tsconfig.json`, enable `allowArbitraryExtensions` and
 | Shared layout | `gap`, `row-gap`, `column-gap`, `justify-content`, `align-content`, `align-items`, `align-self`, `order` |
 | Flex layout | `display: flex`, `flex-flow`, `flex-direction`, `flex-wrap`, `flex`, `flex-grow`, `flex-shrink`, `flex-basis` |
 | Grid layout | `display: grid`, `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-area`, `grid-auto-rows`, `grid-column`, `grid-row`, `justify-items`, `justify-self`, `place-items`, `place-self` |
-| Paint | `background-color`, `background-image`, `mask-image`, `color` |
+| Paint | `background-color`, `background-image`, `mask-image`, `clip-path`, `color` |
 | Border | `border`, `border-width`, `border-color`, `border-<side>`, `border-<side>-width`, `border-<side>-color`, `border: none`, `border-radius` |
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
 | Other | `overflow`, `columns` |
@@ -195,7 +195,16 @@ A background gradient takes two endpoint colors and one of four directions: `to 
 
 Apply `mask-image` to an `image` or `texture`, or to a frame with a CSS background image. The mask spans the texture and uses its source alpha. Text, child elements, the solid background color and the frame border retain their own paint. Local mask textures in `Assets/` are packaged with the addon. You can also use a full in-game texture path.
 
-Gradient masks use the same four directions and accept two or more literal color stops with optional percentages from 0% to 100%. Kumi packages the gradient as a small TGA in `KumiGenerated/Masks/` and shares identical masks across style modules. Masks are set at mount.
+For literal stops, Kumi also packages angled and multi-stop linear gradients and radial gradients as TGA textures under `KumiGenerated`. Stops support optional percentages from 0% to 100%. Identical images share a file across modules. Angles and radial coordinates refer to the normalized texture, which stretches with the box. Use a two-endpoint cardinal gradient for live theme variables.
+
+```css
+.flare { background-image: linear-gradient(45deg, transparent, #ffeeddaa 60%, transparent); }
+.art { mask-image: radial-gradient(ellipse at 80% 60%, black 34%, transparent 88%); }
+.avatar { clip-path: circle(50%); }
+.diamond { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+```
+
+Gradient masks use the same static gradient syntax. `clip-path` accepts a percentage circle with optional center, polygon or inset. It shares the texture mask slot with `mask-image`. These masks are fixed at mount and leave hit testing and child clipping unchanged.
 
 ## States
 

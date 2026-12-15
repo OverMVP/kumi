@@ -368,7 +368,7 @@ export async function buildProject(workspace, project, interfaceVersion, pack, m
         if (existsSync(assets)) cpSync(assets, join(main, "Assets"), { recursive: true });
         const bindings = join(workspace, "Bindings.xml");
         if (existsSync(bindings)) cpSync(bindings, join(main, "Bindings.xml"));
-        for (const [path, data] of project.styleMaskAssets ?? []) {
+        for (const [path, data] of project.styleImageAssets ?? []) {
             const destination = join(main, path);
             mkdirSync(dirname(destination), { recursive: true });
             writeFileSync(destination, data);

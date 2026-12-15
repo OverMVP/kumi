@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import postcss from "postcss";
 import { compile } from "sass";
-import { prepareCssMaskImages } from "../builder/css-mask-assets.mjs";
+import { prepareCssImages } from "../builder/css-mask-assets.mjs";
 import { compileLocalStyleModule, readStyleBreakpoints, readStyleTokens } from "../builder/style-modules.mjs";
 import { addonTypeDiagnostics } from "../builder/addon-type-diagnostics.mjs";
 import { buildProject, interfaceFor, readProject, writePluginSources } from "./addon-build.mjs";
@@ -41,7 +41,7 @@ export function prepareStyles(workspace, addonName) {
 
     const styleOutputs = new Map();
     const typeOutputs = new Set();
-    const styleMaskAssets = new Map();
+    const styleImageAssets = new Map();
     const sources = new Map();
     function stylesheet(path) {
         if (!sources.has(path)) sources.set(path, readCss(path));
@@ -63,7 +63,7 @@ export function prepareStyles(workspace, addonName) {
             throw new Error(`Style modules ${styleOutputs.get(output)} and ${path} have the same import name`);
         styleOutputs.set(output, path);
         const classes = compileLocalStyleModule(stylesheet(path), breakpoints, tokens, loadComposition);
-        prepareCssMaskImages(classes, addonName, styleMaskAssets);
+        prepareCssImages(classes, addonName, styleImageAssets);
         const implementation = join(styles, output);
         writeGenerated(
             implementation,
@@ -85,7 +85,7 @@ export function prepareStyles(workspace, addonName) {
                 unlinkSync(declaration);
         }
     }
-    return { styleVariables: tokens, styleMaskAssets };
+    return { styleVariables: tokens, styleImageAssets };
 }
 
 function prepareProject(workspace, project, pack) {
