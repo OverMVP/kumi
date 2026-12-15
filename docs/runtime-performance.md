@@ -35,6 +35,10 @@ Use a stable callback that reads the latest state. Return a failure to report a 
 
 Native layout roots retain their layout and repair jobs. Each root reuses a workspace for boxes and measured geometry, discards surplus nodes after a smaller solve and releases references to native measurement callbacks. The public `solveLayout` still returns an independent result. Reusing the workspace trades a higher steady memory footprint for less garbage on repeated solves.
 
+Grid roots reuse cell records, track sizes and offsets. The compiled track definitions stay read-only, so two instances of the same class can have different widths. Ordinary row-major grids skip collision checks. Explicit positioning and row spans need additional checks for occupied cells.
+
+A change inside one visible flow container with fixed numeric width and height can reuse its last assigned box. A separate workspace is created on the first local solve. For example, changing an icon inside a fixed-size tile leaves text in neighboring tiles unmeasured. Changing the tile's own size invalidates its parent. Changes across multiple boundaries, display scale changes and recovery after a failed layout can trigger a full root solve. Use content-sized containers wherever the outer size must follow the children.
+
 ## Preparing repeated views
 
 Create one queue in the scope that owns the pool. Hand its schedule function to all the lists in that pool.

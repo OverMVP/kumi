@@ -1,3 +1,5 @@
+import ts from "typescript";
+import { sdkDataModule } from "./sdk-data.mjs";
 import { parseLinearGradient, parseMaskGradient } from "./css-gradients.mjs";
 import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
@@ -72,6 +74,7 @@ const image = {
 };
 
 const keywords = (...values) => ({ kind: "enum", values, parse: value => values.includes(value) ? value : undefined });
+const distribution = ["flex-start", "start", "center", "end", "flex-end", "space-between", "space-around", "space-evenly", "stretch"];
 const alignment = ["flex-start", "center", "flex-end", "stretch"];
 const scalarProperties = {
     color: ["color", color],
@@ -98,9 +101,11 @@ const scalarProperties = {
     "z-index": ["zIndex", integer],
     "flex-direction": ["flexDirection", keywords("row", "column")],
     "flex-wrap": ["flexWrap", keywords("nowrap", "wrap")],
-    "justify-content": ["justifyContent", keywords("flex-start", "center", "flex-end", "space-between")],
+    "justify-content": ["justifyContent", keywords(...distribution)],
     "align-items": ["alignItems", keywords(...alignment, "start", "end")],
-    "align-self": ["alignSelf", keywords("auto", ...alignment)],
+    "align-self": ["alignSelf", keywords("auto", ...alignment, "start", "end")],
+    "align-content": ["alignContent", keywords(...distribution)],
+    "justify-self": ["justifySelf", keywords("auto", "start", "center", "end", "stretch")],
     "flex-grow": ["flexGrow", number],
     "flex-shrink": ["flexShrink", number],
     "flex-basis": ["flexBasis", size],
@@ -132,41 +137,23 @@ function pieces(source) {
     return words;
 }
 
-// Match src/grid-tracks.ts without expanding repeat() in the build output.
-const gridNumber = new RegExp(`^[+-]?${decimal}(?:e[+-]?\\d+)?$`);
-const maxTracks = 1024;
-function gridSize(word, unit) {
-    const hasUnit = word.endsWith(unit);
-    const amount = hasUnit ? word.slice(0, -unit.length) : word;
-    if (!gridNumber.test(amount)) return false;
-    const value = Number(amount);
-    return hasUnit ? Number.isFinite(value) && value >= 0 : unit === "px" && value === 0;
-}
+// The same parser validates runtime variables and prepares static styles.
+const { parseGridTracks, parseGridPlacement } = await sdkDataModule(ts, "../src/grid-tracks.ts");
+const gridTracks = { kind: "gridTracks", parse: value => parseGridTracks(value) ? value : undefined };
+const placement = { kind: "gridColumn", parse: value => parseGridPlacement(value) ? value : undefined };
 
-function gridCount(source, allowRepeat) {
-    let count = 0;
-    for (const word of pieces(source)) {
-        const repeat = allowRepeat && /^repeat\(\s*\+?(\d+)\s*,\s*(.+)\)$/su.exec(word);
-        if (repeat) {
-            const pattern = gridCount(repeat[2], false);
-            if (!pattern || Number(repeat[1]) < 1) return 0;
-            count += Number(repeat[1]) * pattern;
-        } else {
-            const range = /^minmax\(\s*([^,\s]+)\s*,\s*([^,\s]+)\s*\)$/u.exec(word);
-            if (range ? !gridSize(range[1], "px") || !gridSize(range[2], "fr")
-                : word !== "auto" && !gridSize(word, "px") && !gridSize(word, "fr")) return 0;
-            count++;
-        }
-        if (count > maxTracks) return 0;
-    }
-    return count;
+function flexParts(source, tokens) {
+    if (source === "none") return ["0", "0", "auto"];
+    if (source === "auto") return ["1", "1", "auto"];
+    if (source === "initial") return ["0", "1", "auto"];
+    const parts = pieces(source);
+    if (!parts.length || parts.length > 3) return;
+    let basis;
+    if (!bind(parts[0], number, tokens)) basis = parts.shift();
+    else if (parts.length === 3 || (parts.length === 2 && !bind(parts[1], number, tokens))) basis = parts.pop();
+    if (parts.length > 2) return;
+    return [parts[0] ?? "1", parts[1] ?? "1", basis ?? "0%"];
 }
-
-const gridTracks = { kind: "gridTracks", parse: value => gridCount(value.toLowerCase(), true) ? value : undefined };
-const gridSpan = { kind: "gridColumn", parse(value) {
-    const span = /^span\s+\+?(\d+)$/iu.exec(value);
-    if (span && Number(span[1]) > 0 && Number(span[1]) <= maxTracks) return value;
-} };
 
 function resolveToken(tokens, name, fallback, chain) {
     const raw = chain.has(name) ? undefined : tokens.get(name)?.trim();
@@ -306,6 +293,30 @@ export function compileCssDeclarations(declarations, {
     }
 
     function declare(property, source) {
+        if (property === "gap" || property === "place-items" || property === "place-self") {
+            const parts = pieces(source);
+            if (!parts.length || parts.length > 2) return false;
+            if (property !== "gap") {
+                const suffix = property.slice(5);
+                return declare("align" + suffix, parts[0]) && declare("justify" + suffix, parts[1] ?? parts[0]);
+            }
+            if (parts.length === 2) return declare("row-gap", parts[0]) && declare("column-gap", parts[1]);
+            for (const key of ["rowGap", "columnGap"]) {
+                delete output[key];
+                recipes.delete(JSON.stringify([key]));
+            }
+        }
+        if (property === "flex") {
+            const parts = flexParts(source, tokens);
+            return !!parts && declare("flex-grow", parts[0]) && declare("flex-shrink", parts[1]) && declare("flex-basis", parts[2]);
+        }
+        if (property === "flex-flow") {
+            const parts = pieces(source);
+            if (!parts.length || parts.length > 2) return false;
+            if (["wrap", "nowrap"].includes(parts[0])) parts.reverse();
+            if (parts.length === 1 && ["wrap", "nowrap"].includes(parts[0])) parts.unshift("row");
+            return declare("flex-direction", parts[0]) && declare("flex-wrap", parts[1] ?? "nowrap");
+        }
         if (property === "mask-image") {
             const value = parseTexturePath(source) ?? parseMaskGradient(source, input => gradientColor.parse(input));
             if (value === undefined) return false;
@@ -417,7 +428,9 @@ export function compileCssDeclarations(declarations, {
             entry = [key, { kind, parse }];
         } else if (property === "grid-template-columns") entry = ["gridTemplateColumns", gridTracks];
         else if (property === "grid-template-rows") entry = ["gridTemplateRows", gridTracks];
-        else if (property === "grid-column") entry = ["gridColumn", gridSpan];
+        else if (property === "grid-auto-rows") entry = ["gridAutoRows", gridTracks];
+        else if (property === "grid-column") entry = ["gridColumn", placement];
+        else if (property === "grid-row") entry = ["gridRow", { ...placement, kind: "gridRow" }];
         if (!entry) throw new Error(`Unsupported property ${property}`);
         const [key, spec] = entry;
         const resolved = bind(source, spec, tokens);
@@ -427,6 +440,7 @@ export function compileCssDeclarations(declarations, {
             write([key], { value: `var(${token}, ${fallbackExpression ?? value})` });
         }
         else write([key], resolved, key !== "overflow");
+        if (spec === gridTracks) output[key + "Plan"] = { source: value, tracks: parseGridTracks(value) };
         return true;
     }
 

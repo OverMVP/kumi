@@ -1,4 +1,10 @@
-import { ownedArray, type OwnedArray } from "./owned-collections";
+import type { OwnedArray } from "./owned-collections";
+
+/** Source is retained so a later class, media query or live token can override a compiled template. */
+export interface GridPlan {
+    readonly source: string;
+    readonly tracks: readonly GridTrack[];
+}
 
 export type GridTrack =
     | { kind: "fixed"; size: number }
@@ -94,7 +100,7 @@ class GridInput {
     }
 
     readTracks(allowRepeat: boolean): OwnedArray<GridTrack> | undefined {
-        const tracks = ownedArray<GridTrack>();
+        const tracks = [] as GridTrack[] as OwnedArray<GridTrack>;
         this.skipSpace();
         while (!this.atEnd() && this.peek() !== ")") {
             const word = this.readWord();
@@ -165,4 +171,30 @@ export function parseGridSpan(this: void, value: string): number | undefined {
     const count = readCount(input.readWord());
     input.skipSpace();
     return input.atEnd() ? count : undefined;
+}
+
+export interface GridPlacement {
+    start?: number;
+    span: number;
+}
+
+/** Positive one-based lines. Internally the solver works in zero-based cells. */
+export function parseGridPlacement(this: void, value: string): GridPlacement | undefined {
+    const text = value.trim().toLowerCase();
+    const slash = text.indexOf("/");
+    const first = slash < 0 ? text : text.slice(0, slash).trim();
+    const last = slash < 0 ? "auto" : text.slice(slash + 1).trim();
+    const start = readCount(first);
+    const leading = start === undefined && first !== "auto" ? parseGridSpan(first) : undefined;
+    if (start === undefined && first !== "auto" && leading === undefined) return;
+    if (last === "auto") return { start, span: leading ?? 1 };
+    const line = readNumber(last, true);
+    if (line !== undefined && line <= maxTracks + 1) {
+        const from = start ?? line - (leading ?? 1);
+        if (from > 0 && line > from) return { start: from, span: line - from };
+        return;
+    }
+    const span = parseGridSpan(last);
+    if (span === undefined || leading !== undefined || (start ?? 1) + span > maxTracks + 1) return;
+    return { start, span };
 }

@@ -1,6 +1,6 @@
 import type { CssTokenRecipe } from "./css-v1";
 import { isIntrinsicWidth, layoutPercent } from "./flex-layout";
-import { parseGridSpan, parseGridTracks } from "./grid-tracks";
+import { parseGridPlacement, parseGridTracks } from "./grid-tracks";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import { fail, ok, type Result } from "./result";
 import { resolveStyleValue, type StyleEnvironment } from "./style-variables";
@@ -158,11 +158,7 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
     if (kind === "margin" || kind === "padding") return edges(text, kind === "margin", part);
     if (kind === "border") return edge(text, part);
     if (kind === "textShadow") return shadow(text, part);
-    if (kind === "gridTracks") return parseGridTracks(text) === undefined ? undefined : text;
-    if (kind === "gridColumn") {
-        const columns = parseGridSpan(text);
-        return columns === undefined ? undefined : `span ${columns}`;
-    }
+    if (kind === "gridColumn" || kind === "gridRow") return parseGridPlacement(text) === undefined ? undefined : text;
     if (kind === "size" && add === undefined) {
         const key = (recipe.path as OwnedReadonlyArray<Field>)[0];
         if (text === "auto" && (key === "width" || key === "height" || key === "flexBasis")
@@ -225,11 +221,15 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
             token = fallback.value ?? false;
         }
         if (token === false || token === recipe.source) continue;
-        const parsed = decode(token, recipe);
         const path = recipe.path as OwnedReadonlyArray<Field>;
+        const source = recipe.kind === "gridTracks" ? token.trim() : undefined;
+        const tracks = source === undefined ? undefined : parseGridTracks(source);
+        const parsed = source === undefined ? decode(token, recipe) : tracks === undefined ? undefined : source;
         if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${path.join(".")}: ${token.slice(0, 80)}`);
         if (parsed === recipe.fallback) continue;
         values ??= { ...(base as OwnedRecord<Style>) };
+        // Keep validation's parsed template on this style only. The next layout can consume it directly.
+        if (tracks !== undefined) values[String(path[0]) + "Plan"] = { source, tracks };
         replace(values, path, 0, parsed);
     }
     if (values === undefined) return ok(base);
