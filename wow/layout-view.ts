@@ -3,7 +3,7 @@ import { devWork } from "../src/dev-work";
 import type { Binding, Element, RuntimeScope } from "../src";
 import { isBindingRef } from "../src/bindings";
 import { createLayoutSolver, isIntrinsicWidth, layoutPercent, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
-import { parseGridSpan, parseGridTracks } from "../src/grid-tracks";
+import { parseGridPlacement, parseGridTracks } from "../src/grid-tracks";
 import { ownedWeakMap, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { Job } from "../src/scheduler";
@@ -35,15 +35,21 @@ const numberKeys = ["gap", "rowGap", "columnGap", "flexGrow", "flexShrink"] as c
 const lengthKeys = ["width", "height", "flexBasis"] as const;
 const limitKeys = ["minWidth", "minHeight", "maxWidth", "maxHeight"] as const;
 const insetKeys = ["top", "right", "bottom", "left"] as const;
+const edgeKeys = ["padding", "margin"] as const;
+const trackKeys = ["gridTemplateColumns", "gridTemplateRows", "gridAutoRows"] as const;
+const placementKeys = ["gridColumn", "gridRow"] as const;
 const alignment = ["flex-start", "center", "flex-end", "stretch"] as const;
+const distribution = ["flex-start", "center", "flex-end", "start", "end", "space-between", "space-around", "space-evenly", "stretch"] as const;
 const enums = {
     flexDirection: ["row", "column"],
     flexWrap: ["nowrap", "wrap"],
     position: ["static", "relative", "absolute"],
-    justifyContent: ["flex-start", "center", "flex-end", "space-between"],
+    justifyContent: distribution,
+    alignContent: distribution,
+    justifySelf: ["auto", "start", "center", "end", "stretch"],
     alignItems: ["start", "end", ...alignment],
     justifyItems: ["start", "center", "end", "stretch"],
-    alignSelf: ["auto", ...alignment],
+    alignSelf: ["auto", "start", "end", ...alignment],
 } as const;
 const layoutEnums = Object.entries(enums);
 const missingLayoutValue = ok(undefined);
@@ -147,7 +153,7 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         if (!validNumber(inset.value, true)) return fail("Invalid layout " + key);
         result[key] = inset.value;
     }
-    for (const key of ["padding", "margin"] as const) {
+    for (const key of edgeKeys) {
         const next = readLayoutValue(style?.[key]);
         if (!next.ok) return next;
         if (next.value === undefined) continue;
@@ -161,20 +167,26 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         if (!(choices as readonly string[] as OwnedReadonlyArray<string>).includes(next.value)) return fail("Invalid layout " + key);
         (result as Record<string, unknown>)[key] = next.value;
     }
-    for (const key of ["gridTemplateColumns", "gridTemplateRows"] as const) {
+    for (const key of trackKeys) {
         const value = readLayoutValue(style?.[key]);
         if (!value.ok) return value;
         if (value.value === undefined) continue;
-        const tracks = typeof value.value === "string" ? parseGridTracks(value.value) : undefined;
+        const plan = key === "gridTemplateColumns" ? style?.gridTemplateColumnsPlan
+            : key === "gridTemplateRows" ? style?.gridTemplateRowsPlan : style?.gridAutoRowsPlan;
+        const tracks = plan !== undefined && plan.source === value.value ? plan.tracks
+            : typeof value.value === "string" ? parseGridTracks(value.value) : undefined;
         if (tracks === undefined) return fail("Invalid " + key);
         result[key] = tracks;
     }
-    const span = readLayoutValue(style?.gridColumn);
-    if (!span.ok) return span;
-    if (span.value !== undefined) {
-        const parsed = typeof span.value === "string" ? parseGridSpan(span.value) : undefined;
-        if (parsed === undefined) return fail("Invalid gridColumn");
-        result.gridColumn = parsed;
+    for (const key of placementKeys) {
+        const place = readLayoutValue(style?.[key]);
+        if (!place.ok) return place;
+        if (place.value === undefined) continue;
+        const parsed = typeof place.value === "string" ? parseGridPlacement(place.value) : undefined;
+        if (parsed === undefined) return fail("Invalid " + key);
+        result[key] = parsed.span;
+        if (key === "gridColumn") result.gridColumnStart = parsed.start;
+        else result.gridRowStart = parsed.start;
     }
     return ok(result);
 }
@@ -306,7 +318,8 @@ export function insetLayoutSize(this: void, extent: number | undefined, start: n
 type Flow = NativeLayoutItem | { rows: readonly NativeLayoutItem[] };
 
 export interface NativeLayoutGroup {
-    readonly enqueue: (this: void) => void;
+    readonly owner?: NativeLayoutItem;
+    readonly enqueue: (this: void, container?: NativeLayoutItem) => void;
     readonly children: OwnedArray<Flow>;
     readonly visibility: OwnedSet<NativeLayoutItem>;
     readonly textMeasure: (this: void, text: FontString, source?: (this: void) => string | undefined, nowrap?: boolean) => Measure;
@@ -315,6 +328,8 @@ export type StageInitialLayout = (this: void, job: Job) => boolean;
 
 export class NativeLayoutItem {
     readonly group: NativeLayoutGroup;
+    readonly container?: NativeLayoutItem;
+    private box?: LayoutRect;
     private style?: LayoutStyle;
     private shown = true;
     private visual = true;
@@ -326,7 +341,8 @@ export class NativeLayoutItem {
     constructor(readonly region: Geometry, readonly parent: FrameParent, readonly inFlow: boolean,
         readonly fullWidth: boolean, readonly isContainer: boolean, group: NativeLayoutGroup, private readonly measure?: Measure,
         private readonly minContentWidth?: FlexNode["minContentWidth"], private readonly afterWidth?: (this: void, width: number) => void) {
-        this.group = { ...group as OwnedRecord<NativeLayoutGroup>, children: [] as Flow[] as OwnedArray<Flow> };
+        this.container = group.owner;
+        this.group = { ...group as OwnedRecord<NativeLayoutGroup>, owner: this, children: [] as Flow[] as OwnedArray<Flow> };
     }
 
     bind(props: Layout, scope: RuntimeScope): Result<void> {
@@ -343,7 +359,7 @@ export class NativeLayoutItem {
             if (changed) this.leafSnapshot = undefined;
             this.shown = visible;
             if (visibilityChanged && (!visible || !this.inFlow && !changed)) this.updateVisibility();
-            if (changed || this.inFlow) this.group.enqueue();
+            if (changed || this.inFlow) this.group.enqueue(this.container);
         });
         if (!sub.ok) return sub;
         this.region.SetShown(false);
@@ -358,6 +374,7 @@ export class NativeLayoutItem {
     retire(): void {
         // A keyed list can still reference the row until it publishes its new order.
         this.shown = false;
+        this.box = undefined;
         this.group.visibility.delete(this);
         if (acceptRegion(this.region).ok) this.region.SetShown(false);
     }
@@ -375,6 +392,23 @@ export class NativeLayoutItem {
         this.region.SetShown(this.shown && this.visual);
         if (writes !== undefined) writes.count++;
         this.group.visibility.delete(this);
+    }
+
+    // A definite border box insulates the parent from intrinsic changes below it. Remember
+    // the actual allocation (including shrink/grow) and the unsnapped origin, never a solver slot.
+    rememberBox(point: LayoutRect): void {
+        this.box = this.inFlow && this.isContainer && typeof this.style?.width === "number"
+            && typeof this.style?.height === "number" ? point : undefined;
+    }
+
+    localBox(): LayoutRect | undefined {
+        if (this.box === undefined) return;
+        let current: NativeLayoutItem | undefined = this;
+        while (current !== undefined) {
+            if (!current.shown) return;
+            current = current.container;
+        }
+        return this.box;
     }
 
     snapshot(): Snapshot {
@@ -511,6 +545,12 @@ function commitTree(tree: Snapshot, result: FlexLayout, origin: LayoutRect, pixe
     const entries = tree.entries;
     if (entries === undefined) return;
     const point = { ...rect as OwnedRecord<LayoutRect>, x: origin.x + rect.x, y: origin.y + rect.y };
+    tree.item.rememberBox(point);
+    commitChildren(entries, result, point, pixel, moved, writes);
+}
+
+function commitChildren(entries: OwnedReadonlyArray<Snapshot>, result: FlexLayout, point: LayoutRect, pixel: number,
+    moved: OwnedArray<NativeLayoutItem>, writes?: LayoutWrites): void {
     const children = result.children as OwnedReadonlyArray<FlexLayout>;
     for (let index = 0; index < entries.length; index++) commitTree(entries[index], children[index], point, pixel, moved, writes);
 }
@@ -642,8 +682,16 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     let root: NativeLayoutItem;
     const visibility = new Set<NativeLayoutItem>() as OwnedSet<NativeLayoutItem>;
     const initial = stageInitial === undefined ? undefined : () => scope.isActive() ? layout(true) : undefined;
-    const enqueue = () => {
+    let dirty: NativeLayoutItem | undefined;
+    let full = true;
+    const enqueue = (container?: NativeLayoutItem) => {
         if (!scope.isActive() || waiting) return;
+        if (!full) {
+            let boundary = container;
+            while (boundary !== undefined && boundary.localBox() === undefined) boundary = boundary.container;
+            if (boundary === undefined || dirty !== undefined && dirty !== boundary) full = true;
+            else dirty = boundary;
+        }
         if (initial !== undefined && stageInitial?.(initial) === true) return;
         scope.frameJobs.queue(key, layout, job);
     };
@@ -680,29 +728,41 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     }
     let pixel = 1;
     const solveLayout = createLayoutSolver();
+    let solveBranch: ReturnType<typeof createLayoutSolver> | undefined;
     const textMeasure = createTextMeasurer(frame, () => scope.nextTick(enqueue, "Next tick / remeasure text"), () => pixel);
 
     function layout(this: void, initial?: true) {
         const attempt = protect(() => {
             const live = acceptParent(owner, "ancestor");
             if (!live.ok) return live;
-            const tree = root.snapshot();
+            const nextPixel = physicalPixel(frame);
+            const candidate = !full && nextPixel === pixel && !hiddenAnchors && lastFailure === undefined ? dirty : undefined;
+            dirty = undefined;
+            full = false;
+            const box = candidate?.localBox();
+            const local = candidate !== undefined && box !== undefined;
+            if (local) {
+                const ancestors = acceptParent(candidate.parent, "ancestor");
+                if (!ancestors.ok) return ancestors;
+            }
+            const tree = local ? candidate.snapshot() : root.snapshot();
             const allowed = validateTree(tree);
             if (!allowed.ok) return allowed;
             for (const item of visibility) {
                 const safe = acceptRegion(item.region);
                 if (!safe.ok) return safe;
             }
-            pixel = physicalPixel(frame);
+            pixel = nextPixel;
             const style = tree.node.style;
             const absolute = canStretch && style.position === "absolute";
             const stretchWidth = absolute && (style.width === undefined || style.width === "auto") && style.left !== undefined && style.right !== undefined;
             const stretchHeight = absolute && (style.height === undefined || style.height === "auto") && style.top !== undefined && style.bottom !== undefined;
-            tracksContainingSize = usesPercentageSize(style) || (stretchWidth || stretchHeight) && !fillsParent;
-            const containing = tracksContainingSize ? readLayoutParentSize(owner) : undefined;
+            if (!local) tracksContainingSize = usesPercentageSize(style) || (stretchWidth || stretchHeight) && !fillsParent;
+            const containing = !local && tracksContainingSize ? readLayoutParentSize(owner) : undefined;
             const width = stretchWidth ? insetLayoutSize(containing?.width, style.left, style.right) ?? availableWidth : availableWidth;
             const height = stretchHeight ? insetLayoutSize(containing?.height, style.top, style.bottom) ?? availableHeight : availableHeight;
-            const result = solveLayout(tree.node, { width, height }, containing);
+            if (local && solveBranch === undefined) solveBranch = createLayoutSolver();
+            const result = local ? solveBranch!(tree.node, box) : solveLayout(tree.node, { width, height }, containing);
             if (!finiteLayout(result)) return fail("Layout resolved nonfinite geometry");
             committing = true;
             const moved = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
@@ -711,7 +771,8 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             if (devBuild) {
                 if (devWork() !== undefined && writes === undefined) writes = { count: 0 };
             }
-            commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved, writes);
+            if (local && tree.entries !== undefined) commitChildren(tree.entries, result, box, pixel, moved, writes);
+            else commitTree(tree, result, { ...empty, x: 0, y: 0 }, pixel, moved, writes);
             for (const item of [...visibility]) item.commitVisibility(writes);
             if (hiddenAnchors && reveal(frame.IsVisible()) === true) hiddenAnchors = false;
             if (moved.length > 0) {
@@ -730,6 +791,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         committing = false;
         const result = attempt.ok ? attempt.value : attempt;
         if (result.ok) { lastFailure = undefined; return; }
+        full = true;
         if (initial === true) return result;
         if ((result as LayoutFailure).combat === true) {
             if (deferred === undefined) {
@@ -776,7 +838,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
         enqueue();
     }, scope);
     if (!resize.ok) return resize;
-    const metrics = watchDisplayMetrics(scope, enqueue);
+    const metrics = watchDisplayMetrics(scope, () => enqueue());
     if (!metrics.ok) return metrics;
     const installed = root.bind(props, scope);
     return installed.ok ? ok(root) : installed;
@@ -792,7 +854,7 @@ export function attachLayoutItem(this: void, group: NativeLayoutGroup, region: G
         const index = group.children.indexOf(item);
         if (index >= 0) group.children.splice(index, 1);
         item.retire();
-        group.enqueue();
+        group.enqueue(group.owner);
     });
     if (!remove.ok) return remove;
     const installed = item.bind(props, scope);

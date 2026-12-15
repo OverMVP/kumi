@@ -54,8 +54,9 @@ For an existing project's `tsconfig.json`, enable `allowArbitraryExtensions` and
 | --- | --- |
 | Box | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, `margin`, `padding`, `opacity`, `z-index` |
 | Position | `position: absolute`, `inset`, `top`, `right`, `bottom`, `left` |
-| Flex layout | `display: flex`, `flex-direction`, `flex-wrap`, `gap`, `row-gap`, `column-gap`, `justify-content`, `align-items`, `align-self`, `flex-grow`, `flex-shrink`, `flex-basis` |
-| Grid layout | `display: grid`, `grid-template-columns`, `grid-template-rows`, `grid-column: span N`, `gap`, `row-gap`, `column-gap`, `justify-items`, `align-items` |
+| Shared layout | `gap`, `row-gap`, `column-gap`, `justify-content`, `align-content`, `align-items`, `align-self` |
+| Flex layout | `display: flex`, `flex-flow`, `flex-direction`, `flex-wrap`, `flex`, `flex-grow`, `flex-shrink`, `flex-basis` |
+| Grid layout | `display: grid`, `grid-template-columns`, `grid-template-rows`, `grid-auto-rows`, `grid-column`, `grid-row`, `justify-items`, `justify-self`, `place-items`, `place-self` |
 | Paint | `background-color`, `background-image`, `mask-image`, `color` |
 | Border | `border`, `border-width`, `border-color`, `border-<side>`, `border-<side>-width`, `border-<side>-color`, `border: none`, `border-radius` |
 | Text | `font-size`, `font-weight` (400, 600, 700), `text-align`, `text-transform`, `text-overflow`, `white-space`, `text-shadow` |
@@ -82,6 +83,12 @@ On an unprotected frame, a uniform `1px` border with an explicit radius can use 
 
 To opt a square border into physical-pixel rendering, declare `border-radius: 0` and supply outline art with a one-texel opaque perimeter and a transparent center. Kumi slices the outermost texel on each side. The square fill and background paint directly to the frame edges. When outline art is unavailable, square borders use solid bands.
 
+## Flex and spacing
+
+Use `flex: 1` for equal shares of the available space. It expands to `1 1 0%`. Use `flex: auto` to start from measured content, `flex: none` for a fixed control or `flex: 0 1 120px` for a control that can shrink. The builder expands these declarations into the existing longhand fields.
+
+`flex-flow: row wrap` wraps controls onto new rows. In a container with spare height, `align-content` distributes the rows and `align-items` aligns the controls within each row. Use `gap: 8px 12px` for 8 pixels between rows and 12 between columns in either layout. One value sets both gaps.
+
 ## Grid layout
 
 Use flex for a single row or column of controls. Use grid when labels and controls need to align across several rows. This example places a heading across both columns, followed by pairs of labels and fields.
@@ -91,8 +98,7 @@ Use flex for a single row or column of controls. Use grid when labels and contro
     display: grid;
     grid-template-columns: 140px minmax(0, 1fr);
     grid-template-rows: auto repeat(2, 34px);
-    row-gap: 8px;
-    column-gap: 12px;
+    gap: 8px 12px;
     align-items: center;
 }
 .formHeading {
@@ -110,12 +116,16 @@ Use flex for a single row or column of controls. Use grid when labels and contro
 </div>
 ```
 
-Children fill a row in source order. A span that cannot fit starts on the next row. Extra rows size to content. Absolutely positioned children and children with `display: none` take no cells. The default grid has one automatic column.
+The grid reserves explicitly positioned rectangles first, then places children with a fixed row. Remaining children fill free cells in source order. A span that cannot fit starts on the next row. Absolutely positioned children and children with `display: none` take no cells. The default grid has one automatic column.
 
 - Use `px` for a fixed track, `auto` for measured content and `fr` to share remaining space after gaps. A bare `1fr` respects the content minimum. Use `minmax(0, 1fr)` to allow a long label to shrink, or `minmax(80px, 1fr)` to set a floor.
 - `repeat(N, pattern)` accepts a positive integer and one or more tracks. Templates expand to at most 1,024 tracks per axis. Nested repeats, percentage tracks, `auto-fit` and `auto-fill` are unsupported.
 - `justify-items` aligns horizontally and `align-items` vertically. Both default to `stretch` and accept `start`, `center` and `end`.
-- `grid-column` accepts a span of 1–1,024 columns. Explicit line numbers, row spans and named areas are unsupported. For a responsive template, replace the whole track list using a CSS variable or a breakpoint.
+- `place-items: center stretch` sets vertical alignment first and horizontal alignment second. Override these per child with `align-self`, `justify-self` or `place-self`. Use `align-content` and `justify-content` to distribute spare space around the tracks.
+- `grid-auto-rows` controls rows beyond the explicit template. It defaults to `auto`. A list such as `32px 18px` repeats in order.
+- `grid-column` and `grid-row` accept `auto`, `span 2`, a positive start line or a pair such as `1 / 3`, `2 / span 2` or `span 2 / 4`. End lines are exclusive. Start lines and spans are bounded by 1,024 tracks. Negative lines and named areas are unsupported.
+
+For example, use `grid-template-columns: repeat(3, minmax(0, 1fr))` with `grid-auto-rows: 32px` to keep the last row of an icon grid the same height as the others. Static templates are parsed at build time. A CSS variable or breakpoint can replace a whole template. A changed variable produces a new plan local to the resolved style.
 
 ## Scrolling
 

@@ -1,12 +1,7 @@
-import { readFileSync } from "node:fs";
+import { sdkDataModule } from "./sdk-data.mjs";
 
-// Only load the SDK's own dependency-free tokenizer. Addon code is inspected as syntax, never run.
 export async function searchCompiler(ts) {
-    const source = readFileSync(new URL("../search/prepare.ts", import.meta.url), "utf8");
-    const { outputText } = ts.transpileModule(source, {
-        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
-    });
-    const { prepareSearch } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+    const { prepareSearch } = await sdkDataModule(ts, "../search/prepare.ts");
 
     function literal(node) {
         while (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) node = node.expression;

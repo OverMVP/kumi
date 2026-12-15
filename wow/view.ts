@@ -1012,7 +1012,7 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
     options?.text?.(text, node.props, scope);
     function changedMetrics(this: void) {
         content?.refresh();
-        if (measure !== undefined) flow?.enqueue();
+        if (measure !== undefined) flow?.enqueue(flow.owner);
     }
     const size = fontSize ?? style?.fontSize ?? (heading === undefined ? undefined : headingSizes[heading - 1]);
     if (typographyStyle === undefined && align !== undefined) text.SetJustifyH(align);
@@ -1042,7 +1042,7 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
                     formatted.call(text, nativeFormat, next);
                 } else if (content === undefined) text.SetText(next);
                 else content.set(next);
-                if (measure !== undefined) flow?.enqueue();
+                if (measure !== undefined) flow?.enqueue(flow.owner);
             }, validateNativeText))
         ?? attachRef(scope, node.props.ref, text) ?? bindRegionEvents(parent, text, node.props, scope, options, logical, paint)
         ?? (logical === undefined ? undefined : finishViewNode(scope, logical, node.props.nodeRef));
@@ -1282,7 +1282,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
             startAfter === undefined ? undefined : { kind: "button", target: startAfter }, undefined, undefined, stock?.state.ready)
         ?? (plain ? undefined : bind(scope, value, next => {
             button.SetText(next);
-            if (measure !== undefined) item?.group.enqueue();
+            if (measure !== undefined) item?.group.enqueue(item.container);
         }))
         ?? (flagsFirst ? undefined : bindFlags());
     if (failure) return failure;
@@ -2028,7 +2028,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
     scope.onDispose(() => {
         const index = flow.children.indexOf(list);
         if (index >= 0) flow.children.splice(index, 1);
-        flow.enqueue();
+        flow.enqueue(flow.owner);
     });
     const rowOptions = keyedRowMount(node, options);
     return listMount(node, options)(scope, {
@@ -2047,7 +2047,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
                 && tree.props.style?.mediaStyles === undefined && tree.props.style?.styleTokens === undefined) {
                 // Keep the item detached until the keyed reconciler publishes its order.
                 const detached: NativeLayoutGroup = {
-                    children: ownedArray(), enqueue: flow.enqueue, visibility: flow.visibility, textMeasure: flow.textMeasure,
+                    children: ownedArray(), owner: flow.owner, enqueue: flow.enqueue, visibility: flow.visibility, textMeasure: flow.textMeasure,
                 };
                 const failure = mountChild(parent, tree, rowScope, rowMount, row, motion, environment, detached, typography);
                 if (failure !== undefined) return failure;
@@ -2063,7 +2063,8 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
                 return failure ?? ok({ logical: row });
             }
             const gridColumn = style && "gridColumn" in style ? style.gridColumn : undefined;
-            const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn } },
+            const gridRow = style && "gridRow" in style ? style.gridRow : undefined;
+            const item = attachLayoutItem(flow, frame, parent, { style: { display: "flex", flexDirection: "column", gridColumn, gridRow } },
                 rowScope, true, undefined, true);
             if (!item.ok) return item;
             const failure = mountChild(frame, tree, rowScope, rowMount, row, motion, environment, item.value.group, typography);
@@ -2074,7 +2075,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
             const items: NativeLayoutItem[] = [];
             for (const { item } of rows as OwnedReadonlyArray<(typeof rows)[number]>) if (item !== undefined) items.push(item);
             list.rows = items;
-            flow.enqueue();
+            flow.enqueue(flow.owner);
         },
     });
 }

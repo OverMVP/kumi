@@ -76,6 +76,8 @@ check(changed.backgroundImage !== undefined && "atlas" in changed.backgroundImag
     "Atlas selection resolves from a checked token");
 check(changed.display === "none" && changed.gridTemplateRows === "minmax(2px, 1fr)" && changed.gridColumn === "span 2",
     "Enums and shared grid grammars reach the renderer");
+check(changed.gridTemplateRowsPlan?.source === "minmax(2px, 1fr)" && style.gridTemplateRowsPlan === undefined,
+    "Token validation keeps the grid plan on the resolved style without mutating its shared fallback");
 check(reads["--padding"] === 1 && reads["--edge"] === 1 && reads["--shadow"] === 1, "Each live variable is read only once per style");
 check(style.width === 14 && style.border?.top?.width === 1 && Array.isArray(style.padding) && style.padding.join(",") === "1,1,1,1",
     "The compiled style remains unchanged");

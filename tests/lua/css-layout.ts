@@ -298,6 +298,64 @@ function gridAndPosition() {
     value(mounted.dispose());
 }
 
+function trackerGrid() {
+    const test = fixture();
+    const columns = ref("repeat(3, minmax(0, 1fr))");
+    const width = ref(64);
+    const cell = (name: string) => createElement("div", {
+        ref: test.capture(name), style: { width: "100%", height: "100%" },
+    });
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", {
+            ref: test.capture("root"), width, height: 42, cssVars: { "--columns": columns, "--row": "20px" },
+            style: {
+                display: "grid", gap: 2, gridTemplateColumns: "1fr", gridAutoRows: "1px",
+                gridTemplateColumnsPlan: { source: "1fr", tracks: [{ kind: "fraction", factor: 1 }] },
+                gridAutoRowsPlan: { source: "1px", tracks: [{ kind: "fixed", size: 1 }] },
+                styleTokens: [
+                    { path: ["gridTemplateColumns"], token: "--columns", kind: "gridTracks", fallback: "1fr", source: "1fr" },
+                    { path: ["gridAutoRows"], token: "--row", kind: "gridTracks", fallback: "1px", source: "1px" },
+                ],
+            },
+        }, cell("a"), cell("b"), cell("c"), cell("d"))));
+    test.drain();
+    const root = test.get("root");
+    rect(test.get("c"), root, 44, 0, 20, 20, "Third icon fills the final column");
+    rect(test.get("d"), root, 0, 22, 20, 20, "Incomplete final row retains icon size");
+    columns.value = "repeat(2, minmax(0, 1fr))";
+    width.value = 42;
+    test.drain();
+    rect(test.get("c"), root, 0, 22, 20, 20, "Live columns move the third icon");
+    rect(test.get("d"), root, 22, 22, 20, 20, "Fourth icon follows the new template");
+    value(mounted.dispose());
+}
+
+function gridLines() {
+    const test = fixture();
+    const columns = ref("30px 60px");
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width: 100, height: 80, style: {
+            display: "grid", columnGap: 4, rowGap: 2, alignContent: "center",
+            gridTemplateColumns: columns, gridAutoRows: "20px 10px",
+            gridTemplateColumnsPlan: { source: "30px 60px", tracks: [{ kind: "fixed", size: 30 }, { kind: "fixed", size: 60 }] },
+        } },
+        createElement("div", { ref: test.capture("a") }),
+        createElement("div", { ref: test.capture("b"), style: { gridRow: "1 / 3", gridColumn: "1" } }),
+        createElement("div", { ref: test.capture("c"), width: 10, height: 6, style: { justifySelf: "end", alignSelf: "center" } }))));
+    test.drain();
+    const root = test.get("root");
+    rect(test.get("a"), root, 34, 24, 60, 20, "Explicit later item reserves both rows");
+    rect(test.get("b"), root, 0, 24, 30, 32, "Row span includes the gutter");
+    rect(test.get("c"), root, 84, 48, 10, 6, "Independent alignment inside the grid area");
+    columns.value = "20px 1fr";
+    test.drain();
+    rect(test.get("a"), root, 24, 24, 76, 20, "A live template supersedes the static plan");
+    columns.value = "30px 60px";
+    test.drain();
+    rect(test.get("a"), root, 34, 24, 60, 20, "Restoring the original template reuses its plan");
+    value(mounted.dispose());
+}
+
 function clippingAndManualContent() {
     const test = fixture();
     const mounted = value(mountNative(test.parent, test.runtime, () =>
@@ -534,6 +592,8 @@ function directKeyedButtons() {
 flexAndBorderBox();
 viewLabel();
 gridAndPosition();
+gridLines();
+trackerGrid();
 nativeSizePairs();
 directKeyedButtons();
 clippingAndManualContent();

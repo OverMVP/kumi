@@ -4,6 +4,7 @@ import type { CssV1Style } from "./css-v1";
 import type { StateStyleVariant } from "./style-states";
 import { resolveStyleClasses, type ClassNames } from "./style-classes";
 import type { LayoutStyle } from "./flex-layout";
+import type { GridPlan } from "./grid-tracks";
 import type { MountKeyedList } from "./keyed-list";
 import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
@@ -122,7 +123,8 @@ type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 export type ElementKey = string | number;
 
-type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn"
+type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridAutoRows"
+    | "gridColumn" | "gridRow" | "gridColumnStart" | "gridRowStart"
     | "position" | "top" | "right" | "bottom" | "left">;
 type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
@@ -130,7 +132,13 @@ export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
     display?: LayoutStyle["display"] | "none";
     gridTemplateColumns?: Binding<string>;
     gridTemplateRows?: Binding<string>;
-    gridColumn?: Binding<`span ${number}`>;
+    gridAutoRows?: Binding<string>;
+    gridColumn?: Binding<string>;
+    gridRow?: Binding<string>;
+    /** @internal Plans are shared only while the matching source text is active. */
+    gridTemplateColumnsPlan?: GridPlan;
+    gridTemplateRowsPlan?: GridPlan;
+    gridAutoRowsPlan?: GridPlan;
     zIndex?: number;
     fontSize?: number;
     opacity?: number;

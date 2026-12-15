@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import postcss from "postcss";
 import { compileLocalStyleModule } from "../builder/style-modules.mjs";
-import { parseGridSpan, parseGridTracks } from "../src/grid-tracks.ts";
+import { parseGridPlacement, parseGridSpan, parseGridTracks } from "../src/grid-tracks.ts";
 import { solveLayout } from "../src/flex-layout.ts";
 
 const node = (style, children) => ({ style, children });
@@ -13,6 +13,61 @@ const fr = (factor, minimum) => ({ kind: "fraction", factor, minimum });
 const auto = { kind: "auto" };
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const childRects = layout => layout.children.map(child => child.rect);
+
+test("Prepares reusable templates without leaking sizes between instances", () => {
+    const { cards } = compileLocalStyleModule(postcss.parse(`.cards {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 12px 9px;
+        gap: 2px 6px; place-items: center end; align-content: space-between;
+    }`), new Map(), new Map());
+    const { gridTemplateColumnsPlan, gridAutoRowsPlan } = cards;
+    assert.equal(gridTemplateColumnsPlan.source, cards.gridTemplateColumns);
+    assert.deepEqual(gridTemplateColumnsPlan.tracks, [fr(1, 0), fr(1, 0)]);
+    const style = { ...cards, height: 50, gridTemplateColumns: gridTemplateColumnsPlan.tracks, gridAutoRows: gridAutoRowsPlan.tracks };
+    const children = [node({ width: 10, height: 4 }), node({}), node({ width: 10, height: 5 })];
+    for (const width of [106, 206, 106]) {
+        const w = (width - 6) / 2;
+        const layout = solveLayout(grid({ ...style, width }, children));
+        assert.deepEqual(childRects(layout)[0], rect(w - 10, 4, 10, 4));
+        assert.deepEqual(childRects(layout)[2], rect(w - 10, 43, 10, 5));
+    }
+});
+
+test("Sizes intrinsic multi-row spans and skips occupied cells", () => {
+    const layout = solveLayout(grid({ gridTemplateColumns: [fixed(10), fixed(20)], rowGap: 2 }, [
+        node({ gridColumnStart: 2, gridRowStart: 1, gridRow: 2, height: 30 }),
+        node({ height: 8 }), node({ height: 12 }), node({ gridColumn: 2, height: 9 }),
+    ]));
+    assert.deepEqual(childRects(layout), [rect(10, 0, 20, 30), rect(0, 0, 10, 8), rect(0, 14, 10, 12), rect(0, 32, 30, 9)]);
+    assert.deepEqual(parseGridPlacement("2 / span 3"), { start: 2, span: 3 });
+    assert.deepEqual(parseGridPlacement("span 2 / 4"), { start: 2, span: 2 });
+    assert.equal(parseGridPlacement("2 / span 1024"), undefined);
+});
+
+test("Flex shorthands preserve the order of overrides and distribute wrapped lines", () => {
+    const compile = css => compileLocalStyleModule(postcss.parse(css), new Map(), new Map()).item;
+    const style = compile(".item { display: flex; flex-flow: wrap row; gap: 4px 10px; align-content: space-between; }");
+    const layout = solveLayout(node({ ...style, width: 60, height: 50 }, [node({ width: 26, height: 8 }), node({ width: 26, height: 12 })]));
+    assert.deepEqual(childRects(layout), [rect(0, 0, 26, 8), rect(0, 38, 26, 12)]);
+    const child = compile(".item { flex: 1; flex-shrink: 0; place-self: end start; }");
+    assert.equal(child.flexGrow, 1);
+    assert.equal(child.flexShrink, 0);
+    assert.equal(child.flexBasis, "0%");
+    assert.equal(child.alignSelf, "end");
+    assert.equal(child.justifySelf, "start");
+    const fixed = compile(".item { flex-grow: 3; flex: none; }");
+    assert.equal(fixed.flexGrow, 0);
+    assert.equal(fixed.flexShrink, 0);
+    assert.equal(fixed.flexBasis, "auto");
+    const grow = compile(".item { flex: 2 0 15px; }");
+    assert.equal(grow.flexBasis, 15);
+    assert.equal(grow.flexGrow, 2);
+    const column = solveLayout(node({ ...style, flexWrap: "nowrap", flexDirection: "column" },
+        [node({ height: 5 }), node({ height: 5 })]));
+    assert.equal(column.rect.height, 14);
+    for (const declaration of ["gap: -1px 2px", "place-items: center broken", "flex: 1 1 1 1", "flex: -1"]) {
+        assert.throws(() => compile(".item { " + declaration + "; }"), /Invalid value/);
+    }
+});
 
 const measured = (width, height, style = {}, minContentWidth) => ({
     style,
@@ -39,7 +94,7 @@ test("Grid declarations validate track lists and column spans with the same limi
     for (const [property, parse, values] of [
         ["grid-template-columns", parseGridTracks, ["34px auto 1fr", "repeat(3, 10px minmax(0, .5fr))", "repeat(1024, 1fr)",
             "repeat(513, auto 1fr)", "minmax(10%, 1fr)", "repeat(2, repeat(2, 1fr))", "1fr -2px", "repeat(0, 1fr)"]],
-        ["grid-column", parseGridSpan, ["span 2", "span 1024", "span 1025", "span 0", "1 / 3"]],
+        ["grid-column", parseGridPlacement, ["span 2", "span 1024", "span 1025", "span 0", "1 / 3", "3 / 2", "2 / span 4", "1 / 1", "1 / 1026"]],
     ]) {
         for (const value of values) {
             const attempt = () => compile(`.item { ${property}: ${value}; }`);

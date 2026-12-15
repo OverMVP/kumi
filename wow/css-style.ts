@@ -17,7 +17,8 @@ export type ReadCssStyle = (this: void) => NativeStyle;
 const layoutValues = new Set<keyof NativeStyle>([
     "top", "right", "bottom", "left", "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
     "padding", "margin", "gap", "rowGap", "columnGap", "flexGrow", "flexShrink", "flexBasis", "flexDirection", "justifyContent",
-    "alignItems", "alignSelf", "justifyItems", "gridTemplateColumns", "gridTemplateRows", "gridColumn",
+    "alignItems", "alignSelf", "alignContent", "justifyItems", "justifySelf", "flexWrap",
+    "gridTemplateColumns", "gridTemplateRows", "gridAutoRows", "gridColumn", "gridRow",
 ]);
 
 /** Bind token-backed layout fields while leaving the renderer's topology fixed. */
