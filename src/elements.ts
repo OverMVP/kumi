@@ -452,12 +452,21 @@ function isElement(node: UINode): node is UIElement {
     return node != null && typeof node === "object" && "kind" in node;
 }
 
-function isNodeList(node: readonly UINode[] | TextRef): node is readonly UINode[] {
-    if (Object.getOwnPropertyDescriptor(node, "length") !== undefined && Array.isArray(node)) return true;
-    // TSTL arrays have numeric keys, including when the first child is nil.
-    // Empty getter-backed refs can have no own keys in Lua.
-    return node.constructor === undefined && Object.getOwnPropertyDescriptor(node, "value") === undefined
-        && Object.keys(node as OwnedLuaArray<UINode>).every(key => typeof key === "number");
+// A Lua sequence may have keys beyond its length boundary. Never rely on
+// the length alone for a list containing conditional children.
+function nodeListLength(node: readonly UINode[] | TextRef): number | undefined {
+    if (Object.getOwnPropertyDescriptor(node, "length") !== undefined && Array.isArray(node)) return (node as OwnedLuaArray<UINode>).length;
+    if (node.constructor !== undefined || Object.getOwnPropertyDescriptor(node, "value") !== undefined) return;
+    const list = node as OwnedLuaArray<UINode>;
+    const keys = Object.keys(list) as OwnedArray<string | number>;
+    // N distinct integer keys in [1, N] cover every slot, even when Lua's # is ambiguous.
+    const length = keys.length;
+    let dense = true;
+    for (const key of keys) {
+        if (typeof key !== "number") return;
+        if (key < 1 || key > length) dense = false;
+    }
+    return dense ? length : -1;
 }
 
 function appendChild(child: UINode, result: OwnedArray<UIElement>): void {
@@ -468,19 +477,22 @@ function appendChild(child: UINode, result: OwnedArray<UIElement>): void {
         if (child.kind === "fragment" && child.key === undefined) {
             for (const node of child.children as OwnedArray<UIElement>) result.push(node);
         } else result.push(child);
-    } else if (isNodeList(child)) {
-        // Lua's nil entries can leave holes in a JSX list. Keep the remaining children in order.
-        const entries = Object.entries(child as OwnedLuaArray<UINode>);
-        entries.sort((left, right) => Number(left[0]) - Number(right[0]));
-        for (const [, item] of entries) appendChild(item, result);
     } else {
-        result.push({ kind: "text", props: { value: new TextBinding([child]) }, children: [] });
+        const length = nodeListLength(child);
+        if (length === undefined) {
+            result.push({ kind: "text", props: { value: new TextBinding([child as TextRef]) }, children: [] });
+        } else if (length >= 0) {
+            for (const item of child as OwnedReadonlyArray<UINode>) appendChild(item, result);
+        } else {
+            const entries = Object.entries(child as OwnedLuaArray<UINode>);
+            entries.sort((left, right) => Number(left[0]) - Number(right[0]));
+            for (const [, item] of entries) appendChild(item, result);
+        }
     }
 }
 
 function normalizeChildren(children?: UINode): OwnedArray<UIElement> {
-    if (children != null && typeof children === "object" && !isElement(children) && isNodeList(children)
-        && Object.keys(children as OwnedLuaArray<UINode>).length === (children as OwnedLuaArray<UINode>).length
+    if (children != null && typeof children === "object" && !isElement(children) && (nodeListLength(children) ?? -1) >= 0
         && !(children as OwnedReadonlyArray<UINode>).some(child => !isElement(child) || child.kind === "fragment" && child.key === undefined)) {
         return children as OwnedArray<UIElement>;
     }
@@ -531,12 +543,12 @@ function wrapGetter(props: Record<string, unknown>, key: string) {
 }
 
 /** @internal The compiler supplies a fresh props object and only the possible getter names.
- * The ordinary createElement path still owns children, keyed nodes and borrowed inputs. */
+ * The ordinary createElement path still owns borrowed inputs. */
 export function jsxNativeLeaf(this: void, kind: "text" | "image" | "texture" | "statusbar" | "cooldown" | "frame",
     input: Record<string, unknown>, first?: string, second?: string, third?: string): UIElement {
     prepareNativeProps(input, first, second, third);
     if (kind === "text" && input.value === undefined) input.value = "";
-    return { kind, props: input, children: [] } as UIElement;
+    return { kind, key: input.key, props: input, children: [] } as UIElement;
 }
 
 function prepareNativeProps(input: Record<string, unknown>, first?: string, second?: string, third?: string) {
@@ -551,12 +563,27 @@ function prepareNativeProps(input: Record<string, unknown>, first?: string, seco
     }
 }
 
-/** @internal Only for fresh JSX inputs without key, spread or a children prop. */
+/** @internal Evaluate children before normalizing them. Fixed inputs preserve nil holes without packing varargs. */
+export function jsxChildren(this: void, a?: UINode, b?: UINode, c?: UINode, d?: UINode, e?: UINode, f?: UINode) {
+    const nodes = ownedArray<UIElement>();
+    appendChild(a, nodes);
+    if (b !== undefined) appendChild(b, nodes);
+    if (c !== undefined) appendChild(c, nodes);
+    if (d !== undefined) appendChild(d, nodes);
+    if (e !== undefined) appendChild(e, nodes);
+    if (f !== undefined) appendChild(f, nodes);
+    return nodes;
+}
+
+/** @internal Only for fresh JSX inputs. Capture the key before invoking user code. */
 export function jsxComponent(this: void, component: (this: void, props: Record<string, unknown>) => UIElement,
     input: Record<string, unknown>, children?: OwnedArray<UIElement>): UIElement {
+    if (children === undefined && input.children !== undefined) return createElement(component, input);
+    const key = input.key as ElementKey | undefined;
     input.children = children === undefined ? ownedArray<UIElement>() : denseChildren(children);
     const mark = markMediaReads();
-    return attachMediaReads(component(input), mark);
+    const element = component(input);
+    return attachMediaReads(key === undefined ? element : assignKey(element, key), mark);
 }
 
 function denseChildren(children: OwnedArray<UIElement>) {
@@ -572,7 +599,7 @@ function denseChildren(children: OwnedArray<UIElement>) {
 export function jsxNativeFrame(this: void, input: Record<string, unknown>, children: OwnedArray<UIElement>,
     first?: string, second?: string, third?: string): UIElement {
     prepareNativeProps(input, first, second, third);
-    return { kind: "frame", props: input, children: denseChildren(children) } as UIElement;
+    return { kind: "frame", key: input.key, props: input, children: denseChildren(children) } as UIElement;
 }
 
 export function createElement<K extends IntrinsicTag>(

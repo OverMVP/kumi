@@ -7,9 +7,9 @@ export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
     const sites = [];
     const batches = [];
     const templates = [];
-    function template(node, uses) {
+    function template(node, uses, siblings) {
         const file = node.getSourceFile();
-        templates.push({ module: local(file.fileName), line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, uses });
+        templates.push({ module: local(file.fileName), line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, uses, siblings });
     }
     function batch(node, captures, kind) {
         const file = node.getSourceFile();
@@ -45,7 +45,8 @@ export function jsxReport(ts, checker, root, entry, directory, sourceSites) {
             tag: tag.getText(file), symbol: symbol?.name, transformedLocation: original ? undefined : true,
             declaration: declaration && local(declaration.getSourceFile().fileName),
             path, helper: plan?.literal ? "literal" : plan?.spec.helper, checks: plan?.checks,
-            staticStyle: plan?.style?.name, reason });
+            staticStyle: plan?.style?.name, keyed: plan?.keyed || undefined, dynamicChildren: !!plan?.dynamic || undefined,
+            spread: plan?.spread || undefined, reason });
     }
     function write() {
         mkdirSync(directory, { recursive: true });

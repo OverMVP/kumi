@@ -1,7 +1,8 @@
 // Check the starter end to end: pack the SDK, create a project from the archive, check, build and run it under the WoW mock.
 // Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep]
 import { spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import assert from "node:assert/strict";
+import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +34,34 @@ const { values } = parseArgs({ args: process.argv.slice(2), options: {
 } });
 const install = ["install", "--no-audit", "--no-fund", ...(values.offline ? ["--offline"] : [])];
 
+function devBuild(cache) {
+    const env = { ...process.env, KUMI_BUILD_CACHE: cache ? "1" : "0", KUMI_BUILD_TIMING: "1" };
+    delete env.KUMI_JSX_REPORT;
+    const result = spawnSync(process.execPath, [npm, "run", "build", "--", "--target", values.target, "--mode", "dev"],
+        { cwd: project, env, encoding: "utf8", windowsHide: true });
+    const log = result.stdout + result.stderr;
+    console.log(log);
+    if (result.status !== 0) throw result.error ?? new Error("Dev build failed");
+    const files = ["KumiCheck/KumiShared.lua", "KumiCheck/KumiCheck.lua", "KumiCheck_playtime/KumiCheck_playtime.lua"];
+    return { log, lua: files.map(file => readFileSync(join(project, "build/addons", file), "utf8")) };
+}
+
+function checkIncrementalBuild() {
+    const cold = devBuild(true);
+    assert.match(cold.lua.join("\n"), /"density compact"/, "Combine two generated classes");
+    const path = join(project, "src/modules/playtime/playtime.module.ts");
+    const source = readFileSync(path, "utf8");
+    assert.match(source, /title: "Playtime"/);
+    writeFileSync(path, source.replace('title: "Playtime"', 'title: "Session time"'));
+    const changed = devBuild(true);
+    assert.match(changed.log, /Kumi modules .*restored [1-9]/);
+    assert.equal(changed.log.match(/Kumi Rust emission \d+ ms \(cached\)/g)?.length, 1, "Reuse only the host");
+    assert.match(changed.lua[2], /"Session time"/);
+    const fresh = devBuild(false);
+    assert.doesNotMatch(fresh.log, /ms \(cached\)/);
+    for (const [i, lua] of fresh.lua.entries()) assert.ok(lua === changed.lua[i], "Incremental output differs in file " + i);
+}
+
 try {
     console.log("Starter workspace", area);
     const packed = spawnSync(process.execPath, [npm, "pack", "--json", "--pack-destination", area], {
@@ -47,9 +76,17 @@ try {
     runNpm(["run", "check"], project);
     run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
     copyFileSync(join(root, "examples/CombatParts.tsx"), join(project, "src/app/CombatParts.tsx"));
+    writeFileSync(join(project, "src/app/FastProbe.module.css"), ".density { width: 40px; }\n.compact { width: 20px; }\n");
+    writeFileSync(join(project, "src/app/FastProbe.tsx"), [
+        'import styles from "@kumi/styles/app/FastProbe";',
+        'const sample = <div className={[styles.density, styles.compact]} />;',
+        'if (sample.kind !== "frame" || sample.props.style?.width !== 20) throw new Error("Class precedence");',
+    ].join("\n"));
     appendFileSync(join(project, "src/app/main.dev.ts"), '\nimport "./CombatParts";\n');
+    appendFileSync(join(project, "src/app/main.ts"), '\nimport "./FastProbe";\n');
     for (const mode of ["dev", "release"]) {
-        runNpm(["run", "build", "--", "--target", values.target, "--mode", mode], project);
+        if (mode === "dev") checkIncrementalBuild();
+        else runNpm(["run", "build", "--", "--target", values.target, "--mode", mode], project);
         const plugin = readFileSync(join(project, "build", "addons", "KumiCheck_playtime", "KumiCheck_playtime.lua"), "utf8");
         if (!/^modules\[\d+\] = core\[\d+\]$/m.test(plugin)) {
             throw new Error(mode + " starter plugin did not reuse any host module slots");

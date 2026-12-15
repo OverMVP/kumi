@@ -1,3 +1,6 @@
+mod array_loop;
+mod emission_cache;
+
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::fs;
@@ -1787,6 +1790,9 @@ impl<'a> Emitter<'a> {
         if !self.lift_operands {
             return Ok(ScalarPlan::inline(self.expression(indent)?));
         }
+        if let Some(operation) = self.array_operation() {
+            return self.array_loop(operation, indent);
+        }
         match self.next_opcode() {
             Some(tag) if is_scalar_operator(tag) => {
                 let (tag, fields) = self.record()?;
@@ -3431,34 +3437,53 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
             .iter()
             .map(|(path, target)| (path.as_path(), target.as_path())),
     );
+    let cache = if fragments && addon && !test && !check && plugin.is_none() {
+        link.and_then(|stamp| emission_cache::Cache::open(workspace, stamp))
+    } else {
+        None
+    };
     for ((source, output), frontend) in entries.zip(graphs) {
         let emit_started = std::time::Instant::now();
-        let lua = Emitter {
-            records: frontend.lines(),
-            collections: false,
-            arrays: false,
-            classes: false,
-            types: false,
-            numbers: false,
-            wow_reads: false,
-            store_views: false,
-            strings: false,
-            tables: false,
-            errors: false,
-            addon_args: false,
-            addon_locale: false,
-            fragments,
-            addon_globals: BTreeSet::new(),
-            loop_wrappers: Vec::new(),
-            temporary: 0,
-            lift_operands: true,
-            snapshot_inline_operands: true,
-        }
-        .project(workspace, addon, link, plugin)?;
+        let entry = cache.as_ref().map(|cache| cache.entry(source, frontend));
+        let cached = entry.as_ref().and_then(emission_cache::Entry::read);
+        let hit = cached.is_some();
+        let lua = if let Some(packet) = cached {
+            packet
+        } else {
+            let packet = Emitter {
+                records: frontend.lines(),
+                collections: false,
+                arrays: false,
+                classes: false,
+                types: false,
+                numbers: false,
+                wow_reads: false,
+                store_views: false,
+                strings: false,
+                tables: false,
+                errors: false,
+                addon_args: false,
+                addon_locale: false,
+                fragments,
+                addon_globals: BTreeSet::new(),
+                loop_wrappers: Vec::new(),
+                temporary: 0,
+                lift_operands: true,
+                snapshot_inline_operands: true,
+            }
+            .project(workspace, addon, link, plugin)?;
+            if let Some(entry) = entry {
+                if let Err(error) = entry.store(&packet) {
+                    eprintln!("Kumi emission cache write skipped: {error}");
+                }
+            }
+            packet
+        };
         if std::env::var_os("KUMI_BUILD_TIMING").is_some() {
             eprintln!(
-                "Kumi Rust emission {} ms",
-                emit_started.elapsed().as_millis()
+                "Kumi Rust emission {} ms{}",
+                emit_started.elapsed().as_millis(),
+                if hit { " (cached)" } else { "" }
             );
         }
         if fs::read(output).ok().as_deref() != Some(&lua) {

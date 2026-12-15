@@ -12,6 +12,7 @@ count.value = 5;                              // label updates
 
 - `ref(value)` holds a value. Read and write it through `.value`. A new value that is not identical to the old one notifies the readers, see [Comparing values](#comparing-values).
 - `computed(() => ...)` recalculates when a ref it read changes. Its `.value` is a `Result`: check `.ok` before using `.value.value`, or pass the computed value straight to JSX, which handles it. `computed(read, { name, equals })` takes a comparison of its own.
+- In a native binding, `<div width={computed(() => size.value)} />` can forward `size` directly when it is a stable Kumi ref with a compatible scalar type. This also applies to an untyped local constant with just that binding as its only use. Shared computations and custom comparators keep their own reactive nodes. Prefer `<div width={size} />` when you already have the ref.
 - `followRef(() => ...)` holds the current value of a getter as a plain ref, without the `Result` of a computed value. It takes `{ equals }`, see [Comparing values](#comparing-values).
 - `watch(() => source, next => { ... })` runs code after the source changes.
 - `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
