@@ -35,6 +35,8 @@ export function mountCssSurface(this: void, scope: RuntimeScope, frame: Frame, s
     const created = createCssSurface(scope, frame, {
         rounded, environment, nativeRoundedArt, color: style.backgroundColor !== undefined || paint?.usesBackgroundColor === true,
         image, maskImage: style.maskImage, cornerMask: style.cornerMask, fixedFillRadius, fixedBorderRadius,
+        layers: style.backgroundLayers, backgroundSize: style.backgroundSize, backgroundPosition: style.backgroundPosition,
+        dimensions: style.backgroundDimensions,
         liveOutline: !separateEdge && live !== undefined && style.border !== undefined && style.borderRadius !== undefined,
         borderState: !separateEdge && style.border !== undefined && paint?.usesBorderColor === true,
         fixedBorder: !separateEdge && live === undefined ? style.border : undefined,

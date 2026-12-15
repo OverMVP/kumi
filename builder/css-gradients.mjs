@@ -11,8 +11,14 @@ export function argumentsOf(value, name = "linear-gradient") {
     const result = [];
     let depth = 0;
     let start = 0;
+    let quote;
     for (let index = 0; index < body.length; index++) {
         const char = body[index];
+        if (quote) {
+            if (char === quote) quote = undefined;
+            continue;
+        }
+        if (char === "'" || char === '"') quote = char;
         if (char === "(") depth++;
         if (char === ")") {
             depth--;

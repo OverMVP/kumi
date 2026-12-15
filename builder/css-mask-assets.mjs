@@ -4,7 +4,7 @@ import { prepareDecorations, encodeDecoration } from "./css-decorations.mjs";
 
 const compiled = new WeakMap();
 
-export function prepareCssImages(classes, addonName, assets) {
+export function prepareCssImages(classes, addonName, assets, dimensions) {
     const root = `Interface/AddOns/${addonName}/`;
     let cache = compiled.get(assets);
     if (!cache) compiled.set(assets, cache = new Map());
@@ -32,7 +32,14 @@ export function prepareCssImages(classes, addonName, assets) {
     function prepare(style) {
         prepareDecorations(style, image => packageImage(image, "Decorations"));
         if (style.maskImage) style.maskImage = packageImage(style.maskImage, "Masks");
+        if (style.backgroundSize) {
+            const path = style.backgroundImage?.path?.replace(/^\.\//u, "");
+            const size = path?.startsWith("Assets/") ? dimensions?.(path) : undefined;
+            if (!size?.width || !size.height) throw new Error("background-size needs a local TGA in Assets with a known size");
+            style.backgroundDimensions = size;
+        }
         if (style.backgroundImage) style.backgroundImage = packageImage(style.backgroundImage, "Gradients");
+        if (style.backgroundLayers) style.backgroundLayers = style.backgroundLayers.map(image => packageImage(image, "Gradients"));
         for (const variant of style.stateStyles ?? []) prepare(variant.paint);
         for (const variant of style.mediaStyles ?? []) prepare(variant.style);
     }

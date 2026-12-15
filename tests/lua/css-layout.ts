@@ -139,7 +139,12 @@ class Region {
     SetColorTexture() { this.metrics.writes++; }
     SetVertexColor() { this.metrics.writes++; }
     SetTexture() { this.metrics.writes++; return true; }
-    SetTexCoord() { this.metrics.writes++; }
+    coords?: number[];
+    mode?: string;
+    gray?: boolean;
+    SetTexCoord(l: number, r: number, t: number, b: number) { this.metrics.writes++; this.coords = [l, r, t, b]; }
+    SetBlendMode(mode: string) { this.mode = mode; }
+    SetDesaturated(gray: boolean) { this.gray = gray; }
     SetTextureSliceMargins() { this.metrics.writes++; }
     AddMaskTexture() { this.metrics.writes++; }
     RemoveMaskTexture() { this.metrics.writes++; }
@@ -595,6 +600,32 @@ function radiusWithoutCssPaint() {
     value(mounted.dispose());
 }
 
+function fittedImages() {
+    const test = fixture();
+    const width = ref(100);
+    const src = { path: "Art", width: 200, height: 100, uMax: 0.75, vMax: 0.5 };
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+        width, height: 100, ref: test.capture("root"), style: { display: "grid", gridTemplateColumns: "1fr", gridTemplateRows: "1fr" },
+    }, createElement("image", {
+        src, style: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, objectFit: "cover",
+            objectPosition: [1, 0.53], mirror: "x", blendMode: "ADD", grayscale: true }, ref: test.capture("cover"),
+    }), createElement("image", {
+        src, style: { objectFit: "contain", objectPosition: [0.5, 1], minWidth: 0 }, ref: test.capture("fit"),
+    }))));
+    test.drain();
+    const root = test.get("root");
+    const cover = test.get("cover");
+    check(cover.coords?.join(",") === "0.75,0.375,0,0.5" && cover.mode === "ADD" && cover.gray === true,
+        "Mirrored crop keeps right-aligned visible pixels inside the padded asset");
+    rect(test.get("fit"), root, 0, 50, 100, 50, "Contain aligns to the bottom of the grid cell");
+    const allocated = test.metrics.created;
+    width.value = 200;
+    test.drain();
+    check(cover.coords?.join(",") === "0.75,0,0,0.5" && test.metrics.created === allocated, "Cover follows resized parent without extra regions");
+    rect(test.get("fit"), root, 0, 0, 200, 100, "Contain uses all available height after resize");
+    value(mounted.dispose());
+}
+
 function absoluteImagesWithOneStretchedAxis() {
     const test = fixture();
     const width = ref(200);
@@ -717,5 +748,6 @@ reactiveDisplay();
 keyedAbsoluteAndOverflow();
 radiusWithoutCssPaint();
 absoluteImagesWithOneStretchedAxis();
+fittedImages();
 
 print("CSS native layout: " + String(checks) + " checks passed");

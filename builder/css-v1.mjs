@@ -3,7 +3,7 @@ import { sdkDataModule } from "./sdk-data.mjs";
 import { areaName, gridAreas } from "./grid-areas.mjs";
 import { lengthMath } from "./css-math.mjs";
 import { colorMix } from "./css-colors.mjs";
-import { parseLinearGradient } from "./css-gradients.mjs";
+import { argumentsOf, parseLinearGradient } from "./css-gradients.mjs";
 import { clipShape, rasterGradient } from "./css-raster.mjs";
 import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
@@ -65,6 +65,19 @@ const opacity = numeric("opacity", "", value => value >= 0 && value <= 1);
 const columns = Array.from({ length: 10 }, (_, index) => index + 1);
 const columnCount = numeric("integer", "", value => columns.includes(value), columns);
 const color = { kind: "color", parse: parseStyleColor };
+function position(value) {
+    let [x, y, extra] = value.split(/\s+/);
+    if (extra) return;
+    if (x === "top" || x === "bottom" || y === "left" || y === "right") [x, y] = [y, x];
+    function unit(part, start, end) {
+        if (!part || part === "center") return 0.5;
+        if (part === start) return 0;
+        if (part === end) return 1;
+        return percent.test(part) ? parseFloat(part) / 100 : NaN;
+    }
+    const point = [unit(x, "left", "right"), unit(y, "top", "bottom")];
+    if (point.every(Number.isFinite)) return point;
+}
 const gradientColor = { kind: "color", parse: value => {
     if (value === "transparent") return "#00000000";
     if (value === "black") return "#000000";
@@ -85,6 +98,15 @@ const alignment = ["flex-start", "center", "flex-end", "stretch"];
 const scalarProperties = {
     color: ["color", color],
     "background-color": ["backgroundColor", color],
+    "object-fit": ["objectFit", keywords("fill", "contain", "cover")],
+    "object-position": ["objectPosition", { parse: position }],
+    "background-size": ["backgroundSize", keywords("cover", "contain")],
+    "background-position": ["backgroundPosition", { parse: position }],
+    "mix-blend-mode": ["blendMode", { parse: value => ({ normal: "BLEND", "plus-lighter": "ADD", multiply: "MOD" })[value] }],
+    filter: ["grayscale", { parse: value => /^(?:none|grayscale\(0%?\))$/.test(value) ? false
+        : /^grayscale\((?:100%|1)?\)$/.test(value) ? true : undefined }],
+    "-kumi-tint": ["color", color],
+    "-kumi-mirror": ["mirror", keywords("x", "y", "both")],
     "background-image": ["backgroundImage", image],
     opacity: ["opacity", opacity],
     position: ["position", keywords("static", "relative", "absolute")],
@@ -342,6 +364,16 @@ export function compileCssDeclarations(declarations, {
     }
 
     function declare(property, source) {
+        if (property === "background-image") {
+            const layers = argumentsOf("layers(" + source + ")", "layers");
+            if (layers && layers.length > 1) {
+                if (state || layers.length > 8) return false;
+                const images = layers.map(value => compileCssDeclarations([{ prop: property, value }], { tokens }).backgroundImage);
+                output.backgroundImage = images.pop();
+                output.backgroundLayers = images.reverse();
+                return true;
+            }
+        }
         if (property === "color" && source.toLowerCase() === "currentcolor") return true;
         if (property === "gap" || property === "place-items" || property === "place-self") {
             const parts = pieces(source);
