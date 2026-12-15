@@ -146,10 +146,10 @@ test("linked plugins reuse host slots but keep their own startup and UI context"
     const hash = "a".repeat(64);
     function entry(name, lazyModule) {
         const fragment = join(workspace, name + ".fragment");
-        const fields = [header, header, "", '"shared"', hash,
+        const fields = [header, header, "", '"shared"', JSON.stringify(hash),
             'nativeContext.addonUi = ui\nmodules[1] = cachedNativeModule("shared", "' + hash
                 + '")\nif modules[1] == nil then\n    modules[1] = initializeNativeModule("shared", "' + hash + '", ',
-            "function() return {} end", ", nil, nativeContext)\nend\n", JSON.stringify(name), hash, "", name + "()", ""];
+            "function() return {} end", ", nil, nativeContext)\nend\n", JSON.stringify(name), JSON.stringify(hash), "", name + "()", ""];
         const bytes = [Buffer.from("kumi-addon-fragments-1\n")];
         for (const field of fields) {
             const size = Buffer.alloc(4);

@@ -1,7 +1,7 @@
 // Check the starter end to end: pack the SDK, create a project from the archive, check, build and run it under the WoW mock.
 // Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep]
 import { spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +50,10 @@ try {
     appendFileSync(join(project, "src/app/main.dev.ts"), '\nimport "./CombatParts";\n');
     for (const mode of ["dev", "release"]) {
         runNpm(["run", "build", "--", "--target", values.target, "--mode", mode], project);
+        const plugin = readFileSync(join(project, "build", "addons", "KumiCheck_playtime", "KumiCheck_playtime.lua"), "utf8");
+        if (!/^modules\[\d+\] = core\[\d+\]$/m.test(plugin)) {
+            throw new Error(mode + " starter plugin did not reuse any host module slots");
+        }
     }
     if (hasLupa()) run("python", ["-I", "-X", "utf8", join(root, "tests", "wow-mock", "smoke.py"), join(project, "build", "addons")]);
     else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");

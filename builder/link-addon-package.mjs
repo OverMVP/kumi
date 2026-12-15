@@ -103,7 +103,7 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
                 + "Use `import type` for the plugin's types, or move shared code into a core module.");
         }
     }
-    const stamp = digest?.update("core-slots-v1").digest("hex");
+    const stamp = digest?.update("core-slots-v2").digest("hex");
     function stampHeader(header) {
         if (stamp === undefined) return header;
         const source = header.toString();
@@ -142,7 +142,8 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
             const slot = chunk !== host && chunk.lazyModule !== undefined && slots.get(shared);
             if (slot) {
                 const id = index + 1;
-                const args = key + ', "' + fingerprint + '"';
+                // Both fields already contain Lua string literals from the Rust emitter.
+                const args = key + ", " + fingerprint;
                 const tail = Buffer.from(`modules[${id}] = cachedNativeModule(${args})\nif modules[${id}] == nil then\n    modules[${id}] = initializeNativeModule(${args}, `);
                 // Preserve preceding context writes, especially nativeContext.addonUi.
                 if (prefix.subarray(-tail.length).equals(tail) && suffix.toString().endsWith(", nativeContext)\nend\n")) {
