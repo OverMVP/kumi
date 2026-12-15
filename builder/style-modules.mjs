@@ -1,6 +1,6 @@
 import { compileCssDeclarations } from "./css-v1.mjs";
 import { composeClasses } from "./css-compose.mjs";
-import { assertMediaProperties, compareStyleStates, parseLocalStyleSelector, parseMediaQuery, parseStyleColor } from "./style-states.mjs";
+import { assertMediaProperties, compareStyleStates, parseLocalStyleSelector, parseMediaQuery, parseStyleColor, parseTexturePath } from "./style-states.mjs";
 
 function declarations(rule) {
     return rule.nodes.filter(node => {
@@ -55,6 +55,7 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
     const rules = new Map();
     const states = new Map();
     const media = new Map();
+    const families = new Map();
 
     function classFor(name) {
         return classes[name] ??= { className: name };
@@ -89,6 +90,20 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
     }
 
     for (const node of root.nodes) {
+        if (node.type === "atrule" && node.name === "font-face") {
+            const fields = Object.fromEntries(declarations(node).map(d => [d.prop, d.value]));
+            const family = fields["font-family"]?.replace(/^["']|["']$/g, "");
+            const file = parseTexturePath(fields.src ?? "")?.path.replace(/^\.\//, "");
+            const weight = fields["font-weight"] ?? "400";
+            if (!family || !file?.match(/^Assets\/.+\.(ttf|otf)$/i) || !["400", "600", "700"].includes(weight)) {
+                throw node.error("Expected a font family, local TTF or OTF under Assets and weight 400, 600 or 700");
+            }
+            if (!families.has(family)) families.set(family, {});
+            const faces = families.get(family);
+            if (faces[weight]) throw node.error("Duplicate font face for " + family + " " + weight);
+            faces[weight] = file;
+            continue;
+        }
         if (node.type !== "atrule") {
             compileRule(node);
             continue;
@@ -110,6 +125,11 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
 
     for (const { name, when, contents } of rules.values()) {
         const style = compileCssDeclarations([...contents.values()], { tokens, state: when.length !== 0 });
+        if (style.fontFamily !== undefined) {
+            const faces = families.get(style.fontFamily);
+            if (!faces) throw root.error("No local @font-face for " + style.fontFamily);
+            style.fontFamily = { ...faces };
+        }
         if (when.length === 0) Object.assign(classFor(name), style);
         else {
             if (!states.has(name)) states.set(name, []);

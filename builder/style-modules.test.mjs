@@ -38,6 +38,20 @@ test("normalizes perceptual colors and folds sRGB mixtures with transparency", (
     assert.throws(() => compile(".bad { color: color-mix(in srgb, #000000 0%, #ffffff 0%); }"));
 });
 
+test("resolves faces in the same module and validates line metrics", () => {
+    const compile = s => compileLocalStyleModule(postcss.parse(s), new Map());
+    const { caption } = compile(`
+        @font-face { font-family: "UI Sans"; src: url("Assets/UI.ttf"); }
+        .caption { font-family: "UI Sans"; line-height: 1.25; line-clamp: 2; text-outline: outline; }
+    `);
+    assert.deepEqual(caption.fontFamily, { "400": "Assets/UI.ttf" });
+    assert.deepEqual(caption.lineHeight, { factor: 1.25 });
+    assert.equal(caption.lineClamp, 2);
+    for (const bad of ["line-clamp: 0", "font-family: Missing", "text-outline: glow", "line-height: -2"]) {
+        assert.throws(() => compile(".caption { " + bad + "; }"));
+    }
+});
+
 test("loads standard CSS defaults in base, state and media declarations", () => {
     const tokens = readStyleTokens(postcss.parse(`
         :root { --Accent: #224466; --accent: var(--Accent); --panel-width: 280px; }

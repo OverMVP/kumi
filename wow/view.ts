@@ -1010,10 +1010,8 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
     const text = parent.CreateFontString(undefined, "OVERLAY", font ?? "GameFontNormal",
         order === undefined || !Number.isInteger(order) ? undefined : drawOrder(order));
     if (options.regionsOnly === true) scope.onDispose(() => text.Hide());
-    if (node.props.nativeMaxLines !== undefined) {
-        const maxLines = reveal(node.props.nativeMaxLines);
-        if (maxLines !== undefined && Number.isInteger(maxLines) && maxLines > 0) text.SetMaxLines?.(maxLines);
-    }
+    const maxLines = reveal(node.props.nativeMaxLines ?? style?.lineClamp);
+    if (maxLines !== undefined && Number.isInteger(maxLines) && maxLines > 0) text.SetMaxLines?.(maxLines);
     const typographyStyle = inheritTextStyle(typography, style, environment, undefined, node.props.color, liveStyle);
     const nativeFormat = node.props.nativeTextFormat;
     const content = createTextContent(text, style, typographyStyle, options, nativeFormat !== undefined);
@@ -1021,7 +1019,7 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
     // place() never attaches absolutely positioned text to the flow. A counter or threat percentage
     // can change every frame without changing the geometry of the rest of the plate.
     const measure = node.props.anchor === undefined && style?.position !== "absolute"
-        ? flow?.textMeasure(text, content?.measureText, nowrap) : undefined;
+        ? flow?.textMeasure(text, content?.measureText, nowrap, maxLines) : undefined;
     const minimum = measure === undefined || nowrap ? undefined : () => reveal(text.CanWordWrap()) === true ? 0 : undefined;
     const paint = createNativePaintState(style, environment);
     const startAfter = options.textStartAfter?.(parent, node.props);
