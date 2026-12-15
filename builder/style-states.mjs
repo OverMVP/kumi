@@ -17,7 +17,7 @@ export function parseLocalStyleSelector(selector) {
 
     const seen = new Set();
     for (const state of when) {
-        if (!styleStates.has(state)) throw new Error(`Unsupported style state :${state}`);
+        if (!styleStates.has(state) && !/^state\([a-z][\w-]*\)$/.test(state)) throw new Error(`Unsupported style state :${state}`);
         if (seen.has(state)) throw new Error(`Duplicate style state :${state}`);
         seen.add(state);
     }

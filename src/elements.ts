@@ -145,6 +145,9 @@ export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
     color?: string;
     backgroundColor?: string;
     stateStyles?: readonly StateStyleVariant[];
+    parts?: Readonly<Record<string, import("./style-classes").StyleClass>>;
+    before?: NativeStyle;
+    after?: NativeStyle;
     mediaStyles?: readonly MediaStyleVariant[];
     containerType?: "inline-size";
     containerName?: string;
@@ -164,6 +167,7 @@ interface NativeLayout {
     opacity?: Binding<number>;
     id?: string;
     part?: string;
+    cssStates?: Readonly<Record<string, Binding<boolean>>>;
     className?: string;
     data?: Readonly<Record<string, string>>;
     [attribute: `data-${string}`]: string | undefined;

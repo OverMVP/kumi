@@ -1,3 +1,7 @@
+import { resolveCssTokens } from "../src/css-tokens";
+import { resolveStyleValue, type StyleEnvironment } from "../src/style-variables";
+import { prepareCssStyle } from "./css-style";
+import { createBackgroundPainter } from "./css-background-image";
 import type { CssSlice } from "../src/css-v1";
 import type { NativeStyle } from "../src/elements";
 import { resolveLayoutLength } from "../src/layout-length";
@@ -84,8 +88,42 @@ function outline(scope: RuntimeScope, frame: Frame, read: ReadCssStyle) {
     if (!painted.ok) return painted;
 }
 
+type Place = (this: void, texture: Texture, frame: Frame, props: { style: NativeStyle }, scope: RuntimeScope) => Failure | undefined;
+
+function mountDecoration(frame: Frame, style: NativeStyle, after: boolean, scope: RuntimeScope, environment: StyleEnvironment | undefined, place: Place) {
+    const texture = frame.CreateTexture(undefined, after ? "OVERLAY" : "ARTWORK", undefined, after ? 5 : -7);
+    scope.onDispose(() => texture.Hide());
+    const prepared = prepareCssStyle(scope, { style }, environment);
+    if (!prepared.ok) return prepared;
+    const placed = place(texture, frame, prepared.value.props, scope);
+    if (placed) return placed;
+    const image = style.backgroundImage && createBackgroundPainter(texture, visible => texture.SetShown(visible), environment);
+    function paint() {
+        const resolved = resolveCssTokens(style, environment);
+        if (!resolved.ok) return resolved;
+        if (image) {
+            const result = image(resolved.value.backgroundImage);
+            return result.ok ? undefined : result;
+        }
+        const color = resolveStyleValue(resolved.value.backgroundColor!, environment);
+        if (!color.ok) return color;
+        const rgba = color.value === undefined ? undefined : readCssColor(color.value);
+        if (!rgba) return fail("Invalid CSS decoration color");
+        texture.SetColorTexture(...rgba);
+    }
+    if (!environment && !style.styleTokens) return paint();
+    const effect = scope.watchEffect(paint);
+    return effect.ok ? undefined : effect;
+}
+
 export function mountDecorations(scope: RuntimeScope, frame: Frame, style: NativeStyle, live?: ReadCssStyle,
-    paint?: NativePaintState): Failure | undefined {
+    paint?: NativePaintState, environment?: StyleEnvironment, place?: Place): Failure | undefined {
+    if (style.before || style.after) {
+        if (!place) return fail("CSS decorations require native layout");
+        const failure = (style.before && mountDecoration(frame, style.before, false, scope, environment, place))
+            ?? (style.after && mountDecoration(frame, style.after, true, scope, environment, place));
+        if (failure) return failure;
+    }
     const read = live ?? (() => style);
     if (style.boxShadow) {
         const shadow = style.boxShadow;

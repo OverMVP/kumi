@@ -61,15 +61,28 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
         return classes[name] ??= { className: name };
     }
 
+    function targetFor(name, part) {
+        const owner = classFor(name);
+        if (!part) return owner;
+        const parts = owner.parts ??= Object.create(null);
+        return parts[part] ??= { className: name + "::part(" + part + ")" };
+    }
+
     function compileRule(node, query) {
         if (node.type === "comment") return;
         if (node.type !== "rule") throw node.error("Expected a local style rule");
         const contents = declarations(node);
         for (const selector of node.selectors) {
             let selected;
-            try { selected = parseLocalStyleSelector(selector); }
+            const suffix = /::(before|after|part\(([a-z][\w-]*)\))((?::[^:]+)*)$/.exec(selector);
+            const part = suffix?.[2];
+            const decoration = part ? undefined : suffix?.[1];
+            try { selected = parseLocalStyleSelector(suffix ? selector.slice(0, suffix.index) + suffix[3] : selector); }
             catch (error) { throw node.error(error.message, { word: selector }); }
             const { name, when } = selected;
+            if (suffix && (query || selector.slice(0, suffix.index).includes(":") || (decoration && when.length))) {
+                throw node.error("Use a plain owner and put states on the part");
+            }
             if (query !== undefined) {
                 if (when.length !== 0) throw node.error("Media queries require a plain local class");
                 assertMediaProperties(contents);
@@ -78,8 +91,8 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
                 continue;
             }
 
-            const key = name + ":" + when.join(":");
-            if (!rules.has(key)) rules.set(key, { name, when, contents: new Map() });
+            const key = [name, part, decoration, ...when].join(":");
+            if (!rules.has(key)) rules.set(key, { name, part, decoration, when, contents: new Map() });
             const merged = rules.get(key).contents;
             for (const declaration of contents) {
                 // Preserve the last declaration's position relative to shorthands.
@@ -123,20 +136,37 @@ export function compileLocalStyleModule(root, breakpoints, tokens, load) {
         for (const child of node.nodes) compileRule(child, query);
     }
 
-    for (const { name, when, contents } of rules.values()) {
+    for (const { name, part, decoration, when, contents } of rules.values()) {
+        const target = targetFor(name, part);
+        if (decoration) {
+            const content = contents.get("content");
+            if (content && !["''", '""'].includes(content.value)) throw content.error("Decorations have no text");
+            contents.delete("content");
+            for (const field of contents.values()) {
+                if (!/^(position|inset|left|right|top|bottom|width|height|opacity|background-color|background-image)$/.test(field.prop)
+                    || (field.prop === "position" && field.value !== "absolute")) throw field.error("Unsupported decoration property");
+            }
+        }
         const style = compileCssDeclarations([...contents.values()], { tokens, state: when.length !== 0 });
+        if (decoration) {
+            if (style.backgroundLayers || (style.backgroundColor === undefined) === (style.backgroundImage === undefined)) {
+                throw root.error("Use one background color or image per decoration");
+            }
+            target[decoration] = { ...style, position: "absolute" };
+            continue;
+        }
         if (style.fontFamily !== undefined) {
             const faces = families.get(style.fontFamily);
             if (!faces) throw root.error("No local @font-face for " + style.fontFamily);
             style.fontFamily = { ...faces };
         }
-        if (when.length === 0) Object.assign(classFor(name), style);
+        if (when.length === 0) Object.assign(target, style);
         else {
-            if (!states.has(name)) states.set(name, []);
-            states.get(name).push({ when, paint: style });
+            if (!states.has(target)) states.set(target, []);
+            states.get(target).push({ when, paint: style });
         }
     }
-    for (const [name, variants] of states) classFor(name).stateStyles = variants.sort(compareStyleStates);
+    for (const [target, variants] of states) target.stateStyles = variants.sort(compareStyleStates);
     for (const [name, variants] of media) classFor(name).mediaStyles = variants;
     return classes;
 }

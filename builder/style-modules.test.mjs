@@ -38,6 +38,19 @@ test("normalizes perceptual colors and folds sRGB mixtures with transparency", (
     assert.throws(() => compile(".bad { color: color-mix(in srgb, #000000 0%, #ffffff 0%); }"));
 });
 
+test("scopes native decoration, part and custom state recipes", () => {
+    const compile = s => compileLocalStyleModule(postcss.parse(s), new Map());
+    const { card } = compile(`
+        .card::before { content: ""; left: 0; width: 2px; background-color: #112233; }
+        .card::part(badge) { color: #112233; }
+        .card::part(badge):state(on) { color: #334455; }
+    `);
+    assert.equal(card.before.width, 2);
+    assert.equal(card.parts.badge.stateStyles[0].paint.color, "#334455");
+    assert.throws(() => compile('.card::after { content: "Caption"; }'));
+    assert.throws(() => compile(".card:state(on) { width: 10px; }"));
+});
+
 test("resolves faces in the same module and validates line metrics", () => {
     const compile = s => compileLocalStyleModule(postcss.parse(s), new Map());
     const { caption } = compile(`
