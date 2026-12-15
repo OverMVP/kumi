@@ -1,6 +1,7 @@
-import { createElement, ref, type UIElement } from "@kumi/core";
-import { batch } from "@kumi/state";
-import { Pair } from "./fixtures/shared-label";
+import { createElement, fail, ref, type UIElement } from "@kumi/core";
+import { batch, batchResult } from "@kumi/state";
+import { Pair, Row } from "./fixtures/shared-label";
+import { protect } from "../../wow/protect";
 
 declare function assert(this: void, value: boolean, reason: string): asserts value;
 declare function print(this: void, message: string): void;
@@ -34,4 +35,28 @@ function update(value: number) {
 }
 update(7);
 update(18);
+let sequence = "";
+function measure(id: string) { sequence += id; return 18; }
+function title(id: string) { sequence += id; return id; }
+function Local(props: { value: string }) { return <span value={props.value} />; }
+function rows() {
+    return <div>
+        <Row width={measure("a")}><Pair value={title("b")} /></Row>
+        <Row width={measure("c")}><Pair value={title("d")} /></Row>
+        <Row width={measure("e")}><Pair value={title("f")} /></Row>
+        <Local value="end" />
+    </div>;
+}
+const list = rows();
+const label = list.children[1].children[0];
+assert(sequence === "abcdef" && label.kind === "text" && label.props.value === "d", "Template ordering");
+assert(list.children.length === 4 && list.children[0].children.length === 2
+    && list.children[2].props !== list.children[0].props && list.children[3].kind === "text", "Fresh props and normalized fragments");
+function checkResult() {
+    const reason = "cancel";
+    const rejected = batchResult(() => fail(reason));
+    const optional = protect(() => false);
+    assert(!rejected.ok && rejected.reason === reason && optional.ok && !optional.value, "Lifted result and protected callback");
+}
+checkResult();
 print("Shared component plans, batches and independent instances OK");

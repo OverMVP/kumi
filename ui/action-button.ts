@@ -1,5 +1,6 @@
 import { createElement, type NativeIntrinsicElements } from "../src/elements";
 import type { OwnedRecord } from "../src/owned-collections";
+import { attachMediaReads, fallbackLeaf, finishLeaf, leafProps, markMediaReads } from "./native-leaf";
 import { derived } from "../src/reactivity";
 import type { ActionButtonState } from "../wow/action-state";
 
@@ -38,36 +39,47 @@ function Root(this: void, input: ActionRootProps) {
     props.secureActionSlot = slot;
     return createElement("button", props);
 }
-function Icon(this: void, input: ActionIconProps) {
-    const { action, ...rest } = input as OwnedRecord<ActionIconProps>;
-    const props: Partial<NativeIntrinsicElements["texture"]> = rest;
+function icon(input: ActionIconProps, plain?: boolean) {
+    const { action } = input;
+    const props: Partial<NativeIntrinsicElements["texture"]> = leafProps(input, "action", plain);
     props.src = actionBindings.icon(action);
-    return createElement("texture", props as NativeIntrinsicElements["texture"]);
+    return finishLeaf("texture", props as NativeIntrinsicElements["texture"], plain);
 }
-function timer(input: ActionTimerProps, kind: "cooldown" | "recharge") {
-    const { action, ...rest } = input as OwnedRecord<ActionTimerProps>;
-    const props: NativeIntrinsicElements["cooldown"] = rest;
+function timer(input: ActionTimerProps, kind: "cooldown" | "recharge", plain?: boolean) {
+    const { action } = input;
+    const props: NativeIntrinsicElements["cooldown"] = leafProps(input, "action", plain);
     props.value = kind === "cooldown" ? actionBindings.cooldown(action) : actionBindings.recharge(action);
-    return createElement("cooldown", props);
+    return finishLeaf("cooldown", props, plain);
 }
-function text(input: ActionTextProps, kind: "count" | "label") {
-    const { action, ...rest } = input as OwnedRecord<ActionTextProps>;
-    const props: NativeIntrinsicElements["text"] = rest;
+function text(input: ActionTextProps, kind: "count" | "label", plain?: boolean) {
+    const { action } = input;
+    const props: NativeIntrinsicElements["text"] = leafProps(input, "action", plain);
     props.value = kind === "label" ? actionBindings.label(action) : actionBindings.count(action);
-    return createElement("text", props);
+    return finishLeaf("text", props, plain);
 }
-function Key(this: void, input: ActionKeyProps) {
-    const { command, keyText, ...rest } = input as OwnedRecord<ActionKeyProps>;
-    const props: NativeIntrinsicElements["text"] = rest;
+function key(input: ActionKeyProps, plain?: boolean) {
+    const { command, keyText } = input;
+    const props: NativeIntrinsicElements["text"] = leafProps(input, "command", plain, "keyText");
     props.value = actionBindings.key(command, keyText);
-    return createElement("text", props);
+    return finishLeaf("text", props, plain);
 }
-export const ActionButton = {
-    Root,
-    Icon,
-    Key,
-    Cooldown: (input: ActionTimerProps) => timer(input, "cooldown"),
-    Recharge: (input: ActionTimerProps) => timer(input, "recharge"),
-    Count: (input: ActionTextProps) => text(input, "count"),
-    Label: (input: ActionTextProps) => text(input, "label"),
-};
+
+function Icon(this: void, input: ActionIconProps) { return icon(input); }
+function Key(this: void, input: ActionKeyProps) { return key(input); }
+const Cooldown = (input: ActionTimerProps) => timer(input, "cooldown");
+const Recharge = (input: ActionTimerProps) => timer(input, "recharge");
+const Count = (input: ActionTextProps) => text(input, "count");
+const Label = (input: ActionTextProps) => text(input, "label");
+export const ActionButton = { Root, Icon, Key, Cooldown, Recharge, Count, Label };
+
+/** @internal Fresh JSX props only. Compare the original function, including after a member was replaced. */
+export function jsxActionPart(component: unknown, props: ActionIconProps | ActionTimerProps | ActionTextProps | ActionKeyProps, plain: boolean) {
+    const mark = markMediaReads();
+    if (component === Icon) return attachMediaReads(icon(props as ActionIconProps, plain), mark);
+    if (component === Key) return attachMediaReads(key(props as ActionKeyProps, plain), mark);
+    if (component === Cooldown) return attachMediaReads(timer(props as ActionTimerProps, "cooldown", plain), mark);
+    if (component === Recharge) return attachMediaReads(timer(props as ActionTimerProps, "recharge", plain), mark);
+    if (component === Count) return attachMediaReads(text(props as ActionTextProps, "count", plain), mark);
+    if (component === Label) return attachMediaReads(text(props as ActionTextProps, "label", plain), mark);
+    return fallbackLeaf(component, props);
+}

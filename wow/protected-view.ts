@@ -82,18 +82,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     updateJob.startup = child;
 
     let profileInner: FrameDriver["onJob"];
-    function innerProfiler() {
-        const names = ownedMap<string, string>();
-        return (job: string, ms: number) => {
-            let name = names.get(job);
-            if (name === undefined) {
-                name = label + " / " + job;
-                names.set(job, name);
-            }
-            if (job === "Reactive flush") devViewTiming()?.(name, ms, driver.reactiveSteps, options.layoutLabel);
-            else devViewTiming()?.(name, ms);
-        };
-    }
+
 
     function refreshMounted(mounted: Mount) {
         if (measure) {
@@ -102,7 +91,21 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         }
         const urgent = flush;
         flush = false;
-        if (devBuild) driver.onJob = devViewTiming() === undefined ? undefined : (profileInner ??= innerProfiler());
+        if (devBuild) {
+            if (devViewTiming() !== undefined && profileInner === undefined) {
+                const names = ownedMap<string, string>();
+                profileInner = (job: string, ms: number) => {
+                    let name = names.get(job);
+                    if (name === undefined) {
+                        name = label + " / " + job;
+                        names.set(job, name);
+                    }
+                    if (job === "Reactive flush") devViewTiming()?.(name, ms, driver.reactiveSteps, options.layoutLabel);
+                    else devViewTiming()?.(name, ms);
+                };
+            }
+            driver.onJob = devViewTiming() === undefined ? undefined : profileInner;
+        }
         if (parent.painting?.()) child.paint();
         else runtime.frameJobs.step(urgent);
     }

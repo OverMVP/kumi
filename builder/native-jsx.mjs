@@ -34,6 +34,8 @@ function mayBeGetter(ts, checker, value) {
 }
 
 const leaves = new Map([
+    ["ActionButton", { file: "ui/action-button.ts", helper: "jsxActionPart", input: "action",
+        inputs: { Key: "command" }, parts: ["Icon", "Cooldown", "Recharge", "Count", "Label", "Key"] }],
     ["Aura", { file: "ui/aura.ts", helper: "jsxAuraPart", input: "aura", inputs: { List: "source" }, parts: ["Icon", "Cooldown", "Stacks", "Duration", "List", "DispelBorder"] }],
     ["CastBar", { file: "ui/cast-bar.ts", helper: "jsxCastPart", input: "cast", parts: ["Progress", "Result", "Latency", "Name", "Time", "Icon"] }],
     ["UnitPowerText", unitPart],
@@ -59,14 +61,27 @@ export function nativeLeaves(ts, checker, file, factory, sdkPath, report, linked
         if (!ts.isIdentifier(owner)) return "local";
         const kind = !member ? tags.get(owner.text) : undefined;
         const container = ts.isJsxOpeningElement(node);
-        if (container && (kind !== "frame" || !denseChildren(ts, node))) return "children";
-        const symbol = !kind && imported(checker.getSymbolAtLocation(owner));
-        if (!kind && !symbol && (member || /^[A-Z]/.test(owner.text))) return "local";
-        let spec = kind ? (container ? frame : intrinsic) : leaves.get(symbol?.name);
-        if (!spec && !member && /^[A-Z]/.test(owner.text) && symbol?.valueDeclaration
-            && ts.isFunctionDeclaration(symbol.valueDeclaration) && symbol.valueDeclaration.body) spec = component;
-        if (!spec || (member ? !spec.parts?.includes(tag.name.text) : spec.parts !== undefined)) return "unsupported-tag";
-        if (!kind && spec !== component && (!symbol?.valueDeclaration || sdkPath(symbol.valueDeclaration) !== spec.file)) return "local";
+        if (container && (kind && kind !== "frame" || !denseChildren(ts, node))) return "children";
+        const local = !kind && checker.getSymbolAtLocation(owner);
+        const symbol = local && imported(local);
+        const registered = leaves.get(symbol?.name);
+        let spec = kind ? (container ? frame : intrinsic) : undefined;
+        if (!container && registered && symbol.valueDeclaration && sdkPath(symbol.valueDeclaration) === registered.file
+            && (member ? registered.parts?.includes(tag.name.text) : !registered.parts)) {
+            spec = registered;
+        }
+        if (!spec && !ts.isIntrinsicJsxName(owner.text)) {
+            // Call the actual value at this site. Never substitute an SDK implementation
+            // for a local component or an unrelated member with the same spelling.
+            const declaration = (symbol || local)?.valueDeclaration;
+            const known = declaration && (ts.isFunctionDeclaration(declaration) && declaration.body
+                || ts.isVariableDeclaration(declaration) && declaration.initializer && (ts.isArrowFunction(declaration.initializer)
+                    || ts.isFunctionExpression(declaration.initializer) || member && ts.isObjectLiteralExpression(declaration.initializer)));
+            if (known && (member ? symbol : !leaves.has(owner.text))) {
+                if (checker.getTypeAtLocation(tag).getCallSignatures().length) spec = component;
+            }
+        }
+        if (!spec) return !symbol && !kind ? "local" : "unsupported-tag";
         const create = imported(checker.resolveName(factory, node, ts.SymbolFlags.Value, false));
         if (create?.name !== "createElement" || !create.valueDeclaration || sdkPath(create.valueDeclaration) !== "src/elements.ts") return "factory";
         const required = (member && spec.inputs?.[tag.name.text]) || spec.input;
