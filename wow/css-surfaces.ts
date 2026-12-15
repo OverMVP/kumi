@@ -41,6 +41,7 @@ export interface CssSurfaceOptions {
     readonly color?: boolean;
     readonly image?: boolean;
     readonly maskImage?: CssV1Style["maskImage"];
+    readonly cornerMask?: CssV1Style["cornerMask"];
     readonly borderState?: boolean;
     /** Fixed authored border. Its widths still follow the physical display scale. */
     readonly fixedBorder?: CssBorder;
@@ -694,6 +695,16 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         return cleanup;
     }
     const background = image;
+    if (options.cornerMask !== undefined) {
+        if (color !== undefined) {
+            const fill = mountImageMask(scope, frame, color.texture, options.cornerMask);
+            if (!fill.ok) return fill;
+        }
+        if (background !== undefined) {
+            const clip = mountImageMask(scope, frame, background.texture, options.cornerMask);
+            if (!clip.ok) return clip;
+        }
+    }
     const paintImage = background === undefined ? undefined
         : createBackgroundPainter(background.texture, visible => shown(background, visible), options.environment);
     if (background !== undefined && options.maskImage !== undefined) {

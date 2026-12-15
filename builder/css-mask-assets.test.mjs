@@ -7,6 +7,34 @@ function mask(value) {
     return compileCssDeclarations([{ prop: "mask-image", value }]);
 }
 
+test("slices maintain square lower corners and a hollow shadow, with live outline geometry", () => {
+    const compile = entries => compileCssDeclarations(Object.entries(entries).map(([prop, value]) => ({ prop, value })));
+    const styles = {
+        menu: compile({ "border-radius": "7px 7px 0 0", border: "1px solid #cccccc",
+            "box-shadow": "0 4px 10px #000000aa", outline: "2px solid #ffee00" }),
+        image: compile({ "border-image": 'url("Assets/edge.tga") 6 stretch' }),
+        plate: compile({ outline: "var(--width, 2px) solid #00ff00", "outline-offset": "calc(-1 * var(--width, 2px))" }),
+    };
+    const assets = new Map();
+    prepareCssImages(styles, "Demo", assets);
+    function alpha(image, x, y) {
+        const bytes = assets.get(image.path.slice("Interface/AddOns/Demo/".length));
+        const width = bytes.readUInt16LE(12);
+        assert.ok(width > image.slice * 2);
+        return bytes[21 + 4 * (width * (y < 0 ? width + y : y) + x)];
+    }
+    assert.equal(alpha(styles.menu.cornerMask, 0, 0), 0);
+    assert.equal(alpha(styles.menu.cornerMask, 0, -1), 255);
+    assert.equal(alpha(styles.menu.cornerStroke, 7, 0), 255);
+    assert.equal(alpha(styles.menu.cornerStroke, 7, 7), 0);
+    assert.equal(alpha(styles.menu.boxShadow.image, 32, 32), 0);
+    assert.ok(alpha(styles.menu.boxShadow.image, 32, -19) > 0);
+    assert.equal(styles.image.borderImage.path, "Interface/AddOns/Demo/Assets/edge.tga");
+    assert.equal(styles.plate.styleTokens.length, 2);
+    assert.throws(() => compile({ "box-shadow": "0 x 3px #000000" }));
+    assert.throws(() => compile({ "border-image": 'url("../edge.tga") 3 stretch' }));
+});
+
 test("packs diagonal, radial and stepped paint, sharing antialiased clips between modules", () => {
     const paint = value => compileCssDeclarations([{ prop: "background-image", value }]);
     const clip = value => compileCssDeclarations([{ prop: "clip-path", value }]);

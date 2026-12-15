@@ -118,10 +118,7 @@ function paint(data, offset, stops, position) {
     data[offset + 3] = Math.round(wa + wb);
 }
 
-export function encodeRaster(shape) {
-    const project = shape.stops ? projection(shape) : undefined;
-    const width = shape.angle % 180 === 0 ? 4 : 256;
-    const height = Math.abs(shape.angle % 180) === 90 ? 4 : 256;
+export function whiteTexture(width, height) {
     const data = Buffer.alloc(18 + width * height * 4, 255);
     data.fill(0, 0, 18);
     data[2] = 2;
@@ -129,6 +126,14 @@ export function encodeRaster(shape) {
     data.writeUInt16LE(height, 14);
     data[16] = 32;
     data[17] = 0x28;
+    return data;
+}
+
+export function encodeRaster(shape) {
+    const project = shape.stops ? projection(shape) : undefined;
+    const width = shape.angle % 180 === 0 ? 4 : 256;
+    const height = Math.abs(shape.angle % 180) === 90 ? 4 : 256;
+    const data = whiteTexture(width, height);
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
             const offset = 18 + (y * width + x) * 4;

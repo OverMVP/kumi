@@ -254,6 +254,20 @@ Use `composes: panel` in a plain local class or import a class by relative modul
 
 Literal HSL, OKLCH and two-color sRGB mixes become hex colors at build time. Out-of-gamut channels clip to sRGB. For dynamic mixes use hex theme variables and a single mix level. The runtime shares the result per expression and variable environment, including transparent operands. Set `currentColor` on a border, shadow or background to follow the local text color or its inherited value.
 
+## Box decorations
+
+```css
+.heading { border-radius: 7px 7px 0 0; background-color: var(--color-field); }
+.menu { box-shadow: 0 4px 10px #08070888; }
+.edge { border-image: url("Assets/Art/Edge.tga") 6 stretch; }
+.plate {
+    outline: var(--line, 2px) solid var(--threat-color, #ee5555);
+    outline-offset: calc(-1 * var(--line, 2px));
+}
+```
+
+Decorations add no layout space and no input frames. Square outlines support live thickness, offset and tint. The builder bakes rounded outlines, an outer shadow (x, y, optional blur and spread, color) and per-corner masks into stretchable slices. The shadow uses a distance falloff and a transparent interior. These shapes use build-time geometry and live color. Use fixed pixel radii in top-left, top-right, bottom-right, bottom-left order or set individual corners. Per-corner strokes require a uniform border. A border image uses one integer slice for all sides and stretches across the frame. Use a transparent center in the source.
+
 ## Responsive panels
 
 Give a frame, button or scroll view a definite width or let its parent stretch it. Descendants can query its width without a breakpoint table.

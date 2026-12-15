@@ -429,6 +429,48 @@ export function compileCssDeclarations(declarations, {
             }
             return true;
         }
+        if (property === "box-shadow") {
+            const parts = pieces(source);
+            if (parts.length < 3 || parts.length > 5) return false;
+            const paint = bind(parts.pop(), color, tokens);
+            const [x, y, blur = 0, spread = 0] = parts.map(word => signedLength.parse(word));
+            if (!paint || ![x, y, blur, spread].every(Number.isFinite) || blur < 0 || blur > 48 || Math.abs(spread) > 48) return false;
+            output.boxShadow = { x, y, blur, spread };
+            write(["boxShadow", "color"], paint);
+            return true;
+        }
+        if (property === "outline") {
+            const fields = readBorder(source, (word, spec) => bind(word, spec, tokens));
+            if (!fields) return false;
+            write(["outline", "width"], fields.width);
+            write(["outline", "color"], fields.color);
+            return true;
+        }
+        if (property === "outline-offset") {
+            if (source.includes("%")) return false;
+            const value = bind(source, insetLength, tokens);
+            if (!value) return false;
+            write(["outlineOffset"], value);
+            return true;
+        }
+        if (property === "border-image") {
+            const [url, slice, mode = "stretch", extra] = pieces(source);
+            const image = parseTexturePath(url);
+            if (!image || extra || mode !== "stretch" || !/^[1-9]\d*$/.test(slice) || Number(slice) > 512) return false;
+            output.borderImage = { ...image, slice: Number(slice) };
+            return true;
+        }
+        const corner = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"].indexOf(property);
+        if (corner !== -1 || property === "border-radius" && pieces(source).length > 1) {
+            const radii = pieces(source).map(word => length.parse(word));
+            if (!radii.length || radii.length > (corner < 0 ? 4 : 1)
+                || !radii.every(r => Number.isInteger(r) && r <= 48)) return false;
+            if (recipes.has('["borderRadius"]')) throw new Error("Per-corner radii require static geometry");
+            if (corner < 0) output.radii = rectangle(radii);
+            else (output.radii ??= Array(4).fill(output.borderRadius ?? 0))[corner] = radii[0];
+            delete output.borderRadius;
+            return true;
+        }
         if (property === "text-shadow") {
             const fields = compound(source, "textShadow", readShadow, ["x", "y", "color"], tokens);
             if (fields === undefined) return false;
@@ -474,6 +516,7 @@ export function compileCssDeclarations(declarations, {
 
         let entry;
         if (property === "border-radius") {
+            delete output.radii;
             entry = ["borderRadius", numeric("radius", "px", value => allowedRadii.includes(value), allowedRadii)];
         } else if (property === "font-weight") {
             entry = ["fontWeight", numeric("fontWeight", "", value => allowedWeights.includes(value), allowedWeights, weightAlias)];
@@ -542,6 +585,7 @@ export function compileCssDeclarations(declarations, {
         output.top = output.right = output.bottom = output.left = 0;
         output.autoMargin = [true, true, true, true];
     }
+    if (output.outlineOffset !== undefined && !output.outline) throw new Error("outline-offset needs an outline");
     const border = output.border;
     if (border !== undefined && !state) {
         for (const side of sides) {

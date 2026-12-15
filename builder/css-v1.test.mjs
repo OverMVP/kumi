@@ -138,7 +138,7 @@ test("validates exact registered radii and permits an explicit host registry", (
     assert.deepEqual(cssRadii, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
     for (const radius of cssRadii) assert.deepEqual(single("border-radius", radius + "px"), { borderRadius: radius });
     assert.deepEqual(single("border-radius", "0"), { borderRadius: 0 });
-    for (const value of ["10px", "50%", "2.5px", "-2px", "2px 4px", "4px / 2px", "inherit"]) {
+    for (const value of ["10px", "50%", "2.5px", "-2px", "2px 4px 2px 4px 2px", "4px / 2px", "inherit"]) {
         assert.throws(() => single("border-radius", value), /allowed radii: 0px, 1px,.*9px, 11px, 12px/, value);
     }
     assert.deepEqual(single("border-radius", "18px", { radii: new Set([0, 18]) }), { borderRadius: 18 });
