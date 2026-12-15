@@ -83,6 +83,28 @@ On an unprotected frame, a uniform `1px` border with an explicit radius can use 
 
 To opt a square border into physical-pixel rendering, declare `border-radius: 0` and supply outline art with a one-texel opaque perimeter and a transparent center. Kumi slices the outermost texel on each side. The square fill and background paint directly to the frame edges. When outline art is unavailable, square borders use solid bands.
 
+## Responsive lengths
+
+The builder checks units in `calc()`, `min()`, `max()` and `clamp()` for sizes, size limits, flex basis and insets. It folds constant arithmetic and emits typed operations for percentages and live operands. Lua never parses these expressions.
+
+```css
+.section {
+    width: max(1px, 100% - 12px);
+    height: calc(var(--row-size, 24px) * 2);
+}
+.rail {
+    width: clamp(120px, 40% - 8px, 260px);
+}
+.marker {
+    position: absolute;
+    inset: 10% 5% 20% calc(10% + 2px);
+}
+```
+
+Add and subtract compatible lengths with spaces around the operator. Multiply a length by a number or divide by a nonzero constant. Give variables a typed default in tokens or an inline fallback. A variable keeps the unit of its default. For example, change `--row-size` with another pixel length. Percentage insets resolve against width for the two horizontal edges and height for the two vertical edges. The native host shares a size observation between siblings and releases it with the last user. Borrowed slots retain their stricter ownership and positioning rules.
+
+For a centered overlay use `position: absolute; inset: 0; margin: auto`. The builder recognizes the equivalent static pattern `position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%)` in a single rule. Both use a native center point. Other transforms require an explicit animation or texture property.
+
 ## Flex and spacing
 
 Use `width: 24px; aspect-ratio: 1` for square icons, or `width: 100%; aspect-ratio: 16 / 9` for a preview. Leave the derived dimension automatic. The solver uses the final width to derive a preferred height, or an explicit pixel height to derive width. Two explicit dimensions take priority. Flexible items still participate in shrinking, so use `flex-shrink: 0` for fixed slots.

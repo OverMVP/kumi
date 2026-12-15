@@ -109,7 +109,8 @@ class Region {
         if (this.all !== undefined) return this.all.axis(horizontal);
         return [(start ?? 0) - ownStart * size, size];
     }
-    GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.axis(true)[1], this.axis(false)[1]); }
+    sizeReads = 0;
+    GetSize(): LuaMultiReturn<[number, number]> { this.sizeReads++; return $multi(this.axis(true)[1], this.axis(false)[1]); }
     bounds(): Bounds {
         const [x, width] = this.axis(true), [y, height] = this.axis(false);
         return { x, y, width, height };
@@ -296,6 +297,39 @@ function gridAndPosition() {
     check(test.metrics.layouts === layouts, "Changing an absolute inset queues no additional grid pass");
     test.idle();
     value(mounted.dispose());
+}
+
+function responsiveLengths() {
+    const test = fixture();
+    const width = ref(200);
+    const inset = ref("12px");
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width, height: 80, style: { display: "flex" } },
+        createElement("div", { ref: test.capture("section"), cssVars: { "--inset": inset },
+            style: { width: { math: "max", a: 1, b: { math: "-", a: { math: "%", a: 100 }, b: 12 } },
+                styleTokens: [{ token: "--inset", kind: "signedLength", path: ["width", "b", "b"], fallback: 12, source: "12px" }],
+            } }),
+        createElement("div", { ref: test.capture("rule"), height: 2,
+            style: { position: "absolute", width: { math: "-", a: { math: "%", a: 100 }, b: 12 }, left: 6, top: 0 } }),
+        createElement("div", { ref: test.capture("badge"), width: 12, height: 14,
+            style: { position: "absolute", left: "25%", top: "10%" } }))));
+    test.drain();
+    const root = test.get("root");
+    rect(test.get("section"), root, 0, 0, 188, 80, "Panel uses the prepared expression");
+    rect(test.get("badge"), root, 50, 8, 12, 14, "Relative insets use the parent dimensions");
+    inset.value = "20px";
+    width.value = 300;
+    test.drain();
+    rect(test.get("section"), root, 0, 0, 280, 80, "Live operand and container width update together");
+    rect(test.get("badge"), root, 75, 8, 12, 14, "Only horizontal inset changes");
+    rect(test.get("rule"), root, 6, 0, 288, 2, "Width and position resolve from the same parent");
+    const reads = root.sizeReads;
+    root.fire("OnShow");
+    check(root.sizeReads === reads + 1, "Sibling sizes and insets share one native measurement");
+    value(mounted.dispose());
+    const released = root.sizeReads;
+    root.fire("OnShow");
+    check(root.sizeReads === released, "Last subscriber releases the parent measurement");
 }
 
 function hudFlow() {
@@ -636,6 +670,7 @@ gridAndPosition();
 gridLines();
 trackerGrid();
 hudFlow();
+responsiveLengths();
 nativeSizePairs();
 directKeyedButtons();
 clippingAndManualContent();

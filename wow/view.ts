@@ -3,6 +3,7 @@ import { scopeWith } from "../src/runtime";
 import { devBuild } from "../src/dev-build";
 import { bindingJob, snapshotBinding, type BindingState } from "../src/reactivity";
 import { bindValue, isBindingRef } from "../src/bindings";
+import type { LayoutLength } from "../src/layout-length";
 import type { TextureCoordinates } from "../src/elements";
 import type { CssTokenRecipe } from "../src/css-v1";
 import { bindImageSize, imageSize, positiveImageDimension, type ImageSizeLimits } from "../src/images";
@@ -255,13 +256,13 @@ function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptio
 
 const sameReadable = (previous: unknown, current: unknown) => !isSecret(previous) && !isSecret(current) && previous === current;
 
-function bind<T extends string | boolean | number | Anchor | undefined>(scope: RuntimeScope, value: Binding<T>,
+function bind<T extends string | boolean | LayoutLength | Anchor | undefined>(scope: RuntimeScope, value: Binding<T>,
     apply: (this: void, value: T) => void, validate?: (this: void, value: T) => Failure | undefined) {
     return bindValue(scope, value, apply, sameReadable, validate);
 }
 
 /** Bind through a shared apply function that receives its native object as the target: no closure per element. */
-function bindOn<T extends string | boolean | number | Anchor | undefined, Target>(scope: RuntimeScope, value: Binding<T>,
+function bindOn<T extends string | boolean | LayoutLength | Anchor | undefined, Target>(scope: RuntimeScope, value: Binding<T>,
     target: Target, apply: (this: void, value: T, target: Target) => void, validate?: (this: void, value: T) => Failure | undefined) {
     return bindValue(scope, value, apply, sameReadable, validate, target);
 }

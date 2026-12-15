@@ -2,7 +2,8 @@ import { devBuild } from "../src/dev-build";
 import { devWork } from "../src/dev-work";
 import type { Binding, Element, RuntimeScope } from "../src";
 import { isBindingRef } from "../src/bindings";
-import { createLayoutSolver, isIntrinsicWidth, layoutPercent, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
+import { relativeLength, resolveLayoutLength, type LayoutLength } from "../src/layout-length";
+import { createLayoutSolver, isIntrinsicWidth, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
 import { parseGridPlacement, parseGridTracks } from "../src/grid-tracks";
 import { ownedWeakMap, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -134,7 +135,7 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         if (!size.ok) return size;
         if (size.value === undefined) continue;
         if (size.value !== "auto" && !validNumber(size.value)
-            && !(key === "width" && isIntrinsicWidth(size.value)) && layoutPercent(size.value) === undefined) {
+            && !(key === "width" && isIntrinsicWidth(size.value)) && relativeLength(size.value) === undefined) {
             return fail("Invalid layout " + key);
         }
         if (key === "width") result.width = size.value;
@@ -144,14 +145,14 @@ function resolveLayout(props: Layout): Result<LayoutStyle> {
         const limit = readLayoutValue(style?.[key]);
         if (!limit.ok) return limit;
         if (limit.value === undefined) continue;
-        if (!validNumber(limit.value) && layoutPercent(limit.value) === undefined) return fail("Invalid layout " + key);
+        if (!validNumber(limit.value) && relativeLength(limit.value) === undefined) return fail("Invalid layout " + key);
         result[key] = limit.value;
     }
     for (const key of insetKeys) {
         const inset = readLayoutValue(style?.[key]);
         if (!inset.ok) return inset;
         if (inset.value === undefined) continue;
-        if (!validNumber(inset.value, true)) return fail("Invalid layout " + key);
+        if (!validNumber(inset.value, true) && relativeLength(inset.value, true) === undefined) return fail("Invalid layout " + key);
         result[key] = inset.value;
     }
     for (const key of edgeKeys) {
@@ -316,13 +317,16 @@ export function readLayoutParentSize(this: void, parent: FrameParent): Partial<L
 }
 
 function usesPercentageSize(style: LayoutStyle): boolean {
-    return layoutPercent(style.width) !== undefined || layoutPercent(style.height) !== undefined
-        || limitKeys.some(key => layoutPercent(style[key]) !== undefined);
+    return relativeLength(style.width) !== undefined || relativeLength(style.height) !== undefined
+        || limitKeys.some(key => relativeLength(style[key]) !== undefined);
 }
 
-export function insetLayoutSize(this: void, extent: number | undefined, start: number | undefined, end: number | undefined): number | undefined {
-    if (extent !== undefined && start !== undefined && end !== undefined && Number.isFinite(start) && Number.isFinite(end)) {
-        return Math.max(0, extent - start - end);
+export function insetLayoutSize(this: void, extent: number | undefined, start: LayoutLength | undefined, end: LayoutLength | undefined): number | undefined {
+    if (extent === undefined) return;
+    const a = resolveLayoutLength(start, extent, true);
+    const b = resolveLayoutLength(end, extent, true);
+    if (a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b)) {
+        return Math.max(0, extent - a - b);
     }
 }
 
