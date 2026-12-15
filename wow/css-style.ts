@@ -8,11 +8,57 @@ import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { StyleEnvironment } from "../src/style-variables";
 import { readLayoutValue } from "./layout-view";
+import { observeCssParent, type CssParentSize } from "./css-parent";
+import type { Frame } from "./frames";
 
 type Layout = Pick<Element<"frame">["props"], "style" | "shown" | "opacity">;
 type MediaStyle = NonNullable<NativeStyle["mediaStyles"]>[number];
 type ActiveMediaStyle = { style: NativeStyle; active: ReturnType<MediaObserver<string>["matches"]> };
 export type ReadCssStyle = (this: void) => NativeStyle;
+
+export interface CssContainer {
+    name?: string;
+    parent?: CssContainer;
+    frame: Frame;
+    owner: RuntimeScope;
+    size?: CssParentSize;
+    queries?: Record<string, ActiveMediaStyle["active"]>;
+}
+
+export function needsMedia(this: void, style?: NativeStyle): boolean {
+    if (style?.mediaStyles === undefined) return false;
+    for (const variant of style.mediaStyles as OwnedReadonlyArray<MediaStyle>) {
+        if (!("container" in variant.when)) return true;
+    }
+    return false;
+}
+
+function containerMatch(container: CssContainer | undefined, query: Extract<MediaStyle["when"], { container: string }>):
+    Result<ActiveMediaStyle["active"] | undefined> {
+    while (container !== undefined && query.container !== "" && query.container !== container.name) container = container.parent;
+    if (container === undefined) return ok(undefined);
+    if (container.size === undefined) {
+        const observed = observeCssParent(container.frame, container.owner);
+        if (!observed.ok) return observed;
+        if (observed.value === undefined) return fail("CSS container has no measurable width");
+        container.size = observed.value;
+    }
+    const width = container.size.width;
+    const min = query.minPixels;
+    const max = query.maxPixels;
+    const key = min !== undefined ? "min" + String(min) : "max" + String(max);
+    const queries = container.queries ??= {};
+    const cached = queries[key];
+    if (cached !== undefined) return ok(cached);
+    const active = ref(false);
+    const watched = container.owner.watchEffect(() => {
+        const current = width.value;
+        active.value = current !== undefined && (min === undefined || current >= min) && (max === undefined || current <= max);
+    });
+    if (!watched.ok) return watched;
+    queries[key] = active;
+    return ok(active);
+}
 
 const layoutValues = new Set<keyof NativeStyle>([
     "top", "right", "bottom", "left", "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
@@ -24,15 +70,19 @@ const layoutValues = new Set<keyof NativeStyle>([
 
 /** Bind token-backed layout fields while leaving the renderer's topology fixed. */
 export function prepareCssStyle<Props extends Layout>(this: void, scope: RuntimeScope, props: Props, environment?: StyleEnvironment,
-    canContainLayout = false, media?: MediaObserver<string>):
+    canContainLayout = false, media?: MediaObserver<string>, container?: CssContainer):
     Result<{ readonly props: Props; readonly read: ReadCssStyle }> {
     const base = props.style!;
     let variants: OwnedArray<ActiveMediaStyle> | undefined;
-    const mediaStyles = media === undefined ? undefined : base.mediaStyles;
-    if (media !== undefined && mediaStyles !== undefined) {
+    const mediaStyles = base.mediaStyles;
+    if (mediaStyles !== undefined) {
         const observed = ownedArray<ActiveMediaStyle>();
         for (const variant of mediaStyles as OwnedReadonlyArray<MediaStyle>) {
-            observed.push({ style: variant.style, active: media.matches(variant.when) });
+            if ("container" in variant.when) {
+                const match = containerMatch(container, variant.when);
+                if (!match.ok) return match;
+                if (match.value !== undefined) observed.push({ style: variant.style, active: match.value });
+            } else if (media !== undefined) observed.push({ style: variant.style, active: media.matches(variant.when) });
         }
         variants = observed;
     }

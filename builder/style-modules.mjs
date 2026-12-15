@@ -90,10 +90,18 @@ export function compileLocalStyleModule(root, breakpoints, tokens) {
             compileRule(node);
             continue;
         }
-        if (node.name !== "media" || node.nodes === undefined) throw node.error("Expected a local style rule or media block");
+        if ((node.name !== "media" && node.name !== "container") || node.nodes === undefined) {
+            throw node.error("Expected a local style rule, media or container block");
+        }
         let query;
-        try { query = parseMediaQuery(node.params, breakpoints); }
-        catch (error) { throw node.error(error.message); }
+        if (node.name === "container") {
+            const match = /^(?:([a-zA-Z_][\w-]*)\s+)?\(\s*(min|max)-width\s*:\s*(\d+(?:\.\d+)?)px\s*\)$/.exec(node.params.trim());
+            if (!match) throw node.error("Expected @container [name] (min-width or max-width in px)");
+            query = { container: match[1] ?? "", [match[2] + "Pixels"]: Number(match[3]) };
+        } else {
+            try { query = parseMediaQuery(node.params, breakpoints); }
+            catch (error) { throw node.error(error.message); }
+        }
         for (const child of node.nodes) compileRule(child, query);
     }
 

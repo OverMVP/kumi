@@ -332,6 +332,43 @@ function responsiveLengths() {
     check(root.sizeReads === released, "Last subscriber releases the parent measurement");
 }
 
+function responsiveFields() {
+    const test = fixture();
+    const width = ref(192);
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width, height: 80, style: {
+            display: "flex", flexDirection: "column", containerType: "inline-size", containerName: "editor",
+        } },
+        createElement("div", { ref: test.capture("fields"), style: {
+            display: "grid", gap: 6, gridTemplateColumns: "repeat(auto-fit, minmax(60px, 1fr))",
+            gridAutoRows: "12px", containerType: "inline-size", containerName: "inner",
+            mediaStyles: [{ when: { container: "editor", maxPixels: 124 }, style: { gap: 4 } }],
+        } },
+        createElement("div", { ref: test.capture("a") }),
+        createElement("div", { ref: test.capture("b"), style: { mediaStyles: [
+            { when: { container: "editor", maxPixels: 124 }, style: { height: 10 } },
+            { when: { container: "missing", minPixels: 1 }, style: { height: 8 } },
+        ] } })))));
+    test.drain();
+    const fields = test.get("fields");
+    const b = test.get("b");
+    rect(b, fields, 99, 0, 93, 12, "Auto-fit collapses the unused third track");
+    width.value = 124;
+    test.drain();
+    rect(b, fields, 64, 0, 60, 10, "Named query reaches past inner and changes gap at the threshold");
+    width.value = 120;
+    test.drain();
+    rect(b, fields, 0, 16, 120, 10, "Fields wrap below the minimum width");
+    width.value = 192;
+    test.drain();
+    rect(b, fields, 99, 0, 93, 12, "Growing removes both overrides");
+    const root = test.get("root");
+    value(mounted.dispose());
+    const reads = root.sizeReads;
+    root.fire("OnShow");
+    check(root.sizeReads === reads, "Container releases its size hook");
+}
+
 function hudFlow() {
     const test = fixture();
     const width = ref(100);
@@ -667,6 +704,7 @@ function directKeyedButtons() {
 flexAndBorderBox();
 viewLabel();
 gridAndPosition();
+responsiveFields();
 gridLines();
 trackerGrid();
 hudFlow();

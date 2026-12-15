@@ -270,7 +270,8 @@ function prepare(source: FlexNode, workspace?: LayoutWorkspace, anonymous?: Owne
     }
     item.children = children;
     item.absolutes = absolutes;
-    item.grid = children !== undefined && style.display === "grid" ? prepareGrid(style, children, item.grid) : undefined;
+    item.grid = children !== undefined && style.display === "grid" ? prepareGrid(style, children, item.grid,
+        item.width.specified === undefined ? undefined : innerSize(clamp(item.width.specified, item.width), item.width)) : undefined;
     return item;
 }
 
@@ -678,6 +679,7 @@ interface TrackAxis {
 }
 
 interface Grid {
+    responsive?: Extract<GridTrack, { kind: "fraction" }>;
     columns: TrackAxis;
     rows: TrackAxis;
     cells: OwnedArray<GridCell>;
@@ -779,13 +781,21 @@ function placeGrid(cells: OwnedReadonlyArray<GridCell>, columns: number, complex
     return columns;
 }
 
-function prepareGrid(style: LayoutStyle, children: OwnedReadonlyArray<Item>, previous?: Grid): Grid {
+function repeatColumns(track: Extract<GridTrack, { kind: "fraction" }>, width: number, gap: number, items: number) {
+    const capacity = Math.floor((width + gap) / (track.minimum! + gap));
+    return Math.max(1, Math.min(1024, capacity, track.repeat === "auto-fit" ? items : 1024));
+}
+
+function prepareGrid(style: LayoutStyle, children: OwnedReadonlyArray<Item>, previous?: Grid, width?: number): Grid {
     const grid = previous ?? { columns: trackAxis(), rows: trackAxis(), cells: ownedArray<GridCell>() };
     const cells = grid.cells;
     grid.columns.spanning.length = 0;
     grid.rows.spanning.length = 0;
     const columnTracks = style.gridTemplateColumns as OwnedReadonlyArray<GridTrack> | undefined;
     const areas = style.gridTemplateAreas;
+    const first = columnTracks?.[0];
+    const gap = style.columnGap ?? style.gap ?? 0;
+    grid.responsive = first?.kind === "fraction" && first.repeat !== undefined && areas === undefined ? first : undefined;
     let columns = Math.max(areas?.columns ?? 1, columnTracks === undefined ? 0 : columnTracks.length);
     let complex = false;
     while (cells.length > children.length) cells.pop();
@@ -806,10 +816,13 @@ function prepareGrid(style: LayoutStyle, children: OwnedReadonlyArray<Item>, pre
         addSpan(grid.columns, cells, i, "span");
         addSpan(grid.rows, cells, i, "rowSpan");
     }
+    // An indefinite grid contributes one minimum track until its parent assigns the width.
+    if (complex || columns !== 1) grid.responsive = undefined;
+    if (grid.responsive !== undefined && width !== undefined) columns = repeatColumns(grid.responsive, width, gap, children.length);
     columns = placeGrid(cells, columns, complex);
     let rows = areas?.rows ?? 0;
     for (const cell of cells) rows = Math.max(rows, cell.row + cell.rowSpan);
-    resetTracks(grid.columns, columnTracks, columns, style.columnGap ?? style.gap ?? 0);
+    resetTracks(grid.columns, columnTracks, columns, gap, grid.responsive !== undefined ? columnTracks : undefined);
     resetTracks(grid.rows, style.gridTemplateRows as OwnedReadonlyArray<GridTrack> | undefined, rows, style.rowGap ?? style.gap ?? 0,
         style.gridAutoRows as OwnedReadonlyArray<GridTrack> | undefined);
     return grid;
@@ -966,6 +979,11 @@ function measureGridSize(grid: Grid, children: OwnedReadonlyArray<Item>, dimensi
 }
 
 function positionGrid(item: Item, grid: Grid, children: OwnedReadonlyArray<Item>, dimension: Dimension, inner: number, definite: boolean) {
+    if (dimension === "width" && definite && grid.responsive !== undefined
+        && repeatColumns(grid.responsive, inner, grid.columns.gap, children.length) !== grid.columns.tracks.length) {
+        prepareGrid(item.source.style, children, grid, inner);
+        measureGridTracks(grid, children, dimension);
+    }
     const axis = gridAxis(grid, dimension);
     const unit = definite ? fractionUnit(axis.tracks, 0, axis.tracks.length, inner - trackGaps(axis), 1) : axis.intrinsicUnit;
     const horizontal = dimension === "width";

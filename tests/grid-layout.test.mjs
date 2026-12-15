@@ -14,6 +14,28 @@ const auto = { kind: "auto" };
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const childRects = layout => layout.children.map(child => child.rect);
 
+test("Repeated fields fill allocated width and container rules keep pixel thresholds local", () => {
+    const compile = s => compileLocalStyleModule(postcss.parse(s), new Map(), new Map());
+    const { editor, fields } = compile(`
+        .editor { container-name: aura; container-type: inline-size; }
+        .fields { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); }
+        @container aura (max-width: 192px) { .fields { gap: 4px; } }
+    `);
+    assert.equal(editor.containerName, "aura");
+    assert.deepEqual(fields.mediaStyles[0].when, { container: "aura", maxPixels: 192 });
+    const layout = (tracks, width) => solveLayout(node({ display: "flex", flexDirection: "column", width }, [
+        grid({ gridTemplateColumns: tracks, gap: 6 }, [node({ height: 12 }), node({ height: 12 })]),
+    ])).children[0];
+    const fit = fields.gridTemplateColumnsPlan.tracks;
+    assert.deepEqual(childRects(layout(fit, 192)), [rect(0, 0, 93, 12), rect(99, 0, 93, 12)]);
+    assert.deepEqual(childRects(layout(fit, 125)), [rect(0, 0, 125, 12), rect(0, 18, 125, 12)]);
+    const fill = parseGridTracks("repeat(auto-fill, minmax(60px, 1fr))", true);
+    assert.equal(layout(fill, 192).children[0].rect.width, 60);
+    assert.throws(() => compile(".fields { grid-template-rows: repeat(auto-fill, minmax(60px, 1fr)); }"));
+    assert.throws(() => compile(".fields { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }"));
+    assert.throws(() => compile("@container aura (height: 99%) { .fields { width: 10px; } }"));
+});
+
 test("Folds numeric expressions and solves mixed units against the owning box", () => {
     const { chip, compact, icon, center } = compileLocalStyleModule(postcss.parse(`
         .chip { width: clamp(120px, 40% - 8px, 260px); height: calc(2 * (8px + 4px)); }

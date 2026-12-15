@@ -107,6 +107,8 @@ const scalarProperties = {
     order: ["order", integer],
     "grid-template-areas": ["gridTemplateAreas", { parse: gridAreas }],
     "grid-area": ["gridArea", { parse: areaName }],
+    "container-type": ["containerType", keywords("inline-size")],
+    "container-name": ["containerName", { parse: value => /^[a-zA-Z_][\w-]*$/.test(value) ? value : undefined }],
     "aspect-ratio": ["aspectRatio", { parse: source => {
         const parts = source.split("/");
         if (parts.length > 2) return;
@@ -154,6 +156,7 @@ function pieces(source) {
 // The same parser validates runtime variables and prepares static styles.
 const { parseGridTracks, parseGridPlacement } = await sdkDataModule(ts, "../src/grid-tracks.ts");
 const gridTracks = { kind: "gridTracks", parse: value => parseGridTracks(value) ? value : undefined };
+const gridColumns = { kind: "gridTracks", parse: value => parseGridTracks(value, true) ? value : undefined };
 const placement = { kind: "gridColumn", parse: value => parseGridPlacement(value) ? value : undefined };
 
 function flexParts(source, tokens) {
@@ -458,7 +461,7 @@ export function compileCssDeclarations(declarations, {
             const [key, parse] = legacyProperties[property];
             const kind = property === "grid-column" ? "gridColumn" : property.startsWith("grid-template-") ? "gridTracks" : undefined;
             entry = [key, { kind, parse }];
-        } else if (property === "grid-template-columns") entry = ["gridTemplateColumns", gridTracks];
+        } else if (property === "grid-template-columns") entry = ["gridTemplateColumns", gridColumns];
         else if (property === "grid-template-rows") entry = ["gridTemplateRows", gridTracks];
         else if (property === "grid-auto-rows") entry = ["gridAutoRows", gridTracks];
         else if (property === "grid-column") entry = ["gridColumn", placement];
@@ -472,7 +475,9 @@ export function compileCssDeclarations(declarations, {
             write([key], { value: `var(${token}, ${fallbackExpression ?? value})` });
         }
         else write([key], resolved, key !== "overflow");
-        if (spec === gridTracks) output[key + "Plan"] = { source: value, tracks: parseGridTracks(value) };
+        if (spec === gridTracks || spec === gridColumns) {
+            output[key + "Plan"] = { source: value, tracks: parseGridTracks(value, spec === gridColumns) };
+        }
         return true;
     }
 

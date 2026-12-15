@@ -146,10 +146,12 @@ export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
     backgroundColor?: string;
     stateStyles?: readonly StateStyleVariant[];
     mediaStyles?: readonly MediaStyleVariant[];
+    containerType?: "inline-size";
+    containerName?: string;
 }
 
 export interface MediaStyleVariant {
-    readonly when: MediaQuery<string>;
+    readonly when: MediaQuery<string> | { container: string; minPixels?: number; maxPixels?: number };
     readonly style: Readonly<Omit<NativeStyle, "mediaStyles">>;
 }
 
