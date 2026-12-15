@@ -7,6 +7,22 @@ function mask(value) {
     return compileCssDeclarations([{ prop: "mask-image", value }]);
 }
 
+test("stacks images in reverse CSS order and keeps position separate from UV mirroring", () => {
+    const style = compileCssDeclarations([
+        { prop: "background-image", value: 'atlas(Gloss), linear-gradient(white, transparent), url("Assets/back.tga")' },
+        { prop: "background-position", value: "right 53%" }, { prop: "background-size", value: "cover" },
+        { prop: "filter", value: "grayscale(100%)" }, { prop: "-kumi-mirror", value: "x" },
+        { prop: "mix-blend-mode", value: "plus-lighter" },
+    ]);
+    prepareCssImages({ style }, "Demo", new Map(), () => ({ width: 256, height: 128 }));
+    assert.equal(style.backgroundDimensions.height, 128);
+    assert.equal(style.backgroundLayers[0].gradient.axis, "VERTICAL");
+    assert.equal(style.backgroundLayers[1].atlas, "Gloss");
+    assert.deepEqual(style.backgroundPosition, [1, 0.53]);
+    assert.equal(style.grayscale, true);
+    assert.equal(style.blendMode, "ADD");
+});
+
 test("slices maintain square lower corners and a hollow shadow, with live outline geometry", () => {
     const compile = entries => compileCssDeclarations(Object.entries(entries).map(([prop, value]) => ({ prop, value })));
     const styles = {

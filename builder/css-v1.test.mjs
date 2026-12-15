@@ -157,7 +157,7 @@ test("accepts a single quoted local URL or atlas using the same grammar in base 
             'url("https://example.com/tab.tga")', 'url("//example.com/tab.tga")', 'url("data:image/png;base64,ABC")',
             'url("file:///tab.tga")', 'url("C:/tab.tga")', 'url("/tab.tga")', 'url("../tab.tga")',
             'url("textures/../tab.tga")', 'url("textures/%2e%2e/tab.tga")', 'url("textures\\..\\tab.tga")',
-            'url("textures//tab.tga")', 'url("tab.tga?query")', 'url("tab.tga#fragment")', 'url("tab.tga"), atlas(other)',
+            'url("textures//tab.tga")', 'url("tab.tga?query")', 'url("tab.tga#fragment")', 'url("tab.tga"), atlas()',
             'url("tab.tga") center', 'url("")', "url(tab.tga)", "atlas()", 'atlas("x/y")', 'atlas("x y")',
             "linear-gradient(45px, #123456, #ffffff)", "none",
         ]) assert.throws(() => single("background-image", value, { state }), /Invalid value for background-image/, value);
@@ -165,6 +165,8 @@ test("accepts a single quoted local URL or atlas using the same grammar in base 
 });
 
 test("compiles cardinal background gradients with live color stop variables", () => {
+    assert.throws(() => single("background-image", 'url("tab.tga"), atlas(other)', { state: true }),
+        /Invalid value for background-image/);
     const tokens = new Map([["--ink", "#a10020"]]);
     for (const state of [false, true]) {
         assert.deepEqual(single("background-image", "linear-gradient(to right, var(--ink), rgba(0, 0, 0, 0))", { state, tokens }), {

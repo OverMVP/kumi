@@ -27,6 +27,7 @@ import { mountImageMask } from "./css-image-mask";
 import { bindEditTextAlign, bindTextColor, bindTextTypography, createTextContent, inheritTextStyle, type NativeTextHost, type NativeTextStyle } from "./css-text";
 import { hasCssSurface, includeCssBorderPadding, mountCssContent, mountCssSurface } from "./css-box";
 import { mountDecorations } from "./css-decorations";
+import { coordinates, fitStandalone, imageFit } from "./css-image-fit";
 import type { CssSurfaceOptions } from "./css-surfaces";
 import { prepareDropdownArt } from "./dropdown-art";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
@@ -1113,9 +1114,10 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         texture.SetSnapToPixelGrid?.(false);
         texture.SetTexelSnappingBias?.(0);
     }
+    if (style?.blendMode !== undefined) texture.SetBlendMode(style.blendMode);
     if (node.kind === "image") {
         texture.SetTexture(src.path);
-        texture.SetTexCoord(0, src.uMax ?? 1, 0, src.vMax ?? 1);
+        coordinates(texture, style?.mirror, 0, src.uMax ?? 1, 0, src.vMax ?? 1);
     } else {
         const { src: source, texCoords, blendMode, rotation, onSourceChange } = node.props;
         if (blendMode === "ADD") texture.SetBlendMode("ADD");
@@ -1126,7 +1128,7 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         if (texCoords !== undefined) {
             const coordinates = bindValue(scope, texCoords, applyTextureCoordinates, sameReadable, undefined, texture);
             if (coordinates !== undefined) return coordinates;
-        }
+        } else if (style?.mirror !== undefined) coordinates(texture, style.mirror, 0, 1, 0, 1);
         let mounted = false;
         const bound = onSourceChange === undefined ? bindOn(scope, source, texture, applyTextureSource) : bind(scope, source, value => {
             if (isSecret(value)) return;
@@ -1146,17 +1148,29 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         } }
         : dimensions === undefined ? node.props : { ...node.props as OwnedRecord<typeof node.props>,
             ...dimensions.value as OwnedRecord<typeof dimensions.value>, style: layoutStyle };
-    const placed = place(texture, parent, geometry, scope, motion, flow,
+    const fit = style?.objectFit;
+    const mapped = fit !== undefined && fit !== "fill" && src.width !== undefined && src.height !== undefined
+        ? imageFit(texture, src, fit, style?.objectPosition, style?.mirror) : undefined;
+    const fittedGeometry = mapped !== undefined && automatic && !absolute
+        ? { ...geometry as OwnedRecord<typeof geometry>, fitRect: mapped } : geometry;
+    const placed = place(texture, parent, fittedGeometry, scope, motion, flow,
         automatic ? width => {
             const natural = imageSize(src, width);
             return { width: natural.width ?? 0, height: natural.height ?? 0 };
         } : undefined, undefined, paint, undefined, undefined, undefined, options.regionsOnly === "native-owned");
     if (placed) return placed;
+    if (mapped !== undefined && (!automatic || absolute)) {
+        const w = geometry.width ?? style?.width, h = geometry.height ?? style?.height;
+        const fitted = fitStandalone(scope, texture, parent, mapped, fit === "contain", fillsWidth && fillsHeight,
+            typeof w === "number" ? w : undefined, typeof h === "number" ? h : undefined, style);
+        if (fitted) return fitted;
+    }
     const logical = options.skipArtworkNodes === true ? undefined : mountViewNode(scope, group, "image", texture, node.props);
     if (style?.maskImage !== undefined) {
         const applied = mountImageMask(scope, parent, texture, style.maskImage, options.regionsOnly === "native-owned");
         if (!applied.ok) return applied;
     }
+    if (nativeDesaturated === undefined && style?.grayscale === true) texture.SetDesaturated(true);
     if (nativeDesaturated !== undefined) {
         const desaturated = bindOn(scope, nativeDesaturated, texture, applyDesaturated);
         if (desaturated !== undefined) return desaturated;

@@ -70,6 +70,15 @@ export interface CssV1Style {
     borderPaint?: CssBorderPaintPlan;
     borderRadius?: number;
     backgroundImage?: StatePaint["backgroundImage"];
+    backgroundLayers?: readonly NonNullable<StatePaint["backgroundImage"]>[];
+    backgroundSize?: "cover" | "contain";
+    backgroundDimensions?: { width: number; height: number };
+    backgroundPosition?: readonly [number, number];
+    objectFit?: "fill" | "cover" | "contain";
+    objectPosition?: readonly [number, number];
+    mirror?: "x" | "y" | "both";
+    blendMode?: "BLEND" | "ADD" | "MOD";
+    grayscale?: boolean;
     maskImage?: Readonly<{ path: string }>;
     fontWeight?: CssFontWeight;
     textAlign?: CssTextAlign;

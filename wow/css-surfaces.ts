@@ -9,6 +9,7 @@ import type { RGBA } from "../utils/colors";
 import { createBackgroundPainter } from "./css-background-image";
 import { readCssColor } from "./css-color";
 import { mountImageMask } from "./css-image-mask";
+import { fitStandalone, imageFit } from "./css-image-fit";
 import type { Frame, MaskTexture, Texture } from "./frames";
 import { isSecret, reveal } from "./native";
 import { physicalPixelScale, snapPixel } from "./pixel";
@@ -40,6 +41,10 @@ export interface CssSurfaceOptions {
     readonly environment?: StyleEnvironment;
     readonly color?: boolean;
     readonly image?: boolean;
+    readonly layers?: CssV1Style["backgroundLayers"];
+    readonly dimensions?: CssV1Style["backgroundDimensions"];
+    readonly backgroundSize?: CssV1Style["backgroundSize"];
+    readonly backgroundPosition?: CssV1Style["backgroundPosition"];
     readonly maskImage?: CssV1Style["maskImage"];
     readonly cornerMask?: CssV1Style["cornerMask"];
     readonly borderState?: boolean;
@@ -163,7 +168,7 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
     const fixedOutline = options.fixedBorderRadius !== undefined && uniformBorder?.ok === true
         && sameInsets(uniformBorder.value.insets, onePixelInsets);
     const roundedOutline = options.rounded?.borderOutline;
-    const canSliceImage = options.image !== true || (options.maskImage === undefined
+    const canSliceImage = options.image !== true || (options.maskImage === undefined && options.layers === undefined
         && (options.fixedBorderRadius === 0 || options.liveOutline === true || roundedOutline?.resolveFill !== undefined));
     const nativeOutline = artwork === undefined && canSliceImage && options.pixelSize !== undefined
         && (fixedOutline || options.liveOutline === true) ? roundedOutline : undefined;
@@ -695,6 +700,30 @@ export function createCssSurface(this: void, scope: RuntimeScope, frame: Frame, 
         return cleanup;
     }
     const background = image;
+    if (background !== undefined && options.backgroundSize !== undefined && options.dimensions !== undefined) {
+        const fit = imageFit(background.texture, { path: "", width: options.dimensions.width, height: options.dimensions.height },
+            options.backgroundSize, options.backgroundPosition);
+        const fitted = fitStandalone(scope, background.texture, frame, fit, options.backgroundSize === "contain", true);
+        if (fitted !== undefined) return fitted;
+    }
+    if (options.layers !== undefined) {
+        let level = -6;
+        for (const source of options.layers as OwnedReadonlyArray<NonNullable<BackgroundImage>>) {
+            const entry = makeLayer("BACKGROUND", level++, false);
+            entry.texture.SetAllPoints(frame);
+            const draw = createBackgroundPainter(entry.texture, visible => shown(entry, visible), options.environment);
+            const clip = options.cornerMask ?? options.maskImage;
+            if (clip !== undefined) {
+                const applied = mountImageMask(scope, frame, entry.texture, clip);
+                if (!applied.ok) return applied;
+            }
+            const installed = scope.watchEffect(() => {
+                const result = draw(source);
+                if (!result.ok) return result;
+            });
+            if (!installed.ok) return installed;
+        }
+    }
     if (options.cornerMask !== undefined) {
         if (color !== undefined) {
             const fill = mountImageMask(scope, frame, color.texture, options.cornerMask);

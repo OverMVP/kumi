@@ -187,6 +187,17 @@ function decorations() {
     check(sliced.textures[0].mask === undefined && !sliced.textures[1].shown, "Dispose masks and sliced regions");
 }
 decorations();
+function stackedImages() {
+    const frame = new NativeFrame();
+    const owner = runtime.scope();
+    const surface = get(createCssSurface(owner, frame.native(), { image: true, layers: [{ path: "wash" }, { path: "rim" }] }));
+    get(surface.setBackgroundImage({ path: "base" }));
+    check(frame.textures.length === 3 && frame.textures[0].path === "base" && frame.textures[1].path === "wash"
+        && frame.textures[2].path === "rim" && frame.textures[2].sublevel === -5, "Three layers use source order from top to bottom");
+    owner.dispose();
+    check(!frame.textures[0].shown && !frame.textures[2].shown, "All layers released with their surface");
+}
+stackedImages();
 const registry = createRoundedTextures({
     radii: [2, 4, 8],
     fallback: () => "fallback",

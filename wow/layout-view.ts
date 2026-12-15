@@ -16,7 +16,9 @@ import { physicalPixel, watchDisplayMetrics } from "./pixel";
 import { protect } from "./protect";
 import { createProtectedLayoutUpdate, type ProtectedLayoutUpdate } from "./protected-layout";
 
-type Layout = Omit<Element<"frame">["props"], "ref">;
+type Layout = Omit<Element<"frame">["props"], "ref"> & {
+    fitRect?(this: void, rect: LayoutRect): LayoutRect;
+};
 type Geometry = Pick<FontString, "ClearAllPoints" | "SetPoint" | "SetSize" | "SetShown" | "IsShown" | "GetSize" | "IsForbidden" | "GetObjectType">
     & Partial<Pick<Frame, "IsProtected" | "CanChangeProtectedState" | "GetParent" | "IsAnchoringRestricted" | "GetDebugName">>
     & { IsRectValid?(this: Geometry): unknown; IsVisible?(this: Geometry): unknown };
@@ -349,6 +351,7 @@ export class NativeLayoutItem {
     private shown = true;
     private visual = true;
     private lastRect?: LayoutRect;
+    private fitRect?: Layout["fitRect"];
     private repairOnShow = false;
     private naturalSize?: LayoutSize;
     private leafSnapshot?: Snapshot;
@@ -361,6 +364,7 @@ export class NativeLayoutItem {
     }
 
     bind(props: Layout, scope: RuntimeScope): Result<void> {
+        this.fitRect = props.fitRect;
         const sub = scope.watchEffect(() => {
             const next = resolveLayout(props);
             if (!next.ok) return next;
@@ -460,6 +464,7 @@ export class NativeLayoutItem {
 
     /** Place the region and flag a moved or newly visible stale anchor for repair. */
     commit(rect: LayoutRect, writes?: LayoutWrites): boolean {
+        if (this.fitRect !== undefined) rect = this.fitRect(rect);
         const previous = this.lastRect;
         const { region, parent } = this;
         let moved = false;

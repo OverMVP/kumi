@@ -63,7 +63,11 @@ export function prepareStyles(workspace, addonName) {
             throw new Error(`Style modules ${styleOutputs.get(output)} and ${path} have the same import name`);
         styleOutputs.set(output, path);
         const classes = compileLocalStyleModule(stylesheet(path), breakpoints, tokens, loadComposition);
-        prepareCssImages(classes, addonName, styleImageAssets);
+        prepareCssImages(classes, addonName, styleImageAssets, path => {
+            if (!/\.tga$/i.test(path)) return;
+            const data = readFileSync(join(workspace, path));
+            if (data.length >= 18) return { width: data.readUInt16LE(12), height: data.readUInt16LE(14) };
+        });
         const implementation = join(styles, output);
         writeGenerated(
             implementation,

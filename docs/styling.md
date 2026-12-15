@@ -254,6 +254,23 @@ Use `composes: panel` in a plain local class or import a class by relative modul
 
 Literal HSL, OKLCH and two-color sRGB mixes become hex colors at build time. Out-of-gamut channels clip to sRGB. For dynamic mixes use hex theme variables and a single mix level. The runtime shares the result per expression and variable environment, including transparent operands. Set `currentColor` on a border, shadow or background to follow the local text color or its inherited value.
 
+## Image placement and layers
+
+Use an imported image with known dimensions for `object-fit: cover` or `contain`. Position the artwork with keywords or percentages. Cover crops the usable texture coordinates, including padded assets. Contain fits within a flow cell or a standalone centered or full-parent box. Put custom native anchors on the containing frame.
+
+```css
+.hero { position: absolute; inset: 0; object-fit: cover; object-position: right 53%; }
+.glow { mix-blend-mode: plus-lighter; -kumi-tint: var(--color-accent); }
+.reflection { -kumi-mirror: x; filter: grayscale(100%); }
+.panel {
+    background-image: linear-gradient(transparent, #00000066), url("Assets/Art/Panel.tga");
+    background-size: cover;
+    background-position: center bottom;
+}
+```
+
+Up to eight background images paint from front to back in declaration order. The bottom image accepts `background-size` and `background-position` for local TGA files in Assets. Overlays fill the box. Use one background image for state changes. Blend modes on image and texture elements are normal, plus-lighter and multiply. Grayscale is a native on/off switch. Mirror accepts x, y or both. Explicit texture coordinates take precedence.
+
 ## Box decorations
 
 ```css
