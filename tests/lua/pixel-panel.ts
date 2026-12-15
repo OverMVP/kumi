@@ -6,6 +6,7 @@ declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, code: string): (this: void) => void;
 
+declare function splitMatches(this: void, host: Frame): boolean;
 declare function makePanelHost(this: void): Frame;
 /** Alpha of the shown textures on a draw layer, or -1 when they disagree. */
 declare function layerAlpha(this: void, host: Frame, layer: "BACKGROUND" | "BORDER"): number;
@@ -18,16 +19,29 @@ loadstring(`
     function textureMethods:SetSnapToPixelGrid() end
     function textureMethods:SetTexelSnappingBias() end
     function textureMethods:ClearAllPoints() end
-    function textureMethods:SetPoint() end
-    function textureMethods:SetSize() end
+    function textureMethods:SetPoint(_, _, _, x, y) self.y = -y end
+    function textureMethods:SetSize(w, h) self.h = h end
+    function splitMatches(host)
+        local area = 0
+        for _, t in ipairs(host.textures) do
+            if t.shown and t.layer == "BACKGROUND" then
+                if t.alpha ~= 0.5 then return false end
+                if t.y < 32 then
+                    if t.red ~= 1 or t.y + t.h > 32 then return false end
+                elseif t.red == 1 then return false end
+                if t.y + t.h == 32 or t.y == 32 then area = area + 1 end
+            end
+        end
+        return area == 2
+    end
     function textureMethods:SetTexCoord() end
     function textureMethods:SetHorizTile() end
     function textureMethods:SetVertTile() end
     function textureMethods:SetTexture() return true end
     function textureMethods:Show() self.shown = true end
     function textureMethods:Hide() self.shown = false end
-    function textureMethods:SetColorTexture(r, g, b, a) self.alpha = a end
-    function textureMethods:SetVertexColor(r, g, b, a) self.alpha = a end
+    function textureMethods:SetColorTexture(r, g, b, a) self.alpha = a self.red = r end
+    function textureMethods:SetVertexColor(r, g, b, a) self.alpha = a self.red = r end
 
     function makePanelHost()
         local host = { textures = {} }
@@ -98,6 +112,12 @@ check(layerAlpha(host, "BORDER") === 0.25, "Border opacity paints the square out
 panel.apply({ ...style, radius: 4, opacity: 0.75, borderOpacity: 2 });
 check(layerAlpha(host, "BACKGROUND") === 0.75, "Rounded fill pieces use the fill opacity");
 check(layerAlpha(host, "BORDER") === 1, "Rounded outline pieces use the clamped border opacity");
+
+const topFill = { height: 32, color: [1, 0, 0] as RGB };
+for (const radius of [0, 4, 12]) {
+    panel.apply({ ...style, radius, opacity: 0.5, topFill });
+    check(splitMatches(host), "The two translucent fills meet once, including the corner bands");
+}
 
 panel.apply({ ...style, borderEdge: "bottom", opacity: 0.3, borderOpacity: 0.7 });
 check(shownTextures(host) === 2, "A bottom divider clears the other edges and rounded corners");
