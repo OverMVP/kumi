@@ -47,7 +47,7 @@ export { fitStockBagRailArt, isStockRailButtonSelected, stockRailGlyphState, obs
     type StockButtonRail, type StockButtonRailKind, type StockRailButton } from "./native-button-rail";
 export { createNativeAlertContainerAnchor, type NativeAlertContainerAnchor } from "./alert-container-anchor";
 export { mountProtectedView, type ProtectedViewOptions } from "./protected-view";
-export { useActionBarLayout, type ActionBarLayoutOptions, type ActionBarPosition } from "./action-bar-layout";
+export { useActionBarLayout, type ActionBarLayoutOptions, type ActionBarPosition } from "../src/action-bar-layout";
 export { createNativePanel } from "./panel-host";
 export { scheduleVisibleFrameUpdate } from "./visible-frame-job";
 export { createFrameTicker, type FrameTicker } from "./frame-ticker";
@@ -122,7 +122,7 @@ export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";
 export { setScrollOffset, watchScrollRange, type CreateScrollArea, type ScrollArea } from "./scroll-view";
 export { readPopoverPlacement, readScrollViewportSpace, type PopoverPlacementOptions, type PopoverTrigger } from "./scroll-geometry";
-export { createScrollMotion, type ScrollMotionOptions } from "./scroll-motion";
+export { createScrollMotion, type ScrollMotionOptions } from "../animation/scroll-motion";
 export { protect } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";

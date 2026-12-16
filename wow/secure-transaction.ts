@@ -1,4 +1,4 @@
-import type { OwnedArray, OwnedReadonlyArray, OwnedRecord, OwnedSet } from "../src/owned-collections";
+import type { OwnedArray, OwnedReadonlyArray, OwnedSet } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import { scopeWith, type RuntimeScope } from "../src/runtime";

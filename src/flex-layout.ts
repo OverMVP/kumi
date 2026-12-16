@@ -1,7 +1,7 @@
 import { relativeLength, resolveLayoutLength, resolveRelative, type LayoutLength, type RelativeLength } from "./layout-length";
 export { layoutPercent, resolveLayoutLength, type LayoutLength } from "./layout-length";
 import type { GridTrack } from "./grid-tracks";
-import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
+import { ownedArray, type OwnedArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 
 type FlexAlignment = "flex-start" | "flex-end" | GridAlignment;
 type Distribution = FlexAlignment | "space-between" | "space-around" | "space-evenly";

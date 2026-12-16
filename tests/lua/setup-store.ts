@@ -190,6 +190,21 @@ check(useLazy().when === 8 && useLazy() === useLazy(), "An unlisted store opens 
 const useNeedy = defineStore("needy", () => ({ clock: inject(Clock) }));
 throws(() => useNeedy(), "only inside the setup of a store listed", "An unlisted store cannot inject services");
 
+// A failed module activation must release its store registration before the retry.
+let attempts = 0;
+const useRetry = defineStore("retry", () => {
+    attempts++;
+    if (attempts === 1) throw new Error("storage not ready");
+    return { ready: ref(true) };
+});
+const retryMetadata = { id: "tests/retry", providers: [], stores: [useRetry], exports: {} } as const;
+@Module(retryMetadata)
+class RetryModule extends ModuleType<typeof retryMetadata> {}
+const failedOpen = modules.resolve(RetryModule);
+check(!failedOpen.ok && failedOpen.reason.includes("storage not ready"), "Store startup reports the setup failure");
+value(modules.resolve(RetryModule));
+check(useRetry().ready && attempts === 2, "Retry opens once with a fresh registration");
+
 // 8. Disposing the addon closes its stores.
 value(root.dispose());
 throws(() => useCounter(), "", "A disposed addon has no stores");

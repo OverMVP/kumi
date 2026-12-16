@@ -1,4 +1,4 @@
-import { createElement, type ElementRef, type NativeIntrinsicElements } from "../src/elements";
+import { type ElementRef, type NativeIntrinsicElements } from "../src/elements";
 import { attachMediaReads, fallbackLeaf, finishLeaf, leafProps, markMediaReads } from "./native-leaf";
 import type { CastBarBinding } from "../wow/cast-presentation";
 

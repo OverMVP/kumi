@@ -3,7 +3,7 @@ import type { ImageVerticalGradient } from "./images";
 import type { LayoutLength } from "./layout-length";
 import { bindOwnedEffect, createBinding, isReactiveRef, runUntracked, type ReadonlyRef } from "./reactivity";
 import type { RuntimeScope } from "./runtime";
-import type { Failure, Result } from "./result";
+import type { Failure } from "./result";
 import { TextBinding } from "./text-children";
 
 type BoundValue = string | boolean | LayoutLength | ActionSlot | Anchor | CooldownValue | NativeCooldown | ImageVerticalGradient | TextureCoordinates | undefined;

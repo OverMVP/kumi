@@ -3,7 +3,7 @@ import type { OwnedRecord } from "../src/owned-collections";
 import { createFrame, type Frame, type FrameMap } from "./frames";
 import { reveal } from "./native";
 import { hookScrollRange } from "./native-hooks";
-import { createScrollMotion } from "./scroll-motion";
+import { createScrollMotion } from "../animation/scroll-motion";
 
 export type ScrollArea = FrameMap["ScrollFrame"] & {
     content: Frame;

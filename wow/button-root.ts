@@ -9,6 +9,6 @@ export type HostedButton = Element<"button"> & {
     buttonRoot?: {
         tooltip?(this: void): ElementTooltipPort;
         parent(this: void): Frame | undefined;
-        attach(this: void, scope: RuntimeScope, button: Button): Failure | undefined;
+        attach(this: void, scope: RuntimeScope, button: Button, parent: Frame): Failure | undefined;
     };
 };
