@@ -14,8 +14,11 @@ import { physicalPixel } from "./pixel";
 import { isRetainedPanelTexture, reusePixelPanel, type PixelPanelCorner } from "./pixel-panel";
 import { protect, protectNative, protectResult } from "./protect";
 import { finishProtectedRestore } from "./protected-layout";
+import type { ImageAsset } from "../src/images";
+import { readColor, canChange, available, sameInk, release } from "./native-skin-owner";
+import { createSkinPaint } from "./native-skin-paint";
 
-type NativeHtml = FrameMap["SimpleHTML"];
+export type NativeHtml = FrameMap["SimpleHTML"];
 type NativeEditBox = FrameMap["EditBox"];
 type NativeText = FontString | NativeEditBox;
 type NativeSkinTargets = {
@@ -210,7 +213,7 @@ interface Font {
     readonly flags: string;
 }
 
-interface PaintChange<T> {
+export interface PaintChange<T> {
     readonly original: T;
     readonly applied: T;
 }
@@ -236,16 +239,10 @@ function writeTextWrap(label: FontString, current: TextWrap, next: TextWrap) {
     if (current.lines !== next.lines) label.SetMaxLines(next.lines);
 }
 
-const htmlTags = ["P", "H1", "H2", "H3"] as const;
-type HtmlTag = (typeof htmlTags)[number];
-type HtmlPaint = Partial<Record<HtmlTag, PaintChange<Readonly<RGBA>>>>;
-
 const panelOwners = weakKeys({});
 const artOwners = weakKeys({});
 const textOwners = weakKeys({});
 const editInsetOwners = weakKeys({});
-const tintOwners = weakKeys({});
-const htmlOwners = weakKeys({});
 const buttonGlyphs = weakKeys({});
 const captionLabels = weakKeys({});
 const captionOwners = weakKeys({});
@@ -254,21 +251,6 @@ const captionOwners = weakKeys({});
 export function isNativeSkinTexture(this: void, host: Frame, texture: Texture): boolean {
     return rawField<Texture>(buttonGlyphs, host) === texture || isRetainedPanelTexture(host, texture)
         || isButtonChromeTexture(host, texture);
-}
-
-function available(registry: object, target: Region, owner: object) {
-    const current = rawField(registry, target);
-    return current === undefined || current === owner;
-}
-
-function release(registry: object, target: Region, owner: object) {
-    if (rawField(registry, target) === owner) setRawField(registry, target, undefined);
-}
-
-function canChange(region: Region) {
-    if (!canAccessRegion(region)) return false;
-    const frame = reveal(region.IsObjectType("Frame")) === true ? region as Frame : reveal(region.GetParent()) as Frame | undefined;
-    return canWriteRegion(frame);
 }
 
 function readEditBoxInsets(field: NativeEditBox) {
@@ -298,16 +280,6 @@ function readFont(label: NativeText): Font | undefined {
 
 function sameFont(current: Font | undefined, previous: Font): boolean {
     return current !== undefined && current.file === previous.file && current.height === previous.height && current.flags === previous.flags;
-}
-
-function readColor(r: unknown, g: unknown, b: unknown, a: unknown): RGBA | undefined {
-    const red = reveal(r);
-    const green = reveal(g);
-    const blue = reveal(b);
-    const alpha = reveal(a);
-    if (typeof red === "number" && typeof green === "number" && typeof blue === "number" && typeof alpha === "number") {
-        return [red, green, blue, alpha];
-    }
 }
 
 function readInk(label: NativeText): RGBA | undefined {
@@ -356,30 +328,6 @@ export function readNativeTextColor(this: void, label: NativeText): RGBA | undef
     if (color.ok) return color.value;
 }
 
-function readHtmlInk(html: NativeHtml, tag: HtmlTag): RGBA | undefined {
-    const [r, g, b, a] = html.GetTextColor(tag);
-    return readColor(r, g, b, a);
-}
-
-function readVertex(art: Texture): RGBA | undefined {
-    const [r, g, b, a] = art.GetVertexColor();
-    return readColor(r, g, b, a);
-}
-
-function readDesaturation(art: Texture) {
-    if (typeof reveal(art.GetDesaturation) !== "function" || typeof reveal(art.SetDesaturation) !== "function") return;
-    const strength = reveal(art.GetDesaturation());
-    if (typeof strength === "number" && Number.isFinite(strength)) return strength;
-}
-
-function sameInk(current: Readonly<RGBA> | undefined, previous: Readonly<RGBA>): boolean {
-    return current !== undefined && current[0] === previous[0] && current[1] === previous[1] && current[2] === previous[2] && current[3] === previous[3];
-}
-
-function sameTint(current: RGB | RGBA, previous: RGB | RGBA): boolean {
-    return current[0] === previous[0] && current[1] === previous[1] && current[2] === previous[2];
-}
-
 /** Own explicit paint changes on native windows without changing their anchors, scripts or input. */
 export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     corners?: (this: void, radius: number) => PixelPanelCorner | undefined,
@@ -393,10 +341,8 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     const inks = ownedMap<NativeText, PaintChange<Readonly<RGBA>>>();
     let wraps: OwnedMap<FontString, TextWrap> | undefined;
     let markup: OwnedMap<FontString, PaintChange<string>> | undefined;
-    const tints = ownedMap<Texture, PaintChange<RGBA>>();
-    let desaturations: OwnedMap<Texture, PaintChange<number>> | undefined;
-    const htmlInks = ownedMap<NativeHtml, HtmlPaint>();
     let active = true;
+    const paint = createSkinPaint(owner, () => active);
     let chrome: ReturnType<typeof createNativeButtonChrome> | undefined;
     let placements: ReturnType<typeof createNativeControlPlacement> | undefined;
     let captions: OwnedMap<Frame, FontString> | undefined;
@@ -541,36 +487,6 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             const alpha = readFadeAlpha(art);
             if (alpha === undefined) return false;
             applyFade(art, alpha);
-            return true;
-        });
-    }
-
-    function tint(this: void, art: Texture, color: RGB, mode?: true | "multiply"): Result<boolean> {
-        return protect(() => {
-            if (!active || !canChange(art) || !available(tintOwners, art, owner)) return false;
-            const current = readVertex(art);
-            if (current === undefined) return false;
-            const previous = tints.get(art);
-            const original = previous !== undefined && sameTint(current, previous.applied) ? previous.original : current;
-            const red = mode === "multiply" ? original[0] * color[0] : color[0];
-            const green = mode === "multiply" ? original[1] * color[1] : color[1];
-            const blue = mode === "multiply" ? original[2] * color[2] : color[2];
-            if (current[0] !== red || current[1] !== green || current[2] !== blue) {
-                const next: RGBA = [red, green, blue, current[3]];
-                setRawField(tintOwners, art, owner);
-                tints.set(art, { original, applied: next });
-                art.SetVertexColor(next[0], next[1], next[2], next[3]);
-                tints.set(art, { original, applied: readVertex(art) ?? next });
-            }
-            if (mode === true) {
-                const strength = readDesaturation(art);
-                if (strength !== undefined && strength !== 1) {
-                    desaturations ??= ownedMap<Texture, PaintChange<number>>();
-                    setRawField(tintOwners, art, owner);
-                    desaturations.set(art, { original: strength, applied: 1 });
-                    art.SetDesaturation(1);
-                }
-            }
             return true;
         });
     }
@@ -765,31 +681,6 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
     }
 
     /** Keep the native document, font, wrapping and links while recoloring its text roles. */
-    function htmlText(this: void, html: NativeHtml, color: Readonly<RGBA>): Result<boolean> {
-        return protect(() => {
-            if (!active || !canWriteRegion(html) || !available(htmlOwners, html, owner)) return false;
-            const current: Partial<Record<HtmlTag, RGBA>> = {};
-            for (const tag of htmlTags) {
-                const ink = readHtmlInk(html, tag);
-                if (ink === undefined) return false;
-                current[tag] = ink;
-            }
-            const changes = htmlInks.get(html) ?? {};
-            for (const tag of htmlTags) {
-                const ink = current[tag];
-                if (ink === undefined || sameInk(ink, color)) continue;
-                const prior = changes[tag];
-                const original = prior !== undefined && sameInk(ink, prior.applied) ? prior.original : ink;
-                setRawField(htmlOwners, html, owner);
-                htmlInks.set(html, changes);
-                changes[tag] = { original, applied: color };
-                html.SetTextColor(tag, color[0], color[1], color[2], color[3]);
-                changes[tag] = { original, applied: readHtmlInk(html, tag) ?? color };
-            }
-            return true;
-        });
-    }
-
     function canRestoreDocument() {
         if (editInsets !== undefined) {
             for (const [field] of editInsets) {
@@ -800,14 +691,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             if (rawField(artOwners, region) !== owner) continue;
             if (!canChange(region) || typeof reveal(region.GetAlpha()) !== "number") return false;
         }
-        for (const [art] of tints) {
-            if (!canChange(art) || readVertex(art) === undefined) return false;
-        }
-        if (desaturations !== undefined) {
-            for (const [art] of desaturations) {
-                if (!canChange(art) || readDesaturation(art) === undefined) return false;
-            }
-        }
+        if (!paint.canRestoreTextures()) return false;
         for (const [label] of inks) {
             if (!canChange(label) || readInk(label) === undefined) return false;
         }
@@ -821,12 +705,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 if (!canChange(label) || readMarkup(label) === undefined) return false;
             }
         }
-        for (const [html, changes] of htmlInks) {
-            if (!canWriteRegion(html)) return false;
-            for (const tag of htmlTags) {
-                if (changes[tag] !== undefined && readHtmlInk(html, tag) === undefined) return false;
-            }
-        }
+        if (!paint.canRestoreHtml()) return false;
         return true;
     }
 
@@ -915,33 +794,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                     if (current === applied) label.SetText(original);
                 }
             }
-            for (const [html, changes] of htmlInks) {
-                if (!canWriteRegion(html)) { deferred = true; continue; }
-                for (const tag of htmlTags) {
-                    const change = changes[tag];
-                    if (change === undefined) continue;
-                    const current = readHtmlInk(html, tag);
-                    if (current === undefined) { deferred = true; continue; }
-                    if (sameInk(current, change.applied)) {
-                        const original = change.original;
-                        html.SetTextColor(tag, original[0], original[1], original[2], original[3]);
-                    }
-                }
-            }
-            for (const [art, { original, applied }] of tints) {
-                if (!canChange(art)) { deferred = true; continue; }
-                const current = readVertex(art);
-                if (current === undefined) { deferred = true; continue; }
-                if (sameTint(current, applied)) art.SetVertexColor(original[0], original[1], original[2], current[3]);
-            }
-            if (desaturations !== undefined) {
-                for (const [art, { original, applied }] of desaturations) {
-                    if (!canChange(art)) { deferred = true; continue; }
-                    const current = readDesaturation(art);
-                    if (current === undefined) { deferred = true; continue; }
-                    if (current === applied) art.SetDesaturation(original);
-                }
-            }
+            if (!paint.restore()) deferred = true;
             if (deferred) return false;
             for (const [host] of panels) release(panelOwners, host, owner);
             for (const [region] of alphas) release(artOwners, region, owner);
@@ -951,12 +804,7 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
                 for (const [label] of markup) release(textOwners, label, owner);
                 markup.clear();
             }
-            for (const [art] of tints) release(tintOwners, art, owner);
-            if (desaturations !== undefined) {
-                for (const [art] of desaturations) release(tintOwners, art, owner);
-                desaturations.clear();
-            }
-            for (const [html] of htmlInks) release(htmlOwners, html, owner);
+            paint.releaseAll();
             if (captions !== undefined) {
                 for (const [host] of captions) release(captionOwners, host, owner);
                 captions.clear();
@@ -964,8 +812,6 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             alphas.clear();
             fonts.clear();
             inks.clear();
-            tints.clear();
-            htmlInks.clear();
             return true;
         });
         if (!restored.ok) return restored;
@@ -976,6 +822,5 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
         active = false;
         return finishProtectedRestore(restore);
     });
-    return cleanup.ok ? ok({ panel, button, iconButton, control, place, editBoxInsets, editBox, fade, tint, text, caption, htmlText, restore }) : cleanup;
+    return cleanup.ok ? ok({ panel, button, iconButton, control, place, editBoxInsets, editBox, fade, tint: paint.tint, text, caption, htmlText: paint.htmlText, restore }) : cleanup;
 }
-import type { ImageAsset } from "../src/images";
