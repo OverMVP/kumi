@@ -129,6 +129,8 @@ type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gri
 type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
 export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
+    /** @internal Compiled -kumi-anchor, in native coordinates. */
+    anchor?: Anchor;
     display?: LayoutStyle["display"] | "none";
     gridTemplateColumns?: Binding<string>;
     gridTemplateRows?: Binding<string>;

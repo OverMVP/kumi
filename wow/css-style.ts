@@ -11,7 +11,7 @@ import { readLayoutValue } from "./layout-view";
 import { observeCssParent, type CssParentSize } from "./css-parent";
 import type { Frame } from "./frames";
 
-type Layout = Pick<Element<"frame">["props"], "style" | "shown" | "opacity">;
+type Layout = Pick<Element<"frame">["props"], "style" | "shown" | "opacity" | "anchor">;
 type MediaStyle = NonNullable<NativeStyle["mediaStyles"]>[number];
 type ActiveMediaStyle = { style: NativeStyle; active: ReturnType<MediaObserver<string>["matches"]> };
 export type ReadCssStyle = (this: void) => NativeStyle;
@@ -149,6 +149,12 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
         rebound[field] = scope.computedResult(() => readLayoutValue(live.value[key]), "CSS " + field);
     }
     const nextProps = { ...props as OwnedRecord<Props>, style };
+    if (props.anchor === undefined && first.anchor !== undefined) {
+        const fallback = first.anchor;
+        nextProps.anchor = roots.has("anchor")
+            ? scope.computedResult(() => ok(live.value.anchor ?? fallback), "CSS anchor")
+            : fallback;
+    }
     if (roots.has("opacity") && props.opacity === undefined) {
         nextProps.opacity = scope.computedResult(() => ok(live.value.opacity ?? 1), "CSS opacity");
     }

@@ -1,3 +1,4 @@
+import { cssAnchorPoint } from "./css-anchor";
 import type { CssTokenRecipe } from "./css-v1";
 import { isIntrinsicWidth, layoutPercent } from "./flex-layout";
 import { parseGridPlacement, parseGridTracks } from "./grid-tracks";
@@ -157,6 +158,7 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
     const text = raw.trim();
     const { kind, add, part, values } = recipe;
     const choices = values as OwnedReadonlyArray<Field> | undefined;
+    if (kind === "anchorPoint") return cssAnchorPoint(text);
     if (kind === "color") return color(text);
     if (kind === "enum") return choices !== undefined && choices.includes(text) ? text : undefined;
     if (kind === "mathNumber") return decimal(text);
@@ -178,12 +180,13 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
             || key === "width" && isIntrinsicWidth(text)) return text;
         if (text.endsWith("%") && (decimal(text.slice(0, -1)) ?? -1) >= 0) return text;
     }
-    const length = kind === "length" || kind === "signedLength" || kind === "positiveLength" || kind === "size" || kind === "radius";
+    const length = kind === "length" || kind === "signedLength" || kind === "anchorY" || kind === "positiveLength" || kind === "size" || kind === "radius";
     const number = kind === "fontWeight" && add === undefined && (text === "normal" || text === "bold")
         ? text === "normal" ? 400 : 700 : length ? pixels(text) : decimal(text);
     if (number === undefined) return;
     const value = number + (add ?? 0);
     if (!Number.isFinite(value)) return;
+    if (kind === "anchorY") return -value;
     if (kind === "integer" && !Number.isInteger(value)) return;
     if (kind === "positiveLength" && value <= 0) return;
     if (kind === "opacity" && value > 1) return;
