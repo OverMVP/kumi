@@ -1,5 +1,6 @@
 import { createElement, createModuleContainer, createRuntime, currentScope, defineModule, ok, ref } from "@kumi/core";
-import { createRouter, onActivated, RouterView, Suspense, withRouterHost } from "@kumi/router";
+import { createRouter, onActivated, RouterView, Suspense } from "@kumi/router";
+import { withRouterHost } from "../../router/router-view";
 import { withReactiveScope } from "@kumi/state";
 import { createEvents, protect } from "@kumi/wow";
 import { installModuleUi, modulePages, mountModuleUi } from "../../src/module-ui";

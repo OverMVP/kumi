@@ -194,6 +194,10 @@ const deepImports = { group: [sdkPackage + "/*", "**/node_modules/**"], message:
 const nativeImport = { name: "@kumi/wow", importNames: NATIVE_NAMES, message: messages.native };
 const generated = { name: "@kumi/wow-generated", message: messages.native };
 const legacyModule = { name: "@kumi/core", importNames: ["defineModule"], message: messages.decorators };
+const compilerImports = {
+    name: "@kumi/core", importNames: ["jsxList", "jsxMap"],
+    message: "Use a keyed JSX .map expression. The compiler supplies the list helpers.",
+};
 // `../other/model/x` from a module file or `../../other/ui/x` from a layer. `shared/` and the own layers stay allowed.
 const otherFeatureDeep = {
     regex: "^(?:\\.\\./)+(?!shared/|app/)[^/.][^/]*/(?:api|services|model|ui|widgets)(?:/|$)",
@@ -201,7 +205,7 @@ const otherFeatureDeep = {
 };
 
 function restrict(patterns, native) {
-    const paths = [legacyModule];
+    const paths = [legacyModule, compilerImports];
     if (!native) paths.push(nativeImport, generated);
     return ["error", { paths, patterns: [deepImports, ...patterns] }];
 }
@@ -251,7 +255,7 @@ export function kumiRules({
     };
     if (projectRules !== undefined) {
         delete base.rules["no-restricted-syntax"];
-        base.rules["no-restricted-imports"] = ["error", { paths: [legacyModule] }];
+        base.rules["no-restricted-imports"] = ["error", { paths: [legacyModule, compilerImports] }];
         return [
             base,
             cssLint,
