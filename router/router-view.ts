@@ -25,6 +25,8 @@ export interface RouterHost {
     /** Render a file route, or return undefined when the path is not a file route. */
     render(this: void, path: string): UIElement | undefined;
     readonly modulePages: ReadonlyRef<readonly ModulePage[]>;
+    /** Choose another page if the current module stops while the window is open. */
+    fallback?(this: void): string | undefined;
 }
 
 type Activation = (this: void, scope: RuntimeScope) => void;
@@ -61,6 +63,8 @@ export function onDeactivated(this: void, run: (this: void) => void): void {
 }
 
 interface Visit {
+    readonly key: number;
+    readonly registration?: ModulePage;
     readonly path: string;
     readonly scope: RuntimeScope;
     readonly activations: OwnedArray<Activation>;
@@ -68,6 +72,7 @@ interface Visit {
 }
 
 interface RouteAttempt {
+    readonly registration?: ModulePage;
     readonly path: string;
     readonly scope: RuntimeScope;
     readonly hold: Suspension;
@@ -90,6 +95,15 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     let last: Visit | undefined;
     let pending: RouteAttempt | undefined;
     let initial = true;
+    let serial = 0;
+    let registrations = host.modulePages.value;
+    let removedPath: string | undefined;
+
+    function registration(path: string, pages = host!.modulePages.value) {
+        for (const page of pages as OwnedReadonlyArray<ModulePage>) {
+            if (page.path === path) return page;
+        }
+    }
 
     function renderPage(path: string): Result<UIElement> {
         const page = host!.render(path);
@@ -117,7 +131,7 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
             scope.dispose();
             return content;
         }
-        return ok({ path, scope, activations, content: content.value });
+        return ok({ path, key: ++serial, registration: registration(path), scope, activations, content: content.value });
     }
 
     function remember(entry: Visit) {
@@ -167,7 +181,8 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     }
 
     function isCurrent(attempt: RouteAttempt) {
-        return pending === attempt && host!.visible?.value !== false && host!.navigation.path.value === attempt.path;
+        return pending === attempt && host!.visible?.value !== false && host!.navigation.path.value === attempt.path
+            && attempt.registration === registration(attempt.path);
     }
 
     function prepare(path: string) {
@@ -179,7 +194,7 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
             scope.dispose();
             display(attempt.visit);
         });
-        const attempt: RouteAttempt = { path, scope, hold, ready: false };
+        const attempt: RouteAttempt = { path, registration: registration(path), scope, hold, ready: false };
         pending = attempt;
         display();
         scope.nextTick(() => {
@@ -193,7 +208,7 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
 
     function stageRow(tree: UIElement, scope: RuntimeScope) {
         const attempt = pending;
-        if (attempt?.visit === undefined || tree.key !== attempt.path || attempt.ready) return;
+        if (attempt?.visit === undefined || tree.key !== attempt.visit.key || attempt.ready) return;
         const release = attempt.scope.onDispose(scope.dispose);
         if (!release.ok) return;
         return (failure?: Failure) => {
@@ -205,7 +220,39 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
         };
     }
 
-    const watched = owner.watch(() => ({ path: host.navigation.path.value, visible: host.visible?.value !== false }), ({ path, visible }) => {
+    function prune() {
+        if (pending !== undefined && pending.registration !== registration(pending.path)) cancel();
+        const current = visits.value as OwnedReadonlyArray<Visit>;
+        const kept = ownedArray<Visit>();
+        for (const visit of current) {
+            if (visit.registration === undefined || visit.registration === registration(visit.path)) {
+                kept.push(visit);
+                continue;
+            }
+            if (displayed.value === visit) display();
+            if (last === visit) last = undefined;
+            visit.scope.dispose();
+        }
+        if (kept.length !== current.length) visits.value = kept;
+    }
+
+    const watched = owner.watch(() => ({
+        path: host.navigation.path.value, visible: host.visible?.value !== false, pages: host.modulePages.value,
+    }), ({ path, visible, pages }) => {
+        if (pages !== registrations) {
+            const previous = registrations;
+            registrations = pages;
+            prune();
+            if (path !== undefined && registration(path, previous) !== undefined) removedPath = path;
+        }
+        if (path !== undefined && path === removedPath && registration(path) === undefined) {
+            cancel();
+            display();
+            const fallback = host.fallback?.();
+            if (fallback !== undefined && fallback !== path) host.navigation.navigate(fallback);
+            return;
+        }
+        removedPath = undefined;
         const first = initial;
         initial = false;
         if (path === undefined) { cancel(); display(); return; }
@@ -224,8 +271,8 @@ export function RouterView(this: void, props: { readonly className?: ClassNames 
     if (!watched.ok) throw new Error(watched.reason);
     owner.onDispose(() => { cancel(); deactivate(); });
 
-    const view = jsxMap(() => visits.value, entry => entry.path, entry => createElement("div", {
-        key: entry.path,
+    const view = jsxMap(() => visits.value, entry => entry.key, entry => createElement("div", {
+        key: entry.key,
         className: props.className,
         shown: computed(() => displayed.value === entry),
     }, entry.content));

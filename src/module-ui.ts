@@ -73,6 +73,9 @@ interface Extension {
 }
 
 let platform: PlatformUi | undefined;
+type FilePages = (this: void, window: ModuleWindow) => readonly { readonly path: string }[] | undefined;
+let filePages: FilePages | undefined;
+const owners = ownedMap<string, string>();
 let lastExtension = 0;
 const points = ownedMap<string, SignalRef<readonly Extension[]>>();
 const pages = ref<readonly ModulePage[]>([]);
@@ -101,13 +104,44 @@ function point(name: string) {
 }
 
 /** @internal The platform mounts views and the window. */
-export function installModuleUi(this: void, host: PlatformUi | undefined): void {
+export function installModuleUi(this: void, host: PlatformUi | undefined, routes?: FilePages): void {
     platform = host;
+    filePages = routes;
 }
 
 /** The pages modules added to the window, in order. */
 export function modulePages(this: void): ReadonlyRef<readonly ModulePage[]> {
     return pages;
+}
+
+// Reserve the complete set before publishing any contributions. A module can register
+// file routes and dynamic pages in the same activation, in either load order.
+function reservePages(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
+    const paths = ownedArray<string>();
+    const files = ui.window === undefined ? undefined : filePages?.(ui.window);
+    if (files !== undefined) {
+        for (const page of files as OwnedReadonlyArray<{ path: string }>) paths.push(page.path);
+    }
+    const added = ui.pages as OwnedReadonlyArray<ModulePage> | undefined;
+    if (added !== undefined) {
+        for (const page of added) {
+            if (!page.path.startsWith("/")) return fail("Module " + id + ": page path " + page.path + " must start with /");
+            paths.push(page.path);
+        }
+    }
+    if (paths.length === 0) return ok(undefined);
+    const seen = new Set<string>();
+    for (const path of paths) {
+        const previous = seen.has(path) ? id : owners.get(path);
+        if (previous !== undefined) return fail("Module " + id + ": page " + path + " already declared by " + previous);
+        seen.add(path);
+    }
+    const release = scope.onDispose(() => {
+        for (const path of paths) owners.delete(path);
+    });
+    if (!release.ok) return release;
+    for (const path of paths) owners.set(path, id);
+    return ok(undefined);
 }
 
 /** @internal Register a module's extensions and pages, then let the platform mount its views and window. */
@@ -117,6 +151,14 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
     const hasViews = views !== undefined && views.length > 0;
     const hasReplacements = replaces !== undefined && replaces.length > 0;
     if (hasReplacements && !hasViews) return fail("Module " + id + ": replaces requires at least one view");
+
+    if ((hasViews || ui.window !== undefined) && platform === undefined) {
+        return fail("Module " + id + " declares views or a window. Start the addon with startAddon.");
+    }
+    if (ui.pages !== undefined || ui.window !== undefined) {
+        const reserved = reservePages(id, ui, scope);
+        if (!reserved.ok) return reserved;
+    }
 
     const extensions = ui.extensions;
     if (extensions !== undefined) {
@@ -133,11 +175,10 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
             if (!removed.ok) return removed;
         }
     }
-    const added = ui.pages as OwnedReadonlyArray<ModulePage> | undefined;
-    if (added !== undefined && added.length > 0) {
-        for (const page of added) {
-            if (!page.path.startsWith("/")) return fail("Module " + id + ": page path " + page.path + " must start with /");
-        }
+    const definitions = ui.pages as OwnedReadonlyArray<ModulePage> | undefined;
+    if (definitions !== undefined && definitions.length > 0) {
+        // The same module declaration may be re-enabled within one reactive flush.
+        const added = definitions.map(page => ({ path: page.path, title: page.title, component: page.component, order: page.order }));
         const sorted = ownedArray<ModulePage>();
         for (const page of joined(pages.value, added) as OwnedReadonlyArray<ModulePage>) sorted.push(page);
         sorted.sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
@@ -148,8 +189,7 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
         if (!removed.ok) return removed;
     }
     if (!hasViews && ui.window === undefined) return ok(undefined);
-    if (platform === undefined) return fail("Module " + id + " declares views or a window. Start the addon with startAddon.");
-    return platform(id, ui, scope);
+    return platform!(id, ui, scope);
 }
 
 /**
