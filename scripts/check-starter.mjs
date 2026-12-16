@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -34,8 +34,34 @@ const { values } = parseArgs({ args: process.argv.slice(2), options: {
 } });
 const install = ["install", "--no-audit", "--no-fund", ...(values.offline ? ["--offline"] : [])];
 
+// Compare the setup guides with a real init, then check the documented edit and standalone examples.
+function checkFirstRun() {
+    const guide = name => readFileSync(join(root, "docs", name + ".md"), "utf8").replaceAll("\r", "");
+    const source = file => readFileSync(join(project, file), "utf8").replaceAll("\r", "");
+    const snippet = name => guide(name).split("```ts\n")[1].split("```")[0];
+    assert.equal(snippet("configuration").replaceAll("MyAddon", "KumiCheck"), source("kumi.config.ts"));
+    assert.equal(snippet("project-structure"), source("src/app/main.ts"));
+    const service = "src/modules/greeting/services/greeting.service.ts";
+    const edit = snippet("getting-started");
+    const original = edit.replace('"Hey there"', '"Hi"');
+    assert.equal(source(service).split(original).length, 2, "Expected the starter's OPENERS declaration");
+    writeFileSync(join(project, service), source(service).replace(original, edit));
+
+    const examples = guide("best-practices");
+    const files = [...examples.matchAll(/^\*\*`(src\/modules\/[\w/]+\.tsx?)`\*\*\n\n```tsx?\n([^]*?)^```/gm)];
+    assert.equal(files.length, 5, "Expected the message, counter, roster, loop and refresh examples");
+    for (const [, file, code] of files) {
+        const path = join(project, file);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, code, { flag: "wx" });
+    }
+    const store = source("src/modules/greeting/model/greeting.store.ts");
+    assert.ok(store.includes(snippet("best-practices").trim()), "Verify the computed example in its store");
+}
+
 // Apply the documented edits to a clean project. Each step must work before the next one is added.
 function checkReadme() {
+    checkFirstRun();
     const markdown = readFileSync(join(root, "README.md"), "utf8").replaceAll("\r", "");
     const section = markdown.split("## Target health HUD\n")[1]?.split("\n## ")[0];
     assert.ok(section, "README target HUD walkthrough is missing");
@@ -75,6 +101,18 @@ function checkReadme() {
         }
         runNpm(["run", "check"], project);
         runNpm(["run", "build", "--", "--target", values.target], project);
+        if (index === 0) {
+            const output = join(project, "build/addons");
+            const addon = readFileSync(join(output, "KumiCheck/KumiCheck.lua"), "utf8");
+            assert.match(addon, /"Hey there"/, "First-run edit should reach the Lua bundle");
+            const toc = readFileSync(join(output, "KumiCheck_playtime/KumiCheck_playtime.toc"), "utf8");
+            for (const line of ["Dependencies: KumiCheck", "Group: KumiCheck", "X-Kumi-Plugin: playtime"]) {
+                assert.ok(toc.split(/\r?\n/).includes("## " + line), line);
+            }
+            const destination = join(area, "Interface/AddOns");
+            mkdirSync(destination, { recursive: true });
+            runNpm(["run", "link", "--", destination, "--dry-run"], project);
+        }
         if (smoke) run("python", ["-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons")]);
     }
     if (!smoke) console.log("Skipped README Lua smoke runs. Install Python lupa or set KUMI_PYLIBS.");

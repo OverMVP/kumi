@@ -1,5 +1,7 @@
 # Runtime performance
 
+For a code review checklist and worked examples, start with [allocation best practices](best-practices.md).
+
 ## Initial HUD paint
 
 With the default login lifecycle and SDK-owned event dispatcher, Kumi processes pending reactive
@@ -14,28 +16,16 @@ stay asynchronous. Immediate startup and externally provided event dispatchers r
 
 ## Frame jobs
 
-Give `scope.nextTick(job, "Next tick / action slots")` a stable label when the deferred work can be expensive.
-The label travels with the existing callback record. It does not change order, batching or cancellation.
-Use `layoutLabel` on manually mounted native views. Scroll content inherits its owner's label with a suffix.
+Choose the timing before creating a job. For several synchronous requests that should settle after pending reactive updates, use `useNextTick(run, label)` from `@kumi/core`. Call the returned request function when work is needed. Requests made before the callback runs share one execution. The label helps identify the work in a trace.
+
+For work that can wait for a frame budget, register `useFrameJob(run, options)` during component or store setup. The owner releases it on disposal. The scheduler retains its entry between runs. See the [inventory refresh example](best-practices.md#coalesce-repeated-events) for handling a burst of WoW events.
 
 Import `devBuild` from `@kumi/core` and guard trace-only calls and gauge registration with `if (devBuild)`.
 The addon compiler omits the guarded branch in release builds, including plugin entries. Keep diagnostic
 arguments inside the guard. Use bounded slot numbers and fixed categories for `devViewInput(view, slot, kind)`.
 The recorder counts distinct input slots between reactive slices. An input may resolve to an unchanged value.
 
-Use `useFrameJob(run, options)` from `@kumi/core` during component or store setup. The current lifetime owns the job. The scheduler retains its entry between runs.
-
-```ts
-import { useFrameJob } from "@kumi/core";
-import { useEvent } from "@kumi/wow";
-
-export function useInventoryRefresh(read: (this: void) => void) {
-    const refresh = useFrameJob(read, { lane: "normal", label: "Refresh inventory" });
-    useEvent("BAG_UPDATE_DELAYED", refresh.schedule);
-}
-```
-
-Use `useNextTick(run, label)` for several synchronous requests that should settle together after reactive updates. The hook returns a request function. For a native adapter that already has an owner, `bindFrameJob(owner, run, options)` reports registration failures to that owner. It returns undefined if registration fails or the adapter has no owner. An adapter with a synchronous fallback can run it explicitly.
+The frame job handle exposes these methods.
 
 | Call | Effect |
 | --- | --- |

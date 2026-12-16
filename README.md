@@ -221,7 +221,7 @@ Run `npm run check`, rebuild and reload. Select a wounded unit, switch to a full
 
 | Task | Guides and examples |
 | --- | --- |
-| Set up an addon | [Project structure](docs/project-structure.md) · [Configuration](docs/configuration.md) · [Starter source](templates/addon/src/) |
+| Set up an addon | [First launch](docs/getting-started.md) · [Project structure](docs/project-structure.md) · [Configuration](docs/configuration.md) · [Starter source](templates/addon/src/) |
 | Build a control | [Headless UI kit](ui/index.ts) · [JSX components](docs/components.md) · [Button example](templates/addon/src/shared/ui/Button.tsx) |
 | Style and animate a view | [Flexbox](docs/styling.md#flex-and-spacing) · [Grid](docs/styling.md#grid-layout) · [Images and masks](docs/styling.md#gradients-and-image-masks) · [Animation](docs/animation.md) |
 | Share and save state | [Reactive JSX](docs/reactivity-and-hooks.md#bindings-in-jsx) · [Stores](docs/stores.md) · [SavedVariables example](examples/archive.ts) |
@@ -229,7 +229,7 @@ Run `npm run check`, rebuild and reload. Select a wounded unit, switch to a full
 | Navigate settings | [File-based routing](docs/windows-and-pages.md) · [Search](docs/search.md) · [Minimap button](docs/minimap.md) |
 | Organize features | [Modules and services](docs/modules-and-services.md) · [Optional plugins](docs/plugins.md) |
 | Build a combat HUD | [Unit frames, auras and actions](examples/CombatParts.tsx) · [WoW API](docs/wow-api.md) |
-| Control frame cost | [Scheduling](docs/runtime-performance.md) · [Profiler](docs/devtools.md) · [Allocation checks](docs/rules.md#lua-allocation-diagnostics) |
+| Control frame cost | [Allocation best practices](docs/best-practices.md) · [Scheduling](docs/runtime-performance.md) · [Profiler](docs/devtools.md) · [Allocation checks](docs/rules.md#lua-allocation-diagnostics) |
 
 Kumi resolves static structure at build time. Repeated views such as raid frames can share a layout plan while each instance owns its native regions, bindings and cleanup. See [compiler design](docs/compiler.md) and [ownership rules](docs/rules.md#static-structure-and-ownership).
 

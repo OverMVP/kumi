@@ -1,23 +1,40 @@
-# Kumi 1.0 development candidate
+# Migrating to the Kumi 1.0 development candidate
 
-The checkout carries the 1.0.0 version for local installation. Publishing, tagging and updating production projects remain separate decisions.
+This guide describes the checkout. The version in the local package is 1.0.0. Follow the [archive installation](../README.md#quick-start) to try it alongside an existing 0.10 project.
 
 ## Start here
 
-1. [Create a starter](getting-started.md) and [configure it](configuration.md). With an unpublished checkout, run `npm pack` in the SDK and install the archive in the project as a development dependency.
-2. [Understand ownership and updates](reactivity-and-hooks.md). Setup runs once per mounted component. Read changing values inside a binding or a tracked callback. Dispose a scope to retire its listeners and jobs.
-3. [Compose native controls](components.md) and [style them](styling.md). The [public example](../examples/CombatParts.tsx) compiles against the installed package in `npm run check:starter`.
-4. Read [WoW constraints](wow-api.md), [profiling](devtools.md) and [compiler decisions](compiler.md). For exact JSX types follow [IntrinsicProps and NativeProps](../src/elements.ts). For headless parts follow [kumi/ui](../ui/index.ts).
-5. [Stores](stores.md), [plugins](plugins.md) and [modules](modules-and-services.md) own state. Keep styling, gameplay policy and user settings in the addon.
+1. Keep a working build and a backup of your saved settings. Create a fresh starter in a separate directory and compare [configuration](configuration.md), TypeScript aliases and ESLint rules with your project.
+2. Install the same SDK archive in the project you are upgrading. Keep the existing addon and database names. Run `npm run check` from the addon directory to find imports and bindings that need attention.
+3. Rebuild the main addon and its plugins together. Specify `--target forever` or `--target retail` explicitly. [Check both output folders](getting-started.md#check-build-and-run) before changing any links.
 
 ## Migrating from 0.10
 
-- The starter accepts `kumi/ui` and `@kumi/ui`. Existing aliases work. Keep the SDK and its builder together. Run `npm run check` and rebuild every plugin after updating.
-- For a static snapshot read `const initial = active.value` during setup and pass `initial`. For reactive output use `opacity={active.value ? 1 : 0.5}`. An existing explicit getter remains valid. Check [the precise expression subset](reactivity-and-hooks.md#bindings-in-jsx) before removing a getter.
+### Startup and ownership
+
+The [starter entry](../templates/addon/src/app/main.ts) still calls `startAddon(AppModule, { theme })`. If your entry already looks like this, keep it. The SDK now owns the runtime, frame driver and root lifetime.
+
+| If your old code used… | Move the behavior here |
+| --- | --- |
+| `addonRuntime` or a custom `frameDriver` for ordinary startup | Declare the [root module](project-structure.md#start-the-addon) and call `startAddon` once. The result exposes activation through `addon.value.activation` after the success check. |
+| `mountNative` for an addon HUD | Register a component in the owning module’s `views`. The [target HUD](../README.md#target-health-hud) includes the module import and stylesheet. |
+| `withReactiveScope` for event or timer setup | Register hooks inside a store or component setup. Use [frame jobs](runtime-performance.md#frame-jobs) for queued work. |
+| `createStateStore` | Declare a [setup store](stores.md) with `defineStore`, register it in the module's `stores` and call the factory from consumers. Inspect the [greeting store](../templates/addon/src/modules/greeting/model/greeting.store.ts) for actions and persistence. |
+
+A persistence migration depends on your previous keys and saved shape. Keep the store ID and field names when possible. Test a real 0.10 save, change one setting, reload and verify that unrelated fields survived. A successful type check cannot validate a player's existing data.
+
+### Views and bindings
+
+- The starter accepts `kumi/ui` and `@kumi/ui`. For an older project, compare its aliases against [tsconfig.json](../templates/addon/tsconfig.json) before changing imports.
+- Use `opacity={active.value ? 1 : 0.5}` for a live native binding. Reading `const initial = active.value` during setup gives a snapshot. Existing getters remain valid. Check [the expression rules](reactivity-and-hooks.md#bindings-in-jsx) before simplifying them.
+- Move parent-relative placement into [CSS anchors](styling.md#anchoring-a-hud). A native Y of -120 maps to CSS Y of 120px. Keep native frame relationships and protected input geometry in JSX.
 - `actionBindings.icon(state)`, `count`, `label`, `cooldown` and `recharge` feed custom surfaces from the same action state as ActionButton. `actionBindings.key(command, keyText, enabled)` avoids resolving a hidden command. Special buttons can supply their own texture and timer sources. Omit unused parts.
 - `useVirtualList({ items, enabled: () => open.value, rowHeight, visibleRows })` releases the items dependency when closed. While suspended, height is zero and `at` returns undefined. The same physical slots can be rebound after opening.
-- Existing profiles require no SDK schema rewrite. New development snapshots can have a `work` field. Older snapshots can omit it.
-- Public signatures are checked by `npm run check:api` against [the manifest](public-api.json). Regenerate with `node scripts/public-api.mjs --write` after inspecting intended changes. The manifest is a change detector. Runtime semantics, generated client declarations and types reachable only through other packages need independent tests. Deprecate public names with a replacement and a migration example before removal in a subsequent major version. Internal helpers, compiler records and generated names are implementation details.
+- Development trace snapshots can include a `work` field. Readers of older snapshots should allow it to be absent.
+
+## SDK contributor checks
+
+Public signatures are checked by `npm run check:api` against [the manifest](public-api.json). Regenerate with `node scripts/public-api.mjs --write` after inspecting intended changes. The manifest is a change detector. Runtime semantics, generated client declarations and types reachable only through other packages need independent tests. Deprecate public names with a replacement and a migration example before removal in a subsequent major version. Internal helpers, compiler records and generated names are implementation details.
 
 ## Client and ownership matrix
 
