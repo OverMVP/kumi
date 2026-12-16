@@ -85,7 +85,7 @@ Use `formatting: false` with `kumiRules` when Prettier owns layout. Architecture
 
 ## UI layout
 
-Compose UI from focused JSX components. Use adjacent CSS modules for normal flow, alignment, spacing, and sizing. Pass settings-driven dimensions through CSS variables and use CSS insets for overlays within an owned container. Use `anchor` for native frame relationships, secure input geometry, and placement driven by the client.
+Compose UI from focused JSX components. Use adjacent CSS modules for normal flow, alignment, spacing, and sizing. Pass settings-driven dimensions through CSS variables and use CSS insets for overlays within an owned container. Use `-kumi-anchor: top-right -8px 6px` for a parent-relative point. CSS Y grows downwards. Bind configurable points and offsets through CSS variables. Use `anchor` for native frame relationships, secure input geometry, and placement driven by the client.
 
 ## The compiler's TypeScript
 

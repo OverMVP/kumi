@@ -45,6 +45,21 @@ function numeric(kind, unit, accepts, values, alias) {
 
 const length = numeric("length", "px", value => value >= 0);
 const signedLength = numeric("signedLength", "px", () => true);
+const { cssAnchorPoint } = await sdkDataModule(ts, "../src/css-anchor.ts");
+const anchorPoint = { kind: "anchorPoint", parse: cssAnchorPoint };
+const anchorConflict = /^(?:position|inset|top|right|bottom|left|transform|margin(?:-.*)?)$/;
+
+// Validate the grammar in the editor even when the file imports its variable defaults.
+export function parseAnchor(source) {
+    const [point, x, y, extra] = pieces(source);
+    if ((!cssAnchorPoint(point) && !reference.test(point)) || extra !== undefined || (x === undefined) !== (y === undefined))
+        throw new Error("Expected -kumi-anchor: <point> [<x> <y>] (for example center 0 120px)");
+    for (const offset of [x, y]) {
+        if (offset !== undefined && signedLength.parse(offset) === undefined && !reference.test(offset) && !arithmetic.test(offset))
+            throw new Error("Anchor offsets require px, zero or a CSS length variable");
+    }
+    return { point, x, y };
+}
 const positiveLength = numeric("positiveLength", "px", value => value > 0);
 const percent = new RegExp(`^${decimal}%$`);
 const insetLength = { ...signedLength, kind: "insetLength", parse: value =>
@@ -375,6 +390,19 @@ export function compileCssDeclarations(declarations, {
     }
 
     function declare(property, source) {
+        if (property === "-kumi-anchor") {
+            const { point, x, y } = parseAnchor(source);
+            const at = bind(point, anchorPoint, tokens);
+            if (!at) return false;
+            write(["anchor", "point"], at);
+            if (x === undefined) return true;
+            const horizontal = bind(x, signedLength, tokens), vertical = bind(y, signedLength, tokens);
+            if (!horizontal || !vertical) return false;
+            write(["anchor", "x"], horizontal);
+            // CSS grows downwards. SetPoint and the cached fallback use native Y.
+            write(["anchor", "y"], { ...vertical, kind: "anchorY", value: -vertical.value || 0 });
+            return true;
+        }
         if (property === "background-image") {
             const layers = argumentsOf("layers(" + source + ")", "layers");
             if (layers && layers.length > 1) {
@@ -621,6 +649,11 @@ export function compileCssDeclarations(declarations, {
         if (!invertedPixels && !invertedPercent) continue;
         const unit = invertedPixels ? "px" : "";
         throw declarationError(bounds.get(`max-${axis}`), `min-${axis} (${min}${unit}) exceeds max-${axis} (${max}${unit})`);
+    }
+    if (output.anchor) {
+        const conflict = declarations.find(field => anchorConflict.test(field.prop)
+            && !(field.prop === "position" && output.position === "absolute"));
+        if (conflict) throw declarationError(conflict, `Cannot combine -kumi-anchor with ${conflict.prop}`);
     }
     if (centered) {
         if (output.position !== "absolute" || output.top !== "50%" || output.left !== "50%"

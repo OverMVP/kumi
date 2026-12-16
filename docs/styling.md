@@ -55,7 +55,7 @@ For an existing project's `tsconfig.json`, enable `allowArbitraryExtensions` and
 | Group | Properties |
 | --- | --- |
 | Box | `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`, `aspect-ratio`, `margin`, `padding`, `opacity`, `z-index` |
-| Position | `position: absolute`, `inset`, `top`, `right`, `bottom`, `left` |
+| Position | [`-kumi-anchor`](#anchoring-a-hud), `position: absolute`, `inset`, `top`, `right`, `bottom`, `left` |
 | Shared layout | `gap`, `row-gap`, `column-gap`, `justify-content`, `align-content`, `align-items`, `align-self`, `order` |
 | Flex layout | `display: flex`, `flex-flow`, `flex-direction`, `flex-wrap`, `flex`, `flex-grow`, `flex-shrink`, `flex-basis` |
 | Grid layout | `display: grid`, `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-area`, `grid-auto-rows`, `grid-column`, `grid-row`, `justify-items`, `justify-self`, `place-items`, `place-self` |
@@ -88,6 +88,61 @@ Square fills and `1px` borders use solid paint across the whole box. For wider s
 On an unprotected frame, a uniform `1px` border with an explicit radius can use a host-provided outline that is one physical pixel thick. Its color can come from a CSS variable or a state. Hosts can pass `resolveBorderOutline` and `resolveBorderFill` to `createRoundedTextures` to seat the rounded fill, background image and outline on the same pixel grid. Background gradients and textures share a positive radius through a sliced mask unless the style supplies its own `mask-image`. An exact sliced fill from `resolveBorderFill` also supports CSS masks and solid fills for a positive integer radius, including radii without a legacy Round texture.
 
 To opt a square border into physical-pixel rendering, declare `border-radius: 0` and supply outline art with a one-texel opaque perimeter and a transparent center. Kumi slices the outermost texel on each side. The square fill and background paint directly to the frame edges. When outline art is unavailable, square borders use solid bands.
+
+## Anchoring a HUD
+
+Use `-kumi-anchor: <point> [<x> <y>]` to align the same point on a region and its parent. The region sits outside the parent's flex or grid flow. Its children can still use either layout. To stretch between opposite edges, use `position: absolute` with `inset`.
+
+| Left | Center | Right |
+| --- | --- | --- |
+| `top-left` | `top` | `top-right` |
+| `left` | `center` | `right` |
+| `bottom-left` | `bottom` | `bottom-right` |
+
+Offsets use CSS coordinates. Positive X moves right and positive Y moves down. Use two pixel lengths, or omit both to align the points exactly. Zero needs no unit. For example, `-kumi-anchor: top-right -8px 6px` places a badge 8 units inside the right edge and 6 below the top. Kumi converts Y to native coordinates.
+
+The following component takes its position from a settings model. Pass refs or computed values to move it while it is visible. The same class can serve several instances with different offsets.
+
+**`src/modules/target/ui/TargetBadge.module.css`**
+
+```css
+.badge {
+    -kumi-anchor: var(--badge-point, center) var(--badge-x, 0px) var(--badge-y, 120px);
+    width: 96px;
+    height: 24px;
+}
+```
+
+**`src/modules/target/ui/TargetBadge.tsx`**
+
+```tsx
+import { derived } from "@kumi/core";
+import type { ReadonlyRef } from "@kumi/state";
+import styles from "./TargetBadge.module.css";
+
+interface BadgeProps {
+    point: ReadonlyRef<"center" | "top" | "bottom">;
+    x: ReadonlyRef<number>;
+    y: ReadonlyRef<number>;
+}
+
+export function TargetBadge({ point, x, y }: BadgeProps) {
+    return (
+        <div
+            className={styles.badge}
+            cssVars={{
+                "--badge-point": point,
+                "--badge-x": derived(() => x.value + "px"),
+                "--badge-y": derived(() => y.value + "px"),
+            }}
+        >
+            <span>Target</span>
+        </div>
+    );
+}
+```
+
+Use a token default or an inline fallback for every variable. Place the rule on the element's base class. The compiler rejects competing insets, transforms and margins in the same rule. A JSX `anchor` takes precedence for native placement, including secure input and client-controlled geometry. Its Y axis points up.
 
 ## Responsive lengths
 

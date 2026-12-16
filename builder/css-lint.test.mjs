@@ -2,6 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cssDiagnostics, cssLint } from "./css-lint.mjs";
 
+test("checks anchor points and offset grammar without resolving project tokens", () => {
+    assert.deepEqual(cssDiagnostics(".hud { -kumi-anchor: center var(--x, 0px) var(--y); }"), []);
+    for (const value of ["top-left 2px", "wrong", "center 0 2%"])
+        assert.equal(cssDiagnostics(".hud { -kumi-anchor: " + value + "; }").length, 1);
+});
+
 test("the editor marks every unsupported name in the original document", () => {
     const css = ".card { width: 40px; cursor: help; }\r\n.card:hover { width: 2px; }\n" +
         ".card::before { content: ''; filter: none; } @keyframes pulse { from { height: 4px; } }" +
