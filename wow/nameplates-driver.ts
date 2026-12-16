@@ -18,6 +18,7 @@ import { protect } from "./protect";
 import { parkNameplateVisual } from "./reparent-frame";
 import { normalizeDriverInteger, resolveNameplatesDriverConfig, type NameplatesDriverConfig } from "./nameplates-driver-config";
 import { createNameplateRecovery } from "./nameplates-driver-recovery";
+import { applyIdentity, aliasUnit, notifyTarget } from "./nameplates-driver-identity";
 
 export interface NameplatesDriverSlot<Identity> {
     readonly index: number;
@@ -50,7 +51,7 @@ export interface NameplatesDriverAdapter<Identity, Slot extends NameplatesDriver
     onRestrictionsChanged?(this: void): void;
 }
 
-interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number; hiddenSince?: number; stacking?: boolean }
+export interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number; hiddenSince?: number; stacking?: boolean }
 interface Candidate<Identity> {
     readonly host: NativeNameplate;
     readonly identity: Identity;
@@ -802,14 +803,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     }
 
     function updateIdentity(unit: string, plate: ActivePlate<Slot>): void {
-        const identity = adapter.readIdentity(unit);
-        if (!identity.ok) return;
-        const excluded = adapter.exclusion?.(identity.value);
-        if (excluded === undefined) {
-            plate.slot.identity.value = identity.value;
-            setupStacking(plate);
-            return;
-        }
+        const excluded = applyIdentity(adapter, unit, plate, setupStacking);
+        if (excluded === undefined) return;
         lastFallback = { unit, reason: excluded };
         const released = release(unit);
         if (!released.ok) scope?.nextTick(() => released);
@@ -957,33 +952,16 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     useEvent("CVAR_UPDATE", name => {
         if (typeof name === "string" && name.toLowerCase().startsWith("nameplate")) refreshStockLayout();
     });
-    function aliasUnit(alias: "target" | "focus", previous?: string): string | undefined {
-        const base = protect(() => reveal(api.C_NamePlate.GetNamePlateForUnit(alias, false)) as Frame | undefined);
-        const owner = base.ok && base.value !== undefined ? baseOwners.get(base.value) : undefined;
-        if (owner !== undefined && !pendingRemovals.has(owner) && nameplateMatches(owner, alias)) return owner;
-        const host = nameplateHost(alias);
-        if (host.ok) return host.value.unit;
-        if (previous !== undefined && nameplateMatches(previous, alias)) return previous;
-    }
-
     function updateTarget(this: void) {
         if (!applied) return;
         const previous = target;
-        target = aliasUnit("target", previous);
+        target = aliasUnit(baseOwners, pendingRemovals, "target", previous);
         if (target === previous) return;
-        const onTargetChanged = adapter.onTargetChanged;
-        if (onTargetChanged === undefined) return;
-        const old = previous === undefined ? undefined : active.get(previous);
-        const next = target === undefined ? undefined : active.get(target);
-        if (old === undefined && next === undefined) return;
-        batch(() => {
-            if (old !== undefined) onTargetChanged(old.slot, false);
-            if (next !== undefined) onTargetChanged(next.slot, true);
-        });
+        notifyTarget(active, previous, target, adapter.onTargetChanged);
     }
 
     function updateFocus(this: void) {
-        if (applied) focus = aliasUnit("focus", focus);
+        if (applied) focus = aliasUnit(baseOwners, pendingRemovals, "focus", focus);
     }
 
     useEvent("PLAYER_TARGET_CHANGED", updateTarget);
