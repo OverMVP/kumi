@@ -6,16 +6,29 @@ A World of Warcraft addon built with [Kumi](https://github.com/OverMVP/kumi): Ty
 
 ## Commands
 
-```powershell
+Set `KUMI_WOW_DOCS` to the folder containing your WoW API documentation export. Choose the command for your shell and adjust the path.
+
+| Shell | Example |
+| --- | --- |
+| Windows · PowerShell | `$env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"` |
+| macOS · zsh or Bash | `export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"` |
+
+Run these commands from the addon directory. Use `--target retail` for Retail.
+
+```sh
 npm install
-npm run format                     # format TS/TSX, CSS/SCSS, JSON and tooling
-npm run format:check               # check formatting without writing
-npm run check                      # types, styles, routes, project rules and formatting
-npm run build -- --target forever  # or --target retail
-npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
+npm run check
+npm run build -- --target forever
 ```
 
-`check` and `build` need the WoW API documentation export in `KUMI_WOW_DOCS`. Link once; after that `npm run build` and `/reload` in the game.
+Link the build once to your client's existing `Interface/AddOns` folder. Adjust the installation path and use `_retail_` for Retail. After each rebuild, type `/reload` in the game.
+
+| Platform | Example command for Forever |
+| --- | --- |
+| Windows | `npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"` |
+| macOS | `npm run link -- "/Applications/World of Warcraft/_forever_/Interface/AddOns"` |
+
+Use `npm run format` to format source files and `npm run format:check` to check them without writing.
 
 Prettier is pinned locally. `.prettierrc.json` uses four spaces, double quotes, a 120-column target and LF line endings. `.prettierignore` excludes generated output and design/docs. VS Code settings enable formatting on save for supported code files. ESLint keeps semantic rules; Prettier owns layout. `kumi check` also runs the read-only formatting gate when `.prettierrc.json` is present.
 
@@ -47,7 +60,7 @@ Code in a feature depends in one direction: `ui/widgets → model → services �
 | Add saved state | the feature's store in `model/`, add the field to `persist.pick` |
 | Add a control | `src/shared/ui`, then use it in a widget |
 | Add a window page | `src/app/routes/(window)/<name>/page.tsx`, rendering a widget |
-| Add a panel on screen | a widget, listed in the module's `views` |
+| Add a panel on screen | Register a component from `ui/` in the module's `views`. Use `widgets/` for panels composed of several feature components. |
 | Add a plugin | a module under `src/modules`, listed in `plugins` in `kumi.config.ts` |
 
 ## Learn more

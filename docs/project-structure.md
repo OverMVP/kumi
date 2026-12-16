@@ -47,6 +47,8 @@ ui/, widgets/  →  model/  →  services/  →  api/  →  @kumi/wow
 | `ui/` | Components that show data and report clicks. | `model/`, `shared/` |
 | `widgets/` | Screens built from the feature's components, such as a HUD panel or a page. | `ui/`, `model/`, `shared/` |
 
+A module can register a component from `ui/` directly in `views`, as in the [target HUD](../README.md#target-health-hud). Add `widgets/` when several feature components come together to form a panel or page.
+
 A component never calls WoW or a service directly: it calls a store action, the store calls a service, and the service calls `api/`. This keeps every piece easy to read and easy to test.
 
 `npm run check` enforces these rules with ESLint. See [Rules](rules.md).

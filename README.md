@@ -14,16 +14,30 @@ The SDK includes a headless UI kit, a state manager, a file-based router, forms 
 
 ## Quick start
 
-Install **Node.js 24+** and **Rust with Cargo**. Set `KUMI_WOW_DOCS` to the [Blizzard API documentation export](docs/getting-started.md#what-you-need) for your client. Kumi uses it to generate types for functions and events.
+You can develop addons on **Windows** or **macOS**. Install **Node.js 24+** and **Rust with Cargo**. In the terminal you use for builds, set `KUMI_WOW_DOCS` to your client's [Blizzard API documentation export](docs/getting-started.md#what-you-need). Kumi uses it to generate types for functions and events.
 
-This branch contains the **1.0 development candidate**. To follow the example with the same SDK, run these commands from the repository root in PowerShell.
+This branch contains the **1.0 development candidate**. Start in the repository root, choose the block for your shell and adjust the example path.
+
+**Windows · PowerShell**
 
 ```powershell
 $env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
-$package = (Resolve-Path (npm pack --silent)).Path
+$archive = (Resolve-Path (npm pack --silent)).Path
+```
+
+**macOS · zsh or Bash**
+
+```sh
+export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
+archive="$PWD/$(npm pack --silent)"
+```
+
+In the same terminal, create the addon next to the SDK checkout and install the archive you just built. All remaining commands work in PowerShell, zsh and Bash.
+
+```sh
 node scripts/kumi-cli.mjs init ../MyAddon
-Set-Location ../MyAddon
-npm pkg set "devDependencies.@overmvp/kumi=file:$package"
+cd ../MyAddon
+npm pkg set "devDependencies.@overmvp/kumi=file:$archive"
 npm install
 ```
 
@@ -32,30 +46,39 @@ npm install
 
 Use these commands instead of packing the checkout. The [published version](https://www.npmjs.com/package/@overmvp/kumi) may have a different starter or API. Keep the same `KUMI_WOW_DOCS` setting.
 
-```powershell
+```sh
 npx --yes @overmvp/kumi init MyAddon
-Set-Location MyAddon
+cd MyAddon
 npm install
 ```
+
 </details>
 
-From the addon directory, check the project, build it and link the output to the client once.
+From the addon directory, check the project and build for your client. Use `--target retail` for Retail or `--target forever` for Forever.
 
-```powershell
+```sh
 npm run check
 npm run build -- --target forever
-npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
 ```
 
-For Retail, use `--target retail` and your `_retail_/Interface/AddOns` directory. Start WoW, enable **MyAddon** and enter `/myaddon` to open the starter window. After editing a file, rebuild and run `/reload` in the game.
+Link the build once to your client's existing `Interface/AddOns` directory. Adjust the installation path and use `_retail_` for Retail.
+
+| Platform | Example command for Forever |
+| --- | --- |
+| Windows | `npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"` |
+| macOS | `npm run link -- "/Applications/World of Warcraft/_forever_/Interface/AddOns"` |
+
+Start WoW, enable **MyAddon** and enter `/myaddon` to open the starter window. After editing a file, rebuild and run `/reload` in the game.
 
 ## Target health HUD
 
-Add a small target display to the starter in three steps. All new files live in `src/modules/target/`. The module registers the view, the widget reads unit data, and the CSS module controls its layout.
+Add a small target display to the starter in three steps. The module registers a single component from `ui/`. The component reads unit data and its CSS module controls layout.
 
 ### 1. Register a view
 
-Create **`widgets/TargetHud.module.css`** and **`widgets/TargetHud.tsx`**. Start with a label that stays visible even when you have no target.
+Start with a label that stays visible even when you have no target. Create the following three files.
+
+**`src/modules/target/ui/TargetHud.module.css`**
 
 ```css
 .hud {
@@ -63,6 +86,8 @@ Create **`widgets/TargetHud.module.css`** and **`widgets/TargetHud.tsx`**. Start
     height: 32px;
 }
 ```
+
+**`src/modules/target/ui/TargetHud.tsx`**
 
 ```tsx
 import styles from "./TargetHud.module.css";
@@ -76,11 +101,11 @@ export function TargetHud() {
 }
 ```
 
-Create **`target.module.ts`** alongside the `widgets` directory.
+**`src/modules/target/target.module.ts`**
 
 ```ts
 import { Module, ModuleType } from "@kumi/core";
-import { TargetHud } from "./widgets/TargetHud";
+import { TargetHud } from "./ui/TargetHud";
 
 @Module({
     id: "target",
@@ -94,21 +119,31 @@ export class TargetModule extends ModuleType {}
 
 `combatUpdates: true` lets an existing view update its own visuals in combat. Keep [protected input and borrowed frames](docs/modules-and-services.md#updating-a-visual-hud-during-combat) in a separate view.
 
-Apply these changes to [`src/app/app.module.ts`](templates/addon/src/app/app.module.ts). Rebuild and reload. The label appears at the center of the screen.
+Import the new module in the [starter's root module](templates/addon/src/app/app.module.ts).
+
+**`src/app/app.module.ts`**
 
 ```diff
  import { GreetingModule } from "../modules/greeting/greeting.module";
 +import { TargetModule } from "../modules/target/target.module";
 ```
 
+Add it to the same module's `imports` array.
+
+**`src/app/app.module.ts`**
+
 ```diff
 -    imports: [GreetingModule],
 +    imports: [GreetingModule, TargetModule],
 ```
 
+Rebuild and reload. Kumi centers the view on the screen by default.
+
 ### 2. Bind the target
 
-Replace **`widgets/TargetHud.tsx`** with the following code.
+Replace the static label with a percentage that follows the current target.
+
+**`src/modules/target/ui/TargetHud.tsx`**
 
 ```tsx
 import { UnitHealthText, useUnit } from "kumi/ui";
@@ -118,20 +153,21 @@ export function TargetHud() {
     const target = useUnit("target");
 
     return (
-        <div className={styles.hud} anchor={{ point: "CENTER", y: -120 }} shown={target.visible}>
+        <div className={styles.hud} shown={target.visible}>
             <UnitHealthText unit={target} format="percent" />
         </div>
     );
 }
 ```
 
-- **Placement.** The root view is anchored to `UIParent`. The two center points align, then `y: -120` moves the HUD down by 120 UI units. Use CSS for the layout inside that frame.
 - **Visibility.** `useUnit("target")` tracks the selected unit. Clearing the target sets `target.visible` to false and hides the entire view.
 - **Health.** [`UnitHealthText`](docs/wow-api.md#headless-unit-health) uses the client's percentage formatting. Addon Lua can display restricted combat values without performing arithmetic on them.
 
 ### 3. Add a health bar
 
-Replace **`widgets/TargetHud.module.css`**. The label reserves 48 pixels so switching between 9% and 100% leaves the bar the same width. The [starter theme](templates/addon/src/shared/styles/tokens.css) supplies both color tokens.
+Replace the styles. The label reserves 48 pixels so switching between 9% and 100% leaves the bar the same width. The [starter theme](templates/addon/src/shared/styles/tokens.css) supplies both color tokens.
+
+**`src/modules/target/ui/TargetHud.module.css`**
 
 ```css
 .hud {
@@ -158,7 +194,9 @@ Replace **`widgets/TargetHud.module.css`**. The label reserves 48 pixels so swit
 }
 ```
 
-Replace **`widgets/TargetHud.tsx`**. Both components use the same unit model and share its event subscriptions.
+Update the component to render the bar and label together. Both use the same unit model and share its event subscriptions.
+
+**`src/modules/target/ui/TargetHud.tsx`**
 
 ```tsx
 import { UnitHealth, UnitHealthText, useUnit } from "kumi/ui";
@@ -168,7 +206,7 @@ export function TargetHud() {
     const target = useUnit("target");
 
     return (
-        <div className={styles.hud} anchor={{ point: "CENTER", y: -120 }} shown={target.visible}>
+        <div className={styles.hud} shown={target.visible}>
             <UnitHealth className={styles.bar} unit={target} smooth />
             <UnitHealthText className={styles.label} unit={target} format="percent" />
         </div>
