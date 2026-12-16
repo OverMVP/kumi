@@ -1,6 +1,5 @@
 import type { Result } from "@kumi/core";
-import type { StateStore } from "@kumi/state";
-import { useForm, type FormIssue } from "@kumi/form";
+import { useForm, type FormIssue, type FormValueStore } from "@kumi/form";
 
 const { formState } = useForm({
     defaultValues: {
@@ -32,7 +31,7 @@ interface ArenaSettings {
     portrait: boolean;
 }
 
-declare const arena: StateStore<ArenaSettings>;
+declare const arena: FormValueStore<ArenaSettings>;
 const arenaForm = useForm({
     defaultValues: { width: 180, portrait: true },
     values: arena,
