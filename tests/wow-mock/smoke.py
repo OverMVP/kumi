@@ -100,4 +100,4 @@ if errors:
     print("ERRORS: " + errors)
 unknown = lua.eval("function() local names = {} for name, count in pairs(MOCK_UNKNOWN) do names[#names + 1] = name .. '=' .. count end table.sort(names) return table.concat(names, ' ') end")()
 print("unknown mock methods: " + (unknown or ""))
-sys.exit(1 if failed else 0)
+sys.exit(1 if failed or unknown else 0)

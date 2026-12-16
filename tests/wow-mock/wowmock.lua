@@ -16,11 +16,22 @@ Object.__index = function(self, key)
     if type(key) ~= "string" or not key:match("^[A-Z]") or key:match("^OD") or key:match("^MET") then return nil end
     -- Strict (V4): only the game's own widget methods (strict_methods.txt) answer; anything else is nil, as in the game.
     if MOCK_STRICT_METHODS and not MOCK_STRICT_METHODS[key] then return nil end
-    -- Unknown methods are no-ops returning nil, recorded for inspection.
-    MOCK_UNKNOWN[key] = (MOCK_UNKNOWN[key] or 0) + 1
-    return function() end
+    -- Looking up a method is not a call. Count only invocations.
+    return function() MOCK_UNKNOWN[key] = (MOCK_UNKNOWN[key] or 0) + 1 end
 end
 MOCK_UNKNOWN = {}
+function Object:IsRectValid()
+    local x, y, w, h = self:GetRect()
+    return x ~= nil and y ~= nil and w ~= nil and h ~= nil and w > 0 and h > 0
+end
+function Object:RegisterForDrag(...) self._dragButtons = { ... } end
+function Object:SetClampedToScreen(value) self._clamped = value end
+function Object:SetIgnoreParentScale(value) self._ignoreParentScale = value end
+function Object:SetShadowOffset(x, y) self._shadowOffset = { x, y } end
+function Object:SetSnapToPixelGrid(value) self._snapToPixelGrid = value end
+function Object:SetTexelSnappingBias(value) self._texelBias = value end
+function Object:SetTextureSliceMargins(...) self._sliceMargins = { ... } end
+function Object:SetTextureSliceMode(mode) self._sliceMode = mode end
 MOCK_TIMERS = {}
 MOCK_EVENT_FRAMES = {}
 
@@ -836,6 +847,7 @@ local SIDES = { TOPLEFT = { "L", "T" }, TOP = { "C", "T" }, TOPRIGHT = { "R", "T
     BOTTOMRIGHT = { "R", "B" } }
 local function Effective(o, depth)
     local scale = rawget(o, "_scale") or 1
+    if rawget(o, "_ignoreParentScale") then return scale end
     local parent = rawget(o, "_parent")
     if type(parent) == "table" and parent ~= o and depth < 40 then return scale * Effective(parent, depth + 1) end
     return scale

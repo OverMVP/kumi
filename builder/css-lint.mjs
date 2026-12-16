@@ -1,3 +1,6 @@
+import { pathToFileURL } from "node:url";
+import { compileString, Exception } from "sass";
+import { SourceMapConsumer } from "source-map-js";
 import postcss from "postcss";
 import { compileCssDeclarations, UnsupportedProperty } from "./css-v1.mjs";
 import { readMotion, track } from "./css-motion.mjs";
@@ -17,16 +20,38 @@ function supported(prop, known) {
     return true;
 }
 
-export function cssDiagnostics(text) {
+function sourceSheet(text, filePath) {
+    if (!filePath?.endsWith(".scss")) return { css: text };
+    const url = pathToFileURL(filePath);
+    const { css, sourceMap } = compileString(text, { url, sourceMap: true });
+    const map = new SourceMapConsumer(sourceMap);
+    const starts = [0];
+    for (const match of text.matchAll(/\r\n?|\n/g)) starts.push(match.index + match[0].length);
+    return {
+        css,
+        offset({ line, column }) {
+            const original = map.originalPositionFor({ line, column: column - 1 });
+            // Imported partials have their own editor locations.
+            if (original.source !== url.href || original.line === null) return;
+            return starts[original.line - 1] + original.column;
+        },
+    };
+}
+
+export function cssDiagnostics(text, filePath) {
+    const sheet = sourceSheet(text, filePath);
     const issues = [];
     const known = new Set(["transform", "animation", "transition", "composes"]);
-    const root = postcss.parse(text);
+    const root = postcss.parse(sheet.css);
     root.walkDecls(field => {
         const { prop, parent } = field;
         const at = parent.parent;
         function report(message) {
-            const start = field.source.start.offset;
-            issues.push({ start, end: start + prop.length, message });
+            const start = sheet.offset ? sheet.offset(field.source.start) : field.source.start.offset;
+            if (start === undefined) return;
+            const end = start + (text.startsWith(prop, start) ? prop.length : 1);
+            if (sheet.offset && issues.some(issue => issue.start === start && issue.message === message)) return;
+            issues.push({ start, end, message });
         }
         if (parent.name === "font-face") {
             if (!["font-family", "src", "font-weight"].includes(prop)) report("Unsupported font descriptor " + prop);
@@ -57,13 +82,17 @@ export function cssDiagnostics(text) {
     return issues;
 }
 
-// A CSS-only flat-config entry. ESLint owns source locations and editor diagnostics.
+// ESLint owns source locations and editor diagnostics.
 const parser = {
     meta: { name: "kumi-css" },
-    parseForESLint(text) {
+    parseForESLint(text, options) {
         let diagnostics;
-        try { diagnostics = cssDiagnostics(text); }
+        try { diagnostics = cssDiagnostics(text, options?.filePath); }
         catch (error) {
+            if (error instanceof Exception) {
+                const { line, column } = error.span.start;
+                throw Object.assign(new SyntaxError(error.sassMessage), { lineNumber: line + 1, column: column + 1 });
+            }
             if (error.name !== "CssSyntaxError") throw error;
             throw Object.assign(new SyntaxError(error.reason), { lineNumber: error.line, column: error.column });
         }
@@ -89,7 +118,7 @@ const supportedProperty = {
 };
 
 export const cssLint = {
-    files: ["src/**/*.module.css"],
+    files: ["src/**/*.module.css", "src/**/*.module.scss"],
     languageOptions: { parser },
     plugins: { "kumi-css": { rules: { "supported-property": supportedProperty } } },
     rules: { "kumi-css/supported-property": "error" },
