@@ -6,6 +6,10 @@ import type { FrameWork, SchedulingPolicy } from "./scheduling";
 import { ownedMap, type OwnedMap } from "./owned-collections";
 import type { StartupFrames } from "./startup";
 import type { Cancel, Clock } from "./scheduler";
+import {
+    type Entry, nonnegative, type FairShare, desiredFinish, laneFor, rank, assignOwner,
+    startupPaintBudgetMs,
+} from "./frame-policy";
 
 export type FrameLane = "user" | "normal" | "idle";
 export type FrameKey = string | number | boolean | object;
@@ -106,43 +110,11 @@ export interface FrameScheduler {
     inspect(this: void): FrameDiagnostics;
 }
 
-// Only opted-in jobs add fields beyond the eight original queue links and values.
-interface Entry {
-    owner?: FairShare;
-    targetMs?: number;
-    pending?: FrameJobOptions["pending"];
-    key: FrameKey;
-    run: FrameJob;
-    lane: FrameLane;
-    label: string;
-    queuedAt: number;
-    /** Queue position while queued, `running` while it runs, `idle` for a retained entry between runs. */
-    order: number;
-    previous: Entry | undefined;
-    next: Entry | undefined;
-}
-
-interface FairShare {
-    readonly weight: number;
-    scan: number;
-    pass: number;
-    spent: number;
-}
-
-function laneFor(options?: FrameJobOptions): FrameLane {
-    const priority = options?.work?.priority;
-    if (priority === "urgent") return "user";
-    if (priority === "background") return "idle";
-    return priority ?? options?.lane ?? "normal";
-}
-
 const running = 0;
 const idle = -1;
-const startupPaintBudgetMs = 500;
 
-interface Queue { head?: Entry; tail?: Entry }
 const lanes: readonly FrameLane[] = ["user", "normal", "idle"];
-const rank: Record<FrameLane, number> = { user: 1, normal: 2, idle: 3 };
+interface Queue { head?: Entry; tail?: Entry }
 
 interface FrameStatistics { ran: number; batched: number; sliced: number; deferred: number; worstMs: number }
 interface FrameDiagnostics {
@@ -156,10 +128,6 @@ function statistics(): FrameStatistics { return { ran: 0, batched: 0, sliced: 0,
 function snapshotStatistics(stats: FrameStatistics): FrameStatistics {
     const { ran, batched, sliced, deferred, worstMs } = stats;
     return { ran, batched, sliced, deferred, worstMs };
-}
-
-function nonnegative(value: number | undefined, fallback: number) {
-    return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback;
 }
 
 export function createFrameDriver(clock: Clock, timing: FrameTiming = {}): FrameDriver {
@@ -338,23 +306,6 @@ export function createFrameScheduler(
         current.deferred = 0;
         current.worstMs = 0;
         secondStart = time;
-    }
-
-    function assignOwner(entry: Entry, policy: SchedulingPolicy, options: FrameJobOptions) {
-        owners ??= ownedMap<SchedulingPolicy, FairShare>();
-        let owner = owners.get(policy);
-        if (owner === undefined) {
-            const weight = policy.weight;
-            owner = { weight: weight !== undefined && weight > 0 ? weight : 1, scan: 0, pass: 0, spent: 0 };
-            owners.set(policy, owner);
-        }
-        entry.owner = owner;
-        entry.targetMs = options.work?.targetMs;
-        entry.pending = options.pending;
-    }
-
-    function desiredFinish(entry: Entry) {
-        return entry.targetMs === undefined ? Infinity : (entry.pending?.since ?? entry.queuedAt) + entry.targetMs;
     }
 
     // A missed turn takes precedence over new work. Otherwise choose the earliest
@@ -539,7 +490,10 @@ export function createFrameScheduler(
             const entry: Entry = {
                 key, run, lane, label: options?.label ?? "Frame job", queuedAt: now(), order: 0, previous: undefined, next: undefined,
             };
-            if (options?.scheduling !== undefined) assignOwner(entry, options.scheduling, options);
+            if (options?.scheduling !== undefined) {
+                owners ??= ownedMap<SchedulingPolicy, FairShare>();
+                assignOwner(owners, entry, options.scheduling, options);
+            }
             // A job queued while its previous entry runs replaces that entry, which then finishes uncounted.
             if (pending === undefined) live++;
             byKey.set(key, entry);
