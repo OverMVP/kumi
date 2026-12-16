@@ -279,7 +279,7 @@ export function resumeTracking(this: void, previous: Subscriber | undefined): vo
     activeSub = previous;
 }
 
-/** @internal Keep side effects from subscribing the caller to incidental reads. */
+/** Run a callback without subscribing the caller to incidental reads. Tracking resumes even if the callback fails. */
 export function runUntracked<T>(this: void, read: (this: void) => T, protect: Protect): Result<T> {
     const previous = activeSub;
     activeSub = undefined;

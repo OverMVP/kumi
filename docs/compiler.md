@@ -2,6 +2,17 @@
 
 This page is for people working on Kumi itself.
 
+The API check follows referenced declarations from each public entry in the SDK tsconfig. The `#compiler` section tracks generated imports separately. Review changes before explicitly updating the snapshot.
+
+New projects map `@kumi/translate` and `@kumi/validate` automatically. Existing projects can copy these entries into `compilerOptions.paths` in tsconfig.json.
+
+```json
+{
+  "@kumi/translate": ["./node_modules/@overmvp/kumi/translate/index.ts"],
+  "@kumi/validate": ["./node_modules/@overmvp/kumi/validate/index.ts"]
+}
+```
+
 Lua strings use byte offsets. The string methods `trim()` and `trimEnd()` recognize whole UTF-8 whitespace sequences. The validator `v.string().min(n)` counts Unicode code points, so a Cyrillic letter or a single emoji such as 🐱 counts as one. A base letter and a combining accent count as two.
 
 The Lua backend delegates general array sorting to `table.sort`. Equal entries may change order. Window pages use a separate stable ordering rule.
