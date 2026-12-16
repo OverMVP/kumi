@@ -1,14 +1,14 @@
 # Getting started
 
-This guide takes you from an empty folder to an addon running in the game.
+Build **MyAddon**, open its settings in WoW and change the message on its HUD. The starter includes a working plugin, so you can also check how Kumi packages optional features.
 
 ## What you need
 
-- **Node.js 24** or newer.
-- **Rust with Cargo.** Kumi builds its compiler the first time you build.
-- **The WoW API documentation export.** Kumi reads Blizzard's API documentation to generate types for functions and events.
+- Node.js 24 or newer with npm.
+- Rust with Cargo. The first check can take longer because Cargo builds the compiler.
+- An API documentation export from the WoW client you develop for. Look for `Blizzard_APIDocumentationGenerated.toc`. Kumi reads the generated Lua files alongside it to type game functions and events.
 
-Set `KUMI_WOW_DOCS` in the terminal you build from. Replace the example path with the folder containing your export. Set it again in each new terminal session or add it to your shell profile.
+Set `KUMI_WOW_DOCS` in the terminal you use for the build. Point it at the directory containing the TOC or the export root that contains `Interface/AddOns/Blizzard_APIDocumentationGenerated/`. Adjust the example path. The setting lasts for this terminal session.
 
 **Windows · PowerShell**
 
@@ -24,7 +24,10 @@ export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
 
 ## Create the project
 
-For the local 1.0 development candidate, follow the [README quick start](../README.md#quick-start). To use the published version, run the following commands on either platform.
+Choose one source for the SDK and the project template.
+
+- **Local 1.0 candidate.** Follow the [quick start](../README.md#quick-start) through `npm install`. The archive contains the SDK and compiler for this documentation. Continue below from the new addon directory.
+- **Published package.** In the parent directory of the new project, run the following commands. The published package can differ from this checkout.
 
 ```sh
 npx --yes @overmvp/kumi init MyAddon
@@ -32,18 +35,22 @@ cd MyAddon
 npm install
 ```
 
-`init` creates a complete small addon. It has a panel on screen, a window with three pages, settings that are saved, a slash command and one plugin. Read its code next to these guides; every guide points at the file that shows its topic.
+Choose a new directory name that starts with a letter. The starter derives the addon folder, SavedVariables name and slash command from it. This guide uses `MyAddon`, `MyAddonDB` and `/myaddon`.
 
 ## Check, build and run
 
-Build for the client you use. Replace `forever` with `retail` for Retail and use the matching `_retail_` folder when linking.
+Run `npm run check` from the directory containing `kumi.config.ts`. It generates the declarations for WoW, styles, routes and plugins before checking the source. Pick a column and keep using the same build command after every edit.
 
-```sh
-npm run check
-npm run build -- --target forever
-```
+| | Forever | Retail |
+| --- | --- | --- |
+| Build | `npm run build -- --target forever` | `npm run build -- --target retail` |
+| Client folder | `_forever_` | `_retail_` |
 
-Link the build to your existing `Interface/AddOns` folder. Choose one command and adjust the installation path.
+Look for `build/addons/MyAddon/MyAddon.toc` and `build/addons/MyAddon_playtime/MyAddon_playtime.toc`. Kumi writes both clients to the same output directory. The last build determines what a linked client loads.
+
+### Link the build
+
+Use your existing `Interface/AddOns` directory. These examples target Forever. For Retail change the client folder to `_retail_`.
 
 **Windows · PowerShell**
 
@@ -57,16 +64,17 @@ npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
 npm run link -- "/Applications/World of Warcraft/_forever_/Interface/AddOns"
 ```
 
-- `check` generates the WoW types, typed style classes and page routes, then runs TypeScript, reactive JSX checks, Prettier's read-only formatting check and semantic ESLint rules.
-- `format` runs the pinned Prettier over source and tooling, including TS/TSX, CSS/SCSS and JSON. `format:check` verifies formatting without writing. Run these commands from the addon root; `.prettierignore` keeps generated output and design/docs out of the pass.
-- `build` compiles everything to Lua into `build/addons`. Each plugin gets its own folder next to the main addon.
-- `link` puts links to those folders into your AddOns folder, once. After that every build is live: run `npm run build` and type `/reload` in the game.
+Add `--dry-run` at the end to preview the links. Run the real command once for these two folders. Rebuilds update their contents in place. Run the link command again if you add or remove a plugin.
 
-In the game, type `/myaddon`. The window opens on the Home page. The panel on screen can be dragged by its grip.
+### Verify the addon
+
+1. Start WoW and enable **MyAddon**. On a fresh profile the greeting panel appears when you enter the world.
+2. Enter `/myaddon` to open **Home**. Press **Wave** when your character can emote. Both the HUD and Home should show the same count.
+3. Close the window and enter `/myaddon settings`. Check that the HUD is visible and the greeting style is **Friendly**.
 
 ## Make your first change
 
-Change the friendly greeting from `Hi` to `Hey there` in the existing `OPENERS` object.
+Replace the existing `OPENERS` declaration. Only the friendly greeting changes.
 
 **`src/modules/greeting/services/greeting.service.ts`**
 
@@ -78,8 +86,15 @@ const OPENERS: Record<GreetingStyle, string> = {
 };
 ```
 
-Build and `/reload`. The panel shows the new text.
+Run `npm run check`, repeat the build command for your client and enter `/reload` in WoW. The message should begin with **Hey there**. The wave count survives the reload because the greeting store saves it.
 
-## Next
+## Troubleshooting
 
-Read [Project structure](project-structure.md) to see where each piece of the addon lives.
+| Symptom | Check |
+| --- | --- |
+| Cargo cannot find the API export | Locate the generated TOC and check the environment variable in the terminal running npm. |
+| The addon list shows an outdated addon | Verify the last build target and the [interface number](configuration.md#client-and-build-mode). |
+| The link command reports an existing addon | Check the destination. Kumi leaves unrelated files and links intact. |
+| The original greeting is still visible | Check the selected style, confirm the build succeeded and verify the link points to this project. |
+
+Continue with [Project structure](project-structure.md) to trace a click from the button to both copies of the greeting. For a second feature, follow the [target health HUD](../README.md#target-health-hud).

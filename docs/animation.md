@@ -1,29 +1,17 @@
 # Animation
 
-`playWhileVisible(frame, scope, ...controls)` shares one pair of native show/hide hooks per frame. Disposing the scope unsubscribes its callbacks. Create controls in the same scope when their playback should also end with it. `createTicker(target, interval, tick, scope)` rejects a closed owner and clears its loop handler on disposal. See [cast clock lifetime](runtime-performance.md#frequent-native-calls) for native bars.
+Use a native preset for a fade, pulse or other effect on an existing region. Use `useSlide` when you need to read the changing position from a reactive binding.
 
-Native animation presets play on the game's animation system. Use `useSlide` to tween a reactive coordinate on Kumi's frame scheduler.
+## Replay a fade
 
-`useSlide` subscribes to its target through the animation's own watcher. Reading the initial target does not subscribe the component's surrounding list or extension, so a slide can update a mounted row.
+The starter displays the same greeting on Home and the HUD. Both use a shared fade description. Each card creates its own controller, attaches it to its text region with `ref` and calls `play()` when the wave count changes.
 
-```tsx
-import { presets } from "@kumi/animation";
-import { watch } from "@kumi/state";
-import { useAnimation } from "@kumi/wow";
+- [Copy the complete message component](best-practices.md#share-descriptions-keep-playback-local) and see what Kumi allocates at each step.
+- [Open GreetingCard.tsx](../templates/addon/src/modules/greeting/ui/GreetingCard.tsx) to see the same pattern with styles and a notice.
 
-export function GreetingCard(props: GreetingCardProps) {
-    const refresh = useAnimation(presets.fadeIn({ from: 0.25, duration: 0.3 }));
-    watch(() => props.waves.value, () => { refresh.play(); });
-    return <span value={props.message} ref={refresh.ref} />;
-}
-```
+Use alpha presets such as `fadeIn`, `flash`, `pulse` and `glimmer` on text. Scaling a font string stretches the glyphs. Reserve scale presets such as `popIn` for artwork.
 
-Animate text with alpha: `fadeIn`, `flash`, `pulse`, `glimmer`. Scale presets such as `popIn` stretch a font string's glyphs; use them on icons and frames.
-
-`useAnimation(spec)` returns a `ref` for the element and `play()`. Pass `{ autoplay: true }` to play when the element mounts.
-
-Use `useAnimationWhile(spec, active)` from `@kumi/wow` for decorative motion controlled by reactive state. Pass its `ref` and `shown` to the same JSX element. It stops the animation and hides that element when `active()` returns false or Reduce Motion is enabled.
-The native animation group is created on first play and reused while the element stays mounted.
+Pass `{ autoplay: true }` as the second argument to `useAnimation` to play when the element mounts. For decoration that should run while a condition holds, use `useAnimationWhile(spec, active)` from `@kumi/wow`. Bind its `ref` and `shown` to the same element. It stops playback and hides the decoration when the predicate becomes false or Reduce Motion is enabled. The native group is created on first play and reused while the element stays mounted.
 
 ## Sliding between positions
 
