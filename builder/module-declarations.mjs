@@ -1,47 +1,23 @@
-const moduleMarkers = new Set(["Module", "ModuleType", "Injectable", "Inject"]);
+import { moduleModel } from "./module-model.mjs";
+import { moduleEdits } from "./module-edits.mjs";
+import { moduleValidation } from "./module-validation.mjs";
 
 export function transformModuleDeclarations(ts, path, source, { program, rejectUnknown = false, onModule, isMarkerSymbol } = {}) {
     if (!/\.tsx?$/.test(path) || path.endsWith(".d.ts") || !source.includes("@")) return;
     const original = program?.getSourceFile(path);
     const file = original?.text === source ? original : ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
     const checker = file === original ? program.getTypeChecker() : undefined;
-    const constants = new Map();
-    const imports = new Map();
-    const storeSchedules = new Set();
-    const markerImports = [];
     const addedImports = new Map();
     const loweredProviders = new Set();
     const loweredProviderObjects = new Set();
     const usedNames = new Set();
-    const changes = [];
+    const { constants, storeSchedules, markerImports, marker, decorated } = moduleModel(ts, file, checker, isMarkerSymbol);
+    const { validate, validateMethod, eventDeclaration } = moduleValidation(ts, { unwrap, error, decorated, storeSchedules });
+    const { changes, preserveLines, change, erase, replace } = moduleEdits(file, source);
     const loweredModule = freshName("__kumiDefineModule");
     let hasModule = false;
     let scopeImport;
     let eventImports;
-
-    for (const node of file.statements) {
-        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-            const clause = node.importClause;
-            const bindings = clause?.namedBindings;
-            if (!clause || clause.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
-            if (node.moduleSpecifier.text === "@kumi/core") {
-                for (const binding of bindings.elements) {
-                    if (!binding.isTypeOnly && (binding.propertyName ?? binding.name).text === "scheduleStore") {
-                        storeSchedules.add(binding.name.text);
-                    }
-                }
-            }
-            const special = bindings.elements.filter(element => markerImport(element) !== undefined);
-            if (special.length) {
-                markerImports.push({ node, clause, bindings, special });
-                for (const element of special) imports.set(element.name.text, markerImport(element));
-            }
-        } else if (ts.isVariableStatement(node) && (node.declarationList.flags & ts.NodeFlags.Const) !== 0) {
-            for (const declaration of node.declarationList.declarations) {
-                if (ts.isIdentifier(declaration.name) && declaration.initializer) constants.set(declaration.name.text, declaration.initializer);
-            }
-        }
-    }
 
     function freshName(base) {
         let name = base;
@@ -59,77 +35,6 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
     function unwrap(node) {
         while (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) node = node.expression;
         return node;
-    }
-
-    function markerImport(node) {
-        if (ts.isTypeOnlyImportOrExportDeclaration(node)) return;
-        const declaration = node.parent.parent.parent;
-        if (!ts.isImportDeclaration(declaration)) return;
-        const imported = (node.propertyName ?? node.name).text;
-        const recognized = declaration.moduleSpecifier.text === "@kumi/core" && moduleMarkers.has(imported)
-            || declaration.moduleSpecifier.text === "@kumi/wow" && imported === "OnEvent";
-        if (!recognized) return;
-        if (isMarkerSymbol && (!checker || !isMarkerSymbol(checker.getAliasedSymbol(checker.getSymbolAtLocation(node.name)), imported))) return;
-        return imported;
-    }
-
-    function marker(identifier) {
-        if (!ts.isIdentifier(identifier)) return;
-        if (checker === undefined) return imports.get(identifier.text);
-        const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.find(ts.isImportSpecifier);
-        if (declaration !== undefined) return markerImport(declaration);
-    }
-
-    function decorated(node) {
-        const expression = node.expression;
-        const call = ts.isCallExpression(expression) ? expression : undefined;
-        return { call, name: marker(call?.expression ?? expression) };
-    }
-
-    function preserveLines(start, end, replacement) {
-        const breaks = source.slice(start, end).match(/\r\n|\n|\r/g) ?? [];
-        const used = replacement.match(/\r\n|\n|\r/g)?.length ?? 0;
-        return replacement + breaks.slice(used).join("");
-    }
-
-    function change(node, replacement) {
-        const start = node.getStart(file);
-        changes.push([start, node.end, preserveLines(start, node.end, replacement)]);
-    }
-
-    function erase(node) {
-        const start = node.getStart(file);
-        changes.push([start, node.end, source.slice(start, node.end).replace(/[^\r\n]/g, " ")]);
-    }
-
-    function validate(node, fieldPath = "") {
-        node = unwrap(node);
-        if (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNumericLiteral(node)
-            || node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) return;
-        if (ts.isPropertyAccessExpression(node)) {
-            validate(node.expression);
-            return;
-        }
-        if (ts.isArrayLiteralExpression(node)) {
-            for (const element of node.elements) validate(element, fieldPath + "[]");
-            return;
-        }
-        if (fieldPath === ".scheduling.stores[]" && ts.isCallExpression(node) && ts.isIdentifier(node.expression)
-            && storeSchedules.has(node.expression.text) && node.arguments.length === 2) {
-            for (const argument of node.arguments) validate(argument);
-            return;
-        }
-        if (ts.isObjectLiteralExpression(node)) {
-            for (const field of node.properties) {
-                if (ts.isShorthandPropertyAssignment(field) && !field.objectAssignmentInitializer) continue;
-                if (!ts.isPropertyAssignment(field) || ts.isComputedPropertyName(field.name)) {
-                    error(field, "Use static properties in @Module metadata");
-                }
-                validate(field.initializer, fieldPath + "." + field.name.text);
-            }
-            return;
-        }
-        error(node, "Use literals or named references in @Module metadata. Move function expressions and calls outside the declaration");
     }
 
     function runtimeSymbol(symbol) {
@@ -263,61 +168,6 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
     function requiresArguments(type) {
         const signatures = checker.getSignaturesOfType(type, ts.SignatureKind.Construct);
         return signatures.length > 0 && signatures.every(signature => signature.minArgumentCount > 0);
-    }
-
-    function unitFilters(argument) {
-        if (argument === undefined) return {};
-        const object = unwrap(argument);
-        if (!ts.isObjectLiteralExpression(object)) error(argument, "@OnEvent filters must be an object literal");
-        if (!object.properties.length) return {};
-        if (object.properties.length !== 1) error(argument, "@OnEvent accepts either a unit or a units filter");
-        const option = object.properties[0];
-        if (!ts.isPropertyAssignment(option) || !["unit", "units"].includes(option.name.text)) {
-            error(option, "@OnEvent filters must use a static unit or units property");
-        }
-        const selected = unwrap(option.initializer);
-        const key = option.name.text;
-        if (key === "units" && !ts.isArrayLiteralExpression(selected)) error(selected, "@OnEvent units must be an array literal");
-        const list = key === "unit" ? [selected] : selected.elements;
-        const units = list.map(element => {
-            const value = unwrap(element);
-            if (!ts.isStringLiteralLike(value) || value.text === "") error(value, "@OnEvent unit filters require nonempty string literals");
-            return value.text;
-        });
-        const normalized = [...new Set(units.map(unit => unit.toLowerCase()))].sort();
-        const strings = units.map(unit => JSON.stringify(unit));
-        const value = key === "unit" ? strings[0] : "[" + strings.join(", ") + "]";
-        return { normalized, options: "{ " + key + ": " + value + " }" };
-    }
-
-    function eventDeclaration(decorator, method) {
-        validateMethod(method, "@OnEvent");
-        const { call } = decorated(decorator);
-        if (!call || call.arguments.length < 1 || call.arguments.length > 2) {
-            error(decorator, "@OnEvent requires an event name and optional unit filters");
-        }
-        const event = unwrap(call.arguments[0]);
-        if (!ts.isStringLiteralLike(event) || event.text === "") error(event, "@OnEvent requires a WoW event name string literal");
-        const { normalized, options } = unitFilters(call.arguments[1]);
-        const parameters = method.parameters.filter(parameter => !ts.isIdentifier(parameter.name) || parameter.name.text !== "this");
-        const args = parameters.some(parameter => parameter.dotDotDotToken)
-            ? "...payload" : parameters.map((_, index) => "__arg" + index).join(", ");
-        return {
-            key: JSON.stringify([event.text, normalized ?? null]),
-            event: JSON.stringify(event.text),
-            options,
-            method: ts.isIdentifier(method.name) ? "." + method.name.text : "[" + JSON.stringify(method.name.text) + "]",
-            args,
-        };
-    }
-
-    function validateMethod(method, label) {
-        if (!ts.isMethodDeclaration(method) || !method.body || method.asteriskToken
-            || !ts.isIdentifier(method.name) && !ts.isStringLiteral(method.name)
-            || ts.getModifiers(method)?.some(modifier => [ts.SyntaxKind.AbstractKeyword, ts.SyntaxKind.AsyncKeyword,
-                ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword, ts.SyntaxKind.StaticKeyword].includes(modifier.kind))) {
-            error(method, label + " requires a public synchronous instance method");
-        }
     }
 
     function classLifecycle(service) {
@@ -474,13 +324,6 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
             replacements.push([start, entry.end, replacement]);
         }
         return replacements;
-    }
-
-    function replace(text, offset, replacements) {
-        for (const [start, end, replacement] of replacements.sort(([left], [right]) => right - left)) {
-            text = text.slice(0, start - offset) + replacement + text.slice(end - offset);
-        }
-        return text;
     }
 
     function lower(decorator, call) {
