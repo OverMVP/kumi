@@ -7,7 +7,7 @@ import { rawField } from "./lua-table";
 import { api, reveal } from "./native";
 import { hookSecureFunction } from "./native-hooks";
 import { protect } from "./protect";
-import { finishProtectedRestore } from "./protected-layout";
+import { bindProtectedRestore } from "./protected-layout";
 
 /** Whether the current banker makes the player's own bank accessible. */
 export function canViewCharacterBank(this: void): boolean {
@@ -67,11 +67,8 @@ export function attachStockCharacterBank(this: void, scope: RuntimeScope,
         restore();
         return parked;
     }
-    const lifetime = scope.onDispose(() => finishProtectedRestore(restore));
-    if (!lifetime.ok) {
-        finishProtectedRestore(restore);
-        return lifetime;
-    }
+    const lifetime = bindProtectedRestore(scope, restore);
+    if (!lifetime.ok) return lifetime;
     unbind = lifetime.value;
     return ok({ restore });
 }

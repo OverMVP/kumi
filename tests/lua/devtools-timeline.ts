@@ -44,6 +44,18 @@ check(taken.report.includes("damage-meter publish status=ready rows=12"), "The r
 check(!taken.report.includes("Tiny work"), "Work below the floor is left out");
 check(taken.report.length <= 7700, "The report fits the copy field: " + String(taken.report.length));
 
+// A job at the boundary belongs to the next second, even when a nested job finished first.
+const boundary = createTimeline();
+boundary.frame(1999, 8, false);
+boundary.frame(2000, 9, false);
+boundary.frame(2010, 10, true);
+boundary.span("job", 2000, "inner", 2, "");
+boundary.span("job", 1999, "outer", 4, "");
+const split = boundary.extract(2000, 1000, 1000, 7, "boundary", 0).report;
+check(split.includes("-1 s · 1 frames · avg 8 · max 8 · 1 jobs 4 ms")
+    && split.includes("+0 s · 2 frames · avg 9.5 · max 10 · 1 jobs 2 ms"),
+    "Each frame and job is counted once in the correct second");
+
 // A window with more spans than the snapshot keeps drops the cheapest jobs and none of the marks.
 const crowded = createTimeline();
 now = 0;
