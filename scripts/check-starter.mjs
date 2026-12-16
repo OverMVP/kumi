@@ -48,6 +48,13 @@ function checkReadme() {
         css: "src/modules/target/ui/TargetHud.module.css",
         diff: "src/app/app.module.ts",
     };
+    const guide = readFileSync(join(root, "docs/styling.md"), "utf8").replaceAll("\r", "");
+    const anchors = guide.split("## Anchoring a HUD\n")[1]?.split("\n## ")[0];
+    assert.ok(anchors, "Missing anchor example");
+    const samples = [...anchors.matchAll(/^```(css|tsx)\n([^]*?)^```/gm)];
+    assert.deepEqual(samples.map(block => block[1]), ["css", "tsx"]);
+    writeFileSync(join(project, "src/modules/target/ui/TargetBadge.module.css"), samples[0][2]);
+    writeFileSync(join(project, "src/modules/target/ui/TargetBadge.tsx"), samples[1][2]);
     const smoke = hasLupa();
     for (const [index, step] of steps.entries()) {
         console.log("README", step.split("\n")[0]);
@@ -128,11 +135,14 @@ try {
     run(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"], project);
     rmSync(sample);
     copyFileSync(join(root, "examples/CombatParts.tsx"), join(project, "src/app/CombatParts.tsx"));
-    writeFileSync(join(project, "src/app/FastProbe.module.css"), ".density { width: 40px; }\n.compact { width: 20px; }\n");
+    writeFileSync(join(project, "src/app/FastProbe.module.css"), ".density { width: 40px; -kumi-anchor: top-right -8px 6px; }\n.compact { width: 20px; }\n");
     writeFileSync(join(project, "src/app/FastProbe.tsx"), [
         'import styles from "@kumi/styles/app/FastProbe";',
         'const sample = <div className={[styles.density, styles.compact]} />;',
         'if (sample.kind !== "frame" || sample.props.style?.width !== 20) throw new Error("Class precedence");',
+        'if (sample.kind !== "frame" || sample.props.anchor === undefined) throw new Error("Missing CSS anchor");',
+        'const pin = sample.props.anchor;',
+        'if (!("point" in pin) || pin.point !== "TOPRIGHT" || pin.x !== -8 || pin.y !== -6) throw new Error("CSS anchor axes");',
     ].join("\n"));
     appendFileSync(join(project, "src/app/main.dev.ts"), '\nimport "./CombatParts";\n');
     appendFileSync(join(project, "src/app/main.ts"), '\nimport "./FastProbe";\n');

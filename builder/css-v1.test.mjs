@@ -5,6 +5,29 @@ import { compileCssDeclarations, cssFontWeights, cssRadii } from "./css-v1.mjs";
 const compile = (pairs, options) => compileCssDeclarations(pairs.map(([prop, value]) => ({ prop, value })), options);
 const single = (property, value, options) => compile([[property, value]], options);
 const tokens = values => new Map(Object.entries(values));
+test("compiles all nine Kumi anchors with CSS axes and live offsets", () => {
+    for (const point of ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"]) {
+        const native = point.replace("-", "").toUpperCase();
+        assert.deepEqual(single("-kumi-anchor", point), { anchor: { point: native } });
+        assert.deepEqual(single("-kumi-anchor", point + " -3px 4.5px"), { anchor: { point: native, x: -3, y: -4.5 } });
+    }
+    const dynamic = single("-kumi-anchor", "var(--pin, top-right) 0 5px");
+    assert.equal(dynamic.anchor.point, "TOPRIGHT");
+    assert.equal(dynamic.styleTokens[0].kind, "anchorPoint");
+    const result = single("-kumi-anchor", "center var(--dx, 0px) var(--dy, -2px)");
+    assert.deepEqual(result.anchor, { point: "CENTER", x: 0, y: 2 });
+    assert.deepEqual(result.styleTokens.map(t => [t.path, t.kind, t.fallback]), [
+        [["anchor", "x"], "signedLength", 0], [["anchor", "y"], "anchorY", 2],
+    ]);
+    for (const arg of ["center 4px", "side", "top 5% 0", "left 0 0 0", "var(--point, invalid)"])
+        assert.throws(() => single("-kumi-anchor", arg), /anchor|Anchor/);
+    for (const property of ["left", "inset", "margin"]) {
+        const pair = [["-kumi-anchor", "top"], [property, "0"]];
+        assert.throws(() => compile(pair), /Cannot combine/);
+        assert.throws(() => compile(pair.reverse()), /Cannot combine/);
+    }
+});
+
 const edges = ["top", "right", "bottom", "left"];
 
 test("compiles ordered margin shorthands and individual sides into dense native insets", () => {
