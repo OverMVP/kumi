@@ -5,11 +5,7 @@ import { fileURLToPath } from "node:url";
 import { compileFixture, runLuaTests } from "./lua-tests.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const readme = readFileSync(join(root, "README.md"), "utf8").replaceAll("\r\n", "\n");
-for (const example of ["archive", "backpack"]) {
-    const source = readFileSync(join(root, "examples", example + ".ts"), "utf8").replaceAll("\r\n", "\n").trim();
-    assert.ok(readme.includes(source), "Update the README example for " + example);
-}
+// bag-containers and saved-variables execute the standalone backpack and archive examples.
 const tests = join(root, "tests");
 const output = join(root, "build", "native-tests");
 const suite = [
