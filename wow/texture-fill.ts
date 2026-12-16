@@ -1,4 +1,4 @@
-import type { Texture } from "./frames";
+import type { Frame, MaskTexture, Texture } from "./frames";
 import { reveal, type SecretValue } from "./native";
 import { protect } from "./protect";
 
@@ -24,4 +24,22 @@ export function setTextureFill(this: void, texture: Texture, asset: string | num
     texture.SetHorizTile(tileX);
     texture.SetVertTile(tileY);
     return true;
+}
+
+/** Allocate one non-interactive region on an existing native host. Reuse it for subsequent paints. */
+export function createTextureLayer(this: void, host: Frame, layer: Parameters<Frame["CreateTexture"]>[1], level = 0): Texture {
+    return host.CreateTexture(undefined, layer, undefined, level);
+}
+
+export function tintTexture(this: void, region: Texture, red: number, green: number, blue: number, alpha = 1): void {
+    region.SetVertexColor(red, green, blue, alpha);
+}
+
+/** Sample transparent black beyond both edges of an alpha mask. */
+export function setMaskPath(this: void, mask: MaskTexture, path: string): boolean {
+    return mask.SetTexture(path, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") !== false;
+}
+
+export function readTextureMask(this: void, texture: Texture, index = 1): MaskTexture | undefined {
+    return reveal(texture.GetMaskTexture?.(index)) as MaskTexture | undefined;
 }

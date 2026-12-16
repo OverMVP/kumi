@@ -1,4 +1,4 @@
-import { createFrameJob, type FrameJobOptions } from "./frame-scheduler";
+import { createFrameJob, hostFrames, type FrameJobOptions } from "./frame-scheduler";
 import { ownedMap } from "./owned-collections";
 import type { RuntimeScope } from "./runtime";
 
@@ -62,7 +62,7 @@ export function createPreparationQueue(this: void, scope: RuntimeScope | undefin
 
     function drain(this: void): true | undefined {
         if (scope === undefined || !ready()) return;
-        const clock = job?.scheduler ?? scope.frameJobs;
+        const clock = job ?? hostFrames(scope);
         const last = serial;
         let count = 0;
         if (options.prioritizeLive) {

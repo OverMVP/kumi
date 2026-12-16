@@ -53,7 +53,6 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
     const handle = createFrameJob(scope, flush, { lane: options.lane, label: options.label, work, pending: age });
     if (!handle.ok) throw new Error(handle.reason);
     const job = handle.value;
-    const jobs = job.scheduler ?? scope.frameJobs;
     scope.onDispose(clear);
 
     function clear(this: void) {
@@ -86,7 +85,7 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
     function drain(this: void) {
         if (!options.finishBurst || head === undefined || head.order > cutoff) cutoff = serial;
         // The absolute scheduler deadline stays fixed for this job. An unlimited flush has no deadline.
-        const remaining = work.sliceMs === undefined ? 0 : jobs.remainingMs();
+        const remaining = work.sliceMs === undefined ? 0 : job.remainingMs();
         const reserve =
             work.sliceMs === undefined || !Number.isFinite(remaining) ? 0 : Math.max(0, remaining - work.sliceMs);
         let count = 0;
@@ -96,7 +95,7 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
         if (first !== undefined && first.order !== 0) {
             visit(first);
             count++;
-            if (count >= limit || jobs.remainingMs() <= reserve) {
+            if (count >= limit || job.remainingMs() <= reserve) {
                 yieldToBacklog = head !== undefined && head.order <= cutoff;
                 return;
             }
@@ -104,7 +103,7 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
         while (head !== undefined && head.order <= cutoff) {
             visit(head);
             count++;
-            if (count >= limit || jobs.remainingMs() <= reserve) break;
+            if (count >= limit || job.remainingMs() <= reserve) break;
         }
     }
 
@@ -131,7 +130,7 @@ export function useFrameBatch<Key extends object, Data extends object, Change>(
         item.revision = revision;
         if (item.order !== 0) return;
         if (age !== undefined) {
-            item.since = jobs.nowMs?.();
+            item.since = job.nowMs?.();
             if (head === undefined) age.since = item.since;
         }
         item.order = ++serial;

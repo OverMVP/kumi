@@ -211,6 +211,10 @@ interface NativeProps {
         nativePixelSnap?: false;
         /** Bind the texture's native desaturated state. */
         nativeDesaturated?: Binding<boolean>;
+        /** Replace the mask artwork in place. Takes precedence over CSS mask-image. */
+        maskPath?: Binding<string>;
+        /** Receives the owned mask, then undefined at unmount. */
+        maskRef?: ElementRef<"mask">;
         ref?: ElementRef<"image">;
     };
     texture: Omit<NativeProps["image"], "src"> & {
@@ -411,7 +415,7 @@ type GetterOf<Value> = [Extract<Value, ReadonlyRef<unknown>>] extends [never] ? 
 type AcceptsGetters<Props> = Props extends unknown
     ? { [Name in keyof Props]: Name extends GetterProp ? Props[Name] | GetterOf<Props[Name]> : Props[Name] }
     : never;
-type GetterProp = "anchor" | "width" | "height" | "opacity" | "shown" | "nativeScale" | "nativeImageLayers" | "nativeDesaturated"
+type GetterProp = "anchor" | "width" | "height" | "opacity" | "shown" | "nativeScale" | "nativeImageLayers" | "nativeDesaturated" | "maskPath"
     | "verticalGradient" | "src" | "value" | "color" | "fontSize" | "disabled" | "checked" | "secureAction" | "secureActionSlot"
     | "countdown" | "min" | "max";
 
@@ -541,7 +545,7 @@ function optionLabel(nodes: OwnedReadonlyArray<UIElement>): string {
     return text;
 }
 
-const getterProps = ["anchor", "width", "height", "opacity", "shown", "nativeScale", "nativeImageLayers", "nativeDesaturated",
+const getterProps = ["anchor", "width", "height", "opacity", "shown", "nativeScale", "nativeImageLayers", "nativeDesaturated", "maskPath",
     "verticalGradient", "src", "value", "color", "fontSize", "disabled", "checked", "secureAction", "secureActionSlot", "countdown",
     "min", "max"] as unknown as OwnedReadonlyArray<string>;
 
