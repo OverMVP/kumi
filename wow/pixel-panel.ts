@@ -20,7 +20,7 @@ export interface PixelPanelStyle {
     readonly pixel?: number;
     readonly fill: RGB;
     /** Separate fill from the top edge to a pixel-snapped seam between the corner bands. */
-    readonly topFill?: { readonly height: number; readonly color: RGB };
+    readonly topFill?: { readonly height: number; readonly color: RGB; readonly opacity?: number };
     readonly border: RGB;
     /** Draw only the bottom edge of a square panel. */
     readonly borderEdge?: "bottom";
@@ -101,12 +101,14 @@ function bindLayers(
         if (disposed) return;
         const { width, height, radius = 0, pixel = physicalPixel(host), fill, border, opacity = 1 } = options;
         const borderOpacity = options.borderOpacity ?? opacity;
+        const topOpacity = options.topFill?.opacity ?? opacity;
         if (
             !Number.isFinite(width) ||
             !Number.isFinite(height) ||
             !Number.isFinite(pixel) ||
             !Number.isFinite(radius) ||
             !Number.isFinite(opacity) ||
+            !Number.isFinite(topOpacity) ||
             !Number.isFinite(borderOpacity) ||
             width <= 0 ||
             height <= 0 ||
@@ -129,9 +131,10 @@ function bindLayers(
         const split = top !== undefined && top.height > 0
             ? Math.max(r, Math.min(h - r, snapPixel(top.height, pixel))) : 0;
         const topColor = split > 0 && top !== undefined ? top.color : fill;
+        const topAlpha = split > 0 ? Math.max(0, Math.min(1, topOpacity)) : alpha;
         if (split > r) {
             layers.top ??= layer(host, false);
-            solid(layers.top, topColor, alpha, 0, r, w, split - r);
+            solid(layers.top, topColor, topAlpha, 0, r, w, split - r);
         } else layers.top?.Hide();
         const start = Math.max(r, split);
         solid(body, fill, alpha, 0, start, w, h - r - start);
@@ -168,7 +171,7 @@ function bindLayers(
             rounded = { bands, fill: cornerFill, outline };
             layers.rounded = rounded;
         }
-        solid(rounded.bands[0], topColor, alpha, r, 0, spanX, r);
+        solid(rounded.bands[0], topColor, topAlpha, r, 0, spanX, r);
         solid(rounded.bands[1], fill, alpha, r, h - r, spanX, r);
         const uv = cornerArt.extent;
         for (let index = 0; index < corners.length; index += 1) {
@@ -189,7 +192,7 @@ function bindLayers(
                 place(piece, host, x, y, r, r);
             }
             const color = corner.bottom ? fill : topColor;
-            fillPiece.SetVertexColor(color[0], color[1], color[2], alpha);
+            fillPiece.SetVertexColor(color[0], color[1], color[2], corner.bottom ? alpha : topAlpha);
             linePiece.SetVertexColor(border[0], border[1], border[2], lineAlpha);
         }
     }

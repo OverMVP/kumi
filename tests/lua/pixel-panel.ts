@@ -6,7 +6,7 @@ declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, code: string): (this: void) => void;
 
-declare function splitMatches(this: void, host: Frame): boolean;
+declare function splitMatches(this: void, host: Frame, header: number, body: number): boolean;
 declare function makePanelHost(this: void): Frame;
 /** Alpha of the shown textures on a draw layer, or -1 when they disagree. */
 declare function layerAlpha(this: void, host: Frame, layer: "BACKGROUND" | "BORDER"): number;
@@ -21,11 +21,11 @@ loadstring(`
     function textureMethods:ClearAllPoints() end
     function textureMethods:SetPoint(_, _, _, x, y) self.y = -y end
     function textureMethods:SetSize(w, h) self.h = h end
-    function splitMatches(host)
+    function splitMatches(host, header, body)
         local area = 0
         for _, t in ipairs(host.textures) do
             if t.shown and t.layer == "BACKGROUND" then
-                if t.alpha ~= 0.5 then return false end
+                if t.alpha ~= (t.y < 32 and header or body) then return false end
                 if t.y < 32 then
                     if t.red ~= 1 or t.y + t.h > 32 then return false end
                 elseif t.red == 1 then return false end
@@ -116,7 +116,11 @@ check(layerAlpha(host, "BORDER") === 1, "Rounded outline pieces use the clamped 
 const topFill = { height: 32, color: [1, 0, 0] as RGB };
 for (const radius of [0, 4, 12]) {
     panel.apply({ ...style, radius, opacity: 0.5, topFill });
-    check(splitMatches(host), "The two translucent fills meet once, including the corner bands");
+    check(splitMatches(host, 0.5, 0.5), "The two translucent fills meet once, including the corner bands");
+    panel.apply({ ...style, radius, opacity: 0, topFill: { ...topFill, opacity: 1 } });
+    check(splitMatches(host, 1, 0), "An opaque header survives a transparent body");
+    panel.apply({ ...style, radius, opacity: 0.75, topFill: { ...topFill, opacity: 0 } });
+    check(splitMatches(host, 0, 0.75), "Transparent header clears its corner patches independently of the body");
 }
 
 panel.apply({ ...style, borderEdge: "bottom", opacity: 0.3, borderOpacity: 0.7 });
