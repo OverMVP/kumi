@@ -1,6 +1,6 @@
+import type { Runtime } from "../src/runtime";
 import type {
-    Binding, Cancel, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Runtime,
-    RuntimeScope, StyleClass, TransitionOptions, UIElement,
+    Binding, Cancel, CooldownValue, Element, NativeCooldown, Job, NativeStyle, ReadonlyRef, Lifetime, StyleClass, TransitionOptions, UIElement,
 } from "../src";
 import { scopeWith } from "../src/runtime";
 import { devBuild } from "../src/dev-build";
@@ -96,7 +96,7 @@ declare module "../src/elements" {
 }
 
 /** Pass the mounted handle to the element's ref and clear it when the mount is released. */
-function attachRef<Handle>(scope: RuntimeScope, ref: ((this: void, handle?: Handle) => void) | undefined, handle: Handle): Failure | undefined {
+function attachRef<Handle>(scope: Lifetime, ref: ((this: void, handle?: Handle) => void) | undefined, handle: Handle): Failure | undefined {
     if (ref !== undefined) return attachViewRef(scope, ref, () => handle);
 }
 export interface NativeRootLayer {
@@ -109,7 +109,7 @@ interface NativeControlSkinStyle {
     readonly caption: StyleClass;
     /** Used where the view and the control do not supply a variable. */
     readonly defaultTheme?: StyleVariables
-        | ((this: void, parent: Frame, scope: RuntimeScope, flush?: (this: void) => void) => StyleVariables);
+        | ((this: void, parent: Frame, scope: Lifetime, flush?: (this: void) => void) => StyleVariables);
 }
 
 interface NativeInputSkin extends NativeControlSkinStyle {
@@ -177,9 +177,9 @@ export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
      * Create a native button with host-owned art and a native FontString for its label.
      * Return undefined to use the stock template. The renderer skips this factory for unstyled buttons.
      */
-    createButton?(this: void, parent: Frame, props: Element<"button">["props"], scope: RuntimeScope): FrameMap["Button"] | undefined;
-    frame?(this: void, frame: Frame, props: Element<"frame">["props"], scope: RuntimeScope): void;
-    text?(this: void, text: FontString, props: Element<"text">["props"], scope: RuntimeScope): void;
+    createButton?(this: void, parent: Frame, props: Element<"button">["props"], scope: Lifetime): FrameMap["Button"] | undefined;
+    frame?(this: void, frame: Frame, props: Element<"frame">["props"], scope: Lifetime): void;
+    text?(this: void, text: FontString, props: Element<"text">["props"], scope: Lifetime): void;
     /** Let stretched, centered CSS text start at the right edge of a live native target. */
     textStartAfter?(this: void, parent: Frame, props: Element<"text">["props"]): ReadonlyRef<Frame | undefined> | undefined;
     /** While a target is present, let centered absolute text end at the left edge of that FontString. */
@@ -194,25 +194,25 @@ export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
     /** Observe a native Button's changed CSS input flag. Return true to flush changed manual bindings. */
     buttonPaintStateChanged?(this: void, button: FrameMap["Button"], state: Parameters<NativePaintState["set"]>[0],
         active: boolean): boolean | void;
-    statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: RuntimeScope): void;
+    statusbar?(this: void, bar: StatusBar, props: StatusBarProps, scope: Lifetime): void;
     image?(this: void, texture: Texture, parent: Frame, props: Element<"image">["props"]): void;
     /** Style a native edit box; `hint` is its placeholder FontString when the element has one. */
-    input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: RuntimeScope, hint?: FontString): void;
+    input?(this: void, edit: FrameMap["EditBox"], props: Element<"editbox">["props"], scope: Lifetime, hint?: FontString): void;
     /** Supply default CSS for an edit box and its placeholder. Unstyled boxes keep their own surface and insets. */
     inputSkin?: NativeInputSkin;
     /** Style a native check button and its caption with host-owned art. State textures follow `SetChecked`/`SetEnabled`. */
-    checkbox?(this: void, check: FrameMap["CheckButton"], caption: FontString, props: Element<"checkbox">["props"], scope: RuntimeScope): void;
+    checkbox?(this: void, check: FrameMap["CheckButton"], caption: FontString, props: Element<"checkbox">["props"], scope: Lifetime): void;
     /** Supply decorative children and CSS for a native check button with the usual native input. */
     checkboxSkin?: NativeCheckboxSkin;
     /** Style a native slider and its caption with host-owned art. The stock template remains when this is omitted. */
-    range?(this: void, slider: FrameMap["Slider"], caption: FontString, props: Element<"range">["props"], scope: RuntimeScope): void;
+    range?(this: void, slider: FrameMap["Slider"], caption: FontString, props: Element<"range">["props"], scope: Lifetime): void;
     /** Supply a native slider's track, variable fill and thumb decoration. Input and thumb movement stay native. */
     rangeSkin?: NativeRangeSkin;
     /** Style a native dropdown button with host-owned art. Its label stays the template's `Text`; the menu stays Blizzard's. */
-    listbox?(this: void, dropdown: FrameMap["DropdownButton"], props: Element<"listbox">["props"], scope: RuntimeScope): void;
+    listbox?(this: void, dropdown: FrameMap["DropdownButton"], props: Element<"listbox">["props"], scope: Lifetime): void;
     /** Supply CSS and decoration for a native dropdown without changing menu behavior. */
     listboxSkin?: NativeListboxSkin;
-    slot?(this: void, parent: Frame, name: string, scope: RuntimeScope): Frame | FontString | undefined;
+    slot?(this: void, parent: Frame, name: string, scope: Lifetime): Frame | FontString | undefined;
     /** Supply caller-owned frames for absolute positioning. Placement-only requests keep visibility with the caller and can bind a single right inset. */
     borrowedSlot?(this: void, parent: Frame, name: string): BorrowedSlot | undefined;
     /**
@@ -228,8 +228,8 @@ export interface NativeViewOptions extends NativeTextHost, ScrollViewHost {
 export type MountOptions = NativeViewOptions & {
     skipArtworkNodes?: true;
     passiveStockArtwork?: true;
-    newEventScope(this: void): RuntimeScope;
-    manualControl?(this: void, owner: RuntimeScope, nested: boolean): ManualControlBindings | undefined;
+    newEventScope(this: void): Lifetime;
+    manualControl?(this: void, owner: Lifetime, nested: boolean): ManualControlBindings | undefined;
     mediaContainer?: Frame;
     cssContainer?: CssContainer;
     cssParts?: NativeStyle["parts"];
@@ -238,11 +238,11 @@ export type MountOptions = NativeViewOptions & {
 };
 
 export interface ManualControlBindings {
-    scope: RuntimeScope;
+    scope: Lifetime;
     flush(this: void): void;
 }
 
-function childMountOptions(options: MountOptions, frame: Frame, owner: RuntimeScope, style?: NativeStyle, media = false): MountOptions {
+function childMountOptions(options: MountOptions, frame: Frame, owner: Lifetime, style?: NativeStyle, media = false): MountOptions {
     const scoped = style?.containerType === "inline-size";
     if (!scoped && !style?.parts && (!media || options.media === undefined)) return options;
     const next = { ...options as OwnedRecord<MountOptions> };
@@ -252,7 +252,7 @@ function childMountOptions(options: MountOptions, frame: Frame, owner: RuntimeSc
     return next;
 }
 
-function bindViewMedia(node: UIElement, scope: RuntimeScope, options: MountOptions) {
+function bindViewMedia(node: UIElement, scope: Lifetime, options: MountOptions) {
     if (options.media === undefined) return fail("Media queries require a breakpoint table in the native view options");
     const result = observeContainer(options.media, options.mediaContainer, scope, options.newEventScope);
     const reads = node.mediaReads;
@@ -291,7 +291,7 @@ export function applyFrameScale(this: void, frame: Frame, value: number): void {
     if (scale !== undefined && Number.isFinite(scale) && scale > 0) frame.SetScale(scale);
 }
 
-function bindFrameScale(frame: Frame, scope: RuntimeScope, value: Binding<number> | undefined): Failure | undefined {
+function bindFrameScale(frame: Frame, scope: Lifetime, value: Binding<number> | undefined): Failure | undefined {
     if (value === undefined) return;
     return bind(scope, value, next => applyFrameScale(frame, next));
 }
@@ -305,7 +305,7 @@ function onlyChild(node: Element<"transition">) {
     return children.length === 1 ? children[0] : undefined;
 }
 
-function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope, options: MountOptions,
+function mountPortal(parent: Frame, node: Element<"portal">, scope: Lifetime, options: MountOptions,
     group: LogicalGroup, environment?: StyleEnvironment, typography?: NativeTextStyle): Failure | undefined {
     const target = node.props.target === undefined ? options.portalRoot ?? rawField<Frame>(api, "UIParent") : node.props.target.native;
     if (target === undefined || !accessibleLayerRegion(target) || !unprotected(target)) {
@@ -331,7 +331,7 @@ function mountPortal(parent: Frame, node: Element<"portal">, scope: RuntimeScope
 }
 
 function bindRegionEvents(parent: Frame, region: Region, props: Element<"text" | "image" | "texture">["props"],
-    scope: RuntimeScope, options: MountOptions, logical: LogicalNode | undefined, paint?: NativePaintState) {
+    scope: Lifetime, options: MountOptions, logical: LogicalNode | undefined, paint?: NativePaintState) {
     if (options.passiveStockArtwork === true) return;
     if (!hasElementInput(props) && paint?.needs("hover") !== true && paint?.needs("active") !== true) return;
     if (options.regionsOnly) return fail("Native region mounts do not create input frames");
@@ -347,7 +347,7 @@ function bindRegionEvents(parent: Frame, region: Region, props: Element<"text" |
     return bindElementEvents(input, props, scope, options.newEventScope, options.elementEvents, undefined, false, logical, paint);
 }
 
-function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
+function bindRegionPaint(parent: Frame, region: Region, style: Layout["style"], paint: NativePaintState | undefined, scope: Lifetime,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor) {
     if (options.regionsOnly && (style?.border !== undefined || style?.backgroundColor !== undefined
         || style?.backgroundImage !== undefined || paint?.usesBackgroundColor === true || paint?.usesBackgroundImage === true)) {
@@ -417,7 +417,7 @@ function readPlainTint(authored: Binding<string>, environment: StyleEnvironment 
 // The paint state decides whether a literal changed, so the binding applies on every run.
 const paintEveryRun = () => false;
 
-function bindPlainTint(scope: RuntimeScope, authored: Binding<string>, environment: StyleEnvironment | undefined,
+function bindPlainTint(scope: Lifetime, authored: Binding<string>, environment: StyleEnvironment | undefined,
     setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined): Failure | undefined {
     const state: PlainTint = [setTint, captureTint, undefined, undefined];
     if (typeof authored === "string" && !authored.includes("var(")) {
@@ -429,7 +429,7 @@ function bindPlainTint(scope: RuntimeScope, authored: Binding<string>, environme
     return bindValue(scope, source, paintPlainTint, paintEveryRun, undefined, state);
 }
 
-function bindNativeTint(scope: RuntimeScope, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
+function bindNativeTint(scope: Lifetime, style: Layout["style"], paint: NativePaintState | undefined, options: MountOptions,
     setTint: NativeStateColor["write"], captureTint: (this: void) => (() => void) | undefined,
     motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, inheritedColor?: NativeTextStyle["color"],
     variables?: StyleVariables, buttonTiming?: ButtonPaintTiming, visible?: (this: void) => boolean) {
@@ -499,7 +499,7 @@ function flowContainer(display: NativeStyle["display"]) {
 
 export type RangeArtMount = typeof mountRangeArtView;
 
-function mountRangeArtView(slider: FrameMap["Slider"], size: number, render: NativeRangeSkin["render"], scope: RuntimeScope,
+function mountRangeArtView(slider: FrameMap["Slider"], size: number, render: NativeRangeSkin["render"], scope: Lifetime,
     options: MountOptions, group: LogicalGroup, environment?: StyleEnvironment) {
     const art = mountRangeArt(slider, size, scope);
     if (!art.ok) return art;
@@ -523,7 +523,7 @@ function hideCheckboxArt(check: FrameMap["CheckButton"], caption?: FontString) {
 
 const protectedCombatView = fail("Combat-updating views require owned, unprotected JSX");
 
-function mountViewChildren(children: NativeChildren, scope: RuntimeScope, stages: InitialViewStages | undefined,
+function mountViewChildren(children: NativeChildren, scope: Lifetime, stages: InitialViewStages | undefined,
     mount: (this: void, child: UIElement) => Failure | undefined, finish?: Job): Failure | undefined {
     if (stages?.accepts() === true && children.length > 0) {
         if (finish !== undefined) stages.push(scope, finish);
@@ -553,7 +553,7 @@ function listMount(node: Element<"keyedList">, options: MountOptions) {
 function keyedRowMount(node: Element<"keyedList">, options: MountOptions) {
     const atomic = atomicMount(options);
     let stageFirst = node.props.stageFirstRow === true;
-    return <Mounted>(tree: UIElement, scope: RuntimeScope, mount: (this: void, row: MountOptions) => Result<Mounted>): Result<Mounted> => {
+    return <Mounted>(tree: UIElement, scope: Lifetime, mount: (this: void, row: MountOptions) => Result<Mounted>): Result<Mounted> => {
         const initialRow = stageFirst;
         stageFirst = false;
         const complete = node.props.stageRow?.(tree, scope);
@@ -571,7 +571,7 @@ function keyedRowMount(node: Element<"keyedList">, options: MountOptions) {
     };
 }
 
-function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: RuntimeScope,
+function mountFrame(frame: Frame, parent: FrameParent, node: Element<"frame">, scope: Lifetime,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, skipStyleLevel = false,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle, unanchored = false): Failure | undefined {
     const { style } = node.props;
@@ -634,7 +634,7 @@ function imageFillsAxis(length: NativeStyle["width"], start: NativeStyle["left"]
     return length === undefined || value === "auto" || value === "100%" && reveal(start) === 0 && reveal(end) === 0;
 }
 
-function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountText(parent: Frame, node: Element<"text">, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, environment?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     liveStyle?: ReadCssStyle): Failure | undefined {
     const { value, align, font, fontSize, heading, style } = node.props;
@@ -703,7 +703,7 @@ function mountText(parent: Frame, node: Element<"text">, scope: RuntimeScope, op
 
 const noIntrinsicImage: Element<"image">["props"]["src"] = { path: "" };
 
-function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, scope: RuntimeScope, options: MountOptions,
+function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, scope: Lifetime, options: MountOptions,
     group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment, flow?: NativeLayoutGroup,
     typography?: NativeTextStyle, liveStyle?: ReadCssStyle): Failure | undefined {
     const { width, height, style, verticalGradient, nativePixelSnap, nativeDesaturated } = node.props;
@@ -838,7 +838,7 @@ function hasInteractivePaint(style: NativeStyle | undefined, kind: UIElement["ki
     return false;
 }
 
-function mountButtonContent(button: FrameMap["Button"], node: Element<"button">, scope: RuntimeScope, options: MountOptions,
+function mountButtonContent(button: FrameMap["Button"], node: Element<"button">, scope: Lifetime, options: MountOptions,
     group: LogicalGroup, paint: NativePaintState | undefined, motion: TransitionOptions | undefined,
     environment: StyleEnvironment | undefined, typography: NativeTextStyle | undefined, liveStyle: ReadCssStyle | undefined,
     buttonTiming: ButtonPaintTiming | undefined, flow?: NativeLayoutGroup): Failure | undefined {
@@ -870,7 +870,7 @@ function claimButtonName(name: string | undefined): Failure | undefined {
     return undefined;
 }
 
-function mountButton(parent: Frame, node: HostedButton, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountButton(parent: Frame, node: HostedButton, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion: TransitionOptions | undefined, environment: StyleEnvironment | undefined, flow: NativeLayoutGroup | undefined,
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
@@ -1014,7 +1014,7 @@ function sameCooldown(previous: CooldownValue | NativeCooldown | undefined, next
     return usableCooldown(next) && previous.start === next.start && previous.duration === next.duration && previous.rate === next.rate;
 }
 
-function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, nativeOwned: boolean, motion?: TransitionOptions,
+function mountCooldown(parent: Frame, node: Element<"cooldown">, scope: Lifetime, nativeOwned: boolean, motion?: TransitionOptions,
     environment?: StyleEnvironment, flow?: NativeLayoutGroup): Failure | undefined {
     const cooldown = createFrame("Cooldown", undefined, parent, "CooldownFrameTemplate");
     if (!nativeOwned) scope.onDispose(() => cooldown.Hide());
@@ -1076,7 +1076,7 @@ export function setMountProfiler(this: void, profiler: MountProfiler | undefined
     if (devBuild) mountProfiler = profiler;
 }
 
-function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountChild(parent: Frame, node: UIElement, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
     if (devBuild) {
@@ -1096,7 +1096,7 @@ function mountChild(parent: Frame, node: UIElement, scope: RuntimeScope, options
     return mountElement(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
 }
 
-function deferCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function deferCooldown(parent: Frame, node: Element<"cooldown">, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle): Failure | undefined {
     type Timing = CooldownValue | NativeCooldown | undefined;
     const value = node.props.value;
@@ -1130,7 +1130,7 @@ function deferCooldown(parent: Frame, node: Element<"cooldown">, scope: RuntimeS
     if (active) cancel();
 }
 
-function mountElement(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountElement(parent: Frame, node: UIElement, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
     if (node.kind === "cooldown" && node.props.deferMount === true && node.props.ref === undefined
@@ -1143,7 +1143,7 @@ function mountElement(parent: Frame, node: UIElement, scope: RuntimeScope, optio
     return mountElementNow(parent, node, scope, options, group, motion, inherited, flow, typography, rootControl);
 }
 
-function mountScrollOrSlot(parent: Frame, node: Element<"scrollview"> | Element<"slot">, scope: RuntimeScope,
+function mountScrollOrSlot(parent: Frame, node: Element<"scrollview"> | Element<"slot">, scope: Lifetime,
     options: MountOptions, group: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment,
     flow?: NativeLayoutGroup, typography?: NativeTextStyle, liveStyle?: ReadCssStyle): Failure | undefined {
     switch (node.kind) {
@@ -1177,7 +1177,7 @@ function mountScrollOrSlot(parent: Frame, node: Element<"scrollview"> | Element<
     }
 }
 
-function mountCheckbox(parent: Frame, node: Element<"checkbox">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountCheckbox(parent: Frame, node: Element<"checkbox">, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion: TransitionOptions | undefined, flow: NativeLayoutGroup | undefined, environment: StyleEnvironment | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined,
     typography?: NativeTextStyle): Failure | undefined {
@@ -1252,7 +1252,7 @@ function mountCheckbox(parent: Frame, node: Element<"checkbox">, scope: RuntimeS
         ?? finishViewNode(scope, logical, node.props.nodeRef);
 }
 
-function mountListbox(parent: Frame, node: Element<"listbox">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountListbox(parent: Frame, node: Element<"listbox">, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion: TransitionOptions | undefined, flow: NativeLayoutGroup | undefined, environment: StyleEnvironment | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const listboxSkin = options.listboxSkin;
@@ -1302,7 +1302,7 @@ function mountListbox(parent: Frame, node: Element<"listbox">, scope: RuntimeSco
         ?? finishViewNode(scope, logical, node.props.nodeRef);
 }
 
-function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountElementNow(parent: Frame, node: UIElement, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion?: TransitionOptions, inherited?: StyleEnvironment, flow?: NativeLayoutGroup, typography?: NativeTextStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }): Failure | undefined {
     const denied = rejectProtectedElement(node, options);
@@ -1459,7 +1459,7 @@ function mountElementNow(parent: Frame, node: UIElement, scope: RuntimeScope, op
     }
 }
 
-function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: RuntimeScope, flow: NativeLayoutGroup,
+function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Lifetime, flow: NativeLayoutGroup,
     options: MountOptions, logical: LogicalGroup, motion?: TransitionOptions, environment?: StyleEnvironment,
     typography?: NativeTextStyle): Failure | undefined {
     const list = { rows: [] as readonly NativeLayoutItem[] };
@@ -1521,7 +1521,7 @@ function mountLayoutRows(parent: Frame, node: Element<"keyedList">, scope: Runti
     });
 }
 
-function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["src"],
+function manualImageSize(scope: Lifetime, src: Element<"image">["props"]["src"],
     width: Binding<number | "auto"> | undefined,
     height: Binding<number | "auto"> | undefined,
     fillsWidth: boolean, fillsHeight: boolean, allowZero: boolean, limits?: (this: void) => Result<ImageSizeLimits>) {
@@ -1535,13 +1535,13 @@ function manualImageSize(scope: RuntimeScope, src: Element<"image">["props"]["sr
     return h.ok ? ok({ width: w.value, height: h.value }) : h;
 }
 
-function manualBindings(scope: RuntimeScope) {
+function manualBindings(scope: Lifetime) {
     type Batches = OwnedReadonlyArray<OwnedSet<Job>>;
     const effects = ownedSet<Job>();
-    const localBatches = ownedMap<RuntimeScope, Batches>();
+    const localBatches = ownedMap<Lifetime, Batches>();
     let flushing = false;
     // Keep host commits in mount order and let an interaction refresh only its control subtree.
-    function bindingScope(batches?: Batches): RuntimeScope {
+    function bindingScope(batches?: Batches): Lifetime {
         function watchEffect(this: void, effect: Job): Result<Cancel> {
             const first = scope.protect(effect);
             if (!first.ok) return first;
@@ -1578,7 +1578,7 @@ function manualBindings(scope: RuntimeScope) {
         return result.ok ? result.value ?? ok(undefined) : result;
     }
 
-    function control(parent: RuntimeScope, nested: boolean): { scope: RuntimeScope; flush(this: void): ReturnType<typeof flush> } | undefined {
+    function control(parent: Lifetime, nested: boolean): { scope: Lifetime; flush(this: void): ReturnType<typeof flush> } | undefined {
         const ancestors = nested ? localBatches.get(parent) : undefined;
         if (parent !== owner && ancestors === undefined) return;
         const local = ownedSet<Job>();
@@ -1596,7 +1596,7 @@ function manualBindings(scope: RuntimeScope) {
 const noArtworkSubscription = ok<Cancel>(() => {});
 
 /** Aura artwork is initialized once, then its native owner updates it. Keep cleanup for refs and host callbacks. */
-function artworkBindings(scope: RuntimeScope): RuntimeScope {
+function artworkBindings(scope: Lifetime): Lifetime {
     function bindEffect(this: void, effect: Job | BindingState): Failure | undefined {
         if (!scope.isActive()) return fail("The reactive scope has been disposed");
         const applied = typeof effect === "function" ? runUntracked(effect, scope.protect) : snapshotBinding(effect, scope.protect);
@@ -1610,7 +1610,7 @@ function artworkBindings(scope: RuntimeScope): RuntimeScope {
 }
 
 /** Mount decorative art on a host-owned horizontal slider. The host owns the native input. */
-export function mountNativeRangeArt(this: void, slider: FrameMap["Slider"], owner: RuntimeScope, thumbSize: number,
+export function mountNativeRangeArt(this: void, slider: FrameMap["Slider"], owner: Lifetime, thumbSize: number,
     render: NativeRangeSkin["render"], options?: NativeRangeArtOptions) {
     const scope = owner.fork();
     if (!scope.isActive()) return fail("The reactive scope has been disposed");
@@ -1663,7 +1663,7 @@ function unprotected(region: LayerRegion): boolean {
     return reveal(state) === false;
 }
 
-function createRootFrame(parent: FrameParent, scope: RuntimeScope, backdrop?: NativeViewOptions["rootBackdrop"],
+function createRootFrame(parent: FrameParent, scope: Lifetime, backdrop?: NativeViewOptions["rootBackdrop"],
     secureStateHandler = false): Frame {
     const template = secureStateHandler ? backdrop === undefined ? "SecureHandlerStateTemplate" : "BackdropTemplate,SecureHandlerStateTemplate"
         : backdrop === undefined ? undefined : "BackdropTemplate";
@@ -1672,7 +1672,7 @@ function createRootFrame(parent: FrameParent, scope: RuntimeScope, backdrop?: Na
     return frame;
 }
 
-function createLayeredRoot(parent: FrameParent, scope: RuntimeScope, { strata, level }: NativeRootLayer,
+function createLayeredRoot(parent: FrameParent, scope: Lifetime, { strata, level }: NativeRootLayer,
     backdrop?: NativeViewOptions["rootBackdrop"], secureStateHandler = false): Result<Frame> {
     const created = protect(() => {
         if (!accessibleLayerRegion(parent)) return fail("Native root parent is inaccessible");
@@ -1727,20 +1727,20 @@ function commitInitialLayout(initial: ReturnType<typeof initialLayoutQueue>) {
 }
 
 /** Mount a WoW frame tree, an unstyled control, or scoped regions on a borrowed frame. */
-export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
+export function mountNative(parent: FrameParent, runtime: Runtime, render: (this: void, scope: Lifetime) => UIElement,
     options?: NativeViewOptions) {
     return mountNativeView(parent, runtime, render, options);
 }
 
 /** @internal Initialize native-owned aura art without retaining observers for its initial writes. */
 export function mountNativeArtwork(this: void, parent: FrameParent, runtime: Runtime,
-    render: (this: void, scope: RuntimeScope) => UIElement, options?: Omit<NativeViewOptions, "bindings" | "regionsOnly">,
+    render: (this: void, scope: Lifetime) => UIElement, options?: Omit<NativeViewOptions, "bindings" | "regionsOnly">,
     prepared?: { tree?: UIElement }) {
     return mountNativeView(parent, runtime, render, { ...options as OwnedRecord<NativeViewOptions> | undefined, regionsOnly: "native-owned" },
         prepared ?? true);
 }
 
-function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: void, scope: RuntimeScope) => UIElement,
+function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: void, scope: Lifetime) => UIElement,
     options?: NativeViewOptions, snapshotArtwork: boolean | { tree?: UIElement } = false) {
     if (options?.unprotectedOnly === true && options.regionsOnly) return fail("Combat-updating views require an owned root");
     const requestedLayer = options?.rootLayer;
@@ -1795,7 +1795,7 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
             // Keep the passive description only. Regions and snapshots belong to each native button.
             if (prepared !== undefined && mountedOptions.skipArtworkNodes && cached === undefined) prepared.tree = tree;
             mountedTree = true;
-            return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
+            return ok({ frame, lifetime: scope, dispose: scope.dispose, flushBindings: manual?.flush });
         }
         let motion: TransitionOptions | undefined;
         while (tree.kind === "transition" || tree.kind === "fragment") {
@@ -1840,7 +1840,7 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
             if (failure !== undefined) return failure;
             if (frame === undefined) return fail(`Native root ${kind} was not mounted`);
             mountedTree = true;
-            return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
+            return ok({ frame, lifetime: scope, dispose: scope.dispose, flushBindings: manual?.flush });
         }
         if (tree.kind !== "frame") return fail("A native view must return a frame");
         let frame: Frame;
@@ -1869,7 +1869,7 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
             layer?.level !== undefined, undefined, undefined, liveStyle, options?.unanchoredRoot);
         if (failure) return failure;
         mountedTree = true;
-        return ok({ frame, dispose: scope.dispose, flushBindings: manual?.flush });
+        return ok({ frame, lifetime: scope, dispose: scope.dispose, flushBindings: manual?.flush });
     });
     let mounted = result.ok ? result.value : result;
     if (mounted.ok && initialStages !== undefined) initialStages.start();

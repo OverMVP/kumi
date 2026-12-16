@@ -1,4 +1,6 @@
-import { Injectable, Module, ModuleType, createModuleContainer, createRuntime, fail, ok, type Result, type RuntimeScope } from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { createRuntime } from "../../src/runtime";
+import { Injectable, Module, ModuleType, fail, ok, type Result, type Lifetime } from "@kumi/core";
 import { OnEvent, moduleEvents, type WoWEventMap } from "@kumi/wow";
 import { createScopedEvents } from "../../wow/events";
 import { protect } from "../../wow/protect";
@@ -17,7 +19,7 @@ function value<T>(result: Result<T>): T {
 
 const owner = createRuntime(() => () => {}, undefined, protect).scope();
 const modules = createModuleContainer(protect, { forkScope: owner.fork });
-const scopes: RuntimeScope[] = [];
+const scopes: Lifetime[] = [];
 const trace: string[] = [];
 let handler: ((this: void) => void) | undefined;
 let outcome: "enable failure" | "subscription failure" | "ok" = "enable failure";
@@ -44,7 +46,7 @@ class ToggleService {
     onModuleInit() { trace.push("init"); }
     onModuleDestroy() { trace.push("destroy"); }
 
-    onEnable(scope: RuntimeScope) {
+    onEnable(scope: Lifetime) {
         trace.push("enable");
         scopes.push(scope);
         value(scope.onDispose(() => { trace.push("release resources"); }));

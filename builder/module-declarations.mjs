@@ -418,7 +418,7 @@ export function transformModuleDeclarations(ts, path, source, { program, rejectU
         const named = addedImports.get(node);
         let extra = named === undefined ? "" : importAdded(node, named);
         if (node === moduleImport && scopeImport !== undefined) {
-            let names = "RuntimeScope as " + scopeImport;
+            let names = "Lifetime as " + scopeImport;
             if (eventImports !== undefined) {
                 extra += ' import { moduleEvents as ' + eventImports.token + ' } from "@kumi/wow";';
                 names += ", ResolveProviderInput as " + eventImports.input;

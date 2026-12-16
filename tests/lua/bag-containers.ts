@@ -1,6 +1,6 @@
+import { createRuntime } from "../../src/runtime";
 import { readBagContainer, readBagContainerDelta, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
 import { pickUpMerchantBagSlot } from "../../wow/bag-merchant";
-import { createRuntime } from "@kumi/core";
 import { watchBackpack } from "../../examples/backpack";
 
 declare function error(this: void, message: string): never;

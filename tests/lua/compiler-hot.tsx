@@ -1,4 +1,6 @@
-import { createElement, createRuntime, ok, ref, withReactiveScope, type UIElement } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { createElement, ok, ref, type UIElement } from "@kumi/core";
 import { batch, computed } from "@kumi/state";
 import { useEvent } from "../../wow/hooks";
 import { installAppUi } from "../../wow/app-ui";

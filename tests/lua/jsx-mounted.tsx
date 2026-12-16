@@ -1,4 +1,5 @@
-import { createElement, createRuntime, ref, type UIElement } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { createElement, ref, type UIElement } from "@kumi/core";
 import type { FrameParent } from "../../wow/frames";
 import { protect } from "../../wow/protect";
 import { mountNative } from "../../wow/view";

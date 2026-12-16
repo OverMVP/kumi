@@ -1,3 +1,4 @@
+import { withReactiveScope } from "../../src/reactive-scope";
 import { createElement, type ElementKey } from "../../src/elements";
 import { jsxMap } from "../../src/keyed-list";
 import { createScope, ref, type ReadonlyRef } from "../../src/reactivity";
@@ -10,7 +11,7 @@ import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions
 import { fail, ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
 import { extendStyleEnvironment, resolveStyleValue, type StyleEnvironment, type StyleVariables } from "../../src/style-variables";
-import { computed, createStore, defineStore, withReactiveScope, type StoreStorage } from "@kumi/state";
+import { computed, createStore, defineStore, type StoreStorage } from "@kumi/state";
 import { protect } from "../../wow/protect";
 
 export { createColorTransitions } from "../../animation/color-transition";

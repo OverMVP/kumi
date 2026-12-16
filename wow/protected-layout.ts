@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -95,7 +96,7 @@ export function createProtectedLayoutUpdate(this: void, commit: Job,
         if (!success) return nativeFailure(problem, "Could not prepare the protected layout event frame");
     }
     const owner = scope;
-    const frames = owner.frameJobs;
+    const frames = hostFrames(owner);
     const key = {};
     const options = { lane: "normal", label } as const;
     let waiter: Enqueue | undefined;

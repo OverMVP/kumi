@@ -70,6 +70,7 @@ function IsLoggedIn() return MOCK_LOGGED_IN == true end
 function InCombatLockdown() return false end
 MOCK_FRAME_TIME = 0
 function GetTime() return MOCK_FRAME_TIME end
+function GetTimePreciseSec() return MOCK_FRAME_TIME end
 MOCK_PROFILE_CLOCK = false
 function debugprofilestop()
     if MOCK_PROFILE_CLOCK then return MOCK_PROFILE_CLOCK() end
@@ -119,6 +120,10 @@ function DEFAULT_CHAT_FRAME:AddMessage(message, ...)
     MOCK_CHAT = message
 end
 Minimap = CreateFrame("Frame", "Minimap")
+function Minimap:SetMaskTexture(texture) self._maskTexture = texture end
+function Minimap:GetMaskTexture() return self._maskTexture end
+function Minimap:SetArchBlobRingScalar(scale) self._archBlobRingScalar = scale end
+function Minimap:SetQuestBlobRingScalar(scale) self._questBlobRingScalar = scale end
 GameTooltip = CreateFrame("Frame", "GameTooltip")
 function GameTooltip:SetOwner(owner, anchor) self.owner, self.anchor = owner, anchor end
 function GameTooltip:IsOwned(owner) return self.owner == owner end

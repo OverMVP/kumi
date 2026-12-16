@@ -1,4 +1,6 @@
-import { createRuntime, ref, withReactiveScope } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { ref } from "@kumi/core";
 import { useAuraList, useAuraListProfile } from "kumi/ui";
 import { createEvents } from "../../wow/events";
 import type { Frame } from "../../wow/frames";

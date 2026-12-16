@@ -1,4 +1,4 @@
-import type { RuntimeScope } from "../src";
+import type { Lifetime } from "../src";
 import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion, canWriteRegion, readFrameScale } from "./frame-access";
 import type { Button, Frame } from "./frames";
@@ -36,12 +36,12 @@ export interface MinimapDragOptions {
 }
 
 /** Bind an addon-owned button. Only sample the cursor during a drag and persist once on drop. */
-export function bindMinimapButton(this: void, scope: RuntimeScope, button: Button, options: MinimapDragOptions): Result<() => void> {
+export function bindMinimapButton(this: void, scope: Lifetime, button: Button, options: MinimapDragOptions): Result<() => void> {
     return bindMinimapButtonTo(scope, button, readMinimap(), options);
 }
 
 /** @internal Keep placement, cursor tracking and docking on the same parent throughout the mount. */
-export function bindMinimapButtonTo(this: void, scope: RuntimeScope, button: Button, map: Frame | undefined,
+export function bindMinimapButtonTo(this: void, scope: Lifetime, button: Button, map: Frame | undefined,
     options: MinimapDragOptions): Result<() => void> {
     if (map === undefined || !canWriteRegion(button) || button.GetScript("OnUpdate") !== undefined ||
         button.GetScript("OnDragStart") !== undefined || button.GetScript("OnDragStop") !== undefined)

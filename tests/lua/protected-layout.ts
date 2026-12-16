@@ -1,4 +1,5 @@
-import { createModuleContainer, Module, ModuleType } from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { Module, ModuleType } from "@kumi/core";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { installModuleUi, type ModuleReplacement, type ViewComponent } from "../../src/module-ui";
 import type { OwnedReadonlyArray } from "../../src/owned-collections";

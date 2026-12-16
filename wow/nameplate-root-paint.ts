@@ -1,4 +1,4 @@
-import type { RuntimeScope } from "../src";
+import type { Lifetime } from "../src";
 import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion } from "./frame-access";
@@ -24,7 +24,7 @@ export interface NameplateRootPaint {
 }
 
 export function holdNameplateRoot(this: void, root: Frame, children: OwnedReadonlyArray<NameplateAlphaLayer>,
-    scope: RuntimeScope, owns: (this: void) => boolean, lost: (this: void) => void): Result<NameplateRootPaint> {
+    scope: Lifetime, owns: (this: void) => boolean, lost: (this: void) => void): Result<NameplateRootPaint> {
     const snapshot = protect(() => {
         const alpha = reveal(root.GetAlpha());
         if (typeof alpha !== "number") return fail("Blizzard nameplate alpha is unreadable");

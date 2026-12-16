@@ -61,10 +61,10 @@ On a reference HUD of 150 action buttons, mounting retains about 1.2 MB, and upd
 Bag events often arrive in bursts. Create a [frame job](docs/runtime-performance.md#frame-jobs) once for an open view and schedule it when bag 0 changes. The reader checks live slots, shares unchanged entries and returns the previous snapshot when the entire bag matches.
 
 ```ts
-import { createFrameJob, type RuntimeScope } from "@kumi/core";
+import { createFrameJob, type Lifetime } from "@kumi/core";
 import { readBagContainerDelta, type BagContainer } from "@kumi/wow";
 
-export function watchBackpack(scope: RuntimeScope, paint: (this: void, bag?: BagContainer) => void) {
+export function watchBackpack(scope: Lifetime, paint: (this: void, bag?: BagContainer) => void) {
     let previous: BagContainer | undefined;
     return createFrameJob(scope, () => {
         const next = readBagContainerDelta(0, previous);
