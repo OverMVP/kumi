@@ -41,6 +41,21 @@ test("hot JSX warns on construction and leaves ordinary setup alone", () => {
     assert.match(issues[0].message, /KUMI-LUA006/);
 });
 
+test("ESLint marks the entire multiline JSX allocation with one-based lines and zero-based columns", () => {
+    const source = ts.createSourceFile("row.tsx", `/** @hot */
+function paint() {
+    return <texture
+        src={123}
+    />;
+}`, ts.ScriptTarget.Latest, true);
+    const reports = [];
+    const [config] = kumiRules({});
+    const rule = config.plugins["kumi-lua"].rules.hot;
+    const parserServices = { program: {}, esTreeNodeToTSNodeMap: new Map([[source, source]]) };
+    rule.create({ sourceCode: { parserServices }, report: item => reports.push(item) })["Program:exit"](source);
+    assert.deepEqual(reports.map(item => item.loc), [{ start: { line: 3, column: 11 }, end: { line: 5, column: 6 } }]);
+});
+
 test("allocation annotations distinguish library calls, spreads, closures and packed rest", () => {
     const { source, program, issues } = fixture(`
         declare function sink(...values: number[]): void;

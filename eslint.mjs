@@ -11,6 +11,15 @@ import ts from "typescript";
 import { allocationDiagnostics } from "./builder/allocation-diagnostics.mjs";
 import { cssLint } from "./builder/css-lint.mjs";
 
+function diagnosticLocation(source, node) {
+    const start = source.getLineAndCharacterOfPosition(node.getStart(source));
+    const end = source.getLineAndCharacterOfPosition(node.getEnd());
+    return {
+        start: { line: start.line + 1, column: start.character },
+        end: { line: end.line + 1, column: end.character },
+    };
+}
+
 const allocationCache = new WeakMap();
 function allocationRule(strict) {
     return {
@@ -33,13 +42,8 @@ function allocationRule(strict) {
                     }
                     for (const { node, message, strict: required } of issues) {
                         if (required !== strict) continue;
-                        const start = source.getLineAndCharacterOfPosition(node.getStart(source));
-                        const end = source.getLineAndCharacterOfPosition(node.getEnd());
                         context.report({
-                            loc: {
-                                start: { line: start.line + 1, column: start.character },
-                                end: { line: end.line + 1, column: end.character },
-                            },
+                            loc: diagnosticLocation(source, node),
                             messageId: "allocation",
                             data: { message },
                         });
@@ -89,13 +93,8 @@ export function reactiveJsxRule(ts) {
                     }
                     const source = services.esTreeNodeToTSNodeMap.get(node);
                     for (const { target, message } of bySource.get(source) ?? []) {
-                        const start = source.getLineAndCharacterOfPosition(target.getStart(source));
-                        const end = source.getLineAndCharacterOfPosition(target.getEnd());
                         context.report({
-                            loc: {
-                                start: { line: start.line + 1, column: start.character },
-                                end: { line: end.line + 1, column: end.character },
-                            },
+                            loc: diagnosticLocation(source, target),
                             messageId: "reactive",
                             data: { message },
                         });
