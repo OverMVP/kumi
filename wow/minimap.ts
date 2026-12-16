@@ -26,6 +26,8 @@ export function minimapOffset(this: void, x: number, y: number, width: number, h
 
 export interface MinimapDragOptions {
     readonly direction: MinimapDirection;
+    /** Set false to track the map's size without registering drag scripts. */
+    readonly draggable?: boolean;
     readonly inset?: number;
     readonly square?: boolean;
     enabled?(this: void): boolean;
@@ -82,6 +84,10 @@ export function bindMinimapButton(this: void, scope: RuntimeScope, button: Butto
     }
     const resize = hookScript(map, "OnSizeChanged", place, scope);
     if (!resize.ok) return resize;
+    if (options.draggable === false) {
+        place();
+        return resize;
+    }
     const hide = hookScript(button, "OnHide", stop, scope);
     if (!hide.ok) {
         resize.value();
