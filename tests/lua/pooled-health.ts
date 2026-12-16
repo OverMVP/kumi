@@ -1,4 +1,6 @@
-import { createRuntime, ref, withReactiveScope, type StatusBarValue } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { ref, type StatusBarValue } from "@kumi/core";
 import { useHealthText } from "kumi/ui";
 import type { FontString } from "../../wow/frames";
 import { statusBarValue } from "../../wow/status-bar";

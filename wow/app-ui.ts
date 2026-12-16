@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { createContext } from "../src/context";
 import { createElement } from "../src/elements";
 import { installModuleUi, modulePages, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "../src/module-ui";
@@ -168,7 +169,7 @@ function stageWindow(state: WindowState) {
     let panel: WindowPanel | undefined;
     state.opening = attempt;
     windowOpening.value = true;
-    attempt.onDispose(() => { attempt.frameJobs.cancel(key); });
+    attempt.onDispose(() => { hostFrames(attempt).cancel(key); });
 
     function finish(failure?: Failure) {
         if (state.opening !== attempt) return;
@@ -183,7 +184,7 @@ function stageWindow(state: WindowState) {
         showWindow(panel);
     }
 
-    attempt.frameJobs.queue(key, () => {
+    hostFrames(attempt).queue(key, () => {
         if (!attempt.isActive()) return;
         const mounted = attempt.protect(() => mountWindow(state, attempt, finish));
         const result = mounted.ok ? mounted.value : mounted;
@@ -304,7 +305,7 @@ function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<V
         const view = views[index]!;
         const label = id + " view " + String(index + 1);
         const mount = () => mountView(context, typeof view === "function" ? { component: view } : view, scope, label);
-        const mounted = scope.frameJobs.measure?.("Mount " + label, mount) ?? mount();
+        const mounted = hostFrames(scope).measure?.("Mount " + label, mount) ?? mount();
         if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
     }
     return ok(undefined);

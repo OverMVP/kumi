@@ -1,3 +1,6 @@
+import { startAddon as startManaged } from "../../wow/addon";
+import { startActivity } from "../../src/activity";
+import { currentScope } from "../../src/reactive-scope";
 import { createModuleContainer, defineModule, moduleScope } from "../../src/module";
 import { serviceToken } from "../../src/providers";
 import { ref } from "../../src/reactivity";
@@ -168,7 +171,41 @@ expect(painted === 3, "Subscribing late does not turn a transfer into startup");
 delayed.scope.frameJobs.step();
 expect(painted === 4, "A transfer still updates on the normal driver");
 value(delayed.dispose());
+let prepared = 0, readyCount = 0, cleaned = 0;
+const managed = value(startManaged(Early, {
+    prepare: ({ scope }) => {
+        prepared++;
+        const subscription = value(startActivity(scope, () => {
+            const owner = currentScope();
+            if (!owner || owner === scope) return error("Expected a child lifetime");
+            value(owner.onDispose(() => { cleaned++; }));
+            return 42;
+        }));
+        expect(subscription.value === 42, "Setup returns its result");
+        value(subscription.dispose());
+        value(subscription.dispose());
+        const failed = startActivity(scope, () => {
+            currentScope()?.onDispose(() => { cleaned++; });
+            error("Setup rejected");
+        });
+        expect(!failed.ok && cleaned === 2, "Failed setup and early release clean up once");
+        const group = scope.fork();
+        value(startActivity(group, () => currentScope()?.onDispose(() => { cleaned++; })));
+        value(group.dispose());
+        expect(cleaned === 3 && !startActivity(group, () => 1).ok, "Parent release owns the remaining activities");
+    },
+    onReady: ({ features }, phase) => {
+        if (phase === "login" && value(features.resolve(Early)).counter.serial > 0) readyCount++;
+    },
+}));
+expect(prepared === 1 && readyCount === 0 && managed.activation.value === undefined, "Preparation precedes login");
+emit("PLAYER_LOGIN");
+emit("PLAYER_LOGIN");
+expect(readyCount === 1 && managed.activation.value?.ok === true, "Login activates the managed addon once");
 markLoggedIn();
+let lateReady = false;
+value(startManaged(Early, { onReady: (_context, phase) => { lateReady = phase === "immediate"; } }));
+expect(lateReady, "Late loads are ready immediately");
 const late = value(startAddon(AppModule));
 expect(late.activation.value?.ok === true && listening("PLAYER_LOGIN") === 0, "Load on demand starts after login");
 value(late.dispose());

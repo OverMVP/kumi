@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { currentScope } from "../src/reactive-scope";
 import { ref, runUntracked, type ReadonlyRef } from "../src/reactivity";
 import { fail } from "../src/result";
@@ -25,7 +26,7 @@ export function useSlide(this: void, read: (this: void) => number,
     if (!seed.ok || !Number.isFinite(seed.value)) throw new Error(seed.ok ? "Slide target must be finite" : seed.reason);
     const initial = seed.value;
     const value = ref(initial);
-    const frames = scope.frameJobs;
+    const frames = hostFrames(scope);
     const nowMs = frames.nowMs;
     const job = {};
     let target = initial;

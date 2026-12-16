@@ -129,7 +129,7 @@ import { computed as derive, computedResult, ref, watch } from "@kumi/state";
 
 const count = ref(1);
 const change = ref(2);
-declare const scope: UI.RuntimeScope;
+declare const scope: UI.Lifetime;
 declare function debounce(read: () => void): () => void;
 const unknown = { computed<T>(read: () => T) { return read(); } };
 

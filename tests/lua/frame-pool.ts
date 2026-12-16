@@ -1,4 +1,4 @@
-import { createRuntime } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
 import { createFramePool } from "kumi/ui";
 
 declare function error(this: void, message: string): never;

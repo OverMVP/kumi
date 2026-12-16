@@ -1,5 +1,6 @@
-import { Inject, Injectable, Module, ModuleType, createModuleContainer, createRuntime, fail, moduleScope, ok,
-    type Result, type RuntimeScope } from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { createRuntime } from "../../src/runtime";
+import { Inject, Injectable, Module, ModuleType, fail, moduleScope, ok, type Result, type Lifetime } from "@kumi/core";
 import { OnEvent, createEvents, moduleEvents, protect, type WoWEventMap } from "@kumi/wow";
 
 declare function error(this: void, message: string): never;
@@ -35,7 +36,7 @@ class Roster {
 
 @Injectable()
 class Opponents {
-    constructor(readonly roster: Roster, @Inject(moduleScope) readonly owner: RuntimeScope) {}
+    constructor(readonly roster: Roster, @Inject(moduleScope) readonly owner: Lifetime) {}
 
     onModuleInit() {
         trace.push("initialize");

@@ -1,4 +1,6 @@
-import { createRuntime, ref, withReactiveScope } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { ref } from "@kumi/core";
 import { installAppUi } from "../../wow/app-ui";
 import { createEvents } from "../../wow/events";
 import { protect } from "../../wow/protect";

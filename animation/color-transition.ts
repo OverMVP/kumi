@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import type { RuntimeScope } from "../src/runtime";
 import { ownedMap } from "../src/owned-collections";
 import { fail, type Failure } from "../src/result";
@@ -70,7 +71,7 @@ export function createStyleTransitions<Key extends object>(this: void, scope: Ru
 
 function colorDriver<Key extends object>(scope: RuntimeScope, options: ColorTransitionOptions<Key>, reuse: boolean): ColorTransitions<Key> {
     const { now, maxStep, paint } = options;
-    const { frameJobs } = scope;
+    const frameJobs = hostFrames(scope);
     const active = ownedMap<Key, Track<Key>>();
     let painting: Track<Key> | undefined;
     let spare: Track<Key> | undefined;

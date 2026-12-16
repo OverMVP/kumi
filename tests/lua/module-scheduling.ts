@@ -1,7 +1,6 @@
-import {
-    createElement, createModuleContainer, createRuntime, currentScope, defineScheduling,
-    Module, ModuleType, ok, scheduleStore, type RuntimeScope,
-} from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { createRuntime } from "../../src/runtime";
+import { createElement, currentScope, defineScheduling, Module, ModuleType, ok, scheduleStore, type Lifetime } from "@kumi/core";
 import { defineStore } from "@kumi/state";
 import { installModuleUi } from "../../src/module-ui";
 
@@ -41,7 +40,7 @@ class RaidHud extends ModuleType {}
 
 let mounts = 0;
 let active = 0;
-function mount(owner: RuntimeScope) {
+function mount(owner: Lifetime) {
     if (owner.scheduling !== useRaid().policy() || owner.fork().scheduling !== hud.raid) error("HUD policy lost");
     mounts++;
     active++;

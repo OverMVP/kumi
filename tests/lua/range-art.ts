@@ -1,4 +1,4 @@
-import { createRuntime } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
 import type { FrameMap } from "../../wow/frames";
 import { mountRangeArt } from "../../wow/range-art";
 import { protect } from "../../wow/protect";

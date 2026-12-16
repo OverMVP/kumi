@@ -1,6 +1,7 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { devBuild } from "../src/dev-build";
 import { devWork } from "../src/dev-work";
-import type { Binding, Element, RuntimeScope } from "../src";
+import type { Binding, Element, Lifetime } from "../src";
 import { isBindingRef } from "../src/bindings";
 import { relativeLength, resolveLayoutLength, type LayoutLength } from "../src/layout-length";
 import { createLayoutSolver, isIntrinsicWidth, type FlexLayout, type FlexNode, type LayoutStyle, type LayoutRect, type LayoutSize } from "../src/flex-layout";
@@ -65,7 +66,7 @@ const repairJob = { label: "Native layout anchors", retain: true };
 export const nativeAnchorRepairFrames = 20;
 const relativeRoots = ownedWeakMap<Geometry, true>();
 
-export function markRelativeLayout(this: void, frame: Frame, scope: RuntimeScope): Result<void> {
+export function markRelativeLayout(this: void, frame: Frame, scope: Lifetime): Result<void> {
     const cleanup = scope.onDispose(() => { relativeRoots.delete(frame); });
     if (cleanup.ok) relativeRoots.set(frame, true);
     return cleanup.ok ? ok(undefined) : cleanup;
@@ -363,7 +364,7 @@ export class NativeLayoutItem {
         this.group = { ...group as OwnedRecord<NativeLayoutGroup>, owner: this, children: [] as Flow[] as OwnedArray<Flow> };
     }
 
-    bind(props: Layout, scope: RuntimeScope): Result<void> {
+    bind(props: Layout, scope: Lifetime): Result<void> {
         this.fitRect = props.fitRect;
         const sub = scope.watchEffect(() => {
             const next = resolveLayout(props);
@@ -681,7 +682,7 @@ export function isAbsoluteFill(this: void, props: Layout): boolean {
         && props.width === undefined && style.width === undefined && props.height === undefined && style.height === undefined;
 }
 
-export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: RuntimeScope,
+export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, props: Layout, scope: Lifetime,
     diagnostics?: NativeLayoutDiagnostics, stageInitial?: StageInitialLayout, measure?: Measure, label?: string): Result<NativeLayoutItem> {
     // A root made for a module view names it in its job, so a trace can tell which view a layout pass belongs to.
     const job = label === undefined ? layoutJob : { label: layoutJob.label + " " + label, retain: true, startup: true };
@@ -691,6 +692,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     const safe = acceptRegion(frame);
     if (!safe.ok) return safe;
     const owner = supported.value;
+    const frames = hostFrames(scope);
     const key = {};
     const fillsParent = isAbsoluteFill(props);
     const readWidth = fillsParent || props.fullWidth === true;
@@ -719,7 +721,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             else dirty = boundary;
         }
         if (initial !== undefined && stageInitial?.(initial) === true) return;
-        scope.frameJobs.queue(key, layout, job);
+        frames.queue(key, layout, job);
     };
     // Only the regions the last layout moved are checked, parents first, for a few frames at most; a region drops out
     // as soon as it has a rect or has been anchored again (A279 walked the whole tree for up to 120 frames).
@@ -749,7 +751,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
             return ok(waiting);
         });
         pending = attempt.ok && attempt.value.ok ? attempt.value.value : [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
-        if (pending.length > 0 && scope.isActive() && ++repairs < nativeAnchorRepairFrames) scope.frameJobs.queue(repairKey, repair, repairJob);
+        if (pending.length > 0 && scope.isActive() && ++repairs < nativeAnchorRepairFrames) frames.queue(repairKey, repair, repairJob);
         else pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     }
     let pixel = 1;
@@ -805,7 +807,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
                 const queued = new Set(pending);
                 for (const item of moved) if (!queued.has(item)) pending.push(item);
                 repairs = 0;
-                scope.frameJobs.queue(repairKey, repair, repairJob);
+                frames.queue(repairKey, repair, repairJob);
             }
             if (devBuild) {
                 devWork()?.count("layouts");
@@ -842,8 +844,8 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
     root = new NativeLayoutItem(frame, parent, false, props.fullWidth === true, measure === undefined,
         { enqueue, children: [] as Flow[] as OwnedArray<Flow>, visibility, textMeasure }, measure);
     const cleanup = scope.onDispose(() => {
-        scope.frameJobs.cancel(key);
-        scope.frameJobs.cancel(repairKey);
+        frames.cancel(key);
+        frames.cancel(repairKey);
         pending = [] as NativeLayoutItem[] as OwnedArray<NativeLayoutItem>;
     });
     if (!cleanup.ok) return cleanup;
@@ -871,7 +873,7 @@ export function mountLayoutRoot(this: void, frame: Frame, parent: FrameParent, p
 }
 
 export function attachLayoutItem(this: void, group: NativeLayoutGroup, region: Geometry, parent: FrameParent, props: Layout,
-    scope: RuntimeScope, container = false, measure?: Measure, detached = false, minContentWidth?: FlexNode["minContentWidth"],
+    scope: Lifetime, container = false, measure?: Measure, detached = false, minContentWidth?: FlexNode["minContentWidth"],
     afterWidth?: (this: void, width: number) => void): Result<NativeLayoutItem> {
     const safe = validateLayoutParent(region, parent);
     if (!safe.ok) return safe;

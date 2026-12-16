@@ -1,4 +1,6 @@
-import { createElement, createRuntime, ownedMap, ref, withReactiveScope, type UIElement } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { createElement, ownedMap, ref, type UIElement } from "@kumi/core";
 import {
     UnitHealthText, UnitName, UnitPortrait, UnitPower, UnitPowerText, UnitRaidMarker, useHealthText, useUnit, useUnitPower,
 } from "kumi/ui";

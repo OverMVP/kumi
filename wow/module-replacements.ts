@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import type { ModuleReplacement } from "../src/module-ui";
 import { ownedMap, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -66,7 +67,7 @@ export function mountModuleReplacements(this: void, runtime: Runtime, owner: Run
             if (!owner.isActive()) break;
             const index = attempted++;
             const disable = () => runAdapter(id, index, "disable", adapter.disable);
-            const disabled = owner.frameJobs.measure?.("Disable native " + id + " adapter " + String(index + 1), disable) ?? disable();
+            const disabled = hostFrames(owner).measure?.("Disable native " + id + " adapter " + String(index + 1), disable) ?? disable();
             if (!disabled.ok) return disabled;
         }
         return result;

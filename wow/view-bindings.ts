@@ -1,4 +1,4 @@
-import type { Anchor, Binding, NativeStyle, ReadonlyRef, RuntimeScope, StyleClass, TransitionOptions } from "../src";
+import type { Anchor, Binding, NativeStyle, ReadonlyRef, Lifetime, StyleClass, TransitionOptions } from "../src";
 import { bindValue } from "../src/bindings";
 import type { LayoutLength } from "../src/layout-length";
 import type { CssTokenRecipe } from "../src/css-v1";
@@ -47,13 +47,13 @@ export function interactiveControlPaint(paint: NativePaintState | undefined, flu
 
 export const sameReadable = (previous: unknown, current: unknown) => !isSecret(previous) && !isSecret(current) && previous === current;
 
-export function bind<T extends string | boolean | LayoutLength | Anchor | undefined>(scope: RuntimeScope, value: Binding<T>,
+export function bind<T extends string | boolean | LayoutLength | Anchor | undefined>(scope: Lifetime, value: Binding<T>,
     apply: (this: void, value: T) => void, validate?: (this: void, value: T) => Failure | undefined) {
     return bindValue(scope, value, apply, sameReadable, validate);
 }
 
 /** Bind through a shared apply function that receives its native object as the target: no closure per element. */
-export function bindOn<T extends string | boolean | LayoutLength | Anchor | undefined, Target>(scope: RuntimeScope, value: Binding<T>,
+export function bindOn<T extends string | boolean | LayoutLength | Anchor | undefined, Target>(scope: Lifetime, value: Binding<T>,
     target: Target, apply: (this: void, value: T, target: Target) => void, validate?: (this: void, value: T) => Failure | undefined) {
     return bindValue(scope, value, apply, sameReadable, validate, target);
 }
@@ -80,7 +80,7 @@ function applyRegionShown(this: void, shown: boolean, region: Region) {
 }
 
 export function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent: FrameParent, props: Layout,
-    scope: RuntimeScope, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent, paint?: NativePaintState,
+    scope: Lifetime, motion?: TransitionOptions, skipStyleLevel = false, flex?: LayoutParent, paint?: NativePaintState,
     startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean, paintReady?: ReadonlyRef<boolean>) {
     const order = skipStyleLevel ? undefined : props.style?.zIndex;
     if (order !== undefined && Number.isInteger(order)) {
@@ -91,7 +91,7 @@ export function placeFrame(frame: Region & Pick<Frame, "SetFrameLevel">, parent:
     return place(frame, parent, props, scope, motion, flex, undefined, undefined, paint, undefined, startAfter, endBefore, nativeArtwork, paintReady);
 }
 
-function bindNativeSize(region: Region, scope: RuntimeScope, width: NativeStyle["width"], height: NativeStyle["width"],
+function bindNativeSize(region: Region, scope: Lifetime, width: NativeStyle["width"], height: NativeStyle["width"],
     combine: boolean, afterWidth?: (this: void, width: number) => void): Failure | undefined {
     if (combine && afterWidth === undefined && typeof region.SetSize === "function") {
         if (typeof width === "number" && typeof height === "number" && !isSecret(width) && !isSecret(height)
@@ -131,7 +131,7 @@ function placeNativeArtwork(region: Region, parent: FrameParent, props: Layout):
     else if (shown !== undefined) region.SetShown(shown);
 }
 
-export function place(region: Region, parent: FrameParent, props: Layout, scope: RuntimeScope, motion?: TransitionOptions,
+export function place(region: Region, parent: FrameParent, props: Layout, scope: Lifetime, motion?: TransitionOptions,
     flex?: LayoutParent, measure?: FlexNode["measure"], minContentWidth?: FlexNode["minContentWidth"], paint?: NativePaintState,
     afterWidth?: (this: void, width: number) => void, startAfter?: NativeStartTarget, endBefore?: NativeEndTarget, nativeArtwork?: boolean,
     paintReady?: ReadonlyRef<boolean>) {
@@ -276,7 +276,7 @@ export function place(region: Region, parent: FrameParent, props: Layout, scope:
     return bind(scope, props.shown ?? true, show);
 }
 
-export function bindColor(scope: RuntimeScope, color: Binding<string>, environment: StyleEnvironment | undefined,
+export function bindColor(scope: Lifetime, color: Binding<string>, environment: StyleEnvironment | undefined,
     apply: (this: void, color: string) => void): Failure | undefined {
     if (isSecret(color)) return;
     if (typeof color === "string" && !color.startsWith("var(")) {
@@ -298,7 +298,7 @@ export function bindColor(scope: RuntimeScope, color: Binding<string>, environme
     return subscription.ok ? undefined : subscription;
 }
 
-function mountBackground(frame: Frame, color: string | undefined, scope: RuntimeScope, environment?: StyleEnvironment) {
+function mountBackground(frame: Frame, color: string | undefined, scope: Lifetime, environment?: StyleEnvironment) {
     if (color === undefined) return;
     const texture = frame.CreateTexture(undefined, "BACKGROUND", undefined, -8);
     texture.SetAllPoints(frame);
@@ -334,7 +334,7 @@ export function mediaPaint(style: NativeStyle | undefined, field: "color" | "bac
     return false;
 }
 
-export function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope,
+export function bindFramePaint(frame: Frame, style: Layout["style"], paint: NativePaintState | undefined, scope: Lifetime,
     options: MountOptions, motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor,
     nativeRoundedArt?: true, buttonTiming?: ButtonPaintTiming) {
     if (nativeRoundedArt === true && style === undefined) return fail("Native rounded art requires CSS surface styles");
@@ -361,7 +361,7 @@ export function bindFramePaint(frame: Frame, style: Layout["style"], paint: Nati
         { parent: frame, anchor: frame }, color);
 }
 
-export function bindControlPaint(frame: Frame, style: Layout["style"], paint: NativePaintState | undefined, scope: RuntimeScope, options: MountOptions,
+export function bindControlPaint(frame: Frame, style: Layout["style"], paint: NativePaintState | undefined, scope: Lifetime, options: MountOptions,
     motion?: TransitionOptions, environment?: StyleEnvironment, liveStyle?: ReadCssStyle, color?: NativeStateColor) {
     const mounted = bindFramePaint(frame, style, paint, scope, options, motion, environment, liveStyle, color);
     if (mounted !== undefined || paint === undefined) return mounted;
@@ -375,7 +375,7 @@ export function hideStockControlArt(control: Frame, caption?: FontString) {
     }
 }
 
-export function bindSkinCaption(caption: FontString, label: string, style: StyleClass, scope: RuntimeScope,
+export function bindSkinCaption(caption: FontString, label: string, style: StyleClass, scope: Lifetime,
     options: NativeViewOptions, environment?: StyleEnvironment,
     position?: { parent: Frame; onTextPaint?: Parameters<typeof bindTextColor>[3] }) {
     const prepared = prepareCssStyle(scope, { style: resolveStyleClasses(style).style }, environment, false);

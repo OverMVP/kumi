@@ -1,6 +1,7 @@
+import { createRuntime } from "../../src/runtime";
 import { configureAnimations, presets } from "../../animation";
 import { prepareAuraAnimation } from "../../wow/aura-button";
-import { createElement, createRuntime, Fragment, ref, type UIElement } from "@kumi/core";
+import { createElement, Fragment, ref, type UIElement } from "@kumi/core";
 import { Aura as Parts } from "kumi/ui";
 import { mountAuraButton, prepareAuraButton, type AuraButtonRegions } from "../../wow/aura-view";
 import type { AuraButton } from "../../wow/aura-container";

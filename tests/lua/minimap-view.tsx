@@ -1,6 +1,9 @@
-import { createElement, createModuleContainer, createRuntime } from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { createRuntime } from "../../src/runtime";
+import { mountNative } from "../../wow/view";
+import { createElement } from "@kumi/core";
 import { Minimap } from "kumi/ui";
-import { mountNative, protect, savedVariablesStorage, type Frame } from "@kumi/wow";
+import { protect, savedVariablesStorage, type Frame } from "@kumi/wow";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;

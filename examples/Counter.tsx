@@ -1,6 +1,5 @@
-import { createElement, type Runtime } from "@kumi/core";
+import { createElement } from "@kumi/core";
 import { computed, ref, type ReadonlyRef } from "@kumi/state";
-import { mountNative, type FrameParent } from "@kumi/wow";
 
 interface CounterProps {
     limit: ReadonlyRef<number>;
@@ -25,8 +24,4 @@ export function Counter({ limit, onClose }: CounterProps) {
             </button>}
         </div>
     );
-}
-
-export function mountCounter(parent: FrameParent, runtime: Runtime, limit: ReadonlyRef<number>) {
-    return mountNative(parent, runtime, () => <Counter limit={limit} />);
 }

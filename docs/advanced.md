@@ -4,16 +4,22 @@ For recurring work, use [scoped frame jobs](runtime-performance.md#frame-jobs). 
 
 Most addons need only modules, stores, components, views and the window. This page lists the lower-level tools behind them, for the cases that need more control. Each function has documentation comments in the SDK source.
 
-## Mount a view yourself
+## Attach a component to an existing frame
 
-```ts
-import { mountNative, mountProtectedView } from "@kumi/wow";
+Use module `views` for HUD elements and `window` for routed pages. When Blizzard supplies the parent frame, attach a component to its current owner.
+
+```tsx
+import { type Lifetime } from "@kumi/core";
+import { attachView, type Frame } from "@kumi/wow";
+
+export function attachLabel(owner: Lifetime, parent: Frame, label: string) {
+    return attachView(owner, parent, () => (
+        <div width={100} height={20}><span value={label} /></div>
+    ));
+}
 ```
 
-- `mountNative(parent, runtime, render, options)` mounts a TSX tree into a frame. Module views and the window use it.
-- `mountProtectedView(runtime, scope, render, options)` mounts a tree that may contain secure buttons, and holds changes back during combat. Pass `combatUpdates: true` for an unprotected visual tree. Its updates can run after mount, with secure JSX and native slots rejected.
-
-Prefer module `views` and the `window`: they mount, theme and dispose for you.
+The attachment is released with the owner. When Blizzard recycles a frame sooner, call `result.value.dispose()` after checking `result.ok`. The special owner `"addon"` keeps an attachment alive across module shutdown for deferred restoration of native anchors after combat. Release it explicitly once restoration succeeds. For secure buttons, declare a module view so the host can defer protected changes.
 
 ## Secure builders
 
@@ -124,7 +130,7 @@ In development builds, `setMountProfiler({ count, record })` receives every moun
 
 ## Scheduling
 
-`scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame. `scope.report(result)` reports a failed `Result` through the runtime on the next tick and does nothing for a success or `undefined`: write `scope.report(installed)` where you would write `if (!installed.ok) scope.nextTick(() => installed)`. A scope that is disposed before the tick drops the failure, as `nextTick` does.
+`createFrameJob(scope, run, { lane, label })` creates a reusable job that shares the frame budget. `scope.nextTick(job)` runs after pending reactive work. `scope.report(result)` reports a failed `Result` through the runtime on the next tick and does nothing for a success or `undefined`: write `scope.report(installed)` where you would write `if (!installed.ok) scope.nextTick(() => installed)`. A scope that is disposed before the tick drops the failure, as `nextTick` does.
 
 Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing, and neither does the frame job that runs the flush: it keeps its queue entry between frames, and the frame scheduler restarts its driver with the same step after an idle period. The addon's frame driver keeps its `OnUpdate` handler for half a second after the last job, so updates a few frames apart, as in combat, reuse one running driver. A custom driver opts in with `keepAliveMs`; an idle step only reads the clock. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
 
@@ -132,9 +138,11 @@ Reactive updates share one frame job, the reactive flush. It runs queued effects
 
 ```ts
 const pass = createFramePass(scope.frameJobs, windows.map(window => () => paint(window)));
+const paint = createFrameJob(scope, pass.run, { lane: "normal", label: "Paint windows" });
 function request() {
+    if (!paint.ok) return paint;
     pass.request();
-    scope.frameJobs.queue(key, pass.run, { lane: "normal", label: "Paint windows" });
+    paint.value.schedule();
 }
 ```
 
@@ -151,6 +159,6 @@ useEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", refresh.request);
 startAddon(AppModule, { frameLimits: { maxJobs: 16, budgetMs: 4 } });
 ```
 
-Development builds can pass `eventTiming` to `startAddon` to measure deliveries on the default native dispatcher. Set `events` to the event names to observe. Return a timestamp from `begin(event)`, then record it in `end(event, startedAt)`. Clear `begin` to pause measurements. The hooks receive the event name and timing. The dispatcher isolates hook failures from the handlers and applies timing in place without forwarding another copy of the arguments.
+Development builds can pass `diagnostics.eventTiming` to `startAddon` to measure deliveries on the default native dispatcher. Set `events` to the event names to observe. Return a timestamp from `begin(event)`, then record it in `end(event, startedAt)`. Clear `begin` to pause measurements. The hooks receive the event name and timing. The dispatcher isolates hook failures from the handlers and applies timing in place without forwarding another copy of the arguments.
 
 A driver's optional `measure(label, run)` wraps the same spans, for example to sample memory around each view mount. The frame driver's optional `onJob` observer also receives time spent mounting module views and applying native replacement adapters. Module IDs and manifest positions identify these spans. View refresh jobs report the same module and view identifiers. These measurements may be nested inside event or frame job timings.

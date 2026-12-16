@@ -137,10 +137,10 @@ export function pinnedCount(pins: Record<number, boolean>) {
 Use `createNativeSkinUpdates` with the scope that owns the skin. The controller batches requests by phase. A hover calls `updateAppearance()`, a caption change calls `updateContent()` and a resize calls `updateLayout()`. Use `updateAll()` for initial presentation.
 
 ```ts
-import type { RuntimeScope } from "@kumi/core";
+import type { Lifetime } from "@kumi/core";
 import { createNativeSkinUpdates, type Frame, type NativeWindowSkin, type NativeSkinSurface } from "@kumi/wow";
 
-export function panelUpdates(scope: RuntimeScope, skin: NativeWindowSkin, panel: Frame,
+export function panelUpdates(scope: Lifetime, skin: NativeWindowSkin, panel: Frame,
     surface: NativeSkinSurface, title: (this: void) => string) {
     return createNativeSkinUpdates(scope, skin, {
         layout: ui => ui.place(panel, { width: 420, height: 560, managedPanel: "deferReflow" }),

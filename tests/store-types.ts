@@ -1,4 +1,6 @@
-import { createModuleContainer, createRuntime, defineModule } from "../src";
+import { createModuleContainer } from "../src/module";
+import { createRuntime } from "../src/runtime";
+import { defineModule } from "../src";
 import { defineStore, readonly, ref, storeToRefs, type StoreStorage } from "@kumi/state";
 
 interface Preferences {
