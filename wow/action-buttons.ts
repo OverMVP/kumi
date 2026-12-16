@@ -8,31 +8,10 @@ import { api, reveal } from "./native";
 import { ActionButtonState } from "./action-state";
 import { devBuild } from "../src/dev-build";
 import { devMark } from "./dev-mark";
-import {
-    readActionContents,
-    readActionCooldown,
-    readActionChargeCooldown,
-    readActionHasCharges,
-    readActionCount,
-    readActionUsabilityInto,
-    readActionInRange,
-    isActionCurrent,
-    isSpellOverlayed,
-    setActionRangeCheck,
-    readKeyText,
-} from "./action-read";
-
-// Parts of a slot an event can change. A flush reads only the marked parts.
-const CONTENTS = 1;
-const COOLDOWN = 2;
-const COUNT = 4;
-const USABLE = 8;
-const CURRENT = 16;
-const PROC = 32;
-const RANGE = 64;
-const CHARGES = 128;
-const PARTS = [CONTENTS, COOLDOWN, COUNT, USABLE, CURRENT, PROC, RANGE, CHARGES];
-const EVERYTHING = CONTENTS + COOLDOWN + COUNT + USABLE + CURRENT + PROC + RANGE + CHARGES;
+import { readKeyText } from "./action-read";
+import { createActionIndex } from "./action-index";
+import { has, CONTENTS, COUNT, CHARGES, COOLDOWN, USABLE, CURRENT, PROC, combine, EVERYTHING } from "./action-changes";
+import { createActionPainter, mirror } from "./action-slot-paint";
 
 interface PerformanceSample {
     flushes: number;
@@ -40,19 +19,6 @@ interface PerformanceSample {
     paints: number;
     totalMs: number;
     longestMs: number;
-}
-
-// Lua 5.1 has no bitwise operators, so flags combine by arithmetic.
-function has(flags: number, part: number): boolean {
-    return Math.floor(flags / part) % 2 === 1;
-}
-
-function combine(flags: number, parts: number): number {
-    if (flags === 0 || parts === EVERYTHING) return parts;
-    if (parts === 0 || flags === parts || flags === EVERYTHING) return flags;
-    let result = flags;
-    for (const part of PARTS) if (has(parts, part) && !has(result, part)) result += part;
-    return result;
 }
 
 /**
@@ -65,133 +31,17 @@ export function useActionButtons(this: void, scope = currentScope()) {
     if (scope === undefined) throw new Error("useActionButtons requires setup");
     const owner = scope;
     const shown = ownedMap<number, OwnedSet<ActionButtonState>>();
-    const occupied = ownedMap<number, OwnedSet<ActionButtonState>>();
-    const rangeChecks = ownedMap<number, number>();
-    const spellSlots = ownedMap<number, OwnedSet<number>>();
     const dirty = ownedMap<number, number>();
-    const usability = { usable: true, noResource: false };
+    const index = createActionIndex();
+    const { occupied, rangeChecks, spellSlots, inventorySlots, chargeSlots, restrictedSlots, forgetCounts,
+        trackSpell, retainRange, releaseRange } = index;
+    const paint = createActionPainter(index);
     let allFlags = 0;
-    const inventorySlots = ownedSet<number>();
-    const chargeSlots = ownedSet<number>();
-    const restrictedSlots = ownedMap<number, number>();
-
-    function include(slots: OwnedSet<number>, slot: number, needed: boolean) {
-        if (needed) slots.add(slot);
-        else slots.delete(slot);
-    }
-
-    function forgetCounts(slot: number) {
-        inventorySlots.delete(slot);
-        chargeSlots.delete(slot);
-        restrictedSlots.delete(slot);
-    }
     let queued = false;
     let performance: PerformanceSample | undefined;
 
     function create(this: void): ActionButtonState {
         return new ActionButtonState();
-    }
-
-    function trackSpell(slot: number, previous: number | undefined, next: number | undefined) {
-        if (previous === next) return;
-        if (previous !== undefined) {
-            const previousSlots = spellSlots.get(previous);
-            previousSlots?.delete(slot);
-            if (previousSlots?.size === 0) spellSlots.delete(previous);
-        }
-        if (next === undefined) return;
-        let slots = spellSlots.get(next);
-        if (slots === undefined) {
-            slots = ownedSet<number>();
-            spellSlots.set(next, slots);
-        }
-        slots.add(slot);
-    }
-
-    function retainRange(slot: number) {
-        const count = rangeChecks.get(slot) ?? 0;
-        if (count === 0) setActionRangeCheck(slot, true);
-        rangeChecks.set(slot, count + 1);
-    }
-
-    function releaseRange(slot: number) {
-        const count = rangeChecks.get(slot) ?? 0;
-        if (count <= 1) {
-            rangeChecks.delete(slot);
-            setActionRangeCheck(slot, false);
-        } else rangeChecks.set(slot, count - 1);
-    }
-
-    function paint(state: ActionButtonState, slot: number, states: OwnedSet<ActionButtonState>, flags: number) {
-        if (has(flags, CONTENTS)) {
-            const contents = readActionContents(slot);
-            state.setContents(contents.present, contents.texture, contents.label, contents.flyout);
-            trackSpell(slot, state.spell, contents.spell);
-            state.spell = contents.spell;
-            state.inventory = contents.inventory || contents.uncertain;
-            state.uncertain = contents.uncertain;
-            include(inventorySlots, slot, state.inventory);
-            if (!has(flags, COUNT)) flags += COUNT;
-            if (!contents.present) {
-                occupied.delete(slot);
-                forgetCounts(slot);
-                state.clear();
-                return;
-            }
-            occupied.set(slot, states);
-        } else if (!state.hasAction()) return;
-        if (has(flags, CONTENTS) || has(flags, CHARGES)) {
-            state.setChargeCapability(readActionHasCharges(slot));
-            include(chargeSlots, slot, state.hasCharges !== false || state.uncertain);
-        }
-        if (has(flags, COOLDOWN)) {
-            const recharge = state.hasCharges === false ? undefined : readActionChargeCooldown(slot);
-            state.setTimers(readActionCooldown(slot), recharge);
-        }
-        if (has(flags, COUNT)) {
-            const count = readActionCount(slot, state.inventory);
-            state.count.value = count;
-            // Only an ambiguous action needs its identity resolved again. A boxed
-            // count can be refreshed without touching secret text or rebuilding the icon.
-            if (state.uncertain) restrictedSlots.set(slot, CONTENTS + COOLDOWN);
-            else if (state.hasCharges === undefined) restrictedSlots.set(slot, CHARGES + COUNT + COOLDOWN);
-            else if (typeof count !== "string") restrictedSlots.set(slot, COUNT);
-            else restrictedSlots.delete(slot);
-        }
-        if (has(flags, USABLE)) {
-            readActionUsabilityInto(slot, usability);
-            state.setUsability(usability.usable, usability.noResource);
-        }
-        if (has(flags, CURRENT)) state.current.value = isActionCurrent(slot);
-        if (has(flags, PROC)) state.proc.value = state.spell !== undefined && isSpellOverlayed(state.spell);
-        if (has(flags, RANGE)) state.inRange.value = readActionInRange(slot);
-    }
-
-    // Two visible bars can resolve to the same page. Share the slot's native readings,
-    // including opaque cooldowns and counts, while retaining independent reactive state.
-    function mirror(state: ActionButtonState, source: ActionButtonState, flags: number) {
-        if (has(flags, CONTENTS)) {
-            state.spell = source.spell;
-            if (!source.hasAction()) {
-                state.clear();
-                return;
-            }
-            const visual = source.visual;
-            state.setContents(true, visual.texture, visual.label, visual.flyout);
-            state.inventory = source.inventory;
-            state.uncertain = source.uncertain;
-            state.setChargeCapability(source.hasCharges);
-            state.count.value = source.count.value;
-        } else {
-            if (!source.hasAction()) return;
-            if (has(flags, CHARGES)) state.setChargeCapability(source.hasCharges);
-            if (has(flags, COUNT)) state.count.value = source.count.value;
-        }
-        if (has(flags, COOLDOWN)) state.setTimers(source.cooldown, source.recharge);
-        if (has(flags, USABLE)) state.setUsability(source.usable.value, source.noResource.value);
-        if (has(flags, CURRENT)) state.current.value = source.current.value;
-        if (has(flags, PROC)) state.proc.value = source.proc.value;
-        if (has(flags, RANGE)) state.inRange.value = source.inRange.value;
     }
 
     function paintSlot(slot: number, states: OwnedSet<ActionButtonState>, flags: number) {
