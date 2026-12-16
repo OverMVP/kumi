@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import ts from "typescript";
 import { contractDigests } from "./api-contract.mjs";
 
-function snapshot(options, body = "return props;") {
+function snapshot(options, body = "return props;", augmentation = "") {
     const files = new Map([
         [resolve("options.ts"), "export interface Options { " + options + " }"],
         [resolve("button.ts"), [
@@ -20,6 +20,7 @@ function snapshot(options, body = "return props;") {
             'UI.Button({ label: "Options", draggable: false });',
         ].join("\n")],
     ]);
+    if (augmentation) files.set(resolve("extra.ts"), 'import "./options";\n' + augmentation);
     const config = { types: [], strict: true, noLib: true, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler };
     const host = ts.createCompilerHost(config);
     host.fileExists = name => files.has(resolve(name));
@@ -47,4 +48,12 @@ test("a declaration reached through an inferred namespace and a recursive public
     }
     const reordered = snapshot("inset?: number; /* new comment */ draggable?: boolean;", "const alias = props; return alias;");
     assert.deepEqual(reordered, original);
+});
+
+test("merged declarations resolve string literals against the file declaring the member", () => {
+    const shape = (kind, padding = "") => snapshot("draggable?: boolean;", undefined,
+        padding + 'declare module "./options" { interface Options { handle?: "' + kind + '" } }').entries;
+    const before = shape("Button");
+    assert.deepEqual(shape("Button", "// New imports and comments\n"), before);
+    assert.notEqual(shape("Slider").UI, before.UI);
 });
