@@ -79,6 +79,13 @@ export function finishProtectedRestore(this: void, restore: (this: void) => Resu
     return ok(undefined);
 }
 
+/** Keep the manual release handle until the native owner can be restored. */
+export function bindProtectedRestore(scope: RuntimeScope, restore: (this: void) => Result<boolean>) {
+    const lifetime = scope.onDispose(() => finishProtectedRestore(restore));
+    if (!lifetime.ok) finishProtectedRestore(restore);
+    return lifetime;
+}
+
 /** Reconcile protected layout with current state on the owning runtime's frame budget. */
 export function createProtectedLayoutUpdate(this: void, commit: Job,
     { scope = currentScope(), label = "Protected layout", prewarm = false }: ProtectedLayoutOptions = {}): Result<ProtectedLayoutUpdate> {

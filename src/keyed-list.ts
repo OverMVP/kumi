@@ -3,7 +3,7 @@ import type { Element, ElementKey, UIElement } from "./elements";
 import { ownedArray, ownedMap, type OwnedArray, type OwnedMap, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "./owned-collections";
 import { withReactiveScope } from "./reactive-scope";
 import { ref, type ReadonlyRef, type Ref } from "./reactivity";
-import { fail, ok, type Failure, type Result } from "./result";
+import { fail, formatFailure, ok, type Failure, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 import { TextBinding } from "./text-children";
 
@@ -143,14 +143,27 @@ function validateKey(key: ElementKey | undefined, seen: { has(this: object, key:
     if (seen.has(key)) return fail(`Duplicate reactive map key '${key}'`);
 }
 
+function releaseRow(scope: RuntimeScope, failure: Failure): Failure;
+function releaseRow(scope: RuntimeScope, failure?: Failure): Failure | undefined;
+function releaseRow(scope: RuntimeScope, failure?: Failure): Failure | undefined {
+    const released = scope.dispose();
+    if (released.ok) return failure;
+    if (failure === undefined) return released;
+    return { ok: false, reason: failure.reason + "\nRow cleanup: " + formatFailure(released), trace: failure.trace };
+}
+
+function rollbackRows(created: OwnedReadonlyArray<RuntimeScope>, failure: Failure): Failure {
+    for (const scope of created) failure = releaseRow(scope, failure);
+    return failure;
+}
+
 function mountRow<View>(node: UIElement, scope: RuntimeScope, host: ListHost<View>): Result<Row<View>> {
     const child = scope.fork();
     const tree = ref(node);
     const attempt = scope.protect(() => host.mount(bindRow(() => tree.value, node, child), child));
     const result = attempt.ok ? attempt.value : attempt;
     if (result.ok) return ok({ tree, scope: child, view: result.value });
-    child.dispose();
-    return result;
+    return releaseRow(child, result);
 }
 
 function mountList<View>(read: (this: void) => readonly UIElement[], scope: RuntimeScope, host: ListHost<View>) {
@@ -173,17 +186,14 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
         }
 
         const next = new Map<ElementKey, Row<View>>();
-        const created: RuntimeScope[] = [];
+        const created = ownedArray<RuntimeScope>();
         const order: View[] = [];
         for (const node of nodes) {
             const key = node.key!;
             let row = rows.get(key);
             if (!row || !compatible(row.tree.value, node)) {
                 const mounted = mountRow(node, scope, host);
-                if (!mounted.ok) {
-                    for (const staged of created) staged.dispose();
-                    return mounted;
-                }
+                if (!mounted.ok) return rollbackRows(created, mounted);
                 row = mounted.value;
                 created.push(row.scope);
             }
@@ -194,8 +204,7 @@ function mountList<View>(read: (this: void) => readonly UIElement[], scope: Runt
         let failure: Failure | undefined;
         for (const [key, row] of rows) {
             if (next.get(key) === row) continue;
-            const disposed = row.scope.dispose();
-            if (!disposed.ok) failure ??= disposed;
+            failure = releaseRow(row.scope, failure);
         }
         for (const node of nodes) next.get(node.key!)!.tree.value = node;
         rows = next as OwnedMap<ElementKey, Row<View>>;
@@ -244,16 +253,14 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
         return { candidate, result };
     }, ({ candidate, result }) => {
         if (!result.ok) {
-            candidate.dispose();
-            return result;
+            return releaseRow(candidate, result);
         }
 
         const previous = mounted;
         const node = result.value;
         const invalid = previous === undefined ? undefined : validateOverflow(previous.tree.value, node);
         if (invalid !== undefined) {
-            candidate.dispose();
-            return invalid;
+            return releaseRow(candidate, invalid);
         }
         let failure: Failure | undefined;
         if (previous && compatible(previous.tree.value, node)) {
@@ -261,26 +268,22 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
         } else {
             const replacement = mountRow(node, scope, host);
             if (!replacement.ok) {
-                candidate.dispose();
-                return replacement;
+                return releaseRow(candidate, replacement);
             }
             mounted = replacement.value;
             if (previous) {
-                const retired = previous.scope.dispose();
-                if (!retired.ok) failure = retired;
+                failure = releaseRow(previous.scope);
                 reorder();
             }
         }
 
-        const retired = renderScope?.dispose();
+        if (renderScope) failure = releaseRow(renderScope, failure);
         renderScope = candidate;
-        if (retired && !retired.ok) failure ??= retired;
         return failure;
     }, true);
 
     if (!subscription.ok) {
-        scope.dispose();
-        return subscription;
+        return releaseRow(scope, subscription);
     }
     return ok({ committedInput: initial, input, scope, view: () => mounted!.view });
 }
@@ -344,15 +347,12 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
     function reconcile(inputs: OwnedMap<Key, MapInput<Item>>): Failure | undefined {
         const next = ownedMap<Key, MapRow<Item, View>>();
         const nextKeys = ownedArray<Key>();
-        const created: RuntimeScope[] = [];
+        const created = ownedArray<RuntimeScope>();
         for (const [key, input] of inputs) {
             let row = rows.get(key);
             if (!row) {
                 const mounted = mountMapRow(key, input, render, scope, host, reorder, contexts);
-                if (!mounted.ok) {
-                    for (const staged of created) staged.dispose();
-                    return mounted;
-                }
+                if (!mounted.ok) return rollbackRows(created, mounted);
                 row = mounted.value;
                 created.push(row.scope);
             }
@@ -363,8 +363,7 @@ function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => read
         let failure: Failure | undefined;
         for (const [key, row] of rows) {
             if (next.has(key)) continue;
-            const disposed = row.scope.dispose();
-            if (!disposed.ok) failure ??= disposed;
+            failure = releaseRow(row.scope, failure);
         }
         for (const [key, input] of inputs) {
             const row = next.get(key)!;

@@ -1063,7 +1063,7 @@ function addonOwnsPath(path) {
 
 function usesLuaTableAbi(node) {
     const path = sdkPath(node);
-    return addonSource(node) || path === "form/index.ts" || addon && (
+    return addonSource(node) || path === "form/index.ts" || path === "form/context.ts" || path === "form/values.ts" || addon && (
         path === "animation/presets.ts" || path === "validate/index.ts" || path === "router/routes.ts" || path === "router/index.ts"
         || path === "wow/secure-target-visibility.ts");
 }

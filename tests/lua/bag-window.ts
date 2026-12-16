@@ -7,7 +7,7 @@ import { protect } from "../../wow/protect";
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, source: string): (this: void) => void;
-declare function mockOwners(this: void, parked: boolean): boolean;
+declare function mockOwners(this: void, parked: boolean, foreignOwner?: boolean): boolean;
 declare function mockCombat(this: void, locked: boolean): void;
 declare function mockToggle(this: void): void;
 declare function mockBackpack(this: void): void;
@@ -45,8 +45,9 @@ loadstring(`
     ContainerFrame1 = frame(ContainerFrameContainer)
     ContainerFrameCombinedBags = frame(UIParent)
     function CreateFrame(_, _, parent)
-        parking = frame(parent)
-        return parking
+        local created = frame(parent)
+        if parent == ContainerFrameContainer then parking = created end
+        return created
     end
     function InCombatLockdown() return locked end
     function mockCombat(value) locked = value end
@@ -79,9 +80,9 @@ loadstring(`
     function mockBackpack() ToggleBackpack() end
     local foreign = frame(UIParent)
     function mockOtherAddon() ContainerFrame1:SetParent(foreign) end
-    function mockOwners(parked)
+    function mockOwners(parked, foreignOwner)
         if parked then
-            return ContainerFrameCombinedBags.parent == parking and ContainerFrame1.parent == parking
+            return ContainerFrameCombinedBags.parent == parking and ContainerFrame1.parent == (foreignOwner and foreign or parking)
         end
         return ContainerFrameCombinedBags.parent == UIParent and ContainerFrame1.parent == foreign
     end
@@ -180,6 +181,14 @@ check(restored.ok && restored.value && mockOwners(false), "Restoration respects 
 mockToggle();
 tick();
 check(calls === 9, "Restoration cancels the observation");
+
+const bagOwner = runtime.scope();
+const leased = attachStockBagWindow(bagOwner, () => error("Disposed bag owner received a toggle"));
+check(leased.ok && leased.value !== undefined && mockOwners(true, true), "Bags can be leased again");
+mockCombat(true);
+check(bagOwner.dispose().ok && mockOwners(true, true), "Bag owner defers returning its frame");
+mockRegen();
+check(mockOwners(false), "Deferred restore respects the parents at the second attachment");
 
 mockBank(true);
 const displayed = attachStockCharacterBank(owner, closeCharacterBank);

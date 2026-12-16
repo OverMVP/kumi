@@ -226,10 +226,10 @@
     "useSearch": "e3e1bbcded884d71d5f1"
   },
   "@kumi/form": {
-    "Field": "ed17836c1df67e4154f0",
-    "Form": "d7be9f5e7c7c12a57eb4",
+    "Field": "5f11ee79c75b60f552e9",
+    "Form": "8d5772b6f64aa7a3667d",
     "FormBinding": "9934682a7aa5fdb95560",
-    "FormController": "c74ec84f514ef8ac1394",
+    "FormController": "80c9ba81d56c34d2b465",
     "FormError": "907d972dec4c7e891add",
     "FormField": "1792dfa4e9c4f73e7b34",
     "FormFieldControl": "ef760a51683bf1d3f7e5",
@@ -245,10 +245,10 @@
     "FormValuesSource": "a7b8994524cb8b400771",
     "createForm": "892f7b88f3235f5bf553",
     "fromSchema": "418b0878e2b4b9fb3b54",
-    "renderForm": "020f750be3a46bf82d61",
-    "useForm": "820f7c8aff024020998b",
-    "useFormContext": "2962afba003005dc390d",
-    "useFormField": "18808ca467d26a0b758e"
+    "renderForm": "671a6a727d307fcee81b",
+    "useForm": "73e342136af8e73e3d58",
+    "useFormContext": "9330f501523f4ca17b4f",
+    "useFormField": "bc7fb92a8665673665dd"
   },
   "@kumi/translate": {
     "Translate": "035bbd45fb8f3581f3e2",
