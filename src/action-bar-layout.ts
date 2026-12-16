@@ -1,7 +1,7 @@
-import type { Anchor } from "../src/elements";
-import type { ReadonlyRef } from "../src/reactivity";
-import { computed, computedResult } from "../src/reactive-scope";
-import { ok } from "../src/result";
+import type { Anchor } from "./elements";
+import type { ReadonlyRef } from "./reactivity";
+import { computed, computedResult } from "./reactive-scope";
+import { ok } from "./result";
 import { snapPixel } from "./pixel";
 
 export interface ActionBarPosition {

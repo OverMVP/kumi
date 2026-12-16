@@ -1,7 +1,7 @@
 import { ref } from "../src/reactivity";
 import { defineStore } from "../state/setup-store";
 import type { HostedButton } from "./button-root";
-import { bindMinimapButton, readMinimap, type MinimapDirection } from "./minimap";
+import { bindMinimapButtonTo, readMinimap, type MinimapDirection } from "./minimap";
 import { reveal } from "./native";
 import { createNativeTooltipPort } from "./native-tooltip";
 
@@ -26,19 +26,18 @@ export function minimapButtonRoot(this: void, { persistKey, direction, square, i
     return {
         tooltip: createNativeTooltipPort,
         parent: readMinimap,
-        attach(scope, button) {
+        attach(scope, button, map) {
             const initial = direction !== undefined && valid(direction) ? direction : defaultDirection;
             const saved = persistKey === undefined ? undefined : defineStore("minimap-" + persistKey,
                 () => ({ direction: ref<MinimapDirection>(initial) }), { persist: { pick: ["direction"] } })(scope);
-            const map = readMinimap();
             if (rightClick) button.RegisterForClicks("LeftButtonUp", "RightButtonUp");
-            const binding = bindMinimapButton(scope, button, {
+            const binding = bindMinimapButtonTo(scope, button, map, {
                 direction: saved !== undefined && valid(saved.direction) ? saved.direction : initial,
                 inset, square, draggable: draggable === true,
                 // A dock can temporarily take over an addon button. Do not write through its anchors.
                 enabled: () => reveal(button.GetParent()) === map,
                 place: point => {
-                    if (map === undefined || reveal(button.GetParent()) !== map) return;
+                    if (reveal(button.GetParent()) !== map) return;
                     button.ClearAllPoints();
                     button.SetPoint("CENTER", map, "CENTER", point.x, point.y);
                 },

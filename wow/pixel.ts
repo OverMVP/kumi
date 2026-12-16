@@ -24,9 +24,7 @@ export function physicalPixel(this: void, frame: Pick<Frame, "GetEffectiveScale"
         && typeof screen === "number" && Number.isFinite(screen) && screen > 0 ? 768 / screen / scale : 1;
 }
 
-export function snapPixel(this: void, value: number, unit: number): number {
-    return Math.floor(value / unit + 0.5) * unit;
-}
+export { snapPixel } from "../src/pixel";
 
 export function watchDisplayMetrics(this: void, scope: RuntimeScope, refresh: (this: void) => void) {
     const scale = display.on(scope, "UI_SCALE_CHANGED", refresh);

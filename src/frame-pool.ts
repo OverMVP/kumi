@@ -1,5 +1,5 @@
-import { ownedMap } from "../src/owned-collections";
-import type { RuntimeScope } from "../src/runtime";
+import { ownedMap } from "./owned-collections";
+import type { RuntimeScope } from "./runtime";
 
 interface Entry<T> {
     readonly item: T;

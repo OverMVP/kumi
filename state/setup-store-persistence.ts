@@ -3,14 +3,9 @@ import { guardSetupSignal, setupRefKind, type Ref } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
-import type { StoreStorage } from "./store-storage";
+import type { StoreStorage } from "../src/store-storage";
 
 type Snapshot = Record<string, unknown>;
-export interface StorePersistence {
-    readonly pick: OwnedReadonlyArray<string>;
-    readonly perCharacter?: boolean;
-    readonly storage?: StoreStorage<Snapshot>;
-}
 
 /** Saves one store's batched field writes, or puts the fields back when storage rejects them. */
 interface PendingSave {
