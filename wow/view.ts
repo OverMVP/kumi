@@ -1617,6 +1617,7 @@ function mountRange(parent: Frame, node: Element<"range">, scope: RuntimeScope, 
     let minimum: number | undefined;
     let maximum: number | undefined;
     let rangeDisabled = false;
+    let syncArt: (() => void) | undefined;
     let applying = false;
     let disabledByBinding = true;
     let previouslyEnabled: boolean | undefined;
@@ -1665,6 +1666,7 @@ function mountRange(parent: Frame, node: Element<"range">, scope: RuntimeScope, 
             if (boundsChanged || visible !== current) {
                 slider.SetValue(visible, false);
                 current = reveal(slider.GetValue()) ?? from;
+                syncArt?.();
             }
             disabledByBinding = locked.value ?? disabledByBinding;
             applyEnabled(disabledByBinding);
@@ -1714,10 +1716,11 @@ function mountRange(parent: Frame, node: Element<"range">, scope: RuntimeScope, 
         if (captionFailure !== undefined) return captionFailure;
         const art = mountRangeArtView(slider, rangeSkin.thumbSize, rangeSkin.render, scope, options, logical, environment);
         if (!art.ok) return art;
+        syncArt = art.value.sync;
         return bindFramePaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle)
             ?? bindElementEvents(slider, {}, scope, options.newEventScope, options.elementEvents, undefined, false,
                 logical, eventPaint, true)
-            ?? art.value.installThumb()
+            ?? art.value.installThumb(true)
             ?? finishViewNode(scope, logical, node.props.nodeRef);
     }
     return bindControlPaint(slider, node.props.style, paint, scope, options, motion, environment, liveStyle, paint?.usesColor !== true || caption === undefined
