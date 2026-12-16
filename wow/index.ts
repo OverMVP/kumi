@@ -46,9 +46,7 @@ export { createProtectedLayoutUpdate, finishProtectedRestore, type ProtectedLayo
 export { fitStockBagRailArt, isStockRailButtonSelected, stockRailGlyphState, observeStockButtonRail, readStockButtonRail, readStockRailOrigin, relayoutStockButtonRail,
     type StockButtonRail, type StockButtonRailKind, type StockRailButton } from "./native-button-rail";
 export { createNativeAlertContainerAnchor, type NativeAlertContainerAnchor } from "./alert-container-anchor";
-export { mountProtectedView, type ProtectedViewOptions } from "./protected-view";
 export { useActionBarLayout, type ActionBarLayoutOptions, type ActionBarPosition } from "../src/action-bar-layout";
-export { createNativePanel } from "./panel-host";
 export { scheduleVisibleFrameUpdate } from "./visible-frame-job";
 export { createFrameTicker, type FrameTicker } from "./frame-ticker";
 export { castInterrupter, castNotInterruptible, getUnitCastDuration, readUnitCast } from "./unit-cast";
@@ -82,7 +80,9 @@ export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVe
     showBagSellCursor, type BagVendorOffer } from "./bag-merchant";
 export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
-export { addonRuntime, frameDriver, frameTiming, startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./start-addon";
+export { frameTiming } from "./frame-timing";
+export { startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./addon";
+export { attachView, type AttachedView } from "./attached-view";
 export { moduleEvents, OnEvent } from "./module-events";
 export { devMark, devViewInput, readDevGauges, registerDevGauge, setDevMarkSink, setDevViewTiming } from "./dev-mark";
 export {
@@ -116,7 +116,7 @@ export type { AnimationControl, AnimationDefaults, AnimationPlayback, AnimationR
     NativeAnimationOptions, PlayOptions, StepPatch, TargetOf, Ticker } from "./animation";
 export { createStatusBarWriter, statusBarValue, type StatusBarWriterOptions } from "./status-bar";
 export { cooldownDuration } from "./cooldown-duration";
-export { applyFrameScale, mountNative, mountNativeRangeArt, setMountProfiler, type MountProfiler } from "./view";
+export { applyFrameScale, mountNativeRangeArt, setMountProfiler, type MountProfiler } from "./view";
 export type { NativeRootLayer, NativeViewOptions } from "./view";
 export type { NativeLayoutDiagnostics } from "./layout-view";
 export type { FrameStrata } from "./frame-layer";

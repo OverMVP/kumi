@@ -27,6 +27,30 @@ end
 function Object:RegisterForDrag(...) self._dragButtons = { ... } end
 function Object:SetClampedToScreen(value) self._clamped = value end
 function Object:SetIgnoreParentScale(value) self._ignoreParentScale = value end
+function Object:CanPropagateMouseClicks() return self._propagateMouseClicks == true end
+function Object:SetPropagateMouseClicks(value) self._propagateMouseClicks = value end
+function Object:HasAccessConstraints() return self._accessConstraints == true end
+function Object:SetShadowColor(...) self._shadowColor = { ... } end
+function Object:SetGradient(...) self._gradient = { ... } end
+function Object:SetSwipeColor(...) self._swipeColor = { ... } end
+function Object:SetSwipeTexture(...) self._swipeTexture = { ... } end
+function Object:SetCountdownFormatter(value) self._countdownFormatter = value end
+function Object:SetAutoFocus(value) self._autoFocus = value end
+function Object:SetDrawSwipe(value) self._drawSwipe = value end
+function Object:SetDrawBling(value) self._drawBling = value end
+function Object:SetDrawEdge(value) self._drawEdge = value end
+function Object:SetFlipBookColumns(value) self._flipBookColumns = value end
+function Object:SetFlipBookFrames(value) self._flipBookFrames = value end
+function Object:SetFlipBookRows(value) self._flipBookRows = value end
+function Object:SetHideCountdownNumbers(value) self._hideCountdownNumbers = value end
+function Object:SetHorizTile(value) self._horizTile = value end
+function Object:SetJustifyV(value) self._justifyV = value end
+function Object:SetMaxLetters(value) self._maxLetters = value end
+function Object:SetNonSpaceWrap(value) self._nonSpaceWrap = value end
+function Object:SetObeyStepOnDrag(value) self._obeyStepOnDrag = value end
+function Object:SetOrientation(value) self._orientation = value end
+function Object:SetValueStep(value) self._valueStep = value end
+function Object:SetVertTile(value) self._vertTile = value end
 function Object:SetShadowOffset(x, y) self._shadowOffset = { x, y } end
 function Object:SetSnapToPixelGrid(value) self._snapToPixelGrid = value end
 function Object:SetTexelSnappingBias(value) self._texelBias = value end
@@ -232,8 +256,11 @@ local function TextWidth(text, bytes)
         :gsub("|A(.-)|a", function(body) extra = extra + InlineWidth(body) return "" end)
     return #(bytes and text or text:gsub("[\128-\191]", "")) * 7 + extra
 end
-function Object:GetStringWidth() return TextWidth(self._text) end
-function Object:GetUnboundedStringWidth() return TextWidth(self._text) end -- (the whole text, never wrapped)
+function Object:GetUnboundedStringWidthForText(text) return TextWidth(text) * self:GetTextScale() end
+function Object:GetTextScale() return self._textScale or 1 end
+function Object:SetTextScale(scale) self._textScale = scale end
+function Object:GetStringWidth() return self:GetUnboundedStringWidthForText(self._text) end
+function Object:GetUnboundedStringWidth() return self:GetStringWidth() end -- (the whole text, never wrapped)
 function Object:GetStringHeight()
     local w = self._w > 0 and self._w or 1e9
     local lines = math.max(1, math.ceil(TextWidth(self._text, true) / w))
@@ -322,6 +349,13 @@ function CreateFrame(kind, name, parent, template)
     if name then
         f._name = name
         _G[name] = f
+    end
+    if type(template) == "string" and template:find("Secure") then
+        function f:IsProtected() return true, true end
+        function f:HasAnyForbiddenAspects() return false end
+        if template:find("SecureHandlerStateTemplate") then
+            f:SetScript("OnAttributeChanged", SecureHandler_StateOnAttributeChanged)
+        end
     end
     if kind == "CheckButton" then
         function f:SetChecked(checked) self._checked = checked == true end

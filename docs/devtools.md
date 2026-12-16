@@ -12,19 +12,23 @@ Counters accumulate from the start of recording. A coalesced job belongs to the 
 
 ## Wire it into the development entry
 
-`devTrace` wraps the frame driver and the event dispatcher, so it has to be in place before the addon starts. The development entry passes its driver and timing to `startAddon`:
+`devTrace` wraps the frame driver and the event dispatcher, so it has to be in place before the addon starts. The development entry passes the timing hooks to `startAddon`:
 
 ```ts
 // src/app/main.dev.ts
 import { devTrace } from "@kumi/devtools";
 import { startAddon } from "@kumi/wow";
+import { AppModule } from "./app.module";
 
 devTrace.beginStartup();
 const addon = devTrace.measureStartup("Kumi runtime", () => startAddon(AppModule, {
-    driver: devTrace.driver,
-    eventTiming: devTrace.eventTiming,
+    diagnostics: devTrace,
+    prepare: ({ events, scope }) => {
+        devTrace.connect(events);
+        scope.onDispose(devTrace.stop);
+    },
 }));
-if (addon.ok) devTrace.connect(addon.value.events);
+if (!addon.ok) devTrace.stop();
 ```
 
 `measureStartup(label, run)` times a phase of the addon's own startup and returns what `run` returns, so an addon can wrap each phase it wants in the startup report. `connect(events)` gives `devTrace` the addon's event dispatcher.

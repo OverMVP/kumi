@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { easeProgress } from "./ease";
 import { isReducedMotion } from "./motion-policy";
 import type { RuntimeScope } from "../src/runtime";
@@ -23,7 +24,7 @@ const durationMs = 140;
 
 /** Share wheel motion between native ScrollFrames and JSX clipping viewports. */
 export function createScrollMotion(this: void, scope: RuntimeScope, options: ScrollMotionOptions) {
-    const frames = scope.frameJobs;
+    const frames = hostFrames(scope);
     const job = {};
     let run: ScrollRun | undefined;
 

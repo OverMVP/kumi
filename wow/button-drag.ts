@@ -1,8 +1,8 @@
-import type { Element, RuntimeScope } from "../src";
+import type { Element, Lifetime } from "../src";
 import type { Button } from "./frames";
 import { api, reveal } from "./native";
 
-export function bindButtonDrag(button: Button, scope: RuntimeScope,
+export function bindButtonDrag(button: Button, scope: Lifetime,
     { onDrag, onDragEnd, onDragCancel }: Element<"button">["props"]) {
     if (!onDrag && !onDragEnd) return;
     let startY: number | undefined;

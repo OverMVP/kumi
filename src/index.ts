@@ -18,15 +18,16 @@ export type { NodeQuery, SelectorError } from "./node-selectors";
 export { bindValue } from "./bindings";
 export { createContext } from "./context";
 export * from "./cvars";
-export * from "./frame-scheduler";
+export { createFrameJob, type FrameLane, type FrameKey, type FrameJob, type FrameStep, type FrameJobOptions,
+    type FrameBudget, type ScopedFrameJob, type FrameLimits, type FrameTiming } from "./frame-scheduler";
 export * from "./shared-source";
 export * from "./preparation-queue";
 export * from "./frame-pass";
 export * from "./scheduling";
 export { solveLayout, type LayoutRect, type LayoutSize, type LayoutStyle } from "./flex-layout";
 export {
-    Inject, Injectable, Module, ModuleType, createModuleContainer, moduleInput, moduleScope,
-    type ModuleContainer, type ModuleContainerOptions, type ModuleContext, type ModuleDeclaration,
+    Inject, Injectable, Module, ModuleType, moduleInput, moduleScope,
+    type Features, type ModuleContext, type ModuleDeclaration,
     type ModuleDefinition, type ModuleInput, type ModuleMetadata, type ModuleOptions, type ModuleReference,
     type ResolveModule,
 } from "./module";
@@ -38,18 +39,19 @@ export { createMediaHooks, type BreakpointTable, type MediaQuery } from "./media
 export type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord } from "./owned-collections";
 export { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedReadonlyMap, type OwnedSet } from "./owned-collections";
 export {
-    createScope, derived, isRef, ref, runUntracked, setupRefKind, shallowRef, type BindingState,
+    derived, isRef, ref, runUntracked, setupRefKind, shallowRef, type BindingState,
     type ComputedEquality, type ComputedOptions, type ComputedRef, type Equality, type ReactiveScope,
     type ReadonlyRef, type Ref, type RefOptions, type SignalRef, type WatchOptions,
 } from "./reactivity";
-export * from "./reactive-scope";
+export { computed, computedResult, currentScope, followRef, watch, watchEffect } from "./reactive-scope";
+export { startActivity, type Activity } from "./activity";
 export {
     chain, direct, fail, fold, formatFailure, map, ok, pipe, type Failure, type Protect, type Result,
     type Success,
 } from "./result";
-export { createScheduler, wait } from "./scheduler";
-export type { Cancel, Clock, Job, RoutineStep, Scheduler, SchedulerOptions } from "./scheduler";
-export * from "./runtime";
+export { wait } from "./scheduler";
+export type { Cancel, Clock, Job, RoutineStep } from "./scheduler";
+export type { RuntimeScope as Lifetime } from "./runtime";
 export * from "./throttle";
 export * from "./theme";
 export type { StyleVariables, StyleVariable } from "./style-variables";

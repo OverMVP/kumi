@@ -1,11 +1,11 @@
-import { Inject, Injectable, Module, ModuleType, moduleScope, type RuntimeScope } from "@kumi/core";
+import { Inject, Injectable, Module, ModuleType, moduleScope, type Lifetime } from "@kumi/core";
 import { api, startAddon } from "@kumi/wow";
 
 @Injectable()
 class SessionService {
     readonly startedAt = api.GetTime();
 
-    constructor(@Inject(moduleScope) private readonly scope: RuntimeScope) {}
+    constructor(@Inject(moduleScope) private readonly scope: Lifetime) {}
 
     isActive() { return this.scope.isActive(); }
 }

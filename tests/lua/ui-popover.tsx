@@ -1,4 +1,6 @@
-import { createElement, createRuntime, ref, withReactiveScope, type KumiNode, type UIElement } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { createElement, ref, type KumiNode, type UIElement } from "@kumi/core";
 import { usePopover, useSelect, useDropdownMenu, Tooltip, Popover, Select, DropdownMenu } from "kumi/ui";
 declare function error(this: void, msg: string): never;
 const runtime = createRuntime(

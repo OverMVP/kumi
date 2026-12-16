@@ -1,4 +1,6 @@
-import { createElement, createRuntime, ref, withReactiveScope, type UIElement, type ReadonlyRef } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { createElement, ref, type UIElement, type ReadonlyRef } from "@kumi/core";
 import { Slider, Switch, Checkbox, RadioGroup, useRadioGroup } from "kumi/ui";
 declare function error(this: void, msg: string): never;
 const runtime = createRuntime(

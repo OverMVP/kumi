@@ -1,12 +1,13 @@
-import { createRuntime, createFrameSource, createSharedComputed, createSharedSource, currentScope, ref,
-    withReactiveScope, type RuntimeScope } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { createFrameSource, createSharedComputed, createSharedSource, currentScope, ref, type Lifetime } from "@kumi/core";
 import { protect } from "../../wow/protect";
 
 declare function assert(this: void, value: boolean, reason: string): asserts value;
 declare function print(this: void, message: string): void;
 
 const runtime = createRuntime(() => () => {}, failure => { throw new Error(failure.reason); }, protect);
-function setup<T>(scope: RuntimeScope, run: (this: void) => T) {
+function setup<T>(scope: Lifetime, run: (this: void) => T) {
     const result = withReactiveScope(scope, run);
     if (!result.ok) throw new Error(result.reason);
     return result.value;

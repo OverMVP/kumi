@@ -1,7 +1,7 @@
-import { createElement, type RuntimeScope } from "@kumi/core";
+import { createElement, type Lifetime } from "@kumi/core";
 import { ref } from "@kumi/state";
 
-export function DisplayControls({ scope }: { scope: RuntimeScope }) {
+export function DisplayControls({ scope }: { scope: Lifetime }) {
     const enabled = ref(true);
     const scale = ref(100);
     const direction = ref("left");

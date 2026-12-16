@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { currentScope } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail } from "../src/result";
@@ -23,7 +24,7 @@ export function useSpring(this: void, read: (this: void) => number,
     if (!Number.isFinite(target)) throw new Error("Spring target must be finite");
 
     const value = ref(target);
-    const frames = scope.frameJobs;
+    const frames = hostFrames(scope);
     const nowMs = frames.nowMs;
     const job = {};
     let velocity = 0;

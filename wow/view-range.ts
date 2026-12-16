@@ -1,4 +1,4 @@
-import type { Binding, Element, RuntimeScope, TransitionOptions } from "../src";
+import type { Binding, Element, Lifetime, TransitionOptions } from "../src";
 import { isBindingRef } from "../src/bindings";
 import { runUntracked } from "../src/reactivity";
 import { fail, ok, type Result } from "../src/result";
@@ -26,7 +26,7 @@ function readSliderValue<T extends number | boolean>(binding: Binding<T>): Resul
     return value.ok ? ok(reveal(value.value)) : value;
 }
 
-export function mountRange(slider: FrameMap["Slider"], mountRangeArtView: RangeArtMount, parent: Frame, node: Element<"range">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+export function mountRange(slider: FrameMap["Slider"], mountRangeArtView: RangeArtMount, parent: Frame, node: Element<"range">, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     motion: TransitionOptions | undefined, flow: NativeLayoutGroup | undefined, environment: StyleEnvironment | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined) {
     const rangeSkin = options.rangeSkin;

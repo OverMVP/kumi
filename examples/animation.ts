@@ -1,4 +1,4 @@
-import { ok, type Result, type RuntimeScope } from "@kumi/core";
+import { ok, type Result, type Lifetime } from "@kumi/core";
 import { cycleAnimation, type AnimationCycle } from "@kumi/animation";
 import { createAnimation, playWhileVisible, type AnimationControl, type Frame, type MotionMode, type Texture } from "@kumi/wow";
 
@@ -6,7 +6,7 @@ import { createAnimation, playWhileVisible, type AnimationControl, type Frame, t
  * One-shot alert: fade and pop in together, hold, then fade out. The hold changes per call.
  * Before: modules/combat-alert/wow/install.ts built three animations by hand and set orders and delays.
  */
-export function alertMotion(frame: Frame, scope: RuntimeScope, motion: (this: void) => MotionMode): Result<(this: void, hold: number) => void> {
+export function alertMotion(frame: Frame, scope: Lifetime, motion: (this: void) => MotionMode): Result<(this: void, hold: number) => void> {
     const created = createAnimation(frame, {
         steps: [
             { alpha: [0, 1], duration: 0.12 },
@@ -40,7 +40,7 @@ export function pulse(glow: Texture): Result<AnimationControl> {
  * A keyframe cycle on a ring sprite: absolute keys, a phase to start from, and offsets scaled with the view.
  * Before: platform/wow/rank-ring-motion.ts with bakeCycle and a manual SetOffset per baked move.
  */
-export function ringSprite(sprite: Texture, host: Frame, scope: RuntimeScope, cycle: AnimationCycle, scale: number,
+export function ringSprite(sprite: Texture, host: Frame, scope: Lifetime, cycle: AnimationCycle, scale: number,
     motion: (this: void) => MotionMode): Result<AnimationControl> {
     const spec = cycleAnimation(cycle);
     if (!spec.ok) return spec;

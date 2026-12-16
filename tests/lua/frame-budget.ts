@@ -1,4 +1,5 @@
-import { createRuntime, defineScheduling } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { defineScheduling } from "@kumi/core";
 import { useFrameBatch } from "@kumi/state";
 
 declare function error(this: void, message: string): never;

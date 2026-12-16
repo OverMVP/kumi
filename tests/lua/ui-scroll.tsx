@@ -1,4 +1,6 @@
-import { createElement, createRuntime, ref, withReactiveScope, type UIElement } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { createElement, ref, type UIElement } from "@kumi/core";
 import { useCarousel, useVirtualList, useScrollArea, ScrollArea, Carousel } from "kumi/ui";
 import type { Frame } from "../../wow/frames";
 declare function error(this: void, msg: string): never;

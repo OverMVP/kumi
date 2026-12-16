@@ -1,4 +1,4 @@
-import type { Cancel, Result, RuntimeScope } from "../src";
+import type { Cancel, Result, Lifetime } from "../src";
 import { hookScript, hookSecureMethod, type Button, type Frame } from "../wow";
 
 type DecoratedFrame = Frame & {
@@ -7,7 +7,7 @@ type DecoratedFrame = Frame & {
     render(this: object, message: string): void;
 };
 
-export function checkNativeHooks(frame: Frame, button: Button, decorated: DecoratedFrame, scope: RuntimeScope) {
+export function checkNativeHooks(frame: Frame, button: Button, decorated: DecoratedFrame, scope: Lifetime) {
     const scripted: Result<Cancel> = hookScript(frame, "OnEnter", (self, motion) => {
         const entered: Frame = self;
         if (motion) entered.SetAlpha(1);

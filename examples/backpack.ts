@@ -1,7 +1,7 @@
-import { createFrameJob, type RuntimeScope } from "@kumi/core";
+import { createFrameJob, type Lifetime } from "@kumi/core";
 import { readBagContainerDelta, type BagContainer } from "@kumi/wow";
 
-export function watchBackpack(scope: RuntimeScope, paint: (this: void, bag?: BagContainer) => void) {
+export function watchBackpack(scope: Lifetime, paint: (this: void, bag?: BagContainer) => void) {
     let previous: BagContainer | undefined;
     return createFrameJob(scope, () => {
         const next = readBagContainerDelta(0, previous);

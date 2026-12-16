@@ -242,6 +242,9 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
     };
 }
 
+/** Feature activation without access to container bindings or store ownership. */
+export type Features = Pick<ModuleContainer, "resolve" | "setFeatureEnabled">;
+
 export interface ModuleContainer {
     /** @internal The addon's stores. One instance per store ID across every module of the container. */
     readonly stores: StoreHost;

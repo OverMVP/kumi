@@ -1,4 +1,5 @@
-import { Inject as Input, Injectable as Service, Module as Blueprint, ModuleType, ThemeBuilder, createModuleContainer, moduleInput } from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { Inject as Input, Injectable as Service, Module as Blueprint, ModuleType, ThemeBuilder, moduleInput } from "@kumi/core";
 
 const flags = moduleInput<{ active: boolean }>("flags");
 

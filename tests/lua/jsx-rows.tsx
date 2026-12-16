@@ -1,4 +1,5 @@
-import { bindValue, createElement, createRuntime, ref, type UIElement } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { bindValue, createElement, ref, type UIElement } from "@kumi/core";
 import { protect } from "../../wow/protect";
 
 declare function assert(this: void, value: boolean, reason: string): asserts value;

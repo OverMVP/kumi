@@ -1,4 +1,4 @@
-import type { Element, NativeStyle, RuntimeScope, TransitionOptions } from "../src";
+import type { Element, NativeStyle, Lifetime, TransitionOptions } from "../src";
 import { type OwnedRecord } from "../src/owned-collections";
 import { fail, ok, type Failure } from "../src/result";
 import { type StyleEnvironment } from "../src/style-variables";
@@ -17,7 +17,7 @@ import { type Frame, type MountOptions, type NativeViewOptions, type ManualContr
 
 declare const GameFontNormal: Parameters<FrameMap["EditBox"]["SetFontObject"]>[0];
 
-function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: RuntimeScope, hint?: FontString): Failure | undefined {
+function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding"], scope: Lifetime, hint?: FontString): Failure | undefined {
     function placeHint(left: number, right: number, top: number, bottom: number) {
         if (hint === undefined) return;
         hint.ClearAllPoints();
@@ -60,7 +60,7 @@ function bindEditInsets(edit: FrameMap["EditBox"], padding: NativeStyle["padding
     return observed.ok ? undefined : observed;
 }
 
-export function mountEditBox(edit: FrameMap["EditBox"], parent: Frame, node: Element<"editbox">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+export function mountEditBox(edit: FrameMap["EditBox"], parent: Frame, node: Element<"editbox">, scope: Lifetime, options: MountOptions, group: LogicalGroup,
     inputSkin: NativeViewOptions["inputSkin"], styledInput: NativeViewOptions["inputSkin"], skinnedHint: boolean,
     motion?: TransitionOptions, environment?: StyleEnvironment, flow?: NativeLayoutGroup, liveStyle?: ReadCssStyle,
     rootControl?: { unanchored?: boolean; attach(this: void, frame: Frame): void }, manualControl?: ManualControlBindings): Failure | undefined {
