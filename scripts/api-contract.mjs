@@ -50,7 +50,7 @@ export function contractDigests(program) {
             visit(declaration);
             const canonical = ts.isInterfaceDeclaration(declaration) || ts.isTypeLiteralNode(declaration)
                 ? canonicalMembers(declaration) : declaration;
-            parts.push(printer.printNode(ts.EmitHint.Unspecified, canonical, node.getSourceFile()));
+            parts.push(printer.printNode(ts.EmitHint.Unspecified, canonical, declaration.getSourceFile()));
         }
 
         // Include inferred value signatures, including references in a component namespace.
