@@ -41,25 +41,30 @@ function checkReadme() {
     assert.ok(section, "README target HUD walkthrough is missing");
     const steps = section.split(/^### \d+\. /m).slice(1);
     assert.equal(steps.length, 3, "Expected registration, target binding and health bar");
-    const dir = join(project, "src/modules/target");
-    mkdirSync(join(dir, "widgets"), { recursive: true });
-    const app = join(project, "src/app/app.module.ts");
-    const files = { ts: "target.module.ts", tsx: "widgets/TargetHud.tsx", css: "widgets/TargetHud.module.css" };
+    mkdirSync(join(project, "src/modules/target/ui"), { recursive: true });
+    const files = {
+        ts: "src/modules/target/target.module.ts",
+        tsx: "src/modules/target/ui/TargetHud.tsx",
+        css: "src/modules/target/ui/TargetHud.module.css",
+        diff: "src/app/app.module.ts",
+    };
     const smoke = hasLupa();
     for (const [index, step] of steps.entries()) {
         console.log("README", step.split("\n")[0]);
-        const blocks = [...step.matchAll(/^```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
-        assert.deepEqual(blocks.map(match => match[1]), [["css", "tsx", "ts", "diff", "diff"], ["tsx"], ["css", "tsx"]][index]);
-        for (const [, kind, code] of blocks) {
+        const blocks = [...step.matchAll(/^\*\*`([^`\n]+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
+        assert.deepEqual(blocks.map(match => match[2]), [["css", "tsx", "ts", "diff", "diff"], ["tsx"], ["css", "tsx"]][index]);
+        for (const [, filename, kind, code] of blocks) {
+            assert.equal(filename, files[kind], "README file label must match the starter path");
+            const file = join(project, filename);
             if (kind !== "diff") {
-                writeFileSync(join(dir, files[kind]), code);
+                writeFileSync(file, code);
                 continue;
             }
             const lines = code.trimEnd().split("\n");
             const side = sign => lines.filter(line => line[0] !== sign).map(line => line.slice(1)).join("\n");
-            const source = readFileSync(app, "utf8").replaceAll("\r", "");
+            const source = readFileSync(file, "utf8").replaceAll("\r", "");
             assert.equal(source.split(side("+")).length, 2, "README diff must match one starter location");
-            writeFileSync(app, source.replace(side("+"), side("-")));
+            writeFileSync(file, source.replace(side("+"), side("-")));
         }
         runNpm(["run", "check"], project);
         runNpm(["run", "build", "--", "--target", values.target], project);

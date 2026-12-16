@@ -6,15 +6,27 @@ This guide takes you from an empty folder to an addon running in the game.
 
 - **Node.js 24** or newer.
 - **Rust with Cargo.** Kumi builds its compiler the first time you build.
-- **The WoW API documentation export.** Kumi reads Blizzard's API documentation to type every WoW function and event. Set `KUMI_WOW_DOCS` to the folder in the terminal you build from:
+- **The WoW API documentation export.** Kumi reads Blizzard's API documentation to generate types for functions and events.
+
+Set `KUMI_WOW_DOCS` in the terminal you build from. Replace the example path with the folder containing your export. Set it again in each new terminal session or add it to your shell profile.
+
+**Windows · PowerShell**
 
 ```powershell
 $env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
 ```
 
+**macOS · zsh or Bash**
+
+```sh
+export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
+```
+
 ## Create the project
 
-```powershell
+For the local 1.0 development candidate, follow the [README quick start](../README.md#quick-start). To use the published version, run the following commands on either platform.
+
+```sh
 npx --yes @overmvp/kumi init MyAddon
 cd MyAddon
 npm install
@@ -24,10 +36,25 @@ npm install
 
 ## Check, build and run
 
+Build for the client you use. Replace `forever` with `retail` for Retail and use the matching `_retail_` folder when linking.
+
+```sh
+npm run check
+npm run build -- --target forever
+```
+
+Link the build to your existing `Interface/AddOns` folder. Choose one command and adjust the installation path.
+
+**Windows · PowerShell**
+
 ```powershell
-npm run check                      # types, styles and the project's rules
-npm run build -- --target forever  # or --target retail
 npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
+```
+
+**macOS · zsh or Bash**
+
+```sh
+npm run link -- "/Applications/World of Warcraft/_forever_/Interface/AddOns"
 ```
 
 - `check` generates the WoW types, typed style classes and page routes, then runs TypeScript, reactive JSX checks, Prettier's read-only formatting check and semantic ESLint rules.
@@ -39,7 +66,9 @@ In the game, type `/myaddon`. The window opens on the Home page. The panel on sc
 
 ## Make your first change
 
-Open `src/modules/greeting/services/greeting.service.ts` and change a greeting:
+Change the friendly greeting from `Hi` to `Hey there` in the existing `OPENERS` object.
+
+**`src/modules/greeting/services/greeting.service.ts`**
 
 ```ts
 const OPENERS: Record<GreetingStyle, string> = {
