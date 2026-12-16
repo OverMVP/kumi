@@ -4,6 +4,9 @@ import { computed, watch, type ReadonlyRef } from "@kumi/state";
 import styles from "./Greeting.module.css";
 import { useAnimation } from "@kumi/wow";
 
+// Both the HUD and Home use this description. Each card owns its playback.
+const MESSAGE_FADE = presets.fadeIn({ from: 0.25, duration: 0.3 });
+
 interface GreetingCardProps {
     readonly message: Binding<string>;
     readonly money: Binding<string>;
@@ -17,7 +20,7 @@ interface GreetingCardProps {
 /** The greeting text and the player's money. */
 export function GreetingCard(props: GreetingCardProps) {
     // Fade the new text in. Text uses alpha, not scale: scaling a font string stretches its glyphs.
-    const refresh = useAnimation(presets.fadeIn({ from: 0.25, duration: 0.3 }));
+    const refresh = useAnimation(MESSAGE_FADE);
     watch(
         () => props.waves.value,
         () => {

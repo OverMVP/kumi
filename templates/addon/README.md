@@ -4,6 +4,8 @@ Use `npm run build -- --target forever --mode dev` for local work. `src/app/main
 
 A World of Warcraft addon built with [Kumi](https://github.com/OverMVP/kumi): TypeScript and TSX, compiled to Lua.
 
+The HUD and Home share the greeting store. In `src/modules/greeting/ui/GreetingCard.tsx`, both cards reuse the same fade description while each owns its playback.
+
 ## Commands
 
 Set `KUMI_WOW_DOCS` to the folder containing your WoW API documentation export. Choose the command for your shell and adjust the path.
