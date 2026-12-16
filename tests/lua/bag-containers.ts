@@ -1,13 +1,15 @@
 import { createRuntime } from "../../src/runtime";
 import { readBagContainer, readBagContainerDelta, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
 import { pickUpMerchantBagSlot } from "../../wow/bag-merchant";
-import { watchBackpack } from "../../examples/backpack";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { useBackpack } from "../../examples/backpack";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function loadstring(this: void, source: string): (this: void) => void;
 declare function holdBagItem(this: void, held: boolean): void;
 declare function lastBagPickup(this: void): number;
+declare function backpackReads(this: void): number;
 
 loadstring(`
     local secret, inaccessible = {}, {}
@@ -18,6 +20,8 @@ loadstring(`
     function GetCursorInfo() return cursor end
     function holdBagItem(held) cursor = held and "item" or nil end
     function lastBagPickup() return pickupSlot end
+    local reads = 0
+    function backpackReads() return reads end
     MerchantFrame = {
         IsForbidden = function() return false end,
         IsShown = function() return true end,
@@ -26,6 +30,7 @@ loadstring(`
     function GetKeyRingSize() return 2 end
     C_Container = {
         GetContainerNumSlots = function(bag)
+            if bag == 0 then reads = reads + 1 end
             if bag == 4 then return secret end
             return 9
         end,
@@ -74,17 +79,23 @@ function check(condition: boolean, message: string) {
 const result = readBagContainer(0);
 if (!result.ok || result.value === undefined) error("Backpack snapshot is readable");
 const bag = result.value;
-const demo = createRuntime(() => () => {}).scope();
+const runtime = createRuntime(() => () => {});
+const demo = runtime.scope();
 let paints = 0;
-const refresh = watchBackpack(demo, () => { paints++; });
+const refresh = withReactiveScope(demo, () => useBackpack(() => { paints++; }));
 if (!refresh.ok) error(refresh.reason);
+const reads = backpackReads();
 refresh.value.schedule();
 refresh.value.schedule();
-demo.scheduler.frames.step(true);
+runtime.frameJobs.step(true);
+check(backpackReads() === reads + 1 && paints === 1, "Two refreshes in one frame read and paint the backpack once");
 refresh.value.schedule();
-demo.scheduler.frames.step(true);
-check(paints === 1, "README backpack example coalesces events and skips unchanged paints");
+runtime.frameJobs.step(true);
+check(backpackReads() === reads + 2 && paints === 1, "An unchanged backpack is checked again without repainting");
+refresh.value.schedule();
 demo.dispose();
+runtime.frameJobs.step(true);
+check(backpackReads() === reads + 2, "Disposing the view cancels a pending backpack read");
 const same = readBagContainerDelta(0, bag);
 check(same.ok && same.value === bag, "A stable snapshot shares all item, empty and inaccessible slots");
 loadstring(`

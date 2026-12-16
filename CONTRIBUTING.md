@@ -17,7 +17,7 @@ You need Node.js 24, Rust with Cargo, and Lua 5.1 for the tests: `lua5.1`, `luaj
 npm run check                                   # TypeScript
 npm run test:unit                               # builder and build-script tests
 npm run test:lua -- --require-lua               # Lua 5.1 fixtures through the native compiler
-npm run test:performance                       # allocation budgets, diagnostics, generated Lua and README samples
+npm run test:performance                        # allocation budgets, diagnostics, generated Lua and standalone examples
 cargo fmt --manifest-path builder/Cargo.toml -- --check
 cargo clippy --manifest-path builder/Cargo.toml
 ```
@@ -28,7 +28,9 @@ To run an addon's fixtures, pass its workspace and the test files to the same Lu
 node scripts/lua-tests.mjs --require-lua --workspace ../MyAddon ../MyAddon/tests/hud.ts
 ```
 
-For changes to the starter, the CLI or the compiler, also try a fresh project. The fastest way links the SDK checkout:
+After editing the README walkthrough, run `npm run check:starter -- --readme --target forever` and repeat with `--target retail`. The check installs a local package in a temporary project, applies each step from the Markdown and builds it. With Python and `lupa`, it also loads each build under the WoW mock.
+
+For changes to the starter, the CLI or the compiler, you can also link a fresh project directly to the checkout.
 
 ```powershell
 node scripts/kumi-cli.mjs init ../KumiStand

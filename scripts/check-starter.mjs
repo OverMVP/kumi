@@ -1,8 +1,8 @@
 // Check the starter end to end: pack the SDK, create a project from the archive, check, build and run it under the WoW mock.
-// Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep]
+// Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep] [--readme]
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,9 +30,43 @@ function hasLupa() {
 }
 
 const { values } = parseArgs({ args: process.argv.slice(2), options: {
-    target: { type: "string", default: "forever" }, offline: { type: "boolean" }, keep: { type: "boolean" },
+    target: { type: "string", default: "forever" }, readme: { type: "boolean" }, offline: { type: "boolean" }, keep: { type: "boolean" },
 } });
 const install = ["install", "--no-audit", "--no-fund", ...(values.offline ? ["--offline"] : [])];
+
+// Apply the documented edits to a clean project. Each step must work before the next one is added.
+function checkReadme() {
+    const markdown = readFileSync(join(root, "README.md"), "utf8").replaceAll("\r", "");
+    const section = markdown.split("## Target health HUD\n")[1]?.split("\n## ")[0];
+    assert.ok(section, "README target HUD walkthrough is missing");
+    const steps = section.split(/^### \d+\. /m).slice(1);
+    assert.equal(steps.length, 3, "Expected registration, target binding and health bar");
+    const dir = join(project, "src/modules/target");
+    mkdirSync(join(dir, "widgets"), { recursive: true });
+    const app = join(project, "src/app/app.module.ts");
+    const files = { ts: "target.module.ts", tsx: "widgets/TargetHud.tsx", css: "widgets/TargetHud.module.css" };
+    const smoke = hasLupa();
+    for (const [index, step] of steps.entries()) {
+        console.log("README", step.split("\n")[0]);
+        const blocks = [...step.matchAll(/^```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
+        assert.deepEqual(blocks.map(match => match[1]), [["css", "tsx", "ts", "diff", "diff"], ["tsx"], ["css", "tsx"]][index]);
+        for (const [, kind, code] of blocks) {
+            if (kind !== "diff") {
+                writeFileSync(join(dir, files[kind]), code);
+                continue;
+            }
+            const lines = code.trimEnd().split("\n");
+            const side = sign => lines.filter(line => line[0] !== sign).map(line => line.slice(1)).join("\n");
+            const source = readFileSync(app, "utf8").replaceAll("\r", "");
+            assert.equal(source.split(side("+")).length, 2, "README diff must match one starter location");
+            writeFileSync(app, source.replace(side("+"), side("-")));
+        }
+        runNpm(["run", "check"], project);
+        runNpm(["run", "build", "--", "--target", values.target], project);
+        if (smoke) run("python", ["-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons")]);
+    }
+    if (!smoke) console.log("Skipped README Lua smoke runs. Install Python lupa or set KUMI_PYLIBS.");
+}
 
 function devBuild(cache) {
     const env = { ...process.env, KUMI_BUILD_CACHE: cache ? "1" : "0", KUMI_BUILD_TIMING: "1" };
@@ -75,6 +109,7 @@ try {
     // Use this project's own Cargo target. Another active build may hold the checkout binary open.
     runNpm(["run", "check"], project);
     run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
+    if (values.readme) checkReadme();
     // Compile the actual launcher sample against the installed package and the generated tsconfig.
     const launcher = readFileSync(join(root, "docs/minimap.md"), "utf8").split("```tsx")[1].split("```")[0];
     const sample = join(project, "src/app/LauncherProbe.tsx");
