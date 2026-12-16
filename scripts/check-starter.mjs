@@ -75,6 +75,18 @@ try {
     // Use this project's own Cargo target. Another active build may hold the checkout binary open.
     runNpm(["run", "check"], project);
     run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
+    // Compile the actual launcher sample against the installed package and the generated tsconfig.
+    const launcher = readFileSync(join(root, "docs/minimap.md"), "utf8").split("```tsx")[1].split("```")[0];
+    const sample = join(project, "src/app/LauncherProbe.tsx");
+    writeFileSync(sample, launcher.replace('import { Image, logo, useHudEditor } from "./shared";', [
+        'import { useT } from "@kumi/translate";',
+        'import { v } from "@kumi/validate";',
+        'const logo = "launcher";',
+        'function Image(props: { src: string }) { return <texture src={props.src} />; }',
+        'function useHudEditor() { return { open: () => { v.string().min(1).safeParse(useT()("Open")); } }; }',
+    ].join("\n")));
+    run(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"], project);
+    rmSync(sample);
     copyFileSync(join(root, "examples/CombatParts.tsx"), join(project, "src/app/CombatParts.tsx"));
     writeFileSync(join(project, "src/app/FastProbe.module.css"), ".density { width: 40px; }\n.compact { width: 20px; }\n");
     writeFileSync(join(project, "src/app/FastProbe.tsx"), [

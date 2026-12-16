@@ -17,6 +17,8 @@ count.value = 5;                              // label updates
 - `watch(() => source, next => { ... })` runs code after the source changes.
 - `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
 
+Use `runUntracked(read, protect)` from `@kumi/core` for an incidental read inside a reactive callback. For example, `runUntracked(() => settings.scale, scope.protect)` returns a `Result` without subscribing the caller to scale changes. Tracking resumes when the callback exits.
+
 ### Comparing values
 
 A ref compares a new value with the old one by identity. Writing a new array or record with the same content still notifies every reader. `shallowRef(value)` is the explicit name for that: use it where identity is the point, such as a native frame, a region, a map, or any value a reader should see replaced even when it looks the same.

@@ -1,4 +1,5 @@
-import { createElement, isReactiveRef, ref, setupRefKind, type Binding, type ComputedRef, type UIElement } from "@kumi/core";
+import { isReactiveRef } from "../../src/reactivity";
+import { createElement, ref, setupRefKind, type Binding, type ComputedRef, type UIElement } from "@kumi/core";
 import { computed, withReactiveScope } from "@kumi/state";
 import { createRuntime } from "../../src/runtime";
 
