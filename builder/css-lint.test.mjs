@@ -24,3 +24,13 @@ test("CSS-only parser respects modules, token references, keyframes, parts and n
     assert.deepEqual(parser.parseForESLint(css).services.diagnostics, []);
     assert.throws(() => parser.parseForESLint(".a {\n height:"), error => error.lineNumber === 1);
 });
+
+test("SCSS diagnostics map nested declarations back to the editor", () => {
+    const text = "$size: 5px;\r\n.card {\r\n width: $size; // keep\r\n cursor: help; &:hover { width: $size; opacity: 0.4; }\r\n}";
+    const options = { filePath: "src/Panel.module.scss" };
+    const parser = cssLint.languageOptions.parser;
+    const issues = parser.parseForESLint(text, options).services.diagnostics;
+    assert.deepEqual(issues.map(issue => issue.start), [text.indexOf("cursor"), text.lastIndexOf("width")]);
+    assert.deepEqual(issues.map(issue => text.slice(issue.start, issue.end)), ["cursor", "width"]);
+    assert.throws(() => parser.parseForESLint(".a {\n width: $missing; }", options), error => error.lineNumber === 2);
+});
