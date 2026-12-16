@@ -74,7 +74,7 @@ function routeExists(path: string) {
 }
 
 function firstPath(state: WindowState) {
-    if (state.config.start !== undefined) return state.config.start;
+    if (state.config.start !== undefined && routeExists(state.config.start)) return state.config.start;
     for (const page of state.router.pages) return page.path;
     for (const page of modulePages().value as OwnedReadonlyArray<ModulePage>) return page.path;
     return undefined;
@@ -93,6 +93,7 @@ function mountWindow(state: WindowState, owner: RuntimeScope,
         visible: windowOpen,
         render: path => state.router.has(path) ? state.router.render(path, {}) : undefined,
         modulePages: modulePages(),
+        fallback: () => firstPath(state),
     };
     const mounted = panel.value.mount(context.runtime, owner => {
         const layout = withRouterHost(host, () => createElement(config.layout, {}), owner.protect);
@@ -206,7 +207,8 @@ function openWindow(path?: string): Result<void> {
     if (state === undefined) return fail("The addon has no window. Declare window in the app module.");
     if (!state.owner.isActive()) return fail("The addon window has closed");
     if (windowBlocked(state)) return ok(undefined);
-    const target = path ?? windowPath.value ?? firstPath(state);
+    const lastPath = windowPath.value;
+    const target = path ?? (lastPath !== undefined && routeExists(lastPath) ? lastPath : firstPath(state));
     if (target === undefined) return fail("The addon window has no pages");
     const previous = windowPath.value;
     const navigated = navigateWindow(target);
@@ -337,7 +339,10 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
 /** @internal Called by startAddon before the root module activates. */
 export function installAppUi(this: void, runtime: Runtime, scope: RuntimeScope, events: EventApi, theme: AppTheme): void {
     app = { runtime, scope, events, theme };
-    installModuleUi(mountUi);
+    installModuleUi(mountUi, window => {
+        const routes = window.routes as Result<FileRouter> | undefined;
+        return typeof routes === "object" && routes?.ok === true ? routes.value.pages : undefined;
+    });
     scope.onDispose(() => {
         if (app?.scope === scope) app = undefined;
         installModuleUi(undefined);
