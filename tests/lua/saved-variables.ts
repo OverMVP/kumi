@@ -32,7 +32,7 @@ const storage = savedVariablesStorage({ global: "TestDB", key: "session", defaul
 const early = storage.read();
 check(!early.ok && early.reason.includes("not loaded yet"), "Reading before login explains when SavedVariables are ready");
 setLoggedIn(true);
-check(saveCharacter("demo", { slots: { 1: true, 30: true } }).ok, "README archive writes a character");
+check(saveCharacter("demo", { slots: { 1: true, 30: true } }).ok, "The archive example writes a character");
 loadstring("assert(MyAddonDB.bags.records.demo.slots[30] == true)")();
 const empty = storage.read();
 check(empty.ok && empty.value === undefined, "A missing global reads as no saved data");

@@ -1,9 +1,9 @@
-import { createFrameJob, type Lifetime } from "@kumi/core";
+import { useFrameJob } from "@kumi/core";
 import { readBagContainerDelta, type BagContainer } from "@kumi/wow";
 
-export function watchBackpack(scope: Lifetime, paint: (this: void, bag?: BagContainer) => void) {
+export function useBackpack(paint: (this: void, bag?: BagContainer) => void) {
     let previous: BagContainer | undefined;
-    return createFrameJob(scope, () => {
+    return useFrameJob(() => {
         const next = readBagContainerDelta(0, previous);
         if (!next.ok) return next;
         if (next.value === previous) return;
