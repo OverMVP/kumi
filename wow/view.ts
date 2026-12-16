@@ -1270,12 +1270,12 @@ function claimButtonName(name: string | undefined): Failure | undefined {
     return undefined;
 }
 
-function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
+function mountButton(parent: Frame, node: HostedButton, scope: RuntimeScope, options: MountOptions, group: LogicalGroup,
     motion: TransitionOptions | undefined, environment: StyleEnvironment | undefined, flow: NativeLayoutGroup | undefined,
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
-    const buttonRoot = (node as HostedButton).buttonRoot;
+    const buttonRoot = node.buttonRoot;
     if (rootControl === undefined && buttonRoot !== undefined)
         return fail("A hosted button must be the root of its own view");
     const stock = node.props.nativeBinding;
@@ -1387,7 +1387,7 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
             const refresh = observedState?.(button, state, active);
             return buttonTiming !== undefined || refresh === true;
         };
-    return buttonRoot?.attach(scope, button)
+    return buttonRoot?.attach(scope, button, parent)
         ?? attachRef(scope, node.props.ref, button)
         ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined,
             logical, interactiveControlPaint(paint, manualControl?.flush, stateChanged))
@@ -2466,7 +2466,8 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
         if (denied !== undefined) return denied;
         if ((tree.kind === "button" || tree.kind === "editbox") && tree.props.unstyled === true) {
             const kind = tree.kind === "button" ? "button" : "edit box";
-            const host = tree.kind === "button" ? (tree as HostedButton).buttonRoot : undefined;
+            const button: HostedButton | undefined = tree.kind === "button" ? tree : undefined;
+            const host = button?.buttonRoot;
             if ((layer !== undefined && host === undefined) || options?.rootScale !== undefined) {
                 return fail("Native root layer and scale require a frame root");
             }

@@ -1,4 +1,4 @@
-import type { AnyStoreFactory } from "../state/setup-store";
+import type { AnyStoreFactory } from "./store-host";
 
 /** Per-pass limits for work that can yield between items. Time is shared with the runtime. */
 export interface FrameWork {

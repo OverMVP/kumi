@@ -1,11 +1,12 @@
 // Compare exported declarations from the public entry points, never their function bodies.
+import { checkSdkBoundaries } from "./sdk-boundaries.mjs";
 import { contractDigests } from "./api-contract.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 
 const config = ts.getParsedCommandLineOfConfigFile(resolve("tsconfig.json"), {}, ts.sys);
-const program = ts.createProgram(config.fileNames, config.options);
+const program = ts.createProgram(config.fileNames, { ...config.options, noUnusedLocals: true, noUnusedParameters: true });
 const checker = program.getTypeChecker();
 const baseline = resolve("docs/public-api.json");
 const manifest = {};
@@ -45,3 +46,6 @@ for (const name of new Set([...Object.keys(saved), ...Object.keys(manifest)])) {
     }
 }
 console.log("Public modules", Object.keys(manifest).length - 1, "exports", Object.values(manifest).reduce((n, m) => n + Object.keys(m).length, 0) - Object.keys(helpers).length);
+
+const violations = checkSdkBoundaries(program);
+if (violations.length) throw new Error(violations.join("\n"));

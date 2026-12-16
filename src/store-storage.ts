@@ -1,4 +1,4 @@
-import type { Result } from "../src/result";
+import type { Result } from "./result";
 
 export interface StoreStorage<State extends object> {
     read(this: void): Result<Partial<State> | undefined>;
