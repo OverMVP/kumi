@@ -186,7 +186,7 @@ let passes = 0;
 let rows = 0;
 const list = observeNativeScrollRows(NativeScroll, scope, () => {
     events++;
-    scope.frameJobs.queue(batch, () => {
+    scope.scheduler.frames.queue(batch, () => {
         passes++;
         const collected = visitNativeScrollRows(NativeScroll, () => { rows++; });
         if (!collected.ok) return collected;
@@ -210,11 +210,11 @@ setUnreadableRow("row");
 const started = os.clock();
 for (let frame = 0; frame < 50; frame++) {
     for (let change = 0; change < 10; change++) initializeRow();
-    scope.frameJobs.step(true);
+    scope.scheduler.frames.step(true);
 }
 const ms = (os.clock() - started) * 1000;
 assert(events === 500 && passes === 50 && rows === 50, "Coalesce 500 initializations and visit only realized readable rows");
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 assert(passes === 50, "No work between native initialization batches");
 
 let pages = 0;

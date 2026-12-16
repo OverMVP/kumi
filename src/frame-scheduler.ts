@@ -1,7 +1,7 @@
 import { devBuild } from "./dev-build";
 import { devWork } from "./dev-work";
 import { direct, fail, ok, type Failure, type Protect, type Result } from "./result";
-import type { RuntimeScope } from "./runtime";
+import type { HostScope, RuntimeScope } from "./runtime";
 import type { FrameWork, SchedulingPolicy } from "./scheduling";
 import { ownedMap, type OwnedMap } from "./owned-collections";
 import type { StartupFrames } from "./startup";
@@ -36,12 +36,10 @@ export type FrameBudget = Pick<FrameScheduler, "remainingMs" | "nowMs">;
 
 /** @internal The SDK creates every lifetime with a full scheduler. */
 export function hostFrames(this: void, scope: RuntimeScope): FrameScheduler {
-    return scope.frameJobs as FrameScheduler;
+    return (scope as HostScope).scheduler.frames;
 }
 
-export interface ScopedFrameJob {
-    /** @internal Clock and deadline of the scheduler that runs this callback. */
-    readonly scheduler?: FrameBudget;
+export interface ScopedFrameJob extends FrameBudget {
     schedule(this: void): void;
     cancel(this: void): void;
     queued(this: void): FrameLane | undefined;
@@ -64,7 +62,7 @@ export function createFrameJob(this: void, scope: RuntimeScope, run: FrameJob,
     const cleanup = scope.onDispose(cancel);
     if (!cleanup.ok) return cleanup;
     return ok({
-        scheduler,
+        remainingMs: scheduler.remainingMs, nowMs: scheduler.nowMs,
         schedule: () => { if (scope.isActive()) scheduler.queue(key, run, job); },
         cancel,
         queued: () => scheduler.queued(key),

@@ -18,6 +18,7 @@ export type { NodeQuery, SelectorError } from "./node-selectors";
 export { bindValue } from "./bindings";
 export { createContext } from "./context";
 export * from "./cvars";
+export { bindFrameJob, useFrameJob, useNextTick } from "./frame-job";
 export { createFrameJob, type FrameLane, type FrameKey, type FrameJob, type FrameStep, type FrameJobOptions,
     type FrameBudget, type ScopedFrameJob, type FrameLimits, type FrameTiming } from "./frame-scheduler";
 export * from "./shared-source";
@@ -44,7 +45,7 @@ export {
     type ReadonlyRef, type Ref, type RefOptions, type SignalRef, type WatchOptions,
 } from "./reactivity";
 export { computed, computedResult, currentScope, followRef, watch, watchEffect } from "./reactive-scope";
-export { startActivity, type Activity } from "./activity";
+export { installSubscriptions, useActivity, startActivity, type Activity } from "./activity";
 export {
     chain, direct, fail, fold, formatFailure, map, ok, pipe, type Failure, type Protect, type Result,
     type Success,

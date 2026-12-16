@@ -1,5 +1,6 @@
 import { startAddon as startManaged } from "../../wow/addon";
-import { startActivity } from "../../src/activity";
+import { useFrameJob, useNextTick } from "../../src/frame-job";
+import { installSubscriptions, startActivity, useActivity } from "../../src/activity";
 import { currentScope } from "../../src/reactive-scope";
 import { createModuleContainer, defineModule, moduleScope } from "../../src/module";
 import { serviceToken } from "../../src/providers";
@@ -99,7 +100,7 @@ expect(activations === 2 && canceled.activation.value === undefined, "Each live 
 expect(listening("PLAYER_LOGIN") === 0, "Login listeners detach after the first delivery");
 expect(first.modules !== other.modules && first.runtime !== other.runtime && left.counter !== right.counter,
     "Starts using the same descriptor own isolated application state");
-expect(first.runtime === left.runtime && first.scope.frameJobs === left.scope.frameJobs,
+expect(first.runtime === left.runtime && first.runtime.frameJobs === left.runtime.frameJobs,
     "Providers use the startup runtime and its frame scheduler");
 value(first.dispose());
 expect(!left.scope.isActive() && right.scope.isActive() && disposals === 1, "Disposal is isolated");
@@ -144,8 +145,8 @@ value(paint.scope.watch(() => signal.value, value => { painted = value; }));
 value(paint.events.on(paint.scope, "PLAYER_LOGIN", () => {
     signal.value = 1;
     paint.scope.nextTick(() => { ticks++; });
-    paint.scope.frameJobs.queue("normal", () => { normal++; return true; });
-    paint.scope.frameJobs.queue("idle", () => { idle++; }, { lane: "idle" });
+    paint.runtime.frameJobs.queue("normal", () => { normal++; return true; });
+    paint.runtime.frameJobs.queue("idle", () => { idle++; }, { lane: "idle" });
 }));
 value(paint.events.on(paint.scope, "PLAYER_ENTERING_WORLD", () => { signal.value++; }));
 emit("PLAYER_LOGIN");
@@ -154,11 +155,11 @@ emit("PLAYER_ENTERING_WORLD", false, true);
 expect(painted === 2 && ticks === 0 && normal === 0 && idle === 0, "First world delivery paints immediately");
 emit("PLAYER_ENTERING_WORLD", false, false);
 expect(painted === 2, "Ordinary zone changes stay asynchronous");
-paint.scope.frameJobs.step();
+paint.runtime.frameJobs.step();
 expect(painted + ticks + normal + idle === 3, "The original frame limit still applies");
-paint.scope.frameJobs.step(true);
+paint.runtime.frameJobs.step(true);
 expect(painted === 3 && ticks === 1 && normal > 0 && idle === 1, "Deferred work remains queued");
-paint.scope.frameJobs.cancel("normal");
+paint.runtime.frameJobs.cancel("normal");
 value(paint.dispose());
 
 const delayed = value(startAddon(AppModule, { driver: { nowMs: () => 0, start: () => () => {} } }));
@@ -168,8 +169,43 @@ value(delayed.scope.watch(() => signal.value, value => { painted = value; }));
 value(delayed.events.on(delayed.scope, "PLAYER_ENTERING_WORLD", () => { signal.value++; }));
 emit("PLAYER_ENTERING_WORLD", false, false);
 expect(painted === 3, "Subscribing late does not turn a transfer into startup");
-delayed.scope.frameJobs.step();
+delayed.runtime.frameJobs.step();
 expect(painted === 4, "A transfer still updates on the normal driver");
+let subscribed = 0;
+const rejected = installSubscriptions(delayed.scope, owner => {
+    subscribed++;
+    owner.onDispose(() => { subscribed--; });
+    return { ok: false, reason: "Second hook unavailable" };
+});
+expect(!rejected.ok && subscribed === 0, "A rejected second hook releases the first");
+const key = ref("a");
+let live = "", progress = "", activityTicks = 0;
+const changing = value(startActivity(delayed.scope, () => {
+    const enqueue = useNextTick(() => { activityTicks++; });
+    value(useActivity(() => key.value, next => {
+        expect(live === "", "Release the previous subscription before changing keys");
+        live = next;
+        currentScope()?.onDispose(() => { live = ""; });
+        const job = useFrameJob(() => {
+            progress += next;
+            expect(job.remainingMs() >= 0, "Work sees its own deadline");
+        });
+        job.schedule();
+        job.schedule();
+    }));
+    enqueue();
+    enqueue();
+}));
+key.value = "b";
+delayed.runtime.frameJobs.step(true);
+expect(live === "b" && progress === "" && activityTicks === 1, "The old catalog is cancelled before dispatch");
+// Work scheduled by this reactive turn becomes eligible on the following pass.
+delayed.runtime.frameJobs.step(true);
+expect(live === "b" && progress === "b" && activityTicks === 1, "Only the latest catalog runs once");
+value(changing.dispose());
+key.value = "c";
+delayed.runtime.frameJobs.step(true);
+expect(live === "" && progress === "b", "Disposal stops subscriptions and scheduled work");
 value(delayed.dispose());
 let prepared = 0, readyCount = 0, cleaned = 0;
 const managed = value(startManaged(Early, {

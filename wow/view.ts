@@ -16,7 +16,7 @@ import { fail, ok, type Failure, type Result } from "../src/result";
 import { resolveStyleClasses } from "../src/style-classes";
 import type { StateStyleVariant, StyleState } from "../src/style-states";
 import { extendStyleEnvironment, resolveStyleValue, styleValue, type StyleEnvironment, type StyleVariables } from "../src/style-variables";
-import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type Texture } from "./frames";
+import { createFrame, type FontString, type FrameMap, type FrameParent, type StatusBar, type MaskTexture, type Texture } from "./frames";
 import { canAccessRegion } from "./frame-access";
 import { type NativeTextEndTarget } from "./absolute-position";
 import { createAuraFollowerFrame } from "./aura-follower";
@@ -83,6 +83,7 @@ declare module "../src/elements" {
         frame: Frame;
         scrollview: ScrollArea;
         image: Texture;
+        mask: MaskTexture;
         text: FontString;
         statusbar: StatusBar;
         cooldown: FrameMap["Cooldown"];
@@ -797,8 +798,9 @@ function mountImage(parent: Frame, node: Element<"image"> | Element<"texture">, 
         if (fitted) return fitted;
     }
     const logical = options.skipArtworkNodes === true ? undefined : mountViewNode(scope, group, "image", texture, node.props);
-    if (style?.maskImage !== undefined) {
-        const applied = mountImageMask(scope, parent, texture, style.maskImage, options.regionsOnly === "native-owned");
+    const clip = node.props.maskPath === undefined ? style?.maskImage : { path: node.props.maskPath };
+    if (clip !== undefined) {
+        const applied = mountImageMask(scope, parent, texture, clip, options.regionsOnly === "native-owned", node.props.maskRef);
         if (!applied.ok) return applied;
     }
     if (nativeDesaturated === undefined && style?.grayscale === true) texture.SetDesaturated(true);

@@ -1,4 +1,4 @@
-import type { FrameJob, FrameScheduler } from "./frame-scheduler";
+import type { FrameJob, FrameBudget } from "./frame-scheduler";
 import type { OwnedReadonlyArray } from "./owned-collections";
 import type { Failure } from "./result";
 
@@ -17,7 +17,7 @@ export interface FramePass {
  * always at least one, and gives the frame back otherwise. A pass over many windows or rows then does not become
  * one long frame. It reports the last failure when the pass ends, as one job over the same tasks would.
  */
-export function createFramePass(this: void, frameJobs: Pick<FrameScheduler, "remainingMs">, tasks: readonly FramePassTask[]): FramePass {
+export function createFramePass(this: void, frameJobs: Pick<FrameBudget, "remainingMs">, tasks: readonly FramePassTask[]): FramePass {
     const list = tasks as OwnedReadonlyArray<FramePassTask>;
     let cursor = 0;
     let pending: Failure | undefined;
