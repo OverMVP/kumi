@@ -1,4 +1,5 @@
 import { createFrameScheduler, type FrameDriver, type FrameStep } from "../../src/frame-scheduler";
+import { ref } from "../../src/reactivity";
 import { createRuntime } from "../../src/runtime";
 import { fail, ok, type Protect } from "../../src/result";
 import { createScheduler, type Job } from "../../src/scheduler";
@@ -8,6 +9,21 @@ declare function collectgarbage(this: void, action: "collect" | "stop" | "restar
 
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
+}
+
+function checkNestedTeardown() {
+    const owner = createRuntime(() => () => {}).scope();
+    const source = ref(0);
+    const order: string[] = [];
+    const nested = owner.fork();
+    const watcher = owner.watchEffect(() => { order.push("parent" + source.value); });
+    const childWatcher = nested.watchEffect(() => { order.push("child" + source.value); });
+    check(watcher.ok && childWatcher.ok, "Both scopes are subscribed");
+    nested.onDispose(() => { source.value = 1; order.push("child cleanup"); });
+    owner.onDispose(() => { order.push("parent cleanup"); });
+    check(owner.dispose().ok && owner.dispose().ok, "Disposal is idempotent");
+    check(order.join(",") === "parent0,child0,child cleanup,parent cleanup",
+        "Stop parent observers before a child cleanup mutates shared state");
 }
 
 function checkScopeDisposal() {
@@ -540,6 +556,7 @@ function checkFaultyFrameObservers() {
     check(completed === 3, "The scheduler still queues a new reactive flush");
 }
 
+checkNestedTeardown();
 checkScopeDisposal();
 checkNamedScopeTicks();
 checkScopeOwnership();

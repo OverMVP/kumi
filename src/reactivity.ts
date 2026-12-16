@@ -4,6 +4,8 @@ import { devBuild } from "./dev-build";
 import { fail, ok, type Failure, type Protect, type Result } from "./result";
 import { createSignalFactory } from "./signal-kernel";
 import { ownedArray, ownedWeakMap, type OwnedArray } from "./owned-collections";
+import { own, cleanupFailure, type BoundMethods, boundMethods } from "./scope-ownership";
+export { adoptChild, type BoundMethods, boundMethods } from "./scope-ownership";
 
 export interface ReadonlyRef<T> {
     readonly value: T;
@@ -115,7 +117,7 @@ type ReactiveNode = EffectNode | BindingState;
 type Cleanup = (this: void) => unknown;
 
 /** What a scope owns, in creation order. False marks an entry released before the scope. */
-type Owned = ReactiveNode | ComputedSubscriber | Cleanup | Scope | false;
+export type Owned = ReactiveNode | ComputedSubscriber | Cleanup | Scope | false;
 
 let activeSub: Subscriber | undefined;
 const computations = ownedArray<ComputedSubscriber>();
@@ -595,13 +597,6 @@ export function isRef(value: unknown): value is ReadonlyRef<unknown> {
     return isReactiveRef(value);
 }
 
-function cleanupFailure(value: unknown): Failure | undefined {
-    if (value == null || typeof value !== "object") return;
-    const candidate = value as Partial<Failure>;
-    if (candidate.ok !== false || typeof candidate.reason !== "string") return;
-    return candidate as Failure;
-}
-
 /** The reactive part of a scope: what it owns and how it creates values and effects. */
 export interface ReactiveScope {
     /** A cached derived value. Pass a name for diagnostics, or options with a name and an `equals` that decides when a recomputed value is unchanged. */
@@ -618,17 +613,6 @@ export interface ReactiveScope {
     /** The scope's boundary for user code. A host may replace it; values the scope creates keep the original. */
     protect: Protect;
     isActive(this: void): boolean;
-}
-
-/** Record an owned entry and return its position. */
-function own(scope: Scope, entry: Owned): number {
-    let owned = scope.owned;
-    if (owned === undefined) {
-        owned = ownedArray<Owned>();
-        scope.owned = owned;
-    }
-    owned.push(entry);
-    return owned.length - 1;
 }
 
 const neverEqual: ComputedEquality = () => false;
@@ -757,17 +741,6 @@ function removeCleanup(scope: Scope, stop: Cleanup): boolean {
     return false;
 }
 
-/** @internal Create a child scope that its parent disposes, and that leaves its parent when disposed first. */
-export function adoptChild<Child extends Scope>(this: void, parent: Scope, child: Child): Child {
-    if (parent.stale < 0) {
-        child.stale = -1;
-        return child;
-    }
-    child.parent = parent;
-    child.slot = own(parent, child);
-    return child;
-}
-
 function disposeScope(scope: Scope): Result<void> {
     if (scope.stale < 0) return ok(undefined);
     scope.stale = -1;
@@ -830,32 +803,6 @@ function scopeWatch<T>(scope: Scope, read: (this: void) => T, change: (this: voi
         return outcome;
     };
     return observe(scope, run, equals === false, typeof options === "boolean" ? undefined : options.label);
-}
-
-/** @internal The methods a scope has created so far. */
-export interface BoundMethods {
-    computed?: ReactiveScope["computed"];
-    computedResult?: ReactiveScope["computedResult"];
-    watchEffect?: ReactiveScope["watchEffect"];
-    bindEffect?: ReactiveScope["bindEffect"];
-    watch?: ReactiveScope["watch"];
-    onDispose?: ReactiveScope["onDispose"];
-    dispose?: ReactiveScope["dispose"];
-    isActive?: ReactiveScope["isActive"];
-    fork?: unknown;
-    nextTick?: unknown;
-    report?: unknown;
-    createRoutine?: unknown;
-}
-
-/** @internal */
-export function boundMethods(this: void, scope: Scope): BoundMethods {
-    let bound = scope.bound;
-    if (bound === undefined) {
-        bound = {};
-        scope.bound = bound;
-    }
-    return bound;
 }
 
 /**
