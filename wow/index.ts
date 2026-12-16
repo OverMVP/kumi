@@ -14,7 +14,7 @@ export { createFontCache, type FontCache, type FontCacheOptions, type FontObject
 export { createLocaleFont } from "./locale-font";
 export { createRoundedTextures, type MaskedStatusBarFill, type RoundedBorderCorner, type RoundedTextureOptions, type RoundedTextureResolverOptions, type RoundedTextures, type RoundedTextureSide } from "./rounded-texture";
 export { createBarShade, type BarShade, type BarShadeOptions, type BarShadeStyle } from "./bar-shade";
-export { setTextureAtlas, setTextureFile, setTextureFill } from "./texture-fill";
+export { createTextureLayer, tintTexture, setMaskPath, readTextureMask, setTextureAtlas, setTextureFile, setTextureFill } from "./texture-fill";
 export { attachNameplateVisual, isNameplateVisualAvailable, parkNameplateVisual, reparentFrame } from "./reparent-frame";
 export { attachNameplate, isNameplateSurfaceVisible, isStockNameplateCastShown, nameplateEventUnit, nameplateHost, nameplateMatches, nameplateOwnership, nameplateTokens,
     readNameplateVisibility, sameNameplateHost, type NameplateAttachment, type NativeNameplate, type NativeNameplateVisibility } from "./nameplate-host";
@@ -27,9 +27,10 @@ export { captureFrameEvents, captureReadableFrameEvents, indexFrameEvents, remov
     supportsWoWEvent, verifyFrameEventsRemoved, type FrameEventSnapshot, type FrameEventSource } from "./frame-events";
 export { bindContainedFrame, createContainedFrame } from "./contained-frame";
 export { bindAbsolutePosition } from "./absolute-position";
-export { anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, fillNativeRegion, readNativeAnchor, restoreNativeAnchors,
+export { matchesNativeAnchor, anchorNativeRegion, captureNativeAnchors, centerNativeFrameWithBaseMethods, fillNativeRegion, readNativeAnchor, restoreNativeAnchors,
     type NativeAnchor, type NativeAnchorPoint, type NativeAnchorRegion } from "./native-placement";
 export { mountNativeWidthReserve, setNativeRightInset } from "./width-reserve";
+export { createUnitMenuFallback, createSecureClickProxy } from "./secure-proxy";
 export { createSecureUnitButton, type SecureUnitButtonOptions } from "./unit-button";
 export { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "./secure-clicks";
 export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAttributes, SecureFlyoutInstallation, SecureFlyoutOptions,
@@ -82,7 +83,7 @@ export { createEvents } from "./events";
 export { createEventDispatcher, type EventDispatcherFrame, type EventDispatchTiming } from "./event-dispatcher";
 export { frameTiming } from "./frame-timing";
 export { startAddon, type AddonContext, type AddonStart, type AddonStartOptions } from "./addon";
-export { attachView, type AttachedView } from "./attached-view";
+export { attachView, useAttachedView, type AttachedView } from "./attached-view";
 export { moduleEvents, OnEvent } from "./module-events";
 export { devMark, devViewInput, readDevGauges, registerDevGauge, setDevMarkSink, setDevViewTiming } from "./dev-mark";
 export {

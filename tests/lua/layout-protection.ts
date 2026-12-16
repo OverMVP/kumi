@@ -137,7 +137,7 @@ check(!denied.ok && secure.writes === 0, "A real secure button cannot receive la
 const normal = attachLayoutItem(mounted.value.group, asFrame(child), asParent(root), { height, shown }, scope);
 if (!normal.ok) error(normal.reason);
 function flush() {
-    for (let frame = 0; frame < 20; frame++) if (scope.frameJobs.step(true) === 0) return;
+    for (let frame = 0; frame < 20; frame++) if (scope.scheduler.frames.step(true) === 0) return;
     error("Layout queue did not settle");
 }
 flush();

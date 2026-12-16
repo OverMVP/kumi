@@ -182,6 +182,12 @@ For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={s
 
 A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
 
+For an image or texture whose shape changes, bind `maskPath` to an asset path. It overrides CSS `mask-image`. The same mask is repainted when the path changes. Use `maskRef` to share that exact mask with a second layer. The ref receives `undefined` at cleanup. A native-owned texture keeps the last applied mask when the binding ends.
+
+```tsx
+<texture src={icon} maskPath={round.value ? circle.path : square.path} />
+```
+
 Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then round up to whole minutes, hours, or days with `M`, `H`, or `D`. For example, 2:59 displays as `3M` and 0:59 displays as `59`. The same format works with `setAuraCountdownFormat` on cooldowns and leaves aura timing with the client.
 
 ## Color Picker
@@ -559,7 +565,7 @@ if (item !== undefined) {
 
 The pool keeps records and does not create, hide or reparent native frames. Reset presentation and return native frames before releasing their records. Clearing the pool invalidates earlier generations. The nameplate driver passes its lifetime as the second argument of `createSlot`. Pass the slot as the last argument to `bind` and `bindSurface` so delayed unmounts cannot clear a replacement.
 
-Use `createFrameJob(scope, prepareOne, { warmup: true, lane: "idle" })` for incremental preparation that can run during login or UI reload. Schedule the job once and return `true` while more steps remain. Each step must be safe to run on its own. Visible work takes priority and the scheduler checks the shared 500 ms deadline between steps. Combat skips the startup shortcut. Once normal gameplay resumes the job follows its usual lane and combat policy.
+Use `useFrameJob(prepareOne, { warmup: true, lane: "idle" })` for incremental preparation that can run during login or UI reload. Schedule the job once and return `true` while more steps remain. Each step must be safe to run on its own. Visible work takes priority and the scheduler checks the shared 500 ms deadline between steps. Combat skips the startup shortcut. Once normal gameplay resumes the job follows its usual lane and combat policy.
 
 In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffect(sync, "Aura list")` expose subscriber timings in development traces. Use static labels. These measurements are part of the parent reactive flush and overlap its duration.
 
@@ -590,3 +596,11 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 ### Reactive meter readings
 
 `createMeterSource` separates availability, amount, range and tint without replacing the reading on a value change. `reading.value` stays live until `clear`. Read the fields inside a binding or an effect. Call `set` for initial and range updates and `setValue` for frequent samples. Pass wrapped native values through unchanged.
+
+## Attaching to a recycled native host
+
+Call `const attach = useAttachedView(render, options)` from `@kumi/wow` during setup. When a Blizzard window appears, call `attach(parent)` and check its result before positioning the returned frame. Reopening the same parent reuses the attachment. A different parent releases the old view first. Closing the owner also releases the attachment.
+
+For existing native hosts, `createTextureLayer` creates a region once, `tintTexture` repaints it and `setMaskPath` uses transparent black outside the mask. `readTextureMask` reads an existing native mask by index. `matchesNativeAnchor` checks a single anchor without allocating a snapshot and returns false for restricted coordinates.
+
+For secure adapters, `createSecureClickProxy(parent, name)` creates a handler and named click target. `createUnitMenuFallback(owner, name)` installs a permanent right-click fallback on an owned unit button while preserving explicit click bindings. Allocate once per owner, outside combat. Both functions require a unique frame name and return a result that must be checked before use.

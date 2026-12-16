@@ -356,15 +356,15 @@ const updates = createNativeSkinUpdates(scope, skin, {
 if (!updates.ok) error(updates.reason);
 updates.value.updateAppearance();
 updates.value.updateAppearance();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 assert(paints === 1 && layouts === 0 && contents === 0, "Hover only repaints, once per frame");
 updates.value.updateAll();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 updates.value.updateAppearance();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 assert(layouts === 1 && paints === 3, "Hover does not retry blocked geometry");
 updates.value.retry();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 assert(layouts === 2 && paints === 3 && contents === 1, "Retry only a deferred layout");
 const fill: NativeSkinSurface = { fill: [0.08, 0.1, 0.12], border: [0.2, 0.4, 0.4] };
 
@@ -671,7 +671,7 @@ assert(panelPaints() > beforeClose, "Closing the menu restores its idle face");
 const beforeResize = panelPaints();
 resizeChromeButton(180);
 assert(panelPaints() === beforeResize, "A native layout notification defers chrome writes");
-chromeScope.frameJobs.step(true);
+chromeScope.scheduler.frames.step(true);
 assert(panelPaints() > beforeResize, "Refit button chrome to the new width on the next frame");
 chromeEvent("OnDisable");
 const [disabledInk] = TestChromeLabel.GetTextColor();

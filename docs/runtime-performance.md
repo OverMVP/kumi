@@ -23,11 +23,24 @@ The addon compiler omits the guarded branch in release builds, including plugin 
 arguments inside the guard. Use bounded slot numbers and fixed categories for `devViewInput(view, slot, kind)`.
 The recorder counts distinct input slots between reactive slices. An input may resolve to an unchanged value.
 
-Use `createFrameJob(scope, run, options)` from `@kumi/core` when one view needs the same work across frames. Create the job once and check the returned `Result`. The handle owns a private key and retains a scheduler entry between runs.
+Use `useFrameJob(run, options)` from `@kumi/core` during component or store setup. The current lifetime owns the job. The scheduler retains its entry between runs.
+
+```ts
+import { useFrameJob } from "@kumi/core";
+import { useEvent } from "@kumi/wow";
+
+export function useInventoryRefresh(read: (this: void) => void) {
+    const refresh = useFrameJob(read, { lane: "normal", label: "Refresh inventory" });
+    useEvent("BAG_UPDATE_DELAYED", refresh.schedule);
+}
+```
+
+Use `useNextTick(run, label)` for several synchronous requests that should settle together after reactive updates. The hook returns a request function. For a native adapter that already has an owner, `bindFrameJob(owner, run, options)` reports registration failures to that owner. It returns undefined if registration fails or the adapter has no owner. An adapter with a synchronous fallback can run it explicitly.
 
 | Call | Effect |
 | --- | --- |
 | `schedule()` | Queue work in the chosen lane. Multiple pending requests share one execution. |
+| `remainingMs()` | Read the time left in this job’s current pass. Return `true` from the callback to continue later. |
 | `queued()` | Read the lane or `undefined` when idle. |
 | `cancel()` | Remove the entry and any pending run. The same handle can be scheduled again. |
 

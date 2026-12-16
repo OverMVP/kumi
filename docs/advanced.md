@@ -130,19 +130,18 @@ In development builds, `setMountProfiler({ count, record })` receives every moun
 
 ## Scheduling
 
-`createFrameJob(scope, run, { lane, label })` creates a reusable job that shares the frame budget. `scope.nextTick(job)` runs after pending reactive work. `scope.report(result)` reports a failed `Result` through the runtime on the next tick and does nothing for a success or `undefined`: write `scope.report(installed)` where you would write `if (!installed.ok) scope.nextTick(() => installed)`. A scope that is disposed before the tick drops the failure, as `nextTick` does.
+`useFrameJob(run, { lane, label })` creates a reusable job that shares the frame budget. Register it during setup. See [frame jobs](runtime-performance.md) for a complete example. `scope.nextTick(job)` runs after pending reactive work. `scope.report(result)` reports a failed `Result` through the runtime on the next tick and does nothing for a success or `undefined`: write `scope.report(installed)` where you would write `if (!installed.ok) scope.nextTick(() => installed)`. A scope that is disposed before the tick drops the failure, as `nextTick` does.
 
 Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing, and neither does the frame job that runs the flush: it keeps its queue entry between frames, and the frame scheduler restarts its driver with the same step after an idle period. The addon's frame driver keeps its `OnUpdate` handler for half a second after the last job, so updates a few frames apart, as in combat, reuse one running driver. A custom driver opts in with `keepAliveMs`; an idle step only reads the clock. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
 
-`createFramePass(scope.frameJobs, tasks)` cuts a long pass into tasks that run across frames. A frame job that runs for several milliseconds, such as one that paints many native windows, makes one long frame. The pass runs its tasks in order while the frame has budget and gives the frame back otherwise. It always runs at least one task, so it moves on in a frame with no budget left, and it reports the last failure of the pass when it ends. `pass.request()` says that the work changed: while a pass runs, one more pass follows it, so a request in the middle is not lost and cannot keep a pass from finishing.
+`createFramePass(job, tasks)` cuts a long pass into tasks that run across frames. A frame job that runs for several milliseconds, such as one that paints many native windows, makes one long frame. The pass runs its tasks in order while the frame has budget and gives the frame back otherwise. It always runs at least one task, so it moves on in a frame with no budget left, and it reports the last failure of the pass when it ends. `pass.request()` says that the work changed: while a pass runs, one more pass follows it, so a request in the middle is not lost and cannot keep a pass from finishing.
 
 ```ts
-const pass = createFramePass(scope.frameJobs, windows.map(window => () => paint(window)));
-const paint = createFrameJob(scope, pass.run, { lane: "normal", label: "Paint windows" });
+const job = useFrameJob(() => pass.run(), { lane: "normal", label: "Paint windows" });
+const pass = createFramePass(job, windows.map(window => () => paint(window)));
 function request() {
-    if (!paint.ok) return paint;
     pass.request();
-    paint.value.schedule();
+    job.schedule();
 }
 ```
 
@@ -162,3 +161,23 @@ startAddon(AppModule, { frameLimits: { maxJobs: 16, budgetMs: 4 } });
 Development builds can pass `diagnostics.eventTiming` to `startAddon` to measure deliveries on the default native dispatcher. Set `events` to the event names to observe. Return a timestamp from `begin(event)`, then record it in `end(event, startedAt)`. Clear `begin` to pause measurements. The hooks receive the event name and timing. The dispatcher isolates hook failures from the handlers and applies timing in place without forwarding another copy of the arguments.
 
 A driver's optional `measure(label, run)` wraps the same spans, for example to sample memory around each view mount. The frame driver's optional `onJob` observer also receives time spent mounting module views and applying native replacement adapters. Module IDs and manifest positions identify these spans. View refresh jobs report the same module and view identifiers. These measurements may be nested inside event or frame job timings.
+
+## Replacing subscriptions
+
+Use `useActivity` when a setting determines which events a view needs. Kumi runs setup immediately, releases the old subscriptions before applying a new key and stops watching when the view closes.
+
+```ts
+import { useActivity, useFrameJob } from "@kumi/core";
+import { useEvent } from "@kumi/wow";
+
+export function useCatalog(source: () => "items" | "spells", refresh: () => void) {
+    return useActivity(source, kind => {
+        const job = useFrameJob(refresh, { label: "Refresh catalog" });
+        if (kind === "items") useEvent("BAG_UPDATE_DELAYED", job.schedule);
+        else useEvent("SPELLS_CHANGED", job.schedule);
+        job.schedule();
+    });
+}
+```
+
+The returned result contains a stop function for early release. If a native adapter installs several hooks and one can fail, use `installSubscriptions(owner, setup)`. Return the first failure from setup to roll back the group. On success the result contains a release function. For a manually replaceable resource, `startActivity(owner, setup)` returns the setup value and its disposer together. The callback receives the child lifetime. Hooks created in that callback inherit the same lifetime.

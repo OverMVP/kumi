@@ -97,10 +97,22 @@ const runtime = createRuntime(() => () => {}, failure => { error(failure.reason)
 });
 function drain() { while (pending !== undefined) { const step = pending; if (step() === undefined && pending === step) pending = undefined; } }
 
+let loadedMask: unknown, mountedMask: unknown, maskPath = "", attached = 0, detached = 0;
+methods.SetTexture = (self: Region, path: string, horizontal: string, vertical: string) => {
+    if (self.kind === "MaskTexture") {
+        check(horizontal === "CLAMPTOBLACKADDITIVE" && vertical === horizontal, "Clamp mask edges");
+        loadedMask = self;
+        maskPath = path;
+    }
+    return true;
+};
+methods.AddMaskTexture = (_: Region, mask: Region) => { attached++; check(mask === loadedMask, "Attach loaded mask"); };
+methods.RemoveMaskTexture = (_: Region, mask: Region) => { detached++; check(mask === loadedMask, "Detach owned mask"); };
 const icon = ref("A");
 const size = ref(20);
 let textureRegion: Region | undefined;
 const element = createElement("texture", {
+    maskPath: () => size.value > 24 ? "large" : "small", maskRef: mask => { mountedMask = mask; },
     src: () => "Icon" + icon.value, width: () => size.value, height: derived(() => size.value), anchor: { point: "CENTER" },
     ref: (texture: unknown) => { textureRegion = texture as Region; },
 });
@@ -109,12 +121,21 @@ const view = value(mountNative(parent as unknown as FrameParent, runtime, () => 
     { anchor: { point: "CENTER" }, width: 10, height: 10 }, element)));
 drain();
 check(textureRegion !== undefined && textureRegion.width === 20, "A getter binds the native size");
+const initialMask = mountedMask;
+check(attached === 1 && initialMask !== undefined && maskPath === "small", "Initial mask delivered");
 size.value = 32;
 drain();
 check(textureRegion!.width === 32 && textureRegion!.height === 32, "A getter binding follows its source");
 icon.value = "B";
 drain();
+check(attached === 1 && loadedMask === initialMask && maskPath === "large", "Resize updates one mask in place");
 view.dispose();
+size.value = 18;
+drain();
+check(detached === 1 && mountedMask === undefined && maskPath === "large", "Dispose removes mask and binding");
+delete methods.SetTexture;
+delete methods.AddMaskTexture;
+delete methods.RemoveMaskTexture;
 
 const n = 1000;
 const scope = runtime.scope();

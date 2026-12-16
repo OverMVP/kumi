@@ -138,15 +138,15 @@ if (!job.ok) error(job.reason);
 job.value.schedule();
 job.value.schedule();
 check(job.value.queued() === "user", "Queued once");
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 job.value.schedule();
 job.value.cancel();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 check(calls === 1, "Cancel pending work without losing the handle");
 job.value.schedule();
 scope.dispose();
 job.value.schedule();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 noGarbage("inactive hooks", emitHook);
 check(
     !liveTick() && calls === 1 && events === 1044 && !createFrameJob(scope, count).ok,

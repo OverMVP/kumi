@@ -91,3 +91,13 @@ export function centerNativeFrameWithBaseMethods(this: void, frame: Frame, paren
     });
     return result.ok && result.value;
 }
+
+/** Compare a single anchor in place. Opaque native geometry never counts as a match. */
+export function matchesNativeAnchor(this: void, region: ReadableAnchors, point: NativeAnchorPoint, target: FrameParent,
+    relative = point, x = 0, y = 0, tolerance = 0.02): boolean {
+    if (reveal(region.GetNumPoints()) !== 1) return false;
+    const [actual, parent, edge, dx, dy] = region.GetPoint(1);
+    if (isSecret(actual) || isSecret(parent) || isSecret(edge) || isSecret(dx) || isSecret(dy)) return false;
+    return reveal(actual) === point && reveal(parent) === target && (reveal(edge) ?? point) === relative
+        && Math.abs((reveal(dx) ?? 0) - x) < tolerance && Math.abs((reveal(dy) ?? 0) - y) < tolerance;
+}
