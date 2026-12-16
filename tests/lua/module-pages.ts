@@ -3,7 +3,7 @@ import { createRouter, onActivated, RouterView, Suspense, withRouterHost } from 
 import { withReactiveScope } from "@kumi/state";
 import { createEvents, protect } from "@kumi/wow";
 import { installModuleUi, modulePages, mountModuleUi } from "../../src/module-ui";
-import { installAppUi } from "../../wow/app-ui";
+import { installAppUi, useWindow } from "../../wow/app-ui";
 
 function check(condition: boolean, message: string) {
     if (!condition) throw new Error(message);
@@ -39,7 +39,11 @@ check(mountModuleUi("plugin", { pages: [page] }, before).ok, "Register first mod
 const duplicate = mountModuleUi("other", { pages: [page] }, root.fork());
 check(!duplicate.ok && duplicate.reason.includes("plugin") && duplicate.reason.includes("other"), "Report both page owners");
 installAppUi(runtime, root, createEvents(() => () => {}), {});
-const routes = createRouter({ pages: { "./plugin/page.tsx": { default: Home } }, layouts: {}, paths: ["/plugin"] });
+const routes = createRouter({ pages: {
+    "./plugin/page.tsx": { default: Home, title: "Plugin", order: 0 },
+    "./start/page.tsx": { default: Home, title: "Start", order: -1 },
+    "./other/page.tsx": { default: Home, title: "Other", order: 0 },
+}, layouts: {}, paths: ["/plugin", "/start", "/other"] });
 if (!routes.ok) throw new Error(routes.reason);
 const window = { routes, width: 400, height: 300, layout: Home };
 check(!mountModuleUi("window", { window }, root.fork()).ok, "File routes cannot shadow active module pages");
@@ -50,6 +54,12 @@ const windowOwner = root.fork();
 check(mountModuleUi("window", { window }, windowOwner).ok, "The discarded module released its path");
 check(!mountModuleUi("plugin", { pages: [page] }, root.fork()).ok && pages.value.length === 0,
     "Modules cannot shadow file routes");
+const tabs = useWindow(root);
+const extras = root.fork();
+check(mountModuleUi("extra", { pages: [{ ...page, path: "/extra", title: "Extra" }] }, extras).ok, "Insert new tab");
+check(tabs.pages.map(row => row.title).join("/") === "Start/Plugin/Other/Extra", "File pages win ties in generated order");
+extras.dispose();
+check(tabs.pages.map(row => row.title).join("/") === "Start/Plugin/Other", "Removing a tab preserves file order");
 windowOwner.dispose();
 check(!mountModuleUi("duplicate", { pages: [page, page] }, root.fork()).ok && pages.value.length === 0,
     "No partial registration when the same path occurs twice in one module");
