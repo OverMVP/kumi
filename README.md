@@ -165,12 +165,13 @@ export function TargetHud() {
 
 ### 3. Add a health bar
 
-Replace the styles. The label reserves 48 pixels so switching between 9% and 100% leaves the bar the same width. The [starter theme](templates/addon/src/shared/styles/tokens.css) supplies both color tokens.
+Replace the styles. [`-kumi-anchor`](docs/styling.md#anchoring-a-hud) places the HUD 120 units below the screen center. The label reserves 48 pixels so switching between 9% and 100% leaves the bar the same width. The [starter theme](templates/addon/src/shared/styles/tokens.css) supplies both color tokens.
 
 **`src/modules/target/ui/TargetHud.module.css`**
 
 ```css
 .hud {
+    -kumi-anchor: center 0 120px;
     display: flex;
     align-items: center;
     gap: 8px;

@@ -2153,7 +2153,12 @@ function jsxInput(attr) {
 
 function jsxProps(attributes, style) {
     if (!attributes?.length) return emit("literal", "nil");
-    emit("object", attributes.length + (style ? 1 : 0));
+    // A fixed CSS anchor is already a native Anchor. Share that constant directly
+    // with the leaf. Token-backed rules must resolve against the instance first.
+    const anchor = style && !style.fields.some(({ field }) => field.name.text === "styleTokens")
+        && !attributes.some(attr => ts.isJsxSpreadAttribute(attr) || attr.name.text === "anchor")
+        && style.fields.find(({ field }) => field.name.text === "anchor");
+    emit("object", attributes.length + (style ? 1 : 0) + (anchor ? 1 : 0));
     for (const attr of attributes) {
         if (ts.isJsxSpreadAttribute(attr)) {
             emit("spread-fields", nativeSpread(attr.expression));
@@ -2164,14 +2169,20 @@ function jsxProps(attributes, style) {
         if (style && attr.name.text === "className") {
             emit("string", text(style.name));
             emit("field", text("style"));
-            emit("object", style.fields.length);
+            emit("object", style.fields.length - (anchor ? 1 : 0));
             for (const { field, value } of style.fields) {
+                if (anchor && field === anchor.field) continue;
                 emit("field", text(field.name.text));
                 if (ts.isArrayLiteralExpression(field.initializer) || ts.isObjectLiteralExpression(field.initializer)) {
                     if (field.name.text === "stateStyles" || field.name.text === "mediaStyles") emit("array-copy");
                     emit("property", text(field.name.text));
                     expression(value);
                 } else expression(field.initializer);
+            }
+            if (anchor) {
+                emit("field", text("anchor"));
+                emit("property", text("anchor"));
+                expression(anchor.value);
             }
             continue;
         }

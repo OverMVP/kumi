@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 import { compileString, Exception } from "sass";
 import { SourceMapConsumer } from "source-map-js";
 import postcss from "postcss";
-import { compileCssDeclarations, UnsupportedProperty } from "./css-v1.mjs";
+import { compileCssDeclarations, parseAnchor, UnsupportedProperty } from "./css-v1.mjs";
 import { readMotion, track } from "./css-motion.mjs";
 import { decorationProperty } from "./style-modules.mjs";
 import { mediaProperties, supportsStateProperty } from "./style-states.mjs";
@@ -73,6 +73,10 @@ export function cssDiagnostics(text, filePath) {
             } else if (selector.replace(/::part\([\w-]+\)/, "").includes(":")) {
                 if (!supportsStateProperty(prop)) return report("Unsupported state property " + prop);
             } else if (!supported(prop, known)) return report("Unsupported Kumi property " + prop);
+        }
+        if (prop === "-kumi-anchor") {
+            try { parseAnchor(field.value.trim()); }
+            catch (error) { report(error.message); }
         }
         if (prop === "transition") {
             try { readMotion(new Map([[prop, field]]), new Map()); }

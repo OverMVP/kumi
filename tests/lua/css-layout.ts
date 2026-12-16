@@ -297,6 +297,51 @@ function profileParts() {
 }
 profileParts();
 
+function cssAnchors() {
+    const test = fixture();
+    const dx = ref("4px"), dy = ref("5px"), pin = ref("center");
+    const shared = { className: "badge", anchor: { point: "CENTER" as const, x: 1, y: -2 },
+        styleTokens: [
+            { path: ["anchor", "point"], token: "--pin" as const, kind: "anchorPoint", fallback: "CENTER", source: "center" },
+            { path: ["anchor", "x"], token: "--dx" as const, kind: "signedLength", fallback: 1, source: "1px" },
+            { path: ["anchor", "y"], token: "--dy" as const, kind: "anchorY", fallback: -2, source: "2px" },
+        ] };
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width: 100, height: 40, style: { display: "flex" } },
+            createElement("div", { className: shared, cssVars: { "--dx": dx, "--dy": dy, "--pin": pin }, ref: test.capture("badge"), width: 20, height: 10 }),
+            createElement("div", { className: shared, ref: test.capture("other"), width: 20, height: 10 }),
+            createElement("div", { className: { className: "fixed", anchor: { point: "RIGHT", x: -3 } },
+                ref: test.capture("fixed"), width: 8, height: 8 }),
+            createElement("div", { className: shared, anchor: { point: "TOPLEFT" }, width: 8, height: 8, ref: test.capture("explicit") }),
+            createElement("div", { width: 9, height: 10, ref: test.capture("flow") }))));
+    test.drain();
+    const root = test.get("root"), badge = test.get("badge");
+    rect(badge, root, 44, 20, 20, 10, "CSS offsets grow right and down");
+    rect(test.get("fixed"), root, 89, 16, 8, 8, "Static anchor is outside the flex row");
+    rect(test.get("flow"), root, 0, 0, 9, 10, "Anchored controls leave the first flow cell free");
+    rect(test.get("explicit"), root, 0, 0, 8, 8, "Explicit JSX anchor overrides CSS");
+    const layouts = test.metrics.layouts;
+    dx.value = "-8px";
+    dy.value = "-3px";
+    test.drain();
+    rect(badge, root, 32, 12, 20, 10, "Live settings reach the existing frame");
+    rect(test.get("other"), root, 41, 17, 20, 10, "A second instance retains its own fallback");
+    check(test.get("badge") === badge && test.metrics.layouts === layouts, "Moving the overlay never remounts or solves its row");
+    dy.value = "2px";
+    test.drain();
+    rect(badge, root, 32, 17, 20, 10, "Restoring the fallback restores native Y");
+    pin.value = "top-right";
+    test.drain();
+    rect(badge, root, 72, 2, 20, 10, "A setting changes the reference point");
+    check(badge.points.get("CENTER") === undefined, "Changing the point clears the old native anchor");
+    value(mounted.dispose());
+    const writes = test.metrics.writes;
+    dx.value = "6px";
+    test.drain();
+    check(writes === test.metrics.writes, "No anchor writes after disposal");
+}
+cssAnchors();
+
 function flexAndBorderBox() {
     const test = fixture();
     const mounted = value(mountNative(test.parent, test.runtime, () =>

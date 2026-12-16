@@ -1326,7 +1326,7 @@ function mountElementNow(parent: Frame, node: UIElement, scope: Lifetime, option
         const { style } = resolveStyleClasses(skin.control, node.props.style);
         node = { ...node as OwnedRecord<UIElement>, props: { ...node.props as OwnedRecord<typeof node.props>, style } } as UIElement;
     }
-    const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity"> : undefined;
+    const props = "style" in node.props ? node.props as Pick<Element<"frame">["props"], "style" | "shown" | "opacity" | "anchor"> : undefined;
     let style = props?.style;
     const interactive = hasInteractivePaint(style, node.kind);
     const skinnedHint = inputSkin !== undefined && node.kind === "editbox" && node.props.placeholder !== undefined
@@ -1355,6 +1355,9 @@ function mountElementNow(parent: Frame, node: UIElement, scope: Lifetime, option
         liveStyle = prepared.value.read;
         style = prepared.value.props.style;
         node = { ...node as OwnedRecord<UIElement>, props: prepared.value.props } as UIElement;
+    } else if (style?.anchor !== undefined && props?.anchor === undefined) {
+        // Dynamic class lists and component props can bypass the static JSX lowering.
+        node = { ...node as OwnedRecord<UIElement>, props: { ...node.props as OwnedRecord<typeof node.props>, anchor: style.anchor } } as UIElement;
     }
     if (options.cssFlow === true) {
         node = withDefaultDisplay(node);
