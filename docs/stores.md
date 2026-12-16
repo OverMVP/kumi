@@ -87,7 +87,7 @@ Kumi saves the fields in the SavedVariables named by `addon.savedVariables` in `
 
 ## Incremental saves
 
-`StoreStorage.writeFields(changes)` is optional. Kumi uses it for a subset of concrete fields after loading a complete record or successfully writing the first complete snapshot. A storage adapter that only implements `write` continues to receive full snapshots. Both setup stores and `createStateStore` support field patches. A setup-store batch stages the changed fields together and rolls back their refs if the write fails.
+`StoreStorage.writeFields(changes)` is optional. Kumi uses it for a subset of concrete fields after loading a complete record or successfully writing the first complete snapshot. A storage adapter that only implements `write` continues to receive full snapshots. Use `$patch` to update several fields of a store created with `defineStore`. Kumi stages the changes together and rolls back their refs if the write fails.
 
 `savedVariablesStorage` exposes two direct operations for data owned by the caller.
 

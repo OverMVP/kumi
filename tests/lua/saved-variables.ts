@@ -1,7 +1,6 @@
-import { forEachRecordEntry, rawField, savedVariablesStorage } from "@kumi/wow";
-import { createRuntime, ownedArray, ref } from "@kumi/core";
-import { batch, createStateStore, type StoreStorage } from "@kumi/state";
-import { hydrateSetupStore } from "../../state/setup-store-persistence";
+import { forEachRecordEntry, protect, rawField, savedVariablesStorage } from "@kumi/wow";
+import { createRuntime, ref } from "@kumi/core";
+import { defineStore } from "@kumi/state";
 import { saveCharacter } from "../../examples/archive";
 
 declare function error(this: void, message: string): never;
@@ -97,22 +96,27 @@ let visits = 0;
 forEachRecordEntry(original.slots, () => { visits++; });
 check(visits === 3, "Record traversal visits every native key");
 
-const initial = { selected: "default", rank: 0, records: { a: data } as Record<string, Archive> };
-const simple = createStateStore(initial, archives);
-if (!simple.ok) error(simple.reason);
-check(simple.value.set("selected", "a").ok && db.bags.records.a === original, "State stores retain unchanged archives");
-const scope = createRuntime(() => () => {}).scope();
-const selected = ref<unknown>(""), rank = ref<unknown>(0), records = ref<unknown>({});
-hydrateSetupStore("bags", scope, ownedArray(["selected", "rank", "records"]),
-    archives as unknown as StoreStorage<Record<string, unknown>>, { selected, rank, records });
-selected.value = "z";
+const runtime = createRuntime(() => () => {}, undefined, protect);
+const scope = runtime.scope();
+const useBags = defineStore("bags", () => ({
+    selected: ref("default"), rank: ref(0), records: ref<Record<string, Archive>>({}),
+}), { persist: { pick: ["selected", "rank", "records"], storage: archives } });
+const bags = useBags(scope);
+check(bags.selected === "b" && bags.rank === 2, "The setup store restores the saved selection");
+const next = runtime.scope();
+const duplicate = protect(() => useBags(next));
+check(!duplicate.ok && duplicate.reason.includes("already used by store bags"), "Two owners cannot edit the same saved record");
+bags.selected = "z";
 check(db.bags.selected === "z" && db.bags.records.a === original, "Setup signals patch one field");
-const grouped = batch(() => { selected.value = "y"; rank.value = 6; });
+const grouped = bags.$patch({ selected: "y", rank: 6 });
 check(grouped.ok && db.bags.selected === "y" && db.bags.records.a === original, "A batch copies only the touched fields");
-const rejected = batch(() => { selected.value = "lost"; rank.value = 0 / 0; });
-check(!rejected.ok && db.bags.selected === "y" && selected.value === "y" && rank.value === 6,
+const rejected = bags.$patch({ selected: "lost", rank: 0 / 0 });
+check(!rejected.ok && db.bags.selected === "y" && bags.selected === "y" && bags.rank === 6,
     "Rejected patches leave saved and live values intact");
 scope.dispose();
+const reopened = useBags(next);
+check(reopened.selected === "y" && reopened.rank === 6, "A new owner can reopen the latest committed record after disposal");
+next.dispose();
 
 setSavedTable(5);
 const broken = storage.read();

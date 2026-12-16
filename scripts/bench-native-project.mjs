@@ -1550,51 +1550,48 @@ end
 persisted_abi = """
 function(fixture)
     local ledger, pending, rejecting = {}, nil, false
-    local store
     local storage = {
         read = function() return { ok = true, value = { enabled = false, count = 0, unknown = 8 } } end,
         write = function(candidate)
-            ledger[#ledger + 1] = { new = candidate.count, previous = store.snapshot().count }
+            ledger[#ledger + 1] = candidate
             if rejecting then return { ok = false, reason = "storage unavailable" } end
             return { ok = true }
         end,
     }
-    local result = fixture.persistedSettings({ enabled = true, count = 3, unobserved = 7 }, storage)
-    assert(result.ok)
-    store = result.value
-    local count = store.field("count")
-    assert(count == store.field("count") and count.value == 0)
-    assert(store.field("enabled").value == false and store.snapshot().unknown == nil)
-    local copied = store.snapshot()
-    copied.count = 8
-    assert(store.snapshot().count == 0 and #ledger == 0)
-
     local driver = { start = function(step)
         pending = step
         return function() if pending == step then pending = nil end end
     end }
     local runtime = fixture.scopedRuntime(function() error("unexpected timer") end, { driver = driver })
     local scope = runtime.scope()
+    local function frame()
+        local step = assert(pending)
+        assert(step() == nil and pending == step)
+        pending = nil
+    end
+    local store = fixture.persistedSettings(scope, storage)
+    assert(store.enabled == false and store.count == 0 and store.unobserved == 7)
+    assert(store.unknown == nil and #ledger == 0)
     local changes = {}
-    assert(scope.watch(function() return count.value end,
+    assert(scope.watch(function() return store.count end,
         function(value) changes[#changes + 1] = value end).ok)
 
     rejecting = true
-    local rejected = store.set("count", 5)
-    assert(not rejected.ok and rejected.reason == "storage unavailable" and ledger[1].previous == 0 and ledger[1].new == 5)
-    assert(store.snapshot().count == 0 and not pending and #changes == 0)
-    assert(not store.patch({ missing = true }).ok and #ledger == 1)
-    assert(not store.set("count", nil).ok and #ledger == 1)
-    assert(store.patch({ count = nil }).ok and #ledger == 1)
+    local patch = store["$patch"]
+    local rejected = patch({ count = 5, enabled = true })
+    assert(not rejected.ok and string.find(rejected.reason, "storage unavailable", 1, true))
+    assert(ledger[1].count == 5 and ledger[1].enabled == true)
+    assert(store.count == 0 and store.enabled == false)
+    assert(not patch({ missing = true }).ok and #ledger == 1)
+    if pending then frame() end
+    assert(#changes == 0)
 
     rejecting = false
-    assert(store.set("count", 5).ok and count.value == 5 and ledger[2].previous == 0 and ledger[2].new == 5)
-    assert(store.set("count", 5).ok and #ledger == 2)
-    local step = assert(pending)
-    assert(step() == nil and changes[1] == 5 and #changes == 1)
-    pending = nil
-    assert(store.reset().ok and store.snapshot().count == 3 and store.snapshot().enabled == true)
-    assert(ledger[3].previous == 5 and ledger[3].new == 3 and #ledger == 3)
+    assert(patch({ count = 5, enabled = true }).ok and store.count == 5 and store.enabled)
+    assert(#ledger == 2 and ledger[2].count == 5 and ledger[2].enabled and ledger[2].unobserved == 7)
+    assert(patch({ count = 5 }).ok and #ledger == 2)
+    frame()
+    assert(changes[1] == 5 and #changes == 1)
     assert(scope.dispose().ok and pending == nil)
 end
 """

@@ -3,7 +3,7 @@ import { guardSetupSignal, setupRefKind, type Ref } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
-import type { StoreStorage } from "./store";
+import type { StoreStorage } from "./store-storage";
 
 type Snapshot = Record<string, unknown>;
 export interface StorePersistence {

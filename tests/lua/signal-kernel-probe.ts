@@ -4,7 +4,7 @@ import { createRuntime } from "../../src/runtime";
 import { readLayoutValue } from "../../wow/layout-view";
 import { nativeRef } from "../../wow/secret-ref";
 import { protect } from "../../wow/protect";
-import { createStore } from "../../state/store";
+import { createStore } from "../../state/store-bindings";
 
 declare function assert(this: void, value: unknown, message?: string): void;
 declare const MOCK_SECRETS: Record<string, boolean>;

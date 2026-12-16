@@ -1,14 +1,10 @@
 import { useForm, type FormValueStore } from "../../form";
-import { createStateStore, createStore } from "../../state";
-import { ok, type Result } from "../../src/result";
+import { createStore, defineStore, ref } from "../../state";
+import { createRuntime } from "../../src/runtime";
+import { ok } from "../../src/result";
 
 function check(condition: boolean, message: string) {
     if (!condition) throw new Error(message);
-}
-
-function unwrap<Value>(result: Result<Value>): Value {
-    if (!result.ok) throw new Error(result.reason);
-    return result.value;
 }
 
 type Settings = { enabled: boolean; count: number; label: string; optional?: string; nullable: string | null };
@@ -85,18 +81,24 @@ check(!form.setValue("nullable", "lost default", { shouldTouch: true }).ok && !f
     "rejecting a missing default leaves a persisted field untouched");
 check(form.revert().ok && form.issues.value.length === 0, "revert clears persisted form write errors");
 
-let storeWrites = 0;
-const store = unwrap(createStateStore(defaults, {
+const owner = createRuntime(() => () => {}).scope();
+let saves = 0;
+const useSettings = defineStore("settings", () => ({
+    enabled: ref(true), count: ref(1), label: ref("initial"),
+}), { persist: { pick: ["enabled", "count", "label"], storage: {
     read: () => ok({ count: 2 }),
-    write: () => { storeWrites++; return ok(undefined); },
-}));
-const enabled = store.field("enabled");
-check(store.snapshot().count === 2, "the store restores concrete declared values");
-check(!store.patch(mixed).ok && !store.patch({ optional: "lost default" }).ok
-    && !store.set("nullable", "lost default").ok, "a store rejects unknown keys and keys with nil defaults");
-check(!store.set("label", undefined as unknown as string).ok && !store.set("nullable", null).ok, "an explicit nil store value fails");
-check(storeWrites === 0 && enabled.value && store.snapshot().count === 2, "rejected writes leave storage, refs and snapshots unchanged");
-check(store.patch({ ...edits, optional: undefined, nullable: null }).ok && storeWrites === 1, "a store patch omits nil values and persists once");
-const snapshot = store.snapshot();
-check(!enabled.value && snapshot.count === 0 && snapshot.label === "", "store refs and snapshots retain concrete falsy values");
-check(store.reset().ok && storeWrites === 2 && enabled.value && store.snapshot().count === 1, "the store resets concrete defaults");
+    write: () => { saves++; return ok(undefined); },
+} } });
+const settings = useSettings(owner);
+const linked = useForm({
+    defaultValues: { enabled: true, count: 1, label: "initial" },
+    values: settings,
+    commit: settings.$patch,
+});
+check(linked.values().count === 2, "A linked form reads the restored settings");
+check(linked.setValues({ enabled: false, count: 0, label: "" }).ok && saves === 1,
+    "The form commits all settings with one patch");
+check(!settings.enabled && settings.count === 0 && settings.label === "", "Saving retains falsy settings");
+check(linked.reset().ok && saves === 2 && settings.enabled && settings.count === 1,
+    "Resetting the form writes its defaults in one patch");
+owner.dispose();
