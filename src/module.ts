@@ -184,11 +184,11 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
         feature,
         initialize(this: void, resolve, scope, attachFeature, storeHost) {
             const imported = new Map<ServiceToken<object>, object>();
-            const seen = new Set<string>();
+            const seen = new Set<ModuleDeclaration<object>>();
             for (const reference of imports as OwnedReadonlyArray<ModuleDependency<object>>) {
                 const dependency = reference as ModuleDeclaration<object>;
-                if (seen.has(dependency.id)) continue;
-                seen.add(dependency.id);
+                if (seen.has(dependency)) continue;
+                seen.add(dependency);
                 const resolved = resolve(dependency);
                 if (!resolved.ok) return resolved;
                 const services = resolved.value as Record<string, object | undefined>;
@@ -277,7 +277,7 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
                 : ok(value as Readonly<Value>);
         }
         const known = declared.get(id);
-        if (known !== undefined && known !== reference) return fail(`Duplicate module ID: ${id}. Each module needs its own ID.`);
+        if (known !== undefined && known !== reference) return fail(`Duplicate module ID: ${[...path, id].join(" -> ")}. Each module needs its own ID.`);
         const existing = instances.get(id);
         if (existing !== undefined) return ok(existing as Readonly<Value>);
         const cycle = path.indexOf(id);
