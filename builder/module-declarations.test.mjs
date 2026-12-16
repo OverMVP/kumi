@@ -449,3 +449,18 @@ test("checks arity and accessibility of explicit feature hooks", () => {
         assert.throws(() => original.transform("fixture.ts"), failure);
     }
 });
+
+test("renamed module markers preserve diagnostics on subsequent source lines", () => {
+    const source = [
+        'import { Module as Define, ModuleType as Base } from "@kumi/core";',
+        '@Define({',
+        '    id: "party", providers: [], exports: {}',
+        '})',
+        'class Party extends Base {}',
+        'const wrong: string = 42;',
+    ].join("\r\n");
+    const result = transformModuleDeclarations(ts, "party.ts", source);
+    assert.equal(result.split(/\r?\n/)[5], 'const wrong: string = 42;');
+    assert.throws(() => transformModuleDeclarations(ts, "party.ts", source.replace('"party"', 'getId()')),
+        /party\.ts:3:9:/);
+});
