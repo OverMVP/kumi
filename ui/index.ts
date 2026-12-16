@@ -77,6 +77,7 @@ export {
     type PredictionSource,
 } from "../wow/unit-prediction";
 export { createFramePool } from "../wow/frame-pool";
+export { Minimap, type MinimapButtonProps } from "./minimap";
 export {
     Slider,
     Checkbox,

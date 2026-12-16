@@ -32,6 +32,7 @@ import { coordinates, fitStandalone, imageFit } from "./css-image-fit";
 import type { CssSurfaceOptions } from "./css-surfaces";
 import { prepareDropdownArt } from "./dropdown-art";
 import { frameStrata, maximumFrameLevel, type FrameStrata } from "./frame-layer";
+import type { HostedButton } from "./button-root";
 import { addonManifest } from "./addon-manifest";
 import { mountImageLayers } from "./image-layers";
 import { mountScrollView, type ScrollArea, type ScrollViewHost } from "./scroll-view";
@@ -1274,6 +1275,9 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
     typography: NativeTextStyle | undefined, rootControl: { unanchored?: boolean; attach(this: void, frame: Frame): void } | undefined,
     liveStyle: ReadCssStyle | undefined, manualControl: ManualControlBindings | undefined): Failure | undefined {
     const { value, unstyled, disabled, checked } = node.props;
+    const buttonRoot = (node as HostedButton).buttonRoot;
+    if (rootControl === undefined && buttonRoot !== undefined)
+        return fail("A hosted button must be the root of its own view");
     const stock = node.props.nativeBinding;
     const { secureAction, secureActionSlot, secureClickTarget, secureMacro, secureUnit, secureUnitMenu, secureUnitPing, onReceiveDrag } = node.props;
     const secureKinds = (secureAction === undefined ? 0 : 1) + (secureActionSlot === undefined ? 0 : 1) + (secureClickTarget === undefined ? 0 : 1)
@@ -1383,7 +1387,8 @@ function mountButton(parent: Frame, node: Element<"button">, scope: RuntimeScope
             const refresh = observedState?.(button, state, active);
             return buttonTiming !== undefined || refresh === true;
         };
-    return attachRef(scope, node.props.ref, button)
+    return buttonRoot?.attach(scope, button)
+        ?? attachRef(scope, node.props.ref, button)
         ?? bindElementEvents(button, node.props, scope, options.newEventScope, options.elementEvents, button, custom !== undefined,
             logical, interactiveControlPaint(paint, manualControl?.flush, stateChanged))
         ?? finishViewNode(scope, logical, node.props.nodeRef);
@@ -2461,18 +2466,27 @@ function mountNativeView(parent: FrameParent, runtime: Runtime, render: (this: v
         if (denied !== undefined) return denied;
         if ((tree.kind === "button" || tree.kind === "editbox") && tree.props.unstyled === true) {
             const kind = tree.kind === "button" ? "button" : "edit box";
-            if (layer !== undefined || options?.rootScale !== undefined) {
+            const host = tree.kind === "button" ? (tree as HostedButton).buttonRoot : undefined;
+            if ((layer !== undefined && host === undefined) || options?.rootScale !== undefined) {
                 return fail("Native root layer and scale require a frame root");
             }
             if (options?.rootBackdrop !== undefined) return fail("Native root backdrop requires a frame root");
-            if (!accessibleLayerRegion(parent)) return fail(`Native root ${kind} requires an accessible frame parent`);
+            const target = host === undefined ? parent : host.parent();
+            if (tree.kind === "button" && host?.tooltip !== undefined && tree.props.tooltip !== undefined && mountedOptions.elementEvents?.tooltip === undefined) {
+                mountedOptions.elementEvents = { ...mountedOptions.elementEvents as OwnedRecord<NativeElementEventHost> | undefined, tooltip: host.tooltip() };
+            }
+            if (target === undefined || !accessibleLayerRegion(target)) return fail(`Native root ${kind} requires an accessible frame parent`);
             let frame: Frame | undefined;
             const theme = rootStyleEnvironment(options?.theme);
-            const failure = mountChild(parent as Frame, tree, owner, mountedOptions, { scope: owner }, motion, theme, undefined, undefined, {
-                unanchored: options?.unanchoredRoot,
+            const failure = mountChild(target as Frame, tree, owner, mountedOptions, { scope: owner }, motion, theme, undefined, undefined, {
+                unanchored: host !== undefined || options?.unanchoredRoot,
                 attach(this: void, control: Frame) {
                     frame = control;
                     scope.onDispose(() => control.Hide());
+                    if (layer !== undefined) {
+                        control.SetFrameStrata(layer.strata);
+                        if (layer.level !== undefined) control.SetFrameLevel(layer.level);
+                    }
                 },
             });
             if (failure !== undefined) return failure;
