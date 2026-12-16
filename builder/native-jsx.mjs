@@ -24,7 +24,7 @@ function denseChildren(ts, opening) {
 }
 // Keep this in sync with getterProps in src/elements.ts (checked by native-jsx.test).
 export const getterProps = new Set(["anchor", "width", "height", "opacity", "shown", "nativeScale",
-    "nativeImageLayers", "nativeDesaturated", "verticalGradient", "src", "value", "color", "fontSize",
+    "nativeImageLayers", "nativeDesaturated", "maskPath", "verticalGradient", "src", "value", "color", "fontSize",
     "disabled", "checked", "secureAction", "secureActionSlot", "countdown", "min", "max"]);
 
 function mayBeGetter(ts, checker, value) {

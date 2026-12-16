@@ -64,6 +64,12 @@ assert(slot.props.className === "slot" && slot.props.style?.maskImage?.path === 
     && slot.props.style.color === "var(--tint)" && slot.props.cssVars === vars, "Class, local style and variables");
 assert(typeof slot.props.opacity === "object" && slot.props.opacity.value === 0.75
     && String(order) === "abg", "Only the dynamic getter runs at read time");
+const cropped: UIElement = <texture src={321} maskPath={active.value ? "rounded" : "square"} />;
+assert(cropped.kind === "texture" && typeof cropped.props.maskPath === "object"
+    && cropped.props.maskPath.value === "rounded", "Dynamic texture masks use a live binding");
+active.value = false;
+assert(String(cropped.props.maskPath.value) === "square", "Changing the shape updates the mask");
+active.value = true;
 const caption: UIElement = <span value="name" nativeTextFormat="[%s]" />;
 assert(caption.kind === "text" && caption.props.nativeTextFormat === "[%s]", "Preserve native formatting");
 scope.dispose();

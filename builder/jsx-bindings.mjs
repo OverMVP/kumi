@@ -55,7 +55,7 @@ export function stableName(ts, checker, node) {
 export function automaticBinding(ts, checker, attr, options = {}, read) {
     const expression = read ?? (attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression);
     if (!expression || !ts.isIdentifier(attr.name) || !["opacity", "shown", "width", "height", "nativeScale",
-        "fontSize", "value", "color", "src", "nativeDesaturated", "disabled", "checked", "min", "max"].includes(attr.name.text)
+        "fontSize", "value", "color", "src", "nativeDesaturated", "maskPath", "disabled", "checked", "min", "max"].includes(attr.name.text)
         || !expression.getText().includes(".value") || !kumiFactory(ts, checker, attr, options)) return;
     if (attr.parent.properties.some(ts.isJsxSpreadAttribute)) return;
     const K = ts.SyntaxKind, T = ts.TypeFlags;

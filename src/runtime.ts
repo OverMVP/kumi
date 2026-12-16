@@ -1,4 +1,4 @@
-import type { FrameBudget, FrameLimits, FrameScheduler } from "./frame-scheduler";
+import type { FrameLimits } from "./frame-scheduler";
 import type { SchedulingPolicy } from "./scheduling";
 import { Scope, adoptChild, boundMethods, ref, type ReactiveScope, type ReadonlyRef } from "./reactivity";
 import { direct, fail, type Failure, type Protect, type Result } from "./result";
@@ -7,8 +7,6 @@ import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep,
 export interface RuntimeScope extends ReactiveScope {
     /** Assigned at scope creation by the owning module or store. */
     scheduling?: SchedulingPolicy;
-    /** Observe the remaining budget without driving or advancing the host. */
-    readonly frameJobs: FrameBudget;
     fork(this: void): RuntimeScope;
     /** Run after pending reactive work. Use a stable label to identify this callback in frame traces. */
     nextTick(this: void, job: Job, label?: string): void;
@@ -25,7 +23,7 @@ export interface RuntimeScope extends ReactiveScope {
 }
 
 export interface HostScope extends RuntimeScope {
-    readonly frameJobs: FrameScheduler;
+    readonly scheduler: ReturnType<typeof createScheduler>;
 }
 
 type Routine = ReturnType<RuntimeScope["createRoutine"]>;
@@ -35,7 +33,7 @@ type Routine = ReturnType<RuntimeScope["createRoutine"]>;
  * them: copy through this instead.
  */
 export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<RuntimeScope>): RuntimeScope {
-    return {
+    const adapted: HostScope = {
         computed: overrides.computed ?? scope.computed,
         computedResult: overrides.computedResult ?? scope.computedResult,
         watchEffect: overrides.watchEffect ?? scope.watchEffect,
@@ -45,21 +43,19 @@ export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<Ru
         dispose: overrides.dispose ?? scope.dispose,
         protect: overrides.protect ?? scope.protect,
         isActive: overrides.isActive ?? scope.isActive,
-        frameJobs: overrides.frameJobs ?? scope.frameJobs,
+        scheduler: (scope as HostScope).scheduler,
         scheduling: overrides.scheduling ?? scope.scheduling,
         fork: overrides.fork ?? scope.fork,
         nextTick: overrides.nextTick ?? scope.nextTick,
         report: overrides.report ?? scope.report,
         createRoutine: overrides.createRoutine ?? scope.createRoutine,
     };
+    return adapted;
 }
 
 /** A runtime scope: the reactive scope plus frame work, created lazily like its reactive methods. */
 class RuntimeScopeValue extends Scope {
     scheduling?: SchedulingPolicy;
-    get frameJobs(): FrameScheduler {
-        return this.scheduler.frames;
-    }
 
     get fork(): RuntimeScope["fork"] {
         const bound = boundMethods(this);

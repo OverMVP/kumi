@@ -52,6 +52,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
     const parts: UnitParts = { scope, relative: parent !== undefined };
     const detailInterval = options?.detailInterval ?? 1;
     let nextDetails = 0;
+    let lastOwnerSample: number | undefined;
     let retryPortraitAt: number | undefined;
     const visible = ref(false);
     const revision = ref(0);
@@ -62,8 +63,14 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
     let inWorld = true;
     let guid: string | undefined;
 
-    function update(reset: boolean, force = false) {
-        if (reset || parent !== undefined) maxHealth.value = reading(api.UnitHealthMax(token), 1, force);
+    function update(reset: boolean, force = false, rangeEvent = false) {
+        if (reset || parent !== undefined || rangeEvent) {
+            const maximum = reading(api.UnitHealthMax(token), 1, force);
+            // A redundant range notification must not interrupt an interpolating bar.
+            // Secret readings are wrapped independently and never compared as numbers.
+            if (rangeEvent) reset = maximum !== maxHealth.value;
+            maxHealth.value = maximum;
+        }
         const previous = health.value;
         health.value = reading(api.UnitHealth(token), 0);
         if (reset) resetKey.value++;
@@ -89,6 +96,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         revision.value++;
         if (parent !== undefined) {
             const now = api.GetTime();
+            lastOwnerSample = now;
             nextDetails = now + detailInterval;
             if (parts.portrait !== undefined) retryPortraitAt = now + portraitRetryDelay;
         }
@@ -112,7 +120,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         bind(parent === undefined ? undefined : reveal(api.UnitGUID(token)));
     }
 
-    function poll(this: void, now: number, parentVisible: boolean) {
+    function poll(this: void, now: number, parentVisible: boolean, ownerEvent = false) {
         if (!active || !inWorld || parent === undefined) return;
         if (!parentVisible || !reveal(api.UnitExists(token))) {
             clear();
@@ -122,6 +130,12 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         if (!visible.value || current !== guid) {
             bind(current);
             return;
+        }
+        // The parent change and its UNIT_TARGET notification can describe the same
+        // occupant in one client frame. Always check existence and GUID before sharing.
+        if (ownerEvent && current !== undefined) {
+            if (lastOwnerSample === now) return;
+            lastOwnerSample = now;
         }
         // A restricted GUID cannot establish continuity across samples.
         const details = now >= nextDetails;
@@ -165,7 +179,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         if (parent === undefined || !visible.value) return refresh();
         if (!reveal(api.UnitExists(parent))) return clear();
         if (guid === undefined) return refresh();
-        poll(api.GetTime(), true);
+        poll(api.GetTime(), true, true);
     }
     useUnitOwnerChange(token, ownerChanged, clear);
     if (parent === undefined) {
@@ -180,7 +194,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         useEvent(
             "UNIT_MAXHEALTH",
             () => {
-                if (visible.value) update(true);
+                if (visible.value) update(false, false, true);
             },
             filter,
         );

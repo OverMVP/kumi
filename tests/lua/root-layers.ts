@@ -1,5 +1,6 @@
 import { installAppUi } from "../../wow/app-ui";
-import { attachView } from "../../wow/attached-view";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { attachView, useAttachedView } from "../../wow/attached-view";
 import type { EventApi } from "../../wow/contract";
 import { createElement, Fragment, type Lifetime } from "../../src";
 import { createRuntime } from "../../src/runtime";
@@ -220,6 +221,13 @@ function checkAttachments() {
     }
     check(!attachView(owner, parent, render).ok, "Attachments require the installed UI host");
     installAppUi(runtime, addon, {} as EventApi, {});
+    const reusable = withReactiveScope(owner, () => useAttachedView(() => createElement("div", {})));
+    if (!reusable.ok) return error(reusable.reason);
+    const open = reusable.value;
+    const one = open(parent);
+    const again = open(parent);
+    const two = open(new FakeFrame("second", [], 10) as unknown as FrameParent);
+    check(one.ok && again.ok && two.ok && one.value === again.value && one.value !== two.value, "Reuse until the native host changes");
     const first = attachView(owner, parent, render);
     if (!first.ok) return error(first.reason);
     first.value.dispose();
@@ -227,6 +235,7 @@ function checkAttachments() {
     check(cleared === 1 && !first.value.lifetime.isActive(), "Recycling releases one view");
     check(attachView(owner, parent, render).ok && attachView("addon", parent, render).ok, "Mount both owners");
     owner.dispose();
+    check(!open(parent).ok, "Late trainer events cannot reopen a released attachment");
     check(cleared === 2 && !attachView(owner, parent, render).ok, "Module release leaves deferred stock rails alive");
     addon.dispose();
     check(cleared === 3, "Addon release cleans up the remaining rail");
