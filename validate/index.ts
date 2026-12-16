@@ -41,13 +41,32 @@ function readType<Value>(guard: (this: void, input: unknown) => input is Value, 
     };
 }
 
+// Kumi byte strings use UTF-8. JavaScript strings use UTF-16.
+const utf8 = "Я".charCodeAt(0) === 208;
+function hasCharacters(value: string, minimum: number) {
+    if (value.length < minimum) return false;
+    let count = 0;
+    for (let i = 0; i < value.length && count < minimum; i++) {
+        const unit = value.charCodeAt(i);
+        if (utf8) {
+            if (unit >= 128 && unit < 192) continue;
+        } else if (unit >= 55296 && unit <= 56319 && i + 1 < value.length) {
+            const low = value.charCodeAt(i + 1);
+            if (low >= 56320 && low <= 57343) i++;
+        }
+        count++;
+    }
+    return count >= minimum;
+}
+
 class StringSchema extends Schema<string> {
     constructor(read: Read<string> = readType((value): value is string => typeof value === "string", "Expected a string")) {
         super(read);
     }
 
+    /** Count Unicode code points in the input. */
     min(length: number, message = `Enter at least ${length} characters.`): StringSchema {
-        return new StringSchema(this.refine(value => value.length >= length, message).read);
+        return new StringSchema(this.refine(value => hasCharacters(value, length), message).read);
     }
 
     trim(): StringSchema {

@@ -2,6 +2,10 @@
 
 This page is for people working on Kumi itself.
 
+Lua strings use byte offsets. The string methods `trim()` and `trimEnd()` recognize whole UTF-8 whitespace sequences. The validator `v.string().min(n)` counts Unicode code points, so a Cyrillic letter or a single emoji such as 🐱 counts as one. A base letter and a combining accent count as two.
+
+The Lua backend delegates general array sorting to `table.sort`. Equal entries may change order. Window pages use a separate stable ordering rule.
+
 Kumi compiles TypeScript to Lua 5.1 in two steps:
 
 1. **Frontend** (`builder/src/project-front.mjs`, Node): type-checks the program with TypeScript, lowers decorators, JSX lists and secure snippets, and writes a stream of simple records.

@@ -1,6 +1,7 @@
 import { createElement, type UIElement } from "./elements";
 import { jsxMap } from "./keyed-list";
 import { ownedArray, ownedMap, type OwnedReadonlyArray } from "./owned-collections";
+import { mergePages, orderPages } from "./page-order";
 import { ref, type ReadonlyRef, type SignalRef } from "./reactivity";
 import { fail, ok, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
@@ -178,11 +179,11 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
     const definitions = ui.pages as OwnedReadonlyArray<ModulePage> | undefined;
     if (definitions !== undefined && definitions.length > 0) {
         // The same module declaration may be re-enabled within one reactive flush.
-        const added = definitions.map(page => ({ path: page.path, title: page.title, component: page.component, order: page.order }));
-        const sorted = ownedArray<ModulePage>();
-        for (const page of joined(pages.value, added) as OwnedReadonlyArray<ModulePage>) sorted.push(page);
-        sorted.sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
-        pages.value = sorted;
+        const added = ownedArray<ModulePage>();
+        for (const page of definitions) {
+            added.push({ path: page.path, title: page.title, component: page.component, order: page.order });
+        }
+        pages.value = mergePages(pages.value as OwnedReadonlyArray<ModulePage>, orderPages(added));
         const removed = scope.onDispose(() => {
             pages.value = without(pages.value, added);
         });
