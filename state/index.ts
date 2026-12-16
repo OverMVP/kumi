@@ -1,6 +1,7 @@
 export { computed, computedResult, followRef, watch, watchEffect, withReactiveScope } from "../src/reactive-scope";
 export { isRef, ref, shallowRef, type ComputedOptions, type Equality, type ReadonlyRef, type Ref, type RefOptions, type WatchOptions } from "../src/reactivity";
-export { createStateStore, createStore, type StateStore, type StoreStorage } from "./store";
+export { createStore } from "./store-bindings";
+export type { StoreStorage } from "./store-storage";
 export { batch, batchResult } from "./setup-store-persistence";
 export { useFrameBatch, type FrameBatchOptions } from "./frame-batch";
 export {

@@ -10,7 +10,7 @@ import { createRoutine, createScheduler, wait, type Clock, type SchedulerOptions
 import { fail, ok, type Failure } from "../../src/result";
 import { createRuntime, type RuntimeScope } from "../../src/runtime";
 import { extendStyleEnvironment, resolveStyleValue, type StyleEnvironment, type StyleVariables } from "../../src/style-variables";
-import { computed, createStateStore, createStore, withReactiveScope, type StoreStorage } from "@kumi/state";
+import { computed, createStore, defineStore, withReactiveScope, type StoreStorage } from "@kumi/state";
 import { protect } from "../../wow/protect";
 
 export { createColorTransitions } from "../../animation/color-transition";
@@ -148,8 +148,11 @@ interface Settings {
     unobserved: number;
 }
 
-export function persistedSettings(defaults: Settings, storage?: StoreStorage<Settings>) {
-    return createStateStore(defaults, storage);
+export function persistedSettings(scope: RuntimeScope, storage: StoreStorage<Settings>) {
+    const useSettings = defineStore("settings", () => ({
+        enabled: ref(true), count: ref(3), unobserved: ref(7),
+    }), { persist: { pick: ["enabled", "count", "unobserved"], storage } });
+    return useSettings(scope);
 }
 
 interface SettingsCell {
