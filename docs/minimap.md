@@ -28,6 +28,8 @@ function Launcher() {
 
 @Module({
     id: "launcher",
+    providers: [],
+    exports: {},
     views: [{ component: Launcher, strata: "HIGH" }],
 })
 export class LauncherModule extends ModuleType {}
