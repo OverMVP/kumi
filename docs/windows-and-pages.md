@@ -73,6 +73,8 @@ export function AppWindow() {
 
 `RouterView` keeps visited pages mounted and hidden, so a page keeps its state when you switch away and back.
 
+File routes and active modules share one set of paths. A duplicate path fails registration. Removing a module page frees its path, disposes its cached view and cancels any pending reveal. If it was the current page, the window uses the configured start page when available, then the first file route or remaining module page. A custom `RouterHost` can choose the next path with `fallback()`.
+
 `Link` navigates within the window and sets `:checked` when its destination exactly matches the current path. A fixed class with a `:checked` rule keeps the same native button as the route changes. A callback can select a different class for the active route, including a different layout.
 
 ```tsx
