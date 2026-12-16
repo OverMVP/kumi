@@ -1,5 +1,5 @@
-import { easeProgress } from "../animation/ease";
-import { isReducedMotion } from "../animation/motion-policy";
+import { easeProgress } from "./ease";
+import { isReducedMotion } from "./motion-policy";
 import type { RuntimeScope } from "../src/runtime";
 import { clamp, isFiniteNumber } from "../utils/number";
 

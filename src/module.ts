@@ -5,7 +5,7 @@ import type { RuntimeScope } from "./runtime";
 import type { ScheduledStore, SchedulingPolicy } from "./scheduling";
 import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
 import type { OwnedReadonlyArray } from "./owned-collections";
-import { createStoreHost, openModuleStores, type AnyStoreFactory, type StoreHost } from "../state/setup-store";
+import { createStoreHost, openModuleStores, type AnyStoreFactory, type StoreHost } from "./store-host";
 import { mountModuleUi, type ModuleReplacement, type ModuleUi } from "./module-ui";
 
 export interface ModuleContext<Services extends object> {

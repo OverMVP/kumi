@@ -3,7 +3,7 @@ import { createFrameJob } from "../src/frame-scheduler";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { rgbToHex, type RGB, type RGBA } from "../utils";
-import { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, readFrameHeight, readFrameWidth } from "./frame-access";
+import { asTexture, canAccessRegion, canWriteRegion, readFrameHeight, readFrameWidth } from "./frame-access";
 import type { Button, FontString, Frame, FrameMap, Region, Texture } from "./frames";
 import { rawField, setRawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal } from "./native";

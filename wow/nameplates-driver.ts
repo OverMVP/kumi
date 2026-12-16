@@ -1,5 +1,5 @@
 import type { RuntimeScope } from "../src/runtime";
-import { createFramePool } from "./frame-pool";
+import { createFramePool } from "../src/frame-pool";
 import { ownedArray, ownedMap, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
