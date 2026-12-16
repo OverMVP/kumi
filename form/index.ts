@@ -1,5 +1,4 @@
 import { Fragment, createContext, direct, fail, ok, ref, type FocusRef, type FocusTarget, type Protect, type ReadonlyRef, type Result, type UIElement, type UINode } from "@kumi/core";
-import type { StateStore } from "@kumi/state";
 
 export interface FormError {
     readonly message: string;
@@ -40,7 +39,10 @@ export type FormValueFields<State extends object> = {
     };
 };
 
-export type FormValueStore<State extends object> = Pick<StateStore<State>, "field" | "patch">;
+export type FormValueStore<State extends object> = {
+    field<K extends Key<State>>(this: void, key: K): ReadonlyRef<State[K]>;
+    patch(this: void, values: Partial<State>): Result<void>;
+};
 export type FormValueCommit<State extends object> = (this: void, patch: Partial<State>) => Result<void>;
 export type FormValidationMode = "onChange" | "onBlur" | "onSubmit";
 

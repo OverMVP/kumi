@@ -7,7 +7,7 @@ import type { ServiceToken } from "../src/providers";
 import { ownedArray, ownedMap, ownedWeakMap, type OwnedMap, type OwnedReadonlyArray, type OwnedWeakMap } from "../src/owned-collections";
 import { batch, deferStoreWatches, hydrateSetupStore, type StorePersistence } from "./setup-store-persistence";
 import { createSetupStoreView, type StoreAccessor } from "./setup-store-view";
-import type { StoreStorage } from "./store";
+import type { StoreStorage } from "./store-storage";
 
 declare const setupStoreShape: unique symbol;
 declare const readonlySource: unique symbol;
