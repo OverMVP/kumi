@@ -1,4 +1,5 @@
-import { Module, ModuleType, createModuleContainer, defineModule, moduleInput, moduleScope, provide, serviceToken, type RuntimeScope } from "../src";
+import { createModuleContainer } from "../src/module";
+import { Module, ModuleType, defineModule, moduleInput, moduleScope, provide, serviceToken, type Lifetime } from "../src";
 
 const Source = serviceToken<{ read(): number }>("source");
 const PrivateOffset = serviceToken<{ amount: number }>("private offset");
@@ -158,7 +159,7 @@ defineModule(requiredConstructor);
 // @ts-expect-error A class token requires a compatible service instance.
 provide(TestClassClock, { useValue: {} });
 
-const Scoped = serviceToken<{ scope: RuntimeScope }>("scoped service");
+const Scoped = serviceToken<{ scope: Lifetime }>("scoped service");
 provide(Scoped, { inject: [moduleScope], useFactory: scope => ({ scope }) });
 
 // @ts-expect-error The module scope is an injected token, not a module or a host input.

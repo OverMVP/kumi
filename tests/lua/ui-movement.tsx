@@ -1,8 +1,10 @@
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
 import { bindButtonMove } from "../../wow/action-button";
 import type { Button } from "../../wow/frames";
 declare function loadstring(this: void, s: string): (this: void) => void;
 declare const gripButton: Button;
-import { createElement, createRuntime, withReactiveScope, type UIElement } from "@kumi/core";
+import { createElement, type UIElement } from "@kumi/core";
 import { useDragDrop, useResize, Draggable, Resizable } from "kumi/ui";
 declare function error(this: void, msg: string): never;
 const runtime = createRuntime(

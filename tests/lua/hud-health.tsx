@@ -1,12 +1,6 @@
-import {
-    createElement,
-    createRuntime,
-    ownedMap,
-    ref,
-    withReactiveScope,
-    type StatusBarValue,
-    type UIElement,
-} from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { createElement, ownedMap, ref, type StatusBarValue, type UIElement } from "@kumi/core";
 import { UnitHealth, UnitHealthText, useUnit, useUnitHealth } from "kumi/ui";
 import { installAppUi } from "../../wow/app-ui";
 import { createEvents } from "../../wow/events";

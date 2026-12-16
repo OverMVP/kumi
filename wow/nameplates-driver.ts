@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import type { RuntimeScope } from "../src/runtime";
 import { createFramePool } from "../src/frame-pool";
 import { ownedArray, ownedMap, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
@@ -81,7 +82,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     const attachBudgetKey = prefix + "attach-budget";
     const earlyAddsKey = prefix + "clear-early-adds";
     const warmKey = prefix + "warm";
-    const warmHost = scope?.frameJobs.batchHost ?? scope?.frameJobs;
+    const frameQueue = scope && hostFrames(scope);
+    const warmHost = frameQueue?.batchHost ?? frameQueue;
     const restoreKey = prefix + "restore";
     const firstPaintKey = prefix + "first-paint";
     // How long a bound slot waits for the view to show its surface before the driver retries it.
@@ -139,7 +141,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const result = restoreNameplate(saved);
         if (!result.ok) {
             pendingRestore.set(saved.host.stock, saved);
-            scope?.frameJobs.queue(restoreKey, () => {
+            frameQueue?.queue(restoreKey, () => {
                 const restored = retryRestores();
                 queueRecovery();
                 if (!restored.ok) scheduleSlowRecovery();
@@ -269,7 +271,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     }
 
     function checkFirstPaint(this: void): boolean {
-        const now = scope?.frameJobs.nowMs?.();
+        const now = frameQueue?.nowMs?.();
         for (const unit of waitingForPaint) {
             const plate = active.get(unit);
             if (plate === undefined || presentSurface(plate.slot)) continue;
@@ -353,14 +355,14 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         // A slot recycled in the same frame can already be visible without a new OnShow.
         if (!presentSurface(slot)) {
             waitingForPaint.add(unit);
-            scope?.frameJobs.queue(firstPaintKey, checkFirstPaint, { lane: "normal", label: "Verify nameplate first paint" });
+            frameQueue?.queue(firstPaintKey, checkFirstPaint, { lane: "normal", label: "Verify nameplate first paint" });
         }
     }
 
     function spendAttachBudget(): boolean {
         if (scope === undefined || attachBudget === 0) return false;
         if (attachBudget === attachesPerFrame) {
-            scope.frameJobs.queue(attachBudgetKey, () => {
+            frameQueue?.queue(attachBudgetKey, () => {
                 attachBudget = attachesPerFrame;
             },
             { lane: "user", label: "Reset nameplate attach budget" });
@@ -412,7 +414,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             discoveryBacklog.delete(unit);
             refreshUnits.delete(unit);
             earlyAdds.add(unit);
-            scope?.frameJobs.queue(earlyAddsKey, () => earlyAdds.clear(),
+            frameQueue?.queue(earlyAddsKey, () => earlyAdds.clear(),
                 { lane: "user", label: "Clear early nameplate adds" });
         }
     }
@@ -617,7 +619,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
 
     function queueAttachments() {
         if (applied && waiting.size > 0 && active.size < readVisibleLimit()) {
-            scope?.frameJobs.queue(attachKey, attachWaiting, { lane: "user", label: "Attach Kumi nameplates" });
+            frameQueue?.queue(attachKey, attachWaiting, { lane: "user", label: "Attach Kumi nameplates" });
         }
     }
 
@@ -697,7 +699,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
 
     function queue() {
         if (!applied || scope === undefined) return;
-        scope.frameJobs.queue(reconcileKey, reconcile, { lane: "user", label: "Nameplates host changes" });
+        frameQueue?.queue(reconcileKey, reconcile, { lane: "user", label: "Nameplates host changes" });
     }
 
     function queueUnit(unit: string): void {
@@ -750,11 +752,11 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     function deactivate(this: void): Result<void> {
         applied = false;
         warmHost?.cancel(warmKey);
-        scope?.frameJobs.cancel(reconcileKey);
-        scope?.frameJobs.cancel(attachKey);
-        scope?.frameJobs.cancel(attachBudgetKey);
-        scope?.frameJobs.cancel(earlyAddsKey);
-        scope?.frameJobs.cancel(firstPaintKey);
+        frameQueue?.cancel(reconcileKey);
+        frameQueue?.cancel(attachKey);
+        frameQueue?.cancel(attachBudgetKey);
+        frameQueue?.cancel(earlyAddsKey);
+        frameQueue?.cancel(firstPaintKey);
         cancelRetries();
         scanHosts = false;
         target = undefined;
@@ -776,7 +778,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             if (!result.ok) failure ??= result;
         }
         const restored = retryRestores();
-        scope?.frameJobs.cancel(restoreKey);
+        frameQueue?.cancel(restoreKey);
         if (!restored.ok) return failure ?? restored;
         rejected.clear();
         refreshUnits.clear();

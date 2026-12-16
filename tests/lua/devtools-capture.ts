@@ -1,3 +1,4 @@
+import { createFrameScheduler } from "../../src/frame-scheduler";
 import { createFrameCapture, createLiveWork, devTrace, formatFrameReport, spikeThresholdMs } from "../../devtools";
 import { createTimeline } from "../../devtools/timeline";
 import { devViewInput, devViewTiming } from "../../wow/dev-mark";
@@ -52,10 +53,24 @@ const peaks = live.history();
 check(peaks.length === 1 && peaks[0]!.job?.label === "Update sampleHud view 1", "The ignored view does not become the frame's peak job");
 
 // The trace wrapper stays off until something asks for timing.
-check(devTrace.driver.onJob === undefined && devTrace.eventTiming.begin === undefined, "Timing is off while nothing records");
+check(devTrace.timing.onJob === undefined && devTrace.eventTiming.begin === undefined, "Timing is off while nothing records");
 devTrace.stop();
 
 loadstring("GetTimePreciseSec = function() return 1 end")();
+let observed = 0;
+const hooks = { onJob: undefined as ((this: void, label: string, elapsed: number) => void) | undefined };
+const scheduler = createFrameScheduler({ start: () => () => {}, nowMs: () => 1, diagnostics: hooks });
+function runPass() {
+    scheduler.queue("sample", () => {}, { label: "sample" });
+    scheduler.step(true);
+}
+runPass();
+hooks.onJob = label => { if (label === "sample") observed++; };
+runPass();
+hooks.onJob = undefined;
+runPass();
+check(observed === 1, "The same host observes only the frame recorded between enabling and disabling timing");
+
 const timeline = createTimeline();
 const owner = "demo view 1";
 const job = "Update demo view 1 / Reactive flush";

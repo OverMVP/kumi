@@ -1,4 +1,5 @@
-import { createFrameJob, createRuntime, type FrameStep } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { createFrameJob, type FrameStep } from "@kumi/core";
 import {
     createCastClock,
     hookScript,

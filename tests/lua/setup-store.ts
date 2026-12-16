@@ -1,4 +1,6 @@
-import { Injectable, Module, ModuleType, createModuleContainer, createRuntime, fail, ok, serviceToken, type Result } from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { createRuntime } from "../../src/runtime";
+import { Injectable, Module, ModuleType, fail, ok, serviceToken, type Result } from "@kumi/core";
 import { batch, batchResult, computed, defineStore, inject, readonly, ref, storeToRefs, type StoreStorage } from "@kumi/state";
 import { protect } from "@kumi/wow";
 

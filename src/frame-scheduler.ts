@@ -31,9 +31,17 @@ export interface FrameJobOptions {
     retain?: boolean;
 }
 
+/** Read-only observations of the current frame. The host owns the queue and driver. */
+export type FrameBudget = Pick<FrameScheduler, "remainingMs" | "nowMs">;
+
+/** @internal The SDK creates every lifetime with a full scheduler. */
+export function hostFrames(this: void, scope: RuntimeScope): FrameScheduler {
+    return scope.frameJobs as FrameScheduler;
+}
+
 export interface ScopedFrameJob {
     /** @internal Clock and deadline of the scheduler that runs this callback. */
-    readonly scheduler?: FrameScheduler;
+    readonly scheduler?: FrameBudget;
     schedule(this: void): void;
     cancel(this: void): void;
     queued(this: void): FrameLane | undefined;
@@ -46,7 +54,8 @@ export function createFrameJob(this: void, scope: RuntimeScope, run: FrameJob,
     // Queue preparation on the host so a nested view cannot spend the shared
     // deadline before sibling views have painted or bypass the host combat check.
     const shared = options?.warmup === true || (options?.work !== undefined && scope.scheduling !== undefined);
-    const scheduler = shared ? scope.frameJobs.batchHost ?? scope.frameJobs : scope.frameJobs;
+    const frames = hostFrames(scope);
+    const scheduler = shared ? frames.batchHost ?? frames : frames;
     const job = {
         label: options?.label, lane: options?.lane, work: options?.work, pending: options?.pending,
         scheduling: scope.scheduling, retain: true, warmup: options?.warmup,
@@ -73,6 +82,8 @@ export interface FrameTiming {
 }
 
 export interface FrameDriver extends FrameTiming {
+    /** @internal Live devtools hooks are separate from the host clock and driver. */
+    readonly diagnostics?: Pick<FrameTiming, "onJob" | "measure">;
     /** @internal Nested views can submit policy-controlled data work to the host without moving UI writes. */
     readonly batchHost?: FrameScheduler;
     /** @internal Queue entries visited in the latest reactive slice, for the driver's job observer. */
@@ -166,6 +177,7 @@ export function createFrameScheduler(
     // Visible jobs and child bridges take precedence over incremental warmup.
     const retained = new Map<FrameKey, boolean | StartupFrames | "warmup">();
     let live = 0;
+    const diagnostics = driver.diagnostics ?? driver;
     const now = driver.nowMs ?? (() => 0);
     const maxJobs = Math.max(1, Math.floor(nonnegative(limits.maxJobs, 6)));
     const normalBudget = nonnegative(limits.budgetMs, 4);
@@ -358,7 +370,7 @@ export function createFrameScheduler(
 
     function runEntry(entry: Entry) {
         entry.order = running;
-        const observe = driver.onJob;
+        const observe = diagnostics.onJob;
         const started = observe === undefined ? 0 : now();
         if (devBuild) devWork()?.take(entry);
         const result = protect(entry.run);
@@ -525,8 +537,8 @@ export function createFrameScheduler(
     }
 
     function measure<Value>(this: void, label: string, run: (this: void) => Value): Value {
-        const observe = driver.onJob;
-        const wrap = driver.measure;
+        const observe = diagnostics.onJob;
+        const wrap = diagnostics.measure;
         if (observe === undefined) return wrap === undefined ? run() : wrap(label, run);
         const started = now();
         const value = wrap === undefined ? run() : wrap(label, run);

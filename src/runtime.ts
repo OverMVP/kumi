@@ -1,4 +1,4 @@
-import type { FrameLimits, FrameScheduler } from "./frame-scheduler";
+import type { FrameBudget, FrameLimits, FrameScheduler } from "./frame-scheduler";
 import type { SchedulingPolicy } from "./scheduling";
 import { Scope, adoptChild, boundMethods, ref, type ReactiveScope, type ReadonlyRef } from "./reactivity";
 import { direct, fail, type Failure, type Protect, type Result } from "./result";
@@ -7,8 +7,8 @@ import { createRoutine, createScheduler, type Clock, type Job, type RoutineStep,
 export interface RuntimeScope extends ReactiveScope {
     /** Assigned at scope creation by the owning module or store. */
     scheduling?: SchedulingPolicy;
-    /** @internal The owning frame budget for scoped platform integrations. */
-    readonly frameJobs: FrameScheduler;
+    /** Observe the remaining budget without driving or advancing the host. */
+    readonly frameJobs: FrameBudget;
     fork(this: void): RuntimeScope;
     /** Run after pending reactive work. Use a stable label to identify this callback in frame traces. */
     nextTick(this: void, job: Job, label?: string): void;
@@ -22,6 +22,10 @@ export interface RuntimeScope extends ReactiveScope {
         start(this: void): Result<void>;
         cancel(this: void): void;
     };
+}
+
+export interface HostScope extends RuntimeScope {
+    readonly frameJobs: FrameScheduler;
 }
 
 type Routine = ReturnType<RuntimeScope["createRoutine"]>;
@@ -120,10 +124,10 @@ export function createRuntime(clock: Clock, onError?: (this: void, failure: Fail
         onError?.(failure);
     }, protect, options);
 
-    function scope(): RuntimeScope {
+    function scope(): HostScope {
         const root = new RuntimeScopeValue(scheduler);
         if (options?.scheduling !== undefined) root.scheduling = options.scheduling;
-        return root as unknown as RuntimeScope;
+        return root as unknown as HostScope;
     }
 
     const limits: FrameLimits = {

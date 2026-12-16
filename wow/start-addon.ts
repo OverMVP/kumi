@@ -3,7 +3,7 @@ import type { OwnedRecord } from "../src/owned-collections";
 import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleInput, type ModuleReference } from "../src/module";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
-import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
+import { createRuntime, type Runtime, type RuntimeScope, type HostScope } from "../src/runtime";
 import { startupFrames } from "../src/startup";
 import { clock } from "./clock";
 import type { EventApi } from "./contract";
@@ -27,12 +27,13 @@ export const addonRuntime = moduleInput<Runtime>("kumi/wow/addon-runtime");
 
 export interface AddonContext {
     readonly runtime: Runtime;
-    readonly scope: RuntimeScope;
+    readonly scope: HostScope;
     readonly modules: ModuleContainer;
     readonly events: EventApi;
 }
 
 export interface AddonStartOptions {
+    readonly onReady?: (this: void, immediate: boolean) => void;
     /** Immediate activation is for hosts that manage their own lifecycle. */
     readonly phase?: "PLAYER_LOGIN" | "immediate";
     readonly modules?: ModuleContainer;
@@ -112,7 +113,13 @@ export function startAddon<Exports extends object>(this: void,
         const wake = events.on(scope, "PLAYER_REGEN_ENABLED", runtime.frameJobs.combatChanged);
         const result = wake.ok ? modules.resolve(root) : wake;
         const settled = result.ok ? result : release(result);
-        if (settled.ok) startPlugins(modules, scope, report);
+        if (settled.ok) {
+            startPlugins(modules, scope, report);
+            if (options.onReady) {
+                const ready = protect(() => options.onReady?.(immediate));
+                if (!ready.ok) report(ready);
+            }
+        }
         activation.value = settled;
         return settled;
     }

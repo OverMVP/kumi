@@ -1,4 +1,5 @@
-import { createPreparationQueue, createRuntime } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { createPreparationQueue } from "@kumi/core";
 import { protect } from "../../wow/protect";
 
 declare function error(this: void, message: string): never;

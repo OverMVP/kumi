@@ -1,6 +1,6 @@
-import { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedSet, type OwnedReadonlyArray, type RuntimeScope } from "@kumi/core";
+import { ownedArray, ownedMap, ownedSet, type FrameTiming, type OwnedMap, type OwnedSet, type OwnedReadonlyArray, type Lifetime } from "@kumi/core";
 import {
-    frameDriver, readLuaHeapKib, readPreciseTimeMs, setDevViewTiming, type AddonStartOptions, type EventApi, type EventDispatchTiming, type WoWEvent,
+    readLuaHeapKib, readPreciseTimeMs, setDevViewTiming, type EventApi, type EventDispatchTiming, type WoWEvent,
 } from "@kumi/wow";
 import type { CaptureTiming, FrameTimingContext, TimedWork } from "./types";
 import { notableEventNames, rateEventNames, type createTimeline } from "./timeline";
@@ -46,12 +46,7 @@ let live: LiveObserver | undefined;
 let liveOn = false;
 let trace: TraceTimeline | undefined;
 
-const driver: NonNullable<AddonStartOptions["driver"]> = {
-    start: frameDriver.start,
-    nowMs: readPreciseTimeMs,
-    inCombat: frameDriver.inCombat,
-    remainingMs: frameDriver.remainingMs,
-};
+const timing: Pick<FrameTiming, "onJob" | "measure"> = {};
 
 function copy(sample: TimedWork): TimedWork {
     return { kind: sample.kind, label: sample.label, atMs: sample.atMs, durationMs: sample.durationMs };
@@ -109,7 +104,7 @@ const eventTiming: EventDispatchTiming = {
 function syncTiming() {
     const enabled = active || live !== undefined || trace !== undefined;
     eventTiming.begin = enabled ? readPreciseTimeMs : undefined;
-    driver.onJob = enabled ? onJob : undefined;
+    timing.onJob = enabled ? onJob : undefined;
 }
 
 function want(this: void, events: OwnedReadonlyArray<WoWEvent>, change: number) {
@@ -246,7 +241,7 @@ function connect(this: void, events: EventApi) {
     dispatch = events;
 }
 
-function listenForLoot(this: void, scope: RuntimeScope) {
+function listenForLoot(this: void, scope: Lifetime) {
     const events = dispatch;
     if (events === undefined) return;
     for (const event of lootEvents) events.on(scope, event, () => undefined);
@@ -254,7 +249,7 @@ function listenForLoot(this: void, scope: RuntimeScope) {
 
 export const devTrace = {
     work: () => work?.snapshot() ?? ownedArray<string>(),
-    driver,
+    timing,
     eventTiming,
     measureStartup,
     describeFrame,

@@ -1,7 +1,6 @@
-import { createElement, type Failure, type Runtime } from "@kumi/core";
+import { createElement, type Failure } from "@kumi/core";
 import { useForm, type FormValidator } from "@kumi/form";
 import { computed, ref } from "@kumi/state";
-import { mountNative, type FrameParent } from "@kumi/wow";
 
 export interface AliasValues {
     alias: string;
@@ -41,8 +40,4 @@ export function AliasForm({ save }: AliasFormProps) {
             <button width={96} height={24} onClick={submit} anchor={{ point: "BOTTOM", y: 4 }}>Save</button>
         </div>
     );
-}
-
-export function mountAliasForm(parent: FrameParent, runtime: Runtime, save: AliasFormProps["save"]) {
-    return mountNative(parent, runtime, () => <AliasForm save={save} />);
 }

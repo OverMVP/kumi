@@ -1,5 +1,6 @@
+import { createRuntime } from "../../src/runtime";
 import { forEachRecordEntry, protect, rawField, savedVariablesStorage } from "@kumi/wow";
-import { createRuntime, ref } from "@kumi/core";
+import { ref } from "@kumi/core";
 import { defineStore } from "@kumi/state";
 import { saveCharacter } from "../../examples/archive";
 

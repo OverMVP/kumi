@@ -34,14 +34,14 @@ export class LootService {
 When the dependency is a token instead of a class, name it with `@Inject`:
 
 ```ts
-import { Inject, Injectable, moduleScope, type RuntimeScope } from "@kumi/core";
+import { Inject, Injectable, moduleScope, type Lifetime } from "@kumi/core";
 import { moduleEvents, type EventApi } from "@kumi/wow";
 
 @Injectable()
 export class CombatLog {
     constructor(
         @Inject(moduleEvents) private readonly events: EventApi,
-        @Inject(moduleScope) private readonly scope: RuntimeScope,
+        @Inject(moduleScope) private readonly scope: Lifetime,
     ) {}
 }
 ```
@@ -186,3 +186,10 @@ export const addon = startAddon(AppModule, { theme });
 ```
 
 The root module imports the features. Plugins are not imported: Kumi starts them itself. See [Plugins](plugins.md).
+Kumi owns the runtime, frame driver and module container. Check the returned result for startup errors. On success, `addon.value.activation.value` holds the root module result once activation finishes.
+
+- Use `prepare(context)` for theme setup or early event subscriptions. It runs before the first module view mounts.
+- Use `onReady(context, phase)` to resolve features after the root module starts. The phase is `"login"` for normal login or `"immediate"` for an addon loaded after login.
+- The context provides `features.resolve`, `features.setFeatureEnabled`, `events` and an addon-owned `scope`. The latter is a child lifetime. Use a component or module lifetime for work that should stop sooner.
+
+When a selection changes the required event subscriptions, call `startActivity(owner, setup)` from `@kumi/core`. Hooks called by setup belong to a child lifetime. Save the activity on success and call its `dispose()` before replacing it. The parent releases remaining subscriptions on teardown. A thrown setup error releases partial subscriptions immediately.

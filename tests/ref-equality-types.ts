@@ -1,8 +1,8 @@
 import { ref, watch, type Equality, type Ref, type WatchOptions } from "@kumi/state";
 import { api, nativeRef, secretSafeEquals, type SecretValue } from "@kumi/wow";
-import type { RuntimeScope } from "../src";
+import type { Lifetime } from "../src";
 
-export function checkRefEqualityTypes(scope: RuntimeScope) {
+export function checkRefEqualityTypes(scope: Lifetime) {
     const equals: Equality<number> = (previous, next) => previous === next;
     const options: WatchOptions<number> = { immediate: true, equals };
     const count = ref(1, { equals });

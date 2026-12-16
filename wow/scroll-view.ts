@@ -1,4 +1,4 @@
-import { bindValue, ok, type Element, type RuntimeScope } from "../src";
+import { bindValue, ok, type Element, type Lifetime } from "../src";
 import type { OwnedRecord } from "../src/owned-collections";
 import { createFrame, type Frame, type FrameMap } from "./frames";
 import { reveal } from "./native";
@@ -21,7 +21,7 @@ export interface ScrollViewHost {
     reduceMotion?(this: void): boolean;
 }
 
-function createDefaultArea(parent: Frame, scope: RuntimeScope, layoutOwnsWidth: boolean, smooth: boolean | undefined,
+function createDefaultArea(parent: Frame, scope: Lifetime, layoutOwnsWidth: boolean, smooth: boolean | undefined,
     reduceMotion: ScrollViewHost["reduceMotion"]) {
     const viewport = createFrame("ScrollFrame", undefined, parent);
     const content = createFrame("Frame", undefined, viewport);
@@ -57,7 +57,7 @@ export function setScrollOffset(this: void, frame: ScrollArea | undefined, offse
 }
 
 /** Release the wheel when content fits and cancel stale scroll offsets after a shrink. */
-export function watchScrollRange(this: void, frame: ScrollArea, scope: RuntimeScope, wheelEnabled?: (this: void) => boolean) {
+export function watchScrollRange(this: void, frame: ScrollArea, scope: Lifetime, wheelEnabled?: (this: void) => boolean) {
     function sync(this: void) {
         const wheelAllowed = wheelEnabled?.() !== false;
         const updated = scope.protect(() => {
@@ -86,7 +86,7 @@ export function watchScrollRange(this: void, frame: ScrollArea, scope: RuntimeSc
     });
 }
 
-export function mountScrollView(parent: Frame, scope: RuntimeScope, props: Element<"scrollview">["props"], host: ScrollViewHost,
+export function mountScrollView(parent: Frame, scope: Lifetime, props: Element<"scrollview">["props"], host: ScrollViewHost,
     layoutOwnsWidth = false) {
     const frame = host.scrollArea?.(parent) ?? createDefaultArea(parent, scope, layoutOwnsWidth, props.smooth ?? host.smoothScroll, host.reduceMotion);
     const failure = bindValue(scope, props.contentHeight, height => {

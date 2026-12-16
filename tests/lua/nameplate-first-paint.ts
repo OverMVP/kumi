@@ -1,4 +1,5 @@
-import { createRuntime, ok } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { ok } from "@kumi/core";
 import { ref } from "@kumi/state";
 import { ownedMap } from "../../src/owned-collections";
 import { withReactiveScope } from "../../src/reactive-scope";

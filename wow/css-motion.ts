@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { isReducedMotion } from "../animation/motion-policy";
 import type { AnimationSpec } from "../animation/spec";
 import type { Binding } from "../src/elements";
@@ -59,7 +60,7 @@ function tween(scope: RuntimeScope, options: TransitionOptions, draw: (this: voi
     let from = 0;
     let start = 0;
     const duration = options.duration ?? 0;
-    const jobs = scope.frameJobs;
+    const jobs = hostFrames(scope);
     scope.onDispose(() => jobs.cancel(key));
 
     function finish(to: number) {

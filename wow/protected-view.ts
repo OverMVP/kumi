@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import type { UIElement } from "../src/elements";
 import { devBuild } from "../src/dev-build";
 import type { FrameDriver } from "../src/frame-scheduler";
@@ -42,7 +43,8 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     const pixel = ref(physicalPixel(api.UIParent as Frame));
     const key = {};
     // The view's host job comes back with every update burst: keep its entry in the host queue.
-    const parent = startupFrames(owner.frameJobs);
+    const frames = hostFrames(owner);
+    const parent = startupFrames(frames);
     const updateJob = { label, retain: true, scheduling: owner.scheduling, startup: undefined as typeof parent | undefined };
     let measure = false;
     let flush = false;
@@ -56,17 +58,17 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
 
     // The driver's callbacks are shared by every start, so an update burst after an idle period allocates nothing.
     let cancelWait: (() => void) | undefined;
-    const enqueue = () => { if (owner.isActive()) owner.frameJobs.queue(key, drive, updateJob); };
+    const enqueue = () => { if (owner.isActive()) frames.queue(key, drive, updateJob); };
     const cancelDrive = () => {
         const waiting = cancelWait;
         cancelWait = undefined;
         if (waiting !== undefined) waiting();
-        owner.frameJobs.cancel(key);
+        frames.cancel(key);
     };
     const driver: FrameDriver = {
-        batchHost: owner.frameJobs.batchHost ?? owner.frameJobs,
+        batchHost: frames.batchHost ?? frames,
         nowMs: frameTiming.nowMs,
-        remainingMs: owner.frameJobs.remainingMs,
+        remainingMs: frames.remainingMs,
         start: (_step, delay) => {
             if (delay > 0) cancelWait = clock(delay, enqueue);
             else enqueue();
@@ -135,7 +137,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
             return update.request();
         }
         if (refreshingInCombat) {
-            owner.frameJobs.queue(key, drive, updateJob);
+            frames.queue(key, drive, updateJob);
             return ok(undefined);
         }
         refreshingInCombat = true;
@@ -147,7 +149,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     const refresh = () => { flush = true; return requestUpdate(); };
 
     const subscription = owner.onDispose(() => {
-        owner.frameJobs.cancel(key);
+        frames.cancel(key);
         const mounted = view;
         view = undefined;
         if (mounted === undefined) return;

@@ -6,7 +6,7 @@ import type { Failure } from "./result";
 export type FramePassTask = (this: void) => Failure | undefined;
 
 export interface FramePass {
-    /** The frame job. Queue it with `scope.frameJobs.queue`: it returns true until the pass is done. */
+    /** The frame job. Schedule it with `createFrameJob`: it returns true until the pass is done. */
     readonly run: FrameJob;
     /** Say that the work changed. While a pass is running, one more pass follows it. Queue `run` after calling this. */
     request(this: void): void;
