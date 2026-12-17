@@ -1,4 +1,4 @@
-import { createElement, type Failure } from "@kumi/core";
+import { createElement, type Result, type StyleClass } from "@kumi/core";
 import { useForm, type FormValidator } from "@kumi/form";
 import { computed, ref } from "@kumi/state";
 
@@ -11,10 +11,11 @@ export const validateAlias: FormValidator<AliasValues> = ({ alias }) => alias.tr
     : [{ path: ["alias"], message: "Enter at least two characters." }];
 
 interface AliasFormProps {
-    save(this: void, values: AliasValues): void | Failure;
+    readonly styles: Record<"form" | "input" | "message" | "button", StyleClass>;
+    save(this: void, values: AliasValues): Result<void>;
 }
 
-export function AliasForm({ save }: AliasFormProps) {
+export function AliasForm({ save, styles }: AliasFormProps) {
     const form = useForm({ defaultValues: { alias: "" }, validate: validateAlias });
     const alias = form.register("alias");
     const error = form.field("alias").error;
@@ -32,12 +33,12 @@ export function AliasForm({ save }: AliasFormProps) {
     }
 
     return (
-        <div width={260} height={112}>
-            <span anchor={{ point: "TOP", y: -8 }}>Display name</span>
-            <input value={alias.value} onChange={edit} onBlur={alias.onBlur} ref={alias.ref} onEnter={submit}
-                width={212} height={24} maxLetters={24} anchor={{ point: "TOP", y: -25 }} />
-            <span value={message} width={240} anchor={{ point: "BOTTOM", y: 34 }} />
-            <button width={96} height={24} onClick={submit} anchor={{ point: "BOTTOM", y: 4 }}>Save</button>
+        <div className={styles.form}>
+            <span>Display name</span>
+            <input className={styles.input} value={alias.value} onChange={edit} onBlur={alias.onBlur}
+                ref={alias.ref} onEnter={submit} maxLetters={24} />
+            <span className={styles.message} value={message} />
+            <button className={styles.button} onClick={submit}>Save</button>
         </div>
     );
 }
