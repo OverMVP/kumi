@@ -34,6 +34,14 @@ const { values } = parseArgs({ args: process.argv.slice(2), options: {
 } });
 const install = ["install", "--no-audit", "--no-fund", ...(values.offline ? ["--offline"] : [])];
 
+function applyGuideDiff(file, code) {
+    const lines = code.trimEnd().split("\n");
+    const side = sign => lines.filter(line => line[0] !== sign).map(line => line.slice(1)).join("\n");
+    const source = readFileSync(file, "utf8").replaceAll("\r", "");
+    assert.equal(source.split(side("+")).length, 2, "Guide diff must match one location in " + file);
+    writeFileSync(file, source.replace(side("+"), side("-")));
+}
+
 // Compare the setup guides with a real init, then check the documented edit and standalone examples.
 function checkFirstRun() {
     const guide = name => readFileSync(join(root, "docs", name + ".md"), "utf8").replaceAll("\r", "");
@@ -53,6 +61,23 @@ function checkFirstRun() {
         for (const [, file, code] of files) {
             const path = join(project, file);
             mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, code, { flag: "wx" });
+        }
+    }
+    for (const name of ["stores", "forms"]) {
+        const blocks = [...guide(name).matchAll(/^\*\*`(src\/modules\/greeting\/[\w/.]+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
+        assert.deepEqual(blocks.map(block => block[2]), name === "stores"
+            ? ["ts", "diff", "diff", "tsx", "diff", "diff"] : ["ts", "css", "tsx", "diff", "diff"]);
+        for (const [, file, kind, code] of blocks) {
+            const path = join(project, file);
+            if (kind === "diff") {
+                applyGuideDiff(path, code);
+                continue;
+            }
+            if (kind === "ts") {
+                const example = join(root, "examples", file.split("/").at(-1));
+                assert.equal(code, readFileSync(example, "utf8").replaceAll("\r", ""), "Keep the Lua-tested example in sync");
+            }
             writeFileSync(path, code, { flag: "wx" });
         }
     }
@@ -102,11 +127,7 @@ function checkReadme() {
                 writeFileSync(file, code);
                 continue;
             }
-            const lines = code.trimEnd().split("\n");
-            const side = sign => lines.filter(line => line[0] !== sign).map(line => line.slice(1)).join("\n");
-            const source = readFileSync(file, "utf8").replaceAll("\r", "");
-            assert.equal(source.split(side("+")).length, 2, "README diff must match one starter location");
-            writeFileSync(file, source.replace(side("+"), side("-")));
+            applyGuideDiff(file, code);
         }
         runNpm(["run", "check"], project);
         runNpm(["run", "build", "--", "--target", values.target], project);
@@ -115,6 +136,8 @@ function checkReadme() {
             const addon = readFileSync(join(output, "KumiCheck/KumiCheck.lua"), "utf8");
             assert.match(addon, /"Hey there"/, "First-run edit should reach the Lua bundle");
             assert.match(addon, /"Waves: "/, "Home should include the reactive button");
+            assert.match(addon, /"Add attempt"/, "Home should include the shared counter");
+            assert.match(addon, /"Discard draft"/, "Home should include the linked form");
             const bindings = readFileSync(join(output, "KumiCheck/Bindings.xml"), "utf8");
             assert.ok(bindings.includes("MyAddon_OnBinding") && addon.includes("MyAddon_OnBinding"), "Binding dispatcher");
             const toc = readFileSync(join(output, "KumiCheck_playtime/KumiCheck_playtime.toc"), "utf8");
