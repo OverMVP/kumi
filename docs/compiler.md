@@ -1,40 +1,45 @@
-# The compiler
+# The Kumi compiler
 
-This page is for people working on Kumi itself.
+Use this page when contributing to the compiler or diagnosing the generated Lua. For addon code, start with the [starter](../README.md#quick-start) and [project rules](rules.md).
+
+## From TypeScript to Lua
+
+1. The [Node frontend](../builder/src/project-front.mjs) type-checks the program with TypeScript, lowers decorators, JSX lists and secure snippets, and writes a stream of simple records.
+2. The [Rust emitter](../builder/src/compiler.rs) reads the records, writes Lua and checks the Lua 5.1 limit of 60 upvalues per function. The check includes references captured through nested closures and runs for both standalone and shared addon code before publication.
+
+`kumi build` prepares `kumi-pack` with Cargo. The project configuration supplies aliases for each SDK entry. See the [starter tsconfig](../templates/addon/tsconfig.json) and [public contract](public-api.json).
 
 The API check follows referenced declarations from each public entry in the SDK tsconfig. The `#compiler` section tracks generated imports separately. Review changes before explicitly updating the snapshot.
-
-New projects map `@kumi/translate` and `@kumi/validate` automatically. Existing projects can copy these entries into `compilerOptions.paths` in tsconfig.json.
-
-```json
-{
-  "@kumi/translate": ["./node_modules/@overmvp/kumi/translate/index.ts"],
-  "@kumi/validate": ["./node_modules/@overmvp/kumi/validate/index.ts"]
-}
-```
 
 Lua strings use byte offsets. The string methods `trim()` and `trimEnd()` recognize whole UTF-8 whitespace sequences. The validator `v.string().min(n)` counts Unicode code points, so a Cyrillic letter or a single emoji such as 🐱 counts as one. A base letter and a combining accent count as two.
 
 The Lua backend delegates general array sorting to `table.sort`. Equal entries may change order. Window pages use a separate stable ordering rule.
 
-Kumi compiles TypeScript to Lua 5.1 in two steps:
-
-1. **Frontend** (`builder/src/project-front.mjs`, Node): type-checks the program with TypeScript, lowers decorators, JSX lists and secure snippets, and writes a stream of simple records.
-2. **Backend** (`builder/src/compiler.rs`, Rust): reads the records, writes Lua and checks the Lua 5.1 limit of 60 upvalues per function. The check includes references captured through nested closures and runs for both standalone and shared addon code before publication.
-
-`kumi-pack` is the Rust binary. `kumi build` builds it with Cargo the first time and calls it once per addon part.
-
 Before the records, the frontend rewrites an inline `computed(() => ...)` in a JSX attribute to the `derived` getter ref when the attribute also takes the plain value (`builder/jsx-getters.mjs`).
+
+## Standalone compiler fixtures
+
+The [native compiler suite](../scripts/bench-native-project.mjs) uses private imports and its own test hosts. These fixtures live in `tests/native-compiler`. Keep runtime construction and native mounts in that test environment. The starter uses module views.
+
+| Concern | Inputs |
+| --- | --- |
+| Activation and dependency injection | [Startup](../tests/native-compiler/addon-start.ts) and [module decorators](../tests/native-compiler/decorated-module.ts) |
+| Value and callback semantics | [Scope](../tests/native-compiler/scope.ts), [collections](../tests/native-compiler/collections.ts), [scheduling](../tests/native-compiler/scheduled-scope.ts) |
+| JSX and placement | [Static JSX](../tests/native-compiler/static-layout.tsx), [its test factory](../tests/native-compiler/layout-factory.ts), [SDK layout](../tests/native-compiler/kumi-layout.tsx), [placement](../tests/native-compiler/placement.ts) |
+| Native ownership | [Status panel](../tests/native-compiler/status-panel.ts), [view](../tests/native-compiler/native-view.tsx), [secure handlers](../tests/native-compiler/secure-controls.ts) |
+
+Build the tool in this checkout. The project suite runs its Lua checks with Python and `lupa.lua51`. `--native-only` runs the Kumi fixtures and omits the comparison with the historical TypeScriptToLua compiler, which is outside the SDK dependency set. Use `build/toolchain/debug/kumi-pack.exe` on Windows.
+
+```sh
+cargo build --manifest-path builder/Cargo.toml --target-dir build/toolchain
+node scripts/bench-native-project.mjs build/toolchain/debug/kumi-pack --native-only
+```
+
+The standalone frontend validates module initializers before emission. It recognizes the SDK's read-only API tables, immutable result wrapper and lazy frame driver by resolved declaration and argument count. Arguments are still checked recursively. A local function with the same spelling has no special status. See [module resolution](../builder/module-resolution.mjs).
 
 ## Native JSX leaves
 
-The [design principles](../README.md#design-principles) in the maintainer's original wording
-
-> Разработчик платит в runtime только за поведение, которое действительно требуется его интерфейсу. Абстракции, которые можно разрешить при компиляции, должны исчезать при сборке.
->
-> Одинаковые для нескольких экземпляров интерфейса вычисления должны выполняться один раз в пределах их общего жизненного цикла.
->
-> Статическая структура интерфейса должна компилироваться один раз. При создании экземпляра должна выполняться только работа, зависящая от его индивидуального состояния.
+Resolve the static part of a view once. Reuse it for the lifetime of the common owner, keeping mutable state, native objects and cleanup with the instance. See [ownership rules](rules.md#static-structure-and-ownership).
 
 The compiler resolves the named import, its SDK declaration and the Kumi JSX factory. The registered self-closing components are `Aura.Icon`, `Aura.Stacks`, `Aura.Duration`, `Aura.Cooldown`, `Aura.List`, `Aura.DispelBorder`, `CastBar.Progress`, `CastBar.Result`, `CastBar.Latency`, `CastBar.Name`, `CastBar.Time`, `CastBar.Icon`, `UnitHealth`, `UnitHealthText`, `UnitPower`, `UnitPowerText`, `UnitName`, `UnitPortrait`, `UnitRaidMarker`, `ActionButton.Icon`, `ActionButton.Cooldown`, `ActionButton.Recharge`, `ActionButton.Count`, `ActionButton.Label` and `ActionButton.Key`.
 
@@ -128,3 +133,7 @@ The linker moves identical factories into `KumiShared.lua`, stamps all parts wit
 - `npm run test:unit` runs the Node tests of the builder, the CSS compiler and the build scripts.
 
 When you change code generation, add or extend a fixture in `tests/lua` and check allocation-sensitive fixtures such as `style-states.ts` and `reactive-bench.ts`. `optional-lowering.ts` covers the closure-free forms above, including evaluation order.
+
+## Historical context
+
+The reactivity audit of 2 December 2026 (`git show 82988a6e:docs/reactivity-compiler-audit.md`) records the original implementation decisions and measurements. Its backlog and timing samples describe that revision. Use the current fixtures above to evaluate the present compiler.

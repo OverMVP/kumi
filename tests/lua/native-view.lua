@@ -65,7 +65,16 @@ local function nativeView(fixture, quantum)
     local combat = false
     _G.InCombatLockdown = function() return combat end
     _G.GetPhysicalScreenSize = function() return 1024, 768 end
+    local function displayFrame()
+        local receiver = {}
+        function receiver:SetScript(name, callback) self[name] = callback end
+        function receiver:RegisterEvent(name) self[name] = true; return true end
+        function receiver:UnregisterEvent(name) self[name] = nil end
+        function receiver:IsEventRegistered(name) return self[name] == true end
+        return receiver
+    end
     _G.CreateFrame = function(kind, name, holder)
+        if kind == "Frame" and name == nil and holder == nil then return displayFrame() end
         assert(kind == "Frame" and name == nil and holder)
         local root = frame(kind, holder)
         root.CreateFontString = addFont

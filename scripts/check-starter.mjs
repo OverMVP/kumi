@@ -107,6 +107,22 @@ function checkFirstRun() {
 }
 
 // Apply the documented edits to a clean project. Each step must work before the next one is added.
+function installPerformanceGuides() {
+    for (const guide of ["devtools", "runtime-performance"]) {
+        const markdown = readFileSync(join(root, "docs/" + guide + ".md"), "utf8").replaceAll("\r", "");
+        const blocks = [...markdown.matchAll(/^\*\*\x60(src\/[\w/.]+\.ts)\x60\*\*\n\n\x60{3}ts\n([^]*?)^\x60{3}/gm)];
+        assert.equal(blocks.length, 2, guide);
+        for (const [, file, body] of blocks) {
+            const target = join(project, file);
+            mkdirSync(dirname(target), { recursive: true });
+            writeFileSync(target, body);
+        }
+    }
+    const services = join(project, "src/modules/inventory/services");
+    mkdirSync(services, { recursive: true });
+    writeFileSync(join(services, "backpack.ts"), readFileSync(join(root, "examples/backpack.ts")));
+}
+
 function installHudGuides() {
     const read = file => readFileSync(join(root, file), "utf8").replaceAll("\r", "");
     const example = name => read("examples/" + name + ".tsx").replace("createElement, ", "");
@@ -247,6 +263,7 @@ try {
     runNpm(["run", "check"], project);
     run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
     if (values.readme) checkReadme();
+    installPerformanceGuides();
     installHudGuides();
     writeFileSync(join(project, "src/app/FastProbe.module.css"), ".density { width: 40px; -kumi-anchor: top-right -8px 6px; }\n.compact { width: 20px; }\n");
     writeFileSync(join(project, "src/app/FastProbe.tsx"), [
@@ -257,6 +274,7 @@ try {
         'const pin = sample.props.anchor;',
         'if (!("point" in pin) || pin.point !== "TOPRIGHT" || pin.x !== -8 || pin.y !== -6) throw new Error("CSS anchor axes");',
     ].join("\n"));
+    appendFileSync(join(project, "src/app/main.dev.ts"), '\nimport "./FastProbe";\n');
     appendFileSync(join(project, "src/app/main.ts"), '\nimport "./FastProbe";\n');
     for (const mode of ["dev", "release"]) {
         if (mode === "dev") checkIncrementalBuild();
@@ -265,12 +283,14 @@ try {
         if (!/^modules\[\d+\] = core\[\d+\]$/m.test(plugin)) {
             throw new Error(mode + " starter plugin did not reuse any host module slots");
         }
+        const host = readFileSync(join(project, "build/addons/KumiCheck/KumiCheck.lua"), "utf8");
+        assert.equal(host.includes("Starter registration"), mode === "dev", "Keep diagnostics in dev only");
+        if (hasLupa()) run("python", [
+            "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
+            ...(values.readme ? ["--starter-guides", "--starter-hud"] : []),
+        ]);
+        else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");
     }
-    if (hasLupa()) run("python", [
-        "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
-        ...(values.readme ? ["--starter-guides", "--starter-hud"] : []),
-    ]);
-    else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");
     console.log("Starter check passed.");
     if (!values.keep) rmSync(area, { recursive: true, force: true });
 } catch (error) {

@@ -13,7 +13,7 @@ import { linkAddonPackage } from "../builder/link-addon-package.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pack = process.argv[2] && resolve(process.argv[2]);
-if (!pack) throw new Error("Usage: node scripts/bench-native-project.mjs <kumi-pack executable>");
+if (!pack) throw new Error("Usage: node scripts/bench-native-project.mjs <kumi-pack executable> [--native-only]");
 const output = join(root, ".kumi/native-project-bench");
 await mkdir(output, { recursive: true });
 
@@ -30,28 +30,28 @@ function check(result) {
     return result.stdout;
 }
 
-const entry = join(root, "examples/native-compiler/status-panel.ts");
-const scopeEntry = join(root, "examples/native-compiler/scope.ts");
-const collectionEntry = join(root, "examples/native-compiler/collections.ts");
+const entry = join(root, "tests/native-compiler/status-panel.ts");
+const scopeEntry = join(root, "tests/native-compiler/scope.ts");
+const collectionEntry = join(root, "tests/native-compiler/collections.ts");
 const reactivityEntry = join(root, "src/reactivity.ts");
-const scheduledEntry = join(root, "examples/native-compiler/scheduled-scope.ts");
-const layoutEntry = join(root, "examples/native-compiler/static-layout.tsx");
-const kumiLayoutEntry = join(root, "examples/native-compiler/kumi-layout.tsx");
+const scheduledEntry = join(root, "tests/native-compiler/scheduled-scope.ts");
+const layoutEntry = join(root, "tests/native-compiler/static-layout.tsx");
+const kumiLayoutEntry = join(root, "tests/native-compiler/kumi-layout.tsx");
 const gridEntry = join(root, "src/grid-tracks.ts");
 const tokensEntry = join(root, "src/css-tokens.ts");
 const classesEntry = join(root, "src/style-classes.ts");
-const decoratedEntry = join(root, "examples/native-compiler/decorated-module.ts");
+const decoratedEntry = join(root, "tests/native-compiler/decorated-module.ts");
 const cvarsEntry = join(root, "wow/cvars.ts");
 const eventsEntry = join(root, "wow/event-dispatcher.ts");
-const startupEntry = join(root, "examples/native-compiler/addon-start.ts");
+const startupEntry = join(root, "tests/native-compiler/addon-start.ts");
 const fontEntry = join(root, "wow/font-cache.ts");
 const roundingEntry = join(root, "wow/rounded-texture.ts");
 const reparentEntry = join(root, "wow/reparent-frame.ts");
 const nativeFlowEntry = join(root, "wow/layout-view.ts");
-const placementEntry = join(root, "examples/native-compiler/placement.ts");
+const placementEntry = join(root, "tests/native-compiler/placement.ts");
 const secureStateEntry = join(root, "wow/secure-state.ts");
 const surfacesEntry = join(root, "wow/css-surfaces.ts");
-const secureControlsEntry = join(root, "examples/native-compiler/secure-controls.ts");
+const secureControlsEntry = join(root, "tests/native-compiler/secure-controls.ts");
 const specialWindowEntry = join(root, "wow/special-window.ts");
 const classColorsEntry = join(root, "wow/class-colors.ts");
 const playerMapEntry = join(root, "wow/map-position.ts");
@@ -60,7 +60,7 @@ const auraCountdownEntry = join(root, "wow/aura-countdown.ts");
 const animationSpecEntry = join(root, "animation/spec.ts");
 const animationCycleEntry = join(root, "animation/cycle.ts");
 const viewNodesEntry = join(root, "wow/view-nodes.ts");
-const nativeViewEntry = join(root, "examples/native-compiler/native-view.tsx");
+const nativeViewEntry = join(root, "tests/native-compiler/native-view.tsx");
 const wowEntry = join(root, "wow/index.ts");
 const revealEntry = join(root, "wow/native.ts");
 const config = join(root, "tsconfig.json");
@@ -829,6 +829,14 @@ export const ready = true;
     assert.equal(invalid.status, 1, invalid.stderr);
     assert.match(invalid.stderr, /unsupported\.ts:3:1: Class inheritance/u);
     assert.equal(await readFile(original, "utf8"), validOutput, "failed compilation replaced its last output");
+    const lookalike = join(fixtures, "lookalike.ts");
+    // The standalone frontend only trusts the resolved SDK factories, never a lookalike.
+    for (const [factory, args] of [["ok", "() => {}"], ["setmetatable", "{}, {}"], ["createOnUpdateDriver", ""], ["gameButton", '"shop"'], ["railButton", '"bags", "bag"']]) {
+        await writeFile(lookalike, "function " + factory + "(...args: unknown[]) { return args; }\nexport const view = " + factory + "(" + args + ");\n");
+        const rejected = compileFixture(lookalike);
+        assert.equal(rejected.status, 1, factory + " must resolve to the SDK declaration");
+        assert.match(rejected.stderr, /Module initialization requires static data/);
+    }
     const implicit = compileFixture(receiver);
     assert.equal(implicit.status, 1, implicit.stderr);
     assert.match(implicit.stderr, /implicit-self\.ts:1:\d+: Method signatures require an explicit this type/u);
@@ -866,59 +874,63 @@ export const ready = true;
     await rm(clean, { recursive: true, force: true });
 }
 
-// Compile the same entry separately for the historical baseline.
-const ts = load("typescript");
-const { Transpiler } = load("typescript-to-lua");
-const display = { getCurrentDirectory: () => root, getCanonicalFileName: value => value, getNewLine: () => "\n" };
-const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
-    onUnRecoverableConfigFileDiagnostic: error => { throw new Error(ts.formatDiagnostics([error], display)); },
-});
-for (const [file, name] of [
-    [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
-    [reactivityEntry, "reactivity-legacy.lua"],
-    [scheduledEntry, "scheduled-legacy.lua"], [layoutEntry, "layout-legacy.lua"],
-    [kumiLayoutEntry, "kumi-layout-legacy.lua"],
-    [gridEntry, "grid-legacy.lua"], [tokensEntry, "tokens-legacy.lua"],
-    [classesEntry, "classes-legacy.lua"],
-    [decoratedEntry, "decorated-legacy.lua"],
-    [cvarsEntry, "cvars-legacy.lua"],
-    [eventsEntry, "events-legacy.lua"],
-    [startupEntry, "startup-legacy.lua"],
-    [fontEntry, "font-legacy.lua"], [roundingEntry, "rounding-legacy.lua"],
-    [reparentEntry, "reparent-legacy.lua"],
-    [nativeFlowEntry, "legacy-flow.lua"],
-    [placementEntry, "placement-legacy.lua"],
-    [secureStateEntry, "secure-state-legacy.lua"],
-    [surfacesEntry, "surfaces-legacy.lua"],
-    [secureControlsEntry, "secure-controls-legacy.lua"],
-    [specialWindowEntry, "special-window-legacy.lua"],
-    [classColorsEntry, "class-colors-legacy.lua"], [playerMapEntry, "player-map-legacy.lua"],
-    [auraContainerEntry, "aura-container-legacy.lua"], [auraCountdownEntry, "aura-countdown-legacy.lua"],
-    [animationSpecEntry, "animation-spec-legacy.lua"], [animationCycleEntry, "animation-cycle-legacy.lua"], [viewNodesEntry, "view-nodes-legacy.lua"],
-    [nativeViewEntry, "native-view-legacy.lua"], [revealEntry, "reveal-legacy.lua"],
-]) {
-    const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
-        rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
-    };
-    const host = ts.createCompilerHost(luaOptions);
-    if ([decoratedEntry, secureControlsEntry, kumiLayoutEntry].includes(file)) {
-        const original = ts.createProgram([file], luaOptions, host);
-        const readSource = host.readFile;
-        host.readFile = path => {
-            const source = readSource(path);
-            if (source === undefined) return;
-            if (file === decoratedEntry) return transformModuleDeclarations(ts, path, source, { program: original, rejectUnknown: true }) ?? source;
-            if (file === kumiLayoutEntry) return transformJsx(ts, path, source) ?? source;
-            return transformSecureSnippets(ts, path, source, { program: original, isMarkerSymbol: symbol =>
-                symbol?.name === "secureSnippet" && resolve(symbol.valueDeclaration.getSourceFile().fileName) === join(root, "wow/secure-snippet.ts"),
-            }) ?? source;
+// The historical comparison requires a separate typescript-to-lua installation.
+const nativeOnly = process.argv.includes("--native-only");
+if (!nativeOnly) await compileBaseline();
+async function compileBaseline() {
+    const ts = load("typescript");
+    const { Transpiler } = load("typescript-to-lua");
+    const display = { getCurrentDirectory: () => root, getCanonicalFileName: value => value, getNewLine: () => "\n" };
+    const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: error => { throw new Error(ts.formatDiagnostics([error], display)); },
+    });
+    for (const [file, name] of [
+        [entry, "legacy.lua"], [scopeEntry, "scope-legacy.lua"], [collectionEntry, "collections-legacy.lua"],
+        [reactivityEntry, "reactivity-legacy.lua"],
+        [scheduledEntry, "scheduled-legacy.lua"], [layoutEntry, "layout-legacy.lua"],
+        [kumiLayoutEntry, "kumi-layout-legacy.lua"],
+        [gridEntry, "grid-legacy.lua"], [tokensEntry, "tokens-legacy.lua"],
+        [classesEntry, "classes-legacy.lua"],
+        [decoratedEntry, "decorated-legacy.lua"],
+        [cvarsEntry, "cvars-legacy.lua"],
+        [eventsEntry, "events-legacy.lua"],
+        [startupEntry, "startup-legacy.lua"],
+        [fontEntry, "font-legacy.lua"], [roundingEntry, "rounding-legacy.lua"],
+        [reparentEntry, "reparent-legacy.lua"],
+        [nativeFlowEntry, "legacy-flow.lua"],
+        [placementEntry, "placement-legacy.lua"],
+        [secureStateEntry, "secure-state-legacy.lua"],
+        [surfacesEntry, "surfaces-legacy.lua"],
+        [secureControlsEntry, "secure-controls-legacy.lua"],
+        [specialWindowEntry, "special-window-legacy.lua"],
+        [classColorsEntry, "class-colors-legacy.lua"], [playerMapEntry, "player-map-legacy.lua"],
+        [auraContainerEntry, "aura-container-legacy.lua"], [auraCountdownEntry, "aura-countdown-legacy.lua"],
+        [animationSpecEntry, "animation-spec-legacy.lua"], [animationCycleEntry, "animation-cycle-legacy.lua"], [viewNodesEntry, "view-nodes-legacy.lua"],
+        [nativeViewEntry, "native-view-legacy.lua"], [revealEntry, "reveal-legacy.lua"],
+    ]) {
+        const luaOptions = { ...parsed.options, noEmit: false, noImplicitSelf: true,
+            rootDir: root, luaTarget: "5.1", luaBundle: join(output, name), luaBundleEntry: file,
         };
+        const host = ts.createCompilerHost(luaOptions);
+        if ([decoratedEntry, secureControlsEntry, kumiLayoutEntry].includes(file)) {
+            const original = ts.createProgram([file], luaOptions, host);
+            const readSource = host.readFile;
+            host.readFile = path => {
+                const source = readSource(path);
+                if (source === undefined) return;
+                if (file === decoratedEntry) return transformModuleDeclarations(ts, path, source, { program: original, rejectUnknown: true }) ?? source;
+                if (file === kumiLayoutEntry) return transformJsx(ts, path, source) ?? source;
+                return transformSecureSnippets(ts, path, source, { program: original, isMarkerSymbol: symbol =>
+                    symbol?.name === "secureSnippet" && resolve(symbol.valueDeclaration.getSourceFile().fileName) === join(root, "wow/secure-snippet.ts"),
+                }) ?? source;
+            };
+        }
+        const program = ts.createProgram([file], luaOptions, host);
+        const errors = ts.getPreEmitDiagnostics(program);
+        if (errors.length) throw new Error(ts.formatDiagnostics(errors, display));
+        const legacy = new Transpiler().emit({ program });
+        if (legacy.diagnostics.length) throw new Error(ts.formatDiagnostics(legacy.diagnostics, display));
     }
-    const program = ts.createProgram([file], luaOptions, host);
-    const errors = ts.getPreEmitDiagnostics(program);
-    if (errors.length) throw new Error(ts.formatDiagnostics(errors, display));
-    const legacy = new Transpiler().emit({ program });
-    if (legacy.diagnostics.length) throw new Error(ts.formatDiagnostics(legacy.diagnostics, display));
 }
 
 const python = String.raw`
@@ -932,7 +944,7 @@ quantum = 100
 vm = """
 function(addon)
     local frames, regions, writes, reads, notifications, hides = 0, 0, 0, 0, 0, 0
-    local dep, caption, frame = {}, {}, {}
+    local dep, previous, caption, frame = nil, nil, {}, {}
     local shown, text = true, nil
     local host = { CreateFrame = function(kind)
         assert(kind == "Frame")
@@ -955,6 +967,11 @@ function(addon)
         hides = hides + 1
     end
     local function track(value)
+        -- The native signal cell owns its graph links. The historical implementation uses dependency().
+        if dep == nil then
+            assert(type(value) == "table" and value ~= previous)
+            dep = value
+        end
         assert(value == dep)
         reads = reads + 1
     end
@@ -962,7 +979,7 @@ function(addon)
         assert(value == dep)
         notifications = notifications + 1
     end
-    local function dependency() return dep end
+    local function dependency() return {} end
     local function measure(action)
         local instructions = 0
         debug.sethook(function() instructions = instructions + 100 end, "", 100)
@@ -973,6 +990,7 @@ function(addon)
     local panel
     local mounted = measure(function()
         for i = 1, 1000 do
+            previous, dep = dep, nil
             panel = addon.mountStatus(host, "Ready", track, notify, dependency)
         end
     end)
@@ -1290,8 +1308,9 @@ reactive_abi = """
 function(core)
     local queued = {}
     local scheduler = {
-        queue = function(job) queued[job] = true end,
-        cancel = function(job) queued[job] = nil end,
+        frames = {},
+        enqueue = function(task) queued[task] = true end,
+        dequeue = function(task) queued[task] = nil end,
         protect = function(job)
             local success, value = pcall(job)
             if success then return { ok = true, value = value } end
@@ -1302,7 +1321,7 @@ function(core)
         local job = next(queued)
         while job do
             queued[job] = nil
-            assert(job() == nil)
+            assert(job[4](job) == nil)
             job = next(queued)
         end
     end
@@ -1418,7 +1437,8 @@ function(fixture)
     scheduler.queue(canceled)
     scheduler.cancel(canceled)
     drain()
-    assert(frames == 3 and table.concat(trace, "|") == "effect|tick" and #errors == 0)
+    -- A single flush drains the source and its effect before the deferred tick.
+    assert(frames == 2 and table.concat(trace, "|") == "effect|tick" and #errors == 0)
     local runs = 0
     local function repeats()
         runs = runs + 1
@@ -2216,6 +2236,15 @@ function(fixture, runtimeFixture)
         function object:GetScript(name) return self.scripts[name] end
         return object
     end
+    local function displayFrame()
+        local receiver = {}
+        function receiver:SetScript(name, callback) self[name] = callback end
+        function receiver:RegisterEvent(name) self[name] = true; return true end
+        function receiver:UnregisterEvent(name) self[name] = nil end
+        function receiver:IsEventRegistered(name) return self[name] == true end
+        return receiver
+    end
+    _G.CreateFrame = displayFrame
     local parent = frame(nil)
     local root = frame(parent)
     local left, right = frame(root), frame(root)
@@ -2246,6 +2275,7 @@ function(fixture, runtimeFixture)
     hidden.value = true
     settle()
     assert(writes == before)
+    _G.CreateFrame = nil
     _G.GetPhysicalScreenSize, _G.InCombatLockdown = nil, nil
 end
 """
@@ -2371,7 +2401,7 @@ surfaces_abi = """
 function(fixture, runtimeFixture)
     local geometry, paint, textures, mask = 0, 0, {}, nil
     local function texture()
-        local region = { shown = true }
+        local region = { shown = true, points = {} }
         function region:SetAllPoints(owner) self.anchor = owner; geometry = geometry + 1 end
         function region:ClearAllPoints() self.points = {}; geometry = geometry + 1 end
         function region:SetPoint(point, owner, relative, x, y)
@@ -2665,6 +2695,8 @@ function(containerModule, countdown)
         nativeCalls = nativeCalls + 1
         return container
     end
+    function container:ClearAllPoints() assert(self == container) end
+    function container:SetSize(width, height) assert(width == 1 and height == 1) end
     function container:SetPoint(point, holder, second) assert(self == container and point == "TOPLEFT" and holder == parent and second == point) end
     function container:SetFlowLayoutAnchorPoint(point) assert(self == container and point == "TOPLEFT") end
     function container:SetFlowLayoutGrowthDirection(x, y) assert(self == container and x == 1 and y == 2) end
@@ -2677,7 +2709,7 @@ function(containerModule, countdown)
     function container:UpdateAllAuras() refreshed = refreshed + 1 end
     function container:AddAuraGroup(key, value, options)
         assert(self == container and key == "buffs" and value == "HELPFUL" and options.maxFrameCount == 3)
-        assert(options.layout.elementWidth == 20 and options.layout.elementSpacingY == 2 and options.layout.layoutIndex == 1)
+        assert(options.layout.elementWidth == 20 and options.layout.elementSpacing == 2 and options.layout.lineSpacing == 2 and options.layout.layoutIndex == 1)
         groupEnabled, groupLimit = true, options.maxFrameCount
         options.initializeFrame(button)
         options.initializeFrame(button)
@@ -3203,7 +3235,8 @@ assert diamond.third() == 3, "named exports did not preserve the dependency inst
 stylesheet = linked.execute((directory / "stylesheet.lua").read_text(encoding="utf-8")).read()
 assert stylesheet.mode == "wrapper" and stylesheet.included == False and stylesheet.matches
 assert stylesheet.style.opacity == False and stylesheet.style.inset == -2
-assert linked.execute((directory / "wow-native.lua").read_text(encoding="utf-8")).mountNative
+wow = linked.execute((directory / "wow-native.lua").read_text(encoding="utf-8"))
+assert wow.startAddon and wow.useAttachedView and wow.mountNative is None
 reveal_abi = r'''
 function(api)
     local reveal = api.reveal
@@ -3238,7 +3271,9 @@ function(api)
     return pulses * 100
 end
 '''
-for variant in ["legacy", "native"]:
+variants = sys.argv[4:]
+assert "native" in variants
+for variant in variants:
     reveals = []
     for _ in range(3):
         state = LuaRuntime(unpack_returned_tuples=True)
@@ -3315,15 +3350,16 @@ for variant in ["legacy", "native"]:
     assert view_samples[0] == view_samples[1] == view_samples[2]
     report["runs"][variant] = samples
     report["nativeView"][variant] = view_samples
-for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides", "schedulerFrames",
-              "storeFrames", "storeCells", "storeWrites"]:
-    assert report["runs"]["legacy"][0][event] == report["runs"]["native"][0][event]
-for kind in ("manual", "watched"):
-    for event in ("frames", "regions", "coldWrites", "updateWrites"):
-        assert report["nativeView"]["legacy"][0][kind][event] == report["nativeView"]["native"][0][kind][event]
+if "legacy" in variants:
+    for event in ["frames", "regions", "writes", "trackedReads", "notifications", "hides", "schedulerFrames",
+                  "storeFrames", "storeCells", "storeWrites"]:
+        assert report["runs"]["legacy"][0][event] == report["runs"]["native"][0][event]
+    for kind in ("manual", "watched"):
+        for event in ("frames", "regions", "coldWrites", "updateWrites"):
+            assert report["nativeView"]["legacy"][0][kind][event] == report["nativeView"]["native"][0][kind][event]
 print(json.dumps(report, indent=2))
 `;
 const report = check(run("python", ["-I", "-X", "utf8", "-", process.env.KUMI_PYLIBS ?? "", output,
-    join(root, "tests/lua/native-view.lua")], root, python));
+    join(root, "tests/lua/native-view.lua"), ...(nativeOnly ? ["native"] : ["legacy", "native"])], root, python));
 await writeFile(join(output, "report.json"), report);
 process.stdout.write(report);
