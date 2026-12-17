@@ -124,6 +124,8 @@ For each change, Kumi validates the proposed patch against the **committed** val
 
 If storage rejects a valid patch, the store rolls back its persisted fields. The form keeps the attempted values and adds an issue with code `store-write`. The user can retry or discard the draft.
 
+Continue with [JSX components](components.md) to collapse the editor without losing a draft and add a list of recent attempts.
+
 ## Decide when to show errors
 
 The default mode is `onBlur`. `onChange` gives immediate feedback while typing. `onSubmit` waits for a submission attempt before reporting validation errors. In a form with a commit callback, the mode controls feedback timing. Kumi still checks a proposed change before saving it.
