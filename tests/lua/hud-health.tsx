@@ -116,9 +116,20 @@ function exerciseOwner(token: string, event: string, payload?: string) {
     );
     assert(!unit.visible.value, "Owner absent at mount");
     const notify = handlers.get(event)!;
+    assert(notify !== undefined, "Missing owner subscription for " + token);
     loadstring("present, hp = true, 44")();
     notify(event, payload);
-    assert(unit.visible.value && unit.health.value === 44, "Owner event refreshes the sample");
+    const initialHealth = unit.health.value;
+    assert(unit.visible.value && initialHealth === 44, "Owner event refreshes the sample");
+    if (event === "GROUP_ROSTER_UPDATE") {
+        const revision = unit.resetKey.value;
+        notify(event);
+        assert(unit.resetKey.value === revision, "Same member retains its interpolation");
+        loadstring('hp = 72; occupant = "Player-B"')();
+        notify(event);
+        assert(unit.health.value === 72 && unit.resetKey.value !== revision, "Replacement occupant gets a fresh reading");
+        loadstring('occupant = nil')();
+    }
     loadstring("present = false")();
     notify(event, payload);
     assert(!unit.visible.value && unit.maxHealth.value === 1, "Owner removal clears the sample");
@@ -128,6 +139,9 @@ function exerciseOwner(token: string, event: string, payload?: string) {
     assert(!unit.visible.value && handlers.size === 0, "Disposed callback stays inactive");
 }
 
+loadstring('UnitGUID = function() return present and (occupant or "Player-A") or nil end')();
+exerciseOwner("party1", "GROUP_ROSTER_UPDATE");
+exerciseOwner("raid40", "GROUP_ROSTER_UPDATE");
 exerciseOwner("focus", "PLAYER_FOCUS_CHANGED");
 exerciseOwner("pet", "UNIT_PET", "player");
 exerciseOwner("boss1", "INSTANCE_ENCOUNTER_ENGAGE_UNIT");

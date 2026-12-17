@@ -219,6 +219,8 @@ Run `npm run check`, rebuild and reload. Select a wounded unit, switch to a full
 
 ## SDK reference
 
+[Build one addon in nine chapters](docs/course.md) from a checkbox and settings grid to a target, a nameplate, party and raid frames, and a plugin. Each chapter builds as a complete project.
+
 | Task | Guides and examples |
 | --- | --- |
 | Set up an addon | [First launch](docs/getting-started.md) · [Project structure](docs/project-structure.md) · [Configuration](docs/configuration.md) · [Starter source](templates/addon/src/) |
