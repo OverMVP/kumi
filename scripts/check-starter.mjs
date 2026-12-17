@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { findLupa } from "./lupa.mjs";
 
+const python = findLupa();
 const root = fileURLToPath(new URL("../", import.meta.url));
 const area = mkdtempSync(join(tmpdir(), "kumi-starter-"));
 const project = join(area, "KumiCheck");
@@ -23,11 +25,6 @@ function run(command, args, cwd = root) {
 function runNpm(args, cwd) {
     if (!npm) throw new Error("Run this script through npm: npm run check:starter");
     run(process.execPath, [npm, ...args], cwd);
-}
-
-function hasLupa() {
-    const probe = "import sys, os; p = os.environ.get('KUMI_PYLIBS'); p and sys.path.insert(0, p); from lupa.lua51 import LuaRuntime";
-    return spawnSync("python", ["-I", "-c", probe], { stdio: "ignore", windowsHide: true, env: process.env }).status === 0;
 }
 
 const { values } = parseArgs({ args: process.argv.slice(2), options: {
@@ -169,7 +166,6 @@ function checkReadme() {
     assert.deepEqual(samples.map(block => block[1]), ["css", "tsx"]);
     writeFileSync(join(project, "src/modules/target/ui/TargetBadge.module.css"), samples[0][2]);
     writeFileSync(join(project, "src/modules/target/ui/TargetBadge.tsx"), samples[1][2]);
-    const smoke = hasLupa();
     for (const [index, step] of steps.entries()) {
         console.log("README", step.split("\n")[0]);
         const blocks = [...step.matchAll(/^\*\*`([^`\n]+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
@@ -203,15 +199,15 @@ function checkReadme() {
             mkdirSync(destination, { recursive: true });
             runNpm(["run", "link", "--", destination, "--dry-run"], project);
         }
-        if (smoke) run("python", [
+        if (python) run(python, [
             "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"), "--starter-guides",
         ]);
-        if (smoke && index === 0) run("python", [
+        if (python && index === 0) run(python, [
             "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
             "--starter-guides", "--without-playtime", "--reload",
         ]);
     }
-    if (!smoke) console.log("Skipped README Lua smoke runs. Install Python lupa or set KUMI_PYLIBS.");
+    if (!python) console.log("Skipped README Lua smoke runs. Install Python lupa or set KUMI_PYLIBS.");
 }
 
 function devBuild(cache) {
@@ -258,8 +254,7 @@ function checkStarter() {
     if (values.course !== undefined) {
         const every = values.course === "all";
         if (!every && !/^[1-9]$/.test(values.course)) throw new Error("Specify --course 1 through 9 or all");
-        const simulate = hasLupa();
-        if (!simulate) console.log("Skipping Lua interactions. Install Python lupa or set KUMI_PYLIBS.");
+        if (!python) console.log("Skipping Lua interactions. Install Python lupa or set KUMI_PYLIBS.");
         let chapter = 0;
         for (const title of buildCourse(root, project)) {
             chapter++;
@@ -267,7 +262,7 @@ function checkStarter() {
             console.log("Chapter", chapter, title);
             runNpm(["run", "check"], project);
             runNpm(["run", "build", "--", "--target", values.target], project);
-            if (simulate) run("python", ["-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"),
+            if (python) run(python, ["-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"),
                 join(project, "build/addons"), "--course", String(chapter)], project);
             if (!every) break;
         }
@@ -299,7 +294,7 @@ function checkStarter() {
         }
         const host = readFileSync(join(project, "build/addons/KumiCheck/KumiCheck.lua"), "utf8");
         assert.equal(host.includes("Starter registration"), mode === "dev", "Keep diagnostics in dev only");
-        if (hasLupa()) run("python", [
+        if (python) run(python, [
             "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
             ...(values.readme ? ["--starter-guides", "--starter-hud"] : []),
         ]);
