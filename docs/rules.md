@@ -63,7 +63,7 @@ Errors enforce concrete architecture and native contracts. Warnings cover scalar
 | Only `api/` may import WoW access (`api`, `readableApi`, `reveal`, `savedVariablesStorage`, ...) or use game globals such as `CreateFrame`. | Every WoW call lives in one place per feature, easy to find and to replace in tests. |
 | `services/` must not import `model/`, `ui/` or `widgets/`. | Logic does not depend on state or screens. |
 | `model/` must not import `api/`, `ui/` or `widgets/`. | Stores reach the game through services. |
-| Within a feature, the starter blocks runtime imports from `api/` and `services/` in `ui/` and `widgets/`. | Components can share [store actions](modules-and-services.md#a-service) across views. Type-only imports are allowed. |
+| Within a feature, the starter blocks runtime imports from `api/` and `services/` in `ui/` and `widgets/`. Direct `inject()` calls in both UI layers are also blocked. | Capture services in a [model hook](modules-and-services.md#use-a-service-in-a-model-hook) or a registered store. Type-only imports are allowed. |
 | Another feature is imported only through its `<feature>.module.ts`. | Each feature has one public API. |
 | `shared/` must not import `app/` or `modules/`. | Shared code knows nothing about your addon's features. |
 | No deep imports of the Kumi package. Use the `@kumi/*` paths. | Deep imports would skip these rules. |
