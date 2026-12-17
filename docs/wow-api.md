@@ -263,6 +263,8 @@ Use `secureStateHandler` on a JSX frame to host a callback installed through `se
 
 The addon template maps `kumi/ui` and `@kumi/ui` to the same entry point. In an existing project, add either alias to `compilerOptions.paths` alongside `@kumi/wow`, pointing to `./node_modules/@overmvp/kumi/ui/index.ts`.
 
+Party and raid tokens follow `GROUP_ROSTER_UPDATE`. A slot with the same readable GUID keeps its interpolation. A replacement gets a fresh reading even when the group size is unchanged. For a live example, see [party frames](course.md#6-party-frames).
+
 [TargetReadout and CustomHealth](../examples/UnitHealth.tsx) show the same contract at two levels. Supply the `hud`, `bar` and `label` classes from the README to the readout. The vertical variant accepts a separate tall bar class. Each variant forwards the reset key so a target change snaps to the new reading instead of interpolating between two different units.
 
 Call `useUnit` once during component or store setup. Share it with the bar and its labels. `useUnitHealth(unit)` returns the same source with a narrower type. `useUnitHealth("player")` starts a new standalone source on each call. There is no global token cache. Disposing the owning scope removes its event handlers.

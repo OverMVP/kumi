@@ -1,6 +1,10 @@
 import { useEvent } from "./hooks";
 import { nameplateEventUnit } from "./nameplate-host";
 
+export function isRosterUnit(token: string): boolean {
+    return token.startsWith("party") || token.startsWith("raid");
+}
+
 /** Observe changes of occupant without installing a per-frame poll. */
 export function useUnitOwnerChange(
     this: void,
@@ -8,6 +12,10 @@ export function useUnitOwnerChange(
     changed: (this: void) => void,
     removed: (this: void) => void = changed,
 ) {
+    if (isRosterUnit(unit)) {
+        useEvent("GROUP_ROSTER_UPDATE", changed);
+        return;
+    }
     if (unit.startsWith("nameplate")) {
         useEvent("NAME_PLATE_UNIT_ADDED", (token) => {
             if (nameplateEventUnit(token) === unit) changed();
