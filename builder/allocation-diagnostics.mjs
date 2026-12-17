@@ -92,7 +92,7 @@ export function allocationDiagnostics(ts, program, source, packed = param => pac
             if (ts.isTypeNode(node)) return;
             if (ts.isFunctionLike(node)) {
                 if (lifted.has(node)) return visit(node.body);
-                if (node.body) report(node, "003", "A nested function creates a Lua closure. Move stable callbacks outside the hot path.");
+                if (node.body) report(node, "003", "A nested function may create a Lua closure. Check the generated Lua before moving a stable callback.");
                 return;
             }
             if (ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)) {
