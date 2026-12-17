@@ -1,5 +1,5 @@
 -- Run against the starter assembled from the guides by check-starter.mjs.
-local pump, withoutPlaytime = ...
+local pump, withoutPlaytime, hud = ...
 local function find(node, text)
     if not node:IsShown() then return end
     if node._text == text then return node end
@@ -207,3 +207,59 @@ print("Starter plugins: disable, re-entry and undo passed")
 SlashCmdList.KUMI_KUMICHECK("")
 pump(30)
 print("Starter components: draft, disclosure, keyed reorder, visibility and removal passed")
+
+if not hud then return end
+local launcher = assert(Minimap:GetChildren(), "Missing minimap launcher")
+assert(launcher._kind == "Button" and launcher:GetParent() == Minimap, "Anchor the button to the map")
+launcher:Click()
+pump(30)
+assert(find(UIParent, "Greeting panel"), "Left-click should open Settings")
+launcher:_Fire("OnClick", "RightButton")
+pump(30)
+assert(find(UIParent, "Running · Shows how long you have played this session"), "Right-click should open Plugins")
+launcher:Click()
+pump(10)
+assert(find(UIParent, "Greeting panel"), "Return to Settings")
+launcher:Click()
+pump(10)
+assert(not find(UIParent, "Greeting panel"), "A second left-click should close the window")
+print("Launcher: minimap parent, both clicks and close passed")
+
+local slot, toggle, host = button("Debuffs"):GetParent():GetChildren()
+assert(slot:GetAttribute("action") == 1 and slot:GetAttribute("type") == "action")
+local container = assert(host:GetChildren())
+assert(container.owner == "player" and container.filter == "HARMFUL" and container.limit == 3 and container.active)
+toggle:Click()
+pump(10)
+assert(not container.active, "Disable player auras")
+toggle:Click()
+pump(10)
+assert(host:GetChildren() == container and container.active, "Reuse the container when enabling debuffs")
+
+local originalGUID, originalHealth, originalMax = UnitGUID, UnitHealth, UnitHealthMax
+local guid, hp, maximum = "Creature-A", 61, 100
+UnitGUID = function(u) if u == "target" then return guid end return originalGUID(u) end
+UnitHealth = function(u) if u == "target" then return hp end return originalHealth(u) end
+UnitHealthMax = function(u) if u == "target" then return maximum end return originalMax(u) end
+local function findBar(parent)
+    for _, frame in ipairs({parent:GetChildren()}) do
+        if frame._kind == "StatusBar" and frame:GetValue() == hp then return frame end
+        local found = findBar(frame)
+        if found then return found end
+    end
+end
+MOCK_UNITS.target = {}
+MOCK_Fire("PLAYER_TARGET_CHANGED")
+pump(12)
+local bar = assert(findBar(UIParent))
+assert(bar._max == maximum and bar:GetParent():IsShown())
+guid, hp, maximum = "Creature-B", 34, 200
+MOCK_Fire("PLAYER_TARGET_CHANGED")
+pump(12)
+assert(bar:GetValue() == hp and bar._max == maximum, "Refresh both values on target switch")
+MOCK_UNITS.target = nil
+MOCK_Fire("PLAYER_TARGET_CHANGED")
+pump(12)
+assert(not bar:GetParent():IsShown(), "Hide the target HUD when clearing the target")
+UnitGUID, UnitHealth, UnitHealthMax = originalGUID, originalHealth, originalMax
+print("Combat HUD: action attributes, debuffs and target swap passed")

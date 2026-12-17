@@ -2,7 +2,7 @@
 // Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep] [--readme]
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -107,6 +107,38 @@ function checkFirstRun() {
 }
 
 // Apply the documented edits to a clean project. Each step must work before the next one is added.
+function installHudGuides() {
+    const read = file => readFileSync(join(root, file), "utf8").replaceAll("\r", "");
+    const example = name => read("examples/" + name + ".tsx").replace("createElement, ", "");
+    for (const [guide, languages] of [
+        ["minimap", ["css", "tsx", "diff", "diff"]],
+        ["wow-api", ["css", "tsx", "tsx", "diff", "diff"]],
+    ]) {
+        const markdown = read("docs/" + guide + ".md");
+        const blocks = [...markdown.matchAll(/^\*\*\x60(src\/app\/[\w/.]+)\x60\*\*\n\n\x60{3}(ts|tsx|css|diff)\n([^]*?)^\x60{3}/gm)];
+        assert.deepEqual(blocks.map(block => block[2]), languages, guide);
+        for (const [, file, lang, body] of blocks) {
+            if (file.endsWith("/CombatParts.tsx")) assert.equal(body, example("CombatParts"));
+            if (lang === "diff") applyGuideDiff(join(project, file), body);
+            else writeFileSync(join(project, file), body, { flag: "wx" });
+        }
+    }
+    if (values.readme) {
+        const ui = join(project, "src/modules/target/ui");
+        writeFileSync(join(ui, "UnitHealth.tsx"), example("UnitHealth"));
+        writeFileSync(join(ui, "TargetHud.tsx"), [
+            'import { TargetReadout } from "./UnitHealth";',
+            'import styles from "./TargetHud.module.css";',
+            '',
+            'export function TargetHud() {',
+            '    return <TargetReadout styles={styles} />;',
+            '}',
+            '',
+        ].join("\n"));
+    }
+    runNpm(["run", "check"], project);
+}
+
 function checkReadme() {
     checkFirstRun();
     const markdown = readFileSync(join(root, "README.md"), "utf8").replaceAll("\r", "");
@@ -215,19 +247,7 @@ try {
     runNpm(["run", "check"], project);
     run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
     if (values.readme) checkReadme();
-    // Compile the actual launcher sample against the installed package and the generated tsconfig.
-    const launcher = readFileSync(join(root, "docs/minimap.md"), "utf8").split("```tsx")[1].split("```")[0];
-    const sample = join(project, "src/app/LauncherProbe.tsx");
-    writeFileSync(sample, launcher.replace('import { Image, logo, useHudEditor } from "./shared";', [
-        'import { useT } from "@kumi/translate";',
-        'import { v } from "@kumi/validate";',
-        'const logo = "launcher";',
-        'function Image(props: { src: string }) { return <texture src={props.src} />; }',
-        'function useHudEditor() { return { open: () => { v.string().min(1).safeParse(useT()("Open")); } }; }',
-    ].join("\n")));
-    run(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"], project);
-    rmSync(sample);
-    copyFileSync(join(root, "examples/CombatParts.tsx"), join(project, "src/app/CombatParts.tsx"));
+    installHudGuides();
     writeFileSync(join(project, "src/app/FastProbe.module.css"), ".density { width: 40px; -kumi-anchor: top-right -8px 6px; }\n.compact { width: 20px; }\n");
     writeFileSync(join(project, "src/app/FastProbe.tsx"), [
         'import styles from "@kumi/styles/app/FastProbe";',
@@ -237,7 +257,6 @@ try {
         'const pin = sample.props.anchor;',
         'if (!("point" in pin) || pin.point !== "TOPRIGHT" || pin.x !== -8 || pin.y !== -6) throw new Error("CSS anchor axes");',
     ].join("\n"));
-    appendFileSync(join(project, "src/app/main.dev.ts"), '\nimport "./CombatParts";\n');
     appendFileSync(join(project, "src/app/main.ts"), '\nimport "./FastProbe";\n');
     for (const mode of ["dev", "release"]) {
         if (mode === "dev") checkIncrementalBuild();
@@ -249,7 +268,7 @@ try {
     }
     if (hasLupa()) run("python", [
         "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
-        ...(values.readme ? ["--starter-guides"] : []),
+        ...(values.readme ? ["--starter-guides", "--starter-hud"] : []),
     ]);
     else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");
     console.log("Starter check passed.");
