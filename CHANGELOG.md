@@ -1,6 +1,13 @@
 
 # Changelog
 
+## 1.0.1
+
+- Model hooks can capture services with `inject()` during module UI setup. Views, module pages and extensions resolve their own providers. File routes use the window module. See [the working example](docs/modules-and-services.md#use-a-service-in-a-model-hook).
+- The starter checks direct injection in UI and widgets. Existing projects can copy the updated `config/eslint/architecture/module-boundaries.rule.ts` from the starter.
+- The [search guide](docs/search.md) opens a page with `Link` and marks individual fields on selection.
+- The [allocation guide](docs/rules.md#lua-allocation-diagnostics) and closure warning distinguish callback inlining from allocating a result table.
+
 ## 1.0.0
 
 ### Upgrading from 0.10
