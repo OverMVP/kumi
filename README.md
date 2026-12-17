@@ -30,10 +30,10 @@ $env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
 export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
 ```
 
-Create a new addon with [Kumi 1.0.0](https://www.npmjs.com/package/@overmvp/kumi/v/1.0.0). Run the same commands in PowerShell, zsh or Bash.
+Create a new addon with [Kumi 1.0.1](https://www.npmjs.com/package/@overmvp/kumi/v/1.0.1). Run the same commands in PowerShell, zsh or Bash.
 
 ```sh
-npx --yes @overmvp/kumi@1.0.0 init MyAddon
+npx --yes @overmvp/kumi@1.0.1 init MyAddon
 cd MyAddon
 npm install
 ```
