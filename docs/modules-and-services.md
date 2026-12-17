@@ -9,7 +9,9 @@ The starter shows a greeting on **Home** and on the HUD. Both displays need the 
 3. [GreetingService](../templates/addon/src/modules/greeting/services/greeting.service.ts) calls [player.api.ts](../templates/addon/src/modules/greeting/api/player.api.ts) for game data. Its `message` method formats plain arguments and reads no UI state.
 4. The store's computed message feeds both cards. Wave on the HUD, then open Home. Both messages should show the same count.
 
-Use a service for operations or policies that several consumers share. Keep reactive state in a [store](stores.md) and formatting that needs no dependencies in a function.
+The [starter's ESLint rule](../templates/addon/config/eslint/architecture/module-boundaries.rule.ts) keeps runtime imports from a feature's `services/` out of its `ui/` and `widgets/`. A component can still use `import type { GreetingStyle } from "../services/greeting.service"`. For a pure formatter, export a function from a utility file and use it directly.
+
+Service injection has a separate runtime requirement. Kumi resolves `inject(GreetingService)` during setup of a [store](stores.md) listed in the module's `stores`. Capture the service there. Calling `inject` during component setup or in a click handler fails even if you change the lint rule.
 
 ## A module
 
