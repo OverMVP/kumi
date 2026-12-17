@@ -5,7 +5,7 @@ import { ref, runUntracked, type ReadonlyRef } from "../src/reactivity";
 import { useEvent } from "./hooks";
 import { api, isSecret, reveal, type SecretValue } from "./native";
 import { statusBarValue } from "./status-bar";
-import { useUnitOwnerChange } from "./unit-owner";
+import { isRosterUnit, useUnitOwnerChange } from "./unit-owner";
 
 // A target change and UNIT_TARGET can be delivered before the new model has streamed in.
 const portraitRetryDelay = 0.05;
@@ -47,6 +47,7 @@ function reading(value: number | SecretValue<number>, minimum: number, force = f
 /** One scope owns the token and subscriptions. Share its bindings across the entire view. */
 export function useUnit(this: void, token: string, options?: UnitOptions): UnitModel {
     const parent = options?.pollParent;
+    const roster = isRosterUnit(token);
     const scope = currentScope();
     if (scope === undefined) throw new Error("useUnit requires an active scope");
     const parts: UnitParts = { scope, relative: parent !== undefined };
@@ -117,7 +118,7 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
             clear();
             return;
         }
-        bind(parent === undefined ? undefined : reveal(api.UnitGUID(token)));
+        bind(parent === undefined && !roster ? undefined : reveal(api.UnitGUID(token)));
     }
 
     function poll(this: void, now: number, parentVisible: boolean, ownerEvent = false) {
@@ -174,6 +175,13 @@ export function useUnit(this: void, token: string, options?: UnitOptions): UnitM
         clear();
     });
     function ownerChanged(this: void) {
+        if (roster && parent === undefined) {
+            if (!active || !inWorld || !reveal(api.UnitExists(token))) return clear();
+            // Unrelated roster changes must not restart health interpolation.
+            const occupant = reveal(api.UnitGUID(token));
+            if (occupant === undefined || occupant !== guid) bind(occupant);
+            return;
+        }
         // PLAYER_TARGET_CHANGED followed by UNIT_TARGET can resolve to the same relative.
         // Keep its meters current, but only a readable GUID can prove continuity.
         if (parent === undefined || !visible.value) return refresh();
