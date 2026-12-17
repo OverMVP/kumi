@@ -176,6 +176,18 @@ function loadPlugin(id: string): Result<object> {
     return result;
 }
 
+function needsPluginReload(current: PluginHost): boolean {
+    for (let i = 0; i < current.manifest.plugins.length; i++) {
+        const plugin = current.manifest.plugins[i];
+        const state = current.states.get(plugin.id);
+        if (state === undefined) continue;
+        // A demand plugin can start without a reload, but a loaded one cannot unload.
+        const loaded = state.running || state.status.value === "ready" || state.status.value === "error";
+        if (loaded ? !state.enabled.value : plugin.load === "startup" && state.enabled.value) return true;
+    }
+    return false;
+}
+
 function setPluginEnabled(id: string, enabled: boolean, reload: SignalRef<boolean>): Result<void> {
     const current = host;
     const state = current?.states.get(id);
@@ -193,9 +205,7 @@ function setPluginEnabled(id: string, enabled: boolean, reload: SignalRef<boolea
     if (!written.ok) return written;
     state.enabled.value = enabled;
     if (state.status.value === "off" || state.status.value === "waiting") state.status.value = enabled ? "waiting" : "off";
-    // A running plugin stops only after a reload. A startup plugin also starts only after one.
-    const running = state.status.value === "ready" || state.status.value === "error" || state.running;
-    if (running !== enabled && (running || state.manifest.load === "startup")) reload.value = true;
+    reload.value = needsPluginReload(current);
     return ok(undefined);
 }
 

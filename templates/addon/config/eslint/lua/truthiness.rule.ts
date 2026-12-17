@@ -16,6 +16,19 @@ export default createRule({
         function emptyCapable(node: TSESTree.Node): boolean {
             if (node.type === "MemberExpression") {
                 const name = memberName(node);
+                if (name === "value" && node.object.type === "Identifier") {
+                    const initial = analysis.initializer(node.object);
+                    if (initial?.type !== "CallExpression" || !analysis.isSdk(initial.callee, "@kumi/state", "ref"))
+                        return false;
+                    const first = initial.arguments[0];
+                    if (!first) return false;
+                    const value = analysis.constant(first);
+                    const flags = analysis.type(node).flags;
+                    return (
+                        (value === "" && (flags & ts.TypeFlags.String) !== 0) ||
+                        (value === 0 && (flags & ts.TypeFlags.Number) !== 0)
+                    );
+                }
                 if (name !== "length" && name !== "size") return false;
                 const declaration = analysis.symbol(node.property)?.declarations?.[0];
                 if (
