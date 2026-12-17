@@ -60,6 +60,7 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     let mut compile_assets = None;
     let mut compile_output = None;
     let mut compile_fragments = false;
+    let mut additional_entries = Vec::new();
     let mut compile_plugin = None;
     let mut native_emission = false;
     let mut native_ir = None;
@@ -94,6 +95,11 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
             }
             "--addon-link" => compile_link = Some(args.next().ok_or_else(value)?),
             "--addon-fragments" => compile_fragments = true,
+            "--addon-chunk" => {
+                let source = args.next().ok_or_else(value)?;
+                let target = args.next().ok_or_else(value)?;
+                additional_entries.push((source, target));
+            }
             "--compile-output" => {
                 compile_output = Some(PathBuf::from(args.next().ok_or_else(value)?))
             }
@@ -191,6 +197,11 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
     if image_input_tga {
         return Err("--image-input-tga requires the image command".into());
     }
+    if !additional_entries.is_empty()
+        && (!compile_fragments || compile_plugin.is_some() || compile_test)
+    {
+        return Err("--addon-chunk requires a linked addon fragment build".into());
+    }
     if let Some(input) = compile_source {
         if compile_link
             .as_ref()
@@ -234,6 +245,12 @@ fn build() -> Result<bool, Box<dyn std::error::Error>> {
                 assets: assets.as_deref(),
                 plugin: compile_plugin,
                 fragments: compile_fragments,
+                chunks: additional_entries
+                    .into_iter()
+                    .map(|(entry, target)| {
+                        Ok((absolute(workspace.join(entry))?, workspace.join(target)))
+                    })
+                    .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?,
             },
         )?;
         return Ok(true);

@@ -22,6 +22,8 @@ Run `check:starter` separately from native fixture runs on Windows since both ca
 
 ## Write a Lua fixture
 
+For JSX changes run `npm run test:performance`. Use `jsx-rows.tsx` for element setup, `jsx-mounted.tsx` for native region counts and lifetime, `jsx-bindings.tsx` for branch changes and getter order, and `hud-parts.tsx` for the cost of fresh labels versus an existing FontString. Keep idle, update, rebind and disposal separate from mount. Report allocation figures separately from live frame times.
+
 Create `tests/lua/<topic>.ts`. The runner compiles it with `kumi-pack --test-entry` and runs it with `("KumiTest", {})` as the addon varargs.
 
 ```ts

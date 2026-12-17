@@ -1,4 +1,5 @@
 import { createFrameScheduler, type FrameDriver, type FrameStep } from "../../src/frame-scheduler";
+import { ref } from "../../src/reactivity";
 import { createRuntime } from "../../src/runtime";
 import { fail, ok, type Protect } from "../../src/result";
 import { createScheduler, type Job } from "../../src/scheduler";
@@ -8,6 +9,21 @@ declare function collectgarbage(this: void, action: "collect" | "stop" | "restar
 
 function check(condition: unknown, message: string) {
     if (!condition) throw new Error(message);
+}
+
+function checkNestedTeardown() {
+    const owner = createRuntime(() => () => {}).scope();
+    const source = ref(0);
+    const order: string[] = [];
+    const nested = owner.fork();
+    const watcher = owner.watchEffect(() => { order.push("parent" + source.value); });
+    const childWatcher = nested.watchEffect(() => { order.push("child" + source.value); });
+    check(watcher.ok && childWatcher.ok, "Both scopes are subscribed");
+    nested.onDispose(() => { source.value = 1; order.push("child cleanup"); });
+    owner.onDispose(() => { order.push("parent cleanup"); });
+    check(owner.dispose().ok && owner.dispose().ok, "Disposal is idempotent");
+    check(order.join(",") === "parent0,child0,child cleanup,parent cleanup",
+        "Stop parent observers before a child cleanup mutates shared state");
 }
 
 function checkScopeDisposal() {
@@ -27,6 +43,59 @@ function checkScopeDisposal() {
     const closed = parent.dispose();
     check(!closed.ok && closed.reason === "child cleanup failed", "A parent reports a returned child cleanup failure");
     check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
+}
+
+function checkPendingDisposal() {
+    let pending: FrameStep | undefined;
+    const driver: FrameDriver = {
+        start: step => {
+            pending = step;
+            return () => { if (pending === step) pending = undefined; };
+        },
+    };
+    const runtime = createRuntime(() => () => {}, undefined, undefined, { driver });
+    const signal = ref(0);
+    let writes = 0;
+    function open() {
+        const scope = runtime.scope();
+        scope.watch(() => signal.value, value => { writes += value; });
+        return scope;
+    }
+    const first = open();
+    const second = open();
+    signal.value = 1;
+    check(pending !== undefined, "A draw is due");
+    first.dispose();
+    check(pending !== undefined, "Do not cancel another view's draw");
+    second.dispose();
+    check(pending === undefined && runtime.frameJobs.step(true) === 0, "Cancel an empty flush on disposal");
+    const third = open();
+    signal.value = 2;
+    runtime.frameJobs.step(true);
+    check(writes === 2, "A new owner can still request a draw");
+    let ticks = 0;
+    signal.value = 3;
+    runtime.nextTick(() => { ticks++; });
+    third.dispose();
+    runtime.frameJobs.step(true);
+    check(ticks === 1 && writes === 2, "Release nextTick even when the last draw is cancelled");
+}
+
+function checkNamedScopeTicks() {
+    const labels: string[] = [];
+    const driver: FrameDriver = { start: () => () => {}, nowMs: () => 0, onJob: label => { labels.push(label); } };
+    const runtime = createRuntime(() => () => {}, undefined, undefined, { driver });
+    const owner = runtime.scope();
+    const child = owner.fork();
+    let runs = 0;
+    owner.nextTick(() => { runs++; }, "Next tick / owner");
+    child.nextTick(() => { runs += 10; }, "Next tick / child");
+    owner.nextTick(() => { runs++; });
+    child.dispose();
+    runtime.frameJobs.step();
+    check(runs === 2 && labels.join(",") === "Next tick / owner,Next tick / child,Next tick",
+        "Scoped callbacks retain their labels and order while disposal still suppresses execution");
+    owner.dispose();
 }
 
 function checkScopeOwnership() {
@@ -187,10 +256,16 @@ function checkExpensiveReactiveBatch(cascade: boolean) {
     let now = 0;
     let finished = false;
     const order: number[] = [];
-    const scheduler = createScheduler(() => () => {}, undefined, undefined, {
-        maxJobs: 512,
-        driver: { start: () => () => {}, nowMs: () => now, inCombat: () => true },
-    });
+    let visited = 0;
+    let named = 0;
+    const driver: FrameDriver = {
+        start: () => () => {}, nowMs: () => now, inCombat: () => true,
+        onJob: label => {
+            if (label === "Reactive flush") visited += driver.reactiveSteps ?? 0;
+            if (label === "Next tick / after batch") named++;
+        },
+    };
+    const scheduler = createScheduler(() => () => {}, undefined, undefined, { maxJobs: 512, driver });
     const queueBatch = () => {
         for (let index = 0; index < 24; index++) scheduler.queue(() => {
             order.push(index);
@@ -199,12 +274,13 @@ function checkExpensiveReactiveBatch(cascade: boolean) {
     };
     if (cascade) scheduler.queue(queueBatch);
     else queueBatch();
-    scheduler.nextTick(() => { finished = true; });
+    scheduler.nextTick(() => { finished = true; }, "Next tick / after batch");
     scheduler.frames.step();
     check(order.length === 8 && now === 2 && !finished, "Expensive bindings yield at the combat budget");
     for (let frame = 0; frame < 4; frame++) scheduler.frames.step();
     check(finished && order.length === 24 && order.every((value, index) => value === index),
         "A sliced batch preserves update order and releases nextTick after the last binding");
+    check(named === 1 && visited === (cascade ? 25 : 24), "Each slice counts only its own steps and the named callback runs once");
 }
 
 function checkSteadyDerivedLoad() {
@@ -516,7 +592,10 @@ function checkFaultyFrameObservers() {
     check(completed === 3, "The scheduler still queues a new reactive flush");
 }
 
+checkNestedTeardown();
+checkPendingDisposal();
 checkScopeDisposal();
+checkNamedScopeTicks();
 checkScopeOwnership();
 checkRetainedJobs();
 checkDriverKeepAlive();

@@ -71,12 +71,56 @@ local function byteIncludes(value, needle, offset)
     if offset ~= nil and offset < 0 then start = 0 end
     return value:find(needle, start + 1, true) ~= nil
 end
+-- ECMAScript whitespace. Match whole UTF-8 sequences, never individual
+-- continuation bytes (for example 0xBF at the end of Cyrillic п).
+local function spaceWidth(value, at)
+    local a = value:byte(at)
+    if a == 32 or (a >= 9 and a <= 13) then return 1 end
+    if a < 194 then return 0 end
+    local b, c = value:byte(at + 1, at + 2)
+    if a == 194 and b == 160 then return 2 end
+    if a == 226 then
+        if b == 128 and c and (c >= 128 and c <= 138 or c == 168 or c == 169 or c == 175) then return 3 end
+        if b == 129 and c == 159 then return 3 end
+    elseif a == 239 and b == 187 and c == 191
+        or a == 225 and b == 154 and c == 128
+        or a == 227 and b == 128 and c == 128 then
+        return 3
+    end
+    return 0
+end
+
+local function trimEdges(value, left)
+    local first, last = 1, #value
+    if left then
+        while first <= last do
+            local width = spaceWidth(value, first)
+            if width == 0 then break end
+            first = first + width
+        end
+    end
+    while first <= last do
+        local at = last
+        local byte = value:byte(at)
+        if byte >= 128 and byte < 192 then
+            if at == first then break end
+            at = at - 1
+            byte = value:byte(at)
+            if byte >= 128 and byte < 192 and at > first then at = at - 1 end
+        end
+        if spaceWidth(value, at) ~= last - at + 1 then break end
+        last = at - 1
+    end
+    if first == 1 and last == #value then return value end
+    return value:sub(first, last)
+end
+
 local function byteTrim(value)
-    return (value:match("^%s*(.-)%s*$"))
+    return trimEdges(value, true)
 end
 
 local function byteTrimEnd(value)
-    return (value:match("^(.-)[%s\194\160\239\187\191]*$"))
+    return trimEdges(value, false)
 end
 
 local function byteRepeat(value, count)

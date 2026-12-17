@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import type { RuntimeScope } from "../src/runtime";
 import { ownedMap } from "../src/owned-collections";
 import { fail, type Failure } from "../src/result";
@@ -33,6 +34,7 @@ interface Track<Key> {
     readonly to: RGBA;
     readonly drawn: RGBA;
     readonly sample: RGBA;
+    tick(this: void): boolean | Failure;
     duration: number;
     ease: Ease;
     elapsed: number;
@@ -58,19 +60,46 @@ function finite(color: Color) {
 /** Interpolate ordinary RGBA channels on the scope's existing frame budget. */
 export function createColorTransitions<Key extends object>(this: void, scope: RuntimeScope,
     options: ColorTransitionOptions<Key>): ColorTransitions<Key> {
+    return colorDriver(scope, options, false);
+}
+
+/** @internal CSS owns one target for the entire scope and can reuse its private buffers. */
+export function createStyleTransitions<Key extends object>(this: void, scope: RuntimeScope,
+    options: ColorTransitionOptions<Key>): ColorTransitions<Key> {
+    return colorDriver(scope, options, true);
+}
+
+function colorDriver<Key extends object>(scope: RuntimeScope, options: ColorTransitionOptions<Key>, reuse: boolean): ColorTransitions<Key> {
     const { now, maxStep, paint } = options;
-    const { frameJobs } = scope;
+    const frameJobs = hostFrames(scope);
     const active = ownedMap<Key, Track<Key>>();
     let painting: Track<Key> | undefined;
-    const job = { lane: "normal", label: "Color transition" } as const;
+    let spare: Track<Key> | undefined;
+    const job = { lane: "normal", label: "Color transition", retain: reuse } as const;
+
+    function runningTrack(key: Key) {
+        const track = active.get(key);
+        return track === spare ? undefined : track;
+    }
 
     function retire(track: Track<Key>) {
         if (active.get(track.key) === track) active.delete(track.key);
         frameJobs.cancel(track);
     }
 
+    // Keep callbacks stable across samples. The protected calls return void on success
+    // so the runtime can reuse its shared result instead of boxing every timestamp.
+    let timestamp = 0;
+    function readTime() { timestamp = now(); }
+    let paintKey: Key | undefined;
+    let paintValue: Color | undefined;
+    function write() { return paint(paintKey!, paintValue!); }
     function draw(key: Key, value: Color): Failure | undefined {
-        const written = scope.protect(() => paint(key, value));
+        paintKey = key;
+        paintValue = value;
+        const written = scope.protect(write);
+        paintKey = undefined;
+        paintValue = undefined;
         return written.ok ? written.value ?? undefined : written;
     }
 
@@ -79,8 +108,17 @@ export function createColorTransitions<Key extends object>(this: void, scope: Ru
         track.elapsed += Math.min(elapsed, maxStep);
         const progress = Math.min(1, track.elapsed / track.duration);
         if (progress === 1) {
-            retire(track);
-            return draw(track.key, track.to);
+            if (!reuse || spare) {
+                retire(track);
+                return draw(track.key, track.to);
+            }
+            // CSS keeps a single idle slot. Never recycle it during a nested paint.
+            spare = track;
+            const previous = painting;
+            painting = track;
+            const failure = draw(track.key, track.to);
+            painting = previous;
+            return failure;
         }
         const eased = easeProgress(track.ease, progress);
         for (let index = 0; index < 4; index++) {
@@ -101,51 +139,76 @@ export function createColorTransitions<Key extends object>(this: void, scope: Ru
         if (!Number.isFinite(maxStep) || maxStep <= 0) return fail("Color transition maximum step must be positive and finite");
         if (!Number.isFinite(duration) || duration < 0) return fail("Color transition duration must be nonnegative and finite");
         if (!finite(from) || !finite(to)) return fail("Color transition channels must be finite");
-        const current = active.get(key);
+        const current = runningTrack(key);
         if (duration === 0) {
             if (current !== undefined) retire(current);
             return draw(key, to);
         }
         if (current !== undefined && same(current.to, to)) return;
-        const time = scope.protect(now);
+        const time = scope.protect(readTime);
         if (!time.ok) return time;
-        if (!Number.isFinite(time.value)) return fail("Color transition clock must be finite");
+        const started = timestamp;
+        if (!Number.isFinite(started)) return fail("Color transition clock must be finite");
         if (current !== undefined && current !== painting) {
             copy(current.from, current.drawn);
             copy(current.to, to);
             current.duration = duration;
             current.ease = ease;
             current.elapsed = 0;
-            current.lastFrame = time.value;
+            current.lastFrame = started;
             return;
         }
 
         const source = current?.drawn ?? from;
         if (current !== undefined) retire(current);
         if (same(source, to)) return draw(key, to);
+        if (spare !== undefined && spare === painting && spare.key === key) {
+            retire(spare);
+            spare = undefined;
+        }
+        if (spare !== undefined && spare.key === key) {
+            const ready = spare;
+            spare = undefined;
+            copy(ready.from, source);
+            copy(ready.drawn, source);
+            copy(ready.to, to);
+            ready.duration = duration;
+            ready.ease = ease;
+            ready.elapsed = 0;
+            ready.lastFrame = started;
+            frameJobs.queue(ready, ready.tick, job);
+            return;
+        }
+        const track = makeTrack(key, source, to, duration, ease, started);
+        active.set(key, track);
+        frameJobs.queue(track, track.tick, job);
+    }
+
+    function makeTrack(key: Key, source: Color, to: Color, duration: number, ease: Ease, started: number) {
         const track: Track<Key> = {
             key, from: [...source], to: [...to], drawn: [...source], sample: [...source],
-            duration, ease, elapsed: 0, lastFrame: time.value,
+            duration, ease, elapsed: 0, lastFrame: started, tick,
         };
-        active.set(key, track);
-        frameJobs.queue(track, () => {
-            const time = scope.protect(now);
+        function tick(this: void): boolean | Failure {
+            if (spare === track) return false;
+            const time = scope.protect(readTime);
             if (!time.ok) {
                 retire(track);
                 return time;
             }
-            const elapsed = time.value - track.lastFrame;
+            const elapsed = timestamp - track.lastFrame;
             if (!Number.isFinite(elapsed) || elapsed < 0) {
                 retire(track);
                 return fail("Color transition clock must advance by a finite interval");
             }
-            track.lastFrame = time.value;
-            return step(track, elapsed) ?? (active.get(key) === track);
-        }, job);
+            track.lastFrame = timestamp;
+            return step(track, elapsed) ?? (runningTrack(key) === track);
+        }
+        return track;
     }
 
     function finish(key: Key) {
-        const track = active.get(key);
+        const track = runningTrack(key);
         if (track === undefined) return;
         retire(track);
         return draw(key, track.to);
@@ -153,19 +216,20 @@ export function createColorTransitions<Key extends object>(this: void, scope: Ru
 
     scope.onDispose(() => {
         for (const [, track] of active) frameJobs.cancel(track);
+        spare = undefined;
         active.clear();
     });
 
     return {
         start,
         retarget: (key, to) => {
-            const track = active.get(key);
+            const track = runningTrack(key);
             if (track !== undefined) return start(key, track.drawn, to, track.duration, track.ease);
         },
-        running: key => active.has(key),
-        current: key => active.get(key)?.drawn,
+        running: key => runningTrack(key) !== undefined,
+        current: key => runningTrack(key)?.drawn,
         cancel: key => {
-            const track = active.get(key);
+            const track = runningTrack(key);
             if (track !== undefined) retire(track);
         },
         finish,
@@ -177,7 +241,7 @@ export function createColorTransitions<Key extends object>(this: void, scope: Ru
             }
             return failure;
         },
-        count: () => active.size,
+        count: () => active.size - (spare ? 1 : 0),
         advance: elapsed => {
             if (!Number.isFinite(elapsed) || elapsed < 0) return fail("Color transition interval must be nonnegative and finite");
             let failure: Failure | undefined;
@@ -185,7 +249,7 @@ export function createColorTransitions<Key extends object>(this: void, scope: Ru
             if (!time.ok) return time;
             if (!Number.isFinite(time.value)) return fail("Color transition clock must be finite");
             for (const track of [...active.values()]) {
-                if (active.get(track.key) !== track) continue;
+                if (runningTrack(track.key) !== track) continue;
                 track.lastFrame = time.value;
                 const result = step(track, elapsed);
                 failure ??= result;

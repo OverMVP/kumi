@@ -1,62 +1,38 @@
 # Modules and services
 
-A **module** describes one feature: what it provides, what it needs, what it shows and what it shares. A **service** is a class with the feature's logic. Kumi creates services for you and passes each one what it needs. This is called dependency injection.
+The starter shows a greeting on **Home** and on the HUD. Both displays need the same player, message and wave count. Follow one click through the existing files, then use the same structure for another feature.
 
 ## A service
 
-```ts
-import { Injectable } from "@kumi/core";
-import { readMoney, readPlayerName } from "../api/player.api";
+1. **Wave** in [GreetingHud.tsx](../templates/addon/src/modules/greeting/widgets/GreetingHud.tsx) calls `greeting.wave`.
+2. The [store](../templates/addon/src/modules/greeting/model/greeting.store.ts) captures `inject(GreetingService)` during setup. Its action asks the service to perform the emote. A failed request sets the notice without incrementing the count.
+3. [GreetingService](../templates/addon/src/modules/greeting/services/greeting.service.ts) calls [player.api.ts](../templates/addon/src/modules/greeting/api/player.api.ts) for game data. Its `message` method formats plain arguments and reads no UI state.
+4. The store's computed message feeds both cards. Wave on the HUD, then open Home. Both messages should show the same count.
 
-@Injectable()
-export class GreetingService {
-    player() {
-        return { name: readPlayerName() ?? "adventurer" };
-    }
-
-    money() {
-        return readMoney();
-    }
-}
-```
-
-A service is plain logic. It calls the feature's `api/` functions for WoW data and never touches stores or UI.
-
-A service can ask for other services in its constructor:
-
-```ts
-@Injectable()
-export class LootService {
-    constructor(private readonly prices: PriceService) {}
-}
-```
-
-When the dependency is a token instead of a class, name it with `@Inject`:
-
-```ts
-import { Inject, Injectable, moduleScope, type RuntimeScope } from "@kumi/core";
-import { moduleEvents, type EventApi } from "@kumi/wow";
-
-@Injectable()
-export class CombatLog {
-    constructor(
-        @Inject(moduleEvents) private readonly events: EventApi,
-        @Inject(moduleScope) private readonly scope: RuntimeScope,
-    ) {}
-}
-```
+Use a service for operations or policies that several consumers share. Keep reactive state in a [store](stores.md) and formatting that needs no dependencies in a function.
 
 ## A module
 
+This is the original starter file. If you have already added a counter or Find, keep their registrations.
+
+**`src/modules/greeting/greeting.module.ts`**
+
 ```ts
 import { Module, ModuleType, type ModuleMetadata } from "@kumi/core";
+import { useGreetingStore } from "./model/greeting.store";
+import { GreetingService } from "./services/greeting.service";
+import { GreetingHud } from "./widgets/GreetingHud";
+
+// The module file is the feature's public API: what it provides, owns, shows and exports.
+export { useGreetingStore } from "./model/greeting.store";
+export { GreetingOverview } from "./widgets/GreetingOverview";
+export { GreetingSettings } from "./widgets/GreetingSettings";
 
 const metadata = {
     id: "greeting",
-    imports: [],                       // modules this one needs
-    providers: [GreetingService],      // services it creates
-    stores: [useGreetingStore],        // stores it owns
-    views: [GreetingHud],              // components shown on screen while it runs
+    providers: [GreetingService],
+    stores: [useGreetingStore],
+    views: [GreetingHud],
     exports: { greeting: GreetingService },
 } as const satisfies ModuleMetadata;
 
@@ -64,21 +40,7 @@ const metadata = {
 export class GreetingModule extends ModuleType<typeof metadata> {}
 ```
 
-`ModuleMetadata` requires `id`, `providers` and `exports`. Use `providers: []` and `exports: {}` when they are empty. All other fields are optional. Give modules that export services a named manifest so `ModuleType<typeof metadata>` exposes their types.
-
-For a module with no exported services, pass the object directly to the decorator:
-
-```ts
-import { Module, ModuleType } from "@kumi/core";
-
-@Module({
-    id: "greetingHud",
-    providers: [],
-    views: [GreetingHud],
-    exports: {},
-})
-export class GreetingHudModule extends ModuleType {}
-```
+There are two export lists. TypeScript exports let a route import `GreetingSettings` through the module's public entry. The metadata's `exports` make a service available for injection by importing modules. `ModuleType<typeof metadata>` carries those service types to consumers. A module with no exported services can use `ModuleType` directly.
 
 | Field | Meaning |
 | --- | --- |
@@ -93,18 +55,24 @@ export class GreetingHudModule extends ModuleType {}
 | `extensions` | Components this module adds to an extension point, such as a panel footer. |
 | `exports` | Services other modules may use. |
 
-Kumi starts modules in import order when the player logs in, and stops them when the addon stops.
+Import the provider's module wherever its services are required. Resolving the same dependency through multiple imports shares its active instance. Registering the provider class again in another module changes ownership. For example, when Home and the HUD share a wave count, both call the same store. Neither page has to construct a service.
+
+## Lifecycle
+
+Providers can request other services through constructor parameters. For values with no class identity, create a stable `serviceToken` once and use that same token in a factory provider and the consumer's `@Inject` decorator. Declare the factory's inputs in its `inject` list, in argument order.
+
+| Work | Owner |
+| --- | --- |
+| Initialize a service or reject startup | `onModuleInit` can report a failed result. Clean up partial initialization in `onModuleDestroy`. |
+| Listen for game events throughout the module's life | An `@OnEvent` method on an `@Injectable()` provider. Kumi releases subscriptions on teardown. |
+| Update a store from game events | Call `useEvent` in setup as the greeting store does for money and player level. |
+| Run only while a page is active | Register [page activation](windows-and-pages.md#page-activation) in the routed component. |
+
+A second request for the same running module should preserve the store and its subscriptions. A second page owner claiming an existing path is an error. When debugging a duplicate update, first check whether both a service and a component subscribe to the same event.
 
 ## Updating a visual HUD during combat
 
-```ts
-const metadata = {
-    id: "cast-bar-hud",
-    providers: [],
-    views: [{ component: CastBarHud, strata: "LOW", combatUpdates: true }],
-    exports: {},
-} as const;
-```
+The [target HUD](../README.md#target-health-hud) declares a visual view with `combatUpdates: true`.
 
 Use `combatUpdates: true` on a view that only updates its own unprotected visuals, such as a cast bar's visibility, text, textures and progress. Kumi rejects secure JSX, native slots, portals and host-supplied frame factories in that subtree. Before running update jobs in combat it checks that the mounted root still has a readable, unprotected state.
 
@@ -112,72 +80,17 @@ Mounting, disposal and the `replaces` callbacks wait until combat ends. Leave se
 
 ## Replacing a Blizzard frame
 
-Declare the replacement in the same module as its view. Export named callbacks from the feature's WoW adapter.
-
-```ts
-const metadata = {
-    id: "player-frame",
-    providers: [],
-    exports: {},
-    views: [PlayerFrameHud],
-    replaces: [{ disable: disableBlizzardPlayerFrame, restore: restoreBlizzardPlayerFrame }],
-} as const;
-```
+Use one owner for each replacement. Keep the two callbacks, `disable` and `restore`, in the feature's adapter and list the pair in the same module's `replaces` as its view. Capture only the state the adapter changes. Restoring a native frame should reverse those changes even if the disable step failed halfway. Avoid calling an unrelated Blizzard refresh during restoration.
 
 Kumi mounts the declared views before calling `disable`. For `feature: true` modules, this starts when the feature is enabled. On unload or failed takeover, Kumi calls `restore` in reverse order for every attempted adapter, then disposes the views. These operations wait until combat ends when needed. Stopping a pending mount leaves the Blizzard frame untouched. If a restore fails, Kumi reports the failure, retains the current views and retries the failed adapters before the next takeover by that module.
 
-In `disable`, capture the original visibility and subscriptions for the particular frame, including every unit filter, then hide it and unregister all its events. In `restore`, use that snapshot directly. Restoration may run after the feature's services and subscriptions have stopped. It must be safe after a partial disable or a prior failed restore. A target-specific Blizzard reset can restore subscriptions where the client provides one. Both callbacks are synchronous and can return `Result<void>` to report a failure.
-
-Each Blizzard frame must have one replacement owner. Assign shared event drivers to the module that takes over their full responsibility.
-
-## Lifecycle
-
-A service can run code when its module starts or stops:
-
-```ts
-@Injectable()
-export class Announcer {
-    onModuleInit() { /* the module started */ }
-    onModuleDestroy() { /* the module stopped */ }
-}
-```
-
-## Reacting to WoW events in a service
-
-```ts
-import { OnEvent } from "@kumi/wow";
-
-@Injectable()
-export class ZoneWatcher {
-    @OnEvent("ZONE_CHANGED_NEW_AREA")
-    zoneChanged() { /* ... */ }
-}
-```
-
-Kumi subscribes while the module runs and unsubscribes when it stops. In stores and components, use the `useEvent` hook instead. See [Reactivity and hooks](reactivity-and-hooks.md).
-
-## Values that are not classes
-
-Use `serviceToken` and a provider object for a value created by a function:
-
-```ts
-export const Clock = serviceToken<{ now(this: void): number }>("my-addon/clock");
-
-function createClock(this: void) {
-    return { now: () => readGameTime() };
-}
-
-const metadata = {
-    id: "clock",
-    providers: [{ provide: Clock, inject: [], useFactory: createClock }],
-    exports: { clock: Clock },
-} as const;
-```
-
 ## Starting the addon
 
+The starter already provides the entry point. Keep one call for the whole application.
+
+**`src/app/main.ts`**
+
 ```ts
-// src/app/main.ts
 import { startAddon } from "@kumi/wow";
 import { AppModule } from "./app.module";
 import { theme } from "./theme";
@@ -185,4 +98,6 @@ import { theme } from "./theme";
 export const addon = startAddon(AppModule, { theme });
 ```
 
-The root module imports the features. Plugins are not imported: Kumi starts them itself. See [Plugins](plugins.md).
+The [root module](../templates/addon/src/app/app.module.ts) imports the greeting feature and declares the [settings window](windows-and-pages.md). [Plugins](plugins.md) start through the addon manifest. Importing them from the root would make an optional feature a required dependency.
+
+`startAddon` reports startup failures through its result. On success, `addon.value.activation.value` holds the root module result once activation finishes. `prepare` runs before the first module view mounts. `onReady` runs after startup with the phase `"login"` or `"immediate"` when loaded after login. Keep page-specific work in the page so it can stop earlier.

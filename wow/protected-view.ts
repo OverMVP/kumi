@@ -1,5 +1,8 @@
+import { hostFrames } from "../src/frame-scheduler";
 import type { UIElement } from "../src/elements";
+import { devBuild } from "../src/dev-build";
 import type { FrameDriver } from "../src/frame-scheduler";
+import { startupFrames } from "../src/startup";
 import { ownedMap, type OwnedRecord } from "../src/owned-collections";
 import { devViewTiming } from "./dev-mark";
 import { ref, type ReadonlyRef } from "../src/reactivity";
@@ -40,7 +43,9 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     const pixel = ref(physicalPixel(api.UIParent as Frame));
     const key = {};
     // The view's host job comes back with every update burst: keep its entry in the host queue.
-    const updateJob = { label, retain: true };
+    const frames = hostFrames(owner);
+    const parent = startupFrames(frames);
+    const updateJob = { label, retain: true, scheduling: owner.scheduling, startup: undefined as typeof parent | undefined };
     let measure = false;
     let flush = false;
     let refreshingInCombat = false;
@@ -53,16 +58,17 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
 
     // The driver's callbacks are shared by every start, so an update burst after an idle period allocates nothing.
     let cancelWait: (() => void) | undefined;
-    const enqueue = () => { if (owner.isActive()) owner.frameJobs.queue(key, drive, updateJob); };
+    const enqueue = () => { if (owner.isActive()) frames.queue(key, drive, updateJob); };
     const cancelDrive = () => {
         const waiting = cancelWait;
         cancelWait = undefined;
         if (waiting !== undefined) waiting();
-        owner.frameJobs.cancel(key);
+        frames.cancel(key);
     };
     const driver: FrameDriver = {
+        batchHost: frames.batchHost ?? frames,
         nowMs: frameTiming.nowMs,
-        remainingMs: owner.frameJobs.remainingMs,
+        remainingMs: frames.remainingMs,
         start: (_step, delay) => {
             if (delay > 0) cancelWait = clock(delay, enqueue);
             else enqueue();
@@ -72,20 +78,13 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     // The view's own scheduler runs inside one host job, with the host's per-frame limits.
     const runtime = createRuntime(clock, report, protect, {
         ...host.frameLimits as OwnedRecord<typeof host.frameLimits>, driver, computedEquals: secretSafeEquals,
+        scheduling: owner.scheduling,
     });
+    const child = startupFrames(runtime.frameJobs);
+    updateJob.startup = child;
 
     let profileInner: FrameDriver["onJob"];
-    function innerProfiler() {
-        const names = ownedMap<string, string>();
-        return (job: string, ms: number) => {
-            let name = names.get(job);
-            if (name === undefined) {
-                name = label + " / " + job;
-                names.set(job, name);
-            }
-            devViewTiming()?.(name, ms);
-        };
-    }
+
 
     function refreshMounted(mounted: Mount) {
         if (measure) {
@@ -94,8 +93,23 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         }
         const urgent = flush;
         flush = false;
-        driver.onJob = devViewTiming() === undefined ? undefined : (profileInner ??= innerProfiler());
-        runtime.frameJobs.step(urgent);
+        if (devBuild) {
+            if (devViewTiming() !== undefined && profileInner === undefined) {
+                const names = ownedMap<string, string>();
+                profileInner = (job: string, ms: number) => {
+                    let name = names.get(job);
+                    if (name === undefined) {
+                        name = label + " / " + job;
+                        names.set(job, name);
+                    }
+                    if (job === "Reactive flush") devViewTiming()?.(name, ms, driver.reactiveSteps, options.layoutLabel);
+                    else devViewTiming()?.(name, ms);
+                };
+            }
+            driver.onJob = devViewTiming() === undefined ? undefined : profileInner;
+        }
+        if (parent.painting?.()) child.paint();
+        else runtime.frameJobs.step(urgent);
     }
 
     const guarded = createProtectedLayoutUpdate(() => {
@@ -123,7 +137,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
             return update.request();
         }
         if (refreshingInCombat) {
-            owner.frameJobs.queue(key, drive, updateJob);
+            frames.queue(key, drive, updateJob);
             return ok(undefined);
         }
         refreshingInCombat = true;
@@ -135,7 +149,7 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
     const refresh = () => { flush = true; return requestUpdate(); };
 
     const subscription = owner.onDispose(() => {
-        owner.frameJobs.cancel(key);
+        frames.cancel(key);
         const mounted = view;
         view = undefined;
         if (mounted === undefined) return;

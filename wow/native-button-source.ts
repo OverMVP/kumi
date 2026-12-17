@@ -25,7 +25,7 @@ export function observedNativeButtonSource(this: void, read: NativeButtonSource[
                     else {
                         owner.dispose();
                         owner = undefined;
-                        scope.nextTick(() => observed);
+                        scope.report(observed);
                     }
                 }
             }

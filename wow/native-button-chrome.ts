@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { ownedMap, type OwnedMap, type OwnedReadonlyArray } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -57,6 +58,12 @@ interface DropdownChrome extends Button {
 }
 
 const controlsArt = weakKeys({});
+
+export function isButtonChromeTexture(this: void, host: Frame, texture: Texture): boolean {
+    const art = rawField<ChromeArtwork>(controlsArt, host);
+    return art !== undefined && (art.highlight === texture || art.arrow === texture);
+}
+
 const dropdownChanges = ["OnMenuOpened", "OnMenuClosed"] as const;
 
 function artwork(button: Button, layer: "HIGHLIGHT" | "OVERLAY") {
@@ -114,7 +121,7 @@ export function createNativeButtonChrome(this: void, scope: RuntimeScope, ops: P
             return update(control, entry);
         }
         function resized(this: void) {
-            entry.scope.frameJobs.queue(entry, () => {
+            hostFrames(entry.scope).queue(entry, () => {
                 const applied = update(control, entry);
                 if (!applied.ok) return applied;
             }, { lane: "normal", label: "Resize native button chrome" });
@@ -139,7 +146,7 @@ export function createNativeButtonChrome(this: void, scope: RuntimeScope, ops: P
             const watched = hookSecureMethod(dropdown, method, () => update(control, entry), entry.scope);
             if (!watched.ok) return watched;
         }
-        const cleanup = entry.scope.onDispose(() => entry.scope.frameJobs.cancel(entry));
+        const cleanup = entry.scope.onDispose(() => hostFrames(entry.scope).cancel(entry));
         return cleanup.ok ? ok(undefined) : cleanup;
     }
 

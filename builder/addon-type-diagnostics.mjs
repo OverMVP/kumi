@@ -37,6 +37,6 @@ export function addonTypeDiagnostics(ts, workspace, checkReactive) {
         const source = node.getSourceFile();
         const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
         reactive.push(`${relative(workspace, source.fileName)}:${line + 1}:${character + 1}: error KUMI001: ${message}`);
-    });
+    }, config.options);
     return { diagnostics, reactive };
 }

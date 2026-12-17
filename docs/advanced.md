@@ -1,23 +1,34 @@
-# Advanced
+# Managing native HUD ownership
 
-For recurring work, use [scoped frame jobs](runtime-performance.md#frame-jobs). The same guide covers reusable layout storage and coalescing native window updates.
+A target HUD follows one token. A nameplate also has to track the client frame currently displaying that token. When the client recycles a frame, two units can use the same frame at different times. Treat each assignment as a separate lifetime.
 
-Most addons need only modules, stores, components, views and the window. This page lists the lower-level tools behind them, for the cases that need more control. Each function has documentation comments in the SDK source.
+## Attach a component to an existing frame
 
-## Mount a view yourself
+Use module views for addon-owned HUD elements. For a client-provided parent, use [`useAttachedView`](wow-api.md#attaching-to-a-recycled-native-host) during setup. Bind the current owner, check the result, and release the old attachment when the frame changes. A hidden plate can become visible again with a different token.
 
-```ts
-import { mountNative, mountProtectedView } from "@kumi/wow";
-```
+| Situation | What to verify |
+| --- | --- |
+| First eligible plate | The replacement is visible before the stock layer is muted. |
+| A second unit reuses the same carrier | Health snaps to the new range, the cast belongs to the new unit and old aura timers are gone. |
+| A deferred callback arrives after reassignment | Its owner check fails without changing the new surface. |
+| The carrier becomes inaccessible | Keep the stock display available. Retry only for the current assignment. |
+| The module stops in combat | A pending restoration retains the information needed to restore the stock frame. |
 
-- `mountNative(parent, runtime, render, options)` mounts a TSX tree into a frame. Module views and the window use it.
-- `mountProtectedView(runtime, scope, render, options)` mounts a tree that may contain secure buttons, and holds changes back during combat. Pass `combatUpdates: true` for an unprotected visual tree. Its updates can run after mount, with secure JSX and native slots rejected.
+Use the [target example](../examples/UnitHealth.tsx) for reset keys and the [combat panel](wow-api.md#secure-buttons) for the separation between protected input and paint.
 
-Prefer module `views` and the `window`: they mount, theme and dispose for you.
+## Protected layout
+
+| Operation | During combat |
+| --- | --- |
+| Visibility, text, texture and progress on an owned, unprotected HUD | An already mounted view with `combatUpdates: true` can update its visuals. |
+| Protected frame placement or visibility, secure attributes and override bindings | Use the protected API and wait for combat to end when required. |
+| View mount and disposal, or taking over and restoring a Blizzard frame | Kumi waits for combat to end, including on views with `combatUpdates: true`. |
+
+When a protected native control uses an addon frame as an anchor target, retain that frame until native placement has been restored. Pass a restore callback to `finishProtectedRestore` and return `ok(false)` when restoration has to wait for combat to end. Dispose the anchor frame after successful restoration inside that callback.
 
 ## Secure builders
 
-For protected UI beyond a single `secureAction` button, `@kumi/wow` has builders that install restricted handlers on native frames. Call them during setup, outside combat:
+For protected UI beyond a single `secureAction` button, `@kumi/wow` has builders that install restricted handlers on native frames. Call them during setup, outside combat.
 
 | Builder | Use |
 | --- | --- |
@@ -31,19 +42,7 @@ For protected UI beyond a single `secureAction` button, `@kumi/wow` has builders
 | `secureOverrideBindings(owner, clicks)` | Bind keys to buttons. |
 | `secureSnippet(body, options)` | A restricted Lua snippet, compiled at build time. |
 
-Each returns a `Result` with `dispose()`.
-
-## Protected layout
-
-| Operation | During combat |
-| --- | --- |
-| Visibility, text, texture and progress on an owned, unprotected HUD | An already mounted view with `combatUpdates: true` can update its visuals. |
-| Protected frame placement or visibility, secure attributes and override bindings | Use the protected API and wait for combat to end when required. |
-| View mount and disposal, or taking over and restoring a Blizzard frame | Kumi waits for combat to end, including on views with `combatUpdates: true`. |
-
-`createProtectedLayoutUpdate(update, { scope })` runs protected work when the client reports that combat has ended. An unreadable protection or combat state keeps the guarded path in use. Keep direct native calls in refs, hooks and callbacks within the same rules.
-
-When a protected native control uses an addon frame as an anchor target, retain that frame until native placement has been restored. Pass a restore callback to `finishProtectedRestore` and return `ok(false)` when restoration has to wait for combat to end. Dispose the anchor frame after successful restoration inside that callback.
+The return type determines cleanup. A compiled `secureSnippet` describes a handler. Installing a driver or click wrapper gives a result with an installation to dispose. A successful `createSecureGroupHeader` provides `units()`, `visitButtons`, `update` and `retire()`. Retire the header outside combat after the last use. Do not assume every builder returns a disposable installation.
 
 ## Native hooks
 
@@ -57,14 +56,7 @@ Use `attachNameplate(visual, host)` to center the visual on the carrier and use 
 
 Create a driver in a store or component setup. The adapter supplies the slot state, unit data and presentation. The SDK handles discovery, carrier ownership, pooling, frame jobs, retries and restoration. Give each stock plate a single driver. Multiple drivers in the same addon need disjoint eligibility rules.
 
-```ts
-const driver = createNameplatesDriver({
-    createSlot: createVisualSlot,
-    readIdentity: readPlateIdentity,
-    readVisualData: readPlateValue,
-    bindVisual: applyPlateValue,
-}, { poolSize: 24, visibleLimit: 20, attachesPerFrame: 3 });
-```
+Use `createNameplatesDriver` to own the slot pool. Follow discovery, attachment and restoration in the [driver implementation](../wow/nameplates-driver.ts).
 
 Render `driver.slots` as a keyed list. Pass the root frame to `driver.bind(slot.index, frame)` and the visible surface to `driver.bindSurface(slot.index, frame)`. Bind the surface's `shown` to `slot.shown` and forward its show callback to `driver.presentSurface(slot)`. The stock plate stays visible until the view shows that surface, so a view that applies a burst of attachments over several frames keeps its slots. If the shown surface is still not visible, for example on a hidden carrier, the driver returns the slot after the next paint check. When the frame driver supplies a clock, as the default addon driver does, a surface the view does not show within five seconds also returns its slot, and the driver retries the plate later. An unreadable shown state counts as shown. Call `activate` from the module replacement's `disable` and `deactivate` from its `restore`. The driver clears the slot's owner and visibility on release. The slot's `release` callback clears its presentation data.
 
@@ -98,59 +90,10 @@ Elements also take `tooltip`, `onClickOutside` and `onDismiss`. For these, creat
 
 Native input cleanup can continue after the event coordinator closes. Kumi restores protected frame input through a live scope and waits until combat ends when needed.
 
-## Scope objects
-
-A scope creates its methods, such as `watch` or `onDispose`, the first time they are read, and each method stays bound to its scope. Pass them around detached as before. Do not copy a scope with object spread, which would miss the methods it has not created yet. Use `scopeWith(scope, overrides)` to make a scope object with some members replaced.
-
-A scope keeps what it owns in one list: computed values, effects, `onDispose` callbacks and the scopes `fork()` creates, in the order they were added. Disposing a scope first stops its values and effects, then runs the callbacks and disposes the child scopes in that order. A child disposed first leaves its parent's list. Each `onDispose` call adds an entry, so a function registered twice runs twice.
-
-## Native property bindings
-
-`bindValue(scope, value, apply, equals?, validate?, target?)` writes a static value once or keeps a reactive one applied. Pass the native object as `target` and `apply` receives it as its second argument, so one shared function serves every element and no closure is created per binding:
-
-```ts
-function applyAlpha(this: void, alpha: number, region: Texture) {
-    region.SetAlpha(alpha);
-}
-
-bindValue(scope, opacity, applyAlpha, undefined, undefined, texture);
-```
-
-## Memory diagnostics
-
-`setMountProfiler({ count, record })` receives every mounted element's kind, class and the heap growth of its own mount, without its children. A frame driver's `measure(label, run)` wraps view mounts and native replacement adapters. Together they show which views and which element classes allocate the most. Both cost heap reads per element, so install them only while measuring.
-
-`tests/lua/reactive-bench.ts` mounts 150 action-button-shaped elements on WoW mocks and prints retained memory, mount garbage and the frames each update needs. Run it before and after a change to the reactive core or the view.
-
 ## Scheduling
 
-`scope.frameJobs.queue(key, job, { lane, label })` runs work in the frame budget, spread over frames. `scope.nextTick(job)` runs a job after the current frame. `scope.report(result)` reports a failed `Result` through the runtime on the next tick and does nothing for a success or `undefined`: write `scope.report(installed)` where you would write `if (!installed.ok) scope.nextTick(() => installed)`. A scope that is disposed before the tick drops the failure, as `nextTick` does.
+Coalesce repeated invalidations with a [frame job](runtime-performance.md#frame-jobs). Run active-page work through [page activation](windows-and-pages.md#page-activation). Reset presentation when the unit changes even if the frame itself stays mounted.
 
-Reactive updates share one frame job, the reactive flush. It runs queued effects in order, including effects that earlier effects queue. The flush checks the remaining frame budget and yields pending effects to the next frame once it exhausts that budget. Defaults are 4 ms outside combat and 2 ms in combat. An effect runs to completion once it starts. An effect that keeps requeueing itself through other effects stops after 100 returns and reports "Reactive updates did not settle". Queueing allocates nothing, and neither does the frame job that runs the flush: it keeps its queue entry between frames, and the frame scheduler restarts its driver with the same step after an idle period. The addon's frame driver keeps its `OnUpdate` handler for half a second after the last job, so updates a few frames apart, as in combat, reuse one running driver. A custom driver opts in with `keepAliveMs`; an idle step only reads the clock. `scope.nextTick(job)` runs after the effects queued before it, and after the effects they queue.
+## Verification
 
-`createFramePass(scope.frameJobs, tasks)` cuts a long pass into tasks that run across frames. A frame job that runs for several milliseconds, such as one that paints many native windows, makes one long frame. The pass runs its tasks in order while the frame has budget and gives the frame back otherwise. It always runs at least one task, so it moves on in a frame with no budget left, and it reports the last failure of the pass when it ends. `pass.request()` says that the work changed: while a pass runs, one more pass follows it, so a request in the middle is not lost and cannot keep a pass from finishing.
-
-```ts
-const pass = createFramePass(scope.frameJobs, windows.map(window => () => paint(window)));
-function request() {
-    pass.request();
-    scope.frameJobs.queue(key, pass.run, { lane: "normal", label: "Paint windows" });
-}
-```
-
-`createThrottle(scope, seconds, job)` runs `job` at most once per interval, for client events that arrive faster than a display needs to repaint. The first request runs the job after the current reactive work and opens the interval. Requests made before that run starts share it, so a burst of events in one frame costs one run. Requests during the interval queue one run when the interval ends. The queued job runs after pending reactive work. `cancel()` drops a pending run, and disposing the scope cancels the throttle. Call it in a store or component setup with the current scope:
-
-```ts
-const refresh = createThrottle(scope, 0.5, readSummaries);
-useEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED", refresh.request);
-```
-
-`frameLimits` on `startAddon` sets the budget inherited by module views. `maxJobs` counts scheduled jobs, including layout, staged mounts and the reactive flush. The flush starts by checking after four tasks and adjusts the interval between one and 16 tasks based on the time the latest group took.
-
-```ts
-startAddon(AppModule, { frameLimits: { maxJobs: 16, budgetMs: 4 } });
-```
-
-Development builds can pass `eventTiming` to `startAddon` to measure deliveries on the default native dispatcher. Set `events` to the event names to observe. Return a timestamp from `begin(event)`, then record it in `end(event, startedAt)`. Clear `begin` to pause measurements. The hooks receive the event name and timing. The dispatcher isolates hook failures from the handlers and applies timing in place without forwarding another copy of the arguments.
-
-A driver's optional `measure(label, run)` wraps the same spans, for example to sample memory around each view mount. The frame driver's optional `onJob` observer also receives time spent mounting module views and applying native replacement adapters. Module IDs and manifest positions identify these spans. View refresh jobs report the same module and view identifiers. These measurements may be nested inside event or frame job timings.
+Run the [SDK tests](../CONTRIBUTING.md) to check deterministic binding and cleanup. In the client, turn the camera to force a carrier out of range, retarget another unit while casting, then return to the first group. Repeat while entering combat. Verify that only one plate is visible per unit, no action fires on the wrong unit and leaving combat restores any deferred change. A Lua mock cannot establish client-side protection or input behavior.

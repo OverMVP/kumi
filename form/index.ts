@@ -1,5 +1,8 @@
-import { Fragment, createContext, direct, fail, ok, ref, type FocusRef, type FocusTarget, type Protect, type ReadonlyRef, type Result, type UIElement, type UINode } from "@kumi/core";
-import type { StateStore } from "@kumi/state";
+import { direct, fail, ok, ref, type FocusRef, type FocusTarget, type Protect, type ReadonlyRef, type Result } from "@kumi/core";
+import { LinkedField, formValues, type FormValidationMode, type FormValueCommit, type FormValueOptions, type Key } from "./values";
+
+export { Field, Form, renderForm, useFormContext, useFormField, type FormFieldControl } from "./context";
+export type { FormValidationMode, FormValueCommit, FormValueFields, FormValueOptions, FormValueStore, FormValuesSource } from "./values";
 
 export interface FormError {
     readonly message: string;
@@ -26,29 +29,6 @@ export interface FormField<Value> {
     blur(this: void): void;
 }
 
-type Key<State> = keyof State & string;
-
-export interface FormValuesSource<State extends object> {
-    get<K extends Key<State>>(this: void, key: K): State[K] | undefined;
-    set<K extends Key<State>>(this: void, key: K, value: NoInfer<State[K]>): void;
-}
-
-export type FormValueFields<State extends object> = {
-    [K in Key<State>]: {
-        get(this: void): State[K] | undefined;
-        set(this: void, value: State[K]): void;
-    };
-};
-
-export type FormValueStore<State extends object> = Pick<StateStore<State>, "field" | "patch">;
-export type FormValueCommit<State extends object> = (this: void, patch: Partial<State>) => Result<void>;
-export type FormValidationMode = "onChange" | "onBlur" | "onSubmit";
-
-export type FormValueOptions<State extends object> =
-    | { values?: FormValuesSource<State> | FormValueStore<State>; fields?: never; commit?: never }
-    | { values: Readonly<State>; commit: FormValueCommit<State>; fields?: never }
-    | { fields: FormValueFields<State>; values?: never; commit?: never };
-
 export interface FormBinding<Value, Name extends string = string> {
     readonly name: Name;
     readonly defaultValue: Value;
@@ -56,16 +36,6 @@ export interface FormBinding<Value, Name extends string = string> {
     readonly ref: FocusRef;
     onChange(this: void, value: Value): void;
     onBlur(this: void): void;
-}
-
-class LinkedField<Value> implements ReadonlyRef<Value> {
-    constructor(private readonly cached: ReadonlyRef<Value>, private readonly read: (this: void) => Value) {}
-
-    get value(): Value {
-        const last = this.cached.value;
-        const live = this.read();
-        return live === last ? last : live;
-    }
 }
 
 export type FormOptions<State extends object> = {
@@ -79,8 +49,8 @@ export function createForm<State extends object>(defaults: State, validate?: For
     return validate ? useForm({ defaultValues: defaults, validate, protect }) : useForm({ defaultValues: defaults, protect });
 }
 
-export function useForm<State extends object>({ defaultValues, validator, validate, protect = direct, mode = "onBlur",
-    values: source, fields: bindings, commit }: FormOptions<State>) {
+export function useForm<State extends object>(options: FormOptions<State>) {
+    const { defaultValues, validator, validate, protect = direct, mode = "onBlur" } = options;
     const initial = Object.fromEntries(Object.entries(defaultValues).filter(([, value]) => value != null)) as State;
     const issues = ref<readonly FormIssue[]>([]);
     let validationIssues: readonly FormIssue[] = [];
@@ -103,27 +73,7 @@ export function useForm<State extends object>({ defaultValues, validator, valida
 
     const keys = Object.keys(initial) as Key<State>[];
     const writable = new Set(keys);
-    const store = commit === undefined && source && "patch" in source ? source : undefined;
-    const adapter = commit === undefined && source && "get" in source ? source : undefined;
-    const save = commit ?? store?.patch;
-    const linked = source !== undefined || bindings !== undefined;
-
-    function read<K extends Key<State>>(key: K): State[K] | undefined {
-        if (commit !== undefined) return source[key];
-        if (store) return store.field(key).value;
-        return bindings ? bindings[key].get() : adapter?.get(key);
-    }
-
-    function readCurrent<K extends Key<State>>(key: K): State[K] {
-        const value = read(key);
-        if (value != null) return value;
-        return initial[key];
-    }
-
-    function writeLinked<K extends Key<State>>(key: K, value: State[K]) {
-        if (bindings) bindings[key].set(value);
-        else adapter?.set(key, value);
-    }
+    const { linked, readCurrent, writeLinked, save } = formValues<State>(initial, options);
 
     function values(): State {
         const result = { ...initial };
@@ -467,60 +417,3 @@ export function fromSchema<State extends object>(schema: FormSchema): FormValida
 }
 
 export type FormController<State extends object> = ReturnType<typeof useForm<State>>;
-
-const context = createContext<unknown>();
-const missingForm = fail("Form fields require a parent Form or an explicit control");
-
-type FormProps<State extends object> =
-    | (FormController<State> & { children?: UINode | ((this: void) => UIElement) })
-    | { form: FormController<State>; children?: UINode | ((this: void, form: FormController<State>) => UIElement) };
-
-export function renderForm<State extends object, Output>(control: FormController<State>,
-    render: (this: void) => Output): Result<Output> {
-    return context.run(control, render, control.protect);
-}
-
-export function Form<State extends object>(props: FormProps<State>): UIElement {
-    if ("form" in props) {
-        const { form, children } = props;
-        const result = renderForm(form, () => typeof children === "function" ? children(form) : Fragment({ children }));
-        return result.ok ? result.value : Fragment({ children: result.reason });
-    }
-    const { children } = props;
-    const result = renderForm(props, () => typeof children === "function" ? children() : Fragment({ children }));
-    return result.ok ? result.value : Fragment({ children: result.reason });
-}
-
-export function useFormContext<State extends object>(): Result<FormController<State>> {
-    const control = context.use();
-    return control === undefined ? missingForm : ok(control as FormController<State>);
-}
-
-export interface FormFieldControl<Value, Name extends string = string> extends FormBinding<Value, Name> {
-    readonly error: FormField<Value>["error"];
-    readonly errors: FormField<Value>["errors"];
-    readonly touched: FormField<Value>["touched"];
-    readonly dirty: FormField<Value>["dirty"];
-}
-
-export function useFormField<State extends object, Name extends Key<State> = Key<State>>(name: Name,
-    control: FormController<State>): FormFieldControl<State[Name], Name>;
-export function useFormField<State extends object, Name extends Key<State> = Key<State>>(name: Name):
-    Result<FormFieldControl<State[Name], Name>>;
-export function useFormField<State extends object, Name extends Key<State>>(name: Name, control?: FormController<State>) {
-    const form = control === undefined ? useFormContext<State>() : ok(control);
-    if (!form.ok) return form;
-    const { error, errors, dirty, touched } = form.value.field(name);
-    const binding = { ...form.value.register(name), error, errors, dirty, touched };
-    return control === undefined ? ok(binding) : binding;
-}
-
-export function Field<State extends object, Name extends Key<State> = Key<State>>(props: {
-    name: Name;
-    control?: FormController<State>;
-    render(this: void, field: FormFieldControl<State[Name], Name>): UIElement;
-}): UIElement {
-    if (props.control) return props.render(useFormField(props.name, props.control));
-    const field = useFormField<State, Name>(props.name);
-    return field.ok ? props.render(field.value) : Fragment({ children: field.reason });
-}

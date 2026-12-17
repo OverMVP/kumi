@@ -1,5 +1,7 @@
-import { createModuleContainer, defineModule } from "../src";
-import { createStateStore, type StoreStorage } from "@kumi/state";
+import { createModuleContainer } from "../src/module";
+import { createRuntime } from "../src/runtime";
+import { defineModule } from "../src";
+import { defineStore, readonly, ref, storeToRefs, type StoreStorage } from "@kumi/state";
 
 interface Preferences {
     enabled: boolean;
@@ -10,37 +12,38 @@ interface Preferences {
 const defaults: Preferences = { enabled: true, scale: 100, mode: "quiet" };
 declare const storage: StoreStorage<Preferences>;
 
+const usePreferences = defineStore("preferences", () => ({
+    enabled: ref(defaults.enabled),
+    scale: ref(defaults.scale),
+    mode: ref<Preferences["mode"]>(defaults.mode),
+}), { persist: { pick: ["enabled", "scale", "mode"], storage } });
+
+const owner = createRuntime(() => () => {}).scope();
 const PreferencesModule = defineModule({
     id: "tests/preferences",
     imports: () => ({}),
-    providers: () => {
-        const store = createStateStore(defaults, storage);
-        return { store };
-    },
+    providers: () => ({ store: usePreferences(owner) }),
     exports: ({ store }) => ({
-        enabled: () => store.ok ? store.value.field("enabled") : undefined,
+        enabled: () => readonly(storeToRefs(store).enabled),
     }),
 });
 
 const preferences = createModuleContainer().resolve(PreferencesModule);
 if (preferences.ok) {
     const enabled = preferences.value.enabled();
-    if (enabled) {
-        // @ts-expect-error Exported refs can only be read.
-        enabled.value = false;
-    }
+    // @ts-expect-error Exported refs can only be read.
+    enabled.value = false;
     // @ts-expect-error The store is a private provider.
     preferences.value.store;
 }
 
-const result = createStateStore(defaults);
-if (result.ok) {
-    result.value.set("enabled", false);
-    result.value.patch({ scale: 90, mode: "full" });
-    // @ts-expect-error Unknown keys cannot be read.
-    result.value.field("missing");
-    // @ts-expect-error A key determines the value type.
-    result.value.set("enabled", 1);
-    // @ts-expect-error The mode is a string union.
-    result.value.patch({ mode: "unknown" });
-}
+const store = usePreferences(owner);
+store.enabled = false;
+store.$patch({ scale: 90, mode: "full" });
+// @ts-expect-error Unknown keys cannot be read.
+store.missing;
+// @ts-expect-error A key determines the value type.
+store.enabled = 1;
+// @ts-expect-error The mode is a string union.
+store.$patch({ mode: "unknown" });
+owner.dispose();

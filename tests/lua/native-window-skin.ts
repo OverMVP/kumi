@@ -2,7 +2,7 @@ import { createRuntime } from "../../src/runtime";
 import type { Button, FontString, Frame, FrameMap, Texture } from "../../wow/frames";
 import { inspectNativeRegionChildOf, visitNativeFontStrings, visitNativeTextureAtlases, visitNativeTextureFile, visitNativeTextureLayers } from "../../wow/native-window-art";
 import { visitNativeFramePool } from "../../wow/native-frame-pool";
-import { createNativeWindowSkin, createNativeSkinUpdates, inspectNativeSkinRegion, readNativeSkinRegion, readNativeTextColor, type NativeSkinSurface } from "../../wow/native-window-skin";
+import { createNativeWindowSkin, createNativeSkinUpdates, inspectNativeSkinRegion, isNativeSkinTexture, readNativeSkinRegion, readNativeTextColor, type NativeSkinSurface } from "../../wow/native-window-skin";
 import { ok as completed } from "../../src/result";
 
 declare function error(this: void, message: string): never;
@@ -13,6 +13,7 @@ declare function combat(this: void, locked: boolean): void;
 declare function fireRegen(this: void): void;
 declare function panelPaints(this: void): number;
 declare function panelTextures(this: void): number;
+declare function skinArt(this: void, file: string): Texture;
 declare function measuredPanelTextures(this: void): number;
 declare function visibleGlyphs(this: void): number;
 declare function glyphAlpha(this: void): number;
@@ -165,6 +166,12 @@ loadstring(`
     function fireRegen() if regen then regen() end end
     function panelPaints() return paints end
     function panelTextures() return textures end
+    function skinArt(file)
+        for _, texture in ipairs(panelArt) do
+            if texture.asset == file then return texture end
+        end
+        error("missing " .. file)
+    end
     function measuredPanelTextures()
         local count = 0
         for _, texture in ipairs(panelArt) do
@@ -349,15 +356,15 @@ const updates = createNativeSkinUpdates(scope, skin, {
 if (!updates.ok) error(updates.reason);
 updates.value.updateAppearance();
 updates.value.updateAppearance();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 assert(paints === 1 && layouts === 0 && contents === 0, "Hover only repaints, once per frame");
 updates.value.updateAll();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 updates.value.updateAppearance();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 assert(layouts === 1 && paints === 3, "Hover does not retry blocked geometry");
 updates.value.retry();
-scope.frameJobs.step(true);
+scope.scheduler.frames.step(true);
 assert(layouts === 2 && paints === 3 && contents === 1, "Retry only a deferred layout");
 const fill: NativeSkinSurface = { fill: [0.08, 0.1, 0.12], border: [0.2, 0.4, 0.4] };
 
@@ -615,6 +622,9 @@ assert(other.restore().ok && TestIconDisabledFace.GetAlpha() === 1, "Release the
 const skinIcon = controls.value.iconButton(TestIcon, fill, close);
 assert(skinIcon.ok && skinIcon.value && visibleGlyphs() === 1 && TestIconFace.GetAlpha() === 0 && TestIconDisabledFace.GetAlpha() === 0,
     "Show the glyph and replace known state art, even when a pushed texture is absent");
+const retainedGlyph = skinArt("KumiClose.tga");
+assert(isNativeSkinTexture(TestIcon, retainedGlyph) && !isNativeSkinTexture(TestWindow, retainedGlyph)
+    && !isNativeSkinTexture(TestIcon, TestIconFace), "Distinguish a retained glyph from native state art on its owner");
 iconEvent("OnMouseDown");
 assert(glyphAlpha() === 0.65, "A stock press gives feedback without another skin pass");
 iconEvent("OnMouseUp");
@@ -643,6 +653,8 @@ const buttonStyle = {
 const appliedChrome = chrome.value.control(TestChromeButton, buttonStyle, { keep: ["Icon"], arrow: "KumiDown.tga", label: true });
 assert(appliedChrome.ok && appliedChrome.value && TestChromeFace.GetAlpha() === 0 && TestChromeIcon.GetAlpha() === 1,
     "Replace anonymous button art while keeping template-owned capability icons");
+assert(isNativeSkinTexture(TestChromeButton, skinArt("KumiDown.tga")) && !isNativeSkinTexture(TestChromeButton, TestChromeIcon),
+    "Only protect the skin's own dropdown arrow during a second art pass");
 const [buttonFont] = TestChromeLabel.GetFont();
 const [buttonInk] = TestChromeLabel.GetTextColor();
 assert(buttonFont === "Stock.ttf" && buttonInk === 1, "Keep native label widths and color the named fallback text");
@@ -659,7 +671,7 @@ assert(panelPaints() > beforeClose, "Closing the menu restores its idle face");
 const beforeResize = panelPaints();
 resizeChromeButton(180);
 assert(panelPaints() === beforeResize, "A native layout notification defers chrome writes");
-chromeScope.frameJobs.step(true);
+chromeScope.scheduler.frames.step(true);
 assert(panelPaints() > beforeResize, "Refit button chrome to the new width on the next frame");
 chromeEvent("OnDisable");
 const [disabledInk] = TestChromeLabel.GetTextColor();

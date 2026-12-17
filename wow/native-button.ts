@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { createElement, type Element, type FC } from "../src/elements";
 import { ownedSet, type OwnedRecord, type OwnedSet } from "../src/owned-collections";
 import { derived, ref, type ReadonlyRef, type SignalRef } from "../src/reactivity";
@@ -165,7 +166,7 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
             // Recheck after the final anchor repair even if placement runs first on that frame.
             if (waitingForRect && rectRetries <= nativeAnchorRepairFrames) {
                 rectRetries++;
-                scope.frameJobs.queue(binding, enqueuePlacement, placementJob);
+                hostFrames(scope).queue(binding, enqueuePlacement, placementJob);
             }
             return;
         }
@@ -202,7 +203,7 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
         if (!scope.isActive()) return;
         const failure = enqueuePlacement();
         if (failure === undefined && state.visible.value && !state.ready.value && rectRetries === 0) {
-            scope.frameJobs.queue(binding, enqueuePlacement, placementJob);
+            hostFrames(scope).queue(binding, enqueuePlacement, placementJob);
         }
         return failure;
     }
@@ -210,9 +211,9 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
         if (!scope.isActive()) return;
         rectRetries = 0;
         if (source.stageInitialPlacement === true && stageInitialLayout?.(placeInitial) === true) return;
-        scope.frameJobs.queue(binding, enqueuePlacement, placementJob);
+        hostFrames(scope).queue(binding, enqueuePlacement, placementJob);
     }
-    const cleanup = scope.onDispose(() => scope.frameJobs.cancel(binding));
+    const cleanup = scope.onDispose(() => hostFrames(scope).cancel(binding));
     if (!cleanup.ok) return cleanup;
 
     function measure(button: Button) {

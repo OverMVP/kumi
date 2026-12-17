@@ -1,4 +1,4 @@
-import { createColorTransitions, type ColorTransitions } from "../animation/color-transition";
+import { createStyleTransitions, type ColorTransitions } from "../animation/color-transition";
 import type { CssFontWeight, CssTextAlign, CssTextShadow, CssTokenRecipe, CssV1Style } from "../src/css-v1";
 import type { Binding, Element, NativeStyle } from "../src/elements";
 import type { OwnedReadonlyArray } from "../src/owned-collections";
@@ -17,6 +17,9 @@ type ColorRead = (this: void) => Result<string | undefined>;
 type Value<T> = T | ((this: void) => T | undefined);
 
 interface Typography {
+    fontFamily: NonNullable<CssV1Style["fontFamily"]>;
+    textOutline: NonNullable<CssV1Style["textOutline"]>;
+    lineHeight: NonNullable<CssV1Style["lineHeight"]>;
     fontSize: number;
     fontWeight: CssFontWeight;
     textAlign: CssTextAlign;
@@ -82,6 +85,7 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
     environment?: StyleEnvironment, paint?: NativePaintState, color?: Binding<string>,
     live?: (this: void) => NativeStyle, duration?: TextColorDuration, buttonTiming?: ButtonPaintTiming): NativeTextStyle | undefined {
     if (style?.fontSize === undefined && style?.fontWeight === undefined && style?.textAlign === undefined
+        && style?.fontFamily === undefined && style?.textOutline === undefined && style?.lineHeight === undefined
         && style?.textShadow === undefined && style?.textTransform === undefined && style?.color === undefined
         && color === undefined && paint?.usesColor !== true && buttonTiming === undefined) return parent;
 
@@ -112,6 +116,9 @@ export function inheritTextStyle(this: void, parent: NativeTextStyle | undefined
     return {
         fontSize: property("fontSize"),
         fontWeight: property("fontWeight"),
+        fontFamily: property("fontFamily"),
+        textOutline: property("textOutline"),
+        lineHeight: property("lineHeight"),
         textAlign: property("textAlign"),
         textShadow: property("textShadow"),
         textTransform: property("textTransform"),
@@ -133,10 +140,11 @@ function nativeColor(text: FontString): RGBA {
 /** Subscribe only when a color source is present, and never schedule geometry from a paint write. */
 export function bindTextColor(this: void, text: FontString, scope: RuntimeScope, source: ColorRead | undefined,
     onTextPaint?: (this: void, paint: (this: void) => Failure | undefined) => void,
-    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean, buttonTiming?: ButtonPaintTiming): Failure | undefined {
+    motion?: TextColorMotion, reduceMotion?: (this: void) => boolean, buttonTiming?: ButtonPaintTiming,
+    css?: import("../src/transition").TransitionOptions): Failure | undefined {
     if (source === undefined) return;
     const readColor = source;
-    if (buttonTiming !== undefined) {
+    if (buttonTiming !== undefined || css !== undefined) {
         let original: RGBA | undefined;
         return bindColorChannel(scope, readColor, undefined, (r, g, b, a) => {
             original ??= nativeColor(text);
@@ -144,7 +152,7 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
         }, { buttonTiming, reduceMotion, visible: () => reveal(text.IsVisible()) === true }, () => {
             if (original !== undefined) text.SetTextColor(...original);
             original = undefined;
-        });
+        }, css);
     }
     let fallback: RGBA | undefined;
     let previous: string | undefined;
@@ -155,7 +163,7 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
     const duration = motion === undefined ? undefined : (change: TextColorStateChange) =>
         reveal(text.IsVisible()) === true && reduceMotion?.() !== true ? motion.duration(change) : 0;
     if (duration !== undefined) {
-        transition = createColorTransitions(scope, {
+        transition = createStyleTransitions(scope, {
             now: () => api.GetTime(),
             maxStep: 0.05,
             paint: (_, value) => {
@@ -165,7 +173,7 @@ export function bindTextColor(this: void, text: FontString, scope: RuntimeScope,
                 const next = finish ? target ?? value : value;
                 text.SetTextColor(next[0], next[1], next[2], next[3]);
                 // The transition owns intermediate samples. Only keep colors that outlive the track.
-                if (finish || !running) drawn = next;
+                if (finish || !running) drawn = target ?? next;
             },
         });
     }
@@ -240,7 +248,8 @@ export function bindTextTypography(this: void, text: FontString, scope: RuntimeS
     const explicitSize = props.fontSize;
     const align = style && style.textAlign;
     if (typeof explicitSize === "object" && typeof align !== "function"
-        && (style === undefined || style.fontWeight === undefined && style.textShadow === undefined)) {
+        && (style === undefined || style.fontWeight === undefined && style.textShadow === undefined
+            && style.fontFamily === undefined && style.textOutline === undefined && style.lineHeight === undefined)) {
         let justify = props.align;
         if (justify === undefined && align !== undefined) justify = alignment[align];
         return bindExplicitFontSize(text, scope, explicitSize, justify, host, onMetrics);
@@ -248,6 +257,8 @@ export function bindTextTypography(this: void, text: FontString, scope: RuntimeS
 
     let previousSize: number | undefined;
     let previousFile: string | undefined;
+    let previousOutline: Typography["textOutline"] | undefined;
+    let previousSpacing: number | undefined;
     let previousAlign: TextProps["align"];
     let previousShadow: CssTextShadow | undefined;
     let previousShadowColor: string | undefined;
@@ -263,24 +274,51 @@ export function bindTextTypography(this: void, text: FontString, scope: RuntimeS
         if (!sizing.ok) return sizing;
         const size = positiveSize(sizing.value);
         const weight = props.font === undefined ? read(style?.fontWeight) : undefined;
-        const file = weight === undefined ? undefined : host.fontFile?.(weight);
-        if (previousSize !== size || previousFile !== file) {
+        const family = props.font === undefined ? read(style?.fontFamily) : undefined;
+        const file = family === undefined ? weight === undefined ? undefined : host.fontFile?.(weight)
+            : family[weight === 700 ? "700" : weight === 600 ? "600" : "400"] ?? family["400"] ?? family["600"] ?? family["700"];
+        const outline = read(style?.textOutline);
+        const line = read(style?.lineHeight);
+        let metrics = false;
+        if (previousSize !== size || previousFile !== file || previousOutline !== outline) {
             const changeSize = size !== undefined && previousSize !== size;
-            if (changeSize && host.fontSize !== undefined) host.fontSize(text, size);
+            if (changeSize && host.fontSize !== undefined && family === undefined) host.fontSize(text, size);
             let fontChanged = false;
-            if (file !== undefined) {
+            if (file !== undefined || outline !== undefined) {
                 const [rawFile, rawHeight, rawFlags] = text.GetFont();
-                const height = changeSize && host.fontSize === undefined ? size : reveal(rawHeight);
-                if (height !== undefined && Number.isFinite(height) && height > 0
-                    && (file !== reveal(rawFile) || height !== reveal(rawHeight))) {
-                    fontChanged = text.SetFont(file, height, reveal(rawFlags));
+                const height = changeSize && (host.fontSize === undefined || family !== undefined) ? size : reveal(rawHeight);
+                const path = file ?? reveal(rawFile);
+                const flags = outline === undefined ? reveal(rawFlags)
+                    : outline === "thick" ? "THICKOUTLINE" : outline === "outline" ? "OUTLINE" : "";
+                if (height !== undefined && Number.isFinite(height) && height > 0 && path !== undefined
+                    && (path !== reveal(rawFile) || height !== reveal(rawHeight) || flags !== reveal(rawFlags))) {
+                    fontChanged = text.SetFont(path, height, flags);
+                    if (!fontChanged && family !== undefined && host.fontSize !== undefined) host.fontSize(text, height);
                 }
+                if ((outline !== undefined || family !== undefined) && style?.textShadow === undefined) text.SetShadowOffset(0, 0);
             }
             if (changeSize && !fontChanged && host.fontSize === undefined) text.SetTextHeight(size);
-            if (changeSize || fontChanged) onMetrics?.();
+            metrics = changeSize || fontChanged;
             previousSize = size;
             previousFile = file;
+            previousOutline = outline;
         }
+        if (line !== undefined) {
+            let height = size;
+            if (height === undefined) {
+                const [, rawHeight] = text.GetFont();
+                height = positiveSize(reveal(rawHeight));
+            }
+            if (height !== undefined) {
+                const spacing = Math.max(0, ("px" in line ? line.px : height * line.factor) - height);
+                if (previousSpacing !== spacing) {
+                    text.SetSpacing(spacing);
+                    previousSpacing = spacing;
+                    metrics = true;
+                }
+            }
+        }
+        if (metrics) onMetrics?.();
 
         const shadow = read(style?.textShadow);
         if (shadow === undefined) return;
@@ -298,6 +336,7 @@ export function bindTextTypography(this: void, text: FontString, scope: RuntimeS
     }
 
     const dynamic = typeof props.fontSize === "object" || typeof style?.fontSize === "function"
+        || typeof style?.fontFamily === "function" || typeof style?.textOutline === "function" || typeof style?.lineHeight === "function"
         || typeof style?.fontWeight === "function" || typeof style?.textAlign === "function"
         || typeof style?.textShadow === "function" || style?.shadowEnvironment !== undefined;
     if (!dynamic) return apply();

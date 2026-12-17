@@ -19,6 +19,8 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 
 ## Rules
 
+- Compile static interface structure once. When creating an instance, perform only the work that depends on that instance. Verify shared plans with independent owners and a generic fallback. See [static structure and ownership](docs/rules.md#static-structure-and-ownership).
+
 - For frequently called functions, follow [the runtime guide](docs/runtime-performance.md) and [Lua allocation rules](docs/rules.md#lua-allocation-diagnostics). Use `/** @hot */` to highlight candidate costs and `/** @noalloc */` for a checked local invariant. Keep the compiler and ESLint on the same analysis. Check emitted Lua and exercise both a failing case and a valid neighbour.
 - Create recurring jobs once per owner with `createFrameJob`. Retain only the latest pending inputs. Keep callbacks stable, forward varargs directly and release native listeners with their scope.
 - Preserve sparse and mixed Lua keys during persistence. Stage changed fields before committing. Keep manually partitioned archives separate from active stores. For UI deltas, test unchanged input, invalidation and recovery after a failed or deferred write.
@@ -62,7 +64,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - Wrap an unprotected `RouterView` in `Suspense` to stage later page mounts. Keep the window shell and initial window loader outside the boundary, and use the render slot for the routed content.
 - For `window.suspendInCombat`, let the window host own the combat gate and route restoration. Close app-specific popups when `isOpen` turns false.
 - For CSS scrolling, measure the default viewport from its containing box. The scroll layout owns the child width while native anchors settle.
-- Keep Kumi UI JSX/CSS-first. Use adjacent CSS modules for flow, alignment, spacing, and visual sizing. Use CSS variables for settings-driven dimensions. Native anchors express client frame relationships and secure or native input geometry.
+- Keep Kumi UI JSX/CSS-first. Use adjacent CSS modules for flow, alignment, spacing, and visual sizing. Use CSS variables for settings-driven dimensions. Use `-kumi-anchor: top-right -8px 6px` for a parent-relative point. CSS Y grows downwards. Bind configurable points and offsets through CSS variables. Native anchors express client frame relationships and secure or native input geometry.
 - Mount the default JSX scrollview's body through the view's initial stages. Publish its native ref after mounting its children.
 - Enable native wheel motion with the theme's `smoothScroll` or the `scrollview` `smooth` prop. Use `createScrollMotion` for custom clipped scroll regions and `setScrollOffset` for direct position changes.
 - Document new mechanics and API changes in the relevant `docs/` guide, including an example when the change introduces a new way to use Kumi. Update the starter if it uses the API. Update the affected `AGENTS.md` or skill guide when contributor workflows change.

@@ -1,4 +1,8 @@
-import { createElement, Fragment, type RuntimeScope } from "../../src";
+import { installAppUi } from "../../wow/app-ui";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { attachView, useAttachedView } from "../../wow/attached-view";
+import type { EventApi } from "../../wow/contract";
+import { createElement, Fragment, type Lifetime } from "../../src";
 import { createRuntime } from "../../src/runtime";
 import type { Button, FrameParent } from "../../wow/frames";
 import { api } from "../../wow/native";
@@ -83,7 +87,7 @@ function probe({ layer, combat, protectedParent, rootBehavior }: Scenario = {}) 
         if (combat !== "unreadable") return combat === true;
     };
     const runtime = createRuntime(() => () => {}, undefined, protect);
-    const result = mountNative(parent as unknown as FrameParent, runtime, (scope: RuntimeScope) => {
+    const result = mountNative(parent as unknown as FrameParent, runtime, (scope: Lifetime) => {
         calls.push("render");
         scope.onDispose(() => { calls.push("scope:dispose"); });
         return Fragment({ children: createElement("div", {
@@ -203,4 +207,38 @@ checkButtonChildren("styled");
 checkButtonChildren("custom");
 checkButtonChildren("unstyled");
 
+function checkAttachments() {
+    const runtime = createRuntime(() => () => {}, undefined, protect);
+    const addon = runtime.scope();
+    const owner = addon.fork();
+    const parent = new FakeFrame("parent", [], 10) as unknown as FrameParent;
+    native.CreateFrame = (kind, _name, host) => new FakeFrame(kind, [], host.level + 1);
+    native.InCombatLockdown = () => false;
+    let cleared = 0;
+    function render(this: void, lifetime: Lifetime) {
+        lifetime.onDispose(() => { cleared++; });
+        return createElement("div", {});
+    }
+    check(!attachView(owner, parent, render).ok, "Attachments require the installed UI host");
+    installAppUi(runtime, addon, {} as EventApi, {});
+    const reusable = withReactiveScope(owner, () => useAttachedView(() => createElement("div", {})));
+    if (!reusable.ok) return error(reusable.reason);
+    const open = reusable.value;
+    const one = open(parent);
+    const again = open(parent);
+    const two = open(new FakeFrame("second", [], 10) as unknown as FrameParent);
+    check(one.ok && again.ok && two.ok && one.value === again.value && one.value !== two.value, "Reuse until the native host changes");
+    const first = attachView(owner, parent, render);
+    if (!first.ok) return error(first.reason);
+    first.value.dispose();
+    first.value.dispose();
+    check(cleared === 1 && !first.value.lifetime.isActive(), "Recycling releases one view");
+    check(attachView(owner, parent, render).ok && attachView("addon", parent, render).ok, "Mount both owners");
+    owner.dispose();
+    check(!open(parent).ok, "Late trainer events cannot reopen a released attachment");
+    check(cleared === 2 && !attachView(owner, parent, render).ok, "Module release leaves deferred stock rails alive");
+    addon.dispose();
+    check(cleared === 3, "Addon release cleans up the remaining rail");
+}
+checkAttachments();
 print("Native root layers and button children passed");

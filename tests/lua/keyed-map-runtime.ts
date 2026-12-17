@@ -1,6 +1,6 @@
 import { bindValue } from "../../src/bindings";
 import { createElement, type ElementKey } from "../../src/elements";
-import { jsxMap } from "../../src/keyed-list";
+import { jsxList, jsxMap } from "../../src/keyed-list";
 import { computed, watchEffect } from "../../src/reactive-scope";
 import { ref } from "../../src/reactivity";
 import { fail, ok } from "../../src/result";
@@ -46,6 +46,31 @@ function flush() {
         job();
     }
 }
+
+function verifyRollback(mapped: boolean) {
+    const owner = runtime.scope();
+    const keys = ["first", "second"];
+    const list = mapped
+        ? jsxMap(() => keys, key => key, () => createElement("frame", {}))
+        : jsxList(() => keys.map(key => ({ ...createElement("frame", {}), key })));
+    let cleanups = 0;
+    let orders = 0;
+    const failure = list.props.mount(owner, {
+        mount: (node, row) => {
+            const key = String(node.key);
+            row.onDispose(() => { cleanups++; return fail("release " + key); });
+            return key === "second" ? fail("mount second") : ok(key);
+        },
+        order: () => { orders++; },
+    });
+    check(orders === 0 && cleanups === 2, "Uncommitted rows must all be released without reordering");
+    check(failure?.reason.includes("mount second") && failure.reason.includes("release second")
+        && failure.reason.includes("release first"), "Mount failure retains both rollback diagnostics");
+    check(owner.dispose().ok && cleanups === 2, "Rolled back rows must detach from their owner");
+}
+
+verifyRollback(false);
+verifyRollback(true);
 
 function entry(id: string) {
     return { id, label: id, selected: ref(false), wide: ref(false), renders: 0, effects: 0 };

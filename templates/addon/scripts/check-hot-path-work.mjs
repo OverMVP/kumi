@@ -12,6 +12,15 @@ declare function later(fn: () => void): void;
 const xs: number[] = [1, 2];
 const item = { id: 1 };
 const n = ref(0);
+const warning = ref("");
+const playerId = ref(42);
+const custom = { value: "" };
+const hint = warning.value || "Enter a search term";
+const fallback = n.value || 10;
+const safe = warning.value !== "" ? warning.value : "Ready";
+const explicit = n.value > 0;
+const ordinary = custom.value || "Other";
+const known = playerId.value || 42;
 const onHealth = () => { const a = { ...item, id: n.value }; }; // spread
 listen("UNIT_HEALTH", onHealth);
 listen("BAG_UPDATE", () => xs.filter(x => x > 0)); // work
@@ -31,11 +40,11 @@ createFrameTicker(frame, scope, tick);
 function tick(this: void) { const a = [0, ...xs, ...xs]; } // spread
 observe(() => [n.value, 1] as const, () => {}); // tuple
 observe(() => ({ value: n.value }), () => {}); // tuple
-observe(() => n.value ? [n.value, 1] : undefined, () => {}, { equals: false }); // tuple
-observe(() => n.value ? undefined : { value: n.value }, () => {}); // tuple
+observe(() => n.value !== 0 ? [n.value, 1] : undefined, () => {}, { equals: false }); // tuple
+observe(() => n.value !== 0 ? undefined : { value: n.value }, () => {}); // tuple
 listen("UNIT_HEAL_PREDICTION", () => xs.map(x => x + 1)); // work
 listen("UNIT_ABSORB_AMOUNT_CHANGED", () => { const copy = { ...item }; }); // spread
-observe(() => n.value ? [n.value] : undefined, value => save(value));
+observe(() => n.value !== 0 ? [n.value] : undefined, value => save(value));
 computed(() => ({ ...item } as const)); // spread
 watchEffect(() => { const a = { ...item }; }); // spread
 observe(() => n.value, () => { const a = [...xs]; }); // spread
@@ -61,6 +70,10 @@ const findings = result.messages
     .filter((m) => m.ruleId === "kumi/hot-path-work")
     .map((m) => [m.line, m.messageId, m.severity]);
 assert.equal(result.fatalErrorCount, 0);
+assert.deepEqual(
+    result.messages.filter((m) => m.ruleId === "kumi/truthiness").map((m) => code.split("\n")[m.line - 1]),
+    ['const hint = warning.value || "Enter a search term";', "const fallback = n.value || 10;"],
+);
 assert.deepEqual(
     result.messages
         .filter((m) => m.ruleId?.startsWith("kumi-lua/"))

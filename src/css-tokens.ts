@@ -1,9 +1,11 @@
+import { cssAnchorPoint } from "./css-anchor";
 import type { CssTokenRecipe } from "./css-v1";
 import { isIntrinsicWidth, layoutPercent } from "./flex-layout";
-import { parseGridSpan, parseGridTracks } from "./grid-tracks";
+import { parseGridPlacement, parseGridTracks } from "./grid-tracks";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
 import { fail, ok, type Result } from "./result";
 import { resolveStyleValue, type StyleEnvironment } from "./style-variables";
+import { mixCssHex } from "../utils/colors";
 
 type WithRecipes = { readonly styleTokens?: readonly CssTokenRecipe[] };
 type Field = string | number;
@@ -71,11 +73,15 @@ function color(text: string): string | undefined {
     return text;
 }
 
-function edges(text: string, signed: boolean, side: unknown) {
+function edges(text: string, signed: boolean, side: unknown, inset = false) {
     const tokens = words(text);
     if (tokens.length === 0 || tokens.length > 4) return;
-    const sizes: number[] = [];
+    const sizes: (number | string)[] = [];
     for (const token of tokens) {
+        if (inset && token.endsWith("%") && decimal(token.slice(0, -1)) !== undefined) {
+            sizes.push(token);
+            continue;
+        }
         const size = pixels(token);
         if (size === undefined || (!signed && size < 0)) return;
         sizes.push(size);
@@ -152,29 +158,35 @@ function decode(raw: string, recipe: CssTokenRecipe): unknown {
     const text = raw.trim();
     const { kind, add, part, values } = recipe;
     const choices = values as OwnedReadonlyArray<Field> | undefined;
+    if (kind === "anchorPoint") return cssAnchorPoint(text);
     if (kind === "color") return color(text);
     if (kind === "enum") return choices !== undefined && choices.includes(text) ? text : undefined;
+    if (kind === "mathNumber") return decimal(text);
+    if (kind === "mathPercent") return text.endsWith("%") ? decimal(text.slice(0, -1)) : undefined;
+    if (kind === "insetLength") {
+        if (text.endsWith("%") && add === undefined && decimal(text.slice(0, -1)) !== undefined) return text;
+        const offset = pixels(text);
+        return offset === undefined ? undefined : offset + (add ?? 0);
+    }
     if (kind === "backgroundImage") return image(text);
     if (kind === "margin" || kind === "padding") return edges(text, kind === "margin", part);
+    if (kind === "inset") return edges(text, true, part, true);
     if (kind === "border") return edge(text, part);
     if (kind === "textShadow") return shadow(text, part);
-    if (kind === "gridTracks") return parseGridTracks(text) === undefined ? undefined : text;
-    if (kind === "gridColumn") {
-        const columns = parseGridSpan(text);
-        return columns === undefined ? undefined : `span ${columns}`;
-    }
+    if (kind === "gridColumn" || kind === "gridRow") return parseGridPlacement(text) === undefined ? undefined : text;
     if (kind === "size" && add === undefined) {
         const key = (recipe.path as OwnedReadonlyArray<Field>)[0];
         if (text === "auto" && (key === "width" || key === "height" || key === "flexBasis")
             || key === "width" && isIntrinsicWidth(text)) return text;
         if (text.endsWith("%") && (decimal(text.slice(0, -1)) ?? -1) >= 0) return text;
     }
-    const length = kind === "length" || kind === "signedLength" || kind === "positiveLength" || kind === "size" || kind === "radius";
+    const length = kind === "length" || kind === "signedLength" || kind === "anchorY" || kind === "positiveLength" || kind === "size" || kind === "radius";
     const number = kind === "fontWeight" && add === undefined && (text === "normal" || text === "bold")
         ? text === "normal" ? 400 : 700 : length ? pixels(text) : decimal(text);
     if (number === undefined) return;
     const value = number + (add ?? 0);
     if (!Number.isFinite(value)) return;
+    if (kind === "anchorY") return -value;
     if (kind === "integer" && !Number.isInteger(value)) return;
     if (kind === "positiveLength" && value <= 0) return;
     if (kind === "opacity" && value > 1) return;
@@ -205,6 +217,28 @@ function invertedLimits(minimum: unknown, maximum: unknown): boolean {
     return min !== undefined && max !== undefined && min > max;
 }
 
+type MixEntry = { from: string; to: string; color: string };
+const mixes = new WeakMap<StyleEnvironment, Record<string, MixEntry>>();
+
+function resolveMix(plan: NonNullable<CssTokenRecipe["mix"]>, lookup: StyleEnvironment): Result<string> {
+    const from = resolveStyleValue(plan.from, lookup);
+    if (!from.ok) return from;
+    const to = resolveStyleValue(plan.to, lookup);
+    if (!to.ok) return to;
+    if (from.value === undefined || to.value === undefined) return fail("Missing color-mix operand");
+    let cache = mixes.get(lookup);
+    if (cache === undefined) {
+        cache = {};
+        mixes.set(lookup, cache);
+    }
+    const previous = cache[plan.key];
+    if (previous !== undefined && previous.from === from.value && previous.to === to.value) return ok(previous.color);
+    const mixed = mixCssHex(from.value, to.value, plan.left, plan.right);
+    if (mixed === undefined) return fail("Invalid color-mix operand");
+    cache[plan.key] = { from: from.value, to: to.value, color: mixed };
+    return ok(mixed);
+}
+
 export function resolveCssTokens<Style extends WithRecipes>(this: void, base: Style, environment?: StyleEnvironment): Result<Style> {
     const recipes = base.styleTokens as OwnedReadonlyArray<CssTokenRecipe> | undefined;
     if (recipes === undefined || environment === undefined) return ok(base);
@@ -212,6 +246,15 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
     // Token names start with "--". A plain table avoids Lua Map descriptors; false records a missing value.
     const sourced: Record<string, string | false | undefined> = {};
     for (const recipe of recipes) {
+        if (recipe.mix !== undefined) {
+            const result = resolveMix(recipe.mix, environment);
+            if (!result.ok) return result;
+            if (result.value !== recipe.fallback) {
+                values ??= { ...(base as OwnedRecord<Style>) };
+                replace(values, recipe.path as OwnedReadonlyArray<Field>, 0, result.value);
+            }
+            continue;
+        }
         let token = sourced[recipe.token];
         if (token === undefined) {
             const authored = environment(recipe.token);
@@ -225,11 +268,15 @@ export function resolveCssTokens<Style extends WithRecipes>(this: void, base: St
             token = fallback.value ?? false;
         }
         if (token === false || token === recipe.source) continue;
-        const parsed = decode(token, recipe);
         const path = recipe.path as OwnedReadonlyArray<Field>;
+        const source = recipe.kind === "gridTracks" ? token.trim() : undefined;
+        const tracks = source === undefined ? undefined : parseGridTracks(source, path[0] === "gridTemplateColumns");
+        const parsed = source === undefined ? decode(token, recipe) : tracks === undefined ? undefined : source;
         if (parsed === undefined) return fail(`Invalid CSS token ${recipe.token} for ${path.join(".")}: ${token.slice(0, 80)}`);
         if (parsed === recipe.fallback) continue;
         values ??= { ...(base as OwnedRecord<Style>) };
+        // Keep validation's parsed template on this style only. The next layout can consume it directly.
+        if (tracks !== undefined) values[String(path[0]) + "Plan"] = { source, tracks };
         replace(values, path, 0, parsed);
     }
     if (values === undefined) return ok(base);

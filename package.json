@@ -1,7 +1,7 @@
 {
   "name": "@overmvp/kumi",
-  "version": "0.10.0",
-  "description": "Write World of Warcraft addons in TypeScript and TSX: components, stores and modules compiled to allocation-free Lua 5.1 for Retail and Forever clients",
+  "version": "1.0.0",
+  "description": "Build World of Warcraft addons with reactive TypeScript and headless JSX components compiled to Lua 5.1 for Retail and Forever",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
   "homepage": "https://github.com/OverMVP/kumi#readme",
@@ -10,12 +10,16 @@
   "engines": { "node": ">=24" },
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [
-    "animation", "builder", "config.ts", "devtools", "eslint.mjs", "form", "motion", "router", "src", "state", "styles", "translate", "utils", "validate", "wow",
+    "docs/assets/kumi-prompt.gif",
+    "animation", "builder", "!builder/*.test.mjs", "config.ts", "devtools", "eslint.mjs", "form", "motion", "router", "search", "src", "state", "styles", "translate", "ui", "utils", "validate", "wow",
     "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/addon-build.mjs", "scripts/link-addons.mjs", "templates/addon"
   ],
   "publishConfig": { "access": "public" },
   "scripts": {
-    "check": "tsc -p tsconfig.json",
+    "check": "node scripts/ensure-sdk-types.mjs && tsc -p tsconfig.json && node scripts/public-api.mjs && node scripts/check-docs.mjs",
+    "docs:api": "node scripts/public-api.mjs --catalog",
+    "check:api": "node scripts/public-api.mjs",
+    "course": "node scripts/check-starter.mjs --course",
     "check:starter": "node scripts/check-starter.mjs",
     "test:lua": "node scripts/lua-tests.mjs",
     "test:performance": "node scripts/sdk-performance.mjs",
@@ -23,9 +27,8 @@
   },
   "dependencies": {
     "postcss": "8.5.6",
-    "sass": "1.108.2"
-  },
-  "devDependencies": {
+    "sass": "1.108.2",
+    "source-map-js": "1.2.4",
     "typescript": "6.0.2"
   }
 }

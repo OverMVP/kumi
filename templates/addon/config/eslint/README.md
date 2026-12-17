@@ -1,5 +1,9 @@
 # Project rules
 
+The SDK preset includes `kumi-css/supported-property` for `src/**/*.module.css`. The VS Code ESLint extension checks properties while you type. Sass and cross-declaration checks run through `kumi check`.
+
+KUMI-LUA006 reports JSX construction inside an explicitly annotated hot function. Mount the row once, then bind the changing value. Ordinary view setup stays unrestricted.
+
 These TypeScript rules are part of your project. `eslint.config.mjs` registers them through the SDK preset.
 `kumi check` typechecks both `src` and this folder, checks Prettier formatting when configured, then runs ESLint. Node 24 runs the erasable TypeScript directly.
 Keep tooling imports here; these files are outside the addon's Lua input.
@@ -12,11 +16,11 @@ Keep tooling imports here; these files are outside the addon's Lua input.
 | `release-devtools` | error | Release main and configured plugin graphs. Dev entry-only imports and type contracts are allowed. Run `kumi check` after changing config to refresh plugin entries. |
 | `css-layout` | error | Proven fixed own-container geometry. Ordinary JSX layout belongs in CSS modules. |
 | `native-button-view` | error | Proven non-button roots returned from SDK native button `view` functions. Unknown custom components are not guessed. |
-| `reactive-jsx` | error | The SDK's existing KUMI001 analyzer, once per TypeScript program, including imported row components. |
+| `reactive-jsx` | error | KUMI001 checks eager reads across the program. Typed scalar bindings like `opacity={active.value ? 1 : 0.5}` stay reactive. Use an explicit getter for calls or nested paths. |
 | `ref-shape-test` | error | Shape/array tests on known refs. Use `isRef`; inspecting the ref's contents remains legal. |
 | `retained-job-key` | error | Fresh object/array/new keys in actual retained frame scheduler jobs. |
 | `unused-source` | error | Discarded or unread `useNow`/`useScreenSize` results. Effect and event hooks remain legal. |
-| `truthiness` | error | Proven zero/empty domains such as array length, collection size and zero/empty fallbacks. Optional GUIDs and positive IDs are allowed. |
+| `truthiness` | error | Proven zero/empty domains such as array length, collection size, zero/empty fallbacks and reads of Kumi refs initialized with `0` or `""`. Optional GUIDs and positive IDs are allowed. |
 | `boolean-conversion` | error | Unsupported global `Boolean` values and calls. `Number`, `String` and local names remain legal. |
 | `stable-list` | warning | Fresh scalar membership used by keyed JSX lists. Constant lists and changing object payloads are excluded. |
 | `hot-path-work` | warning | Repeated collection work in frequent events and frame tickers, table copies in reactive callbacks, and unused watch payloads. |

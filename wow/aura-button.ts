@@ -1,4 +1,7 @@
-import { fail, type Result } from "../src/result";
+import { planAnimation, type AnimationSpec } from "../animation/spec";
+import { isReducedMotion } from "../animation/motion-policy";
+import { populateAnimation } from "./animation";
+import { fail, ok, type Result } from "../src/result";
 import type { AnimationGroup, Frame, Texture } from "./frames";
 import { api, type WoWGlobals } from "./native";
 import { protect } from "./protect";
@@ -31,6 +34,33 @@ export function bindAuraShownAnimation(this: void, button: Frame & AuraAnimation
     const bind = button.AddAuraShownAnimation;
     if (bind === undefined) return fail("Aura visibility animations are unavailable");
     return protect(() => bind.call(button, group));
+}
+
+export type PreparedAuraAnimation = (this: void, button: Frame & AuraAnimationTarget, texture: Texture,
+    existing?: AnimationGroup) => Result<AnimationGroup | undefined>;
+
+/** Plan once per artwork. The native button owns playback, including subsequent reuse.
+ * Pass a previously cleared group only for the same button and texture. */
+export function prepareAuraAnimation(this: void, spec: AnimationSpec): PreparedAuraAnimation {
+    const plan = planAnimation(spec);
+    return (button, texture, existing) => {
+        if (!plan.ok) return plan;
+        if (button.AddAuraShownAnimation === undefined || isReducedMotion()) return ok(undefined);
+        return protect(() => {
+            const group = existing ?? texture.CreateAnimationGroup();
+            populateAnimation(group, plan.value, 1);
+            if (existing === undefined) button.AddAuraShownAnimation!(group);
+            return group;
+        });
+    };
+}
+
+/** Keep the client's registration but remove its tracks before switching to static art. */
+export function clearAuraAnimation(this: void, group: AnimationGroup) {
+    return protect(() => {
+        group.Stop();
+        group.RemoveAnimations();
+    });
 }
 
 export interface AuraDispelTextureOptions {

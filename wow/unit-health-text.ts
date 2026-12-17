@@ -1,3 +1,4 @@
+import type { StatusBarValue } from "../src/elements";
 import { fail, type Result } from "../src/result";
 import type { FontString } from "./frames";
 import { api, reveal, type SecretValue } from "./native";
@@ -22,6 +23,18 @@ type AbbreviateHealth = (this: void, health: ReturnType<typeof api.UnitHealth>) 
     string | SecretValue<string>;
 
 function clear(text: HealthTextRegion) { text.SetText(""); }
+
+function paintReading(text: HealthTextRegion, reading: StatusBarValue) {
+    const raw = typeof reading === "number" ? reading : reading.nativeValue;
+    text.SetText((api.AbbreviateNumbers as AbbreviateHealth)(raw as ReturnType<typeof api.UnitHealth>));
+}
+
+/** Reuse the status bar's sample, including an opaque client number. */
+export function renderHealthReading(this: void, text: HealthTextRegion, reading: StatusBarValue): Result<void> {
+    const result = protectWrite(paintReading, text, reading);
+    if (!result.ok) protectNative(clear, text);
+    return result;
+}
 
 /** @noalloc */
 function paintValue(text: HealthTextRegion, unit: string) {

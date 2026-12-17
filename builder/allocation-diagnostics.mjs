@@ -1,3 +1,13 @@
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { batchPlans } from "./batch-plans.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+function sdkPath(declaration) {
+    const path = declaration.getSourceFile().fileName;
+    return relative(root, path).replaceAll("\\", "/");
+}
+
 function outerExpression(ts, node) {
     let enclosing = node;
     while (ts.isAsExpression(enclosing.parent) || ts.isParenthesizedExpression(enclosing.parent)
@@ -68,16 +78,20 @@ function collectionCall(ts, program, node) {
 }
 
 /** Intraprocedural diagnostics. Do not infer heap behaviour from a user function's spelling. */
-export function allocationDiagnostics(ts, program, source, packed = param => packsRest(ts, program, param)) {
+export function allocationDiagnostics(ts, program, source, packed = param => packsRest(ts, program, param), candidate) {
     const issues = [];
-    if (!source.text.includes("@noalloc") && !source.text.includes("@hot")) return issues;
-    function inspect(owner, strict) {
+    if (!candidate && !source.text.includes("@noalloc") && !source.text.includes("@hot")) return issues;
+    const checker = program.getTypeChecker?.();
+    const lifted = new Set(checker ? batchPlans(ts, checker, source, sdkPath).map(plan => plan.call.arguments[0]) : []);
+    function inspect(owner, strict, trigger) {
         function report(node, code, reason) {
+            if (trigger) return candidate(node, trigger + " KUMI-LUA" + code + " " + reason);
             issues.push({ node, strict, message: `KUMI-LUA${code} ${strict ? "@noalloc" : "@hot"}: ${reason}` });
         }
         function visit(node) {
             if (ts.isTypeNode(node)) return;
             if (ts.isFunctionLike(node)) {
+                if (lifted.has(node)) return visit(node.body);
                 if (node.body) report(node, "003", "A nested function creates a Lua closure. Move stable callbacks outside the hot path.");
                 return;
             }
@@ -86,11 +100,17 @@ export function allocationDiagnostics(ts, program, source, packed = param => pac
                 const spread = entries.find(entry => ts.isSpreadElement(entry) || ts.isSpreadAssignment(entry));
                 if (spread) report(spread, "002", "A spread copies a collection into a new Lua table.");
                 else report(node, "001", "A literal creates a Lua table. Consider reusing owned storage.");
+            } else if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+                report(node, "006", "JSX constructs a new element table on every run. Mount once and bind the varying property.");
             } else if (ts.isNewExpression(node)) {
                 report(node, "001", "Construction creates a new Lua object.");
             } else if (ts.isBindingElement(node) && node.dotDotDotToken) {
                 report(node, "002", "Rest destructuring copies the remaining values.");
             } else if (ts.isCallExpression(node)) {
+                const declaration = checker?.getResolvedSignature(node)?.getDeclaration();
+                if (declaration && ts.isFunctionDeclaration(declaration) && sdkPath(declaration) === "src/shared-source.ts") {
+                    report(node, "007", "Creating a shared source here defeats reuse. Define it once in the owning setup.");
+                }
                 const method = collectionCall(ts, program, node);
                 if (method) report(node, "004", method + " materializes a collection.");
             }
@@ -103,6 +123,23 @@ export function allocationDiagnostics(ts, program, source, packed = param => pac
         visit(owner.body);
     }
     function find(node) {
+        if (candidate && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+            const name = node.expression.text;
+            const event = name === "useEvent" || name === "tryUseEvent";
+            if (event || name === "watchEffect" || name === "watch") {
+                const checker = program.getTypeChecker();
+                const signature = checker.getResolvedSignature(node)?.getDeclaration();
+                const path = signature?.getSourceFile().fileName.replaceAll("\\", "/");
+                if (path && /\/(wow\/(?:events|app-ui|hooks)|src\/reactive-scope)\.ts$/.test(path)) {
+                    for (const arg of event ? node.arguments.slice(1, 2) : node.arguments.slice(0, name === "watch" ? 2 : 1)) {
+                        const owner = ts.isIdentifier(arg) ? checker.getSymbolAtLocation(arg)?.valueDeclaration : arg;
+                        if (owner && ts.isFunctionLike(owner) && owner.body && owner.getSourceFile() === source) {
+                            inspect(owner, false, event ? node.arguments[0].getText(source) : name);
+                        }
+                    }
+                }
+            }
+        }
         if (ts.isFunctionLike(node) && node.body) {
             const tags = ts.getJSDocTags(node);
             const strict = tags.some(tag => tag.tagName.text === "noalloc");

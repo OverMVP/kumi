@@ -1,7 +1,8 @@
 // Compile each Lua fixture with Kumi's native compiler and run it in Lua 5.1.
+import { findLupa } from "./lupa.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -25,7 +26,7 @@ if not ok then error(failure, 0) end
 `;
 const pythonRunner = (pylibs) => [
     "import pathlib, sys",
-    `sys.path.insert(0, ${JSON.stringify(pylibs)})`,
+    pylibs ? `sys.path.insert(0, ${JSON.stringify(pylibs)})` : "",
     "from lupa.lua51 import LuaRuntime",
     "lua = LuaRuntime()",
     "assert lua.eval('_VERSION') == 'Lua 5.1'",
@@ -40,9 +41,9 @@ const pythonRunner = (pylibs) => [
 ].join("\n");
 
 function findInterpreter(pylibs) {
-    const probe = ["-I", "-X", "utf8", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(pylibs)}); from lupa.lua51 import LuaRuntime`];
-    if (spawnSync("python", probe, { stdio: "ignore", windowsHide: true }).status === 0) {
-        return bundle => ["python", ["-I", "-X", "utf8", "-c", pythonRunner(pylibs), bundle]];
+    const python = findLupa(pylibs);
+    if (python) {
+        return bundle => [python, ["-I", "-X", "utf8", "-c", pythonRunner(pylibs), bundle]];
     }
     for (const executable of ["lua5.1", "luajit"]) {
         if (spawnSync(executable, ["-e", 'assert(_VERSION == "Lua 5.1")'], { stdio: "ignore", windowsHide: true }).status === 0) {
@@ -75,9 +76,11 @@ function selectFixtures(selection, cwd) {
 }
 
 export function compileFixture(file, bundle, workspace) {
+    // Imported textures use content hashes. Keep them alongside the test bundles, away from live addon output.
+    const assets = resolve(dirname(bundle), "assets");
     const result = spawnSync(packer, [
         "--workspace", workspace, "compile", relative(workspace, file), "--tsconfig", "tsconfig.json",
-        "--sdk-root", root, "--test-entry", "--compile-output", bundle,
+        "--sdk-root", root, "--test-entry", "--addon-assets-dir", assets, "--compile-output", bundle,
     ], { encoding: "utf8", windowsHide: true });
     if (result.error) throw result.error;
     if (result.status === 0) return result.stderr;

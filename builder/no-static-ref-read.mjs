@@ -1,3 +1,4 @@
+import { automaticBinding, isCanonicalValue } from "./jsx-bindings.mjs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getReactiveMap } from "./jsx-lists.mjs";
@@ -33,14 +34,6 @@ function readName(ts, node) {
     return name;
 }
 
-function isCanonicalValue(ts, checker, member) {
-    const property = checker.getPropertyOfType(checker.getApparentType(member), "value");
-    const declarations = property?.declarations;
-    return declarations?.length && declarations.every(declaration => ts.isPropertySignature(declaration)
-        && ts.isInterfaceDeclaration(declaration.parent) && ["Ref", "ReadonlyRef"].includes(declaration.parent.name.text)
-        && sameFile(ts, declaration, reactivity));
-}
-
 function isMarker(ts, declaration, name, file) {
     return ts.isPropertySignature(declaration) && ts.isComputedPropertyName(declaration.name)
         && ts.isIdentifier(declaration.name.expression) && declaration.name.expression.text === name && sameFile(ts, declaration, file);
@@ -71,7 +64,7 @@ const rowMessage = "This read makes the keyed row reactive as a whole. Pass a bi
 const keyMessage = "This reactive value is used to construct JSX identity. Keep the key stable and bind the changing value to the control instead.";
 
 /** Check original project TSX and the setup of components reached from reactive rows. */
-export function lintReactiveJsx(ts, sources, checker, report) {
+export function lintReactiveJsx(ts, sources, checker, report, options) {
     const project = new Set(sources);
     const directMaps = new Set();
     const components = new Set();
@@ -170,6 +163,7 @@ export function lintReactiveJsx(ts, sources, checker, report) {
             return;
         }
         if (row && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) collectComponent(node.tagName);
+        if (ts.isJsxAttribute(node) && automaticBinding(ts, checker, node, options)) return;
         identity ||= ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.name.text === "key";
         if (!tracked && (eager || row) && (readsReactiveProperty(node, row || identity) || (row || identity) && readsSelector(node))) {
             warn(node, identity ? keyMessage : row ? rowMessage : snapshotMessage);

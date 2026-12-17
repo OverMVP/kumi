@@ -103,7 +103,7 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
                 + "Use `import type` for the plugin's types, or move shared code into a core module.");
         }
     }
-    const stamp = digest?.digest("hex");
+    const stamp = digest?.update("core-slots-v2").digest("hex");
     function stampHeader(header) {
         if (stamp === undefined) return header;
         const source = header.toString();
@@ -122,9 +122,37 @@ export async function linkAddonPackage(entries, output, check = false, autoStamp
     }
     pool.push("nativeRegistry.definitions = definitions\n");
     let bytes = await publish(output, pool, check);
+    // The dependency manifest loads the host first. Only substitute the exact factory
+    // shared with that host. Plugin-only exports retain lazy, order-independent init.
+    const host = chunks[0];
+    const slots = new Map();
+    if (stamp && chunks.length > 1) {
+        host.modules.forEach(({ shared }, index) => {
+            if (shared.slot && index < host.modules.length - 1) slots.set(shared, index + 1);
+        });
+    }
     for (const chunk of chunks) {
         const parts = [stampHeader(chunk.header)];
-        for (const { prefix, shared, factory, suffix } of chunk.modules) {
+        let bound = false;
+        for (const [index, { key, fingerprint, prefix, shared, factory, suffix }] of chunk.modules.entries()) {
+            if (chunk === host && slots.size && index === host.modules.length - 1) {
+                // A demand plugin can be requested synchronously by the startup module.
+                parts.push("nativeRegistry.coreModules = modules\n");
+            }
+            const slot = chunk !== host && chunk.lazyModule !== undefined && slots.get(shared);
+            if (slot) {
+                const id = index + 1;
+                // Both fields already contain Lua string literals from the Rust emitter.
+                const args = key + ", " + fingerprint;
+                const tail = Buffer.from(`modules[${id}] = cachedNativeModule(${args})\nif modules[${id}] == nil then\n    modules[${id}] = initializeNativeModule(${args}, `);
+                // Preserve preceding context writes, especially nativeContext.addonUi.
+                if (prefix.subarray(-tail.length).equals(tail) && suffix.toString().endsWith(", nativeContext)\nend\n")) {
+                    if (!bound) parts.push("local core = assert(nativeRegistry.coreModules, 'Kumi host modules unavailable')\n");
+                    bound = true;
+                    parts.push(prefix.subarray(0, -tail.length), `modules[${id}] = core[${slot}]\n`);
+                    continue;
+                }
+            }
             parts.push(prefix, shared.slot ? `nativeDefinitions[${shared.slot}]` : factory, suffix);
         }
         parts.push(chunk.footer);

@@ -57,6 +57,9 @@ for (let index = 0; index < 240000; index++) {
     if (index === 12000) {
         // A 33 ms frame filled by one job that began inside it.
         timeline.span("job", now + 2, "Update damage-meter view 1", 32.6, "", heap);
+        timeline.span("mark", now + 3, "combat", 0, "ENTER");
+        timeline.span("mark", now + 4, "damage-meter", 0, "invalidate");
+        timeline.span("mark", now + 32, "inside", 0, "Update damage-meter view 1 / Reactive flush 30 steps=8");
         feed(33);
     } else if (index === 24000) {
         // A frame with no measured work while the heap falls and the client profiler names another addon.
@@ -85,6 +88,8 @@ const snapshot = first.snapshot;
 check(snapshot.reason === "session" && snapshot.seconds !== undefined && snapshot.seconds.length <= 601, "The snapshot carries the per-second rows");
 check(snapshot.spans.length === 3 && snapshot.spans[0]!.includes("|hitch|Update damage-meter view 1|33|"), "The first hitch is filled by the damage meter job");
 check(snapshot.frames.split(";").length === 3, "Only hitch frames are stored");
+check(snapshot.spans[0]!.includes("mark inside Update damage-meter view 1 / Reactive flush 30 steps=8")
+    && snapshot.spans[0]!.includes("mark combat ENTER"), "Combat marks cannot displace the slow view detail");
 check(snapshot.summary.frames === frames - 1 && snapshot.summary.medianMs === 5 && snapshot.summary.worstMs === 33, "The summary counts every frame but the loading screen");
 check(snapshot.jobs !== undefined && snapshot.jobs.length >= 4 && snapshot.jobs[0]!.startsWith("Update nameplatesHud view 1|120000|"), "The job totals count every run, even those under the span floor: " + String(snapshot.jobs?.[0]));
 const heavy = snapshot.jobs !== undefined ? snapshot.jobs.find(line => line.startsWith("Update damage-meter view 1|")) : undefined;

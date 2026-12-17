@@ -9,6 +9,16 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { lintReactiveJsx } from "./builder/no-static-ref-read.mjs";
 import ts from "typescript";
 import { allocationDiagnostics } from "./builder/allocation-diagnostics.mjs";
+import { cssLint } from "./builder/css-lint.mjs";
+
+function diagnosticLocation(source, node) {
+    const start = source.getLineAndCharacterOfPosition(node.getStart(source));
+    const end = source.getLineAndCharacterOfPosition(node.getEnd());
+    return {
+        start: { line: start.line + 1, column: start.character },
+        end: { line: end.line + 1, column: end.character },
+    };
+}
 
 const allocationCache = new WeakMap();
 function allocationRule(strict) {
@@ -32,13 +42,8 @@ function allocationRule(strict) {
                     }
                     for (const { node, message, strict: required } of issues) {
                         if (required !== strict) continue;
-                        const start = source.getLineAndCharacterOfPosition(node.getStart(source));
-                        const end = source.getLineAndCharacterOfPosition(node.getEnd());
                         context.report({
-                            loc: {
-                                start: { line: start.line + 1, column: start.character },
-                                end: { line: end.line + 1, column: end.character },
-                            },
+                            loc: diagnosticLocation(source, node),
                             messageId: "allocation",
                             data: { message },
                         });
@@ -83,18 +88,13 @@ export function reactiveJsxRule(ts) {
                             const diagnostics = bySource.get(source) ?? [];
                             diagnostics.push({ target, message });
                             bySource.set(source, diagnostics);
-                        });
+                        }, program.getCompilerOptions());
                         reactiveDiagnostics.set(program, bySource);
                     }
                     const source = services.esTreeNodeToTSNodeMap.get(node);
                     for (const { target, message } of bySource.get(source) ?? []) {
-                        const start = source.getLineAndCharacterOfPosition(target.getStart(source));
-                        const end = source.getLineAndCharacterOfPosition(target.getEnd());
                         context.report({
-                            loc: {
-                                start: { line: start.line + 1, column: start.character },
-                                end: { line: end.line + 1, column: end.character },
-                            },
+                            loc: diagnosticLocation(source, target),
                             messageId: "reactive",
                             data: { message },
                         });
@@ -193,6 +193,10 @@ const deepImports = { group: [sdkPackage + "/*", "**/node_modules/**"], message:
 const nativeImport = { name: "@kumi/wow", importNames: NATIVE_NAMES, message: messages.native };
 const generated = { name: "@kumi/wow-generated", message: messages.native };
 const legacyModule = { name: "@kumi/core", importNames: ["defineModule"], message: messages.decorators };
+const compilerImports = {
+    name: "@kumi/core", importNames: ["jsxList", "jsxMap"],
+    message: "Use a keyed JSX .map expression. The compiler supplies the list helpers.",
+};
 // `../other/model/x` from a module file or `../../other/ui/x` from a layer. `shared/` and the own layers stay allowed.
 const otherFeatureDeep = {
     regex: "^(?:\\.\\./)+(?!shared/|app/)[^/.][^/]*/(?:api|services|model|ui|widgets)(?:/|$)",
@@ -200,7 +204,7 @@ const otherFeatureDeep = {
 };
 
 function restrict(patterns, native) {
-    const paths = [legacyModule];
+    const paths = [legacyModule, compilerImports];
     if (!native) paths.push(nativeImport, generated);
     return ["error", { paths, patterns: [deepImports, ...patterns] }];
 }
@@ -250,9 +254,10 @@ export function kumiRules({
     };
     if (projectRules !== undefined) {
         delete base.rules["no-restricted-syntax"];
-        base.rules["no-restricted-imports"] = ["error", { paths: [legacyModule] }];
+        base.rules["no-restricted-imports"] = ["error", { paths: [legacyModule, compilerImports] }];
         return [
             base,
+            cssLint,
             {
                 files,
                 settings: { kumiRoot: root },
@@ -270,6 +275,7 @@ export function kumiRules({
     }
     return [
         base,
+        cssLint,
         layer(
             "api",
             [{ regex: "^(?:\\.\\./)+(?:services|model|ui|widgets)(?:/|$)", message: messages.api }, otherFeatureDeep],

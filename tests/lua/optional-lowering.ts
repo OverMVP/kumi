@@ -349,3 +349,18 @@ function fieldKeyMutationInExpression() {
 }
 check(receiverMutationInExpression() === "1" && fieldKeyMutationInExpression() === "7",
     "An expression snapshots an indexed receiver and a computed field name before nested setup");
+
+let branches = 0;
+function chooseBranch(value: boolean | undefined) {
+    branches++;
+    return value;
+}
+function choosePair(flag: boolean, value?: boolean) {
+    return [flag ? value : undefined, flag ? false : chooseBranch(value), flag ? chooseBranch(value) : true] as const;
+}
+const yes = choosePair(true, false);
+const no = choosePair(false);
+check(yes[0] === false && yes[1] === false && yes[2] === false && no[0] === undefined
+    && no[1] === undefined && no[2] === true && branches === 2, "Scalar selections preserve false, nil and lazy calls");
+function failBranch(): boolean { error("unused branch ran"); }
+check(select("#", calls > 0 ? false : failBranch()) === 1, "A skipped call stays lazy and the result is scalar");

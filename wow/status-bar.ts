@@ -1,4 +1,4 @@
-import type { Binding, Element, RuntimeScope, StatusBarValue } from "../src";
+import type { Binding, Element, Lifetime, StatusBarValue } from "../src";
 import type { Failure } from "../src/result";
 import type { StatusBar } from "./frames";
 import { api } from "./native";
@@ -64,7 +64,7 @@ export function createStatusBarWriter(this: void, bar: StatusBar, { smooth, smoo
     };
 }
 
-export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
+export function bindStatusBar(this: void, scope: Lifetime, bar: StatusBar,
     { min, max, value, orientation, smooth, smoothRange, resetKey = 0 }: StatusBarProps, reduceMotion?: (this: void) => boolean): Failure | undefined {
     const paint = createStatusBarWriter(bar, { smooth, smoothRange, reduceMotion });
     let previousOrientation: "HORIZONTAL" | "VERTICAL" = "HORIZONTAL";
@@ -88,6 +88,6 @@ export function bindStatusBar(this: void, scope: RuntimeScope, bar: StatusBar,
         }
 
         paint(nextMin, nextMax, nextValue, nextKey);
-    });
+    }, "Status bar");
     return subscription.ok ? undefined : subscription;
 }

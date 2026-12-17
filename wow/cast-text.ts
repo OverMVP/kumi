@@ -1,7 +1,7 @@
 import type { FontString, Texture } from "./frames";
 import { luaString } from "./lua-string";
 import { api, isSecret, reveal, type SecretValue } from "./native";
-import { protect } from "./protect";
+import { protect, protectNative } from "./protect";
 import type { UnitCast, UnitCastInterrupter } from "./unit-cast";
 
 type Translate = (this: void, key: string) => string;
@@ -12,35 +12,46 @@ export interface CastSpellDisplay {
     spellID?: UnitCast["spellID"];
 }
 
+function setName(text: FontString, value: CastSpellDisplay["name"]) { text.SetText(value); }
+function setIcon(icon: Texture, value: CastSpellDisplay["icon"]) { icon.SetTexture(value as string | number); }
+function spellName(text: FontString, spell: number) { text.SetText(api.C_Spell.GetSpellName(spell)); }
+function spellIcon(icon: Texture, spell: number) {
+    const [asset] = api.C_Spell.GetSpellTexture(spell);
+    icon.SetTexture(asset);
+}
+
+export function paintCastName(this: void, name: FontString, display: CastSpellDisplay) {
+    if (isSecret(display.name) || display.name !== undefined) {
+        const [ok] = protectNative(setName, name, display.name);
+        if (ok) return "name true";
+    }
+    if ((isSecret(display.spellID) || display.spellID !== undefined) && typeof api.C_Spell?.GetSpellName === "function") {
+        const [ok] = protectNative(spellName, name, display.spellID as number);
+        if (ok) return "name via spellID true";
+        name.SetText("");
+        return "name via spellID false";
+    }
+    name.SetText("");
+    return "name false";
+}
+
+export function paintCastIcon(this: void, icon: Texture, display: CastSpellDisplay) {
+    if (isSecret(display.icon) || display.icon !== undefined) {
+        const [ok] = protectNative(setIcon, icon, display.icon);
+        if (ok) return true;
+    }
+    if ((isSecret(display.spellID) || display.spellID !== undefined) && typeof api.C_Spell?.GetSpellTexture === "function") {
+        const [ok] = protectNative(spellIcon, icon, display.spellID as number);
+        if (ok) return true;
+    }
+    icon.SetTexture(134400);
+    return false;
+}
+
 /** Render a cast name and icon through protected native setters and report the fallback used. */
 export function paintCastSpell(this: void, name: FontString, icon: Texture | undefined, display: CastSpellDisplay): string {
-    const hasSpell = isSecret(display.spellID) || display.spellID !== undefined;
-    const spell = display.spellID as number;
-    let named = false;
-    let nameSource = "name";
-    if (isSecret(display.name) || display.name !== undefined) {
-        named = protect(() => name.SetText(display.name)).ok;
-    }
-    if (!named && hasSpell && api.C_Spell?.GetSpellName) {
-        named = protect(() => name.SetText(api.C_Spell.GetSpellName(spell))).ok;
-        nameSource = "name via spellID";
-    }
-    if (!named) name.SetText("");
-    const report = nameSource + " " + String(named);
-    if (icon === undefined) return report;
-
-    let shown = false;
-    if (isSecret(display.icon) || display.icon !== undefined) {
-        shown = protect(() => icon.SetTexture(display.icon as string | number)).ok;
-    }
-    if (!shown && hasSpell && api.C_Spell?.GetSpellTexture) {
-        shown = protect(() => {
-            const [asset] = api.C_Spell.GetSpellTexture(spell);
-            icon.SetTexture(asset);
-        }).ok;
-    }
-    if (!shown) icon.SetTexture(134400);
-    return report + ", icon " + String(shown);
+    const report = paintCastName(name, display);
+    return icon === undefined ? report : report + ", icon " + String(paintCastIcon(icon, display));
 }
 
 /** Render the interrupting character through the native formatter, including secret names. */

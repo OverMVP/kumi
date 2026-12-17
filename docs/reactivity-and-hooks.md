@@ -1,84 +1,139 @@
 # Reactivity and hooks
 
+Kumi runs a component's setup when it mounts. A binding tracks the values it reads and updates the corresponding native property when they change. Pressing a button can change the label or disable the button without recreating the component.
+
 ## Refs and computed values
 
-```ts
-import { computed, ref, watch } from "@kumi/state";
+This button counts clicks locally and uses the starter's existing skin. It does not send an emote or change the saved greeting. Add the file below, then import `WaveButton` from `../ui/WaveButton` in [GreetingOverview.tsx](../templates/addon/src/modules/greeting/widgets/GreetingOverview.tsx) and place `<WaveButton />` next to `<GreetingCard />`.
 
-const count = ref(0);                         // a value that can change
-const label = computed(() => count.value + " items");   // follows count
-count.value = 5;                              // label updates
+**`src/modules/greeting/ui/WaveButton.tsx`**
+
+```tsx
+import { computed, ref } from "@kumi/state";
+import { Button } from "../../../shared/ui/Button";
+
+const LIMIT = 3;
+
+export function WaveButton() {
+    const count = ref(0);
+    const label = computed(() => "Waves: " + count.value);
+
+    function increment() {
+        count.value++;
+    }
+
+    return <Button label={label} disabled={count.value >= LIMIT} onClick={increment} />;
+}
 ```
 
-- `ref(value)` holds a value. Read and write it through `.value`. A new value that is not identical to the old one notifies the readers, see [Comparing values](#comparing-values).
-- `computed(() => ...)` recalculates when a ref it read changes. Its `.value` is a `Result`: check `.ok` before using `.value.value`, or pass the computed value straight to JSX, which handles it. `computed(read, { name, equals })` takes a comparison of its own.
-- `followRef(() => ...)` holds the current value of a getter as a plain ref, without the `Result` of a computed value. It takes `{ equals }`, see [Comparing values](#comparing-values).
-- `watch(() => source, next => { ... })` runs code after the source changes.
-- `watchEffect(() => { ... })` reruns when a value it reads changes. A computed that keeps its value can skip the downstream run.
+Rebuild, reload and open Home. Press the new button three times. The label should read **Waves: 3** and the button should disable. A second instance starts at zero. Both buttons share the same limit. For a count that follows the player across views and reloads, move the state to a [store](stores.md).
+
+| Need | Use | Read it as |
+| --- | --- | --- |
+| A writable local value | `ref(initial)` | `count.value` |
+| A cached calculation with several readers | `computed(read)` | Pass the computed directly to JSX. In TypeScript check the result's `ok` field before accessing its value. |
+| A plain read-only ref that follows a getter | `followRef(read)` | `current.value` contains the plain value. Useful for lists or APIs that require a ref. |
+| An effect tied to a specific change | `watch(read, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
+| An effect that tracks everything it reads | `watchEffect(effect)` | The initial run collects dependencies. A later run can read a different set. |
+
+Import these helpers from `@kumi/state`. Set up computations and subscriptions inside a component, store or a hook called by one. Kumi releases subscriptions with their owner. Keep writes in actions and event handlers. A computed getter should only derive a value.
+
+Use `followRef` when a consumer expects a plain ref and the source is a calculation. Its initial read runs outside dependency tracking, then an owned effect follows the inputs. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
+
+See [the message fade](best-practices.md#share-descriptions-keep-playback-local) for a watcher tied to one signal. A change to the balance should never replay that animation.
 
 ### Comparing values
 
-A ref compares a new value with the old one by identity. Writing a new array or record with the same content still notifies every reader. `shallowRef(value)` is the explicit name for that: use it where identity is the point, such as a native frame, a region, a map, or any value a reader should see replaced even when it looks the same.
+Ordinary refs use identity. Assigning a fresh array can notify a list even when the items are unchanged. Mutating a nested property in place can leave the same reference and skip an expected update.
 
-When a source rebuilds a list or a record on every change and the content rarely changes, compare the content instead:
+- Use `shallowRef` from `@kumi/state` to make identity comparison explicit for native frames, maps and other handles.
+- Use `deepRef` from `@kumi/wow` for small snapshots of plain data when the producer routinely rebuilds equivalent arrays or records. It compares assignments. It does not observe edits made inside an existing object.
+- For a derived list, pass `{ equals: structuralEquals }` to `computed` or `followRef`. The comparison can avoid a downstream update. The producer still pays to construct its next snapshot.
+
+**`src/modules/party/model/visibleSlots.ts`**
 
 ```ts
-import { computed, shallowRef } from "@kumi/state";
-import { deepRef, structuralEquals } from "@kumi/wow";
+import { deepRef } from "@kumi/wow";
 
-const frame = shallowRef<Frame | undefined>(undefined);    // identity
-const ids = deepRef([1, 2, 3]);                            // ids.value = [1, 2, 3] changes nothing
-const rows = computed(() => build(), { equals: structuralEquals });
-const names = followRef(() => build(), { equals: structuralEquals });  // a plain value, not a Result
+export function useVisibleSlots() {
+    const slots = deepRef(["party1", "party2"]);
+
+    function replace(next: string[]) {
+        slots.value = next;
+    }
+
+    return { slots, replace };
+}
 ```
 
-`followRef(read, options?)` suits a control that binds a plain value, such as `<Toggle value={followRef(() => bar().enabled)} />`, or a list that a keyed `.map` reads. The ref reads the getter once without tracking and then follows it with an effect owned by the current scope, so a component that creates it inside a keyed `.map` does not subscribe that map to the getter's sources. Without an active scope it keeps the first value. A computed value is cheaper to hold (about 480 B against about 720 B in the Lua benchmark) and a bare getter cheaper still (about 170 B), but the getter keeps no cache and the computed value hands out a `Result`.
+Replacing the slots with another `["party1", "party2"]` preserves the old value. Reversing the order changes it. Never reuse and mutate the array currently held by the ref.
 
-`structuralEquals` compares arrays and plain records by their items. Anything else is compared by identity: a native frame, a map, a class instance, a function, and a secret value, which always counts as changed. A table with a metatable is never walked, so a frame inside a record stays a frame. A comparison reads at most 2048 tables to a depth of eight, and a larger or deeper value counts as changed, so a reader runs once more than it needed to. It never reads inside an opaque or restricted value.
-
-This matters for a reactive keyed `.map`. The map runs again whenever its source notifies. A row whose root holds a `ref` or `nodeRef` is mounted again each time, because a new callback never equals the old one, so a source that rebuilds its array on every change rebuilds every row with it. Compare the source by content, or derive a primitive key first.
-
-The setup of every component built inside the map runs inside it too, so a ref that a component reads while it is set up becomes a dependency of the whole map. `"value" in x` and `x.value !== undefined` read the ref in Lua, because a ref's value is a getter. Use `isRef(x)` to tell a ref from an array or a record: it recognizes refs, computed values and their views without reading them.
-
-A comparison you pass to a computed value replaces the comparison of its scope. In a view the scope's comparison is `secretSafeEquals`, which counts a secret value as changed, so write yours the same way. `structuralEquals` does.
-
-`computed(read, { equals: false })` makes every recomputation a change, as `equals: false` does for a ref.
+`structuralEquals` walks accessible plain tables up to a depth of eight and a total of 2,048 tables. At either limit it conservatively reports change. Native objects with metatables retain identity semantics. Restricted values always count as changed. A custom comparator replaces the default comparison, so use one only for data you can safely compare. The option `equals: false` forces notification on each write or recomputation.
 
 ### Bindings in JSX
 
-A native prop takes a ref, a computed value or a getter. A getter is the lightest: the binding runs it on each update and keeps no separate cache.
+A native prop takes a ref, a computed value or a getter. In a Kumi addon build, a simple scalar expression on a typed binding can read a ref directly.
 
-```tsx
-<texture width={() => size.value} src={() => icon.value} />
-```
+In the WaveButton example, `disabled={count.value >= LIMIT}` becomes a live binding. Moving the comparison to a plain local variable in setup would take a snapshot. For a simple ref, pass it directly, as in `shown={active}`.
+
+The compiler accepts scalar `opacity`, `shown`, `width`, `height`, `nativeScale`, `fontSize`, `value`, `color`, `src`, `nativeDesaturated`, `disabled`, `checked`, `min` and `max` when the expected type accepts a matching Kumi ref. This includes styled components with a matching `Binding<T>` prop. Use local constant refs or stable parameters, literals, arithmetic, comparisons, boolean operators and conditionals. Plain data objects keep ordinary JavaScript semantics.
+
+Use an explicit getter for calls, nested property paths, mutable sources or spread attributes. For example, write `value={() => formatMoney(gold.value)}` on a native label. For a component expecting a binding, import `derived` from `@kumi/core` and pass `derived(() => formatMoney(gold.value))`. Event handlers, keys and plain scalar props retain their own contracts.
 
 The compiler turns an inline `computed(() => ...)` in a JSX attribute into a getter ref (`derived`) when the attribute also takes the plain value, so existing code gets the saving without changes. A computed kept in a variable stays a computed: its cache is shared by every reader. Use `derived(() => ...)` to pass a getter where a component expects a ref.
 
-Kumi runs watchers together in one reactive flush per frame, after the events of that frame and before it is drawn. Several changes in a row cause one update, and a chain of updates, such as a watcher that writes another ref, finishes in the same flush. A watcher that read no ref during its first run can never run again, so Kumi releases it right away.
+### What an update costs
 
-Every update path is free of temporary tables: changing a ref that drives a binding allocates nothing in Lua, so the garbage collector has no work from ordinary UI updates.
-Computed values retain their successful result while its payload compares equal. An explicit `equals: false` on a ref still forces its subscribers to update. WoW runtimes treat opaque native payloads as changed without comparing them.
+Kumi uses a dependency graph inspired by Alien Signals. An effect reading the same sources in the same order can reuse its links. A computed value with no live readers can wait until the next read. A stable result can spare downstream subscribers another run.
 
-A computed value that no watcher or binding reads is not notified of writes. When code reads it, it checks whether any of its refs changed since the last read, and recomputes only then. A computed that loses its last watcher returns to this mode, so a store getter costs nothing on writes while no view shows it. Recomputing a value that turns out equal allocates nothing.
+This describes the graph. Creating a fresh list, formatting a label or allocating a table inside your callback still has a cost. Repeated changes before a scheduled flush can settle together. Keep an explicit event count when every occurrence matters. See [allocation best practices](best-practices.md).
 
 ## Reactive JSX checks
 
-`kumi check` reports `KUMI001` on eager ref reads in JSX. It also checks the setup of components reached from reactive keyed rows, including direct reads of reactive store fields and local parameterless selectors. Keep the list source reactive and bind the individual field inside each row.
+`npm run check` reports `KUMI001` for eager reads that can turn changing fields into dependencies of a keyed list. A row's setup can run while the list collects dependencies. Reading a ref there can tie the whole list to that field.
 
-```tsx
-function Setting({ id }: { readonly id: string }) {
-    const minimum = computed(() => settings.minimumFor(id));
-    return <input type="range" label="Height" min={minimum} max={48} value={height} />;
+- Keep membership in the list source. Key rows by a stable identifier and bind changing values inside each row.
+- Pass a ref through setup. Use `isRef(value)` from `@kumi/state` to recognize it. Checking `"value" in value` can invoke a getter in Lua.
+- Use a getter for a field that needs a function call, such as `min={() => settings.minimumFor(id)}`. The row then observes its own limit.
+
+The checker covers direct reads and one synchronous selector body. A clean TypeScript-only check does not exercise these diagnostics.
+
+## Shared sources
+
+The [unit model example](best-practices.md#share-a-model-across-a-group) shows how several consumers can share one source. Pick a factory based on how the reading changes.
+
+| Factory from `@kumi/core` | When to use it |
+| --- | --- |
+| `createSharedSource(setup, keyOf?)` | A group of refs, subscriptions or a complete model for each key |
+| `createSharedComputed(read)` | A cached calculation over existing refs for each key |
+| `createFrameSource(options)` | An initial read followed by refreshes scheduled from events |
+
+For example, the following hook takes a service method that returns a readable level for a target or focus unit. Call the hook in a parent setup and pass its return value to the rows. A child calls `const level = acquire("target")` once during setup and binds the returned ref. Use an arrow to preserve the receiver when passing a service method.
+
+**`src/modules/party/model/levels.ts`**
+
+```ts
+import { createFrameSource } from "@kumi/core";
+import { useEvent } from "@kumi/wow";
+import { useUnitOwnerChange } from "kumi/ui";
+
+export function useLevels(read: (this: void, unit: string) => number) {
+    return createFrameSource<string, number>({
+        label: "roster.level",
+        read,
+        subscribe(unit, invalidate, reset) {
+            useEvent("UNIT_LEVEL", invalidate, { unit });
+            useUnitOwnerChange(unit, () => reset(0));
+        },
+    });
 }
-
-return <>{visibleRows().map(id => <Setting key={id} id={id} />)}</>;
 ```
 
-Use the item's identity as the key. A field value or slider limit can change while its control stays mounted. The check inspects direct reads and one synchronous selector body. Regular TypeScript diagnostics are available on their own with `kumi check --types-only`.
+The first acquisition reads immediately. Several notifications before the pending job runs share one refresh. A change of occupant clears the preceding value to zero before requesting a fresh one. For party slots, handle `GROUP_ROSTER_UPDATE` in the roster owner. `useUnitOwnerChange` covers target and focus changes but does not track party membership. The final consumer releases its key and cancels pending work. Disposing the parent releases all remaining keys.
 
 ## Hooks
 
-Call hooks during the setup of a component or a store. They stop when the component unmounts or the store closes.
+Import the following hooks from `@kumi/wow`. Call them during component or store setup.
 
 | Hook | What it does |
 | --- | --- |
@@ -94,33 +149,21 @@ Call hooks during the setup of a component or a store. They stop when the compon
 | `useWindow()` | Opens, closes and navigates the addon window. |
 | `usePlugins()` | Lists plugins and turns them on or off. |
 
-```ts
-export const useClock = defineStore("clock", () => {
-    const now = useNow(1);
-    const inCombat = useCombat();
-    useEvent("PLAYER_LEVEL_UP", level => { print("Level " + String(level)); });
-    return { now, inCombat };
-});
-```
+For a working example, [the Playtime store](../templates/addon/src/modules/playtime/model/playtime.store.ts) uses `useNow(1)` to display elapsed time and saves the session record on logout. Pass a predicate such as `useNow(0.5, () => restoring.value)` to pause a clock when the activity ends. A paused consumer keeps its last sample. Equal intervals share a ticker until the final active subscriber leaves.
 
-Page components have two more hooks, `onActivated` and `onDeactivated`. See [Windows and pages](windows-and-pages.md).
-
-Pass a reactive predicate to `useNow` when time only matters during an activity. A disabled caller keeps its last sample. Equal intervals share a native ticker, which is cancelled once its final subscriber leaves.
-
-```ts
-const now = useNow(0.5, () => restoring.value);
-```
-
-For an elapsed clock, `formatClock` from `@kumi/utils` displays `00:42`, `59:59` or `1:00:00`. It truncates fractional seconds without changing the rounding or total-minutes behavior of `formatDuration`.
-
-`useCombat()` shares a signal and one pair of combat event subscriptions for the addon lifetime. Use a binding or watcher for a local combat response.
+`useCombat()` shares a signal and a pair of event subscriptions for the addon lifetime. Bind it where needed. Page components also have [activation hooks](windows-and-pages.md).
 
 ## Keyboard shortcuts
 
 Import `useHotkeys` from `@kumi/wow`. The frame scope returns a ref for an addon-owned JSX frame.
 
+**`src/shared/ui/SettingsPanel.tsx`**
+
 ```tsx
-function SettingsPanel(props: { readonly children: UINode; focusSearch(this: void): void }) {
+import type { UINode } from "@kumi/core";
+import { useHotkeys } from "@kumi/wow";
+
+export function SettingsPanel(props: { readonly children: UINode; focusSearch(this: void): void }) {
     const keys = useHotkeys({ "CTRL-F": props.focusSearch }, { scope: "frame" });
     return <div ref={keys}>{props.children}</div>;
 }
@@ -130,15 +173,29 @@ Frame shortcuts run outside combat, while the bound frame is visible and no edit
 
 For an addon-wide shortcut with an exclusive key, let the player assign a WoW binding. Register the commands during store setup so they work while the addon window is closed.
 
+**`src/app/useSettingsShortcut.ts`**
+
 ```ts
-const window = useWindow();
-useHotkeys({ OPEN_SETTINGS: () => { window.toggle(); } }, {
-    scope: "global",
-    dispatcher: "MyAddon_OnBinding",
-});
+import { useHotkeys, useWindow } from "@kumi/wow";
+
+export function useSettingsShortcut() {
+    const window = useWindow();
+    useHotkeys(
+        {
+            OPEN_SETTINGS: () => {
+                window.toggle("/settings");
+            },
+        },
+        { scope: "global", dispatcher: "MyAddon_OnBinding" },
+    );
+}
 ```
 
+Call `useSettingsShortcut()` once inside the starter's [commands store](../templates/addon/src/app/commands.store.ts). The shortcut toggles the window and selects Settings when opening it.
+
 Place `Bindings.xml` at the project root. Kumi copies it into the built addon for the client to load.
+
+**`Bindings.xml`**
 
 ```xml
 <Bindings>

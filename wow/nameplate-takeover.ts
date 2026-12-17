@@ -1,4 +1,4 @@
-import type { RuntimeScope } from "../src";
+import type { Lifetime } from "../src";
 import { ownedArray, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { captureReadableFrameEvents, removeCapturedFrameEvents, restoreFrameEvents, supportedFrameEvents, type FrameEventSnapshot } from "./frame-events";
@@ -299,7 +299,7 @@ function rootLayers(stock: StockPlate): Result<OwnedReadonlyArray<NameplateAlpha
 }
 
 /** Prepare a stock takeover without hiding the stock visual yet. */
-export function snapshotNameplate(this: void, host: NativeNameplate, attachment: NameplateAttachment, scope: RuntimeScope | undefined,
+export function snapshotNameplate(this: void, host: NativeNameplate, attachment: NameplateAttachment, scope: Lifetime | undefined,
     lost: (this: void) => void, catalog?: readonly string[]): Result<NameplateTakeover> {
     const read = protect(() => {
         if (!sameOwner(host)) return fail("Nameplate owner changed before replacement");

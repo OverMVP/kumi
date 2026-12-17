@@ -1,52 +1,50 @@
 import { createHash } from "node:crypto";
+import { encodeRaster } from "./css-raster.mjs";
+import { prepareDecorations, encodeDecoration } from "./css-decorations.mjs";
 
-const samples = 256;
-const thickness = 4;
+const compiled = new WeakMap();
 
-function alphaAt(stops, position) {
-    if (position < stops[0].position) return stops[0].alpha;
-    const next = stops.findIndex(stop => stop.position > position);
-    if (next === -1) return stops.at(-1).alpha;
-    const before = stops[next - 1], after = stops[next];
-    const amount = (position - before.position) / (after.position - before.position);
-    return Math.round(before.alpha + (after.alpha - before.alpha) * amount);
-}
-
-function encodeMask({ axis, reverse, stops }) {
-    const horizontal = axis === "HORIZONTAL";
-    const width = horizontal ? samples : thickness;
-    const height = horizontal ? thickness : samples;
-    const data = Buffer.alloc(18 + width * height * 4, 255);
-    data.fill(0, 0, 18);
-    data[2] = 2; // Uncompressed truecolor.
-    data.writeUInt16LE(width, 12);
-    data.writeUInt16LE(height, 14);
-    data[16] = 32;
-    data[17] = 0x28; // Eight bits of alpha, origin at the top left.
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            const sample = horizontal ? x : height - 1 - y;
-            const position = (reverse ? samples - 1 - sample : sample) / (samples - 1);
-            data[18 + (y * width + x) * 4 + 3] = alphaAt(stops, position);
-        }
-    }
-    return data;
-}
-
-export function prepareCssMaskImages(classes, addonName, assets) {
+export function prepareCssImages(classes, addonName, assets, dimensions) {
     const root = `Interface/AddOns/${addonName}/`;
-    for (const style of Object.values(classes)) {
-        const mask = style.maskImage;
-        if (mask === undefined) continue;
-        if ("gradient" in mask) {
-            const data = encodeMask(mask.gradient);
-            const hash = createHash("sha256").update(data).digest("hex");
-            const output = `KumiGenerated/Masks/${hash}.tga`;
-            if (!assets.has(output)) assets.set(output, data);
-            style.maskImage = { path: root + output };
-        } else {
-            const path = mask.path.replace(/^\.\//u, "");
-            if (path.startsWith("Assets/")) style.maskImage = { path: root + path };
+    let cache = compiled.get(assets);
+    if (!cache) compiled.set(assets, cache = new Map());
+
+    function packageImage(image, folder) {
+        if (image.raster) {
+            const key = folder + JSON.stringify(image.raster);
+            let output = cache.get(key);
+            if (!output) {
+                const data = folder === "Decorations" ? encodeDecoration(image.raster) : encodeRaster(image.raster);
+                const hash = createHash("sha256").update(data).digest("hex");
+                output = `KumiGenerated/${folder}/${hash}.tga`;
+                if (!assets.has(output)) assets.set(output, data);
+                cache.set(key, output);
+            }
+            return { path: root + output, ...(image.slice ? { slice: image.slice } : {}) };
         }
+        if (image.path) {
+            const path = image.path.replace(/^\.\//u, "");
+            if (path.startsWith("Assets/")) return { ...image, path: root + path };
+        }
+        return image;
     }
+
+    function prepare(style) {
+        if (style.before) prepare(style.before);
+        if (style.after) prepare(style.after);
+        if (style.parts) for (const part of Object.values(style.parts)) prepare(part);
+        prepareDecorations(style, image => packageImage(image, "Decorations"));
+        if (style.maskImage) style.maskImage = packageImage(style.maskImage, "Masks");
+        if (style.backgroundSize) {
+            const path = style.backgroundImage?.path?.replace(/^\.\//u, "");
+            const size = path?.startsWith("Assets/") ? dimensions?.(path) : undefined;
+            if (!size?.width || !size.height) throw new Error("background-size needs a local TGA in Assets with a known size");
+            style.backgroundDimensions = size;
+        }
+        if (style.backgroundImage) style.backgroundImage = packageImage(style.backgroundImage, "Gradients");
+        if (style.backgroundLayers) style.backgroundLayers = style.backgroundLayers.map(image => packageImage(image, "Gradients"));
+        for (const variant of style.stateStyles ?? []) prepare(variant.paint);
+        for (const variant of style.mediaStyles ?? []) prepare(variant.style);
+    }
+    for (const style of Object.values(classes)) prepare(style);
 }
