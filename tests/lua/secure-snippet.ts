@@ -1,4 +1,4 @@
-import { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet, type SecureFrame,
+import { secureAttributes, wrapSecureSnippets, secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet, type SecureFrame,
     type SecureFrameHandle, type SecureSnippet } from "@kumi/wow";
 import type { FrameStep } from "../../src/frame-scheduler";
 import type { Result } from "../../src/result";
@@ -285,4 +285,33 @@ check(!wrapSecureSnippet(second, control, different, options).ok && control.GetA
     "A conflicting frame ref does not replace the active installation");
 result(retained.dispose());
 check(control.GetAttribute("frameref-target") === undefined, "The final owner releases the reference");
+const leave = secureSnippet((self) => {
+    self.SetAttribute("exited", true);
+}, { event: "OnLeave" });
+const other = result(wrapSecureSnippet(first, control, leave, options));
+check(!wrapSecureSnippets(first, control, [enter, leave], options).ok, "An occupied second script rejects the group");
+check(control.GetAttribute("frameref-target") === undefined, "The first wrapper released its ref on rollback");
+client.fire(first, "OnLeave");
+check(first.GetAttribute("exited") === true, "The other owner survived rollback");
+result(other.dispose());
+const group = result(wrapSecureSnippets(first, control, [enter, leave], options));
+const chord = result(secureAttributes(first, [
+    { name: "shift-type1", value: "spell" },
+    { name: "shift-spell1", value: 123 },
+], options));
+check(!secureAttributes(first, [
+    { name: "shift-checkselfcast1", value: false },
+    { name: "shift-spell1", value: 345 },
+], options).ok && first.GetAttribute("shift-checkselfcast1") === undefined, "Chord collision restores earlier writes");
+first.SetAttribute("shift-spell1", "Healing Wave");
+client.lockdown(true);
+const beforeCleanup = client.writes();
+result(group.dispose());
+result(chord.dispose());
+check(client.writes() === beforeCleanup, "Combined release waits during lockdown");
+client.regen();
+const cleanupStep = step;
+if (cleanupStep !== undefined) cleanupStep();
+check(control.GetAttribute("frameref-target") === undefined && first.GetAttribute("shift-type1") === undefined
+    && first.GetAttribute("shift-spell1") === "Healing Wave", "Cleanup keeps later edits by a different owner");
 result(owner.dispose());

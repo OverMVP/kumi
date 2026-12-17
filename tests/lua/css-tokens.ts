@@ -59,6 +59,18 @@ const environment: StyleEnvironment = token => {
 };
 
 const computed = resolveCssTokens(style, environment);
+const summary: NativeStyle = {
+    backgroundColor: "#0000ff40",
+    styleTokens: [{ token: "--accent", path: ["backgroundColor"], kind: "color", fallback: "#0000ff40",
+        mix: { from: "var(--accent, #0000ff)", to: "#00000000", left: 0.25, right: 0.75, key: "summary" } }],
+};
+overrides["--accent"] = "#00ff00";
+const green = resolveCssTokens(summary, environment);
+check(green.ok && green.value.backgroundColor === "#00ff0040", "Mix keeps hue against transparent");
+overrides["--accent"] = "#ff000080";
+const red = resolveCssTokens(summary, environment);
+check(red.ok && red.value.backgroundColor === "#ff000020" && summary.backgroundColor === "#0000ff40",
+    "Theme replacement invalidates the shared mix without changing defaults");
 if (!computed.ok) error("Typed runtime overrides: " + computed.reason);
 checks++;
 const changed = computed.value;
@@ -76,6 +88,8 @@ check(changed.backgroundImage !== undefined && "atlas" in changed.backgroundImag
     "Atlas selection resolves from a checked token");
 check(changed.display === "none" && changed.gridTemplateRows === "minmax(2px, 1fr)" && changed.gridColumn === "span 2",
     "Enums and shared grid grammars reach the renderer");
+check(changed.gridTemplateRowsPlan?.source === "minmax(2px, 1fr)" && style.gridTemplateRowsPlan === undefined,
+    "Token validation keeps the grid plan on the resolved style without mutating its shared fallback");
 check(reads["--padding"] === 1 && reads["--edge"] === 1 && reads["--shadow"] === 1, "Each live variable is read only once per style");
 check(style.width === 14 && style.border?.top?.width === 1 && Array.isArray(style.padding) && style.padding.join(",") === "1,1,1,1",
     "The compiled style remains unchanged");

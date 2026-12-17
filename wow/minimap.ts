@@ -1,4 +1,4 @@
-import type { RuntimeScope } from "../src";
+import type { Lifetime } from "../src";
 import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion, canWriteRegion, readFrameScale } from "./frame-access";
 import type { Button, Frame } from "./frames";
@@ -26,6 +26,8 @@ export function minimapOffset(this: void, x: number, y: number, width: number, h
 
 export interface MinimapDragOptions {
     readonly direction: MinimapDirection;
+    /** Set false to track the map's size without registering drag scripts. */
+    readonly draggable?: boolean;
     readonly inset?: number;
     readonly square?: boolean;
     enabled?(this: void): boolean;
@@ -34,8 +36,13 @@ export interface MinimapDragOptions {
 }
 
 /** Bind an addon-owned button. Only sample the cursor during a drag and persist once on drop. */
-export function bindMinimapButton(this: void, scope: RuntimeScope, button: Button, options: MinimapDragOptions): Result<() => void> {
-    const map = readMinimap();
+export function bindMinimapButton(this: void, scope: Lifetime, button: Button, options: MinimapDragOptions): Result<() => void> {
+    return bindMinimapButtonTo(scope, button, readMinimap(), options);
+}
+
+/** @internal Keep placement, cursor tracking and docking on the same parent throughout the mount. */
+export function bindMinimapButtonTo(this: void, scope: Lifetime, button: Button, map: Frame | undefined,
+    options: MinimapDragOptions): Result<() => void> {
     if (map === undefined || !canWriteRegion(button) || button.GetScript("OnUpdate") !== undefined ||
         button.GetScript("OnDragStart") !== undefined || button.GetScript("OnDragStop") !== undefined)
         return fail("Minimap drag requires an available button");
@@ -82,6 +89,10 @@ export function bindMinimapButton(this: void, scope: RuntimeScope, button: Butto
     }
     const resize = hookScript(map, "OnSizeChanged", place, scope);
     if (!resize.ok) return resize;
+    if (options.draggable === false) {
+        place();
+        return resize;
+    }
     const hide = hookScript(button, "OnHide", stop, scope);
     if (!hide.ok) {
         resize.value();

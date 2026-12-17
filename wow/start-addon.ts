@@ -1,19 +1,19 @@
-import { createFrameDriver, type FrameDriver, type FrameLimits } from "../src/frame-scheduler";
+import { type FrameDriver, type FrameLimits } from "../src/frame-scheduler";
 import type { OwnedRecord } from "../src/owned-collections";
 import { createModuleContainer, moduleInput, type ModuleContainer, type ModuleInput, type ModuleReference } from "../src/module";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
-import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
+import { createRuntime, type Runtime, type RuntimeScope, type HostScope } from "../src/runtime";
+import { startupFrames } from "../src/startup";
 import { clock } from "./clock";
 import type { EventApi } from "./contract";
-import { createEventDispatcher, type EventDispatchTiming } from "./event-dispatcher";
-import { rawField } from "./lua-table";
+import { createAddonDispatcher, type EventDispatchTiming } from "./event-dispatcher";
 import { moduleEvents } from "./module-events";
 import { api, reveal } from "./native";
 import { protect } from "./protect";
 import { secretSafeEquals } from "./secret-ref";
 import { savedVariablesStorage, type SavedValue } from "./saved-variables";
-import { activateStoreHost } from "../state/setup-store";
+import { activateStoreHost } from "../src/store-host";
 import { addonManifest } from "./addon-manifest";
 import { startPlugins } from "./plugins";
 import { installAppUi, type AppTheme } from "./app-ui";
@@ -27,12 +27,13 @@ export const addonRuntime = moduleInput<Runtime>("kumi/wow/addon-runtime");
 
 export interface AddonContext {
     readonly runtime: Runtime;
-    readonly scope: RuntimeScope;
+    readonly scope: HostScope;
     readonly modules: ModuleContainer;
     readonly events: EventApi;
 }
 
 export interface AddonStartOptions {
+    readonly onReady?: (this: void, immediate: boolean) => void;
     /** Immediate activation is for hosts that manage their own lifecycle. */
     readonly phase?: "PLAYER_LOGIN" | "immediate";
     readonly modules?: ModuleContainer;
@@ -86,10 +87,17 @@ export function startAddon<Exports extends object>(this: void,
         };
     }
     const registered = modules.resolve(moduleEvents);
-    const events = registered.ok ? registered.value : createEventDispatcher(undefined, options.eventTiming);
+    const immediate = options.phase === "immediate" || reveal(api.IsLoggedIn?.()) === true;
+    const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
+    function firstPaint(this: void, event: string, initialLogin?: unknown, reloadingUi?: unknown) {
+        // A module may first subscribe after login, in time for an ordinary zone transfer.
+        if (event === "PLAYER_ENTERING_WORLD" && reveal(initialLogin) !== true && reveal(reloadingUi) !== true) return;
+        if (scope.isActive() && activation.value?.ok === true) startupFrames(runtime.frameJobs).paint();
+    }
+    const events = registered.ok ? registered.value : createAddonDispatcher(undefined, options.eventTiming,
+        immediate ? undefined : firstPaint);
     const context = { runtime, scope, modules, events };
     installAppUi(runtime, scope, events, options.theme ?? {});
-    const activation = ref<Result<Readonly<Exports>> | undefined>(undefined);
 
     function release(failure: Failure): Failure {
         const cleaned = scope.dispose();
@@ -105,12 +113,18 @@ export function startAddon<Exports extends object>(this: void,
         const wake = events.on(scope, "PLAYER_REGEN_ENABLED", runtime.frameJobs.combatChanged);
         const result = wake.ok ? modules.resolve(root) : wake;
         const settled = result.ok ? result : release(result);
-        if (settled.ok) startPlugins(modules, scope, report);
+        if (settled.ok) {
+            startPlugins(modules, scope, report);
+            if (options.onReady) {
+                const ready = protect(() => options.onReady?.(immediate));
+                if (!ready.ok) report(ready);
+            }
+        }
         activation.value = settled;
         return settled;
     }
 
-    if (options.phase === "immediate" || reveal(api.IsLoggedIn?.()) === true) {
+    if (immediate) {
         const started = activate();
         if (!started.ok) return started;
     } else {

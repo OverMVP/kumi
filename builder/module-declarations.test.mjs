@@ -6,9 +6,23 @@ import { transformModuleDeclarations, viteModuleDeclarations } from "./module-de
 
 const load = createRequire(import.meta.url);
 const ts = load("typescript");
+
+test("store scheduling keeps static module metadata and the runtime import", () => {
+    const lower = (schedule, source = "@kumi/core") => transformModuleDeclarations(ts, "raid.ts", `
+        import { Module, ModuleType } from "@kumi/core";
+        import { scheduleStore as useBudget } from "${source}";
+        @Module({ id: "raid", stores: [useRaid], scheduling: { stores: [${schedule}] }, providers: [], exports: {} })
+        class Raid extends ModuleType {}
+    `);
+    const output = lower("useBudget(useRaid, hud.raid)");
+    assert.match(output, /scheduleStore as useBudget/);
+    assert.match(output, /useBudget\(useRaid, hud.raid\)/);
+    assert.throws(() => lower("useBudget(useRaid, readPolicy())"), /Use literals or named references/);
+    assert.throws(() => lower("useBudget(useRaid, hud.raid)", "./other"), /Use literals or named references/);
+});
 const core = `
 declare module "@kumi/core" {
-    export interface RuntimeScope { readonly scope: true }
+    export interface Lifetime { readonly scope: true }
     export const moduleScope: { readonly name: "module scope" };
     export function Module(metadata: unknown): ClassDecorator;
     export class ModuleType<T = { exports: {} }> {}
@@ -20,7 +34,7 @@ declare module "@kumi/core" {
     export type ResolveProviderInput = <Value extends object>(this: void, token: ServiceToken<Value>) => Result<Value>;
 }
 declare module "@kumi/wow" {
-    import type { Result, RuntimeScope, ServiceToken } from "@kumi/core";
+    import type { Result, Lifetime, ServiceToken } from "@kumi/core";
     export interface WoWEventMap {
         PLAYER_LOGIN: [];
         UNIT_AURA: [unit: string, update: { readonly full: boolean }];
@@ -28,14 +42,14 @@ declare module "@kumi/wow" {
     }
     interface Filters { unit?: string; units?: string[] }
     interface Events {
-        on<E extends keyof WoWEventMap>(this: void, scope: RuntimeScope, event: E,
+        on<E extends keyof WoWEventMap>(this: void, scope: Lifetime, event: E,
             handler: (this: void, ...payload: WoWEventMap[E]) => void, filters?: Filters): Result<() => void>;
     }
     export const moduleEvents: ServiceToken<Events>;
     export function OnEvent<E extends keyof WoWEventMap>(event: E, filters?: Filters): MethodDecorator;
 }
 `;
-const controls = 'import { Injectable, Inject, Module, ModuleType, moduleScope, type RuntimeScope } from "@kumi/core";';
+const controls = 'import { Injectable, Inject, Module, ModuleType, moduleScope, type Lifetime } from "@kumi/core";';
 const ending = 'const metadata = { id: "fixture", providers: [Service], exports: { service: Service } } as const;\n'
     + '@Module(metadata)\nexport class Fixture extends ModuleType<typeof metadata> {}\n';
 
@@ -79,11 +93,11 @@ function fixture(sources, experimentalDecorators = true, compilerOptions = {}) {
 
 test("lowers constructor dependencies and retains a class import previously used only as a type", () => {
     const source = `
-import { Module as Define, ModuleType as Base, Injectable as ServiceClass, Inject as Use, moduleScope as scopeToken, type RuntimeScope } from "@kumi/core";
+import { Module as Define, ModuleType as Base, Injectable as ServiceClass, Inject as Use, moduleScope as scopeToken, type Lifetime } from "@kumi/core";
 import { Store as LoadedStore } from "./store";
 @ServiceClass()
 export class Service {
-    constructor(readonly store: LoadedStore, @Use(scopeToken) readonly scope: RuntimeScope) {}
+    constructor(readonly store: LoadedStore, @Use(scopeToken) readonly scope: Lifetime) {}
 }
 const providers = [Service] as const;
 const metadata = { id: "fixture", providers, exports: { service: Service } } as const;
@@ -116,11 +130,11 @@ const metadata = { id: "module", providers: [ProviderStore, Service], exports: {
 export class Fixture extends ModuleType<typeof metadata> {}
 `;
     const service = `
-import { Injectable, Inject, moduleScope, type RuntimeScope } from "@kumi/core";
+import { Injectable, Inject, moduleScope, type Lifetime } from "@kumi/core";
 import { Store } from "./store";
 @Injectable()
 export class RuntimeService {
-    constructor(readonly store: Store, @Inject(moduleScope) readonly scope: RuntimeScope) {}
+    constructor(readonly store: Store, @Inject(moduleScope) readonly scope: Lifetime) {}
 }
 `;
     const store = "export class Store {}";
@@ -156,7 +170,7 @@ test("reports a type-only named import and a type-only re-export at the construc
 });
 
 test("requires explicit tokens for erased, nonconcrete and ambiguous parameter types", () => {
-    for (const parameter of ["value: RuntimeScope", "value: Abstract", "value: GenericStore<number>", "value: GenericStore",
+    for (const parameter of ["value: Lifetime", "value: Abstract", "value: GenericStore<number>", "value: GenericStore",
         "value: Store | undefined", "value?: Store", "value: Store = new Store()"]) {
         const source = controls + "\nabstract class Abstract {}\nclass Store {} class GenericStore<T = unknown> {}\n"
             + "@Injectable()\nclass Service { constructor(" + parameter + ") {} }\n" + ending;
@@ -173,12 +187,12 @@ test("lowers an empty injectable constructor and preserves an undecorated no-arg
         + 'export class Fixture extends ModuleType<{ exports: { service: typeof Service } }> {}';
     const original = fixture({ "fixture.ts": source });
     assert.match(original.transform("fixture.ts"), /providers: \[\{ provide: Service, inject: \[\], useClass: Service \}, Ordinary\]/);
-    const required = fixture({ "fixture.ts": source.replace("class Ordinary {}", "class Ordinary { constructor(scope: RuntimeScope) {} }") });
+    const required = fixture({ "fixture.ts": source.replace("class Ordinary {}", "class Ordinary { constructor(scope: Lifetime) {} }") });
     assert.throws(() => required.transform("fixture.ts"),
         /A bare provider with constructor dependencies requires @Injectable\(\) or an explicit provider declaration/);
 
     const inherited = fixture({ "fixture.ts": source.replace("@Injectable()\nclass Service {}",
-        "class Base { constructor(scope: RuntimeScope) {} }\n@Injectable()\nclass Service extends Base {}") });
+        "class Base { constructor(scope: Lifetime) {} }\n@Injectable()\nclass Service extends Base {}") });
     assert.throws(() => inherited.transform("fixture.ts"), /Declare the constructor explicitly/);
 });
 
@@ -322,7 +336,7 @@ const token = { name: "service token" };
 const override = { name: "override" };
 @Injectable()
 class Service {
-    constructor(@Inject(moduleScope) readonly scope: RuntimeScope) {}
+    constructor(@Inject(moduleScope) readonly scope: Lifetime) {}
     onModuleInit(): void {}
 }
 `;
@@ -349,7 +363,7 @@ test("lowers a decorated class to the manual constructor descriptor", () => {
 class Store { key = "ready"; }
 
 export class Service {
-    constructor(readonly store: Store, readonly scope: RuntimeScope) {}
+    constructor(readonly store: Store, readonly scope: Lifetime) {}
     read(this: Service) { return this.store.key; }
 }
 `;
@@ -357,7 +371,7 @@ export class Service {
         .replace("export class Service", "@Injectable()\nexport class Service")
         .replace("readonly scope", "@Inject(moduleScope) readonly scope")
         + ending.replace("[Service]", "[Store, Service]");
-    const manual = 'import { moduleScope, type RuntimeScope, defineModule as __kumiDefineModule } from "@kumi/core";\n'
+    const manual = 'import { moduleScope, type Lifetime, defineModule as __kumiDefineModule } from "@kumi/core";\n'
         + body + 'const metadata = { id: "fixture", providers: [Store, { provide: Service, inject: [Store, moduleScope], useClass: Service }], '
         + 'exports: { service: Service } } as const;\nexport const Fixture = __kumiDefineModule(metadata);\n';
     const original = fixture({ "fixture.ts": decorated });
@@ -379,7 +393,7 @@ import type { Result } from "@kumi/core";
 class Service {
     onModuleInit(): void {}
     onModuleDestroy(): void {}
-    onEnable(this: Service, scope: RuntimeScope): Result<void> {
+    onEnable(this: Service, scope: Lifetime): Result<void> {
         return scope.scope ? { ok: true, value: undefined } : { ok: false, reason: "missing scope" };
     }
     onDisable(): void {}
@@ -387,7 +401,7 @@ class Service {
 ` + ending.replace('id: "fixture",', 'id: "fixture", feature: true,');
     const original = fixture({ "fixture.ts": source });
     const lowered = original.transform("fixture.ts");
-    assert.match(lowered, /import type \{ RuntimeScope as __kumiRuntimeScope \} from "@kumi\/core"/);
+    assert.match(lowered, /import type \{ Lifetime as __kumiRuntimeScope \} from "@kumi\/core"/);
     assert.match(lowered, /feature: true, providers: \[/);
     assert.match(lowered, /initialize\(this: void, instance: InstanceType<typeof Service>\) \{ return instance\.onModuleInit\(\); \}/);
     assert.match(lowered, /destroy\(this: void, instance: InstanceType<typeof Service>\) \{ instance\.onModuleDestroy\(\); \}/);
@@ -404,7 +418,7 @@ class Service {
 });
 
 test("diagnoses feature hooks in provable non-feature modules including reused provider lists", () => {
-    const service = controls + "\n@Injectable()\nclass Service { onEnable(scope: RuntimeScope): void {} }\n";
+    const service = controls + "\n@Injectable()\nclass Service { onEnable(scope: Lifetime): void {} }\n";
     const nonFeature = /Class onEnable\/onDisable hooks require feature: true in this @Module/;
     for (const source of [
         service + ending,
@@ -426,12 +440,27 @@ test("checks arity and accessibility of explicit feature hooks", () => {
         + ending.replace('id: "fixture",', 'id: "fixture", feature: true,');
     for (const [hook, failure] of [
         ["onEnable() {}", /onEnable requires one feature scope parameter/],
-        ["onEnable(...scopes: RuntimeScope[]) {}", /onEnable requires one feature scope parameter/],
-        ["private onEnable(scope: RuntimeScope) {}", /onEnable requires a public synchronous instance method/],
-        ["onDisable(scope: RuntimeScope) {}", /onDisable does not take arguments/],
+        ["onEnable(...scopes: Lifetime[]) {}", /onEnable requires one feature scope parameter/],
+        ["private onEnable(scope: Lifetime) {}", /onEnable requires a public synchronous instance method/],
+        ["onDisable(scope: Lifetime) {}", /onDisable does not take arguments/],
         ["static onDisable() {}", /onDisable requires a public synchronous instance method/],
     ]) {
         const original = fixture({ "fixture.ts": source.replace("HOOK", hook) });
         assert.throws(() => original.transform("fixture.ts"), failure);
     }
+});
+
+test("renamed module markers preserve diagnostics on subsequent source lines", () => {
+    const source = [
+        'import { Module as Define, ModuleType as Base } from "@kumi/core";',
+        '@Define({',
+        '    id: "party", providers: [], exports: {}',
+        '})',
+        'class Party extends Base {}',
+        'const wrong: string = 42;',
+    ].join("\r\n");
+    const result = transformModuleDeclarations(ts, "party.ts", source);
+    assert.equal(result.split(/\r?\n/)[5], 'const wrong: string = 42;');
+    assert.throws(() => transformModuleDeclarations(ts, "party.ts", source.replace('"party"', 'getId()')),
+        /party\.ts:3:9:/);
 });

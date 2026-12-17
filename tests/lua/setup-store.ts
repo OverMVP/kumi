@@ -1,4 +1,6 @@
-import { Injectable, Module, ModuleType, createModuleContainer, createRuntime, fail, ok, serviceToken, type Result } from "@kumi/core";
+import { createModuleContainer } from "../../src/module";
+import { createRuntime } from "../../src/runtime";
+import { Injectable, Module, ModuleType, fail, ok, serviceToken, type Result } from "@kumi/core";
 import { batch, batchResult, computed, defineStore, inject, readonly, ref, storeToRefs, type StoreStorage } from "@kumi/state";
 import { protect } from "@kumi/wow";
 
@@ -189,6 +191,21 @@ const useLazy = defineStore("lazy", () => ({ when: ref(useCounter().total) }));
 check(useLazy().when === 8 && useLazy() === useLazy(), "An unlisted store opens once under the running addon");
 const useNeedy = defineStore("needy", () => ({ clock: inject(Clock) }));
 throws(() => useNeedy(), "only inside the setup of a store listed", "An unlisted store cannot inject services");
+
+// A failed module activation must release its store registration before the retry.
+let attempts = 0;
+const useRetry = defineStore("retry", () => {
+    attempts++;
+    if (attempts === 1) throw new Error("storage not ready");
+    return { ready: ref(true) };
+});
+const retryMetadata = { id: "tests/retry", providers: [], stores: [useRetry], exports: {} } as const;
+@Module(retryMetadata)
+class RetryModule extends ModuleType<typeof retryMetadata> {}
+const failedOpen = modules.resolve(RetryModule);
+check(!failedOpen.ok && failedOpen.reason.includes("storage not ready"), "Store startup reports the setup failure");
+value(modules.resolve(RetryModule));
+check(useRetry().ready && attempts === 2, "Retry opens once with a fresh registration");
 
 // 8. Disposing the addon closes its stores.
 value(root.dispose());

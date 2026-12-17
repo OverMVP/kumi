@@ -39,6 +39,15 @@ export function direct<Value>(run: (this: void) => Value): Result<Value> {
     return ok(run());
 }
 
+/** @internal Restore setup context even when a standalone runtime has no host error boundary. */
+export function protectLocalSetup<T>(this: void, run: (this: void) => T): Result<T> {
+    try {
+        return ok(run());
+    } catch (problem) {
+        return fail(String(problem));
+    }
+}
+
 export function chain<A, B>(next: (this: void, value: A) => Result<B>) {
     return (result: Result<A>): Result<B> => result.ok ? next(result.value) : result;
 }

@@ -1,6 +1,50 @@
 
 # Changelog
 
+## 1.0.0
+
+### Upgrading from 0.10
+
+- **Breaking changes.** Use `defineStore` in place of `createStateStore`. Start an addon with `startAddon` and register HUD components in module `views`. The SDK owns the runtime and frame driver. See the [migration guide](docs/sdk-1.md) for existing projects and saved data.
+- **Compiler and layout.** The compiler lowers supported reactive JSX expressions, shares static layout work and checks allocations in hot paths. CSS modules support grid, container queries and parent-relative positioning with `-kumi-anchor`.
+- **Settings.** Use `@kumi/search` for routes and fields, connect forms to stores and build controls from the headless parts in `kumi/ui`. A minimap launcher can open a settings page without a separate frame controller.
+- **Documentation.** Follow [one addon in nine chapters](docs/course.md), from a checkbox to a raid grid and a plugin. Generate the searchable [SDK reference](docs/reference.md) with `npm run docs:api` in the SDK checkout.
+
+The npm package includes TypeScript for style compilation during project creation. The archive omits compiler unit tests. Run them from the SDK checkout with `npm run test:unit`.
+
+### HUD and runtime
+
+- **Reactive meter readings.** `createMeterSource` separates availability, amount, range and tint without replacing the reading on a value change.
+
+- **Movement and resizing.** `useMove`, `useDragDrop` and `useResize` separate a preview from the final write.
+
+- **Tabs and dialogs.** `useTabs` pairs each trigger with a controlled panel and skips repeated selections.
+
+- **Scrolling and carousels.** `useVirtualList` exposes a bounded set of stable row slots for fixed-height content.
+
+- **Select, menu, popover and tooltip.** `usePopover` provides a stable anchor ref, optional opening guard, automatic dismissal on disable and explicit show, toggle and close operations.
+
+- **Form controls.** `Slider.Root` edits a draft until pointer release, or forwards changes immediately with `live`.
+
+- **Pooled health labels.** `useHealthText` binds an existing text region to a pooled owner and reuses the health bar reading.
+
+- **HUD performance.** Nameplates reuse recently released visuals and can prepare native aura groups during login. Action bars share per-slot reads and skip empty slots on state broadcasts. Relative units keep a stable portrait across owner events when the client confirms continuity. Development traces include named view subscribers and native aura registration costs.
+
+- **Frame pools.** `createFramePool` maintains a ready queue with generation-checked release. Nameplate slots receive a pool lifetime for their event and timer cleanup.
+
+- **Unit indicators.** Use independent threat signals, range opacity and native incoming-heal, absorb and heal-absorb overlays with fixed units or existing HUD queues.
+
+- **Secure interactions.** `SecureUnitButton`, `SecureActionButton`, `wrapSecureSnippets` and `secureAttributes` expose scoped secure input primitives.
+
+- **Action buttons.** Share slot dispatch, cooldowns, charge state, usability, range and key captions with `useActionButtons`, `useActionKeyText` and `ActionButton` parts.
+
+- **Aura lists.** `useUnitAuras` and `useAuraList` bind native groups and expose unstyled `Aura` parts.
+
+- **Scheduling.** Module scheduling policies and `useFrameBatch` share frame time across bounded queues. A batch can prioritize a pending target while counting it against the same limit.
+- **Unit frames.** `kumi/ui` exposes headless health, power, name, portrait and raid marker parts. `UnitHealthText` reports failed native writes through the owning runtime.
+- **Cast bars.** `CastBar` parts share a native timer. Removing `Progress` clears the time label. Pooled controllers inherit the active setup scope when passed `undefined` and reject missing or disposed owners.
+- **Tests.** The Lua fixture runner converts imported textures into the test output directory, including when running against an addon workspace.
+
 ## 0.10.0
 
 - **Rendering.** Stable keyed rows skip reconciliation, flex roots reuse their layout workspace, and absolute descendants avoid redundant layout work. Initial view work can be spread across frames.

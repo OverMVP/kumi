@@ -109,7 +109,8 @@ class Region {
         if (this.all !== undefined) return this.all.axis(horizontal);
         return [(start ?? 0) - ownStart * size, size];
     }
-    GetSize(): LuaMultiReturn<[number, number]> { return $multi(this.axis(true)[1], this.axis(false)[1]); }
+    sizeReads = 0;
+    GetSize(): LuaMultiReturn<[number, number]> { this.sizeReads++; return $multi(this.axis(true)[1], this.axis(false)[1]); }
     bounds(): Bounds {
         const [x, width] = this.axis(true), [y, height] = this.axis(false);
         return { x, y, width, height };
@@ -136,9 +137,16 @@ class Region {
     CreateTexture() { return new Region("Texture", this.metrics, this); }
     CreateMaskTexture() { return new Region("MaskTexture", this.metrics, this); }
     SetColorTexture() { this.metrics.writes++; }
+    alpha = 1;
+    SetAlpha(value: number) { this.alpha = value; this.metrics.writes++; }
     SetVertexColor() { this.metrics.writes++; }
     SetTexture() { this.metrics.writes++; return true; }
-    SetTexCoord() { this.metrics.writes++; }
+    coords?: number[];
+    mode?: string;
+    gray?: boolean;
+    SetTexCoord(l: number, r: number, t: number, b: number) { this.metrics.writes++; this.coords = [l, r, t, b]; }
+    SetBlendMode(mode: string) { this.mode = mode; }
+    SetDesaturated(gray: boolean) { this.gray = gray; }
     SetTextureSliceMargins() { this.metrics.writes++; }
     AddMaskTexture() { this.metrics.writes++; }
     RemoveMaskTexture() { this.metrics.writes++; }
@@ -204,7 +212,11 @@ function fixture() {
         check(metrics.created === created && metrics.writes === writes && metrics.layouts === layouts,
             "An unchanged view allocates, solves, and writes nothing on idle frames");
     }
-    return { runtime, parent: parent as unknown as FrameParent, metrics, errors, capture, labels,
+    function tick() {
+        const step = next;
+        if (step && step() === undefined && next === step) next = undefined;
+    }
+    return { runtime, parent: parent as unknown as FrameParent, metrics, errors, capture, labels, tick,
         get: (name: string) => defined(refs.get(name), "Expected mounted native region: " + name), drain, idle };
 }
 
@@ -221,6 +233,114 @@ const border: CssBorder = {
     top: { width: 1, color: "#ffffff" }, right: { width: 2, color: "#ffffff" },
     bottom: { width: 3, color: "#ffffff" }, left: { width: 4, color: "#ffffff" },
 };
+
+function fadeRow() {
+    const test = fixture();
+    const shown = ref(true);
+    let seconds = 0;
+    (api as unknown as Record<string, unknown>).GetTime = () => seconds;
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 100, height: 20, style: { display: "flex" } },
+            createElement("div", { shown, ref: test.capture("warning"), width: 40, height: 20,
+                style: { transitions: { visibility: { duration: 1, timing: "linear" } } } }),
+            createElement("div", { width: 20, height: 20, ref: test.capture("next") }))));
+    const warning = test.get("warning"), sibling = test.get("next");
+    test.tick();
+    seconds = 1;
+    test.drain();
+    const placed = sibling.bounds().x;
+    shown.value = false;
+    test.tick();
+    seconds = 1.5;
+    test.tick();
+    check(warning.IsShown() && warning.alpha === 0.5 && sibling.bounds().x === placed, "Leaving keeps the row in flow");
+    shown.value = true;
+    test.tick();
+    check(warning.alpha === 0.5, "Reversal continues from the painted opacity");
+    seconds = 2.5;
+    test.drain();
+    check(warning.alpha === 1 && warning.IsShown(), "A cancelled exit cannot hide the row");
+    shown.value = false;
+    test.tick();
+    seconds = 3.5;
+    test.drain();
+    check(!warning.IsShown() && sibling.bounds().x === placed - 40, "Exit releases space after the fade");
+    value(mounted.dispose());
+    test.idle();
+}
+fadeRow();
+
+function profileParts() {
+    const test = fixture();
+    const pending = ref(false);
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 100, height: 40, ref: test.capture("root"), style: {
+            display: "flex", before: { position: "absolute", left: 1, top: 3, bottom: 3, width: 2, backgroundColor: "#00ffff" },
+            parts: { badge: { className: "summary::part(badge)", width: 20, height: 10,
+                stateStyles: [{ when: ["state(pending)"], paint: { opacity: 0.4 } }] } },
+        } }, createElement("div", { part: "badge", cssStates: { pending }, ref: test.capture("badge") }))));
+    test.drain();
+    const root = test.get("root"), badge = test.get("badge");
+    check(root.children.length === 2 && root.children[0]?.kind === "Texture", "Decoration adds a texture only");
+    rect(root.children[0]!, root, 1, 3, 2, 34, "Decoration uses absolute insets");
+    check(badge.bounds().width === 20 && badge.alpha === 1, "The part styles an existing child");
+    const layouts = test.metrics.layouts;
+    pending.value = true;
+    test.drain();
+    check(badge.alpha === 0.4 && layouts === test.metrics.layouts, "State paint does not run layout");
+    pending.value = false;
+    test.drain();
+    check(badge.alpha === 1, "The part restores base opacity");
+    value(mounted.dispose());
+    pending.value = true;
+    test.idle();
+}
+profileParts();
+
+function cssAnchors() {
+    const test = fixture();
+    const dx = ref("4px"), dy = ref("5px"), pin = ref("center");
+    const shared = { className: "badge", anchor: { point: "CENTER" as const, x: 1, y: -2 },
+        styleTokens: [
+            { path: ["anchor", "point"], token: "--pin" as const, kind: "anchorPoint", fallback: "CENTER", source: "center" },
+            { path: ["anchor", "x"], token: "--dx" as const, kind: "signedLength", fallback: 1, source: "1px" },
+            { path: ["anchor", "y"], token: "--dy" as const, kind: "anchorY", fallback: -2, source: "2px" },
+        ] };
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width: 100, height: 40, style: { display: "flex" } },
+            createElement("div", { className: shared, cssVars: { "--dx": dx, "--dy": dy, "--pin": pin }, ref: test.capture("badge"), width: 20, height: 10 }),
+            createElement("div", { className: shared, ref: test.capture("other"), width: 20, height: 10 }),
+            createElement("div", { className: { className: "fixed", anchor: { point: "RIGHT", x: -3 } },
+                ref: test.capture("fixed"), width: 8, height: 8 }),
+            createElement("div", { className: shared, anchor: { point: "TOPLEFT" }, width: 8, height: 8, ref: test.capture("explicit") }),
+            createElement("div", { width: 9, height: 10, ref: test.capture("flow") }))));
+    test.drain();
+    const root = test.get("root"), badge = test.get("badge");
+    rect(badge, root, 44, 20, 20, 10, "CSS offsets grow right and down");
+    rect(test.get("fixed"), root, 89, 16, 8, 8, "Static anchor is outside the flex row");
+    rect(test.get("flow"), root, 0, 0, 9, 10, "Anchored controls leave the first flow cell free");
+    rect(test.get("explicit"), root, 0, 0, 8, 8, "Explicit JSX anchor overrides CSS");
+    const layouts = test.metrics.layouts;
+    dx.value = "-8px";
+    dy.value = "-3px";
+    test.drain();
+    rect(badge, root, 32, 12, 20, 10, "Live settings reach the existing frame");
+    rect(test.get("other"), root, 41, 17, 20, 10, "A second instance retains its own fallback");
+    check(test.get("badge") === badge && test.metrics.layouts === layouts, "Moving the overlay never remounts or solves its row");
+    dy.value = "2px";
+    test.drain();
+    rect(badge, root, 32, 17, 20, 10, "Restoring the fallback restores native Y");
+    pin.value = "top-right";
+    test.drain();
+    rect(badge, root, 72, 2, 20, 10, "A setting changes the reference point");
+    check(badge.points.get("CENTER") === undefined, "Changing the point clears the old native anchor");
+    value(mounted.dispose());
+    const writes = test.metrics.writes;
+    dx.value = "6px";
+    test.drain();
+    check(writes === test.metrics.writes, "No anchor writes after disposal");
+}
+cssAnchors();
 
 function flexAndBorderBox() {
     const test = fixture();
@@ -298,6 +418,170 @@ function gridAndPosition() {
     value(mounted.dispose());
 }
 
+function responsiveLengths() {
+    const test = fixture();
+    const width = ref(200);
+    const inset = ref("12px");
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width, height: 80, style: { display: "flex" } },
+        createElement("div", { ref: test.capture("section"), cssVars: { "--inset": inset },
+            style: { width: { math: "max", a: 1, b: { math: "-", a: { math: "%", a: 100 }, b: 12 } },
+                styleTokens: [{ token: "--inset", kind: "signedLength", path: ["width", "b", "b"], fallback: 12, source: "12px" }],
+            } }),
+        createElement("div", { ref: test.capture("rule"), height: 2,
+            style: { position: "absolute", width: { math: "-", a: { math: "%", a: 100 }, b: 12 }, left: 6, top: 0 } }),
+        createElement("div", { ref: test.capture("badge"), width: 12, height: 14,
+            style: { position: "absolute", left: "25%", top: "10%" } }))));
+    test.drain();
+    const root = test.get("root");
+    rect(test.get("section"), root, 0, 0, 188, 80, "Panel uses the prepared expression");
+    rect(test.get("badge"), root, 50, 8, 12, 14, "Relative insets use the parent dimensions");
+    inset.value = "20px";
+    width.value = 300;
+    test.drain();
+    rect(test.get("section"), root, 0, 0, 280, 80, "Live operand and container width update together");
+    rect(test.get("badge"), root, 75, 8, 12, 14, "Only horizontal inset changes");
+    rect(test.get("rule"), root, 6, 0, 288, 2, "Width and position resolve from the same parent");
+    const reads = root.sizeReads;
+    root.fire("OnShow");
+    check(root.sizeReads === reads + 1, "Sibling sizes and insets share one native measurement");
+    value(mounted.dispose());
+    const released = root.sizeReads;
+    root.fire("OnShow");
+    check(root.sizeReads === released, "Last subscriber releases the parent measurement");
+}
+
+function responsiveFields() {
+    const test = fixture();
+    const width = ref(192);
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width, height: 80, style: {
+            display: "flex", flexDirection: "column", containerType: "inline-size", containerName: "editor",
+        } },
+        createElement("div", { ref: test.capture("fields"), style: {
+            display: "grid", gap: 6, gridTemplateColumns: "repeat(auto-fit, minmax(60px, 1fr))",
+            gridAutoRows: "12px", containerType: "inline-size", containerName: "inner",
+            mediaStyles: [{ when: { container: "editor", maxPixels: 124 }, style: { gap: 4 } }],
+        } },
+        createElement("div", { ref: test.capture("a") }),
+        createElement("div", { ref: test.capture("b"), style: { mediaStyles: [
+            { when: { container: "editor", maxPixels: 124 }, style: { height: 10 } },
+            { when: { container: "missing", minPixels: 1 }, style: { height: 8 } },
+        ] } })))));
+    test.drain();
+    const fields = test.get("fields");
+    const b = test.get("b");
+    rect(b, fields, 99, 0, 93, 12, "Auto-fit collapses the unused third track");
+    width.value = 124;
+    test.drain();
+    rect(b, fields, 64, 0, 60, 10, "Named query reaches past inner and changes gap at the threshold");
+    width.value = 120;
+    test.drain();
+    rect(b, fields, 0, 16, 120, 10, "Fields wrap below the minimum width");
+    width.value = 192;
+    test.drain();
+    rect(b, fields, 99, 0, 93, 12, "Growing removes both overrides");
+    const root = test.get("root");
+    value(mounted.dispose());
+    const reads = root.sizeReads;
+    root.fire("OnShow");
+    check(root.sizeReads === reads, "Container releases its size hook");
+}
+
+function hudFlow() {
+    const test = fixture();
+    const width = ref(100);
+    const order = ref(1);
+    const direction = ref<"row-reverse" | "column-reverse">("row-reverse");
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width, height: 48, style: {
+            display: "grid", gridTemplateColumns: "1fr 30px", gridTemplateRows: "24px 24px",
+            gridTemplateAreas: { columns: 2, rows: 2, slots: {
+                rail: { column: 0, row: 0, span: 1, rowSpan: 2 },
+                icon: { column: 1, row: 0, span: 1, rowSpan: 1 },
+            } },
+        } },
+        createElement("div", { ref: test.capture("icon"), style: { gridArea: "icon", width: "60%", aspectRatio: 1 } }),
+        createElement("div", { ref: test.capture("rail"), style: {
+            display: "flex", flexDirection: direction, gridArea: "rail", gap: 2,
+        } },
+        createElement("div", { ref: test.capture("a"), style: { height: 10, aspectRatio: 2, order } }),
+        createElement("div", { ref: test.capture("b"), width: 15, height: 12 })))));
+    test.drain();
+    const root = test.get("root");
+    const rail = test.get("rail");
+    rect(rail, root, 0, 0, 70, 48, "Grid rail spans both rows");
+    rect(test.get("icon"), root, 70, 0, 18, 18, "Square sized from grid cell width");
+    rect(test.get("b"), rail, 55, 0, 15, 12, "Reverse rail starts at the right");
+    rect(test.get("a"), rail, 33, 0, 20, 10, "Order and aspect ratio from height");
+    order.value = -1;
+    direction.value = "column-reverse";
+    width.value = 140;
+    test.drain();
+    rect(test.get("a"), rail, 0, 38, 20, 10, "Live order change keeps native identity");
+    rect(test.get("b"), rail, 0, 24, 15, 12, "Column reverse runs upwards");
+    rect(test.get("icon"), root, 110, 0, 18, 18, "Area follows resize");
+    value(mounted.dispose());
+}
+
+function trackerGrid() {
+    const test = fixture();
+    const columns = ref("repeat(3, minmax(0, 1fr))");
+    const width = ref(64);
+    const cell = (name: string) => createElement("div", {
+        ref: test.capture(name), style: { width: "100%", height: "100%" },
+    });
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", {
+            ref: test.capture("root"), width, height: 42, cssVars: { "--columns": columns, "--row": "20px" },
+            style: {
+                display: "grid", gap: 2, gridTemplateColumns: "1fr", gridAutoRows: "1px",
+                gridTemplateColumnsPlan: { source: "1fr", tracks: [{ kind: "fraction", factor: 1 }] },
+                gridAutoRowsPlan: { source: "1px", tracks: [{ kind: "fixed", size: 1 }] },
+                styleTokens: [
+                    { path: ["gridTemplateColumns"], token: "--columns", kind: "gridTracks", fallback: "1fr", source: "1fr" },
+                    { path: ["gridAutoRows"], token: "--row", kind: "gridTracks", fallback: "1px", source: "1px" },
+                ],
+            },
+        }, cell("a"), cell("b"), cell("c"), cell("d"))));
+    test.drain();
+    const root = test.get("root");
+    rect(test.get("c"), root, 44, 0, 20, 20, "Third icon fills the final column");
+    rect(test.get("d"), root, 0, 22, 20, 20, "Incomplete final row retains icon size");
+    columns.value = "repeat(2, minmax(0, 1fr))";
+    width.value = 42;
+    test.drain();
+    rect(test.get("c"), root, 0, 22, 20, 20, "Live columns move the third icon");
+    rect(test.get("d"), root, 22, 22, 20, 20, "Fourth icon follows the new template");
+    value(mounted.dispose());
+}
+
+function gridLines() {
+    const test = fixture();
+    const columns = ref("30px 60px");
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("root"), width: 100, height: 80, style: {
+            display: "grid", columnGap: 4, rowGap: 2, alignContent: "center",
+            gridTemplateColumns: columns, gridAutoRows: "20px 10px",
+            gridTemplateColumnsPlan: { source: "30px 60px", tracks: [{ kind: "fixed", size: 30 }, { kind: "fixed", size: 60 }] },
+        } },
+        createElement("div", { ref: test.capture("a") }),
+        createElement("div", { ref: test.capture("b"), style: { gridRow: "1 / 3", gridColumn: "1" } }),
+        createElement("div", { ref: test.capture("c"), width: 10, height: 6, style: { justifySelf: "end", alignSelf: "center" } }))));
+    test.drain();
+    const root = test.get("root");
+    rect(test.get("a"), root, 34, 24, 60, 20, "Explicit later item reserves both rows");
+    rect(test.get("b"), root, 0, 24, 30, 32, "Row span includes the gutter");
+    rect(test.get("c"), root, 84, 48, 10, 6, "Independent alignment inside the grid area");
+    columns.value = "20px 1fr";
+    test.drain();
+    rect(test.get("a"), root, 24, 24, 76, 20, "A live template supersedes the static plan");
+    columns.value = "30px 60px";
+    test.drain();
+    rect(test.get("a"), root, 34, 24, 60, 20, "Restoring the original template reuses its plan");
+    value(mounted.dispose());
+}
+
 function clippingAndManualContent() {
     const test = fixture();
     const mounted = value(mountNative(test.parent, test.runtime, () =>
@@ -326,8 +610,10 @@ function scrolling() {
                 styleTokens: [{ path: ["overflow"], token: "--overflow", kind: "enum", fallback: "scroll", source: "scroll", values: ["scroll", "hidden"] }] } },
         createElement("div", { height: 20, ref: test.capture("first") }),
         createElement("div", { height: second, ref: test.capture("second") })),
-    ));
+    { layoutLabel: "addon window" }));
     test.drain();
+    check(test.labels.includes("Native layout addon window scroll content") && !test.labels.includes("Native layout"),
+        "Scroll content layout reports its owner separately from the outer window");
     const root = test.get("root");
     const a = test.get("first");
     const b = test.get("second");
@@ -428,6 +714,32 @@ function radiusWithoutCssPaint() {
     value(mounted.dispose());
 }
 
+function fittedImages() {
+    const test = fixture();
+    const width = ref(100);
+    const src = { path: "Art", width: 200, height: 100, uMax: 0.75, vMax: 0.5 };
+    const mounted = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+        width, height: 100, ref: test.capture("root"), style: { display: "grid", gridTemplateColumns: "1fr", gridTemplateRows: "1fr" },
+    }, createElement("image", {
+        src, style: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, objectFit: "cover",
+            objectPosition: [1, 0.53], mirror: "x", blendMode: "ADD", grayscale: true }, ref: test.capture("cover"),
+    }), createElement("image", {
+        src, style: { objectFit: "contain", objectPosition: [0.5, 1], minWidth: 0 }, ref: test.capture("fit"),
+    }))));
+    test.drain();
+    const root = test.get("root");
+    const cover = test.get("cover");
+    check(cover.coords?.join(",") === "0.75,0.375,0,0.5" && cover.mode === "ADD" && cover.gray === true,
+        "Mirrored crop keeps right-aligned visible pixels inside the padded asset");
+    rect(test.get("fit"), root, 0, 50, 100, 50, "Contain aligns to the bottom of the grid cell");
+    const allocated = test.metrics.created;
+    width.value = 200;
+    test.drain();
+    check(cover.coords?.join(",") === "0.75,0,0,0.5" && test.metrics.created === allocated, "Cover follows resized parent without extra regions");
+    rect(test.get("fit"), root, 0, 0, 200, 100, "Contain uses all available height after resize");
+    value(mounted.dispose());
+}
+
 function absoluteImagesWithOneStretchedAxis() {
     const test = fixture();
     const width = ref(200);
@@ -446,6 +758,9 @@ function absoluteImagesWithOneStretchedAxis() {
     }), createElement("image", {
         src: { path: "Icon", width: 6, height: 12 }, width: 3,
         style: { position: "absolute", left: 9, top: 5, height: "auto" }, ref: test.capture("intrinsic"),
+    }), createElement("image", {
+        src: { path: "Icon", width: 6, height: 12 }, ref: test.capture("square"),
+        style: { position: "absolute", left: 4, top: 7, width: "10%", height: "auto", aspectRatio: 1 },
     }))));
     test.drain();
     const root = test.get("root");
@@ -455,11 +770,13 @@ function absoluteImagesWithOneStretchedAxis() {
     rect(horizontal, root, 5, 114, 188, 2, "Horizontal image uses both insets and a fixed height");
     rect(test.get("fill"), root, 0, 0, 200, 120, "An absolute image can still fill both axes");
     rect(test.get("intrinsic"), root, 9, 5, 3, 6, "An intrinsic aspect ratio still determines auto height");
+    rect(test.get("square"), root, 4, 7, 20, 20, "Explicit ratio overrides the image's natural ratio");
     const allocated = test.metrics.created;
     width.value = 240;
     height.value = 160;
     test.drain();
     rect(vertical, root, 233, 6, 3, 146, "Vertical image follows the resized parent");
+    rect(test.get("square"), root, 4, 7, 24, 24, "Aspect ratio follows the resized parent");
     rect(horizontal, root, 5, 154, 228, 2, "Horizontal image follows the resized parent");
     check(test.metrics.created === allocated, "Resizing an inset image keeps its native region");
     test.idle();
@@ -532,6 +849,11 @@ function directKeyedButtons() {
 flexAndBorderBox();
 viewLabel();
 gridAndPosition();
+responsiveFields();
+gridLines();
+trackerGrid();
+hudFlow();
+responsiveLengths();
 nativeSizePairs();
 directKeyedButtons();
 clippingAndManualContent();
@@ -540,5 +862,6 @@ reactiveDisplay();
 keyedAbsoluteAndOverflow();
 radiusWithoutCssPaint();
 absoluteImagesWithOneStretchedAxis();
+fittedImages();
 
 print("CSS native layout: " + String(checks) + " checks passed");

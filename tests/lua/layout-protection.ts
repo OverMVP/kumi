@@ -137,7 +137,7 @@ check(!denied.ok && secure.writes === 0, "A real secure button cannot receive la
 const normal = attachLayoutItem(mounted.value.group, asFrame(child), asParent(root), { height, shown }, scope);
 if (!normal.ok) error(normal.reason);
 function flush() {
-    for (let frame = 0; frame < 20; frame++) if (scope.frameJobs.step(true) === 0) return;
+    for (let frame = 0; frame < 20; frame++) if (scope.scheduler.frames.step(true) === 0) return;
     error("Layout queue did not settle");
 }
 flush();
@@ -161,4 +161,49 @@ normal.value.visibility(true);
 shown.value = true;
 flush();
 check(child.shown && child.height === 36 && failures.length === 0, "Later updates use the current size and visibility");
+
+// A change inside a fixed HUD cell must not remeasure a neighboring text column.
+const panel = new Region("Party", root);
+const panelWidth = ref(120);
+const branch = attachLayoutItem(mounted.value.group, asFrame(panel), asParent(root),
+    { width: panelWidth, height: 48, style: { display: "flex", padding: 2 } }, scope, true);
+if (!branch.ok) error(branch.reason);
+const icon = new Region("Icon", panel);
+const iconWidth = ref(12);
+const nested = attachLayoutItem(branch.value.group, asFrame(icon), asParent(panel), { width: iconWidth, height: 14 }, scope);
+if (!nested.ok) error(nested.reason);
+const label = new Region("Name", root);
+let reads = 0;
+const peer = attachLayoutItem(mounted.value.group, asFrame(label), asParent(root), {}, scope, false, () => {
+    reads++;
+    return { width: 40, height: 10 };
+});
+if (!peer.ok) error(peer.reason);
+flush();
+const before = reads;
+const allocated = panel.width;
+const writesBefore = panel.writes;
+iconWidth.value = 24;
+flush();
+check(before > 0 && reads === before && panel.writes === writesBefore && icon.width === 24, "Only the fixed branch solves");
+iconWidth.value = 26;
+panelWidth.value = 140;
+flush();
+// 300 available, shrink the 300 + 140 + 40 run in proportion, then snap both edges.
+check(reads > before && panel.width > allocated && panel.width === 88 && icon.width === 26,
+    "Changing the boundary also measures siblings and reapplies shrink");
+const beforeBlock = reads;
+combat = true;
+icon.protectedState = true;
+icon.canChange = false;
+iconWidth.value = 28;
+flush();
+check(icon.width === 26 && reads === beforeBlock, "Partial layout cannot bypass lockdown");
+iconWidth.value = 30;
+flush();
+combat = false;
+icon.canChange = true;
+wake?.();
+flush();
+check(icon.width === 30 && reads > beforeBlock && failures.length === 0, "Recovery revalidates the full current tree");
 scope.dispose();

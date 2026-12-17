@@ -1,3 +1,6 @@
+import { hostFrames } from "../src/frame-scheduler";
+import type { RuntimeScope } from "../src/runtime";
+import { createFramePool } from "../src/frame-pool";
 import { ownedArray, ownedMap, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -16,6 +19,7 @@ import { protect } from "./protect";
 import { parkNameplateVisual } from "./reparent-frame";
 import { normalizeDriverInteger, resolveNameplatesDriverConfig, type NameplatesDriverConfig } from "./nameplates-driver-config";
 import { createNameplateRecovery } from "./nameplates-driver-recovery";
+import { applyIdentity, aliasUnit, notifyTarget } from "./nameplates-driver-identity";
 
 export interface NameplatesDriverSlot<Identity> {
     readonly index: number;
@@ -30,7 +34,8 @@ export interface NameplatesDriverSlot<Identity> {
 export interface NameplatesDriverAdapter<Identity, Slot extends NameplatesDriverSlot<Identity>, Data> {
     /** Complete client event catalog for an exclusive stock takeover when replacement layers are ready. */
     readonly stockEventCatalog?: readonly string[];
-    createSlot(this: void, index: number): Slot;
+    /** Dispose per-slot listeners and timers with the visual pool, even when the module stays loaded. */
+    createSlot(this: void, index: number, lifetime: RuntimeScope | undefined): Slot;
     readIdentity(this: void, unit: string): Result<Identity>;
     readVisualData(this: void, unit: string): Result<Data>;
     bindVisual(this: void, slot: Slot, unit: string, identity: Identity, data: Data): void;
@@ -47,7 +52,7 @@ export interface NameplatesDriverAdapter<Identity, Slot extends NameplatesDriver
     onRestrictionsChanged?(this: void): void;
 }
 
-interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number; hiddenSince?: number; stacking?: boolean }
+export interface ActivePlate<Slot> { readonly stock: NameplateTakeover; readonly slot: Slot; painted?: true; paintChecks: number; hiddenSince?: number; stacking?: boolean }
 interface Candidate<Identity> {
     readonly host: NativeNameplate;
     readonly identity: Identity;
@@ -77,10 +82,14 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     const attachBudgetKey = prefix + "attach-budget";
     const earlyAddsKey = prefix + "clear-early-adds";
     const warmKey = prefix + "warm";
+    const frameQueue = scope && hostFrames(scope);
+    const warmHost = frameQueue?.batchHost ?? frameQueue;
     const restoreKey = prefix + "restore";
     const firstPaintKey = prefix + "first-paint";
     // How long a bound slot waits for the view to show its surface before the driver retries it.
     const viewWaitMs = 5000;
+    const pool = createFramePool<Slot>(undefined, "recent");
+    let lifetime: RuntimeScope | undefined;
     const slots = ref<OwnedReadonlyArray<Slot>>(ownedArray<Slot>());
     const frames = ownedMap<number, Frame>();
     const surfaces = ownedMap<number, Frame>();
@@ -120,7 +129,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         for (const [unit, removal] of pendingRemovals) confirmRemoval(unit, removal);
         const restored = retryRestores();
         if (rejectedReady || discoveryReady || blockedSlots.size < blocked || pendingRestore.size < restoring) queueRecovery();
-        if (!restored.ok || blockedSlots.size > 0 || pendingRemovals.size > 0) scope?.nextTick(scheduleSlowRecovery);
+        if (!restored.ok || blockedSlots.size > 0 || pendingRemovals.size > 0) scope?.nextTick(scheduleSlowRecovery, "Next tick / plate recovery");
     }
 
     function requestRefresh(unit: string, reason: RefreshReason): void {
@@ -132,7 +141,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const result = restoreNameplate(saved);
         if (!result.ok) {
             pendingRestore.set(saved.host.stock, saved);
-            scope?.frameJobs.queue(restoreKey, () => {
+            frameQueue?.queue(restoreKey, () => {
                 const restored = retryRestores();
                 queueRecovery();
                 if (!restored.ok) scheduleSlowRecovery();
@@ -143,6 +152,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
 
     function parkSlot(index: number, frame: Frame, host: NativeNameplate): boolean {
         const parked = parkNameplateVisual(frame);
+        pool.setReady(index, parked.ok);
+        pool.release(index);
         if (parked.ok) return true;
         blockedSlots.set(index, host.base);
         lastFallback = { unit: host.unit, reason: "Return visual to pool: " + parked.reason };
@@ -174,6 +185,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         });
         const frame = frames.get(plate.slot.index);
         if (frame !== undefined) parkSlot(plate.slot.index, frame, plate.stock.host);
+        else pool.release(plate.slot.index);
         const restored = restore(plate.stock);
         queueAttachments();
         return cleanupFailure ?? (cleared.ok ? restored : cleared);
@@ -201,7 +213,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         return muteNameplateLayer(plate.stock, kind, custom || (kind === "control" && adapter.hideStockControl?.() === true));
     }
 
-    function bindSurface(this: void, index: number, frame?: Frame): void {
+    function bindSurface(this: void, index: number, frame?: Frame, owner?: Slot): void {
+        if (owner !== undefined && pool.get(index) !== owner) return;
         if (frame === undefined) surfaces.delete(index);
         else surfaces.set(index, frame);
     }
@@ -258,7 +271,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     }
 
     function checkFirstPaint(this: void): boolean {
-        const now = scope?.frameJobs.nowMs?.();
+        const now = frameQueue?.nowMs?.();
         for (const unit of waitingForPaint) {
             const plate = active.get(unit);
             if (plate === undefined || presentSurface(plate.slot)) continue;
@@ -271,8 +284,10 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         return waitingForPaint.size > 0;
     }
 
-    function bind(this: void, index: number, frame?: Frame) {
+    function bind(this: void, index: number, frame?: Frame, owner?: Slot) {
+        if (owner !== undefined && pool.get(index) !== owner) return;
         blockedSlots.delete(index);
+        pool.setReady(index, frame !== undefined);
         if (frame === undefined) frames.delete(index);
         else {
             if (adapter.stockEventCatalog !== undefined) protect(() => {
@@ -295,6 +310,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         const data = adapter.readVisualData(unit);
         if (frame === undefined) return reject(host, "Kumi slot has no native frame");
         if (!data.ok) return reject(host, "Visual data: " + data.reason);
+        if (pool.acquire(slot.index) === undefined) return;
         const attached = attachNameplate(frame, host);
         if (!attached.ok) {
             reject(host, "Attach: " + attached.reason);
@@ -339,14 +355,14 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         // A slot recycled in the same frame can already be visible without a new OnShow.
         if (!presentSurface(slot)) {
             waitingForPaint.add(unit);
-            scope?.frameJobs.queue(firstPaintKey, checkFirstPaint, { lane: "normal", label: "Verify nameplate first paint" });
+            frameQueue?.queue(firstPaintKey, checkFirstPaint, { lane: "normal", label: "Verify nameplate first paint" });
         }
     }
 
     function spendAttachBudget(): boolean {
         if (scope === undefined || attachBudget === 0) return false;
         if (attachBudget === attachesPerFrame) {
-            scope.frameJobs.queue(attachBudgetKey, () => {
+            frameQueue?.queue(attachBudgetKey, () => {
                 attachBudget = attachesPerFrame;
             },
             { lane: "user", label: "Reset nameplate attach budget" });
@@ -398,7 +414,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             discoveryBacklog.delete(unit);
             refreshUnits.delete(unit);
             earlyAdds.add(unit);
-            scope?.frameJobs.queue(earlyAddsKey, () => earlyAdds.clear(),
+            frameQueue?.queue(earlyAddsKey, () => earlyAdds.clear(),
                 { lane: "user", label: "Clear early nameplate adds" });
         }
     }
@@ -569,7 +585,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     }
 
     function freeSlot(): Slot | undefined {
-        return slots.value.find(slot => frames.has(slot.index) && !blockedSlots.has(slot.index) && slot.unit.value === undefined);
+        return pool.peek();
     }
 
     function attachWaiting(this: void): boolean {
@@ -603,7 +619,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
 
     function queueAttachments() {
         if (applied && waiting.size > 0 && active.size < readVisibleLimit()) {
-            scope?.frameJobs.queue(attachKey, attachWaiting, { lane: "user", label: "Attach Kumi nameplates" });
+            frameQueue?.queue(attachKey, attachWaiting, { lane: "user", label: "Attach Kumi nameplates" });
         }
     }
 
@@ -675,7 +691,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         queueAttachments();
         const more = discoveryBacklog.size > 0 || dirtyUnits.size > 0;
         if (failure !== undefined) {
-            if (more) scope?.nextTick(queue);
+            if (more) scope?.nextTick(queue, "Next tick / plate hosts");
             return failure;
         }
         return more;
@@ -683,7 +699,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
 
     function queue() {
         if (!applied || scope === undefined) return;
-        scope.frameJobs.queue(reconcileKey, reconcile, { lane: "user", label: "Nameplates host changes" });
+        frameQueue?.queue(reconcileKey, reconcile, { lane: "user", label: "Nameplates host changes" });
     }
 
     function queueUnit(unit: string): void {
@@ -708,7 +724,11 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         if (!applied || slots.value.length >= poolSize) return false;
         const next = ownedArray<Slot>();
         for (const slot of slots.value) next.push(slot);
-        next.push(adapter.createSlot(next.length + 1));
+        const created = adapter.createSlot(next.length + 1, lifetime);
+        if (!pool.register(created.index, created, frames.has(created.index) && !blockedSlots.has(created.index))) {
+            throw new Error("Duplicate nameplate slot index");
+        }
+        next.push(created);
         slots.value = next;
         return slots.value.length < poolSize;
     }
@@ -720,22 +740,23 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     }
 
     function activate(this: void) {
+        lifetime ??= scope?.fork();
         applied = true;
         if (blockedSlots.size > 0 || pendingRestore.size > 0) scheduleSlowRecovery();
         observeDriver();
-        scope?.frameJobs.queue(warmKey, warm, { lane: "idle", label: "Nameplates visual pool" });
+        warmHost?.queue(warmKey, warm, { lane: "idle", label: "Nameplates visual pool", retain: true, warmup: true });
         queueScan();
         return ok(undefined);
     }
 
     function deactivate(this: void): Result<void> {
         applied = false;
-        scope?.frameJobs.cancel(warmKey);
-        scope?.frameJobs.cancel(reconcileKey);
-        scope?.frameJobs.cancel(attachKey);
-        scope?.frameJobs.cancel(attachBudgetKey);
-        scope?.frameJobs.cancel(earlyAddsKey);
-        scope?.frameJobs.cancel(firstPaintKey);
+        warmHost?.cancel(warmKey);
+        frameQueue?.cancel(reconcileKey);
+        frameQueue?.cancel(attachKey);
+        frameQueue?.cancel(attachBudgetKey);
+        frameQueue?.cancel(earlyAddsKey);
+        frameQueue?.cancel(firstPaintKey);
         cancelRetries();
         scanHosts = false;
         target = undefined;
@@ -757,11 +778,18 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             if (!result.ok) failure ??= result;
         }
         const restored = retryRestores();
-        scope?.frameJobs.cancel(restoreKey);
+        frameQueue?.cancel(restoreKey);
         if (!restored.ok) return failure ?? restored;
         rejected.clear();
         refreshUnits.clear();
         lastFallback = undefined;
+        surfaces.clear();
+        // Keep only parked-frame retries alive until the native carrier is writable.
+        for (const [index] of frames) if (!blockedSlots.has(index)) frames.delete(index);
+        pool.clear();
+        const closed = lifetime?.dispose();
+        lifetime = undefined;
+        if (closed !== undefined && !closed.ok) failure ??= closed;
         slots.value = ownedArray<Slot>();
         return failure ?? ok(undefined);
     }
@@ -777,14 +805,8 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     }
 
     function updateIdentity(unit: string, plate: ActivePlate<Slot>): void {
-        const identity = adapter.readIdentity(unit);
-        if (!identity.ok) return;
-        const excluded = adapter.exclusion?.(identity.value);
-        if (excluded === undefined) {
-            plate.slot.identity.value = identity.value;
-            setupStacking(plate);
-            return;
-        }
+        const excluded = applyIdentity(adapter, unit, plate, setupStacking);
+        if (excluded === undefined) return;
         lastFallback = { unit, reason: excluded };
         const released = release(unit);
         if (!released.ok) scope?.nextTick(() => released);
@@ -871,7 +893,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
             if (!confirmRemoval(readable, removal)) {
                 scheduleSlowRecovery();
             }
-        });
+        }, "Next tick / confirm plate removal");
     }
 
     function releaseOnDriverRemove(this: void, unit: unknown) {
@@ -886,7 +908,11 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     function retryBlockedSlots(this: void) {
         for (const [index] of blockedSlots) {
             const frame = frames.get(index);
-            if (frame === undefined || parkNameplateVisual(frame).ok) blockedSlots.delete(index);
+            if (frame === undefined || parkNameplateVisual(frame).ok) {
+                blockedSlots.delete(index);
+                if (pool.get(index) === undefined) frames.delete(index);
+                else pool.setReady(index, frame !== undefined);
+            }
         }
     }
 
@@ -914,7 +940,7 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
         readyRejected();
         resumeDiscovery();
         queueRecovery();
-        if (notified?.ok === false) scope?.nextTick(() => notified);
+        if (notified?.ok === false) scope?.report(notified);
         if (!restored.ok) return restored;
     });
     function refreshStockLayout(this: void) {
@@ -928,31 +954,16 @@ export function createNameplatesDriver<Identity, Slot extends NameplatesDriverSl
     useEvent("CVAR_UPDATE", name => {
         if (typeof name === "string" && name.toLowerCase().startsWith("nameplate")) refreshStockLayout();
     });
-    function aliasUnit(alias: "target" | "focus", previous?: string): string | undefined {
-        const base = protect(() => reveal(api.C_NamePlate.GetNamePlateForUnit(alias, false)) as Frame | undefined);
-        const owner = base.ok && base.value !== undefined ? baseOwners.get(base.value) : undefined;
-        if (owner !== undefined && !pendingRemovals.has(owner) && nameplateMatches(owner, alias)) return owner;
-        const host = nameplateHost(alias);
-        if (host.ok) return host.value.unit;
-        if (previous !== undefined && nameplateMatches(previous, alias)) return previous;
-    }
-
     function updateTarget(this: void) {
         if (!applied) return;
         const previous = target;
-        target = aliasUnit("target", previous);
+        target = aliasUnit(baseOwners, pendingRemovals, "target", previous);
         if (target === previous) return;
-        const onTargetChanged = adapter.onTargetChanged;
-        if (onTargetChanged !== undefined) batch(() => {
-            const old = previous === undefined ? undefined : active.get(previous);
-            const next = target === undefined ? undefined : active.get(target);
-            if (old !== undefined) onTargetChanged(old.slot, false);
-            if (next !== undefined) onTargetChanged(next.slot, true);
-        });
+        notifyTarget(active, previous, target, adapter.onTargetChanged);
     }
 
     function updateFocus(this: void) {
-        if (applied) focus = aliasUnit("focus", focus);
+        if (applied) focus = aliasUnit(baseOwners, pendingRemovals, "focus", focus);
     }
 
     useEvent("PLAYER_TARGET_CHANGED", updateTarget);

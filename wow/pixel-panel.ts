@@ -19,6 +19,8 @@ export interface PixelPanelStyle {
     /** Local units per physical pixel. Defaults to the frame's effective display scale. */
     readonly pixel?: number;
     readonly fill: RGB;
+    /** Separate fill from the top edge to a pixel-snapped seam between the corner bands. */
+    readonly topFill?: { readonly height: number; readonly color: RGB; readonly opacity?: number };
     readonly border: RGB;
     /** Draw only the bottom edge of a square panel. */
     readonly borderEdge?: "bottom";
@@ -28,8 +30,10 @@ export interface PixelPanelStyle {
 }
 
 const corners = [
-    { right: false, bottom: false }, { right: true, bottom: false },
-    { right: false, bottom: true }, { right: true, bottom: true },
+    { right: false, bottom: false },
+    { right: true, bottom: false },
+    { right: false, bottom: true },
+    { right: true, bottom: true },
 ] as const;
 
 function layer(this: void, frame: Frame, stroke: boolean): Texture {
@@ -55,8 +59,13 @@ function place(this: void, region: Texture, host: Frame, x: number, y: number, w
 
 interface PanelLayers {
     readonly body: Texture;
+    top?: Texture;
     readonly edges: OwnedArray<Texture>;
-    rounded?: { readonly bands: OwnedArray<Texture>; readonly fill: OwnedArray<Texture>; readonly outline: OwnedArray<Texture> };
+    rounded?: {
+        readonly bands: OwnedArray<Texture>;
+        readonly fill: OwnedArray<Texture>;
+        readonly outline: OwnedArray<Texture>;
+    };
 }
 
 function createLayers(host: Frame): PanelLayers {
@@ -66,11 +75,24 @@ function createLayers(host: Frame): PanelLayers {
     return { body, edges };
 }
 
-function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
+function bindLayers(
+    host: Frame,
+    layers: PanelLayers,
+    resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined,
+) {
     let disposed = false;
     const { body, edges } = layers;
 
-    function solid(this: void, texture: Texture, color: RGB, opacity: number, x: number, y: number, width: number, height: number) {
+    function solid(
+        this: void,
+        texture: Texture,
+        color: RGB,
+        opacity: number,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+    ) {
         texture.SetColorTexture(color[0], color[1], color[2], opacity);
         place(texture, host, x, y, width, height);
     }
@@ -79,8 +101,20 @@ function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: voi
         if (disposed) return;
         const { width, height, radius = 0, pixel = physicalPixel(host), fill, border, opacity = 1 } = options;
         const borderOpacity = options.borderOpacity ?? opacity;
-        if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(pixel) || !Number.isFinite(radius)
-            || !Number.isFinite(opacity) || !Number.isFinite(borderOpacity) || width <= 0 || height <= 0 || pixel <= 0 || radius < 0) {
+        const topOpacity = options.topFill?.opacity ?? opacity;
+        if (
+            !Number.isFinite(width) ||
+            !Number.isFinite(height) ||
+            !Number.isFinite(pixel) ||
+            !Number.isFinite(radius) ||
+            !Number.isFinite(opacity) ||
+            !Number.isFinite(topOpacity) ||
+            !Number.isFinite(borderOpacity) ||
+            width <= 0 ||
+            height <= 0 ||
+            pixel <= 0 ||
+            radius < 0
+        ) {
             hide();
             return;
         }
@@ -93,8 +127,17 @@ function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: voi
         const cornerArt = !bottomOnly && deviceRadius > 0 ? resolveCorner?.(deviceRadius) : undefined;
         const r = cornerArt === undefined ? 0 : deviceRadius * pixel;
         const spanX = w - 2 * r;
-        const spanY = h - 2 * r;
-        solid(body, fill, alpha, 0, r, w, spanY);
+        const top = options.topFill;
+        const split = top !== undefined && top.height > 0
+            ? Math.max(r, Math.min(h - r, snapPixel(top.height, pixel))) : 0;
+        const topColor = split > 0 && top !== undefined ? top.color : fill;
+        const topAlpha = split > 0 ? Math.max(0, Math.min(1, topOpacity)) : alpha;
+        if (split > r) {
+            layers.top ??= layer(host, false);
+            solid(layers.top, topColor, topAlpha, 0, r, w, split - r);
+        } else layers.top?.Hide();
+        const start = Math.max(r, split);
+        solid(body, fill, alpha, 0, start, w, h - r - start);
         solid(edges[1], border, lineAlpha, r, h - pixel, spanX, pixel);
         if (bottomOnly) {
             edges[0].Hide();
@@ -128,7 +171,7 @@ function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: voi
             rounded = { bands, fill: cornerFill, outline };
             layers.rounded = rounded;
         }
-        solid(rounded.bands[0], fill, alpha, r, 0, spanX, r);
+        solid(rounded.bands[0], topColor, topAlpha, r, 0, spanX, r);
         solid(rounded.bands[1], fill, alpha, r, h - r, spanX, r);
         const uv = cornerArt.extent;
         for (let index = 0; index < corners.length; index += 1) {
@@ -140,16 +183,23 @@ function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: voi
             setTextureFill(fillPiece, cornerArt.fill);
             setTextureFill(linePiece, cornerArt.outline);
             for (const piece of [fillPiece, linePiece]) {
-                piece.SetTexCoord(corner.right ? uv : 0, corner.right ? 0 : uv, corner.bottom ? uv : 0, corner.bottom ? 0 : uv);
+                piece.SetTexCoord(
+                    corner.right ? uv : 0,
+                    corner.right ? 0 : uv,
+                    corner.bottom ? uv : 0,
+                    corner.bottom ? 0 : uv,
+                );
                 place(piece, host, x, y, r, r);
             }
-            fillPiece.SetVertexColor(fill[0], fill[1], fill[2], alpha);
+            const color = corner.bottom ? fill : topColor;
+            fillPiece.SetVertexColor(color[0], color[1], color[2], corner.bottom ? alpha : topAlpha);
             linePiece.SetVertexColor(border[0], border[1], border[2], lineAlpha);
         }
     }
 
     function hide(this: void) {
         body.Hide();
+        layers.top?.Hide();
         for (const edge of edges) edge.Hide();
         const rounded = layers.rounded;
         if (rounded !== undefined) {
@@ -168,18 +218,44 @@ function bindLayers(host: Frame, layers: PanelLayers, resolveCorner?: (this: voi
 }
 
 /** Separate solid strips from the four small corner patches so the client never stretches the stroke. */
-export function attachPixelPanel(this: void, host: Frame, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
+export function attachPixelPanel(
+    this: void,
+    host: Frame,
+    resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined,
+) {
     return bindLayers(host, createLayers(host), resolveCorner);
 }
 
 const retainedLayers = weakKeys({});
 
+export function isRetainedPanelTexture(this: void, host: Frame, texture: Texture): boolean {
+    const layers = rawField<PanelLayers>(retainedLayers, host);
+    if (layers === undefined) return false;
+    if (layers.body === texture || layers.top === texture || layers.edges.includes(texture)) return true;
+    const rounded = layers.rounded;
+    return rounded !== undefined && (rounded.bands.includes(texture) || rounded.fill.includes(texture)
+        || rounded.outline.includes(texture));
+}
+
 /** Reuse the host's pixels across skin leases. Keep host-capturing closures out of the weak table. */
-export function reusePixelPanel(this: void, host: Frame, resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined) {
+export function reusePixelPanel(
+    this: void,
+    host: Frame,
+    resolveCorner?: (this: void, deviceRadius: number) => PixelPanelCorner | undefined,
+) {
+    return bindLayers(host, retainedPanel(host), resolveCorner);
+}
+
+/** Allocate hidden native skin textures without claiming the host or touching any active lease. */
+export function prepareNativePanel(this: void, host: Frame): void {
+    retainedPanel(host);
+}
+
+function retainedPanel(host: Frame): PanelLayers {
     let layers = rawField<PanelLayers>(retainedLayers, host);
     if (layers === undefined) {
         layers = createLayers(host);
         setRawField(retainedLayers, host, layers);
     }
-    return bindLayers(host, layers, resolveCorner);
+    return layers;
 }

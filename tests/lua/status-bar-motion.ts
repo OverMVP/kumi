@@ -1,4 +1,4 @@
-import type { RuntimeScope, StatusBarValue } from "../../src";
+import type { Lifetime, StatusBarValue } from "../../src";
 import { fail, ok, type Result } from "../../src/result";
 import { ref } from "../../state";
 import type { StatusBar } from "../../wow/frames";
@@ -22,7 +22,7 @@ const scope = {
         run();
         return ok(() => undefined);
     },
-} as unknown as RuntimeScope;
+} as unknown as Lifetime;
 
 let rangeMotion: number | undefined;
 let valueMotion: number | undefined;

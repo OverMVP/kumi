@@ -170,6 +170,15 @@ function subscribeScript(frame: Frame, script: string, callback: Callback, owner
     });
 }
 
+/** @internal A shared CSS observer releases both scripts with its last subscriber. */
+export function hookLayoutSize(this: void, frame: Frame, update: (this: void) => void): Result<Cancel> {
+    const resize = subscribeScript(frame, "OnSizeChanged", update, "manual");
+    if (!resize.ok) return resize;
+    const show = subscribeScript(frame, "OnShow", update, "manual");
+    if (!show.ok) { resize.value(); return show; }
+    return ok(() => { resize.value(); show.value(); });
+}
+
 /** @internal Unscoped cast clocks own the returned cancellation themselves. */
 export function hookVisibility(frame: Frame, scope: RuntimeScope | undefined, show: (this: void) => void, hide: (this: void) => void): Result<Cancel> {
     const shown = subscribeScript(frame, "OnShow", show, scope ?? "manual");

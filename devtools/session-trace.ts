@@ -1,3 +1,4 @@
+import { heapRange, megabytes, plain, round } from "./trace-summary";
 import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "@kumi/core";
 import { longFrameMs, type TraceSnapshot, type TraceSpan, type TraceSummary } from "./timeline";
 
@@ -25,23 +26,11 @@ const secondDropKiB = 1024;
 const outsideKumi = "outside measured Kumi work";
 const mixedKumi = "several short Kumi jobs";
 
-function round(value: number): number {
-    return Math.round(value * 10) / 10;
-}
-
-function plain(value: number): string {
-    return String(round(value));
-}
-
 function clock(ms: number): string {
     const total = Math.floor(ms / 1000);
     const minutes = Math.floor(total / 60);
     const rest = total % 60;
     return String(minutes) + ":" + (rest < 10 ? "0" : "") + String(rest);
-}
-
-function megabytes(kib: number): string {
-    return String(Math.round(kib / 102.4) / 10) + " MB";
 }
 
 /**
@@ -116,6 +105,7 @@ export interface SessionHooks {
     gauges(this: void): string;
     /** The costliest jobs or events so far as `label|runs|totalMs|maxMs|combatMs` lines. Read when the session is saved. */
     totals?(this: void, kind: "job" | "event" | "view", limit: number): OwnedReadonlyArray<string>;
+    work?(this: void): OwnedReadonlyArray<string>;
 }
 
 function percentile(bins: OwnedReadonlyArray<number>, total: number, fraction: number): number {
@@ -230,9 +220,13 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
         const inside = ownedArray<TraceSpan>();
         let client = "";
         const marks = ownedArray<string>();
+        const viewMarks = ownedArray<string>();
         for (const item of hooks.recent(begin - 40, t + 1)) {
             if (item.kind === "mark") {
                 if (item.label === "client") client = item.detail;
+                else if (item.label === "inside") {
+                    if (item.t >= begin && viewMarks.length < 2) viewMarks.push(item.detail);
+                }
                 else if (item.t >= begin && marks.length < 2) marks.push(item.label + " " + item.detail);
             } else if (item.t < t && item.t + item.ms >= begin) inside.push(item);
         }
@@ -248,6 +242,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
             parts.push(inside[index]!.kind + " " + inside[index]!.label + " " + plain(inside[index]!.ms));
         }
         for (const mark of marks) parts.push("mark " + mark);
+        for (const detail of viewMarks) parts.push("mark inside " + detail);
         if (client !== "") parts.push("client " + client);
         return { cause, kumiMs, notes: parts.join("; ") };
     }
@@ -350,16 +345,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
             lines.push("Sustained slow windows kept " + String(dips.length) + " · worst +" + clock(Number(fields[0]))
                 + " · " + fields[3] + " → " + fields[4] + " ms excluding the longest frame · " + fields[6]);
         }
-        let minHeap = 0;
-        let maxHeap = 0;
-        let drops = 0;
-        for (let index = 0; index < all.length; index++) {
-            const heap = all[index]!.heap;
-            if (heap <= 0) continue;
-            minHeap = minHeap === 0 ? heap : Math.min(minHeap, heap);
-            maxHeap = Math.max(maxHeap, heap);
-            if (index > 0 && all[index - 1]!.heap - heap >= secondDropKiB) drops += 1;
-        }
+        const { minHeap, maxHeap, drops } = heapRange(all, secondDropKiB);
         if (maxHeap > 0) {
             lines.push("Lua heap · " + megabytes(all[0]!.heap) + " → " + megabytes(all[all.length - 1]!.heap) + " · min " + megabytes(minHeap)
                 + " · max " + megabytes(maxHeap) + " · " + String(drops) + " falls ≥ " + megabytes(secondDropKiB) + " between rows");
@@ -430,7 +416,7 @@ export function createSessionTrace(this: void, hooks: SessionHooks) {
         const text = report(id, current, all);
         const result: TraceSnapshot = { id, reason: "session", takenAt, beforeMs: 0, afterMs: Math.round(lastT - startedAt), frames: triples.join(";"),
             spans, rates: ownedArray<string>(), seconds, summary: current,
-            slowWindows, viewJobs: hooks.totals?.("view", 60) ?? ownedArray<string>(),
+            slowWindows, work: hooks.work?.(), viewJobs: hooks.totals?.("view", 60) ?? ownedArray<string>(),
             jobs: hooks.totals?.("job", 40) ?? ownedArray<string>(), events: hooks.totals?.("event", 40) ?? ownedArray<string>() };
         return { snapshot: result, report: text };
     }

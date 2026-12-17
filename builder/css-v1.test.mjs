@@ -5,6 +5,29 @@ import { compileCssDeclarations, cssFontWeights, cssRadii } from "./css-v1.mjs";
 const compile = (pairs, options) => compileCssDeclarations(pairs.map(([prop, value]) => ({ prop, value })), options);
 const single = (property, value, options) => compile([[property, value]], options);
 const tokens = values => new Map(Object.entries(values));
+test("compiles all nine Kumi anchors with CSS axes and live offsets", () => {
+    for (const point of ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"]) {
+        const native = point.replace("-", "").toUpperCase();
+        assert.deepEqual(single("-kumi-anchor", point), { anchor: { point: native } });
+        assert.deepEqual(single("-kumi-anchor", point + " -3px 4.5px"), { anchor: { point: native, x: -3, y: -4.5 } });
+    }
+    const dynamic = single("-kumi-anchor", "var(--pin, top-right) 0 5px");
+    assert.equal(dynamic.anchor.point, "TOPRIGHT");
+    assert.equal(dynamic.styleTokens[0].kind, "anchorPoint");
+    const result = single("-kumi-anchor", "center var(--dx, 0px) var(--dy, -2px)");
+    assert.deepEqual(result.anchor, { point: "CENTER", x: 0, y: 2 });
+    assert.deepEqual(result.styleTokens.map(t => [t.path, t.kind, t.fallback]), [
+        [["anchor", "x"], "signedLength", 0], [["anchor", "y"], "anchorY", 2],
+    ]);
+    for (const arg of ["center 4px", "side", "top 5% 0", "left 0 0 0", "var(--point, invalid)"])
+        assert.throws(() => single("-kumi-anchor", arg), /anchor|Anchor/);
+    for (const property of ["left", "inset", "margin"]) {
+        const pair = [["-kumi-anchor", "top"], [property, "0"]];
+        assert.throws(() => compile(pair), /Cannot combine/);
+        assert.throws(() => compile(pair.reverse()), /Cannot combine/);
+    }
+});
+
 const edges = ["top", "right", "bottom", "left"];
 
 test("compiles ordered margin shorthands and individual sides into dense native insets", () => {
@@ -138,7 +161,7 @@ test("validates exact registered radii and permits an explicit host registry", (
     assert.deepEqual(cssRadii, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
     for (const radius of cssRadii) assert.deepEqual(single("border-radius", radius + "px"), { borderRadius: radius });
     assert.deepEqual(single("border-radius", "0"), { borderRadius: 0 });
-    for (const value of ["10px", "50%", "2.5px", "-2px", "2px 4px", "4px / 2px", "inherit"]) {
+    for (const value of ["10px", "50%", "2.5px", "-2px", "2px 4px 2px 4px 2px", "4px / 2px", "inherit"]) {
         assert.throws(() => single("border-radius", value), /allowed radii: 0px, 1px,.*9px, 11px, 12px/, value);
     }
     assert.deepEqual(single("border-radius", "18px", { radii: new Set([0, 18]) }), { borderRadius: 18 });
@@ -157,14 +180,16 @@ test("accepts a single quoted local URL or atlas using the same grammar in base 
             'url("https://example.com/tab.tga")', 'url("//example.com/tab.tga")', 'url("data:image/png;base64,ABC")',
             'url("file:///tab.tga")', 'url("C:/tab.tga")', 'url("/tab.tga")', 'url("../tab.tga")',
             'url("textures/../tab.tga")', 'url("textures/%2e%2e/tab.tga")', 'url("textures\\..\\tab.tga")',
-            'url("textures//tab.tga")', 'url("tab.tga?query")', 'url("tab.tga#fragment")', 'url("tab.tga"), atlas(other)',
+            'url("textures//tab.tga")', 'url("tab.tga?query")', 'url("tab.tga#fragment")', 'url("tab.tga"), atlas()',
             'url("tab.tga") center', 'url("")', "url(tab.tga)", "atlas()", 'atlas("x/y")', 'atlas("x y")',
-            "linear-gradient(45deg, #123456, #ffffff)", "none",
+            "linear-gradient(45px, #123456, #ffffff)", "none",
         ]) assert.throws(() => single("background-image", value, { state }), /Invalid value for background-image/, value);
     }
 });
 
 test("compiles cardinal background gradients with live color stop variables", () => {
+    assert.throws(() => single("background-image", 'url("tab.tga"), atlas(other)', { state: true }),
+        /Invalid value for background-image/);
     const tokens = new Map([["--ink", "#a10020"]]);
     for (const state of [false, true]) {
         assert.deepEqual(single("background-image", "linear-gradient(to right, var(--ink), rgba(0, 0, 0, 0))", { state, tokens }), {
@@ -174,20 +199,18 @@ test("compiles cardinal background gradients with live color stop variables", ()
     assert.deepEqual(single("background-image", "linear-gradient(black, white)"), {
         backgroundImage: { gradient: { axis: "VERTICAL", min: "#ffffff", max: "#000000" } },
     });
-    for (const source of ["linear-gradient(black)", "linear-gradient(black, white, black)",
-        "linear-gradient(black 25%, white)", "linear-gradient(var(--missing), white)"]) {
+    for (const source of ["linear-gradient(black)", "linear-gradient(black 101%, white)",
+        "linear-gradient(black -25%, white)", "linear-gradient(var(--missing), white)"]) {
         assert.throws(() => single("background-image", source), /Invalid value for|Unknown token/);
     }
 });
 
 test("compiles static alpha masks with CSS percentage stop placement", () => {
     assert.deepEqual(single("mask-image", 'url("Assets/Art/Moon.tga")'), { maskImage: { path: "Assets/Art/Moon.tga" } });
-    assert.deepEqual(single("mask-image", "linear-gradient(to bottom, transparent, black 22%, white, black 86%, transparent)"), {
-        maskImage: { gradient: { axis: "VERTICAL", reverse: true, stops: [
-            { position: 0, alpha: 0 }, { position: 0.22, alpha: 255 }, { position: 0.54, alpha: 255 },
-            { position: 0.86, alpha: 255 }, { position: 1, alpha: 0 },
-        ] } },
-    });
+    const mask = single("mask-image", "linear-gradient(to bottom, transparent, black 22%, white, black 86%, transparent)");
+    assert.equal(mask.maskImage.raster.angle, 180);
+    assert.deepEqual(mask.maskImage.raster.stops.map(stop => [stop.position, stop.alpha]),
+        [[0, 0], [0.22, 255], [0.54, 255], [0.86, 255], [1, 0]]);
     for (const source of ['url("../outside.tga")', "linear-gradient(black 120%, white)", "linear-gradient(black)", "atlas(Moon)"]) {
         assert.throws(() => single("mask-image", source), /Invalid value for mask-image/);
     }
@@ -302,9 +325,9 @@ test("projects whole shorthand tokens and drops overwritten fields", () => {
         { path: ["margin", 0], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: -1, part: 0 },
         { path: ["margin", 2], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 3, part: 2 },
         { path: ["margin", 3], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 2, part: 3 },
-        { path: ["top"], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: -1, part: 0 },
-        { path: ["bottom"], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 3, part: 2 },
-        { path: ["left"], token: "--outside", source: "-1px 2px 3px", kind: "margin", fallback: 2, part: 3 },
+        { path: ["top"], token: "--outside", source: "-1px 2px 3px", kind: "inset", fallback: -1, part: 0 },
+        { path: ["bottom"], token: "--outside", source: "-1px 2px 3px", kind: "inset", fallback: 3, part: 2 },
+        { path: ["left"], token: "--outside", source: "-1px 2px 3px", kind: "inset", fallback: 2, part: 3 },
         ...[1, 2, 1, 2].map((fallback, part) => ({ path: ["padding", part], token: "--padding", source: "1px 2px", kind: "padding", fallback, part })),
         { path: ["border", "left", "width"], token: "--stroke", source: "0 solid #aabbcc", kind: "border", fallback: 0, part: "width" },
         { path: ["border", "left", "color"], token: "--stroke", source: "0 solid #aabbcc", kind: "border", fallback: "#aabbcc", part: "color" },
@@ -352,10 +375,8 @@ test("checks typed token defaults and restricted calc operands and results", () 
         ["margin", "var(--ink) 4px"], ["border", "var(--ink) #112233"], ["text-shadow", "0 var(--ink) #112233"],
         ["opacity", "var(--space)"], ["width", "var(--invalid)"], ["background-image", "var(--ink)"],
         ["width", "calc(var(--space) + 2)"], ["width", "calc(var(--number) + 2px)"],
-        ["width", "calc(var(--space) + 2%)"], ["width", "calc(var(--space) + -2px)"],
-        ["width", "calc(var(--space) * 2px)"], ["width", "calc(var(--space) + var(--space))"],
-        ["width", "calc(var(--space) + 2px - 2px)"], ["width", "calc(var(--space)+2px)"],
-        ["width", "calc(2px + var(--space))"], ["width", "calc(calc(var(--space) + 2px) + 2px)"],
+        ["width", "calc(var(--space) * 2px)"], ["width", "calc(var(--space)+2px)"],
+        ["width", "calc(5px / 0)"], ["width", "clamp(1px, 30%)"],
         ["width", "var(--missing, #123456)"], ["width", "var(--space)px"], ["color", "calc(var(--ink) + 2)"],
         ["border-radius", "calc(var(--round) + 0px)"], ["opacity", "calc(var(--number) + .75)"],
     ]) assert.throws(() => single(prop, value, options), /Invalid value for/, prop + " " + value);

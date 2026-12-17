@@ -1,3 +1,5 @@
+import { devBuild } from "../src/dev-build";
+import { devWork } from "../src/dev-work";
 import type { Cancel } from "../src";
 import { ownedArray, type OwnedArray, type OwnedMap, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
@@ -53,7 +55,8 @@ function report(problem: unknown) {
     protectNative(() => api.geterrorhandler()(problem));
 }
 
-function createChannel(makeFrame: (this: void) => EventDispatcherFrame, timing?: EventDispatchTiming): Result<Channel> {
+function createChannel(makeFrame: (this: void) => EventDispatcherFrame, timing?: EventDispatchTiming,
+    paint?: Dispatch): Result<Channel> {
     const listeners = new Map<WoWEvent, Listeners>() as OwnedMap<WoWEvent, Listeners>;
     const [success, frame] = protectNative(() => {
         const native = makeFrame();
@@ -69,13 +72,23 @@ function createChannel(makeFrame: (this: void) => EventDispatcherFrame, timing?:
                 const [measured, start] = protectNative(begin, event);
                 if (measured) startedAt = start;
             }
+            if (devBuild) devWork()?.event(event);
             for (const listener of delivery) {
                 const dispatch = listener.dispatch;
                 if (dispatch !== undefined) {
+                    if (devBuild) devWork()?.count("listeners");
                     const [delivered, problem] = protectNative(dispatch, event, ...payload);
                     if (!delivered) report(problem);
                 }
             }
+            // Finish after the addon's own login listeners. Zone changes use normal frame budgets.
+            if (paint !== undefined && (event === "PLAYER_LOGIN" || event === "PLAYER_ENTERING_WORLD")) {
+                const run = paint;
+                if (event === "PLAYER_ENTERING_WORLD") paint = undefined;
+                const [painted, problem] = protectNative(run, event, ...payload);
+                if (!painted) report(problem);
+            }
+            if (devBuild) devWork()?.leave();
             if (timing !== undefined && startedAt !== undefined) protectNative(timing.end, event, startedAt);
         });
         return native;
@@ -132,8 +145,15 @@ function groupUnits(options?: EventOptions): Result<OwnedArray<OwnedArray<string
  * Host profiling labels and coalesced payloads remain features of the legacy adapter.
  */
 export function createEventDispatcher(this: void,
-    makeFrame: (this: void) => EventDispatcherFrame = () => createFrame("Frame") as Frame & EventDispatcherFrame,
+    makeFrame?: (this: void) => EventDispatcherFrame,
     timing?: EventDispatchTiming): EventApi {
+    return createAddonDispatcher(makeFrame, timing);
+}
+
+/** @internal Only a dispatcher owned by startAddon participates in startup. */
+export function createAddonDispatcher(this: void,
+    makeFrame: (this: void) => EventDispatcherFrame = () => createFrame("Frame") as Frame & EventDispatcherFrame,
+    timing?: EventDispatchTiming, paint?: Dispatch): EventApi {
     const channels = new Map<string, Channel>();
     return createScopedEvents(<E extends WoWEvent>(_owner: EventScope, event: E,
         handler: (this: void, event: E, ...payload: WoWEventMap[E]) => void, options?: EventOptions): Result<Cancel> => {
@@ -158,7 +178,7 @@ export function createEventDispatcher(this: void,
             const key = units.length === 0 ? "" : `${units[0].length}:${units.join("")}`;
             let channel = channels.get(key);
             if (channel === undefined) {
-                const created = createChannel(makeFrame, timing);
+                const created = createChannel(makeFrame, timing, key === "" ? paint : undefined);
                 if (!created.ok) {
                     cancel();
                     return created;

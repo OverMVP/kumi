@@ -2,12 +2,20 @@ type MarkSink = (this: void, source: string, label: string, first?: string | num
 
 let sink: MarkSink | undefined;
 
-type ViewTiming = (this: void, label: string, ms: number) => void;
+type ViewTiming = (this: void, label: string, ms: number, steps?: number, view?: string) => void;
+type ViewInput = (this: void, view: string, slot: number, kind: string) => void;
 let viewTiming: ViewTiming | undefined;
+let viewInput: ViewInput | undefined;
 
 /** Inner view jobs overlap the host update. Keep their timings separate from frame totals. */
-export function setDevViewTiming(this: void, next?: ViewTiming) {
+export function setDevViewTiming(this: void, next?: ViewTiming, input?: ViewInput) {
     viewTiming = next;
+    viewInput = input;
+}
+
+/** Record a bounded slot index and a static input category for the next reactive slice of this view. */
+export function devViewInput(this: void, view: string, slot: number, kind: string): void {
+    viewInput?.(view, slot, kind);
 }
 
 export function devViewTiming(this: void) {

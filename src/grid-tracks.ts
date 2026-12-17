@@ -1,9 +1,15 @@
-import { ownedArray, type OwnedArray } from "./owned-collections";
+import type { OwnedArray } from "./owned-collections";
+
+/** Source is retained so a later class, media query or live token can override a compiled template. */
+export interface GridPlan {
+    readonly source: string;
+    readonly tracks: readonly GridTrack[];
+}
 
 export type GridTrack =
     | { kind: "fixed"; size: number }
     | { kind: "auto" }
-    | { kind: "fraction"; factor: number; minimum?: number };
+    | { kind: "fraction"; factor: number; minimum?: number; repeat?: "auto-fit" | "auto-fill" };
 
 // Bound explicit tracks and column spans before allocating repeated track lists.
 const maxTracks = 1024;
@@ -62,7 +68,10 @@ function readFraction(value: string): number | undefined {
 
 class GridInput {
     private position = 0;
-    constructor(private readonly value: string) {}
+    private readonly value: string;
+    constructor(value: string) {
+        this.value = value;
+    }
 
     skipSpace(): boolean {
         const start = this.position;
@@ -90,13 +99,13 @@ class GridInput {
         return this.position === this.value.length;
     }
 
-    readTracks(allowRepeat: boolean): OwnedArray<GridTrack> | undefined {
-        const tracks = ownedArray<GridTrack>();
+    readTracks(allowRepeat: boolean, columns = false): OwnedArray<GridTrack> | undefined {
+        const tracks = [] as GridTrack[] as OwnedArray<GridTrack>;
         this.skipSpace();
         while (!this.atEnd() && this.peek() !== ")") {
             const word = this.readWord();
             if (word === "repeat") {
-                if (!allowRepeat || !this.readRepeat(tracks)) return undefined;
+                if (!allowRepeat || !this.readRepeat(tracks, columns)) return undefined;
             } else {
                 const track = this.readTrack(word);
                 if (track === undefined || tracks.length === maxTracks) return undefined;
@@ -121,14 +130,25 @@ class GridInput {
         return size !== undefined ? { kind: "fixed", size } : undefined;
     }
 
-    private readRepeat(tracks: OwnedArray<GridTrack>): boolean {
+    private readRepeat(tracks: OwnedArray<GridTrack>, columns: boolean): boolean {
         if (!this.take("(")) return false;
         this.skipSpace();
-        const count = readCount(this.readWord());
+        const word = this.readWord();
         this.skipSpace();
-        if (count === undefined || !this.take(",")) return false;
+        if (!this.take(",")) return false;
         const pattern = this.readTracks(false);
-        if (pattern === undefined || !this.take(")") || count * pattern.length > maxTracks - tracks.length) return false;
+        if (pattern === undefined || !this.take(")")) return false;
+        if (columns && (word === "auto-fit" || word === "auto-fill")) {
+            const track = pattern[0];
+            this.skipSpace();
+            if (tracks.length !== 0 || !this.atEnd() || pattern.length !== 1 || track.kind !== "fraction"
+                || track.minimum === undefined || track.minimum <= 0 || track.factor <= 0) return false;
+            track.repeat = word;
+            tracks.push(track);
+            return true;
+        }
+        const count = readCount(word);
+        if (count === undefined || count * pattern.length > maxTracks - tracks.length) return false;
         for (let repetition = 0; repetition < count; repetition += 1) {
             for (const track of pattern) tracks.push(track);
         }
@@ -149,9 +169,9 @@ class GridInput {
     }
 }
 
-export function parseGridTracks(this: void, value: string): readonly GridTrack[] | undefined {
+export function parseGridTracks(this: void, value: string, columns = false): readonly GridTrack[] | undefined {
     const input = new GridInput(value.toLowerCase());
-    const tracks = input.readTracks(true);
+    const tracks = input.readTracks(true, columns);
     return input.atEnd() ? tracks : undefined;
 }
 
@@ -162,4 +182,30 @@ export function parseGridSpan(this: void, value: string): number | undefined {
     const count = readCount(input.readWord());
     input.skipSpace();
     return input.atEnd() ? count : undefined;
+}
+
+export interface GridPlacement {
+    start?: number;
+    span: number;
+}
+
+/** Positive one-based lines. Internally the solver works in zero-based cells. */
+export function parseGridPlacement(this: void, value: string): GridPlacement | undefined {
+    const text = value.trim().toLowerCase();
+    const slash = text.indexOf("/");
+    const first = slash < 0 ? text : text.slice(0, slash).trim();
+    const last = slash < 0 ? "auto" : text.slice(slash + 1).trim();
+    const start = readCount(first);
+    const leading = start === undefined && first !== "auto" ? parseGridSpan(first) : undefined;
+    if (start === undefined && first !== "auto" && leading === undefined) return;
+    if (last === "auto") return { start, span: leading ?? 1 };
+    const line = readNumber(last, true);
+    if (line !== undefined && line <= maxTracks + 1) {
+        const from = start ?? line - (leading ?? 1);
+        if (from > 0 && line > from) return { start: from, span: line - from };
+        return;
+    }
+    const span = parseGridSpan(last);
+    if (span === undefined || leading !== undefined || (start ?? 1) + span > maxTracks + 1) return;
+    return { start, span };
 }

@@ -1,7 +1,9 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { createContext } from "../src/context";
 import { createElement } from "../src/elements";
 import { installModuleUi, modulePages, type ModulePage, type ModuleReplacement, type ModuleUi, type ModuleView, type ModuleWindow, type ViewComponent } from "../src/module-ui";
-import type { OwnedReadonlyArray, OwnedRecord } from "../src/owned-collections";
+import { mergePages, orderPages } from "../src/page-order";
+import { ownedArray, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import { computed } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
@@ -44,6 +46,7 @@ interface ViewHost {
 interface WindowState {
     readonly config: ModuleWindow;
     readonly router: FileRouter;
+    readonly filePages: OwnedReadonlyArray<RoutePage>;
     readonly owner: RuntimeScope;
     panel?: WindowPanel;
     opening?: RuntimeScope;
@@ -74,7 +77,7 @@ function routeExists(path: string) {
 }
 
 function firstPath(state: WindowState) {
-    if (state.config.start !== undefined) return state.config.start;
+    if (state.config.start !== undefined && routeExists(state.config.start)) return state.config.start;
     for (const page of state.router.pages) return page.path;
     for (const page of modulePages().value as OwnedReadonlyArray<ModulePage>) return page.path;
     return undefined;
@@ -93,13 +96,14 @@ function mountWindow(state: WindowState, owner: RuntimeScope,
         visible: windowOpen,
         render: path => state.router.has(path) ? state.router.render(path, {}) : undefined,
         modulePages: modulePages(),
+        fallback: () => firstPath(state),
     };
     const mounted = panel.value.mount(context.runtime, owner => {
         const layout = withRouterHost(host, () => createElement(config.layout, {}), owner.protect);
         if (!layout.ok) throw new Error(layout.reason);
         return layout.value;
     }, {
-        cssFlow: true, initialLayout: "sync", ...context.theme as OwnedRecord<NativeViewOptions>,
+        cssFlow: true, initialLayout: "sync", ...context.theme as OwnedRecord<NativeViewOptions>, layoutLabel: "addon window",
         completeStagedMount: complete, unprotectedOnly: complete === undefined ? undefined : true,
     });
     if (!mounted.ok) return mounted;
@@ -154,7 +158,7 @@ function installWindowCombat(state: WindowState, events: EventApi): Result<void>
             if (target === undefined) return;
             const opened = openWindow(target);
             if (!opened.ok) return opened;
-        });
+        }, "Next tick / resume addon window");
     });
     return leaving.ok ? ok(undefined) : leaving;
 }
@@ -165,7 +169,7 @@ function stageWindow(state: WindowState) {
     let panel: WindowPanel | undefined;
     state.opening = attempt;
     windowOpening.value = true;
-    attempt.onDispose(() => { attempt.frameJobs.cancel(key); });
+    attempt.onDispose(() => { hostFrames(attempt).cancel(key); });
 
     function finish(failure?: Failure) {
         if (state.opening !== attempt) return;
@@ -180,7 +184,7 @@ function stageWindow(state: WindowState) {
         showWindow(panel);
     }
 
-    attempt.frameJobs.queue(key, () => {
+    hostFrames(attempt).queue(key, () => {
         if (!attempt.isActive()) return;
         const mounted = attempt.protect(() => mountWindow(state, attempt, finish));
         const result = mounted.ok ? mounted.value : mounted;
@@ -206,7 +210,8 @@ function openWindow(path?: string): Result<void> {
     if (state === undefined) return fail("The addon has no window. Declare window in the app module.");
     if (!state.owner.isActive()) return fail("The addon window has closed");
     if (windowBlocked(state)) return ok(undefined);
-    const target = path ?? windowPath.value ?? firstPath(state);
+    const lastPath = windowPath.value;
+    const target = path ?? (lastPath !== undefined && routeExists(lastPath) ? lastPath : firstPath(state));
     if (target === undefined) return fail("The addon window has no pages");
     const previous = windowPath.value;
     const navigated = navigateWindow(target);
@@ -245,13 +250,14 @@ function closeWindow() {
  * ```
  */
 export const useWindow = defineStore("kumi/window", () => {
-    const pages = computed(() => {
-        const rows: RoutePage[] = [];
+    const pages = computed((): RoutePage[] => {
         const state = windowState.value;
+        const rows = ownedArray<RoutePage>();
         if (state === undefined) return rows;
-        for (const page of state.router.pages) rows.push({ path: page.path, title: page.title ?? page.path, order: page.order ?? 0 });
-        for (const page of modulePages().value as OwnedReadonlyArray<ModulePage>) rows.push({ path: page.path, title: page.title, order: page.order ?? 0 });
-        return rows.sort((left, right) => left.order - right.order);
+        for (const page of modulePages().value as OwnedReadonlyArray<ModulePage>) {
+            rows.push({ path: page.path, title: page.title, order: page.order ?? 0 });
+        }
+        return mergePages(state.filePages, rows);
     });
 
     function open(this: void, path?: string): Result<void> {
@@ -299,7 +305,7 @@ function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<V
         const view = views[index]!;
         const label = id + " view " + String(index + 1);
         const mount = () => mountView(context, typeof view === "function" ? { component: view } : view, scope, label);
-        const mounted = scope.frameJobs.measure?.("Mount " + label, mount) ?? mount();
+        const mounted = hostFrames(scope).measure?.("Mount " + label, mount) ?? mount();
         if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
     }
     return ok(undefined);
@@ -315,7 +321,11 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
             return fail("Module " + id + ": window.routes must be the router from @kumi/routes");
         }
         if (!router.ok) return fail("Module " + id + ": " + router.reason);
-        const state: WindowState = { config: ui.window, router: router.value, owner: scope };
+        const files = ownedArray<RoutePage>();
+        for (const page of router.value.pages) {
+            files.push({ path: page.path, title: page.title ?? page.path, order: page.order ?? 0 });
+        }
+        const state: WindowState = { config: ui.window, router: router.value, owner: scope, filePages: orderPages(files) };
         const combat = installWindowCombat(state, context.events);
         if (!combat.ok) return combat;
         windowState.value = state;
@@ -337,7 +347,10 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
 /** @internal Called by startAddon before the root module activates. */
 export function installAppUi(this: void, runtime: Runtime, scope: RuntimeScope, events: EventApi, theme: AppTheme): void {
     app = { runtime, scope, events, theme };
-    installModuleUi(mountUi);
+    installModuleUi(mountUi, window => {
+        const routes = window.routes as Result<FileRouter> | undefined;
+        return typeof routes === "object" && routes?.ok === true ? routes.value.pages : undefined;
+    });
     scope.onDispose(() => {
         if (app?.scope === scope) app = undefined;
         installModuleUi(undefined);

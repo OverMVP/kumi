@@ -9,6 +9,7 @@ import { luaString } from "../../wow/lua-string";
 import type { LuaMultiReturn, SecretValue } from "../../wow/native";
 import { protect } from "../../wow/protect";
 import { createNativePaintState } from "../../wow/state-paint";
+import { prepareCssStyle } from "../../wow/css-style";
 
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
@@ -39,6 +40,8 @@ class TextRegion {
     file = "regular.ttf";
     flags = "OUTLINE";
     height = 12;
+    spacing = 0;
+    SetSpacing(value: number) { this.spacing = value; }
     align = "LEFT";
     maxLines = 0;
     wrap = true;
@@ -102,6 +105,19 @@ function flush() {
 }
 
 const scope = runtime.scope();
+const caption = new TextRegion();
+const captionSize = ref<Result<number>>(ok(14));
+const family = inheritTextStyle(undefined, {
+    fontFamily: { "400": "regular.ttf", "700": "bold.ttf" }, lineHeight: { factor: 1.5 }, textOutline: "thick",
+});
+check(bindTextTypography(caption.native(), scope, { fontSize: captionSize },
+    inheritTextStyle(family, { fontWeight: 700 }), {}) === undefined
+    && caption.file === "bold.ttf" && caption.flags === "THICKOUTLINE" && caption.spacing === 7,
+"Child weight picks an inherited face and line height");
+captionSize.value = ok(18);
+flush();
+check(caption.height === 18 && caption.spacing === 9 && caption.flags === "THICKOUTLINE" && caption.fontWrites === 2,
+    "Live size changes preserve the outline and recompute leading once");
 const baseColor = ref("#FF0000");
 const parent: NativeStyle = {
     color: "var(--ink)", fontSize: 17, fontWeight: 700, textAlign: "center", textShadow: { x: 2, y: 3, color: "#00336680" },
@@ -110,6 +126,15 @@ const parent: NativeStyle = {
 };
 const parentState = createNativePaintState(parent);
 const inherited = inheritTextStyle(undefined, parent, name => ok(name === "--ink" ? baseColor.value : undefined), parentState);
+const placeholder = prepareCssStyle(scope, { style: {
+    textShadow: { x: 1, y: 0, color: "#ffffff" },
+    styleTokens: [{ path: ["textShadow", "color"], token: "--kumi-current-color", kind: "color", fallback: "#ffffff" }],
+} }, undefined, false, undefined, undefined, inherited?.color);
+if (!placeholder.ok) error(placeholder.reason);
+const hint = new TextRegion();
+const hintStyle = inheritTextStyle(inherited, placeholder.value.props.style, undefined, undefined, undefined, placeholder.value.read);
+check(bindTextTypography(hint.native(), scope, {}, hintStyle, { fontFile: () => "hint.ttf" }) === undefined
+    && hint.shadow.join(",") === "1,0,0,1", "currentColor follows inherited ink without local variables");
 check(inherited !== undefined && inheritTextStyle(inherited, { height: 24 }) === inherited,
     "A logical branch without text declarations preserves the inherited recipe identity");
 const child = inheritTextStyle(inherited, { fontSize: 20 }, () => ok("#0000FF"));
@@ -158,6 +183,7 @@ check(closedBinding?.ok === false && closedText.align === "LEFT" && closedText.f
 
 parentState?.set("hover", true);
 flush();
+check(hint.shadow.join(",") === "0,0,1,1", "The inherited shadow responds to the ancestor's hover color");
 check(foreground.color.join(",") === "0,0,1,1" && overridden.color.join(",") === "0,1,1,1" && metrics === 1 && foreground.fontWrites === 1,
     "Hover inherited paint changes only the descendant color and queues no font layout");
 baseColor.value = "#00FF00";

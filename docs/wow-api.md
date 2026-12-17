@@ -1,27 +1,49 @@
-# The WoW API
+# Building a combat HUD
 
-See [runtime performance](runtime-performance.md) for `readBagContainerDelta`, `forEachRecordEntry`, `createNativeSkinUpdates`, health text and cast clock ownership.
+Start with the [target bar](../README.md#target-health-hud) and [launcher](minimap.md). This guide adds a protected [action button and player debuffs](#secure-buttons). Use the [unit bindings](#unit-presentation-adapters) when multiple controls share a target. Consult [native adapters](#native-adapters) when a Blizzard surface already exists.
 
-All WoW calls of a feature live in its `api/` folder, one small function per call. The rest of the feature calls these functions, never the game directly.
+## Read client data
+
+Keep game calls in the feature's `api/` folder. This is the file included with the starter. It chooses the available emote function and returns plain data to the service.
+
+**`src/modules/greeting/api/player.api.ts`**
 
 ```ts
-// src/modules/greeting/api/player.api.ts
-import { api, readableApi } from "@kumi/wow";
+import { api, readableApi, reveal } from "@kumi/wow";
 
+// The api/ layer is the only place that calls WoW. Each function returns plain values.
+
+/** The player's name. Undefined while the client keeps it hidden. */
 export function readPlayerName(): string | undefined {
     const [name] = readableApi.UnitName("player");
     return name;
 }
 
+export function readPlayerLevel(): number {
+    return api.UnitLevel("player");
+}
+
+/** The player's money in copper. */
 export function readMoney(): number {
     return api.GetMoney();
+}
+
+/** Play an emote such as "WAVE", like typing /wave. False when the game does not allow it right now. */
+export function performEmote(emote: string): boolean {
+    const perform = api.C_ChatInfo?.PerformEmote;
+    if (typeof perform === "function") return reveal(perform(emote)) === true;
+    // Clients without C_ChatInfo.PerformEmote still have the older global.
+    const legacy = (api as { DoEmote?: (this: void, token: string) => void }).DoEmote;
+    if (typeof legacy !== "function") return false;
+    legacy(emote);
+    return true;
 }
 ```
 
 ## `api` and `readableApi`
 
 - `api` is the game's global environment with full types for every function, event and enum from the API export. `api.GetMoney()`, `api.C_Container.GetContainerNumSlots(0)`.
-- To compare plain data by content, use `structuralEquals` or `deepRef` from `@kumi/wow`: they count a secret value as changed and never walk a native frame. See [Comparing values](reactivity-and-hooks.md#comparing-values).
+- To compare plain data by content, use `structuralEquals` or `deepRef` from `@kumi/wow`: they count a secret value as changed and never walk a native frame. See [reactive sources](reactivity-and-hooks.md#shared-sources).
 - `readableApi` covers functions whose results the game can hide. In recent clients some values are **secret**: your addon may pass them to the game, but not read or compare them. `readableApi.UnitName("player")` gives the name, or `undefined` while it is hidden, instead of a secret value that would raise an error when used.
 
 Prefer `readableApi` when it has the function. Use the result as a normal value.
@@ -30,19 +52,11 @@ The optional `api.UnitHasIncomingResurrection` signature covers clients that exp
 
 ## Multiple results
 
-WoW functions can return several values. Destructure them in one statement:
-
-```ts
-const [name, realm] = readableApi.UnitName("target");
-```
+Destructure multiple return values at the call site. The starter takes the first return of `readableApi.UnitName("player")`. When the realm matters, capture both values with `const [name, realm] = readableApi.UnitName("target")` and handle missing results before formatting.
 
 ## Events
 
-Subscribe from a store or component with `useEvent`, or from a service with `@OnEvent`. Event payloads are typed:
-
-```ts
-useEvent("PLAYER_LEVEL_UP", level => { player.value = { ...player.value, level }; });
-```
+Subscribe with `useEvent` during store or component setup, or use an `@OnEvent` method on a service. See the [greeting store](../templates/addon/src/modules/greeting/model/greeting.store.ts) for player level and money updates. Declaring a subscription in a render callback can create a second listener each time the callback runs.
 
 When replacing a native visual, capture its subscriptions with `captureFrameEvents(frame, supportedFrameEvents(events))`. The snapshot retains both unit filters. Keep the snapshot through the takeover, remove its registrations with `removeCapturedFrameEvents`, and pass it to `restoreFrameEvents` when releasing the frame. Only apply the snapshot to its original owner. If `captureReadableFrameEvents` reports `complete: false`, keep unknown registrations in place.
 
@@ -50,13 +64,134 @@ Use `indexFrameEvents(frames, events)` to narrow a large event catalog for sever
 
 ## Secure buttons
 
-Some actions, such as using an item or casting a spell, need a protected button that the player clicks. Bind the action to a button:
+Build a small player panel beneath the [target HUD](../README.md#target-health-hud). It shows the icon and cooldown of action slot 1, plus a switch for up to three harmful effects on the player. Add the [minimap launcher](minimap.md) first so the registration diff matches.
+
+### Place a protected action
+
+Kumi Forever uses an explicit anchor for the secure input in its special action bars and keeps visual parts separate. A protected button cannot participate in ordinary Flex or Grid placement. Reserve its space with a fixed anchor. The icon and cooldown cover the same region. The toggle and aura list use CSS placement.
+
+**`src/app/layout/CombatPanel.module.css`**
+
+```css
+.panel {
+    -kumi-anchor: center 0 174px;
+    width: 208px;
+    height: 44px;
+    background-color: var(--color-panel);
+}
+
+.slot {
+    width: 32px;
+    height: 32px;
+    background-color: var(--color-control);
+}
+
+.cover {
+    position: absolute;
+    inset: 0;
+}
+
+.toggle {
+    -kumi-anchor: left 46px 0;
+    width: 80px;
+    height: 26px;
+    background-color: var(--color-control);
+}
+
+.toggle:checked {
+    background-color: var(--color-selected);
+}
+
+.auras {
+    -kumi-anchor: left 134px 0;
+    width: 64px;
+    height: 20px;
+}
+```
+
+The following component uses the starter's automatic JSX runtime. The [repository version](../examples/CombatParts.tsx) imports the SDK's JSX factory for standalone compilation.
+
+**`src/app/layout/CombatParts.tsx`**
 
 ```tsx
-<button secureAction={{ kind: "item", id: 6948 }} className={styles.slot}>
-    <texture src={icon} className={styles.icon} />
-</button>
+import { type StyleClass } from "@kumi/core";
+import { ref } from "@kumi/state";
+import { ActionButton, Aura, Switch, useActionButtons, useUnitAuras } from "kumi/ui";
+
+interface CombatProps {
+    readonly styles: Record<"panel" | "slot" | "cover" | "toggle" | "auras", StyleClass>;
+}
+
+export function CombatParts({ styles }: CombatProps) {
+    const buttons = useActionButtons();
+    const action = buttons.useSlot(() => 1);
+    const enabled = ref(true);
+    const debuffs = useUnitAuras("player", {
+        filter: "HARMFUL",
+        limit: 3,
+        size: 20,
+        gap: 2,
+        enabled: () => enabled.value,
+        render: (aura) => <Aura.Icon aura={aura} className={styles.cover} />,
+    });
+    return (
+        <div className={styles.panel}>
+            <ActionButton.Root
+                slot={1}
+                anchor={{ point: "LEFT", x: 6 }}
+                className={styles.slot}
+                ariaLabel="Action slot 1"
+            >
+                <ActionButton.Icon action={action} className={styles.cover} />
+                <ActionButton.Cooldown action={action} className={styles.cover} />
+            </ActionButton.Root>
+            <Switch.Root
+                className={styles.toggle}
+                checked={enabled}
+                onChange={(value) => {
+                    enabled.value = value;
+                }}
+            >
+                <span value="Debuffs" />
+            </Switch.Root>
+            <Aura.List source={debuffs} className={styles.auras} />
+        </div>
+    );
+}
 ```
+
+The same slot number drives both the secure action and the visible state. Preparing visual state alone does not configure a secure click. Keep the action and its icon in sync when extending this to paged bars. The aura list owns the three positions. Turn off **Debuffs** to disable its source.
+
+**`src/app/layout/CombatPanel.tsx`**
+
+```tsx
+import { CombatParts } from "./CombatParts";
+import styles from "./CombatPanel.module.css";
+
+export function CombatPanel() {
+    return <CombatParts styles={styles} />;
+}
+```
+
+Add this panel to the root's existing views. Keep the default protected lifecycle for this view. The separate target HUD can continue to use `combatUpdates: true`.
+
+**`src/app/app.module.ts`**
+
+```diff
++import { CombatPanel } from "./layout/CombatPanel";
+ import { Launcher } from "./layout/Launcher";
+```
+
+**`src/app/app.module.ts`**
+
+```diff
+-    views: [{ component: Launcher, strata: "HIGH" }],
++    views: [{ component: Launcher, strata: "HIGH" }, CombatPanel],
+```
+
+Build and reload out of combat. Use a known, safe action in slot 1. Confirm that the panel shows its icon, its cooldown follows the stock slot and both buttons trigger the same action on a physical click. Toggle the display while the player has a debuff. Client checks for secure input and restricted auras still require a real character.
+
+### Other secure actions
 
 `secureAction` takes `{ kind: "item" | "spell" | "toy", id }`, or a binding of one. Put such buttons in a module view: Kumi mounts views as protected views and delays changes during combat until combat ends. Use `readCooldownTiming(kind, id)` and `<cooldown value={timing} />` for the cooldown swipe. A binding whose timing is `undefined` clears the swipe and stays subscribed.
 
@@ -70,31 +205,11 @@ The generated subscription types omit events declared exclusively in secure UI. 
 
 `setTextureAtlas(texture, name)` paints an existing texture through the native atlas API. Pass no name to clear it. The function returns whether the operation completed. `setTextureFile(texture, id)` paints a numeric file ID through the native texture sink and can forward an opaque ID without reading it. `physicalPixelScale()` supplies the screen-unit scale of one display pixel when the native metric is readable.
 
-A `<texture>` shows one cell of a sprite sheet through `texCoords`: the left, right, top and bottom of the part to draw, in the order of the native `SetTexCoord`. Pass a binding and the texture moves to another cell with one native write, with no new texture and no animation group. An imported PNG is padded to a power of two, and its `uMax` and `vMax` say how much of the padded texture the picture fills, so scale the cells by them:
-
-A texture can also be drawn additively with `blendMode="ADD"` and turned with `rotation`, a binding in radians, for glows and flying shots.
-
-```tsx
-const cell = (index: number) => [index / 8 * sheet.uMax!, (index + 1) / 8 * sheet.uMax!, 0, sheet.vMax!] as const;
-<texture src={sheet.path} texCoords={() => cell(frame.value)} width={64} height={64} />
-```
-
-Use `rounded.bindStatusBarFill(bar, fill, { preserveTexture: true })` with an existing rounded texture resolver to round the bar bounds while keeping its custom fill texture. Set the radius to zero to detach the mask. Exact radius art can come from `resolveBorderFill`.
-
-`renderUnitHealthTextSlot(fontString, unit, mode)` renders one native amount or percentage label on a caller-owned font string. This lets a layout place the two labels independently.
-
-Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
-
 ### Action bar buttons
 
 `<button secureActionSlot={slot} />` uses an action bar slot, as the client's action buttons do. Kumi sets the `action` type with the self, focus and mouseover cast checks. A slot of `undefined` clears the action type, so the button does nothing. Clicks act on release, so pressing to drag never casts. `typerelease` is set but stays inert without a `pressAndHoldAction`. Dragging picks up the action outside combat and honours the Lock Action Bars setting with its pickup modifier. Dropping an action places it. Hovering shows the action tooltip and keeps it current. On clients that expose the action kind to restricted handlers, Kumi routes right-clicks on inventory items and clicks on saved transmog outfits through their native secure actions. The handler reads the current slot after paging.
 
-Put the buttons in a `secureStateHandler` frame and page them with `secureActionPaging(header, { buttons, slotsPerPage, macroCondition, onPage })`. The driver sets each button's slot to its position plus the page offset, also in combat, and the button's tooltip and pickup follow it. A paged button needs a valid slot when it mounts and keeps that binding while paged; a change made meanwhile applies when the paging is released. `onPage` reports the selected page so a separate unprotected view can paint the same slots:
-
-```tsx
-const page = ref(1);
-secureActionPaging(header, { buttons, slotsPerPage: 12, macroCondition: "[bonusbar:1] 7; 1", onPage: next => { page.value = next; } });
-```
+Put the buttons in a `secureStateHandler` frame and page them with `secureActionPaging(header, { buttons, slotsPerPage, macroCondition, onPage })`. The driver sets each button's slot to its position plus the page offset, also in combat, and the button's tooltip and pickup follow it. A paged button needs a valid slot when it mounts and keeps that binding while paged; a change made meanwhile applies when the paging is released. `onPage` reports the selected page so a separate unprotected view can paint the same slots.
 
 Keep icons, cooldowns and text in a `combatUpdates: true` view on the same geometry. For a cooldown the client may report as secret, box the client's duration object with `cooldownDuration` and pass it to `<cooldown value={duration} countdown />`. Publish a new box on each client event; the element compares boxes by identity, so each event allocates one small box per changed button. `edge` and `swipe={false}` draw an edge-only recharge timer.
 
@@ -110,7 +225,7 @@ Use `secureWindowShortcut({ scope })` for a temporary key that presses a button 
 
 ## Combat
 
-During combat the game blocks changes to protected frames. `useCombat()` tells you when combat is on, so you can disable buttons. Loading a demand plugin waits for the end of combat.
+During combat the game blocks changes to protected frames. `useCombat()` tells you when combat is on, so you can disable buttons. Loading a new [demand plugin](plugins.md#load-a-demand-plugin) during combat returns a failure. The caller decides when to retry.
 
 Before an adapter moves, resizes, shows or hides a borrowed Blizzard frame, check `canWriteRegion(frame)`. It is true outside combat lockdown and for an accessible unprotected frame during combat. `isUnprotectedRegion(frame)` answers only the protection part, for example to decide whether an opted-in visual can keep updating in combat. Both treat forbidden frames and unreadable protection as not writable. `isProtectedRegion(frame)` is true only when the client confirms the frame protected, for code that looks for secure frames.
 
@@ -122,11 +237,141 @@ Set one anchor with `anchorNativeRegion(region, point, target, relative, x, y)`,
 
 `createRoundedTextures` and `createLocaleFont` from `@kumi/wow` build the theme's textures and fonts. See `src/shared/api/native-art.ts` in a new project.
 
+A `<texture>` shows one cell of a sprite sheet through `texCoords`: the left, right, top and bottom of the part to draw, in the order of the native `SetTexCoord`. Pass a binding and the texture moves to another cell with one native write, with no new texture and no animation group. An imported PNG is padded to a power of two, and its `uMax` and `vMax` say how much of the padded texture the picture fills, so scale the cells by them.
+
+A texture can also be drawn additively with `blendMode="ADD"` and turned with `rotation`, a binding in radians, for glows and flying shots.
+
+Use `rounded.bindStatusBarFill(bar, fill, { preserveTexture: true })` with an existing rounded texture resolver to round the bar bounds while keeping its custom fill texture. Set the radius to zero to detach the mask. Exact radius art can come from `resolveBorderFill`.
+
+`renderUnitHealthTextSlot(fontString, unit, mode)` renders one native amount or percentage label on a caller-owned font string. This lets a layout place the two labels independently.
+
+Use `secureStateHandler` on a JSX frame to host a callback installed through `secureStateSnippet`.
+
+## Unit presentation adapters
+
+`readUnitRange(unit)` returns the client's `within` and `checked` values as `UnitRange`. They may be restricted. Pass them to `drawUnitRangeAlpha(frame, range, outOfRangeAlpha = 0.6)` instead of branching on opaque values in addon Lua. Readable unchecked range uses full alpha. The native boolean/curve sinks handle restricted range; clients without those sinks fall back to full alpha. The addon owns the frame and the selected opacity.
+
+`readRaidMarker(unit)`, `hasRaidMarker(index)` and `paintRaidMarker(texture, index)` support readable and restricted raid marker indices. Set the texture to `raidMarkerTexture` when mounting it. The painter passes the index to the native sprite-sheet setter and hides missing or failed markers; it does not calculate secret texture coordinates in Lua.
+
+`readUnitThreatDetails(enemy, unit = "player")` returns readable `status`, `tanking`, `raw`, `scaled` and `lead`, or `undefined` when no details are available. Percentages are finite non-negative numbers without display rounding. The lead is queried only while tanking; status can fall back to `UnitThreatSituation`. Hidden fields stay absent. Choose the percentage, rounding, tone and labels in the addon.
+
+`renderUnitHealthTextSlot(text, unit, "percent")` is also suitable for raid percentage labels. Its native formatter accepts restricted health values and clears failed output.
+
+`SecureGroupHeader.visitButtons(visit)` returns `Result<void>` and visits every prepared input button, including hidden slots. Unlike `units()`, it does not filter visibility or require a current unit token. It performs no protected writes and stops visiting after retirement. The callback owns any combat/taint policy for its writes. The header's prepared capacity stays private.
+
+### Headless unit health
+
+The addon template maps `kumi/ui` and `@kumi/ui` to the same entry point. In an existing project, add either alias to `compilerOptions.paths` alongside `@kumi/wow`, pointing to `./node_modules/@overmvp/kumi/ui/index.ts`.
+
+Party and raid tokens follow `GROUP_ROSTER_UPDATE`. A slot with the same readable GUID keeps its interpolation. A replacement gets a fresh reading even when the group size is unchanged. For a live example, see [party frames](course.md#6-party-frames).
+
+[TargetReadout and CustomHealth](../examples/UnitHealth.tsx) show the same contract at two levels. Supply the `hud`, `bar` and `label` classes from the README to the readout. The vertical variant accepts a separate tall bar class. Each variant forwards the reset key so a target change snaps to the new reading instead of interpolating between two different units.
+
+Call `useUnit` once during component or store setup. Share it with the bar and its labels. `useUnitHealth(unit)` returns the same source with a narrower type. `useUnitHealth("player")` starts a new standalone source on each call. There is no global token cache. Disposing the owning scope removes its event handlers.
+
+- `revision` changes on an owner refresh or removal. `resetKey` also changes when the range needs a snap. `restoreHealthRange()` forces the range to be written again after a loading screen.
+- An amount label reuses the bar's current reading. Percent labels use the native formatter and support `percentFormat`. A failed write is reported to the owning runtime. The label attempts to clear stale text and retries on the next reading. Use `enabled={() => !showThreat.value}` to clear a slot and suspend its health dependencies. Use `shown` to control visibility independently. Opaque HP and maximum values can go directly to the native bar. Avoid arithmetic on them.
+- Owner events cover target, focus, pet and boss1 through boss5. For relative frames pass `{ pollParent: "target" }` to `useUnit("targettarget", ...)` and call `unit.poll(now, parentVisible)` on your existing clock. This mode skips direct health subscriptions. For tokens managed by your own roster, call `refresh()` on reassignment.
+- Use `{ active: false }` for a frame that starts disabled. Call `setActive(true)` when the slot is ready. Optional `onBind`, `onClear`, `onPoll` and `onHealthChanged` callbacks let a store keep its own identity, power and prediction data in sync. Initial binding is synchronous when active.
+
+### Power, name, portrait and raid marker
+
+Each part in `kumi/ui` accepts the same model returned by `useUnit`. Requesting a part for the first time installs its data source on the model's scope. A second label or marker shares that source. Unmounting a child view releases its native bindings. The subscriptions live until the model's scope is disposed.
+
+| Component | Native element | Lower-level API |
+| --- | --- | --- |
+| `UnitPower` | StatusBar | `useUnitPower(unit)` exposes `power`, `maxPower`, `hasPower`, `powerType` and `resetKey` |
+| `UnitPowerText` | FontString | The optional formatter receives readable numbers. Missing or restricted amounts clear the label. An `enabled` getter can suspend updates. |
+| `UnitName` | FontString | `useUnitName(unit)` returns a ref with the name and optional full name. Set `surname` to a boolean or getter. Native text accepts restricted names. |
+| `UnitPortrait` | Texture | `useUnitPortrait(unit)` returns the portrait revision. Use `redrawKey={() => artwork.value}` to repaint after an artwork change. |
+| `UnitRaidMarker` | Texture | `useUnitRaidMarker(unit)` returns a potentially restricted cell index. Pass it to `paintRaidMarker` for direct rendering. Use an `enabled` getter to switch positions. |
+
+Use the native resource bindings directly with `<statusbar min={0} value={resource.power} max={resource.maxPower} resetKey={resource.resetKey} />` when you need custom composition. The bar forwards opaque numbers to native setters. Use `hasPower` for layout, since the absence of a resource uses a safe range of 0 to 1.
+
+With `pollParent`, call `poll(now, parentVisible)` using the game's time in seconds. Power and health update on each poll. A change of owner refreshes all attached parts. For a stable owner, `detailInterval` controls the slower name, portrait and marker refresh and defaults to one second. The third argument to `onPoll` tells an addon when that refresh is due. Explicit raid marker events remain immediate.
+
+### Headless cast bars
+
+`useCastBar` takes a unit token, an existing `useUnit` model or a shared cast source. Each part renders one native region. The caller owns the layout, visibility, colors and artwork.
+
+Use one binding per view and at most one of each part. For two views of the same unit, call `useUnitCastBar(unit, { enabled, feedbackSeconds })` once and pass the source to each `useCastBar(source, { showTime, translate, onPaint })`. The two visibility options are reactive getters. A preview can supply a `display` ref and optional `expire(completed)` callback. For a minimal view, place just `Progress` on an existing frame.
+
+- `Progress` drives the native duration timer. Channels drain and empowered spells fill through their hold time. Without a native duration, readable start and end times drive the bar's own `OnUpdate`. Hiding or detaching the bar stops these updates. `Time` shares this clock and refreshes at 0.1 second intervals while visible. Detaching `Progress` clears the time label. Reattaching it resumes the current reading. Omit `Time` or return false from `showTime` to skip recurring text work.
+- `Result` shows interrupted progress. Without it, `Progress` holds the result itself. Use `beforePaint(next)` to change the fill color for `next?.kind === "result"` and stop an old fade before the next timer starts. A standalone `Result` can display a readable fraction. Restricted timing requires a mounted `Progress` to copy a native snapshot. Set `feedbackSeconds` to zero to clear immediately.
+- `Name` displays the spell or translated interruption text. `Icon` forwards the spell texture. `Latency` uses the player's world latency and reverses with the timer direction. Use `cast.latencyFraction` to hide the band when unavailable.
+- `cast.display.value` is absent, timed or an interruption result. A timed presentation exposes its tone and optional `nativeLock`. Keep restricted values in native sinks. `onPaint` reports a visible bar with usable timing or a result, and receives no display when the bar cannot present it.
+
+For pooled nameplates, create one `createUnitCastController(scope, readUnit)` per reusable slot and install `useUnitCastEvents(selectController)` once on the pool via `@kumi/wow`. Pass the pool’s active scope explicitly when creating slots from a later event. During setup, `undefined` inherits the current scope. Creating a controller without a live owner fails immediately. Call `retarget(stockCastShown)` after binding and `clear()` on release. Check `nativeFallback` after the deferred retry when deciding whether to leave a stock cast visible. Pass the controller directly to `useCastBar` to reuse its subscriptions.
+
+### Unit indicators
+
+For a fixed party member in setup, bind range to the existing visual and prediction to the health track and fill.
+
+The clip must cover the health fill. Set your own geometry. The prediction adapter owns four native bars including overflow. Use `useHealthPrediction({ revision, rangeKey, draw })` with an existing update queue. An undefined revision value clears stale data and defers the initial allocation. Pass a range ref to `useRangeAlpha` to skip event registration. `useUnitThreat("target")` exposes status, tanking and percent independently. For pooled actors use `threatPercent(details, true)` to allow a raw or scaled fallback when lead is unavailable.
+
+### Aura processing
+
+Use `createAuraContainer(parent, { ...options, processAura: true })` for Blizzard classification metadata before candidate selection. Call `setProcessingPolicy(enabled)` before rebinding when switching modes. Clients without the policy API keep ordinary group filters. Classification alone does not reproduce CompactUnitFrame rendering.
+
+### Aura lists
+
+Use one source per host in setup. The client owns incremental updates, sorting and secret aura values. Artwork mounts once per native button. Include an icon and add optional Stacks, Duration, Cooldown or DispelBorder regions in your own composition.
+
+The [player panel](#secure-buttons) binds `Aura.List` to a single source. Use `filter: "HARMFUL"` for debuffs. The player token determines the recipient. Adding a caster filter restricts who applied the effect.
+
+For recycled tokens, supply a getter and an owner revision. For multiple groups, pass stable keys, immutable rules, layout and placement to `useAuraList`. Change filterRevision on filter or processing changes, sortRevision on sort changes. Keep limits and line breaks stable between changes. The host owns the scale relative to baseSize.
+
+For a pool of identical lists, keep each list bound to its original host for its lifetime. Supply `destination()` to move the prepared native container to the current visual host. The destination owns the anchor, scale and opacity. Return undefined to suspend presentation. Disable the lease with `enabled()` when its unit leaves. A move disables the container before reparenting, checks frame access and refreshes the new unit. A locked move waits for combat to end.
+
+- `onPrepared()` signals completed native registration, including idle warmup. Use `onReady(display)` to hand off visibility from the stock UI. Reset pool readiness on `onRelease()`.
+- `groupKeys()` can select an immutable key array when capabilities change. Reuse its identity. A different array retires the previous registration when unlocked. Use plan rules for temporary visibility changes.
+- `scheduleInitialization(step, live, optionalWork)` may prioritize live work. The optional third getter identifies subsequent group registrations. Each registration runs synchronously, including any batch of button initializers the client requests.
+
+### Sharing aura profiles
+
+Create a profile once in the parent HUD scope. Each row has its own native host and owner revision. The profile shares layout, placement, filtering and the initializer across all members with the same rules.
+
+`available` determines which groups must be prepared before combat. If omitted, all keys are prepared unless a custom `groupKeys` getter selects a subset. Enabling a previously unavailable group replaces the registration when unlocked. Prepared keys remain available in their original order for the lifetime of the profile. Use each rule's `enabled` flag to switch groups during combat. Set both flags consistently when changing modes.
+
+The optional `template(button, key)` initializes one native button. Pass an instance-specific `initialize` instead when artwork needs member-local state. Keep member units, eligibility that varies by member, refs, native handles and ownership outside the shared computations. Use separate profiles for distinct sets of filters.
+
+### Native aura animation
+
+Prepare the spec once with `prepareAuraAnimation` and pass the result as `shownAnimation` on `Aura.DispelBorder`. The client owns playback while the effect is visible.
+
+Each button owns its own native animation group. The client starts playback when it displays the aura. The SDK skips registration if reduced motion is enabled at initialization or the client lacks the binding. The authored texture remains visible, so choose art that also works at rest.
+
+### Native JSX and repeated mounts
+
+Use self-closing tags with named imports from `kumi/ui`. Import aliases work. For example, `<UnitPower unit={member} />` lets the compiler pass fresh properties directly to the SDK. It applies the same optimization to `UnitName`, `UnitPortrait`, `UnitRaidMarker`, `UnitHealth` and the parts of `Aura`, including `Aura.List` and `Aura.DispelBorder`.
+
+The compiler checks symbol identity and the JSX factory. Spread attributes, explicit keys, children and custom factories keep normal JSX behavior. Function calls still accept borrowed properties. Getters remain lazy and refs belong to the receiving view. No wrapper frame is added.
+
+Share the artwork definition across a profile. Each physical button still needs its own regions. Compare the output with [the native leaf fixture](../tests/lua/native-leaves.tsx) before optimizing a repeated render.
+
+### Action buttons
+
+Create one dispatcher and one key cache per group of bars during setup. In each button scope bind the visible slot. The optional second getter puts a hidden button to sleep. The owner releases its range checks on disposal.
+
+Set your own sizes, position, tint and typography. Bind usability to `action.usable.value`, `action.noResource.value` and `action.inRange.value`. Recharge remains eligible when the client restricts charge data. The slot binding writes outside combat. Secure paging still belongs to the bar owner. A key caption only displays the binding.
+
+### Secure interactions
+
+Use a single native button as the input surface. Menu and ping are opt-in. The action variant accepts one action, macro or named click target.
+
+For an existing frame and protected controller, install compiled callbacks together with `wrapSecureSnippets(frame, control, [enter, leave, hide], { scope })`. Each callback uses `secureSnippet` with its event. A collision rolls back the group. Use `secureAttributes(frame, [{ name: "shift-type1", value: "spell" }, { name: "shift-spell1", value: 123 }], { scope })` for temporary attributes. Check both results and dispose the handles on replacement. Installation requires unlocked access. Disposal can wait for combat to end and preserves later edits to the attributes. Use `secureOverrideBindings` for ordinary key routing.
+
 ## Nameplate replacement
 
 When a HUD takes over a complete plate, pass the supported client event names as `stockEventCatalog` on the `createNameplatesDriver` adapter. The driver snapshots registrations before clearing the Blizzard UnitFrame and cast bar. It keeps target events and restores native aura events while either replacement list is unavailable. Omit the catalog for selective suppression of health and identity events.
 
 Use a catalog that covers the client build. Filtering with `supportedFrameEvents` drops unsupported names but cannot discover new ones. The first claim of each physical frame scans the catalog. Later claims check registrations found on that frame and conditional unit and player events. On reuse, the driver restores missing global registrations and leaves the new owner's unit filters alone.
+
+See [the plate lifecycle](advanced.md#pooled-nameplate-driver) for ordering and cleanup.
+
+## Native adapters
+
+The sections below cover integrations where the client owns the data or the control. Keep the setup and cleanup with one adapter. Prefer the headless parts above for new views. For a method that takes an owner, use the lifetime provided by the surrounding integration.
 
 ## Native aura displays
 
@@ -148,6 +393,26 @@ Declare an explicitly sized nested `<div nativeAuraFollower>` for a render-only 
 
 To keep the visual below a second edge, put it on a plain, unprotected 1 × 1 child of the follower. Call `setAuraFollowerCeiling` on that child with the distance from the screen top to the highest permitted child top, in the child's own scaled units. The native clamp can move the child below this ceiling while its existing anchor follows the auras. Pass `undefined` when the obstacle disappears or the child is released.
 
+### Mounting artwork on native aura buttons
+
+Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
+
+Pass `{ width, height, icon: false }` in place of `size` to mount custom artwork with the native stack and countdown labels. Set `count: false` or `duration: false` when the authored layout omits that label. Set `duration: { format: "abbreviated" }` to configure the native formatter during the initial bind.
+
+For an exact `createAuraSlot` bound to a mutable unit token such as `target`, pass `clearBeforeRebind: true`. The client clears the current assignment before rebinding and when `disable()` runs. Prepare the slot outside combat. Call `activate(unit)` on owner changes, even when the token value stays the same, and `disable()` when the unit disappears. Hide the owned host if the client declines activation. The client decides which exact filters are permitted for the bound unit. [Forever filter rules](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_AuraContainer/Blizzard_AuraContainerUtil.lua#L46-L100)
+
+Anchor the slot button to the addon-owned host inside `initializeFrame`. The native container owns aura assignment and can resize during its flow layout. Return a failed `Result` from the initializer if artwork or placement fails.
+
+For a fixed unit such as `player`, mount the visible host first and pass `initialUnit` to `createAuraSlot`. Kumi loads the native aura-container addon, declares the slot, binds the unit and requests a refresh. For pooled or hidden hosts, leave `initialUnit` unset and activate the slot when the host is ready.
+
+For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
+
+A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
+
+For an image or texture whose shape changes, bind `maskPath` to an asset path. It overrides CSS `mask-image`. The same mask is repainted when the path changes. Use `maskRef` to share that exact mask with a second layer. The ref receives `undefined` at cleanup. A native-owned texture keeps the last applied mask when the binding ends.
+
+Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then round up to whole minutes, hours, or days with `M`, `H`, or `D`. For example, 2:59 displays as `3M` and 0:59 displays as `59`. The same format works with `setAuraCountdownFormat` on cooldowns and leaves aura timing with the client.
+
 ## Inventory container reads
 
 `readBagContainer(bagID)` returns the readable dimensions and a dense slot array. Each slot distinguishes an empty slot, a readable item and an unavailable slot. A readable item has `startsQuest: true` only when the client identifies it as offering a quest that the current character has not accepted. An opaque item remains unavailable, so it cannot be selected as a destination for an item move. Use `readBagSlot(bagID, slotID)` to revalidate the live data before handling an item. Callers track which bank session and containers are available to read.
@@ -166,35 +431,23 @@ Pass an optional `(bag, slot, hovered) => void` callback to `createBagSlotInputP
 
 Pass `true` as the third argument to `rebind(unit, filters, true)` when an appearance or visibility rule depends on an exact native filter. Kumi hides the display and returns a failure when the client rejects a requested filter or its candidate options. Retry with the intended filters when native updates are available.
 
-Call `mountAuraButton(button, size, render)` inside each group's `initializeFrame`. In the JSX returned by `render`, pass `regions.icon` to a texture ref and `regions.count` and `regions.duration` to text refs. Use static styles and sizes. Kumi closes the JSX bindings before attaching the regions to Blizzard's live aura display.
-
-Pass `{ width, height, icon: false }` in place of `size` to mount custom artwork with the native stack and countdown labels. Set `count: false` or `duration: false` when the authored layout omits that label. Set `duration: { format: "abbreviated" }` to configure the native formatter during the initial bind.
-
-For an active aura effect, prepare the loop on a descendant region within the initializer. Call `createAnimation(art, spec, { scope: false })` with a looping spec and pass the successful result's `group` to `bindAuraShownAnimation(button, group)`. Blizzard plays and stops the group with aura visibility. Keep static artwork if the client declines the binding. Omit scripts and further playback calls after binding, and recreate the slot outside combat for changes such as Reduce Motion.
-
-For an exact `createAuraSlot` bound to a mutable unit token such as `target`, pass `clearBeforeRebind: true`. The client clears the current assignment before rebinding and when `disable()` runs. Prepare the slot outside combat. Call `activate(unit)` on owner changes, even when the token value stays the same, and `disable()` when the unit disappears. Hide the owned host if the client declines activation. The client decides which exact filters are permitted for the bound unit. [Forever filter rules](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_AuraContainer/Blizzard_AuraContainerUtil.lua#L46-L100)
-
-Anchor the slot button to the addon-owned host inside `initializeFrame`. The native container owns aura assignment and can resize during its flow layout. Return a failed `Result` from the initializer if artwork or placement fails.
-
-For a fixed unit such as `player`, mount the visible host first and pass `initialUnit` to `createAuraSlot`. Kumi loads the native aura-container addon, declares the slot, binds the unit and requests a refresh. For pooled or hidden hosts, leave `initialUnit` unset and activate the slot when the host is ready.
-
-For a duration swipe, render a `<cooldown ref={regions.cooldown} swipeTexture={swipe} reverse />`. Blizzard drives it from the active aura's duration. An absolute, pointer-passive JSX container with a higher `z-index` can keep the duration and count text above the swipe.
-
-A static CSS `mask-image` on an aura button's texture stays attached with the native-owned texture when the initialization scope closes.
-
-Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then round up to whole minutes, hours, or days with `M`, `H`, or `D`. For example, 2:59 displays as `3M` and 0:59 displays as `59`. The same format works with `setAuraCountdownFormat` on cooldowns and leaves aura timing with the client.
+`readEquippedItemLevel(unit, slot)` reads the effective level from the equipped item link. `readPlayerEquippedItemLevel()` and `readInspectEquippedItemLevel(unit)` read Blizzard's equipped averages. The reads return `undefined` when the client cannot supply a public level. Read inspect data for the unit whose native inspection is open and refresh after `INSPECT_READY` or item data events.
 
 ## Color Picker
 
 Use `openColorPicker({ value, onChange, commitOnClose: true })` when accepting a color would recreate a native display. Kumi commits the last swatch on ordinary close. Cancel or opening another picker discards the pending color. `onPreview` can paint a temporary sample and receives the original color when the pending color is discarded. Without `commitOnClose`, Kumi debounces swatch changes and sends the accepted color when the picker closes.
 
-### Native flyouts, panels, and popover placement
+## Native flyouts, panels, and popover placement
 
 Use `bindNativeSpellFlyout(scope, { direction, offset, crossAxisSize, onShow, onHide })` with owned action-slot buttons. It connects them to the shared client popup. Style the visible slots exposed to `onShow` and release any temporary art in `onHide`. The result can contain no controller on a client without the supported native popup.
 
-Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. `borderOpacity` sets the outline's opacity separately and defaults to `opacity`. For a `#rrggbbaa` design token, `hexToRGBA` from `@kumi/utils` returns its color and alpha, so the outline can use the token's own alpha. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
+Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-device-pixel outline. Apply the local dimensions, fill and border RGB, optional radius, and opacity. Use `topFill: { height, color, opacity }` to paint a separate header including its rounded corners. Omitting its opacity inherits the body opacity. The two fills meet at a pixel-snapped seam without overlapping. `borderOpacity` sets the outline's opacity separately and defaults to `opacity`. For a `#rrggbbaa` design token, `hexToRGBA` from `@kumi/utils` returns its color and alpha, so the outline can use the token's own alpha. Rounded corners use atlas assets supplied by the caller. Dispose it when the frame is released.
 
 `readNativeSkinRegion(kind, path, root?)` resolves a known native global or parent-key path and checks its native type. Use `createNativeWindowSkin(scope, resolveCorner?)` to apply a pixel panel, mute a confirmed decoration, or style a label. The `button` method is for a stock text button with a decorative normal texture. Its hitbox, input and native click scripts stay in place. Keep the same surface object across geometry refreshes to reuse its paint.
+
+When scanning a borrowed frame's textures, use `isNativeSkinTexture(host, texture)` to skip Kumi's retained panel, glyph and button artwork. Pass the direct owner, including the button itself for button textures. The check works across skin leases. Keep native content icons and masks separately. Layout flags such as `ignoreInLayout` can also occur on Blizzard art.
+
+### Window positioning and text
 
 `skin.place` can lease a frame's local scale alongside its geometry. Pass the imported `ImageAsset` to `skin.iconButton` when the glyph uses a bundled image so the sampled region follows its texture coordinates.
 
@@ -205,6 +458,8 @@ Use `skin.editBoxInsets(field, left, right)` to adjust a borrowed edit box's hor
 Use `borderEdge: "bottom"` for a square surface with a one-pixel divider along its bottom edge. `readEquippedItemQuality(unit, slot)` reads the accessible equipped item's quality. It returns `0` for poor quality and `undefined` when the slot is empty or the quality is unavailable.
 
 `skin.htmlText(html, color)` recolors the readable paragraph and heading roles of a native SimpleHTML frame. The document's fonts, content and hyperlink behavior stay native. Check the result before fading a stock document background, so a client with unreadable text colors keeps its existing contrast.
+
+### Textures and tabs
 
 Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates with anonymous decorations. It visits only that frame's textures on the requested draw layers. `skin.tint(texture, color, true)` applies a vertex tint and fully desaturates it when the client exposes a readable desaturation amount. It restores both properties if the skin still owns them.
 
@@ -222,6 +477,8 @@ Use `visitNativeTextureLayers(frame, ["BACKGROUND"], visit)` for known templates
 
 Use a separate skin with `createNativeWindowSkin(scope, undefined, { restoreDocumentTogether: true })` for text and decorative paper that need to stay readable together. Its restore checks all document colors and paper paint before writing. `inspectNativeSkinRegion` distinguishes a missing optional role from a secret or inaccessible native region when applying a coordinated skin.
 
+### Panel leases
+
 `skin.place(frame, { anchors })` replaces a frame's anchor set and restores the original set when the skin releases it. Use this for sizes driven by two anchors and pass either `anchor` or `anchors`. `skin.caption(frame, value, style)` draws reusable, centered text with no hit area. `readNativeModeTabs(strip)` reads visible mode tabs in stock order, with their localized labels and current selection. `paintNativeModeTab(tab, skin, styles)` paints the label and selected face on the original tab.
 
 Use `skin.place(frame, { width, height, managedPanel: true })` for a native window registered with Blizzard's UIPanel manager. The skin asks Blizzard to update the placement of visible panels after changing or restoring the width. During combat it defers the width change until the caller can retry.
@@ -232,27 +489,9 @@ Use `skin.place(frame, { existingAnchor })` to replace one existing anchor by po
 
 `createNativeAlertContainerAnchor(scope, container)` gives an accessible Blizzard alert container a movable base anchor while preserving its queue and layout rules. Once the carrier has a position, call `set(carrier)`. The carrier can move without calling `set` again. Call `set()` to restore the prior base or let the owning scope dispose it. A successful result with false means the operation could not take ownership now. Retry after combat or when the anchor is available.
 
-`readEquippedItemLevel(unit, slot)` reads the effective level from the equipped item link. `readPlayerEquippedItemLevel()` and `readInspectEquippedItemLevel(unit)` read Blizzard's equipped averages. The reads return `undefined` when the client cannot supply a public level. Read inspect data for the unit whose native inspection is open and refresh after `INSPECT_READY` or item data events.
+### Native buttons and collections
 
 `GameMenuFrame`, `MicroMenu`, and `BagsBar` expose their native buttons as JSX components. Use the components in any Kumi layout. Each group also provides a `Root` that accepts the same layout props as a `div`. Import individual buttons such as `GameMenuShop`, `MicroMenuCharacter`, or `BagsBackpack` when you only need one.
-
-```tsx
-import { BagsBackpack, GameMenuFrame, MicroMenuCharacter, type NativeButtonViewProps } from "@kumi/wow";
-import styles from "./Menu.module.css";
-
-function MenuButton({ label }: NativeButtonViewProps) {
-    return <button value={label} className={styles.button} />;
-}
-
-export function Menu() {
-    return <GameMenuFrame.Root className={styles.menu}>
-        <GameMenuFrame.Parameters view={MenuButton} />
-        <GameMenuFrame.Shop view={MenuButton} />
-        <MicroMenuCharacter />
-        <BagsBackpack />
-    </GameMenuFrame.Root>;
-}
-```
 
 Return a `<button>` from the view to supply the layout and artwork. The native button retains its click, drag, tooltip, and client-controlled availability. CSS `:hover`, `:active`, `:disabled`, and `:checked` follow the native button. A button without a `view` uses its native size and artwork. Pass `placement="native"` to fit the artwork to a button already positioned by the client. A component with no available native button stays hidden. To compose another native button, pass a `source` to `NativeButton` with methods to read and, where needed, observe the client control.
 
@@ -274,33 +513,9 @@ To select one sprite in `NativeWindowSkin.iconButton`, pass `glyph.texCoords` as
 
 The skin tracks which values it changed and restores them while they still match its paint. `restore()` yields `ok(false)` if protected writes, unreadable properties or a rejected native write still need attention. Retry when the client makes the region accessible or the data readable again. Disposing the scope requests the same restore and will retry on the shared end-of-combat signal when needed.
 
-```ts
-const merchant = readNativeSkinRegion("Frame", "MerchantFrame");
-const skin = createNativeWindowSkin(windowScope);
-if (skin.ok && merchant !== undefined) {
-    const painted = skin.value.panel(merchant, windowSurface);
-    if (painted.ok && painted.value) {
-        const trim = readNativeSkinRegion("Frame", "NineSlice", merchant);
-        if (trim !== undefined) skin.value.fade(trim);
-    }
-}
-```
-
 Use `createFrameTicker(frame, scope, tick)` when an owned frame needs the client's elapsed time on every visible frame. Set it active only during the effect. It releases its script on scope disposal and refuses to replace a different frame script.
 
 Use `readPopoverPlacement(trigger, { contentHeight, contentWidth, borderHeight, gap, screenMargin })` to size a popup with a preferred width that defaults to its trigger and flip it within the screen and its nearest scroll viewport. The returned anchor is relative to the trigger. `readScrollViewportSpace` gives the available vertical space in the control's units. `watchScrollRange` tracks content fit, releases the wheel when it fits, and clamps a stale offset after a resize. Its optional reactive callback can also disable wheel input.
-
-## Unit presentation adapters
-
-`readUnitRange(unit)` returns the client's `within` and `checked` values as `UnitRange`. They may be restricted. Pass them to `drawUnitRangeAlpha(frame, range, outOfRangeAlpha = 0.6)` instead of branching on opaque values in addon Lua. Readable unchecked range uses full alpha. The native boolean/curve sinks handle restricted range; clients without those sinks fall back to full alpha. The addon owns the frame and the selected opacity.
-
-`readRaidMarker(unit)`, `hasRaidMarker(index)` and `paintRaidMarker(texture, index)` support readable and restricted raid marker indices. Set the texture to `raidMarkerTexture` when mounting it. The painter passes the index to the native sprite-sheet setter and hides missing or failed markers; it does not calculate secret texture coordinates in Lua.
-
-`readUnitThreatDetails(enemy, unit = "player")` returns readable `status`, `tanking`, `raw`, `scaled` and `lead`, or `undefined` when no details are available. Percentages are finite non-negative numbers without display rounding. The lead is queried only while tanking; status can fall back to `UnitThreatSituation`. Hidden fields stay absent. Choose the percentage, rounding, tone and labels in the addon.
-
-`renderUnitHealthTextSlot(text, unit, "percent")` is also suitable for raid percentage labels. Its native formatter accepts restricted health values and clears failed output.
-
-`SecureGroupHeader.visitButtons(visit)` returns `Result<void>` and visits every prepared input button, including hidden slots. Unlike `units()`, it does not filter visibility or require a current unit token. It performs no protected writes and stops visiting after retirement. The callback owns any combat/taint policy for its writes. The header's prepared capacity stays private.
 
 ## Native input and tooltip composition
 
@@ -308,6 +523,48 @@ Use `readPopoverPlacement(trigger, { contentHeight, contentWidth, borderHeight, 
 
 `createNativeTooltipPort()` is opt-in. Assign its result to `theme.elementEvents.tooltip`; applications can still supply another `ElementTooltipPort`. It supports text, line text, item ID/link with ID fallback, and spell ID content. Per-line presentation classes remain a custom-port concern. Content getters are reactive. `delaySeconds` defers opening and cancellation releases both the timer and the watcher. `position: "CURSOR"` follows the cursor; an `Anchor` attaches at the requested edge with `x`/`y` offsets; omitted position uses the native right anchor. Cleanup hides GameTooltip only while it is still owned by that element.
 
-### Aura processing
+### Frame pools
 
-Use `createAuraContainer(parent, { ...options, processAura: true })` for Blizzard classification metadata before candidate selection. Call `setProcessingPolicy(enabled)` before rebinding when switching modes. Clients without the policy API keep ordinary group filters. Classification alone does not reproduce CompactUnitFrame rendering.
+Register one entry per stable visual. Mounted, idle entries form a FIFO queue by default. Pass `"recent"` as the second argument to reuse the last released visual first. The nameplate driver uses this policy to retain initialized aura groups. Both policies append newly mounted entries in registration order. A hidden or inaccessible carrier can be held back with `setReady(id, false)` while a release is pending. Re-enable it only after the native operation succeeds. Querying the next slot, acquiring and releasing use constant-time queue operations.
+
+The pool keeps records and does not create, hide or reparent native frames. Reset presentation and return native frames before releasing their records. Clearing the pool invalidates earlier generations. The nameplate driver passes its lifetime as the second argument of `createSlot`. Pass the slot as the last argument to `bind` and `bindSurface` so delayed unmounts cannot clear a replacement.
+
+Use `useFrameJob(prepareOne, { warmup: true, lane: "idle" })` for incremental preparation that can run during login or UI reload. Schedule the job once and return `true` while more steps remain. Each step must be safe to run on its own. Visible work takes priority and the scheduler checks the shared 500 ms deadline between steps. Combat skips the startup shortcut. Once normal gameplay resumes the job follows its usual lane and combat policy.
+
+In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffect(sync, "Aura list")` expose subscriber timings in development traces. Use static labels. These measurements are part of the parent reactive flush and overlap its duration.
+
+### Pooled health labels
+
+`useHealthText` binds an existing text region to a pooled owner and reuses the health bar reading. Pass `token`, `mode`, `health`, `maxHealth` and optionally `revision` for same-token replacements. Attach the returned ref to a single text region. Percent mode uses the native percent formatter. Hidden and unassigned labels drop their meter dependencies.
+
+### Form controls
+
+`Slider.Root` edits a draft until pointer release, or forwards changes immediately with `live`. Supply `art={{thumbSize, render}}` for independent track, fill and thumb nodes. `Checkbox.Root` and `Switch.Root` take a controlled `checked` ref and `onChange`. Use `Checkbox.Indicator`, `Switch.Thumb` or custom children. `useRadioGroup(value, change)` gives each `RadioGroup.Item` an `item={group.item(id)}` binding that also works with a custom button. `useCheckbox` exposes the controlled toggle for custom buttons.
+
+### Select, menu, popover and tooltip
+
+`usePopover` provides a stable anchor ref, optional opening guard, automatic dismissal on disable and explicit show, toggle and close operations. Connect `Popover.Trigger` and `Popover.Content` with the same state or pass `bind`, `toggle` and `open` to custom buttons. Use `useSelect` with `Select.Item`, `useDropdownMenu` with `DropdownMenu.Item`, and `Tooltip.Trigger` with a click-through `Tooltip.Content`. The trigger is inside the dismissal boundary by default.
+
+### Scrolling and carousels
+
+`useVirtualList` exposes a bounded set of stable row slots for fixed-height content. Bind `height`, `spacer`, `onScroll` and `at(slot)` to `VirtualList.Viewport`, `Content`, `Spacer` and your own rows. `useScrollArea` measures an existing slot and content. `useCarousel` separates browsing from selection and supports either axis through your layout. Attach `bind` to `Carousel.Root` for the wheel or call `move` directly.
+
+### Tabs and dialogs
+
+`useTabs` pairs each trigger with a controlled panel and skips repeated selections. `useCollapsible` controls independent sections and `useAccordion` controls a single selection. Pass `useDialog(open, onClose)` to `Dialog.Root` and `Dialog.Close`. Supply `shown` while animating the exit. Escape requires a close handler and outside clicks require opt-in.
+
+### Movement and resizing
+
+`useMove`, `useDragDrop` and `useResize` separate a preview from the final write. Supply a projection of the total pointer delta relative to the initial position. Bind `move`, `drop` and `cancel` to a custom button or use `Draggable.Handle` or `Resizable.Handle`. Call `interrupt` when the backing profile or list changes. The bottom-right grip uses `constrainDimension` with inclusive bounds.
+
+### Reactive meter readings
+
+`createMeterSource` separates availability, amount, range and tint without replacing the reading on a value change. `reading.value` stays live until `clear`. Read the fields inside a binding or an effect. Call `set` for initial and range updates and `setValue` for frequent samples. Pass wrapped native values through unchanged.
+
+## Attaching to a recycled native host
+
+Call `const attach = useAttachedView(render, options)` from `@kumi/wow` during setup. When a Blizzard window appears, call `attach(parent)` and check its result before positioning the returned frame. Reopening the same parent reuses the attachment. A different parent releases the old view first. Closing the owner also releases the attachment.
+
+For existing native hosts, `createTextureLayer` creates a region once, `tintTexture` repaints it and `setMaskPath` uses transparent black outside the mask. `readTextureMask` reads an existing native mask by index. `matchesNativeAnchor` checks a single anchor without allocating a snapshot and returns false for restricted coordinates.
+
+For secure adapters, `createSecureClickProxy(parent, name)` creates a handler and named click target. `createUnitMenuFallback(owner, name)` installs a permanent right-click fallback on an owned unit button while preserving explicit click bindings. Allocate once per owner, outside combat. Both functions require a unique frame name and return a result that must be checked before use.

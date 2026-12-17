@@ -5,14 +5,20 @@ const directions = new Map([
     ["to bottom", ["VERTICAL", true]], ["180deg", ["VERTICAL", true]],
 ]);
 
-function argumentsOf(value) {
-    if (!value.startsWith("linear-gradient(") || !value.endsWith(")")) return;
-    const body = value.slice(16, -1);
+export function argumentsOf(value, name = "linear-gradient") {
+    if (!value.startsWith(name + "(") || !value.endsWith(")")) return;
+    const body = value.slice(name.length + 1, -1);
     const result = [];
     let depth = 0;
     let start = 0;
+    let quote;
     for (let index = 0; index < body.length; index++) {
         const char = body[index];
+        if (quote) {
+            if (char === quote) quote = undefined;
+            continue;
+        }
+        if (char === "'" || char === '"') quote = char;
         if (char === "(") depth++;
         if (char === ")") {
             depth--;
@@ -44,31 +50,4 @@ export function parseLinearGradient(value, readColor) {
     if (first === undefined || last === undefined) return;
     const { axis, reverse } = input;
     return { gradient: { axis, min: reverse ? last : first, max: reverse ? first : last } };
-}
-
-export function parseMaskGradient(value, readColor) {
-    const input = gradient(value);
-    if (input === undefined || input.stops.length < 2) return;
-    const stops = [];
-    for (const stop of input.stops) {
-        const [, color, percentage] = /^([\s\S]*?)(?:\s+((?:\d+(?:\.\d+)?|\.\d+))%)?$/u.exec(stop);
-        const literal = readColor(color);
-        const position = percentage === undefined ? undefined : Number(percentage) / 100;
-        if (literal === undefined || (position !== undefined && position > 1)) return;
-        stops.push({ position, alpha: literal.length === 9 ? Number.parseInt(literal.slice(7), 16) : 255 });
-    }
-    stops[0].position ??= 0;
-    stops.at(-1).position ??= 1;
-    let previous = 0;
-    for (let index = 1; index < stops.length; index++) {
-        const stop = stops[index];
-        if (stop.position === undefined) continue;
-        stop.position = Math.max(stop.position, stops[previous].position);
-        for (let gap = previous + 1; gap < index; gap++) {
-            const start = stops[previous].position;
-            stops[gap].position = start + (stop.position - start) * (gap - previous) / (index - previous);
-        }
-        previous = index;
-    }
-    return { gradient: { axis: input.axis, reverse: input.reverse, stops } };
 }

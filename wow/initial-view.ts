@@ -1,3 +1,4 @@
+import { hostFrames } from "../src/frame-scheduler";
 import { ownedArray, ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { withReactiveScope } from "../src/reactive-scope";
 import { fail, ok, type Failure, type Result } from "../src/result";
@@ -105,6 +106,7 @@ export function stageInitialRows(this: void, stages: InitialViewStages, mount: M
 export function stageInitialView(this: void, scope: RuntimeScope, layout: ReturnType<typeof initialLayoutQueue>,
     complete: (this: void, failure?: Failure) => void | Failure, label = "Initial window view"): InitialViewStages {
     const jobs = ownedArray<{ readonly owner: RuntimeScope; readonly run: Job }>();
+    const frames = hostFrames(scope);
     const key = {};
     let mounting = true;
 
@@ -115,7 +117,7 @@ export function stageInitialView(this: void, scope: RuntimeScope, layout: Return
     }
 
     function advance() {
-        for (let count = 0; count < 32 && (count === 0 || scope.frameJobs.remainingMs() > 0); count++) {
+        for (let count = 0; count < 32 && (count === 0 || frames.remainingMs() > 0); count++) {
             if (!scope.isActive()) return;
             if (mounting) {
                 const item = jobs.pop();
@@ -141,11 +143,11 @@ export function stageInitialView(this: void, scope: RuntimeScope, layout: Return
         mounting = false;
         jobs.length = 0;
         layout.stop();
-        scope.frameJobs.cancel(key);
+        frames.cancel(key);
     });
     return {
         accepts: () => mounting,
         push: (owner, run) => { jobs.push({ owner, run }); },
-        start: () => { scope.frameJobs.queue(key, advance, { lane: "user", label }); },
+        start: () => { frames.queue(key, advance, { lane: "user", label }); },
     };
 }

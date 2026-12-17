@@ -1,7 +1,7 @@
-import { cvar, defineCVars, type RuntimeScope } from "../src";
+import { cvar, defineCVars, type Lifetime } from "../src";
 import { api, asTexture, cvars, createFrame, createWoWCVars, reveal, setRawField, type EventApi, type SecretValue, type Texture } from "../wow";
 
-export function checkWoWTypes(events: EventApi, scope: RuntimeScope, opaqueColor: SecretValue<number>) {
+export function checkWoWTypes(events: EventApi, scope: Lifetime, opaqueColor: SecretValue<number>) {
     const [name] = api.UnitName("player");
     const readable: string | undefined = reveal(name);
     const [icon] = api.C_Spell.GetSpellTexture(123);

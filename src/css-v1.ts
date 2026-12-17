@@ -2,6 +2,7 @@ import type { RGBA } from "../utils/colors";
 import type { Binding } from "./elements";
 import type { StatePaint } from "./style-states";
 import type { LayoutDisplay, LayoutPosition } from "./flex-layout";
+import type { LayoutLength } from "./layout-length";
 
 export type CssSide = "top" | "right" | "bottom" | "left";
 export type CssOverflow = "hidden" | "scroll";
@@ -29,6 +30,7 @@ export interface CssTextShadow {
 }
 
 export interface CssTokenRecipe {
+    readonly mix?: { from: string; to: string; left: number; right: number; key: string };
     readonly path: readonly (string | number)[];
     readonly token: `--${string}`;
     readonly kind: string;
@@ -42,13 +44,24 @@ export interface CssTokenRecipe {
     readonly values?: readonly (string | number)[];
 }
 
+export interface CssSlice {
+    readonly path: string;
+    readonly slice: number;
+}
+
 export interface CssV1Style {
+    outline?: { width: number; color: string; image?: CssSlice };
+    outlineOffset?: LayoutLength;
+    borderImage?: CssSlice;
+    cornerMask?: CssSlice;
+    cornerStroke?: CssSlice;
+    boxShadow?: { pad: number; image: CssSlice; color: string };
     /** `static` (default), `relative` (shifted after layout) or `absolute` (out of flow, in the containing block). */
     position?: LayoutPosition;
-    top?: Binding<number>;
-    right?: Binding<number>;
-    bottom?: Binding<number>;
-    left?: Binding<number>;
+    top?: Binding<LayoutLength>;
+    right?: Binding<LayoutLength>;
+    bottom?: Binding<LayoutLength>;
+    left?: Binding<LayoutLength>;
     /** Sides whose margin is `auto` (top, right, bottom, left): an absolute box with both insets on an axis is centered
      *  between them, its own size or its content's (as `width: fit-content`). */
     autoMargin?: Binding<readonly [boolean, boolean, boolean, boolean]>;
@@ -57,8 +70,21 @@ export interface CssV1Style {
     borderPaint?: CssBorderPaintPlan;
     borderRadius?: number;
     backgroundImage?: StatePaint["backgroundImage"];
+    backgroundLayers?: readonly NonNullable<StatePaint["backgroundImage"]>[];
+    backgroundSize?: "cover" | "contain";
+    backgroundDimensions?: { width: number; height: number };
+    backgroundPosition?: readonly [number, number];
+    objectFit?: "fill" | "cover" | "contain";
+    objectPosition?: readonly [number, number];
+    mirror?: "x" | "y" | "both";
+    blendMode?: "BLEND" | "ADD" | "MOD";
+    grayscale?: boolean;
     maskImage?: Readonly<{ path: string }>;
     fontWeight?: CssFontWeight;
+    fontFamily?: Readonly<Partial<Record<"400" | "600" | "700", string>>>;
+    textOutline?: "none" | "outline" | "thick";
+    lineHeight?: { px: number } | { factor: number };
+    lineClamp?: number;
     textAlign?: CssTextAlign;
     textShadow?: CssTextShadow;
     textTransform?: "uppercase" | "lowercase" | "capitalize" | "none";

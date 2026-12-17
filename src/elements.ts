@@ -4,6 +4,7 @@ import type { CssV1Style } from "./css-v1";
 import type { StateStyleVariant } from "./style-states";
 import { resolveStyleClasses, type ClassNames } from "./style-classes";
 import type { LayoutStyle } from "./flex-layout";
+import type { GridPlan } from "./grid-tracks";
 import type { MountKeyedList } from "./keyed-list";
 import { attachMediaReads, markMediaReads, type MediaQuery, type MediaRead } from "./media-query";
 import { ownedArray, type OwnedArray, type OwnedLuaArray, type OwnedReadonlyArray, type OwnedRecord } from "./owned-collections";
@@ -122,26 +123,42 @@ type HeadingTag = `h${HeadingLevel}`;
 const headingLevels: Record<HeadingTag, HeadingLevel> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 export type ElementKey = string | number;
 
-type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridColumn"
+type LayoutBindings = Omit<LayoutStyle, "display" | "gridTemplateColumns" | "gridTemplateRows" | "gridAutoRows"
+    | "gridColumn" | "gridRow" | "gridColumnStart" | "gridRowStart"
     | "position" | "top" | "right" | "bottom" | "left">;
 type NativeLayoutStyle = { [Key in keyof LayoutBindings]: Binding<NonNullable<LayoutBindings[Key]>> };
 
 export interface NativeStyle extends NativeLayoutStyle, CssV1Style {
+    /** @internal Compiled -kumi-anchor, in native coordinates. */
+    anchor?: Anchor;
     display?: LayoutStyle["display"] | "none";
     gridTemplateColumns?: Binding<string>;
     gridTemplateRows?: Binding<string>;
-    gridColumn?: Binding<`span ${number}`>;
+    gridAutoRows?: Binding<string>;
+    gridColumn?: Binding<string>;
+    gridRow?: Binding<string>;
+    /** @internal Plans are shared only while the matching source text is active. */
+    gridTemplateColumnsPlan?: GridPlan;
+    gridTemplateRowsPlan?: GridPlan;
+    gridAutoRowsPlan?: GridPlan;
     zIndex?: number;
     fontSize?: number;
     opacity?: number;
     color?: string;
     backgroundColor?: string;
     stateStyles?: readonly StateStyleVariant[];
+    parts?: Readonly<Record<string, import("./style-classes").StyleClass>>;
+    before?: NativeStyle;
+    after?: NativeStyle;
+    animation?: import("../animation/spec").AnimationSpec;
+    transitions?: Partial<Record<"color" | "background-color" | "border-color" | "opacity" | "visibility", TransitionOptions>>;
     mediaStyles?: readonly MediaStyleVariant[];
+    containerType?: "inline-size";
+    containerName?: string;
 }
 
 export interface MediaStyleVariant {
-    readonly when: MediaQuery<string>;
+    readonly when: MediaQuery<string> | { container: string; minPixels?: number; maxPixels?: number };
     readonly style: Readonly<Omit<NativeStyle, "mediaStyles">>;
 }
 
@@ -154,6 +171,7 @@ interface NativeLayout {
     opacity?: Binding<number>;
     id?: string;
     part?: string;
+    cssStates?: Readonly<Record<string, Binding<boolean>>>;
     className?: string;
     data?: Readonly<Record<string, string>>;
     [attribute: `data-${string}`]: string | undefined;
@@ -195,6 +213,10 @@ interface NativeProps {
         nativePixelSnap?: false;
         /** Bind the texture's native desaturated state. */
         nativeDesaturated?: Binding<boolean>;
+        /** Replace the mask artwork in place. Takes precedence over CSS mask-image. */
+        maskPath?: Binding<string>;
+        /** Receives the owned mask, then undefined at unmount. */
+        maskRef?: ElementRef<"mask">;
         ref?: ElementRef<"image">;
     };
     texture: Omit<NativeProps["image"], "src"> & {
@@ -335,6 +357,11 @@ interface NativeProps {
         value: Binding<number>;
         disabled?: Binding<boolean>;
         label: string;
+        /** Replace the native artwork without adding another slider or input frame. */
+        art?: {
+            readonly thumbSize: number;
+            render(this: void): { track: UIElement; fill: UIElement; thumb: UIElement };
+        };
         /** The label may be presented by the containing field. */
         hideLabel?: true;
         min: Binding<number>;
@@ -390,7 +417,7 @@ type GetterOf<Value> = [Extract<Value, ReadonlyRef<unknown>>] extends [never] ? 
 type AcceptsGetters<Props> = Props extends unknown
     ? { [Name in keyof Props]: Name extends GetterProp ? Props[Name] | GetterOf<Props[Name]> : Props[Name] }
     : never;
-type GetterProp = "anchor" | "width" | "height" | "opacity" | "shown" | "nativeScale" | "nativeImageLayers" | "nativeDesaturated"
+type GetterProp = "anchor" | "width" | "height" | "opacity" | "shown" | "nativeScale" | "nativeImageLayers" | "nativeDesaturated" | "maskPath"
     | "verticalGradient" | "src" | "value" | "color" | "fontSize" | "disabled" | "checked" | "secureAction" | "secureActionSlot"
     | "countdown" | "min" | "max";
 
@@ -447,12 +474,21 @@ function isElement(node: UINode): node is UIElement {
     return node != null && typeof node === "object" && "kind" in node;
 }
 
-function isNodeList(node: readonly UINode[] | TextRef): node is readonly UINode[] {
-    if (Object.getOwnPropertyDescriptor(node, "length") !== undefined && Array.isArray(node)) return true;
-    // TSTL arrays have numeric keys, including when the first child is nil.
-    // Empty getter-backed refs can have no own keys in Lua.
-    return node.constructor === undefined && Object.getOwnPropertyDescriptor(node, "value") === undefined
-        && Object.keys(node as OwnedLuaArray<UINode>).every(key => typeof key === "number");
+// A Lua sequence may have keys beyond its length boundary. Never rely on
+// the length alone for a list containing conditional children.
+function nodeListLength(node: readonly UINode[] | TextRef): number | undefined {
+    if (Object.getOwnPropertyDescriptor(node, "length") !== undefined && Array.isArray(node)) return (node as OwnedLuaArray<UINode>).length;
+    if (node.constructor !== undefined || Object.getOwnPropertyDescriptor(node, "value") !== undefined) return;
+    const list = node as OwnedLuaArray<UINode>;
+    const keys = Object.keys(list) as OwnedArray<string | number>;
+    // N distinct integer keys in [1, N] cover every slot, even when Lua's # is ambiguous.
+    const length = keys.length;
+    let dense = true;
+    for (const key of keys) {
+        if (typeof key !== "number") return;
+        if (key < 1 || key > length) dense = false;
+    }
+    return dense ? length : -1;
 }
 
 function appendChild(child: UINode, result: OwnedArray<UIElement>): void {
@@ -463,19 +499,22 @@ function appendChild(child: UINode, result: OwnedArray<UIElement>): void {
         if (child.kind === "fragment" && child.key === undefined) {
             for (const node of child.children as OwnedArray<UIElement>) result.push(node);
         } else result.push(child);
-    } else if (isNodeList(child)) {
-        // Lua's nil entries can leave holes in a JSX list. Keep the remaining children in order.
-        const entries = Object.entries(child as OwnedLuaArray<UINode>);
-        entries.sort((left, right) => Number(left[0]) - Number(right[0]));
-        for (const [, item] of entries) appendChild(item, result);
     } else {
-        result.push({ kind: "text", props: { value: new TextBinding([child]) }, children: [] });
+        const length = nodeListLength(child);
+        if (length === undefined) {
+            result.push({ kind: "text", props: { value: new TextBinding([child as TextRef]) }, children: [] });
+        } else if (length >= 0) {
+            for (const item of child as OwnedReadonlyArray<UINode>) appendChild(item, result);
+        } else {
+            const entries = Object.entries(child as OwnedLuaArray<UINode>);
+            entries.sort((left, right) => Number(left[0]) - Number(right[0]));
+            for (const [, item] of entries) appendChild(item, result);
+        }
     }
 }
 
 function normalizeChildren(children?: UINode): OwnedArray<UIElement> {
-    if (children != null && typeof children === "object" && !isElement(children) && isNodeList(children)
-        && Object.keys(children as OwnedLuaArray<UINode>).length === (children as OwnedLuaArray<UINode>).length
+    if (children != null && typeof children === "object" && !isElement(children) && (nodeListLength(children) ?? -1) >= 0
         && !(children as OwnedReadonlyArray<UINode>).some(child => !isElement(child) || child.kind === "fragment" && child.key === undefined)) {
         return children as OwnedArray<UIElement>;
     }
@@ -508,7 +547,7 @@ function optionLabel(nodes: OwnedReadonlyArray<UIElement>): string {
     return text;
 }
 
-const getterProps = ["anchor", "width", "height", "opacity", "shown", "nativeScale", "nativeImageLayers", "nativeDesaturated",
+const getterProps = ["anchor", "width", "height", "opacity", "shown", "nativeScale", "nativeImageLayers", "nativeDesaturated", "maskPath",
     "verticalGradient", "src", "value", "color", "fontSize", "disabled", "checked", "secureAction", "secureActionSlot", "countdown",
     "min", "max"] as unknown as OwnedReadonlyArray<string>;
 
@@ -518,6 +557,92 @@ function wrapGetters(props: Record<string, unknown>) {
         const value = props[name];
         if (typeof value === "function") props[name] = derived(value as (this: void) => unknown);
     }
+}
+
+function wrapGetter(props: Record<string, unknown>, key: string) {
+    const value = props[key];
+    if (typeof value === "function") props[key] = derived(value as (this: void) => unknown);
+}
+
+/** @internal The compiler supplies a fresh props object and only the possible getter names.
+ * The ordinary createElement path still owns borrowed inputs. */
+export function jsxNativeLeaf(this: void, kind: "text" | "image" | "texture" | "statusbar" | "cooldown" | "frame" | "button" | "editbox",
+    input: Record<string, unknown>, first?: string, second?: string, third?: string): UIElement {
+    prepareNativeProps(input, first, second, third);
+    if ((kind === "text" || kind === "button") && input.value === undefined) input.value = "";
+    return { kind, key: input.key, props: input, children: [] } as UIElement;
+}
+
+function prepareNativeProps(input: Record<string, unknown>, first?: string, second?: string, third?: string) {
+    if (first !== undefined) wrapGetter(input, first);
+    if (second !== undefined) wrapGetter(input, second);
+    if (third !== undefined) wrapGetter(input, third);
+    const props = input as { className?: ClassNames; style?: NativeStyle };
+    if (props.className !== undefined && typeof props.className !== "string") {
+        const resolved = resolveStyleClasses(props.className, props.style);
+        props.style = resolved.style;
+        props.className = resolved.className;
+    }
+}
+
+/** @internal Evaluate children before normalizing them. Fixed inputs preserve nil holes without packing varargs. */
+export function jsxChildren(this: void, a?: UINode, b?: UINode, c?: UINode, d?: UINode, e?: UINode, f?: UINode) {
+    const nodes = ownedArray<UIElement>();
+    appendChild(a, nodes);
+    if (b !== undefined) appendChild(b, nodes);
+    if (c !== undefined) appendChild(c, nodes);
+    if (d !== undefined) appendChild(d, nodes);
+    if (e !== undefined) appendChild(e, nodes);
+    if (f !== undefined) appendChild(f, nodes);
+    return nodes;
+}
+
+/** @internal Evaluate all siblings before walking any nested lists. */
+export function jsxWideChildren(this: void, a: UINode, b: UINode, c: UINode, d: UINode, e: UINode, f: UINode,
+    g: UINode, h?: UINode, i?: UINode, j?: UINode, k?: UINode, l?: UINode) {
+    const nodes = jsxChildren(a, b, c, d, e, f);
+    appendChild(g, nodes);
+    if (h !== undefined) appendChild(h, nodes);
+    if (i !== undefined) appendChild(i, nodes);
+    if (j !== undefined) appendChild(j, nodes);
+    if (k !== undefined) appendChild(k, nodes);
+    if (l !== undefined) appendChild(l, nodes);
+    return nodes;
+}
+
+/** @internal Only for fresh JSX inputs. Capture the key before invoking user code. */
+export function jsxComponent(this: void, component: (this: void, props: Record<string, unknown>) => UIElement,
+    input: Record<string, unknown>, children?: OwnedArray<UIElement>): UIElement {
+    if (children === undefined && input.children !== undefined) return createElement(component, input);
+    const key = input.key as ElementKey | undefined;
+    input.children = children === undefined ? ownedArray<UIElement>() : denseChildren(children);
+    const mark = markMediaReads();
+    const element = component(input);
+    return attachMediaReads(key === undefined ? element : assignKey(element, key), mark);
+}
+
+function denseChildren(children: OwnedArray<UIElement>) {
+    for (const child of children) {
+        if (child.kind === "fragment" && child.key === undefined) {
+            return normalizeChildren(children);
+        }
+    }
+    return children;
+}
+
+/** @internal Unstyled buttons retain normalized children and an independent caption. */
+export function jsxNativeButton(this: void, input: Record<string, unknown> & Partial<Props["button"]>, children: OwnedArray<UIElement>,
+    first?: string, second?: string, third?: string): UIElement {
+    prepareNativeProps(input, first, second, third);
+    if (input.value === undefined) input.value = "";
+    return { kind: "button", key: input.key as ElementKey | undefined, props: input as Props["button"], children: denseChildren(children) };
+}
+
+/** @internal Only JSX elements, never nullable expressions or lists. A component can still return a fragment. */
+export function jsxNativeFrame(this: void, input: Record<string, unknown>, children: OwnedArray<UIElement>,
+    first?: string, second?: string, third?: string): UIElement {
+    prepareNativeProps(input, first, second, third);
+    return { kind: "frame", key: input.key, props: input, children: denseChildren(children) } as UIElement;
 }
 
 export function createElement<K extends IntrinsicTag>(

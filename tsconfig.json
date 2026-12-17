@@ -17,6 +17,7 @@
       "@kumi/core": [
         "./src/index.ts"
       ],
+      "@kumi/search": ["./search/index.ts"],
       "@kumi/form": [
         "./form/index.ts"
       ],
@@ -38,6 +39,8 @@
       "@kumi/devtools": [
         "./devtools/index.ts"
       ],
+      "kumi/ui": ["./ui/index.ts"],
+      "@kumi/ui": ["./ui/index.ts"],
       "@kumi/wow": [
         "./wow/index.ts"
       ],
@@ -53,17 +56,21 @@
     "config.ts",
     "builder/native-lua.d.ts",
     "src/**/*.ts",
+    "search/**/*.ts",
     "state/**/*.ts",
     "form/**/*.ts",
     "validate/**/*.ts",
     "translate/**/*.ts",
     "router/**/*.ts",
     "wow/**/*.ts",
+    "ui/**/*.ts",
+    "ui/**/*.tsx",
     "motion/**/*.ts",
     "animation/**/*.ts",
     "devtools/**/*.ts",
     "utils/**/*.ts",
     "tests/**/*.ts",
+    "tests/**/*.tsx",
     "examples/**/*.ts",
     "examples/**/*.tsx"
   ]

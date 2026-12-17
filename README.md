@@ -1,157 +1,248 @@
-# Kumi
+![Kumi — World of Warcraft Addon SDK. TypeScript to Lua 5.1](docs/assets/kumi-prompt.gif)
 
-[![npm](https://img.shields.io/npm/v/@overmvp/kumi?color=2f6fdd&label=npm)](https://www.npmjs.com/package/@overmvp/kumi)
-[![license](https://img.shields.io/npm/l/@overmvp/kumi?color=2f6fdd)](LICENSE)
-[![node](https://img.shields.io/node/v/@overmvp/kumi?color=2f6fdd)](https://nodejs.org)
-![Lua 5.1](https://img.shields.io/badge/output-Lua%205.1-2f6fdd)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#target-health-hud">Target health HUD</a> ·
+  <a href="#sdk-reference">SDK reference</a> ·
+  <a href="docs/sdk-1.md">Migration to 1.0</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-**Write World of Warcraft addons in TypeScript and TSX, the way you would write a web app with Vue or React.**
+**Kumi is a TypeScript SDK for World of Warcraft addons.** Its [compiler](docs/compiler.md) turns TypeScript, JSX and CSS modules into Lua 5.1 for Retail and Forever. A [reactive graph](docs/reactivity-and-hooks.md) inspired by Alien Signals connects state to native WoW frames. When a unit loses health, Kumi updates the bound bar and text without running the component again.
 
-Kumi compiles your code to plain Lua 5.1 that the game runs. There is no interpreter and no JavaScript engine inside the client: components, stores and bindings become Lua functions and native frames.
+The SDK includes a headless UI kit, a state manager, a file-based router, forms and schema validation. [Kumi’s ESLint rules](docs/rules.md) check module boundaries and flag allocations in frequently called code. The starter ships with instructions for [Codex](templates/addon/AGENTS.md) and [Claude Code](templates/addon/CLAUDE.md) plus [project skills](templates/addon/.agents/skills/) for building, debugging and reviewing addons.
 
-```tsx
-export const useCounter = defineStore("counter", () => {
-    const clicks = ref(0);
-    function click() { clicks.value += 1; }
-    return { clicks: readonly(clicks), click };
-}, { persist: { pick: ["clicks"] } });
+## Quick start
 
-export function CounterButton() {
-    const counter = useCounter();
-    const { clicks } = storeToRefs(counter);
-    return <Button label={computed(() => "Clicked " + String(clicks.value) + " times")} onClick={counter.click} />;
-}
-```
+You can develop addons on **Windows** or **macOS**. Install **Node.js 24+** and **Rust with Cargo**. Kumi uses your client's [Blizzard API documentation export](docs/getting-started.md#what-you-need) to generate types for functions and events.
 
-## What you get
+Set `KUMI_WOW_DOCS` in the terminal you use for the build. Choose the command for your shell and adjust the example path.
 
-| | |
-| --- | --- |
-| **Components in TSX** | A component sets up once. After that, only the native properties whose data changed are updated. |
-| **Stores** | State, derived values and actions, saved to SavedVariables with one option. |
-| **Modules and services** | Dependency injection, feature manifests and lazy parts keep a large addon organized. |
-| **Windows and pages** | A routed settings window built from files in `src/app/routes`. |
-| **Plugins** | Optional parts that players turn on or off in the AddOns list. |
-| **Styles, forms, animation** | CSS modules with design tokens, form state, and native animation groups. |
-| **A typed WoW API** | Generated declarations, secret-value handling, secure buttons, Blizzard frame takeovers and combat-safe changes to borrowed frames. |
-| **Rules you can rely on** | ESLint, `kumi check` and the compiler tell you when code is in the wrong place. |
-
-## Built for the game client
-
-An addon shares the game's Lua state, frame time and garbage collector with everything else on screen. Kumi is designed around that:
-
-- **Reuse on frequent updates.** Stable event subscriptions reuse their listener snapshots. Numeric status bar bindings and repeated frame jobs can update without new Lua tables.
-- **One reactive flush per frame.** Updates run together after the frame's events and before it is drawn, including updates that cause other updates, within a time budget of 4 ms (2 ms in combat).
-- **Fine-grained bindings.** A health change rewrites one status bar value, not a component.
-- **Lua that reads like Lua.** Optional chaining, nullish fallbacks and object spreads compile to plain expressions instead of closures where the semantics allow.
-- **Measurable.** A benchmark fixture and in-game mount profiling hooks show what a change costs.
-
-On a reference HUD of 150 action buttons, mounting retains about 1.2 MB, and updating every icon takes one frame and no garbage.
-
-## Updating a busy interface
-
-Bag events often arrive in bursts. Create a [frame job](docs/runtime-performance.md#frame-jobs) once for an open view and schedule it when bag 0 changes. The reader checks live slots, shares unchanged entries and returns the previous snapshot when the entire bag matches.
-
-```ts
-import { createFrameJob, type RuntimeScope } from "@kumi/core";
-import { readBagContainerDelta, type BagContainer } from "@kumi/wow";
-
-export function watchBackpack(scope: RuntimeScope, paint: (this: void, bag?: BagContainer) => void) {
-    let previous: BagContainer | undefined;
-    return createFrameJob(scope, () => {
-        const next = readBagContainerDelta(0, previous);
-        if (!next.ok) return next;
-        if (next.value === previous) return;
-        previous = next.value;
-        paint(previous);
-    }, { label: "Refresh backpack" });
-}
-```
-
-Check the result of `watchBackpack(scope, paint)`. On success, call `result.value.schedule()` once to load the backpack and again on each relevant event. Disposing the scope releases queued work. The [complete example](examples/backpack.ts) keeps the previous snapshot local to this view.
-
-For an offline archive, declare `MyAddonDB` in the TOC, then write one character after login. The [archive example](examples/archive.ts) keeps sparse numeric slot keys intact.
-
-```ts
-import { savedVariablesStorage } from "@kumi/wow";
-
-type Archive = { slots: Record<number, boolean> };
-const bags = savedVariablesStorage({
-    global: "MyAddonDB",
-    key: "bags",
-    defaults: { selected: "", records: {} as Record<string, Archive> },
-});
-
-export function saveCharacter(guid: string, archive: Archive) {
-    return bags.writeEntry("records", guid, archive);
-}
-```
-
-Use `bags.writeFields({ selected: guid })` to change only the selection. Check each returned `Result` before updating the UI. See [incremental saves](docs/stores.md#incremental-saves) for ownership and rollback.
-
-Use [`@hot` and `@noalloc`](docs/rules.md#lua-allocation-diagnostics) on functions whose local allocations matter. See [runtime performance](docs/runtime-performance.md) for native hooks, cast clocks, skin updates and the Lua regression suite.
-
-The [starter ESLint rules](templates/addon/config/eslint/README.md) also flag repeated copies in frequent event handlers and reactive callbacks without annotations. Run `node scripts/check-hot-path-work.mjs` in a newly generated addon to exercise those checks. Run `npm run test:performance` in the SDK checkout to verify the examples, emitted Lua and allocation budgets.
-
-## How it works
-
-```text
-TypeScript / TSX ──► frontend (TypeScript API) ──► records ──► kumi-pack (Rust) ──► Lua 5.1 bundles
-                     types, rules, JSX lists,                   Lua shape, upvalue
-                     getters, decorators                        limits, runtime
-```
-
-The frontend checks types and Kumi's rules and lowers JSX and decorators. The Rust backend writes the Lua and links shared modules into `KumiShared.lua`. See [the compiler notes](docs/compiler.md).
-
-## Start a project
-
-You need Node.js 24 or newer and Rust with Cargo. Kumi reads Blizzard's UI documentation export to know the WoW API: point `KUMI_WOW_DOCS` at it.
+**Windows · PowerShell**
 
 ```powershell
-npx --yes @overmvp/kumi init MyAddon
-cd MyAddon
-npm install
-npm run check
-npm run build -- --target forever
-npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"
+$env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
 ```
 
-Log in and type `/myaddon` to open the addon's window. After a code change, run `npm run build` again and `/reload` in the game.
+**macOS · zsh or Bash**
 
-## Documentation
+```sh
+export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
+```
 
-Read the guides in order the first time.
+Create a new addon with [Kumi 1.0.0](https://www.npmjs.com/package/@overmvp/kumi/v/1.0.0). Run the same commands in PowerShell, zsh or Bash.
 
-**Basics**
+```sh
+npx --yes @overmvp/kumi@1.0.0 init MyAddon
+cd MyAddon
+npm install
+```
 
-1. [Getting started](docs/getting-started.md): create, build and run an addon.
-2. [Project structure](docs/project-structure.md): where each kind of code goes.
-3. [Modules and services](docs/modules-and-services.md)
-4. [Stores](docs/stores.md): state, saving, sharing between modules.
+<details>
+<summary>Build from an SDK checkout</summary>
 
-**Building UI**
+To try a local change, start in the SDK repository after [setting up the checkout](CONTRIBUTING.md#set-up). Pack the SDK for your shell.
 
-5. [Components](docs/components.md)
-6. [Reactivity and hooks](docs/reactivity-and-hooks.md)
-7. [Styling](docs/styling.md)
-8. [Forms](docs/forms.md)
-9. [Animation](docs/animation.md)
-10. [Windows and pages](docs/windows-and-pages.md)
+```powershell
+$archive = (Resolve-Path (npm pack --silent)).Path
+```
 
-**The game**
+```sh
+archive="$PWD/$(npm pack --silent)"
+```
 
-11. [Plugins](docs/plugins.md)
-12. [The WoW API](docs/wow-api.md): calling the game, secret values, secure buttons.
+In the same terminal, create a fresh project next to the repository and install that archive.
 
-**Reference**
+```sh
+node scripts/kumi-cli.mjs init ../MyAddon
+cd ../MyAddon
+npm pkg set "devDependencies.@overmvp/kumi=file:$archive"
+npm install
+```
 
-13. [Configuration and CLI](docs/configuration.md)
-14. [Rules](docs/rules.md): what ESLint and the compiler enforce, and why.
-15. [Advanced](docs/advanced.md): low-level views, secure builders, native hooks, scheduling and memory diagnostics.
-16. [Development tools](docs/devtools.md): the frame, job and event recorder for a development build.
+</details>
 
-Working on Kumi itself? See [Contributing](CONTRIBUTING.md), [the compiler notes](docs/compiler.md) and [the reactivity and compiler audit](docs/reactivity-compiler-audit.md).
+From the addon directory, check the project and build for your client. Use `--target retail` for Retail or `--target forever` for Forever.
 
-## License
+```sh
+npm run check
+npm run build -- --target forever
+```
 
-MIT
+Link the build once to your client's existing `Interface/AddOns` directory. Adjust the installation path and use `_retail_` for Retail.
+
+| Platform | Example command for Forever |
+| --- | --- |
+| Windows | `npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"` |
+| macOS | `npm run link -- "/Applications/World of Warcraft/_forever_/Interface/AddOns"` |
+
+Start WoW, enable **MyAddon** and enter `/myaddon` to open the starter window. After editing a file, rebuild and run `/reload` in the game.
+
+## Target health HUD
+
+Add a small target display to the starter in three steps. The module registers a single component from `ui/`. The component reads unit data and its CSS module controls layout.
+
+### 1. Register a view
+
+Start with a label that stays visible even when you have no target. Create the following three files.
+
+**`src/modules/target/ui/TargetHud.module.css`**
+
+```css
+.hud {
+    width: 240px;
+    height: 32px;
+}
+```
+
+**`src/modules/target/ui/TargetHud.tsx`**
+
+```tsx
+import styles from "./TargetHud.module.css";
+
+export function TargetHud() {
+    return (
+        <div className={styles.hud}>
+            <span>Target HUD</span>
+        </div>
+    );
+}
+```
+
+**`src/modules/target/target.module.ts`**
+
+```ts
+import { Module, ModuleType } from "@kumi/core";
+import { TargetHud } from "./ui/TargetHud";
+
+@Module({
+    id: "target",
+    providers: [],
+    // This view only paints its own unprotected text and health bar.
+    views: [{ component: TargetHud, combatUpdates: true }],
+    exports: {},
+})
+export class TargetModule extends ModuleType {}
+```
+
+`combatUpdates: true` lets an existing view update its own visuals in combat. Keep [protected input and borrowed frames](docs/modules-and-services.md#updating-a-visual-hud-during-combat) in a separate view.
+
+Import the new module in the [starter's root module](templates/addon/src/app/app.module.ts).
+
+**`src/app/app.module.ts`**
+
+```diff
+ import { GreetingModule } from "../modules/greeting/greeting.module";
++import { TargetModule } from "../modules/target/target.module";
+```
+
+Add it to the same module's `imports` array.
+
+**`src/app/app.module.ts`**
+
+```diff
+-    imports: [GreetingModule],
++    imports: [GreetingModule, TargetModule],
+```
+
+Rebuild and reload. Kumi centers the view on the screen by default.
+
+### 2. Bind the target
+
+Replace the static label with a percentage that follows the current target.
+
+**`src/modules/target/ui/TargetHud.tsx`**
+
+```tsx
+import { UnitHealthText, useUnit } from "kumi/ui";
+import styles from "./TargetHud.module.css";
+
+export function TargetHud() {
+    const target = useUnit("target");
+
+    return (
+        <div className={styles.hud} shown={target.visible}>
+            <UnitHealthText unit={target} format="percent" />
+        </div>
+    );
+}
+```
+
+- **Visibility.** `useUnit("target")` tracks the selected unit. Clearing the target sets `target.visible` to false and hides the entire view.
+- **Health.** [`UnitHealthText`](docs/wow-api.md#headless-unit-health) uses the client's percentage formatting. Addon Lua can display restricted combat values without performing arithmetic on them.
+
+### 3. Add a health bar
+
+Replace the styles. [`-kumi-anchor`](docs/styling.md#anchoring-a-hud) places the HUD 120 units below the screen center. The label reserves 48 pixels so switching between 9% and 100% leaves the bar the same width. The [starter theme](templates/addon/src/shared/styles/tokens.css) supplies both color tokens.
+
+**`src/modules/target/ui/TargetHud.module.css`**
+
+```css
+.hud {
+    -kumi-anchor: center 0 120px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 240px;
+    height: 32px;
+    padding: 8px;
+    background-color: var(--color-panel);
+    border-radius: 6px;
+}
+
+.bar {
+    flex-grow: 1;
+    height: 12px;
+    color: #43d5bb;
+}
+
+.label {
+    width: 48px;
+    text-align: right;
+    color: var(--color-text);
+}
+```
+
+Update the component to render the bar and label together. Both use the same unit model and share its event subscriptions.
+
+**`src/modules/target/ui/TargetHud.tsx`**
+
+```tsx
+import { UnitHealth, UnitHealthText, useUnit } from "kumi/ui";
+import styles from "./TargetHud.module.css";
+
+export function TargetHud() {
+    const target = useUnit("target");
+
+    return (
+        <div className={styles.hud} shown={target.visible}>
+            <UnitHealth className={styles.bar} unit={target} smooth />
+            <UnitHealthText className={styles.label} unit={target} format="percent" />
+        </div>
+    );
+}
+```
+
+Run `npm run check`, rebuild and reload. Select a wounded unit, switch to a full-health unit and clear the target. The bar and percentage should follow the same unit, then disappear together.
+
+## SDK reference
+
+[Choose an SDK module](docs/reference.md) or run `npm run docs:api` in the SDK checkout to generate a searchable reference with signatures, examples and Lua scenarios.
+
+[Build one addon in nine chapters](docs/course.md) from a checkbox and settings grid to a target, a nameplate, party and raid frames, and a plugin. Each chapter builds as a complete project.
+
+| Task | Guides and examples |
+| --- | --- |
+| Set up an addon | [First launch](docs/getting-started.md) · [Project structure](docs/project-structure.md) · [Configuration](docs/configuration.md) · [Starter source](templates/addon/src/) |
+| Build a control | [JSX components](docs/components.md) · [Headless checkbox](docs/components.md#style-a-headless-checkbox) · [Keyed lists](docs/components.md#lists) · [Button example](templates/addon/src/shared/ui/Button.tsx) |
+| Style and animate a view | [Settings page](docs/styling.md) · [Flexbox](docs/styling.md#flex-and-spacing) · [Grid](docs/styling.md#grid-layout) · [Images and masks](docs/styling.md#gradients-and-image-masks) · [Animation](docs/animation.md) |
+| Share and save state | [Reactive JSX](docs/reactivity-and-hooks.md#bindings-in-jsx) · [Shared counter](docs/stores.md) · [Saving across reloads](docs/stores.md#save-state-between-sessions) · [SavedVariables example](examples/archive.ts) |
+| Validate settings | [Store-backed forms](docs/forms.md) · [Submit on Save](docs/forms.md#save-only-on-submit) · [Validation API](validate/index.ts) · [Starter settings](templates/addon/src/modules/greeting/widgets/GreetingSettings.tsx) |
+| Navigate settings | [File-based routing](docs/windows-and-pages.md) · [Search](docs/search.md) · [Minimap button](docs/minimap.md) |
+| Organize features | [Modules and services](docs/modules-and-services.md) · [Optional plugins](docs/plugins.md) |
+| Build a combat HUD | [Target health](examples/UnitHealth.tsx) · [Minimap](docs/minimap.md) · [Auras and actions](docs/wow-api.md#secure-buttons) · [Native ownership](docs/advanced.md) |
+| Control frame cost | [Allocation best practices](docs/best-practices.md) · [Scheduling](docs/runtime-performance.md) · [Profiler](docs/devtools.md) · [Allocation checks](docs/rules.md#lua-allocation-diagnostics) |
+
+Kumi resolves static structure at build time. Repeated views such as raid frames can share a layout plan while each instance owns its native regions, bindings and cleanup. See [compiler design](docs/compiler.md) and [ownership rules](docs/rules.md#static-structure-and-ownership).
+
+[MIT license](LICENSE) · [Contributing](CONTRIBUTING.md)

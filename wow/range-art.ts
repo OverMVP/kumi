@@ -2,6 +2,7 @@ import { fail, ok } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import { createFrame, type FrameMap, type Texture } from "./frames";
 import { isSecret, reveal } from "./native";
+import { hookLayoutSize } from "./native-hooks";
 import { protect } from "./protect";
 
 /** Place the skin's hosts on the same travel interval as the native slider thumb. */
@@ -57,11 +58,23 @@ export function mountRangeArt(this: void, slider: FrameMap["Slider"], size: numb
     track.SetPoint("RIGHT", slider, "RIGHT", -size / 2, 0);
     fill.SetHeight(size);
     fill.SetPoint("LEFT", track, "LEFT");
-    fill.SetPoint("RIGHT", nativeThumb, "CENTER");
-    thumb.SetPoint("TOPLEFT", nativeThumb, "TOPLEFT");
-    thumb.SetPoint("BOTTOMRIGHT", nativeThumb, "BOTTOMRIGHT");
+    // The client may leave the invisible template thumb unpositioned until the
+    // first pointer event. Owned sliders already know their value before then.
+    let lastOffset = -1;
+    function sync(this: void) {
+        const width = reveal(slider.GetWidth());
+        const value = reveal(slider.GetValue());
+        const [low, high] = slider.GetMinMaxValues();
+        if (width === undefined || value === undefined || isSecret(low) || isSecret(high)) return;
+        const fraction = high > low ? Math.max(0, Math.min(1, (value - low) / (high - low))) : 0;
+        const offset = Math.max(0, width - size) * fraction;
+        if (offset === lastOffset) return;
+        lastOffset = offset;
+        thumb.SetPoint("CENTER", track, "LEFT", offset, 0);
+        fill.SetShown(offset > 0);
+    }
 
-    function installThumb() {
+    function installThumb(owned = false) {
         if (!scope.isActive()) return fail("The reactive scope has been disposed");
         const previous = slider.GetThumbTexture() as Texture | undefined;
         if (isSecret(previous)) return fail("Native slider thumb is unreadable");
@@ -75,7 +88,24 @@ export function mountRangeArt(this: void, slider: FrameMap["Slider"], size: numb
         if (isSecret(installed) || installed !== nativeThumb) return fail("Native slider thumb was not installed");
         previous?.Hide();
         nativeThumb.SetAlpha(0);
+        if (!owned) {
+            // External hosts may change bounds and values outside the binding.
+            fill.SetPoint("RIGHT", nativeThumb, "CENTER");
+            thumb.SetPoint("TOPLEFT", nativeThumb, "TOPLEFT");
+            thumb.SetPoint("BOTTOMRIGHT", nativeThumb, "BOTTOMRIGHT");
+            return;
+        }
+        thumb.SetSize(size, size);
+        fill.SetPoint("RIGHT", thumb, "CENTER");
+        const layout = hookLayoutSize(slider, sync);
+        if (!layout.ok) return layout;
+        const cleanupLayout = scope.onDispose(layout.value);
+        if (!cleanupLayout.ok) {
+            layout.value();
+            return cleanupLayout;
+        }
+        sync();
     }
 
-    return ok({ track, fill, thumb, installThumb });
+    return ok({ track, fill, thumb, installThumb, sync });
 }

@@ -100,8 +100,8 @@ export function bindBorrowedSlot(this: void, parent: Frame, source: BorrowedSlot
         if (request === handled && active === undefined) return;
         const nextRight = liveRight && request !== undefined ? readLayoutValue(right) : undefined;
         if (nextRight?.ok === false) return nextRight;
-        const inset = nextRight?.value;
-        if (nextRight !== undefined && (request?.placementOnly !== true || typeof inset !== "number" || !Number.isFinite(inset))) {
+        const inset = typeof nextRight?.value === "number" ? nextRight.value : undefined;
+        if (nextRight !== undefined && (request?.placementOnly !== true || inset === undefined || !Number.isFinite(inset))) {
             return fail("A live borrowed slot right inset requires placement-only ownership and a finite number");
         }
         if (request === handled && inset === placedRight) return;

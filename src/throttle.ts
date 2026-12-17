@@ -23,7 +23,7 @@ export function createThrottle(this: void, scope: RuntimeScope, seconds: number,
     function queue(this: void) {
         queued = true;
         const requested = generation;
-        scope.nextTick(() => run(requested));
+        scope.nextTick(() => run(requested), "Next tick / throttle");
     }
 
     function close(this: void) {

@@ -1,153 +1,152 @@
-# Stores
+# Sharing state with `defineStore`
 
-A store holds a piece of your addon's state and the actions that change it. Kumi stores work like Vue's Pinia setup stores.
+A [local counter](../examples/Counter.tsx) starts at zero each time its button mounts. The shared counter in this guide tracks attempts manually. It should keep its value when you leave the page, show the same total in a second view and survive a UI reload. Give the count to a store and keep temporary feedback in the view.
+
+This example extends the [starter addon](getting-started.md). Add the counter to Home here, then build its [settings form](forms.md) in the next guide.
+
+The standalone TSX examples use an explicit `createElement` import for the SDK repository’s JSX factory. The starter uses automatic JSX, so the snippets below omit that import.
 
 ## Define a store
 
-```ts
-import { computed, defineStore, readonly, ref } from "@kumi/state";
+Choose a stable ID. Kumi uses it to share one instance across the running addon and as the key for saved data. Calling `defineStore` declares the store. Its setup function runs when the instance opens.
 
-export const useCounter = defineStore("counter", () => {
-    const clicks = ref(0);
-    const doubled = computed(() => clicks.value * 2);
-
-    function click(this: void) {
-        clicks.value += 1;
-    }
-
-    return { clicks: readonly(clicks), doubled, click };
-});
-```
-
-The setup function runs once. Return:
-
-- **refs** (`ref(...)`) for state others may change, or `readonly(ref)` for state only the store's actions change. A ref compares by identity: [Comparing values](reactivity-and-hooks.md#comparing-values) covers lists and records that a source rebuilds on every change, and `shallowRef` for native objects;
-- **computed values** for state derived from other state;
-- **functions** as actions.
-
-## Use a store
-
-Call the store's function anywhere in the addon, in a component, another store or a widget:
+**`src/modules/greeting/model/counter.store.ts`**
 
 ```ts
-const counter = useCounter();
-counter.click();
-print(counter.clicks);    // a plain number when you read it
+import { batch, computed, defineStore, readonly, ref } from "@kumi/state";
+
+export const COUNTER_DEFAULTS = { alias: "Attempts", showTotal: true };
+
+export const useCounterStore = defineStore(
+    "attemptCounter",
+    () => {
+        const count = ref(0);
+        const alias = ref(COUNTER_DEFAULTS.alias);
+        const showTotal = ref(COUNTER_DEFAULTS.showTotal);
+        const label = computed(() => (showTotal.value ? alias.value + ": " + count.value : alias.value));
+
+        function increment(this: void) {
+            return batch(() => {
+                count.value += 1;
+            });
+        }
+
+        return { count: readonly(count), alias, showTotal, label, increment };
+    },
+    { persist: { pick: ["count", "alias", "showTotal"] } },
+);
 ```
 
-`useCounter()` returns **the same store for the whole addon**, in every module, plugin and part loaded on demand.
+The store exposes three kinds of data.
 
-For JSX, take the fields as refs so the view updates when they change:
+| Declaration | What the caller gets | How it changes |
+| --- | --- | --- |
+| `readonly(count)` | `counter.count`, a number | Only the store holds the writable ref. Call `counter.increment()`. |
+| `alias`, `showTotal` | A string and a boolean | Write a field or use `counter.$patch({ alias: "Pulls", showTotal: true })`. |
+| `label` | A derived string | Kumi recomputes it when a dependency changes. Saving the source fields is enough. |
+
+`batch` gives the button a `Result` it can check even for one change. A direct assignment to a persisted ref can throw on a rejected write. For several changes inside an action, put all assignments in the same `batch`.
+
+## Register the store
+
+Keep the existing greeting store. Add the counter to the same module's `stores` list.
+
+**`src/modules/greeting/greeting.module.ts`**
+
+```diff
++import { useCounterStore } from "./model/counter.store";
+ import { useGreetingStore } from "./model/greeting.store";
+```
+
+**`src/modules/greeting/greeting.module.ts`**
+
+```diff
+-    stores: [useGreetingStore],
++    stores: [useGreetingStore, useCounterStore],
+```
+
+Registration opens the store after the module's providers and before its views. A registered store can call `inject` during setup. The starter's [greeting store](../templates/addon/src/modules/greeting/model/greeting.store.ts) captures `GreetingService` once and uses it from actions and `PLAYER_MONEY` events. A store without module dependencies can also open on its first call in a running addon.
+
+## Bind the counter to Home
+
+**`src/modules/greeting/ui/AttemptCounter.tsx`**
 
 ```tsx
-const { clicks, doubled } = storeToRefs(counter);
-return <span value={computed(() => String(clicks.value) + " / " + String(doubled.value))} />;
+import { ref, storeToRefs } from "@kumi/state";
+import styles from "@kumi/styles/modules/greeting/ui/Greeting";
+import { Button } from "../../../shared/ui/Button";
+import { useCounterStore } from "../model/counter.store";
+
+export function AttemptCounter() {
+    const counter = useCounterStore();
+    const { label } = storeToRefs(counter);
+    const feedback = ref("");
+
+    function add() {
+        const result = counter.increment();
+        feedback.value = result.ok ? "" : result.reason;
+    }
+
+    return (
+        <div className={styles.row}>
+            <span className={styles.rowLabel} value={label} />
+            <Button label="Add attempt" onClick={add} />
+            <span className={styles.hint} value={feedback} />
+        </div>
+    );
+}
 ```
 
-## Read-only fields
+Reading `counter.label` in a click handler gives you the current string. Destructuring `const { label } = counter` during setup would keep that one string. `storeToRefs(counter)` gives the view a live binding. Actions stay on the store.
 
-`readonly(ref)` lets everyone read a field but only the store's own actions change it. Writing it from outside is an error. Use it for any field that has rules, so the rules cannot be skipped.
+Inside setup, `computed(...).value` is a `Result`. The store unwraps the result for consumers, so `counter.label` and `storeToRefs(counter).label.value` both give you the string on success. See [reactivity and hooks](reactivity-and-hooks.md) for using computed values directly.
 
-## Call services from actions
+Add the import and insert the counter above the greeting card.
 
-A store listed in a module's `stores` can get the module's services with `inject`:
+**`src/modules/greeting/widgets/GreetingOverview.tsx`**
 
-```ts
-export const useGreetingStore = defineStore("greeting", () => {
-    const greetings = inject(GreetingService);
-    const player = ref(greetings.player());
-    const message = computed(() => greetings.message(player.value));
-    return { player: readonly(player), message };
-});
+```diff
++import { AttemptCounter } from "../ui/AttemptCounter";
+ import { GreetingCard } from "../ui/GreetingCard";
 ```
 
-```ts
-const metadata = { id: "greeting", providers: [GreetingService], stores: [useGreetingStore], exports: {} } as const;
+**`src/modules/greeting/widgets/GreetingOverview.tsx`**
+
+```diff
+         <div className={styles.overview}>
++            <AttemptCounter />
 ```
 
-Kumi opens these stores when the module starts, after its services. `inject` works only during setup.
+Open Home and click **Add attempt** twice. The label should read **Attempts: 2**. A second `<AttemptCounter />` would show the same number. Each view has its own feedback ref, so only the button that attempted a failed write reports it.
 
 ## Save state between sessions
 
-Pass `persist` with the fields to save:
+The starter already configures `addon.savedVariables` in [kumi.config.ts](configuration.md). With the global name `MyAddonDB`, the counter writes to `MyAddonDB.attemptCounter`. Kumi updates that table on a successful commit. WoW writes the file at logout or `/reload`.
 
-```ts
-export const useSettings = defineStore("settings", () => {
-    const scale = ref(100);
-    const enabled = ref(true);
-    return { scale: readonly(scale), enabled: readonly(enabled) };
-}, { persist: { pick: ["scale", "enabled"] } });
-```
+- Run `/reload` and open Home. The counter should still show **Attempts: 2**.
+- To share the count only within the current session, omit the `persist` option.
+- To keep separate totals per character, configure `addon.savedVariablesPerCharacter` and add `perCharacter: true` alongside `pick`. Changing the storage location does not migrate existing data.
 
-Kumi saves the fields in the SavedVariables named by `addon.savedVariables` in `kumi.config.ts`, under the store's ID. Before anyone reads the store, the saved values are already restored. Each change is saved right away; WoW writes the file at logout or `/reload`.
+Setup supplies defaults. Kumi then restores the selected refs before starting the store's deferred watchers and returning the instance. A missing field or a field of an incompatible type keeps its default. For example, an older record with only `count` and `alias` opens with `showTotal` enabled. Validate domain rules such as a nonempty name separately.
 
-- Add `perCharacter: true` to save in `addon.savedVariablesPerCharacter` instead.
-- Text, numbers, booleans, lists and records can be saved.
-- A field saved with another type, or missing in older saved data, keeps its default.
+## Handle a failed write
+
+`$patch` groups writable fields into one batch and returns a `Result`. Check `result.ok` before reporting success. On failure, read `result.reason`. The [counter form](forms.md) passes that result back to the control that initiated the edit.
+
+- A rejected write restores the store's pending persisted fields. Local refs, nonpersisted fields and external effects such as emotes are outside that rollback.
+- Use `batchResult` when the callback itself returns a `Result`. Returning a failure aborts pending persisted writes, including those in an enclosing batch.
+- If several stores commit in sequence and one fails, earlier successful commits stand. The failing store and the stores still waiting roll back. Keep fields that must commit together in one store.
 
 ## Incremental saves
 
-`StoreStorage.writeFields(changes)` is optional. Kumi uses it for a subset of concrete fields after loading a complete record or successfully writing the first complete snapshot. A storage adapter that only implements `write` continues to receive full snapshots. Both setup stores and `createStateStore` support field patches. A setup-store batch stages the changed fields together and rolls back their refs if the write fails.
+After a complete record has been loaded or written, Kumi can save just the changed fields through `writeFields`. An adapter with only `write` receives full snapshots. Replacing a dictionary ref changes the whole field. For a large account-wide archive, make each character a separate entry instead.
 
-`savedVariablesStorage` exposes two direct operations for data owned by the caller.
+[**`examples/archive.ts`**](../examples/archive.ts) uses `savedVariablesStorage` from `@kumi/wow` with its own key, `bags`. Match its global to your addon configuration. The archive owns that key exclusively. Direct writes bypass the state of a running store.
 
-| Operation | Scope of a write |
+| Operation | Effect |
 | --- | --- |
-| `storage.writeFields({ selected, rank })` | Validate and copy the supplied fields before committing them together. Other fields retain their identity. |
-| `storage.writeEntry("records", guid, archive)` | Copy one entry of a string-keyed dictionary. Passing `undefined` removes that entry. |
+| `saveCharacter(guid, archive)` | Replace one character's entry through `writeEntry("records", guid, archive)`. Other characters keep their data. |
+| `saveCharacter(guid, undefined)` | Remove that character's entry. |
+| `bags.writeFields({ selected: guid })` | Validate and copy the supplied top-level fields together. Leave the other fields intact. |
 
-Use a distinct storage key for a manually managed [character archive](../examples/archive.ts). A direct write bypasses the state and rollback of any live store using that key. Two separate calls commit independently. When a dictionary is assigned to a store ref, the entire field is dirty. Choose `writeEntry` for explicitly partitioned data.
-
-Lists, sparse slot maps and mixed legacy tables preserve their original Lua keys during hydration and saving. Numeric key `30` and string key `"30"` remain distinct. Empty lists and empty records both serialize as Lua tables. A missing value cannot be represented in a Lua field patch. Use a concrete replacement value or explicit entry removal.
-
-## Change several fields at once
-
-`batch` saves each changed store once.
-
-```ts
-function move(this: void, x: number, y: number): Result<void> {
-    return batch(() => {
-        positionX.value = x;
-        positionY.value = y;
-    });
-}
-```
-
-`store.$patch({ a: 1, b: 2 })` does the same for writable fields from outside the store.
-
-Use `batchResult` for a callback that returns a `Result`. A returned failure aborts pending persisted writes, including writes made by an enclosing batch. If a storage adapter fails during commit, Kumi restores that store and the stores still waiting to commit. Stores that already committed keep their changes.
-
-```ts
-import { batchResult } from "@kumi/state";
-
-function applyPreset(this: void, preset: Preset): Result<void> {
-    return batchResult(() => {
-        profile.value = preset.profile;
-        return applyLayout(preset.layout);
-    });
-}
-```
-
-## React to the game
-
-A store can subscribe to WoW events while it is open:
-
-```ts
-useEvent("PLAYER_MONEY", () => { copper.value = greetings.money(); });
-```
-
-See [Reactivity and hooks](reactivity-and-hooks.md) for `useEvent`, `useNow`, `useCombat` and `useSlashCommand`.
-
-## Where to keep a store
-
-A store belongs to the feature that owns its data, in that feature's `model/` folder. When several features need the same data, give the data its own feature and import that feature's module. See [Project structure](project-structure.md#where-do-shared-stores-go).
-
-## One detail about computed values
-
-Inside a setup function, `computed(...).value` holds a `Result`, because a computation can fail. Outside the store, its fields are plain values. When two computed values need the same calculation, share a plain function:
-
-```ts
-const elapsed = () => clock.elapsed(start, now.value);
-const session = computed(elapsed);
-const best = computed(() => Math.max(longest.value, elapsed()));
-```
+Each call commits independently. Check its result before acting on the new data. For more on ownership, see [where to keep shared stores](project-structure.md#where-do-shared-stores-go).

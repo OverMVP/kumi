@@ -1,4 +1,4 @@
-import { createRuntime } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
 import { bindMinimapButton, minimapOffset } from "../../wow/minimap";
 import type { Button } from "../../wow/frames";
 import { protect } from "../../wow/protect";

@@ -1,5 +1,7 @@
-import { createElement, isReactiveRef, ref, setupRefKind, type Binding, type ComputedRef, type UIElement } from "@kumi/core";
-import { computed, withReactiveScope } from "@kumi/state";
+import { withReactiveScope } from "../../src/reactive-scope";
+import { isReactiveRef } from "../../src/reactivity";
+import { createElement, ref, setupRefKind, type Binding, type ComputedRef, type UIElement } from "@kumi/core";
+import { computed } from "@kumi/state";
 import { createRuntime } from "../../src/runtime";
 
 declare function error(this: void, message: string): never;

@@ -1,5 +1,5 @@
-import { Inject, Injectable, Module, ModuleType, createModuleContainer, defineModule, moduleInput, moduleScope,
-    type RuntimeScope } from "@kumi/core";
+import { createModuleContainer } from "../src/module";
+import { Inject, Injectable, Module, ModuleType, defineModule, moduleInput, moduleScope, type Lifetime } from "@kumi/core";
 
 const Host = moduleInput<{ now(this: void): number }>("tests/host");
 const Clock = defineModule({
@@ -38,7 +38,7 @@ class ScopeDependency {}
 
 @Injectable()
 class ScopedService {
-    constructor(readonly dependency: ScopeDependency, @Inject(moduleScope) readonly scope: RuntimeScope) {}
+    constructor(readonly dependency: ScopeDependency, @Inject(moduleScope) readonly scope: Lifetime) {}
 }
 
 const scopedMetadata = {

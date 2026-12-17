@@ -138,3 +138,33 @@ test("keeps the previous package when entry fragments disagree on a module finge
     assert.equal(readFileSync(main.lua, "utf8"), "function() return 1 end");
     assert.equal(readFileSync(plugin.lua, "utf8"), "function() return 2 end");
 });
+
+test("linked plugins reuse host slots but keep their own startup and UI context", async t => {
+    const workspace = mkdtempSync(join(tmpdir(), "kumi-slots-"));
+    t.after(() => rmSync(workspace, { recursive: true, force: true }));
+    const header = 'local nativeBuild = "test"\n';
+    const hash = "a".repeat(64);
+    function entry(name, lazyModule) {
+        const fragment = join(workspace, name + ".fragment");
+        const fields = [header, header, "", '"shared"', JSON.stringify(hash),
+            'nativeContext.addonUi = ui\nmodules[1] = cachedNativeModule("shared", "' + hash
+                + '")\nif modules[1] == nil then\n    modules[1] = initializeNativeModule("shared", "' + hash + '", ',
+            "function() return {} end", ", nil, nativeContext)\nend\n", JSON.stringify(name), JSON.stringify(hash), "", name + "()", ""];
+        const bytes = [Buffer.from("kumi-addon-fragments-1\n")];
+        for (const field of fields) {
+            const size = Buffer.alloc(4);
+            size.writeUInt32LE(Buffer.byteLength(field));
+            bytes.push(size, Buffer.from(field));
+        }
+        writeFileSync(fragment, Buffer.concat(bytes));
+        return { fragment, lua: join(workspace, name + ".lua"), lazyModule };
+    }
+    const host = entry("host"), plugin = entry("plugin", "plugin");
+    const shared = join(workspace, "KumiShared.lua");
+    await linkAddonPackage([host, plugin], shared, false, "test");
+    assert.match(readFileSync(host.lua, "utf8"), /nativeRegistry.coreModules = modules\nhost\(\)/);
+    const code = readFileSync(plugin.lua, "utf8");
+    assert.match(code, /nativeContext.addonUi = ui\nmodules\[1\] = core\[1\]\nplugin\(\)/);
+    assert.doesNotMatch(code, /cachedNativeModule/);
+    await linkAddonPackage([host, plugin], shared, true, "test");
+});

@@ -1,3 +1,4 @@
+import { heapRange, megabytes, plain, round } from "./trace-summary";
 import { ownedArray, ownedMap, type OwnedArray, type OwnedReadonlyArray } from "@kumi/core";
 import type { WoWEvent } from "@kumi/wow";
 
@@ -29,10 +30,6 @@ const reportLimit = 7600;
 const spanFloorMs = 0.1;
 /** A frame-to-frame fall of the Lua heap this large means the collector freed memory. */
 const collectionDropKiB = 512;
-
-function megabytes(kib: number): string {
-    return String(Math.round(kib / 102.4) / 10) + " MB";
-}
 
 export interface TraceSummary {
     readonly frames: number;
@@ -66,6 +63,8 @@ export interface TraceSnapshot {
     readonly events?: OwnedReadonlyArray<string>;
     /** Nested jobs already included in their parent view's timing. */
     readonly viewJobs?: OwnedReadonlyArray<string>;
+    /** Event | deliveries | listeners | computed | effects | binding reads | applied | layouts | geometry writes. */
+    readonly work?: OwnedReadonlyArray<string>;
     /** Sustained dips independent of individual frame spikes. */
     readonly slowWindows?: OwnedReadonlyArray<string>;
     readonly summary: TraceSummary;
@@ -90,17 +89,9 @@ interface FrameRow {
     readonly heap: number;
 }
 
-function round(value: number): number {
-    return Math.round(value * 10) / 10;
-}
-
 /** Two decimals, for costs that are often a few hundredths of a millisecond. */
 function fine(value: number): number {
     return Math.round(value * 100) / 100;
-}
-
-function plain(value: number): string {
-    return String(round(value));
 }
 
 function seconds(ms: number): string {
@@ -305,18 +296,16 @@ export function createTimeline(this: void) {
         const to = anchor + afterMs;
         const rows = framesBetween(from, to);
         const work = spansBetween(from, to);
-        const intervals = ownedArray<number>();
+        const sorted = ownedArray<number>();
         let worst = 0;
         let long = 0;
         const triples = ownedArray<string>();
         for (const row of rows) {
-            intervals.push(row.interval);
+            sorted.push(row.interval);
             worst = Math.max(worst, row.interval);
             if (row.interval >= longFrameMs) long += 1;
             triples.push(plain(row.t - from) + "," + plain(row.interval) + "," + String(row.combat) + "," + String(Math.round(row.heap)));
         }
-        const sorted = ownedArray<number>();
-        for (const interval of intervals) sorted.push(interval);
         sorted.sort((left, right) => left - right);
         const summary: TraceSummary = { frames: rows.length, longFrames: long, worstMs: round(worst),
             medianMs: round(percentile(sorted, 0.5)), p95Ms: round(percentile(sorted, 0.95)), p99Ms: round(percentile(sorted, 0.99)) };
@@ -334,33 +323,28 @@ export function createTimeline(this: void) {
             + plain(snapshot.afterMs / 1000) + " s after · " + String(summary.frames) + " frames · " + String(summary.longFrames)
             + " ≥ " + String(longFrameMs) + " ms · worst " + plain(summary.worstMs) + " · median " + plain(summary.medianMs) + " · p95 " + plain(summary.p95Ms) + " · p99 " + plain(summary.p99Ms));
         // The Lua heap tells collector pauses apart from Kumi work: a long frame with no measured job and a falling heap is a collection.
-        let minHeap = 0;
-        let maxHeap = 0;
-        let collections = 0;
-        for (let index = 0; index < rows.length; index++) {
-            const heap = rows[index]!.heap;
-            if (heap <= 0) continue;
-            minHeap = minHeap === 0 ? heap : Math.min(minHeap, heap);
-            maxHeap = Math.max(maxHeap, heap);
-            if (index > 0 && rows[index - 1]!.heap - heap >= collectionDropKiB) collections += 1;
-        }
+        const { minHeap, maxHeap, drops } = heapRange(rows, collectionDropKiB);
         if (maxHeap > 0) {
             const first = rows[0]!.heap;
             const last = rows[rows.length - 1]!.heap;
             lines.push("Lua heap · " + megabytes(first) + " → " + megabytes(last) + " · min " + megabytes(minHeap) + " · max " + megabytes(maxHeap)
-                + " · " + String(collections) + " drops ≥ " + String(collectionDropKiB) + " KiB between frames");
+                + " · " + String(drops) + " drops ≥ " + String(collectionDropKiB) + " KiB between frames");
         }
         // One line per second: the frame cost, the job cost and what the module marks said.
         const first = Math.floor(-snapshot.beforeMs / 1000);
         const last = Math.ceil(snapshot.afterMs / 1000) - 1;
+        // Frames follow the ring's time order and spansBetween sorts nested jobs by start.
+        let frameIndex = 0;
+        let spanIndex = 0;
         for (let second = first; second <= last; second++) {
             const start = anchor + second * 1000;
             const end = start + 1000;
             let count = 0;
             let total = 0;
             let peak = 0;
-            for (const row of rows) {
-                if (row.t >= start && row.t < end) {
+            while (frameIndex < rows.length && rows[frameIndex]!.t < end) {
+                const row = rows[frameIndex++]!;
+                if (row.t >= start) {
                     count += 1;
                     total += row.interval;
                     peak = Math.max(peak, row.interval);
@@ -368,8 +352,9 @@ export function createTimeline(this: void) {
             }
             let jobMs = 0;
             let jobs = 0;
-            for (const row of work) {
-                if (row.kind === "job" && row.t >= start && row.t < end) {
+            while (spanIndex < work.length && work[spanIndex]!.t < end) {
+                const row = work[spanIndex++]!;
+                if (row.kind === "job" && row.t >= start) {
                     jobMs += row.ms;
                     jobs += 1;
                 }

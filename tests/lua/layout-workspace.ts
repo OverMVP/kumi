@@ -2,6 +2,7 @@ import { createLayoutSolver, solveLayout, type FlexLayout, type FlexNode } from 
 import { ownedArray } from "../../src/owned-collections";
 
 declare function error(this: void, message: string): never;
+declare function print(this: void, message: string): void;
 declare function collectgarbage(this: void, action: "collect" | "stop" | "restart" | "count"): number;
 
 function check(condition: boolean, message: string) {
@@ -64,3 +65,26 @@ for (let i = 0; i < 20; i++) solve(column);
 const allocated = collectgarbage("count") - before;
 collectgarbage("restart");
 check(allocated < 20 * 4, "A warm 40-row column should use under 4 KiB per solve");
+
+const icons = ownedArray<FlexNode>();
+for (let i = 0; i < 40; i++) icons.push({ style: { height: 16 } });
+const rows: FlexNode = {
+    style: { display: "grid", width: 160, gridTemplateColumns: [{ kind: "fixed", size: 40 }, { kind: "fraction", factor: 1 }] },
+    children: icons,
+};
+solve(rows);
+collectgarbage("collect");
+collectgarbage("stop");
+const start = collectgarbage("count");
+for (let i = 0; i < 20; i++) solve(rows);
+const warm = collectgarbage("count") - start;
+collectgarbage("restart");
+check(warm < 20 * 4, "Warm grid must reuse cells and track records: " + String(warm / 20) + " KiB");
+print("40-cell warm grid, KiB per solve: " + String(warm / 20));
+icons[0].style.gridRow = 2;
+icons[1].style.gridColumnStart = 2;
+icons[1].style.gridRowStart = 1;
+compare(solve(rows), solveLayout(rows));
+icons.length = 5;
+icons[0].style.gridRow = 1;
+compare(solve(rows), solveLayout(rows));

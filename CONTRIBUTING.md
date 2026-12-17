@@ -2,29 +2,56 @@
 
 ## Set up
 
-```powershell
+Use Node.js 24 or later, Rust with Cargo and a [WoW API export](docs/getting-started.md#what-you-need). Run the following in PowerShell, Bash or Zsh.
+
+```sh
 git clone git@github.com:OverMVP/kumi.git
 cd kumi
 npm ci
-$env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"   # the WoW API export
 ```
 
-You need Node.js 24, Rust with Cargo, and Lua 5.1 for the tests: `lua5.1`, `luajit`, or Python with `lupa` (set `KUMI_PYLIBS` to its folder).
+Set `KUMI_WOW_DOCS` in the same terminal. Replace the sample path with your export.
+
+**Windows PowerShell**
+
+```powershell
+$env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
+```
+
+**macOS or Linux**
+
+```sh
+export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
+```
+
+The first SDK check generates `build/types/wow-api.d.ts` if missing. To refresh it after switching exports, run `node scripts/kumi-cli.mjs pack wow-api`. A changed public contract needs review before updating the [baseline](docs/public-api.json).
+
+The Lua fixtures run with Lua 5.1, LuaJIT or Python with `lupa.lua51`. The starter and course interactions require Lupa. The runners try `python` and `python3`. Set `KUMI_PYLIBS` to the directory containing the package if needed.
 
 ## Check a change
 
-```powershell
-npm run check                                   # TypeScript
+```sh
+npm run check                                   # types, public API, documentation and links
 npm run test:unit                               # builder and build-script tests
 npm run test:lua -- --require-lua               # Lua 5.1 fixtures through the native compiler
-npm run test:performance                       # allocation budgets, diagnostics, generated Lua and README samples
+npm run test:performance                        # allocation budgets, diagnostics, generated Lua and standalone examples
 cargo fmt --manifest-path builder/Cargo.toml -- --check
 cargo clippy --manifest-path builder/Cargo.toml
 ```
 
-For changes to the starter, the CLI or the compiler, also try a fresh project. The fastest way links the SDK checkout:
+To run an addon's fixtures, pass its workspace and the test files to the same Lua runner. Converted textures go to `build/native-tests/assets` in the SDK checkout. The runner leaves the installed addon's assets untouched.
 
-```powershell
+```sh
+node scripts/lua-tests.mjs --require-lua --workspace ../MyAddon ../MyAddon/tests/hud.ts
+```
+
+Run `npm run docs:api` to generate the [SDK reference](docs/reference.md). For course changes, run `npm run course -- all` to build every chapter.
+
+After editing the README walkthrough, run `npm run check:starter -- --readme --target forever` and repeat with `--target retail`. The check installs a local package in a temporary project, applies each step from the Markdown and builds it. With Python and `lupa`, it also loads each build under the WoW mock.
+
+For changes to the starter, the CLI or the compiler, you can also link a fresh project directly to the checkout.
+
+```sh
 node scripts/kumi-cli.mjs init ../KumiStand
 cd ../KumiStand
 npm pkg set devDependencies.@overmvp/kumi=file:../kumi

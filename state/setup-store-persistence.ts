@@ -3,14 +3,9 @@ import { guardSetupSignal, setupRefKind, type Ref } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
-import type { StoreStorage } from "./store";
+import type { StoreStorage } from "../src/store-storage";
 
 type Snapshot = Record<string, unknown>;
-export interface StorePersistence {
-    readonly pick: OwnedReadonlyArray<string>;
-    readonly perCharacter?: boolean;
-    readonly storage?: StoreStorage<Snapshot>;
-}
 
 /** Saves one store's batched field writes, or puts the fields back when storage rejects them. */
 interface PendingSave {
@@ -74,6 +69,32 @@ export function batch<T>(this: void, run: (this: void) => T): Result<T> {
     let result: Result<T>;
     try {
         result = ok(run());
+    } catch (problem) {
+        result = fail(String(problem));
+    }
+    return finishBatch(result);
+}
+
+/** @internal The compiler passes up to three immutable captures to a lifted batch body. */
+export function batchInputs<T>(this: void, run: (this: void, a: unknown, b: unknown, c: unknown) => T,
+    a: unknown, b?: unknown, c?: unknown): Result<T> {
+    batchDepth++;
+    let result: Result<T>;
+    try {
+        result = ok(run(a, b, c));
+    } catch (problem) {
+        result = fail(String(problem));
+    }
+    return finishBatch(result);
+}
+
+/** @internal Forward a lifted result callback without wrapping a failure as a success. */
+export function batchResultInputs<T>(this: void, run: (this: void, a: unknown, b: unknown, c: unknown) => Result<T>,
+    a: unknown, b?: unknown, c?: unknown): Result<T> {
+    batchDepth++;
+    let result: Result<T>;
+    try {
+        result = run(a, b, c);
     } catch (problem) {
         result = fail(String(problem));
     }

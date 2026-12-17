@@ -1,13 +1,17 @@
-import { createFrameJob, type RuntimeScope } from "@kumi/core";
+import { useFrameJob, type Failure } from "@kumi/core";
 import { readBagContainerDelta, type BagContainer } from "@kumi/wow";
 
-export function watchBackpack(scope: RuntimeScope, paint: (this: void, bag?: BagContainer) => void) {
+export function useBackpack(paint: (this: void, bag?: BagContainer) => void | Failure) {
     let previous: BagContainer | undefined;
-    return createFrameJob(scope, () => {
-        const next = readBagContainerDelta(0, previous);
-        if (!next.ok) return next;
-        if (next.value === previous) return;
-        previous = next.value;
-        paint(previous);
-    }, { label: "Refresh backpack" });
+    return useFrameJob(
+        () => {
+            const next = readBagContainerDelta(0, previous);
+            if (!next.ok) return next;
+            if (next.value === previous) return;
+            const failure = paint(next.value);
+            if (failure !== undefined) return failure;
+            previous = next.value;
+        },
+        { label: "Refresh backpack" },
+    );
 }

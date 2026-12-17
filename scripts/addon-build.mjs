@@ -269,7 +269,8 @@ function previousOutputs(workspace, name) {
     const path = inventoryFile(workspace);
     if (!existsSync(path)) return [];
     const outputs = JSON.parse(readFileSync(path, "utf8"));
-    if (!Array.isArray(outputs) || outputs.some(folder => typeof folder !== "string" || !(folder === name || folder.startsWith(name + "_")))) {
+    if (!Array.isArray(outputs) || outputs.some(folder => typeof folder !== "string" || !ADDON_NAME.test(folder)
+        || !(folder === name || folder.startsWith(name + "_")))) {
         return [];
     }
     return outputs;
@@ -336,9 +337,11 @@ export async function buildProject(workspace, project, interfaceVersion, pack, m
             const common = ["--tsconfig", "tsconfig.json", "--addon-entry", "--addon-link", LINK_STAMP,
                 "--addon-fragments", "--addon-assets-dir", assetsDir];
             const chunks = [];
+            const command = [];
             const compile = (entry, chunk, lua, plugin) => {
                 const fragment = join(stage, chunk + ".fragment");
-                pack(["compile", entry, ...common, "--compile-output", relative(workspace, fragment)]);
+                if (!plugin) command.push("compile", entry, ...common, "--compile-output", relative(workspace, fragment));
+                else command.push("--addon-chunk", entry, relative(workspace, fragment));
                 chunks.push({ fragment, lua, name: chunk, lazyModule: plugin?.moduleKey, ownedFolder: plugin?.folderKey, pluginId: plugin?.id });
             };
             compile(entry, project.name, join(main, mainLua));
@@ -349,7 +352,10 @@ export async function buildProject(workspace, project, interfaceVersion, pack, m
                     join(folder, plugin.addon + ".lua"), plugin);
                 await writeGeneratedText(join(folder, plugin.addon + ".toc"), pluginToc(project, plugin, interfaceVersion));
             }
+            pack(command);
+            const linkStart = performance.now();
             await linkAddonPackage(chunks, join(main, SHARED), false, LINK_STAMP);
+            if (process.env.KUMI_BUILD_TIMING) console.log("Kumi link " + Math.round(performance.now() - linkStart) + " ms");
             for (const plugin of project.plugins) {
                 const lua = join(stage, plugin.addon, plugin.addon + ".lua");
                 await writeGeneratedText(lua, wrapPlugin(project, plugin, readFileSync(lua, "utf8")));
@@ -357,27 +363,40 @@ export async function buildProject(workspace, project, interfaceVersion, pack, m
             for (const chunk of chunks) rmSync(chunk.fragment, { force: true });
             await writeGeneratedText(join(main, project.name + ".toc"), mainToc(project, interfaceVersion, [SHARED, MANIFEST, mainLua]));
         }
+        const assetStart = performance.now();
         const assets = join(workspace, "Assets");
         if (existsSync(assets)) cpSync(assets, join(main, "Assets"), { recursive: true });
         const bindings = join(workspace, "Bindings.xml");
         if (existsSync(bindings)) cpSync(bindings, join(main, "Bindings.xml"));
-        for (const [path, data] of project.styleMaskAssets ?? []) {
+        for (const [path, data] of project.styleImageAssets ?? []) {
             const destination = join(main, path);
             mkdirSync(dirname(destination), { recursive: true });
             writeFileSync(destination, data);
         }
 
+        if (process.env.KUMI_BUILD_TIMING) console.log("Kumi assets " + Math.round(performance.now() - assetStart) + " ms");
         // Replace whole folders so files from an older build cannot linger, then drop folders of removed plugins.
         const folders = [project.name, ...project.plugins.map(plugin => plugin.addon)];
         const previous = previousOutputs(workspace, project.name);
-        for (const folder of folders) {
-            rmSync(join(output, folder), { recursive: true, force: true });
-            renameSync(join(stage, folder), join(output, folder));
+        const backup = mkdtempSync(join(generated, "previous-"));
+        const saved = [], installed = [];
+        try {
+            for (const folder of new Set([...folders, ...previous])) {
+                if (!existsSync(join(output, folder))) continue;
+                renameSync(join(output, folder), join(backup, folder));
+                saved.push(folder);
+            }
+            for (const folder of folders) {
+                renameSync(join(stage, folder), join(output, folder));
+                installed.push(folder);
+            }
+            await writeGeneratedText(inventoryFile(workspace), JSON.stringify(folders) + "\n");
+        } catch (error) {
+            for (const folder of installed.reverse()) renameSync(join(output, folder), join(stage, folder));
+            for (const folder of saved) renameSync(join(backup, folder), join(output, folder));
+            throw error;
         }
-        for (const folder of previous) {
-            if (!folders.includes(folder)) rmSync(join(output, folder), { recursive: true, force: true });
-        }
-        await writeGeneratedText(inventoryFile(workspace), JSON.stringify(folders) + "\n");
+        rmSync(backup, { recursive: true, force: true });
         for (const folder of folders) console.log("Addon available at " + join("build", "addons", folder));
         return folders;
     } finally {

@@ -1,10 +1,16 @@
-import type { OwnedReadonlyArray } from "../src/owned-collections";
+import { ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
+import { devBuild } from "../src/dev-build";
+import { devViewTiming } from "./dev-mark";
+import { frameTiming } from "./frame-timing";
 import { fail, ok, type Failure, type Result } from "../src/result";
 import type { AuraDispelTarget } from "./aura-button";
 import type { FontString, Frame, FrameMap, FrameParent, Texture } from "./frames";
 import { rawField, weakKeys } from "./lua-table";
 import { api, isSecret, reveal } from "./native";
+import { canWriteRegion } from "./frame-access";
 import { protect } from "./protect";
+import { validateAuraGroups, sortMethod, nativeGroupLayout } from "./aura-group-plan";
+import { type AuraPreparation, claimFrame, registerSlot } from "./aura-slot-registration";
 
 export type AuraButton = Frame & AuraDispelTarget & {
     SetIcon?(this: object, texture: Texture): void;
@@ -120,6 +126,7 @@ export interface AuraContainer {
     setFlowLayout(this: void, layout: AuraFlowLayout): Result<void>;
     /** Change only the native line limit of an already mounted grouped display. */
     setFlowWidth(this: void, width: number): Result<void>;
+    moveTo(this: void, destination: Frame, point: AuraContainerOptions["anchor"]): Result<void>;
     setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void>;
     /** Hide the display and keep its native groups and slots for reuse. */
     disable(this: void): Result<void>;
@@ -144,7 +151,7 @@ interface NativeSlotOptions {
     initializeFrame(this: void, button: AuraButton): void;
 }
 
-interface NativeGroupLayout {
+export interface NativeGroupLayout {
     elementWidth: number;
     elementHeight: number;
     elementSpacing: number;
@@ -162,7 +169,7 @@ interface NativeGroupOptions extends NativeSlotOptions {
     layout: NativeGroupLayout;
 }
 
-type NativeContainer = Frame & {
+export type NativeContainer = Frame & {
     AddAuraGroup?(this: object, key: string, filter: string, options: NativeGroupOptions): void;
     AddAuraSlot?(this: object, key: string, filter: string, options: NativeSlotOptions): void;
     SetFlowLayoutAxis?(this: object, axis: number): void;
@@ -185,9 +192,6 @@ type NativeContainer = Frame & {
 type Create = (this: void, kind: "AuraContainer", name: undefined, parent: FrameParent,
     template: "CustomAuraContainerTemplate") => NativeContainer | undefined;
 
-declare function rawget(this: void, table: object, key: AuraButton): true | undefined;
-declare function rawset(this: void, table: object, key: AuraButton, value: true): void;
-
 const noUnit = "none";
 
 export function createAuraContainer(parent: FrameParent, options: AuraContainerOptions): Result<AuraContainer> {
@@ -204,19 +208,9 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     if (isSecret(initialUnit) || initialUnit === "") return fail("Invalid initial aura unit token");
     if (lineWidth !== undefined && (!Number.isFinite(lineWidth) || lineWidth <= 0)) return fail("Invalid aura line width");
     if (!hasGroups && slots.length === 0) return fail("An aura container needs at least one group or slot");
-    const uniqueKeys = new Set<string>();
-    for (const { key, filter, maxFrameCount } of groups) {
-        if (key === "" || filter === "" || !Number.isInteger(maxFrameCount) || maxFrameCount <= 0) {
-            return fail("Invalid aura group");
-        }
-        if (uniqueKeys.has(key)) return fail("Duplicate aura group " + key);
-        uniqueKeys.add(key);
-    }
-    for (const { key, filter } of slots) {
-        if (key === "" || filter === "") return fail("Invalid aura slot");
-        if (uniqueKeys.has(key)) return fail("Duplicate aura slot " + key);
-        uniqueKeys.add(key);
-    }
+    const uniqueKeys = ownedSet<string>();
+    const invalid = validateAuraGroups(groups, slots, uniqueKeys);
+    if (invalid !== undefined) return invalid;
 
     const create = rawField<Create>(api, "CreateFrame");
     const anchorUtil = rawField<{ FlowDirection?: FlowDirection; FlowLayoutAxis?: FlowLayoutAxis }>(api, "AnchorUtil");
@@ -236,13 +230,13 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     const registeredGroups = new Map<string, AuraGroupFilter>();
     const disabledGroups = new Set<string>();
     const groupLimits = new Map<string, number>();
-    const registeredSlots = new Set<string>();
-    const initialized = weakKeys({});
-    let initializationFailure: Failure | undefined;
+    const registeredSlots = ownedSet<string>();
+    const preparation: AuraPreparation = { retired: false, initialized: weakKeys({}), registeredSlots, uniqueKeys, onReusedFrame };
+
     let boundUnit: string | undefined;
     let active = false;
     let disabled = false;
-    let retired = false;
+
     let released = false;
     let building = defer !== undefined;
     let cancelBuild: ((this: void) => void) | undefined;
@@ -263,7 +257,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
 
     function retire(this: void): Result<void> {
         if (released) return ok(undefined);
-        retired = true;
+        preparation.retired = true;
         building = false;
         let result = disable();
         function release(run: (this: void) => void) {
@@ -294,11 +288,11 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         refreshQueued = false;
         const pending = refreshPending;
         refreshPending = undefined;
-        if (pending === undefined || !active || retired) return;
+        if (pending === undefined || !active || preparation.retired) return;
         const refreshed = protect(() => {
             if (pending === "rebind" && !container.IsShown()) return;
             container.Hide();
-            if (active && !retired) container.Show();
+            if (active && !preparation.retired) container.Show();
         });
         if (!refreshed.ok) disable();
     }
@@ -319,10 +313,10 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     }
 
     function activate(this: void, unit: string, force = false): Result<void> {
-        if (retired) return fail("Aura container is retired");
-        if (initializationFailure !== undefined) {
+        if (preparation.retired) return fail("Aura container is retired");
+        if (preparation.failure !== undefined) {
             disable();
-            return initializationFailure;
+            return preparation.failure;
         }
         if (isSecret(unit) || unit === "" || unit === noUnit) return fail("Invalid aura unit token");
         if (building) {
@@ -368,9 +362,9 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             refreshPending = undefined;
         }
 
-        if (initializationFailure !== undefined) {
+        if (preparation.failure !== undefined) {
             disable();
-            return initializationFailure;
+            return preparation.failure;
         }
         active = true;
         if (onActivated !== undefined) protect(() => onActivated(container, unit));
@@ -400,11 +394,11 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     }
 
     function rebind(this: void, unit: string, supplied: readonly AuraGroupFilter[], exact?: true): Result<void> {
-        if (retired) return fail("Aura container is retired");
+        if (preparation.retired) return fail("Aura container is retired");
         if (building) return fail("Aura container is still building");
-        if (initializationFailure !== undefined) {
+        if (preparation.failure !== undefined) {
             disable();
-            return initializationFailure;
+            return preparation.failure;
         }
         if (isSecret(unit) || unit === "" || unit === noUnit) return fail("Invalid aura unit token");
 
@@ -437,18 +431,18 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             container.Show();
             queueVisibilityRefresh("rebind");
         });
-        const failure = !rebound.ok ? rebound : rejected !== undefined ? fail("The client rejected the aura filter for " + rejected) : initializationFailure;
+        const failure = !rebound.ok ? rebound : rejected !== undefined ? fail("The client rejected the aura filter for " + rejected) : preparation.failure;
         if (failure !== undefined) disable();
-        else if (!retired) active = true;
+        else if (!preparation.retired) active = true;
 
         if (onGroupChanged !== undefined) {
             for (const group of changed) {
-                if (retired) break;
+                if (preparation.retired) break;
                 if (registeredGroups.get(group.key) === group) protect(() => onGroupChanged(container, group));
             }
         }
         if (failure !== undefined) return failure;
-        if (retired) return fail("Aura container is retired");
+        if (preparation.retired) return fail("Aura container is retired");
         if (active && boundUnit === unit && onActivated !== undefined) protect(() => onActivated(container, unit));
         return ok(undefined);
     }
@@ -457,7 +451,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         const setEnabled = container.SetAuraGroupEnabled;
         const cap = container.SetAuraGroupMaxFrameCount;
         const limit = groupLimits.get(key);
-        if (retired || limit === undefined || (setEnabled === undefined && cap === undefined)) return fail("Aura group is unavailable");
+        if (preparation.retired || limit === undefined || (setEnabled === undefined && cap === undefined)) return fail("Aura group is unavailable");
         const changed = protect(() => {
             if (setEnabled !== undefined) setEnabled.call(container, key, enabled);
             else cap?.call(container, key, enabled ? limit : 0);
@@ -469,16 +463,12 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return changed;
     }
 
-    function sortMethod(sort: AuraGroupSort): number | undefined {
-        return sort === "Default" ? sortMethods?.Default ?? sortMethods?.UnitFrameDebuff : sortMethods?.[sort];
-    }
-
     function setGroupSort(this: void, key: string, sort: AuraGroupSort): Result<void> {
-        if (retired || building || !registeredGroups.has(key)) return fail("Aura group is unavailable");
+        if (preparation.retired || building || !registeredGroups.has(key)) return fail("Aura group is unavailable");
         if (groupSorts.get(key) === sort) return ok(undefined);
         if (reveal(api.InCombatLockdown()) !== false) return fail("Aura sorting requires an unlocked client");
         const native = container.SetAuraGroupSortMethod;
-        const method = sortMethod(sort);
+        const method = sortMethod(sortMethods, sort);
         const direction = groupSortDirections.get(key) ?? sortDirections?.Normal;
         if (native === undefined || method === undefined || direction === undefined) return fail("Native aura sorting is unavailable");
         const applied = protect(() => native.call(container, key, method, direction));
@@ -486,13 +476,8 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         return applied;
     }
 
-    function nativeGroupLayout(index: number, spacing: number, rows: number, lines: number, forceNewLine?: boolean): NativeGroupLayout {
-        return { elementWidth: cellWidth, elementHeight: cellHeight, elementSpacing: spacing,
-            lineSpacing: lines, groupSpacing: 0, groupLineSpacing: rows, forceNewLine, layoutIndex: index };
-    }
-
     function setFlowLayout(this: void, layout: AuraFlowLayout): Result<void> {
-        if (retired || building || !hasGroups) return fail("Aura groups are unavailable");
+        if (preparation.retired || building || !hasGroups) return fail("Aura groups are unavailable");
         if (reveal(api.InCombatLockdown()) !== false) return fail("Aura flow layout requires an unlocked client");
         const { gap, rowGap, lineWidth, maxFrameCount, groupLimits: limits, groupNewLines } = layout;
         if (!Number.isFinite(gap) || gap < 0 || !Number.isFinite(rowGap) || rowGap < 0
@@ -517,7 +502,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             let index = 0;
             for (const { key, forceNewLine } of groups) {
                 const limit = limits?.[key] ?? maxFrameCount;
-                arrange.call(container, key, nativeGroupLayout(++index, gap, rowGap, rowGap, groupNewLines?.[key] ?? forceNewLine));
+                arrange.call(container, key, nativeGroupLayout(cellWidth, cellHeight, ++index, gap, rowGap, rowGap, groupNewLines?.[key] ?? forceNewLine));
                 cap.call(container, key, nativeEnabled || !disabledGroups.has(key) ? limit : 0);
                 groupLimits.set(key, limit);
             }
@@ -527,7 +512,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     }
 
     function setFlowWidth(this: void, width: number): Result<void> {
-        if (retired || building || !hasGroups) return fail("Aura groups are unavailable");
+        if (preparation.retired || building || !hasGroups) return fail("Aura groups are unavailable");
         const limit = reveal(width);
         if (limit === undefined || !Number.isFinite(limit) || limit <= 0) return fail("Invalid aura flow width");
         const setWidth = container.SetFlowLayoutMaximumLineSize;
@@ -536,7 +521,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
     }
 
     function setPlacement(this: void, point: AuraContainerOptions["anchor"], grow?: AuraContainerOptions["grow"]): Result<void> {
-        if (retired) return fail("Aura container is retired");
+        if (preparation.retired) return fail("Aura container is retired");
         const [x, y] = grow ?? [point === "TOPRIGHT" || point === "RIGHT" || point === "BOTTOMRIGHT" ? "Left" : "Right", "Down"];
         const primary = direction?.[x];
         const secondary = direction?.[y];
@@ -548,6 +533,20 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             }
             container.ClearAllPoints();
             container.SetPoint(point, parent, point);
+        });
+    }
+
+    function moveTo(this: void, destination: Frame, point: AuraContainerOptions["anchor"]): Result<void> {
+        if (preparation.retired || building) return fail("Aura container is unavailable");
+        if (destination === parent) return ok(undefined);
+        const idle = disable();
+        if (!idle.ok) return idle;
+        if (!canWriteRegion(container) || !canWriteRegion(destination)) return fail("Aura parent is locked");
+        return protect(() => {
+            container.ClearAllPoints();
+            container.SetParent(destination);
+            container.SetPoint(point, destination, point);
+            parent = destination;
         });
     }
 
@@ -566,7 +565,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         processing = enabled;
     }
     function setProcessingPolicy(this: void, enabled: boolean): Result<void> {
-        if (retired) return fail("Aura container is retired");
+        if (preparation.retired) return fail("Aura container is retired");
         return protect(() => applyPolicy(enabled));
     }
 
@@ -602,10 +601,15 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         // Keep the attempted key for retirement even if the native registration fails.
         registeredGroups.set(key, { key, filter, candidateFilters });
         groupLimits.set(key, maxFrameCount);
-        const method = sort === undefined ? undefined : sortMethod(sort);
+        const method = sort === undefined ? undefined : sortMethod(sortMethods, sort);
         const direction = sortDirection === undefined ? undefined : sortDirections?.[sortDirection];
         if (sort !== undefined && method !== undefined) groupSorts.set(key, sort);
         if (direction !== undefined) groupSortDirections.set(key, direction);
+        let started: number | undefined;
+        let initializedCount = 0;
+        if (devBuild) {
+            if (devViewTiming() !== undefined) started = frameTiming.nowMs();
+        }
         const added = protect(() => add.call(container, key, filter, {
             maxFrameCount,
             candidateFilters,
@@ -613,82 +617,35 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             sortMethod: method,
             sortDirection: direction,
             initializeFrame: button => {
-                if (retired || initializationFailure !== undefined) return;
-                if (rawget(initialized, button) === true) {
-                    if (onReusedFrame !== undefined) protect(onReusedFrame);
-                    return;
+                if (preparation.retired || preparation.failure !== undefined) return;
+                if (!claimFrame(preparation, button)) return;
+                if (devBuild) {
+                    if (started !== undefined) initializedCount++;
                 }
-                rawset(initialized, button, true);
                 const result = protect(() => initializeFrame(button));
-                if (!result.ok) initializationFailure = result;
+                if (!result.ok) preparation.failure = result;
             },
-            layout: nativeGroupLayout(registeredGroups.size, gap, rowGap, lineSpacing, group.forceNewLine),
+            layout: nativeGroupLayout(cellWidth, cellHeight, registeredGroups.size, gap, rowGap, lineSpacing, group.forceNewLine),
         }));
-        return added.ok ? initializationFailure ?? added : added;
-    }
-
-    function rollbackSlot(this: void, key: string): void {
-        const stopped = protect(() => {
-            if (container.SetAuraSlotEnabled === undefined) return false;
-            container.SetAuraSlotEnabled(key, false);
-            return true;
-        });
-        if (stopped.ok && stopped.value) registeredSlots.delete(key);
-    }
-
-    function registerSlot(this: void, slot: AuraContainerSlot, required: boolean): Result<void> {
-        const { candidateFilters, filter, initializeFrame, key, templates } = slot;
-        let slotFailure: Failure | undefined;
-        let registering = true;
-        const added = protect(() => {
-            if (container.AddAuraSlot === undefined) return fail("Native aura slots are unavailable");
-            // The client can disable a slot, but exposes no way to remove its key.
-            uniqueKeys.add(key);
-            registeredSlots.add(key);
-            container.AddAuraSlot(key, filter, {
-                candidateFilters,
-                templateNames: templates,
-                initializeFrame: button => {
-                    if (retired || slotFailure !== undefined) return;
-                    if (rawget(initialized, button) === true) {
-                        if (onReusedFrame !== undefined) protect(onReusedFrame);
-                        return;
-                    }
-                    rawset(initialized, button, true);
-                    const styled = protect(() => initializeFrame(button));
-                    if (styled.ok) return;
-                    slotFailure = styled;
-                    if (registering) return;
-                    if (required) {
-                        initializationFailure ??= styled;
-                    } else {
-                        // Leave the native initializer before changing the slot's enabled state.
-                        protect(() => api.C_Timer.After(0, () => {
-                            if (!retired) rollbackSlot(key);
-                        }));
-                    }
-                },
-            });
-            return slotFailure ?? ok(undefined);
-        });
-        registering = false;
-        const result = added.ok ? added.value : added;
-        if (!result.ok && registeredSlots.has(key)) {
-            slotFailure = result;
-            rollbackSlot(key);
+        if (devBuild) {
+            if (started !== undefined) {
+                const elapsed = frameTiming.nowMs() - started;
+                started = undefined;
+                devViewTiming()?.("Aura registration / " + key + " / buttons " + String(initializedCount), elapsed);
+            }
         }
-        return result;
+        return added.ok ? preparation.failure ?? added : added;
     }
 
     function addSlot(this: void, slot: AuraContainerSlot): Result<void> {
-        if (retired) return fail("Aura container is retired");
+        if (preparation.retired) return fail("Aura container is retired");
         if (slot.key === "" || slot.filter === "") return fail("Invalid aura slot");
         if (uniqueKeys.has(slot.key)) return fail("Duplicate aura slot " + slot.key);
-        return registerSlot(slot, false);
+        return registerSlot(container, preparation, slot, false);
     }
 
     const auraContainer: AuraContainer = {
-        frame: container, addSlot, activate, rebind, setGroupEnabled, setProcessingPolicy, setGroupSort, setFlowLayout, setFlowWidth, setPlacement, disable, retire,
+        frame: container, addSlot, activate, rebind, setGroupEnabled, setProcessingPolicy, setGroupSort, setFlowLayout, setFlowWidth, setPlacement, moveTo, disable, retire,
     };
     if (defer === undefined) {
         for (const group of groups) {
@@ -699,7 +656,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
             }
         }
         for (const slot of slots) {
-            const added = registerSlot(slot, true);
+            const added = registerSlot(container, preparation, slot, true);
             if (!added.ok) {
                 retire();
                 return added;
@@ -720,7 +677,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
 
     function buildStep(this: void): true | undefined {
         if (!building) return undefined;
-        if (initializationFailure !== undefined) return failBuild(initializationFailure);
+        if (preparation.failure !== undefined) return failBuild(preparation.failure);
         const group = groups[registeredGroups.size];
         if (group !== undefined) {
             const added = registerGroup(group);
@@ -730,7 +687,7 @@ export function createAuraContainer(parent: FrameParent, options: AuraContainerO
         const slot = slots[registeredSlotCount];
         if (slot !== undefined) {
             registeredSlotCount++;
-            const added = registerSlot(slot, true);
+            const added = registerSlot(container, preparation, slot, true);
             if (!added.ok) return failBuild(added);
             return building ? true : undefined;
         }

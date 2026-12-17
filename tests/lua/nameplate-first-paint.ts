@@ -1,4 +1,5 @@
-import { createRuntime, ok } from "@kumi/core";
+import { createRuntime } from "../../src/runtime";
+import { ok } from "@kumi/core";
 import { ref } from "@kumi/state";
 import { ownedMap } from "../../src/owned-collections";
 import { withReactiveScope } from "../../src/reactive-scope";
@@ -20,6 +21,7 @@ interface MockFrame {
 declare function createMockFrame(this: void, parent: MockFrame | undefined, shown: boolean): MockFrame;
 declare function addNameplate(this: void, unit: string, visible: boolean): MockFrame & { readonly UnitFrame: MockFrame };
 declare function setOnShow(this: void, frame: MockFrame, callback: (this: void) => void): void;
+declare function blockPool(this: void, frame: MockFrame, blocked: boolean): void;
 declare function restrictShown(this: void, frame: MockFrame): void;
 declare function setMockTarget(this: void, unit: string): void;
 declare function restrictGameObject(this: void, unit: string): void;
@@ -32,7 +34,8 @@ function createMockFrame(parent, shown)
     return setmetatable({ _parent = parent, _shown = shown, _alpha = 1, _level = 1, _points = 0, _ignoreAlpha = false }, Frame)
 end
 function Frame:IsForbidden() return false end
-function Frame:IsProtected() return false, false end
+function blockPool(frame, blocked) frame.blocked = blocked end
+function Frame:IsProtected() return self.blocked == true, false end
 function Frame:GetParent() return self._parent end
 function Frame:SetParent(parent) self._parent = parent end
 function Frame:GetChildren() end
@@ -125,12 +128,16 @@ installAppUi(runtime, scope, createEvents((_owner, event, handler) => {
 }), {} as Parameters<typeof installAppUi>[3]);
 
 type Slot = NameplatesDriverSlot<string>;
+let retired = 0;
 const targeted = ownedMap<number, boolean>();
 const setup = withReactiveScope(scope, () => createNameplatesDriver<string, Slot, string>({
-    createSlot: index => ({
+    createSlot: (index, lifetime) => {
+        lifetime?.onDispose(() => { retired++; });
+        return {
         index, unit: ref<string | undefined>(undefined), identity: ref<string | undefined>(undefined),
         shown: ref(false), paintRevision: ref(0), release: () => {},
-    }),
+        };
+    },
     readIdentity: unit => ok(unit),
     readVisualData: unit => ok(unit),
     bindVisual: () => {},
@@ -246,5 +253,35 @@ step(2);
 check(driver.inspectTarget().includes("Last fallback nameplate5: Kumi view did not show the surface"),
     "The view timeout was not reported: " + driver.inspectTarget());
 
+const late = bindSurface(second, secondRoot);
+addNameplate("nameplate6", false);
+emit("NAME_PLATE_UNIT_ADDED", "nameplate6");
+step(4);
+check(second.unit.value === "nameplate6", "Could not reuse the slot after timeout");
+blockPool(home, true);
+late.Show();
+step(12);
+check(driver.inspectTarget().includes("blocked 1,"), "The inaccessible pool did not quarantine the returned visual");
+addNameplate("nameplate7", true);
+emit("NAME_PLATE_UNIT_ADDED", "nameplate7");
+step(4);
+check(second.unit.value === undefined, "A waiting plate reused an unparked frame");
+blockPool(home, false);
+emit("PLAYER_REGEN_ENABLED", "player");
+check(driver.inspectTarget().includes("blocked 0,"), "The parked visual was not recovered after combat");
+step(6);
+check(second.unit.value === "nameplate7", "A waiting plate did not receive the recovered frame: " + driver.inspectTarget());
+check(driver.deactivate().ok, "Could not deactivate the visual pool");
+check(retired === 2 && driver.slots.value.length === 0, "Controller callbacks outlived their pool");
+driver.activate();
+step(8);
+const replacement = driver.slots.value[0]!;
+check(replacement !== undefined && replacement !== first, "A new lifetime did not warm a fresh slot");
+const root = prepare(replacement);
+bindSurface(replacement, root);
+driver.bind(first.index, undefined, first);
+driver.bindSurface(first.index, undefined, first);
+check(driver.inspectTarget().includes("slots 1, blocked"), "A stale ref removed the new visual");
 scope.dispose();
+check(retired === 4, "Controller cleanup did not run exactly once per slot");
 print("nameplate first paint: " + String(checks) + " checks passed");
