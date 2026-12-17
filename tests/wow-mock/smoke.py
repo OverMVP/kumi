@@ -18,6 +18,7 @@ parser.add_argument("--slash", help="Toggle the main window twice, waiting for e
 parser.add_argument("--starter-guides", action="store_true", help="Exercise the assembled starter guides")
 parser.add_argument("--without-playtime", action="store_true", help="Simulate reloading the starter with Playtime disabled")
 parser.add_argument("--starter-hud", action="store_true", help="Exercise launcher and combat HUD in the starter")
+parser.add_argument("--course", type=int, choices=range(1, 10))
 args = parser.parse_args()
 addons, mocks = args.addons, Path(__file__).parent
 frames = args.frames
@@ -99,7 +100,9 @@ pump = lua.eval("""function(count)
 end""")
 pump(frames)
 print("pumped " + str(frames) + " frames")
-if args.starter_guides:
+if args.course:
+    lua.execute(read(mocks / "course.lua"), pump, args.course)
+elif args.starter_guides:
     lua.execute(read(mocks / "starter-guides.lua"), pump, args.without_playtime, args.starter_hud)
 if args.slash:
     key = "KUMI_" + args.slash.lstrip("/").replace("-", "_").upper()

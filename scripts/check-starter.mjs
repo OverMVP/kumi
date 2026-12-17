@@ -1,5 +1,6 @@
 // Check the starter end to end: pack the SDK, create a project from the archive, check, build and run it under the WoW mock.
-// Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep] [--readme]
+// Usage: npm run check:starter -- [--target forever|retail] [--offline] [--keep] [--readme] [--course 1..9|all]
+import { applyGuideDiff, buildCourse } from "./course.mjs";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,17 +31,9 @@ function hasLupa() {
 }
 
 const { values } = parseArgs({ args: process.argv.slice(2), options: {
-    target: { type: "string", default: "forever" }, readme: { type: "boolean" }, offline: { type: "boolean" }, keep: { type: "boolean" },
+    course: { type: "string" }, target: { type: "string", default: "forever" }, readme: { type: "boolean" }, offline: { type: "boolean" }, keep: { type: "boolean" },
 } });
 const install = ["install", "--no-audit", "--no-fund", ...(values.offline ? ["--offline"] : [])];
-
-function applyGuideDiff(file, code) {
-    const lines = code.trimEnd().split("\n");
-    const side = sign => lines.filter(line => line[0] !== sign).map(line => line.slice(1)).join("\n");
-    const source = readFileSync(file, "utf8").replaceAll("\r", "");
-    assert.equal(source.split(side("+")).length, 2, "Guide diff must match one location in " + file);
-    writeFileSync(file, source.replace(side("+"), side("-")));
-}
 
 // Compare the setup guides with a real init, then check the documented edit and standalone examples.
 function checkFirstRun() {
@@ -249,7 +242,7 @@ function checkIncrementalBuild() {
     for (const [i, lua] of fresh.lua.entries()) assert.ok(lua === changed.lua[i], "Incremental output differs in file " + i);
 }
 
-try {
+function checkStarter() {
     console.log("Starter workspace", area);
     const packed = spawnSync(process.execPath, [npm, "pack", "--json", "--pack-destination", area], {
         cwd: root, encoding: "utf8", windowsHide: true,
@@ -262,6 +255,27 @@ try {
     // Use this project's own Cargo target. Another active build may hold the checkout binary open.
     runNpm(["run", "check"], project);
     run(process.execPath, ["scripts/check-hot-path-work.mjs"], project);
+    if (values.course !== undefined) {
+        const every = values.course === "all";
+        if (!every && !/^[1-9]$/.test(values.course)) throw new Error("Specify --course 1 through 9 or all");
+        const simulate = hasLupa();
+        if (!simulate) console.log("Skipping Lua interactions. Install Python lupa or set KUMI_PYLIBS.");
+        let chapter = 0;
+        for (const title of buildCourse(root, project)) {
+            chapter++;
+            if (!every && chapter !== Number(values.course)) continue;
+            console.log("Chapter", chapter, title);
+            runNpm(["run", "check"], project);
+            runNpm(["run", "build", "--", "--target", values.target], project);
+            if (simulate) run("python", ["-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"),
+                join(project, "build/addons"), "--course", String(chapter)], project);
+            if (!every) break;
+        }
+        if (every && !values.keep) rmSync(area, { recursive: true, force: true });
+        else console.log("Course project", project);
+        console.log("Course check passed.");
+        return;
+    }
     if (values.readme) checkReadme();
     installPerformanceGuides();
     installHudGuides();
@@ -293,6 +307,10 @@ try {
     }
     console.log("Starter check passed.");
     if (!values.keep) rmSync(area, { recursive: true, force: true });
+}
+
+try {
+    checkStarter();
 } catch (error) {
     console.error("Starter check failed: " + error.message);
     process.exitCode = 1;
