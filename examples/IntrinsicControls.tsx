@@ -1,36 +1,33 @@
-import { createElement } from "@kumi/core";
-import { ref } from "@kumi/state";
+import { createElement, type StyleClass } from "@kumi/core";
+import { computed, ref } from "@kumi/state";
 
-export function IntrinsicControls() {
+interface DisplayProps {
+    readonly styles: Record<"group" | "field" | "toggle" | "summary", StyleClass>;
+}
+
+// The caller supplies the CSS classes. The preview belongs to this instance.
+export function IntrinsicControls({ styles }: DisplayProps) {
     const enabled = ref(true);
-    const query = ref("");
+    const title = ref("Party");
     const scale = ref(100);
     const direction = ref("left");
+    const disabled = computed(() => !enabled.value);
+    const summary = computed(() => title.value + " · " + scale.value + "% · " + direction.value);
 
     return (
-        <box width={240} height={156}>
-            <h2 anchor={{ point: "TOP" }}>Display</h2>
-            <input type="search" label="Filter" placeholder="Filter widgets" value={query}
-                onChange={value => { query.value = value; }} width={200} height={24} anchor={{ point: "TOP", y: -30 }} />
-            <input type="checkbox" label="Show panel" checked={enabled}
-                onChange={value => { enabled.value = value; }} width={24} height={24} anchor={{ point: "TOPLEFT", x: 20, y: -62 }} />
-            <input type="range" label="Scale" value={scale} min={50} max={150} step={5}
-                onChange={value => { scale.value = value; }} width={200} height={16} anchor={{ point: "BOTTOM", y: 34 }} />
-            <select label="Direction" value={direction} onChange={value => { direction.value = value; }}
-                width={200} height={28} anchor={{ point: "BOTTOM" }}>
+        <div className={styles.group}>
+            <input type="checkbox" className={styles.toggle} label="Show preview" checked={enabled}
+                onChange={value => { enabled.value = value; }} />
+            <input className={styles.field} label="Panel name" value={title} disabled={disabled}
+                onChange={value => { title.value = value; }} />
+            <input type="range" className={styles.field} label="Scale" value={scale} disabled={disabled}
+                min={50} max={150} step={5} onChange={value => { scale.value = value; }} />
+            <select className={styles.field} label="Direction" value={direction} disabled={disabled}
+                onChange={value => { direction.value = value; }}>
                 <option value="left">Left</option>
                 <option value="right">Right</option>
             </select>
-        </box>
+            <span className={styles.summary} shown={enabled} value={summary} />
+        </div>
     );
-}
-
-export function IntrinsicPropExamples() {
-    // @ts-expect-error Checkbox state uses checked.
-    const wrongCheckbox = <input type="checkbox" label="Visible" value="yes" />;
-    // @ts-expect-error Slider values are numeric.
-    const wrongRange = <input type="range" label="Scale" value="100" min={50} max={150} />;
-    // @ts-expect-error The callback receives the field value.
-    const wrongText = <input value="" onChange={(_value: number) => {}} />;
-    return <box>{wrongCheckbox}{wrongRange}{wrongText}</box>;
 }

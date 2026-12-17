@@ -64,10 +64,14 @@ function checkFirstRun() {
             writeFileSync(path, code, { flag: "wx" });
         }
     }
-    for (const name of ["stores", "forms"]) {
-        const blocks = [...guide(name).matchAll(/^\*\*`(src\/modules\/greeting\/[\w/.]+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
-        assert.deepEqual(blocks.map(block => block[2]), name === "stores"
-            ? ["ts", "diff", "diff", "tsx", "diff", "diff"] : ["ts", "css", "tsx", "diff", "diff"]);
+    const chapters = {
+        stores: ["ts", "diff", "diff", "tsx", "diff", "diff"],
+        forms: ["ts", "css", "tsx", "diff", "diff"],
+        components: ["css", "tsx", "diff", "diff", "diff", "css", "tsx", "tsx", "css", "tsx"],
+    };
+    for (const [name, kinds] of Object.entries(chapters)) {
+        const blocks = [...guide(name).matchAll(/^\*\*`(src\/(?:\w+\/)+\w+(?:\.\w+)+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
+        assert.deepEqual(blocks.map(block => block[2]), kinds, "Check the file labels in " + name);
         for (const [, file, kind, code] of blocks) {
             const path = join(project, file);
             if (kind === "diff") {
@@ -78,7 +82,9 @@ function checkFirstRun() {
                 const example = join(root, "examples", file.split("/").at(-1));
                 assert.equal(code, readFileSync(example, "utf8").replaceAll("\r", ""), "Keep the Lua-tested example in sync");
             }
-            writeFileSync(path, code, { flag: "wx" });
+            const replaceCounter = name === "components" && file === "src/modules/greeting/ui/AttemptCounter.tsx";
+            if (replaceCounter) assert.ok(source(file).includes("counter.increment()"), "Expected the original counter");
+            writeFileSync(path, code, { flag: replaceCounter ? "w" : "wx" });
         }
     }
     const bindings = guide("reactivity-and-hooks").split("```xml\n")[1].split("```")[0];
@@ -138,6 +144,7 @@ function checkReadme() {
             assert.match(addon, /"Waves: "/, "Home should include the reactive button");
             assert.match(addon, /"Add attempt"/, "Home should include the shared counter");
             assert.match(addon, /"Discard draft"/, "Home should include the linked form");
+            assert.match(addon, /"Review #"/, "Home should include the keyed review buttons");
             const bindings = readFileSync(join(output, "KumiCheck/Bindings.xml"), "utf8");
             assert.ok(bindings.includes("MyAddon_OnBinding") && addon.includes("MyAddon_OnBinding"), "Binding dispatcher");
             const toc = readFileSync(join(output, "KumiCheck_playtime/KumiCheck_playtime.toc"), "utf8");
@@ -148,7 +155,9 @@ function checkReadme() {
             mkdirSync(destination, { recursive: true });
             runNpm(["run", "link", "--", destination, "--dry-run"], project);
         }
-        if (smoke) run("python", ["-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons")]);
+        if (smoke) run("python", [
+            "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"), "--starter-guides",
+        ]);
     }
     if (!smoke) console.log("Skipped README Lua smoke runs. Install Python lupa or set KUMI_PYLIBS.");
 }
@@ -227,7 +236,10 @@ try {
             throw new Error(mode + " starter plugin did not reuse any host module slots");
         }
     }
-    if (hasLupa()) run("python", ["-I", "-X", "utf8", join(root, "tests", "wow-mock", "smoke.py"), join(project, "build", "addons")]);
+    if (hasLupa()) run("python", [
+        "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
+        ...(values.readme ? ["--starter-guides"] : []),
+    ]);
     else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");
     console.log("Starter check passed.");
     if (!values.keep) rmSync(area, { recursive: true, force: true });
