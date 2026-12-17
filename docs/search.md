@@ -1,6 +1,6 @@
 # Find a setting by name or route
 
-Add **Find** to the [settings window](windows-and-pages.md). Searching for `alpha` should take the player to the opacity slider. Searching for `/settings` should offer every indexed field on that page. After the jump, a marker beside the matching label identifies the control. Leaving Settings clears the marker.
+Add **Find** to the [settings window](windows-and-pages.md). Search for `/settings` to open the whole page or choose a specific control. Search for `alpha` to jump straight to the opacity slider. A marker beside the matching label identifies the control until the player leaves Settings.
 
 Start with the [settings grid](styling.md) and its [animated footer](animation.md). The following files belong to the same greeting module. Apply the complete files first, then the small diffs in order.
 
@@ -14,11 +14,12 @@ import { defineStore, ref } from "@kumi/state";
 
 export const settingsIndex = createSearchIndex(
     [
+        { title: "All settings", field: "", path: "/settings", aliases: "preferences" },
         { title: "Greeting", field: "style", path: "/settings", aliases: "tone pirate" },
         { title: "Show panel", field: "showHud", path: "/settings", aliases: "visibility" },
         { title: "Opacity", field: "opacity", path: "/settings", aliases: "alpha transparency" },
     ],
-    { fields: ["title", "path", "aliases"], fuzzy: true, limit: 3 },
+    { fields: ["title", "path", "aliases"], fuzzy: true, limit: 4 },
 );
 
 export const useFinder = defineStore("greetingFinder", () => {
@@ -27,13 +28,15 @@ export const useFinder = defineStore("greetingFinder", () => {
 });
 ```
 
-The field ID is the stable key. The title is the visible search result. Aliases cover vocabulary that differs from the UI. Each record also includes its route so a query can combine a path and a keyword.
+An empty `field` means the destination is the page itself. Each control has a stable field ID. Players see the title and can search by path, title or alias. For example, `/settings alpha` matches the opacity slider.
 
 The index lives outside the component. A direct call to `createSearchIndex` with literal records and options lets the compiler prepare normalized text and trigram postings at build time. Passing runtime data moves preparation to index creation. Index once per data set in either case.
 
 The selection is transient. The first call to `useFinder()` opens a store shared by both pages. It has no provider dependencies and saves nothing across reloads. Keep the input and results local to Find.
 
 ## Search box behavior
+
+Use [`Link`](windows-and-pages.md#the-layout) for a page result. It renders a button and handles navigation within the current window. A field result also needs to set a marker before the page opens, so its button calls `open`. Enter uses the same function for either kind of result.
 
 **`src/modules/greeting/widgets/FindSetting.module.css`**
 
@@ -62,9 +65,10 @@ The selection is transient. The first call to `useFinder()` opens a store shared
 **`src/modules/greeting/widgets/FindSetting.tsx`**
 
 ```tsx
-import { onDeactivated } from "@kumi/router";
+import { Link, onDeactivated } from "@kumi/router";
 import { useSearch } from "@kumi/search";
 import { computed, ref } from "@kumi/state";
+import controls from "@kumi/styles/shared/ui/Controls";
 import { useWindow } from "@kumi/wow";
 import { Button } from "../../../shared/ui/Button";
 import { settingsIndex, useFinder } from "../model/finder.store";
@@ -98,6 +102,19 @@ export function FindSetting() {
         if (match) open(match.path, match.field);
     }
 
+    type Destination = (typeof search.results.value)[number];
+
+    function SearchResult({ row }: { row: Destination }) {
+        if (row.field === "") {
+            return (
+                <Link to={row.path} className={controls.button} ariaLabel={row.title}>
+                    <span className={controls.label} value={row.title} />
+                </Link>
+            );
+        }
+        return <Button label={row.title} onClick={() => open(row.path, row.field)} />;
+    }
+
     return (
         <div className={styles.page}>
             <span className={styles.message} value={hint} />
@@ -112,7 +129,7 @@ export function FindSetting() {
                 maxLetters={48}
             />
             {search.results.value.map((row) => (
-                <Button key={row.field} label={row.title} onClick={() => open(row.path, row.field)} />
+                <SearchResult key={row.path + "#" + row.field} row={row} />
             ))}
         </div>
     );
@@ -121,7 +138,9 @@ export function FindSetting() {
 
 `useSearch` coalesces changes within a frame. Enter calls `flush()` so a fast typist gets a match for the current text even when the frame job has yet to run. The first result starts selected. For arrow navigation, call `move(-1)` or `move(1)` and bind a highlight to `selected`. Moving past the end wraps around.
 
-The button passes the record the player actually clicked. Set the destination before navigating because the page may mount synchronously. A failed navigation clears the marker and displays the reason. On departure, `clear()` cancels a pending query and resets input and results. The explicit empty-string check matters because Lua treats empty text as true.
+The row key combines the route and field ID so controls on different pages can share a name. The page can mount synchronously during `window.navigate()`. Write the field first so the first render shows the marker. If navigation fails, `open` clears the marker and displays the reason.
+
+On departure, `clear()` cancels a pending query and resets input and results. The explicit empty-string checks matter because Lua treats empty text as true.
 
 ## Mark the destination
 
@@ -197,6 +216,7 @@ Run `npm run check` and rebuild. Use the default 460 px window for the five tabs
 | --- | --- |
 | Type `alpha` and press Enter immediately | Settings opens at the grid with `> Opacity` beside the slider. |
 | Open Home, then Settings | The marker has cleared. |
+| Return to Find, type `/settings` and click **All settings** | The link opens Settings with no field marked. |
 | Return to Find and type `unmatched` | Find starts empty, then shows **No matches**. |
 | Type `/settings visibilty` and click **Show panel** | A spelling correction finds the switch. Its value stays unchanged. |
 
