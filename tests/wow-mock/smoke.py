@@ -17,6 +17,7 @@ parser.add_argument("--reload", action="store_true")
 parser.add_argument("--slash", help="Toggle the main window twice, waiting for each transition")
 parser.add_argument("--starter-guides", action="store_true", help="Exercise the assembled starter guides")
 parser.add_argument("--without-playtime", action="store_true", help="Simulate reloading the starter with Playtime disabled")
+parser.add_argument("--starter-hud", action="store_true", help="Exercise launcher and combat HUD in the starter")
 args = parser.parse_args()
 addons, mocks = args.addons, Path(__file__).parent
 frames = args.frames
@@ -35,6 +36,9 @@ lua.execute("""
     function KUMI_LOGIN() loggedIn = true end
     SlashCmdList = SlashCmdList or {}
 """)
+
+if args.starter_hud:
+    lua.execute(read(mocks / "starter-aura.lua"))
 
 def toc(folder):
     lines = read(folder / (folder.name + ".toc")).splitlines()
@@ -96,7 +100,7 @@ end""")
 pump(frames)
 print("pumped " + str(frames) + " frames")
 if args.starter_guides:
-    lua.execute(read(mocks / "starter-guides.lua"), pump, args.without_playtime)
+    lua.execute(read(mocks / "starter-guides.lua"), pump, args.without_playtime, args.starter_hud)
 if args.slash:
     key = "KUMI_" + args.slash.lstrip("/").replace("-", "_").upper()
     handler = lua.globals().SlashCmdList[key]
