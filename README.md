@@ -1,4 +1,4 @@
-![Kumi — World of Warcraft Addon SDK. TypeScript to Lua 5.1](docs/assets/kumi-terminal.svg)
+![Kumi — World of Warcraft Addon SDK. TypeScript to Lua 5.1](docs/assets/kumi-prompt.gif)
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
