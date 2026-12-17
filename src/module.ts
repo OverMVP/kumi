@@ -227,12 +227,12 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
                     if (!opened.ok) return opened;
                 }
                 if (ui === undefined) return ok(undefined);
-                if (!hasReplacements) return mountModuleUi(id, ui, owning.value);
+                if (!hasReplacements) return mountModuleUi(id, ui, owning.value, inject);
                 if (lifecycle !== undefined) {
-                    lifecycle.add({ enable: active => mountModuleUi(id, ui, active) });
+                    lifecycle.add({ enable: active => mountModuleUi(id, ui, active, inject) });
                     return ok(undefined);
                 }
-                return mountModuleUi(id, ui, owning.value.fork());
+                return mountModuleUi(id, ui, owning.value.fork(), inject);
             };
             const services = resolveProviders(id, declarations.map(provider => createServiceProvider(provider)), exports, imported,
                 hostInputs(resolve, scope), scope, lifecycle, ready);
