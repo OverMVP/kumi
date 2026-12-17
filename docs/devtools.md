@@ -1,39 +1,41 @@
 # Development tools
 
-### Combat work in a development trace
-
-`devTrace.traceOn` starts attribution for UNIT_HEALTH, UNIT_POWER_UPDATE, UNIT_AURA, PLAYER_TARGET_CHANGED and ACTIONBAR_UPDATE_COOLDOWN. Persist `devTrace.work()` before calling `traceOff`, or pass `work: devTrace.work` to `createSessionTrace`. The optional `work` field has one delimited row per observed event.
-
-`event | deliveries | listeners | computed evaluations | effects | binding reads | applied bindings | layouts | geometry writes`
-
-Counters accumulate from the start of recording. A coalesced job belongs to the first event that queued it. The scheduler carries attribution through deferred effects and layout jobs and forgets cancelled work. Two health events may produce one binding write. A binding can invoke several client methods, and direct client calls outside bindings are outside this count. No payloads or unit identities are recorded. The release compiler removes the guarded calls.
-
-`@kumi/devtools` records what an addon does frame by frame: scheduler jobs, game events, hitches and the Lua heap. It is a development tool. Import it from the addon's `devEntry` and from nothing the release build reaches, so the release Lua bundle carries none of it (see [Development entry](configuration.md#development-entry)). The package has no interface: an addon draws its own HUD and page over the numbers it returns.
+Use `@kumi/devtools` to measure a particular interaction. Start with one action such as changing the target. Record the event, the work it queued and the resulting frame. A long frame alone cannot identify the cause.
 
 ## Wire it into the development entry
 
-`devTrace` wraps the frame driver and the event dispatcher, so it has to be in place before the addon starts. The development entry passes the timing hooks to `startAddon`:
+Replace the starter's development entry. Keep `src/app/main.ts` unchanged. The two files are alternative entry points. Importing `./main` here as well would start a second addon. Keep the same module and theme in both.
+
+**`src/app/main.dev.ts`**
 
 ```ts
-// src/app/main.dev.ts
 import { devTrace } from "@kumi/devtools";
 import { startAddon } from "@kumi/wow";
 import { AppModule } from "./app.module";
+import { theme } from "./theme";
 
 devTrace.beginStartup();
-const addon = devTrace.measureStartup("Kumi runtime", () => startAddon(AppModule, {
-    diagnostics: devTrace,
-    prepare: ({ events, scope }) => {
-        devTrace.connect(events);
-        scope.onDispose(devTrace.stop);
-    },
-}));
-if (!addon.ok) devTrace.stop();
+export const addon = devTrace.measureStartup("Starter registration", () =>
+    startAddon(AppModule, { theme, diagnostics: devTrace }),
+);
+devTrace.stop();
+export const sample = devTrace.summarize(true);
 ```
 
-`measureStartup(label, run)` times a phase of the addon's own startup and returns what `run` returns, so an addon can wrap each phase it wants in the startup report. `connect(events)` gives `devTrace` the addon's event dispatcher.
+This measures synchronous registration. `sample.startup?.[0]` holds the phase label and `durationMs` for a development report. A successful registration can still be waiting for login. This sample stops immediately and does not include that wait, initial layout or rendering. It does not open a window or persist a trace.
 
-While nothing records, the wrapped driver and the event timing do no work: the timers are off until a trace, a capture or a live monitor asks for them.
+Build the same target in both modes. The phase label belongs in the development Lua only. See [development entry](configuration.md#development-entry).
+
+**`Terminal`**
+
+```sh
+npm run build -- --target forever --mode dev
+npm run build -- --target forever --mode release
+```
+
+### Record beyond registration
+
+For a longer recording, connect `devTrace.connect(events)` in the startup `prepare` callback. Pair `beginStartup()` or `start()` with `stop()`. A separate `traceOn(timeline)` session needs its own `traceOff()`. Take the work snapshot first. Register cleanup on the addon owner and stop on failed startup. See [the trace implementation](../devtools/timing-trace.ts) and [the session test](../tests/lua/devtools-session-trace.ts).
 
 ## What it records
 
@@ -44,19 +46,34 @@ While nothing records, the wrapped driver and the event timing do no work: the t
 | `createSessionTrace(hooks)` | Keeps a long session: one row per second (merged in pairs when it grows), the worst hitches with what ran inside each, and a histogram. Stop it and take a `TraceSnapshot` and a text report. Pass `totals: timeline.totals` in the hooks to add the cost tables below. |
 | `timeline.totals(kind, limit)` | What every job (`"job"`) and every measured event (`"event"`) cost over the whole recording, costliest first, as `label\|runs\|totalMs\|maxMs\|combatMs`. A span keeps only recent work and skips anything under a tenth of a millisecond; the totals count every run, so they show where the time goes between hitches. |
 | `devTrace.traceOn(timeline)` and `traceOff()` | Feed the timeline from the driver and the event dispatcher. |
-| `createFrameCapture`, `formatFrameReport`, `createLiveWork` | The older capture and live monitor: spikes with their context, and the cost of each job and event over a short span. |
+| `createFrameCapture`, `formatFrameReport`, `createLiveWork` | Short captures and live monitoring of spikes with their context, and the cost of each job and event over a short span. |
 
-The client profiler and the clocks are in `@kumi/wow`: `readClientFrameCosts(addon, plugins)` for the application, all addons, the named addon with its plugins and the costliest addons, `readLiveAddonCpu`, `readPreciseTimeMs`, `readLuaHeapKib` and `observeFrameDurations`. They return nothing while the client's profiler is off.
+The [profiler adapter](../wow/profiler.ts) exposes several independent sources. `readClientFrameCosts` and `readLiveAddonCpu` depend on the client profiler. `readPreciseTimeMs()` reads the game clock and `readLuaHeapKib()` samples the Lua heap. `observeFrameDurations` samples elapsed time on the host frame. The latter three remain usable with profiling disabled. Heap growth includes other addons and garbage collection.
+
+### Combat work in a development trace
+
+`devTrace.traceOn` starts attribution for UNIT_HEALTH, UNIT_POWER_UPDATE, UNIT_AURA, PLAYER_TARGET_CHANGED and ACTIONBAR_UPDATE_COOLDOWN. Persist `devTrace.work()` before calling `traceOff`, or pass `work: devTrace.work` to `createSessionTrace`. The optional `work` field has one delimited row per observed event.
+
+`event | deliveries | listeners | computed evaluations | effects | binding reads | applied bindings | layouts | geometry writes`
+
+Counters accumulate from the start of recording. A coalesced job belongs to the first event that queued it. The scheduler carries attribution through deferred effects and layout jobs and forgets cancelled work. Two health events may produce one binding write. A binding can invoke several client methods, and direct client calls outside bindings are outside this count. No payloads or unit identities are recorded. The release compiler removes the guarded calls.
 
 ## Marks and gauges
 
-Modules that a trace should explain leave marks and gauges through `@kumi/wow`. Both cost one comparison while nothing records, so they stay in release code.
+During component or store setup, register a gauge for a value you already maintain. Use a fixed label and release it with its owner.
+
+**`src/modules/target/model/diagnostics.ts`**
 
 ```ts
-import { devMark, registerDevGauge } from "@kumi/wow";
+import { devBuild } from "@kumi/core";
+import { devMark, onCleanup, registerDevGauge } from "@kumi/wow";
 
-devMark("damage-meter", "panel mounted", windowId);
-scope.onDispose(registerDevGauge("nameplates", "plates", () => shown.value));
+export function useTargetDiagnostics(visible: (this: void) => boolean) {
+    if (devBuild) {
+        devMark("target", "mounted");
+        onCleanup(registerDevGauge("target", "visible", () => (visible() ? 1 : 0)));
+    }
+}
 ```
 
 `devMark(source, label, first?, second?)` takes its values as arguments, so a call builds no string while no trace records. `registerDevGauge` registers a number that a session reads once per second. `setDevMarkSink` installs the sink that turns marks into spans: the addon's trace store sets it while a trace runs.

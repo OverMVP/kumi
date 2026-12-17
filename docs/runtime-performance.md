@@ -1,5 +1,7 @@
 # Runtime performance
 
+For a settings button that opens a list, load the list when needed. For a backpack that receives multiple notifications per operation, queue a single read. For raid frames, batch pending changes by member. Pick the smallest mechanism that preserves the required timing.
+
 For a code review checklist and worked examples, start with [allocation best practices](best-practices.md).
 
 ## Initial HUD paint
@@ -13,6 +15,8 @@ Remaining work resumes on the regular frame driver. Later zone changes use norma
 
 This is an internal scheduling step. Timers, explicit `nextTick` callbacks and application frame jobs
 stay asynchronous. Immediate startup and externally provided event dispatchers retain their own timing.
+
+The limits above are defaults in the [scheduler](../src/frame-scheduler.ts). A long synchronous callback can exceed them. Profile a real login separately from a later zone change.
 
 ## Frame jobs
 
@@ -36,35 +40,31 @@ The frame job handle exposes these methods.
 
 Use a stable callback that reads the latest state. Return a failure to report a problem through the scheduler. Returning `true` requests another step. Disposing the scope releases queued and idle entries and prevents future scheduling. A job that queues itself while running can create a replacement entry. Frequent cancellation also forfeits reuse.
 
-Native layout roots retain their layout and repair jobs. Each root reuses a workspace for boxes and measured geometry, discards surplus nodes after a smaller solve and releases references to native measurement callbacks. The public `solveLayout` still returns an independent result. Reusing the workspace trades a higher steady memory footprint for less garbage on repeated solves.
+## Reading a container
 
-Grid roots reuse cell records, track sizes and offsets. The compiled track definitions stay read-only, so two instances of the same class can have different widths. Ordinary row-major grids skip collision checks. Explicit positioning and row spans need additional checks for occupied cells.
+A backpack can receive several changes before the next paint. Copy [backpack.ts](../examples/backpack.ts) into `src/modules/inventory/services/backpack.ts`. Add the following hook to the model. Call it during setup with a function that updates the inventory view.
 
-A change inside one visible flow container with fixed numeric width and height can reuse its last assigned box. A separate workspace is created on the first local solve. For example, changing an icon inside a fixed-size tile leaves text in neighboring tiles unmeasured. Changing the tile's own size invalidates its parent. Changes across multiple boundaries, display scale changes and recovery after a failed layout can trigger a full root solve. Use content-sized containers wherever the outer size must follow the children.
-
-## Preparing repeated views
-
-Create one queue in the scope that owns the pool. Hand its schedule function to all the lists in that pool.
+**`src/modules/inventory/model/inventory.ts`**
 
 ```ts
-import { createPreparationQueue, currentScope } from "@kumi/core";
-import { useCombat, useEvent } from "@kumi/wow";
+import { useEvent, type BagContainer } from "@kumi/wow";
+import type { Failure } from "@kumi/core";
+import { useBackpack } from "../services/backpack";
 
-const combat = useCombat();
-const rows = createPreparationQueue(currentScope(), {
-    label: "Prepare raid rows",
-    blocked: () => combat.value,
-    limit: 6,
-});
-useEvent("PLAYER_REGEN_ENABLED", rows.resume);
-// Pass scheduleInitialization: rows.schedule to useAuraList.
+export function useInventory(paint: (this: void, bag?: BagContainer) => void | Failure) {
+    const refresh = useBackpack(paint);
+    useEvent("BAG_UPDATE_DELAYED", refresh.schedule);
+    refresh.schedule();
+}
 ```
 
-The default limit is one distinct step per scheduler pass. The deadline can stop a pass sooner. Returning `true` keeps a step for the next pass. Scheduling the same function twice shares one entry. Use its cancellation callback to retire it. `cancel()` clears the queue and `pending()` counts outstanding entries. Scope disposal cancels everything.
+Keep one prior snapshot per bag ID. [The backpack example](../examples/backpack.ts) passes it to `readBagContainerDelta` and uses identity to skip painting. The function still checks every live slot, including quest, lock, filter and new-item flags. When only bag metadata changes, the slots array can be shared. A different container ID starts a fresh snapshot. Treat snapshots and slots as immutable.
 
-Use `active` to reject registrations while a feature is inactive. Use `blocked` to retain pending work without polling. Call `resume()` after the blocker clears. The queue checks both conditions between steps. Keep the actual protected operations guarded too. One synchronous step can exceed the remaining time.
+An unavailable container returns a successful `undefined`. An inaccessible slot has kind `"unavailable"`. Revalidate a live slot before an operation with `readBagSlot`. Cooldowns change independently and remain available through `readBagSlotCooldown`.
 
-By default work runs in registration order. For pooled plates, `prioritizeLive: true` selects visible primary work, then visible optional work, then spare slots using the two getters passed to `schedule`. Enable `warmup` only for work that may use spare startup passes.
+The example commits the snapshot after a successful paint. If the callback returns a `Failure`, the job reports it and retains the previous snapshot. A subsequent request retries the paint. There is no automatic retry loop. [The Lua fixture](../tests/lua/bag-containers.ts) covers repeated requests, cancellation, failure, unchanged items and disposal.
+
+For archive writes see [incremental saves](stores.md#incremental-saves). For a plain readable Lua record, `forEachRecordEntry` from `@kumi/wow` traverses raw key/value pairs without building a key list. Order is unspecified. Do not insert keys during traversal. Use a snapshot if callbacks need to mutate the key set.
 
 ## Sharing the frame budget
 
@@ -73,32 +73,46 @@ Set `frameLimits` once at startup. The default time budget is 2 ms in combat and
 `maxItems` caps the number of records processed by a batch. Both limits are cooperative.
 The scheduler can yield between units. It cannot interrupt a native call already running.
 
+The following policies describe two owners. The raid queue combines a range refresh with any pending health refresh for the same slot. Increment the revision when the slot changes owner.
+
+**`src/modules/raid/model/health.ts`**
+
 ```ts
-import { defineScheduling, scheduleStore } from "@kumi/core"
+import { defineScheduling } from "@kumi/core";
+import { useFrameBatch } from "@kumi/state";
 
 export const hud = defineScheduling({
     raid: { weight: 3, work: { health: { priority: "urgent", targetMs: 16, maxItems: 12 } } },
     plates: { weight: 2, work: { health: { priority: "urgent", targetMs: 33, maxItems: 12 } } },
-})
+});
+
+interface Member {
+    revision: number;
+    refreshHealth(this: void, includeRange: boolean): void;
+}
+
+export function useHealthUpdates() {
+    return useFrameBatch<Member, { range: boolean }, boolean>(hud.raid.work.health, {
+        label: "Raid health",
+        revision: (member) => member.revision,
+        create: () => ({ range: false }),
+        merge: (flags, range, fresh) => {
+            flags.range = fresh ? range : flags.range || range;
+        },
+        apply: (member, flags) => {
+            member.refreshHealth(flags.range);
+        },
+    });
+}
 ```
 
-In `@Module`, use `scheduling: hud.plates` for the whole module. For a module containing both
+In `@Module`, use `scheduling: hud.plates` for the whole module. Import `scheduleStore` from `@kumi/core`. For a module containing both
 gameplay and settings, declare all stores as usual and set
 `scheduling: { stores: [scheduleStore(useRaidFrames, hud.raid)] }`. Assign `scheduling: hud.raid`
 to the separate HUD module. Scopes inherit their owner's policy. Reading an imported store
 keeps the original owner's policy. An unconfigured module keeps its existing scheduling.
 
-Use `useFrameBatch` from `@kumi/state` during component or store setup for a bounded set of slots.
-
-```ts
-const updates = useFrameBatch<Member, { range: boolean }, boolean>(hud.raid.work.health, {
-    label: "Raid health",
-    revision: member => member.owner.value,
-    create: () => ({ range: false }),
-    merge: (flags, range, fresh) => { flags.range = fresh ? range : flags.range || range },
-    apply: (member, flags) => { member.refreshHealth(flags.range) },
-})
-```
+Create `const updates = useHealthUpdates()` once during setup.
 
 Call `updates.request(member, false)` on a health change and `updates.request(member, true)` on a
 maximum change. Both requests share one slot record. Changing the revision invalidates pending
@@ -115,43 +129,27 @@ Weights divide available time among competing owners in the same foreground lane
 With weights 3 and 2 and 2 ms available, the first share is about 1.2 ms for raid or 0.8 ms for plates.
 Unused time stays available to subsequent jobs. A callback must yield between items to respect its share.
 
-## Reading a container
+## Preparing repeated views
 
-Keep one prior snapshot per bag ID. [The backpack example](../examples/backpack.ts) passes it to `readBagContainerDelta` and uses identity to skip painting. The function still checks every live slot, including quest, lock, filter and new-item flags. When only bag metadata changes, the slots array can be shared. A different container ID starts a fresh snapshot. Treat snapshots and slots as immutable.
+A large pool can prepare slots over multiple frames. Share the preparation queue across slots with the same lifetime. See [the queue](../src/preparation-queue.ts) for the adapter contract.
 
-An unavailable container returns a successful `undefined`. An inaccessible slot has kind `"unavailable"`. Revalidate a live slot before an operation with `readBagSlot`. Cooldowns change independently and remain available through `readBagSlotCooldown`.
+The default limit is one distinct step per scheduler pass. The deadline can stop a pass sooner. Returning `true` keeps a step for the next pass. Scheduling the same function twice shares one entry. Use its cancellation callback to retire it. `cancel()` clears the queue and `pending()` counts outstanding entries. Scope disposal cancels everything.
 
-For archive writes see [incremental saves](stores.md#incremental-saves). For a plain readable Lua record, `forEachRecordEntry` from `@kumi/wow` traverses raw key/value pairs without building a key list. Order is unspecified. Do not insert keys during traversal. Use a snapshot if callbacks need to mutate the key set.
+Use `active` to reject registrations while a feature is inactive. Use `blocked` to retain pending work without polling. Call `resume()` after the blocker clears. The queue checks both conditions between steps. Keep the actual protected operations guarded too. One synchronous step can exceed the remaining time.
 
-```ts
-import { forEachRecordEntry } from "@kumi/wow";
+By default work runs in registration order. For pooled plates, `prioritizeLive: true` selects visible primary work, then visible optional work, then spare slots using the two getters passed to `schedule`. Enable `warmup` only for work that may use spare startup passes.
 
-export function pinnedCount(pins: Record<number, boolean>) {
-    let count = 0;
-    forEachRecordEntry(pins, (_slot, pinned) => {
-        if (pinned) count++;
-    });
-    return count;
-}
-```
+## Layout work
+
+Native layout roots retain their layout and repair jobs. Each root reuses a workspace for boxes and measured geometry, discards surplus nodes after a smaller solve and releases references to native measurement callbacks. The public `solveLayout` still returns an independent result. Reusing the workspace trades a higher steady memory footprint for less garbage on repeated solves.
+
+Grid roots reuse cell records, track sizes and offsets. The compiled track definitions stay read-only, so two instances of the same class can have different widths. Ordinary row-major grids skip collision checks. Explicit positioning and row spans need additional checks for occupied cells.
+
+A change inside one visible flow container with fixed numeric width and height can reuse its last assigned box. A separate workspace is created on the first local solve. For example, changing an icon inside a fixed-size tile leaves text in neighboring tiles unmeasured. Changing the tile's own size invalidates its parent. Changes across multiple boundaries, display scale changes and recovery after a failed layout can trigger a full root solve. Use content-sized containers wherever the outer size must follow the children.
 
 ## Native window updates
 
 Use `createNativeSkinUpdates` with the scope that owns the skin. The controller batches requests by phase. A hover calls `updateAppearance()`, a caption change calls `updateContent()` and a resize calls `updateLayout()`. Use `updateAll()` for initial presentation.
-
-```ts
-import type { Lifetime } from "@kumi/core";
-import { createNativeSkinUpdates, type Frame, type NativeWindowSkin, type NativeSkinSurface } from "@kumi/wow";
-
-export function panelUpdates(scope: Lifetime, skin: NativeWindowSkin, panel: Frame,
-    surface: NativeSkinSurface, title: (this: void) => string) {
-    return createNativeSkinUpdates(scope, skin, {
-        layout: ui => ui.place(panel, { width: 420, height: 560, managedPanel: "deferReflow" }),
-        content: ui => ui.caption(panel, title(), {}),
-        appearance: ui => ui.panel(panel, surface),
-    });
-}
-```
 
 The factory returns a `Result`. Each pass returns `Result<boolean>`. A failed or incomplete pass stays eligible for `retry()` after the underlying condition changes. Other passes can still run. A hover leaves deferred geometry alone. Call `flush()` for synchronous execution. For managed panels, request the layout pass again after combat if the panel needs a final native reflow. The skin still owns restoration and validates live geometry before skipping a repeated placement.
 
@@ -166,3 +164,5 @@ Stable event and script subscriptions reuse the current listener snapshot. Chang
 From the SDK checkout, run `npm run test:performance` with Node, Cargo and Lua 5.1 or Python with lupa. The runner compiles the fixtures, checks a direct vararg forwarding call in generated Lua and verifies a warning and a compilation error for the [allocation annotations](rules.md#lua-allocation-diagnostics).
 
 The fixtures warm the operation, collect garbage and temporarily pause the collector to inspect allocation deltas. They cover hot paths with stable inputs, native mocks and specific layout sizes. Separate tests check identity, cleanup, rollback and changing inputs. These tests track Lua allocation regressions. Real frame time also depends on native calls, rendering, event frequency and other addons.
+
+Run `node scripts/lua-tests.mjs --require-lua tests/lua/frame-budget.ts tests/lua/bag-containers.ts tests/lua/devtools-session-trace.ts` for the scheduler, backpack and session tests. The scheduler uses a synthetic clock. Its weights and deadlines exercise queue order and cancellation. See [development tools](devtools.md) for recording the same interaction in game.
