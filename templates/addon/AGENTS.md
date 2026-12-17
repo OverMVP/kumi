@@ -9,7 +9,7 @@ This addon is written with Kumi: TypeScript and TSX compiled to Lua 5.1 for Worl
   - `<feature>.module.ts`: the `@Module` manifest and the feature's public API. Other features import only this file.
   - `api/`: one small function per WoW call, plain values in and out. The only place that uses `api`, `readableApi` or game globals.
   - `services/`: `@Injectable` classes with the logic. They call `api/`.
-  - `model/`: stores (`defineStore`). Actions call services, which they get with `inject` during setup.
+  - `model/`: use a hook to capture a service during module UI setup. Use a registered store for shared state. Call `inject` during setup and use the captured service in handlers.
   - `ui/`: components. `widgets/`: screens built from components (HUD views, page contents).
 - `src/shared`: reusable code that knows nothing about the addon's features: `ui/` controls, `styles/` tokens, `lib/` helpers, `api/` art and fonts.
 
@@ -24,7 +24,7 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 - Cut a frame job that can run for several milliseconds into tasks with `createFramePass`, so it yields to the frame budget.
 - Lists in JSX: `{items.value.map(item => <Row key={item.id} ... />)}` over a ref, so the list updates.
 - A ref compares by identity, so a source that rebuilds an array or a record on every change notifies its readers each time, and a keyed row whose root holds a `ref` or `nodeRef` mounts again. Give such a source a content comparison: `deepRef`, `structuralEquals`, `followRef(read, { equals })` or `computed(read, { equals })` from `@kumi/state` and `@kumi/wow`. Bind a control to a plain value with `followRef(read)`, since a computed value hands out a `Result`. Keep native frames and regions in `ref` or `shallowRef`. Read no ref while a component is set up inside a keyed `.map`: tell a ref from other values with `isRef`, not `"value" in x`.
-- Stores: `ref` for state, `readonly(ref)` for state only actions change, `computed` for derived state, functions for actions. Save fields with `persist: { pick: [...] }`. Change several saved fields with `batch`. Every `useX()` returns the same store.
+- Stores: `ref` for state, `readonly(ref)` for state only actions change, `computed` for derived state, functions for actions. Save fields with `persist: { pick: [...] }`. Change several saved fields with `batch`. Calls to the same store factory share an instance in the addon.
 - A store used by several features lives in the feature that owns its data. Other features import that feature's module.
 - Import adjacent styles directly, for example `./Loot.module.css`. Define shared CSS variables in `src/shared/styles/tokens.css` and reference them with `var(--…)`.
 - Compose focused JSX components and use their CSS modules for flow, alignment, spacing, and visual sizing. Use CSS variables for settings-driven dimensions and CSS insets for overlays within an owned container. Use `-kumi-anchor: top-right -8px 6px` for a parent-relative point. CSS Y grows downwards. Bind configurable points and offsets through CSS variables. Use `anchor` for native frame relationships, secure input geometry, and placement driven by the client.

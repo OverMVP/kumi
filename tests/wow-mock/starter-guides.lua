@@ -44,6 +44,8 @@ end
 
 SlashCmdList.KUMI_KUMICHECK("")
 pump(30)
+click("Preview greeting")
+assert(find(UIParent, "Ahoy, Tester! Press Wave to wave at everyone nearby."), "File route hook uses the imported service on click")
 assert(not find(UIParent, "Counter name"), "Settings should start collapsed")
 click("Counter settings")
 local input = assert(find(UIParent, "Attempts"), "Missing counter name input")

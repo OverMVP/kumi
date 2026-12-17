@@ -11,7 +11,44 @@ The starter shows a greeting on **Home** and on the HUD. Both displays need the 
 
 The [starter's ESLint rule](../templates/addon/config/eslint/architecture/module-boundaries.rule.ts) keeps runtime imports from a feature's `services/` out of its `ui/` and `widgets/`. A component can still use `import type { GreetingStyle } from "../services/greeting.service"`. For a pure formatter, export a function from a utility file and use it directly.
 
-Service injection has a separate runtime requirement. Kumi resolves `inject(GreetingService)` during setup of a [store](stores.md) listed in the module's `stores`. Capture the service there. Calling `inject` during component setup or in a click handler fails even if you change the lint rule.
+## Use a service in a model hook
+
+The preview button can show a sample greeting without changing the saved style or the wave count. Capture the service once when the component calls the hook. The click handler can then ask for the current player without opening a store.
+
+**`src/modules/greeting/model/useGreetingPreview.ts`**
+
+```ts
+import { inject } from "@kumi/state";
+import { GreetingService } from "../services/greeting.service";
+
+export function useGreetingPreview() {
+    const greetings = inject(GreetingService);
+    return () => greetings.message("pirate", greetings.player(), 0);
+}
+```
+
+**`src/modules/greeting/ui/GreetingPreview.tsx`**
+
+```tsx
+import { ref } from "@kumi/state";
+import { Button } from "../../../shared/ui/Button";
+import { useGreetingPreview } from "../model/useGreetingPreview";
+
+export function GreetingPreview() {
+    const preview = useGreetingPreview();
+    const label = ref("Preview greeting");
+    function show() {
+        label.value = preview();
+    }
+    return <Button label={label} onClick={show} />;
+}
+```
+
+Render `<GreetingPreview />` in `GreetingOverview.tsx`. Home is a file route, so the module that owns the window must import `GreetingModule`, which exports `GreetingService`. The starter already does this.
+
+Kumi resolves services from the module that declared a HUD view, module page or extension. File routes and the window layout use the window module. A hook can access that owner's providers and services exported by its imports. A component's directory has no effect on provider lookup.
+
+Call the hook synchronously during setup. In later clicks, timers and events, use the captured operation. The starter checks direct `inject()` calls in `ui/` and `widgets/`. For shared state such as the wave count, keep using a [registered store](stores.md).
 
 ## A module
 

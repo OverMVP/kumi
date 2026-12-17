@@ -1,4 +1,5 @@
 import { currentScope } from "../src/reactive-scope";
+import { currentServices, runModuleSetup } from "../src/service-context";
 import type { UIElement } from "../src/elements";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
@@ -37,6 +38,8 @@ export function attachView(this: void, owner: RuntimeScope | "addon", parent: Fr
 export function useAttachedView(this: void, render: (this: void) => UIElement, options?: AttachmentOptions) {
     const owner = currentScope();
     if (owner === undefined) throw new Error("useAttachedView requires an active lifetime");
+    const resolve = currentServices();
+    const setup = resolve === undefined ? render : () => runModuleSetup(owner, resolve, render);
     let host: FrameParent | undefined;
     let current: AttachedView | undefined;
     return (parent: FrameParent): Result<Frame> => {
@@ -45,7 +48,7 @@ export function useAttachedView(this: void, render: (this: void) => UIElement, o
         const released = current?.dispose();
         current = undefined;
         if (released?.ok === false) return released;
-        const next = attachView(owner, parent, render, options);
+        const next = attachView(owner, parent, setup, options);
         if (!next.ok) return next;
         host = parent;
         current = next.value;
