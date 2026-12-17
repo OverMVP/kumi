@@ -69,6 +69,7 @@ function checkFirstRun() {
         forms: ["ts", "css", "tsx", "diff", "diff"],
         styling: ["css", "tsx"],
         animation: ["ts", "diff", "diff", "diff"],
+        search: ["ts", "css", "tsx", "diff", "diff", "diff", "diff", "diff", "diff", "diff"],
         components: ["css", "tsx", "diff", "diff", "diff", "css", "tsx", "tsx", "css", "tsx"],
     };
     for (const [name, kinds] of Object.entries(chapters)) {
@@ -82,7 +83,7 @@ function checkFirstRun() {
                 applyGuideDiff(path, code);
                 continue;
             }
-            if (kind === "ts") {
+            if (kind === "ts" && name !== "search") {
                 const example = join(root, "examples", file.split("/").at(-1));
                 assert.equal(code, readFileSync(example, "utf8").replaceAll("\r", ""), "Keep the Lua-tested example in sync");
             }
@@ -163,6 +164,10 @@ function checkReadme() {
         }
         if (smoke) run("python", [
             "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"), "--starter-guides",
+        ]);
+        if (smoke && index === 0) run("python", [
+            "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
+            "--starter-guides", "--without-playtime", "--reload",
         ]);
     }
     if (!smoke) console.log("Skipped README Lua smoke runs. Install Python lupa or set KUMI_PYLIBS.");

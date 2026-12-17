@@ -1,5 +1,5 @@
 -- Run against the starter assembled from the guides by check-starter.mjs.
-local pump = ...
+local pump, withoutPlaytime = ...
 local function find(node, text)
     if not node:IsShown() then return end
     if node._text == text then return node end
@@ -140,6 +140,70 @@ assert(indicator._groups[1] == pulse and pulse:IsPlaying(), "Reuse the indicator
 click("Home")
 assert(not pulse:IsPlaying(), "Stop the indicator when leaving Settings")
 print("Starter settings: grid, resize, editing, reset and motion passed")
+
+click("Find")
+local message = assert(find(UIParent, "Find a greeting setting"))
+local query = message:GetParent():GetChildren()
+assert(query._kind == "EditBox", "Missing Find input")
+local function typeQuery(text)
+    query._text = text
+    query:_Fire("OnTextChanged", true)
+end
+typeQuery("alpha")
+query:_Fire("OnEnterPressed")
+pump(15)
+assert(find(UIParent, "> Opacity · 100%"), "Enter should flush the pending alias query")
+click("Home")
+click("Settings")
+assert(find(UIParent, "Opacity · 100%"), "Do not retain a stale marker on re-entry")
+click("Find")
+assert(query:GetText() == "", "Leaving Find must clear the query")
+typeQuery("unmatched")
+pump(10)
+assert(find(UIParent, "No matches"), "Report an empty search")
+typeQuery("/settings visibilty")
+pump(10)
+click("Show panel")
+assert(find(UIParent, "> Show panel"), "Navigate to the matching field")
+click("Home")
+print("Starter search: pending Enter, re-entry, empty results and fuzzy route passed")
+
+click("Plugins")
+if withoutPlaytime then
+    assert(find(UIParent, "Off · Shows how long you have played this session"), "Playtime should be disabled")
+    click("Home")
+    assert(not find(UIParent, "Playtime") and not find(UIParent, "Session time"), "Disabled plugin left a tab")
+    SlashCmdList.KUMI_KUMICHECK("")
+    pump(30)
+    print("Starter plugins: clean reload without Playtime passed")
+    return
+end
+local text = assert(find(UIParent, "Running · Shows how long you have played this session"))
+local _, enable = text:GetParent():GetParent():GetChildren()
+local changed, restored, saves = nil, nil, 0
+C_AddOns.DisableAddOn = function(addon) changed = addon end
+C_AddOns.EnableAddOn = function(addon) restored = addon end
+C_AddOns.SaveAddOns = function() saves = saves + 1 end
+enable:Click()
+pump(10)
+assert(changed == "KumiCheck_playtime" and saves == 1, "Save the selected plugin")
+assert(find(UIParent, "Reload UI"), "Offer a reload after disabling a running plugin")
+local function playtimeTab()
+    -- The incremental build check renames the tab.
+    return find(UIParent, "Session time") and "Session time" or "Playtime"
+end
+click("Home")
+click(playtimeTab())
+assert(find(UIParent, "This session"), "A running plugin stays available until reload")
+click("Plugins")
+local running = assert(find(UIParent, "Running · Shows how long you have played this session"))
+local _, restore = running:GetParent():GetParent():GetChildren()
+restore:Click()
+pump(10)
+assert(restored == "KumiCheck_playtime" and saves == 2, "Re-enable Playtime")
+assert(not find(UIParent, "Reload UI"), "No pending reload after restoring the original selection")
+click("Home")
+print("Starter plugins: disable, re-entry and undo passed")
 SlashCmdList.KUMI_KUMICHECK("")
 pump(30)
 print("Starter components: draft, disclosure, keyed reorder, visibility and removal passed")
