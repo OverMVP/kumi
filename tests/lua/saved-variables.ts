@@ -34,6 +34,9 @@ check(!early.ok && early.reason.includes("not loaded yet"), "Reading before logi
 setLoggedIn(true);
 check(saveCharacter("demo", { slots: { 1: true, 30: true } }).ok, "The archive example writes a character");
 loadstring("assert(MyAddonDB.bags.records.demo.slots[30] == true)")();
+check(saveCharacter("other", { slots: { 4: true } }).ok && saveCharacter("demo", undefined).ok,
+    "The archive example removes a single character");
+loadstring("local r = MyAddonDB.bags.records; assert(r.demo == nil and r.other.slots[4] == true)")();
 const empty = storage.read();
 check(empty.ok && empty.value === undefined, "A missing global reads as no saved data");
 
