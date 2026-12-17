@@ -34,11 +34,15 @@ function scale(value: number, factor: number) {
 | --- | --- |
 | KUMI-LUA001 | An array or object literal, or a constructor |
 | KUMI-LUA002 | Copying spread or rest destructuring |
-| KUMI-LUA003 | Creating a nested function, including a callback capturing local state |
-| KUMI-LUA004 | Known standard collection calls such as `Object.keys`, `map`, `slice` and `filter` |
+| KUMI-LUA003 | A nested function that may create a closure, including a callback capturing local state |
+| KUMI-LUA004 | A standard operation that builds a result collection, such as `Object.keys(record)`, `items.map(fn)`, `items.slice(1)` or `items.filter(fn)` |
 | KUMI-LUA005 | Materializing a rest parameter as a Lua table |
 | KUMI-LUA006 | Constructing a JSX element inside an annotated hot function |
 | KUMI-LUA007 | Creating a source or shared computation in a hot function instead of its owner setup |
+
+For example, Kumi can compile `const doubled = items.map(n => n * 2)` into a numeric Lua loop. The loop writes into a fresh table for `doubled`. That table accounts for `KUMI-LUA004`. The same applies to a filtered array. Even `for (const key of Object.keys(record))` builds an array of keys before iteration. If you only need a count, [count in one pass](best-practices.md#move-work-out-of-a-loop).
+
+`KUMI-LUA003` checks the callback separately. The source check runs before Lua generation, so it can flag an arrow that the compiler later inlines. For example, `const found = items.some(n => n > 0)` can compile to a loop with an early exit and no closure. Its boolean result needs no collection, so `KUMI-LUA004` does not apply.
 
 Lifted synchronous batch callbacks are checked at the call site. Their bodies still count toward allocations. A callback that captures a mutable local stays on the ordinary path and still counts as a closure.
 
@@ -59,7 +63,7 @@ Errors enforce concrete architecture and native contracts. Warnings cover scalar
 | Only `api/` may import WoW access (`api`, `readableApi`, `reveal`, `savedVariablesStorage`, ...) or use game globals such as `CreateFrame`. | Every WoW call lives in one place per feature, easy to find and to replace in tests. |
 | `services/` must not import `model/`, `ui/` or `widgets/`. | Logic does not depend on state or screens. |
 | `model/` must not import `api/`, `ui/` or `widgets/`. | Stores reach the game through services. |
-| `ui/` and `widgets/` must not import `api/` or `services/`. | Components show data and call store actions. |
+| Within a feature, the starter blocks runtime imports from `api/` and `services/` in `ui/` and `widgets/`. Direct `inject()` calls in both UI layers are also blocked. | Capture services in a [model hook](modules-and-services.md#use-a-service-in-a-model-hook) or a registered store. Type-only imports are allowed. |
 | Another feature is imported only through its `<feature>.module.ts`. | Each feature has one public API. |
 | `shared/` must not import `app/` or `modules/`. | Shared code knows nothing about your addon's features. |
 | No deep imports of the Kumi package. Use the `@kumi/*` paths. | Deep imports would skip these rules. |
