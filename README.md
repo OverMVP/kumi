@@ -14,41 +14,49 @@ The SDK includes a headless UI kit, a state manager, a file-based router, forms 
 
 ## Quick start
 
-You can develop addons on **Windows** or **macOS**. Install **Node.js 24+** and **Rust with Cargo**. In the terminal you use for builds, set `KUMI_WOW_DOCS` to your client's [Blizzard API documentation export](docs/getting-started.md#what-you-need). Kumi uses it to generate types for functions and events.
+You can develop addons on **Windows** or **macOS**. Install **Node.js 24+** and **Rust with Cargo**. Kumi uses your client's [Blizzard API documentation export](docs/getting-started.md#what-you-need) to generate types for functions and events.
 
-This branch contains the **1.0 development candidate**. Start in the repository root, choose the block for your shell and adjust the example path.
+Set `KUMI_WOW_DOCS` in the terminal you use for the build. Choose the command for your shell and adjust the example path.
 
 **Windows · PowerShell**
 
 ```powershell
 $env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
-$archive = (Resolve-Path (npm pack --silent)).Path
 ```
 
 **macOS · zsh or Bash**
 
 ```sh
 export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
+```
+
+Create a new addon with [Kumi 1.0.0](https://www.npmjs.com/package/@overmvp/kumi/v/1.0.0). Run the same commands in PowerShell, zsh or Bash.
+
+```sh
+npx --yes @overmvp/kumi@1.0.0 init MyAddon
+cd MyAddon
+npm install
+```
+
+<details>
+<summary>Build from an SDK checkout</summary>
+
+To try a local change, start in the SDK repository after [setting up the checkout](CONTRIBUTING.md#set-up). Pack the SDK for your shell.
+
+```powershell
+$archive = (Resolve-Path (npm pack --silent)).Path
+```
+
+```sh
 archive="$PWD/$(npm pack --silent)"
 ```
 
-In the same terminal, create the addon next to the SDK checkout and install the archive you just built. All remaining commands work in PowerShell, zsh and Bash.
+In the same terminal, create a fresh project next to the repository and install that archive.
 
 ```sh
 node scripts/kumi-cli.mjs init ../MyAddon
 cd ../MyAddon
 npm pkg set "devDependencies.@overmvp/kumi=file:$archive"
-npm install
-```
-
-<details>
-<summary>Start with the published npm version</summary>
-
-Use these commands instead of packing the checkout. The [published version](https://www.npmjs.com/package/@overmvp/kumi) may have a different starter or API. Keep the same `KUMI_WOW_DOCS` setting.
-
-```sh
-npx --yes @overmvp/kumi init MyAddon
-cd MyAddon
 npm install
 ```
 

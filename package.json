@@ -11,7 +11,7 @@
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [
     "docs/assets/kumi-prompt.gif",
-    "animation", "builder", "config.ts", "devtools", "eslint.mjs", "form", "motion", "router", "search", "src", "state", "styles", "translate", "ui", "utils", "validate", "wow",
+    "animation", "builder", "!builder/*.test.mjs", "config.ts", "devtools", "eslint.mjs", "form", "motion", "router", "search", "src", "state", "styles", "translate", "ui", "utils", "validate", "wow",
     "scripts/kumi-cli.mjs", "scripts/addon-project.mjs", "scripts/addon-build.mjs", "scripts/link-addons.mjs", "templates/addon"
   ],
   "publishConfig": { "access": "public" },
