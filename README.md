@@ -222,7 +222,7 @@ Run `npm run check`, rebuild and reload. Select a wounded unit, switch to a full
 | Task | Guides and examples |
 | --- | --- |
 | Set up an addon | [First launch](docs/getting-started.md) · [Project structure](docs/project-structure.md) · [Configuration](docs/configuration.md) · [Starter source](templates/addon/src/) |
-| Build a control | [Headless UI kit](ui/index.ts) · [JSX components](docs/components.md) · [Button example](templates/addon/src/shared/ui/Button.tsx) |
+| Build a control | [JSX components](docs/components.md) · [Headless checkbox](docs/components.md#style-a-headless-checkbox) · [Keyed lists](docs/components.md#lists) · [Button example](templates/addon/src/shared/ui/Button.tsx) |
 | Style and animate a view | [Flexbox](docs/styling.md#flex-and-spacing) · [Grid](docs/styling.md#grid-layout) · [Images and masks](docs/styling.md#gradients-and-image-masks) · [Animation](docs/animation.md) |
 | Share and save state | [Reactive JSX](docs/reactivity-and-hooks.md#bindings-in-jsx) · [Shared counter](docs/stores.md) · [Saving across reloads](docs/stores.md#save-state-between-sessions) · [SavedVariables example](examples/archive.ts) |
 | Validate settings | [Store-backed forms](docs/forms.md) · [Submit on Save](docs/forms.md#save-only-on-submit) · [Validation API](validate/index.ts) · [Starter settings](templates/addon/src/modules/greeting/widgets/GreetingSettings.tsx) |
