@@ -219,6 +219,8 @@ Run `npm run check`, rebuild and reload. Select a wounded unit, switch to a full
 
 ## SDK reference
 
+[Choose an SDK module](docs/reference.md) or run `npm run docs:api` in the SDK checkout to generate a searchable reference with signatures, examples and Lua scenarios.
+
 [Build one addon in nine chapters](docs/course.md) from a checkbox and settings grid to a target, a nameplate, party and raid frames, and a plugin. Each chapter builds as a complete project.
 
 | Task | Guides and examples |

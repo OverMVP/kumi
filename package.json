@@ -16,7 +16,8 @@
   ],
   "publishConfig": { "access": "public" },
   "scripts": {
-    "check": "tsc -p tsconfig.json && node scripts/public-api.mjs && node scripts/check-docs.mjs",
+    "check": "node scripts/ensure-sdk-types.mjs && tsc -p tsconfig.json && node scripts/public-api.mjs && node scripts/check-docs.mjs",
+    "docs:api": "node scripts/public-api.mjs --catalog",
     "check:api": "node scripts/public-api.mjs",
     "course": "node scripts/check-starter.mjs --course",
     "check:starter": "node scripts/check-starter.mjs",

@@ -1,5 +1,7 @@
 // Compare exported declarations from the public entry points, never their function bodies.
+import "./ensure-sdk-types.mjs";
 import { checkSdkBoundaries } from "./sdk-boundaries.mjs";
+import { checkCatalog } from "./api-catalog.mjs";
 import { contractDigests } from "./api-contract.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,6 +12,7 @@ const program = ts.createProgram(config.fileNames, { ...config.options, noUnused
 const checker = program.getTypeChecker();
 const baseline = resolve("docs/public-api.json");
 const manifest = {};
+const symbols = [];
 const digest = contractDigests(program);
 const compiler = new Set(["defineModule", "jsxList", "jsxMap"]);
 const helpers = {};
@@ -29,6 +32,7 @@ for (const [name, [entry]] of Object.entries(config.options.paths)) {
             continue;
         }
         entries[symbol.name] = digest(symbol);
+        symbols.push({ module: name, name: symbol.name, target });
     }
     manifest[name] = entries;
 }
@@ -46,6 +50,8 @@ for (const name of new Set([...Object.keys(saved), ...Object.keys(manifest)])) {
     }
 }
 console.log("Public modules", Object.keys(manifest).length - 1, "exports", Object.values(manifest).reduce((n, m) => n + Object.keys(m).length, 0) - Object.keys(helpers).length);
+
+checkCatalog(program, symbols, process.argv.includes("--catalog"));
 
 const violations = checkSdkBoundaries(program);
 if (violations.length) throw new Error(violations.join("\n"));
