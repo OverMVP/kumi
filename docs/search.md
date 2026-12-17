@@ -1,56 +1,210 @@
-# Headless search
+# Find a setting by name or route
 
-Import `createSearchIndex` from `@kumi/search`. A search index ranks a dense array of records and returns the original records. You own the input widget, row rendering, routes and focus. The index works without a mounted UI or WoW APIs.
+Add **Find** to the [settings window](windows-and-pages.md). Searching for `alpha` should take the player to the opacity slider. Searching for `/settings` should offer every indexed field on that page. After the jump, a marker beside the matching label identifies the control. Leaving Settings clears the marker.
+
+Start with the [settings grid](styling.md) and its [animated footer](animation.md). The following files belong to the same greeting module. Apply the complete files first, then the small diffs in order.
+
+## Index the destinations
+
+**`src/modules/greeting/model/finder.store.ts`**
 
 ```ts
 import { createSearchIndex } from "@kumi/search";
+import { defineStore, ref } from "@kumi/state";
 
-const settings = createSearchIndex([
-    { title: "Debuff size", path: "/party-frames/auras", aliases: "размер дебафа" },
-    { title: "Debuff size", path: "/raid-frames/auras", aliases: "размер дебафа" },
-], { fields: ["title", "path", "aliases"], fuzzy: true, limit: 8 });
+export const settingsIndex = createSearchIndex(
+    [
+        { title: "Greeting", field: "style", path: "/settings", aliases: "tone pirate" },
+        { title: "Show panel", field: "showHud", path: "/settings", aliases: "visibility" },
+        { title: "Opacity", field: "opacity", path: "/settings", aliases: "alpha transparency" },
+    ],
+    { fields: ["title", "path", "aliases"], fuzzy: true, limit: 3 },
+);
 
-const hits = settings.query("raid debufx size");
-// hits[0].path === "/raid-frames/auras"
+export const useFinder = defineStore("greetingFinder", () => {
+    const field = ref("");
+    return { field };
+});
 ```
 
-The compiler recognizes a direct call to the SDK function, including a renamed import. Inline data and options composed of literal strings, numbers, booleans, arrays and records allow it to emit normalized strings and the trigram dictionary in the Lua chunk. Dynamic values, getters, spreads and references to other variables use the same preparation code at runtime. The compiler only evaluates SDK preparation code. Large catalogs trade additional Lua bytes for less work during interaction.
+The field ID is the stable key. The title is the visible search result. Aliases cover vocabulary that differs from the UI. Each record also includes its route so a query can combine a path and a keyword.
+
+The index lives outside the component. A direct call to `createSearchIndex` with literal records and options lets the compiler prepare normalized text and trigram postings at build time. Passing runtime data moves preparation to index creation. Index once per data set in either case.
+
+The selection is transient. The first call to `useFinder()` opens a store shared by both pages. It has no provider dependencies and saves nothing across reloads. Keep the input and results local to Find.
 
 ## Search box behavior
 
-```ts
-import { useSearch } from "@kumi/search";
+**`src/modules/greeting/widgets/FindSetting.module.css`**
 
-const search = useSearch(settings);
-search.change("debuff");
-search.move(1);
-const chosen = search.flush();
-search.clear();
-```
+```css
+.page {
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    gap: 8px;
+}
 
-Inside a component, pass `search.input` and `search.change` to your text input. Render `search.results.value.map(...)` using stable keys. Bind highlighting to `search.selected` and show results while `search.active` is true. Input changes share one scoped frame job. Arrow handlers call `move(-1)` or `move(1)`. The first hit starts selected. Moving past an end wraps around. On Enter, `flush()` evaluates pending input immediately and returns the selected item or `undefined`. Clearing and disposing cancel pending work. Without a scope, input runs synchronously.
+.query {
+    height: 28px;
+    font-size: 14px;
+    background-color: var(--color-control);
+    color: var(--color-text);
+}
 
-You can also pass a query function returning a new array, such as `useSearch((text: string) => index.query(text, available))`. Call `refresh()` when external data changes. The controller does not observe arbitrary data or navigate on its own.
-
-## Dynamic data
-
-Build once for a snapshot of your data. Rebuild when indexed fields, row identities, order, membership or locale change. Keep visibility and permissions in an optional predicate if they change frequently.
-
-```ts
-type Page = { title: string; path: string; enabled: boolean };
-
-function pageSearch(pages: readonly Page[]) {
-    const index = createSearchIndex(pages, { fields: ["title", "path"], limit: 5 });
-    const output: Page[] = [];
-    const available = (page: Page) => page.enabled;
-    return (query: string) => {
-        index.queryInto(query, output, available);
-        return output;
-    };
+.message {
+    font-size: 13px;
+    text-align: left;
+    color: var(--color-muted);
 }
 ```
 
-`query(text, accept?)` creates an independent array, useful for committing a new reactive snapshot. `queryInto(text, output, accept?)` clears and reuses a separate dense buffer. Consume it before the next call. Keep predicates pure and synchronous. Avoid querying the same index recursively from a predicate.
+**`src/modules/greeting/widgets/FindSetting.tsx`**
+
+```tsx
+import { onDeactivated } from "@kumi/router";
+import { useSearch } from "@kumi/search";
+import { computed, ref } from "@kumi/state";
+import { useWindow } from "@kumi/wow";
+import { Button } from "../../../shared/ui/Button";
+import { settingsIndex, useFinder } from "../model/finder.store";
+import styles from "./FindSetting.module.css";
+
+export function FindSetting() {
+    const window = useWindow();
+    const finder = useFinder();
+    const search = useSearch(settingsIndex);
+    const error = ref("");
+    const hint = computed(() =>
+        error.value !== ""
+            ? error.value
+            : search.active.value && search.results.value.length === 0
+              ? "No matches"
+              : "Find a greeting setting",
+    );
+    onDeactivated(search.clear);
+
+    function open(path: string, field: string) {
+        finder.field = field;
+        const result = window.navigate(path);
+        if (!result.ok) {
+            finder.field = "";
+            error.value = result.reason;
+        }
+    }
+
+    function submit() {
+        const match = search.flush();
+        if (match) open(match.path, match.field);
+    }
+
+    return (
+        <div className={styles.page}>
+            <span className={styles.message} value={hint} />
+            <input
+                className={styles.query}
+                value={search.input}
+                onChange={(text) => {
+                    error.value = "";
+                    search.change(text);
+                }}
+                onEnter={submit}
+                maxLetters={48}
+            />
+            {search.results.value.map((row) => (
+                <Button key={row.field} label={row.title} onClick={() => open(row.path, row.field)} />
+            ))}
+        </div>
+    );
+}
+```
+
+`useSearch` coalesces changes within a frame. Enter calls `flush()` so a fast typist gets a match for the current text even when the frame job has yet to run. The first result starts selected. For arrow navigation, call `move(-1)` or `move(1)` and bind a highlight to `selected`. Moving past the end wraps around.
+
+The button passes the record the player actually clicked. Set the destination before navigating because the page may mount synchronously. A failed navigation clears the marker and displays the reason. On departure, `clear()` cancels a pending query and resets input and results. The explicit empty-string check matters because Lua treats empty text as true.
+
+## Mark the destination
+
+Import the router hook and the store next to the existing imports.
+
+**`src/modules/greeting/widgets/GreetingSettings.tsx`**
+
+```diff
++import { onDeactivated } from "@kumi/router";
+ import { computed } from "@kumi/state";
+```
+
+**`src/modules/greeting/widgets/GreetingSettings.tsx`**
+
+```diff
++import { useFinder } from "../model/finder.store";
+ import { usePanelMotion } from "../ui/animation";
+```
+
+Replace the original percentage binding. The slider and its percentage stay connected while the marker is visible.
+
+**`src/modules/greeting/widgets/GreetingSettings.tsx`**
+
+```diff
+-    const percent = computed(() => "Opacity · " + level.value + "%");
++    const finder = useFinder();
++    onDeactivated(() => {
++        finder.field = "";
++    });
++    function mark(field: keyof Settings, label: string) {
++        return finder.field === field ? "> " + label : label;
++    }
++    const tone = computed(() => mark("style", "Greeting"));
++    const panel = computed(() => mark("showHud", "Show panel"));
++    const percent = computed(() => mark("opacity", "Opacity · " + level.value + "%"));
+```
+
+Bind the two remaining labels. The controls keep their original names and form bindings.
+
+**`src/modules/greeting/widgets/GreetingSettings.tsx`**
+
+```diff
+-                            <span className={styles.label} value="Greeting" />
++                            <span className={styles.label} value={tone} />
+```
+
+**`src/modules/greeting/widgets/GreetingSettings.tsx`**
+
+```diff
+-                            <span className={styles.label} value="Show panel" />
++                            <span className={styles.label} value={panel} />
+```
+
+## Register the page
+
+**`src/modules/greeting/greeting.module.ts`**
+
+```diff
++import { FindSetting } from "./widgets/FindSetting";
+ import { GreetingHud } from "./widgets/GreetingHud";
+```
+
+**`src/modules/greeting/greeting.module.ts`**
+
+```diff
+     views: [GreetingHud],
++    pages: [{ path: "/find", title: "Find", component: FindSetting, order: 15 }],
+```
+
+Run `npm run check` and rebuild. Use the default 460 px window for the five tabs. A narrower shell needs a separate layout for navigation.
+
+| Action | Expected result |
+| --- | --- |
+| Type `alpha` and press Enter immediately | Settings opens at the grid with `> Opacity` beside the slider. |
+| Open Home, then Settings | The marker has cleared. |
+| Return to Find and type `unmatched` | Find starts empty, then shows **No matches**. |
+| Type `/settings visibilty` and click **Show panel** | A spelling correction finds the switch. Its value stays unchanged. |
+
+## Dynamic data
+
+Build a new index when indexed fields, row identities, ordering, membership or locale change. For temporary availability, pass a predicate to `index.query(text, accept)` inside a query function supplied to `useSearch`. Call `refresh()` when external data changes. Validate the destination again before navigating to a plugin page.
+
+`query` returns an independent result array. Use it for reactive snapshots. For synchronous consumers, `queryInto(text, output, accept)` clears and reuses a separate dense buffer. Consume those results before querying again. Keep predicates pure and synchronous.
 
 ## Ranking and cost
 
@@ -58,6 +212,6 @@ function pageSearch(pages: readonly Page[]) {
 - `normalizeSearchText` splits ASCII punctuation and camel-case boundaries and folds ASCII and Russian and Ukrainian letters. Tokens preserve other Unicode characters. Transliteration and stemming are outside the index. Supply aliases as another field.
 - Every term must occur somewhere in the record. An exact title ranks highest, then title prefixes and phrases, then contextual matches. Equal scores retain input order. Filtering happens before truncation.
 - Exact matching scans prepared strings and maintains a bounded set of the best results. With `fuzzy: true`, an empty result triggers a second chance. Unique words share trigram postings. Each eligible query token (at least four distinct padded trigrams, up to 64) picks one best candidate by Dice overlap with at least two shared grams. Corrected terms run through the same ranking once. Short tokens and ambiguous misspellings can yield no match.
-- Scratch scores and votes belong to the index. Tokenization and result snapshots still allocate. Coalesce input events with a [frame job](runtime-performance.md#frame-jobs) for large lists. Cancel or flush pending work before confirming a selection.
+- Scratch scores and votes belong to the index. Tokenization and result snapshots still allocate. The search controller already schedules a single [frame job](runtime-performance.md#frame-jobs) for a burst of input.
 
 Use an exact lookup for navigation by a complete ID. Fuzzy suggestions are for human selection. Always verify that a route or action is still available before opening it.
