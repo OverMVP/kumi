@@ -8,6 +8,8 @@ import { computed } from "../src/reactive-scope";
 import { ref, type ReadonlyRef } from "../src/reactivity";
 import { fail, formatFailure, ok, type Failure, type Result } from "../src/result";
 import type { Runtime, RuntimeScope } from "../src/runtime";
+import { bindModuleSetup, runModuleSetup } from "../src/service-context";
+import type { Inject } from "../src/store-host";
 import { withRouterHost, type RoutePage, type RouterHost } from "../router/router-view";
 import { defineStore, readonly } from "../state/setup-store";
 import { unlockedActionSlot } from "./action-button";
@@ -45,6 +47,7 @@ interface ViewHost {
 
 interface WindowState {
     readonly config: ModuleWindow;
+    readonly resolve?: Inject;
     readonly router: FileRouter;
     readonly filePages: OwnedReadonlyArray<RoutePage>;
     readonly owner: RuntimeScope;
@@ -94,12 +97,13 @@ function mountWindow(state: WindowState, owner: RuntimeScope,
     const host: RouterHost = {
         navigation: { path: windowPath as ReadonlyRef<string | undefined>, navigate: path => { navigateSettings(path); } },
         visible: windowOpen,
-        render: path => state.router.has(path) ? state.router.render(path, {}) : undefined,
+        render: path => state.router.has(path)
+            ? runModuleSetup(state.owner, state.resolve, () => state.router.render(path, {})) : undefined,
         modulePages: modulePages(),
         fallback: () => firstPath(state),
     };
     const mounted = panel.value.mount(context.runtime, owner => {
-        const layout = withRouterHost(host, () => createElement(config.layout, {}), owner.protect);
+        const layout = withRouterHost(host, () => createElement(bindModuleSetup(state.owner, state.resolve, config.layout), {}), owner.protect);
         if (!layout.ok) throw new Error(layout.reason);
         return layout.value;
     }, {
@@ -291,27 +295,29 @@ export function useViewHost(this: void): ViewHost {
 }
 
 function mountView(context: AppContext, { component, strata = "MEDIUM", combatUpdates }: ModuleView, scope: RuntimeScope,
-    label: string): Result<void> {
+    label: string, resolve?: Inject): Result<void> {
+    const setup = bindModuleSetup(scope, resolve, component);
     const mounted = mountProtectedView(context.runtime, scope, (_view, refresh, pixel) => {
-        const rendered = viewContext.run({ refresh, pixel }, () => createElement(component, {}), scope.protect);
+        const rendered = viewContext.run({ refresh, pixel }, () => createElement(setup, {}), scope.protect);
         if (!rendered.ok) throw new Error(formatFailure(rendered));
         return rendered.value;
     }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates, layoutLabel: label }, "Update " + label);
     return mounted.ok ? ok(undefined) : mounted;
 }
 
-function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<ViewComponent | ModuleView>, scope: RuntimeScope): Result<void> {
+function mountViews(context: AppContext, id: string, views: OwnedReadonlyArray<ViewComponent | ModuleView>, scope: RuntimeScope,
+    resolve?: Inject): Result<void> {
     for (let index = 0; index < views.length; index++) {
         const view = views[index]!;
         const label = id + " view " + String(index + 1);
-        const mount = () => mountView(context, typeof view === "function" ? { component: view } : view, scope, label);
+        const mount = () => mountView(context, typeof view === "function" ? { component: view } : view, scope, label, resolve);
         const mounted = hostFrames(scope).measure?.("Mount " + label, mount) ?? mount();
         if (!mounted.ok) return fail("Module " + id + ": " + mounted.reason);
     }
     return ok(undefined);
 }
 
-function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
+function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope, resolve?: Inject): Result<void> {
     const context = app;
     if (context === undefined) return fail("Module " + id + " declares UI but the addon is not running");
     if (ui.window !== undefined) {
@@ -325,7 +331,7 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
         for (const page of router.value.pages) {
             files.push({ path: page.path, title: page.title ?? page.path, order: page.order ?? 0 });
         }
-        const state: WindowState = { config: ui.window, router: router.value, owner: scope, filePages: orderPages(files) };
+        const state: WindowState = { config: ui.window, router: router.value, owner: scope, resolve, filePages: orderPages(files) };
         const combat = installWindowCombat(state, context.events);
         if (!combat.ok) return combat;
         windowState.value = state;
@@ -339,9 +345,9 @@ function mountUi(id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
     const replacements = ui.replaces as OwnedReadonlyArray<ModuleReplacement> | undefined;
     if (replacements !== undefined && replacements.length > 0) {
         return mountModuleReplacements(context.runtime, scope, id, replacements,
-            viewScope => mountViews(context, id, views, viewScope));
+            viewScope => mountViews(context, id, views, viewScope, resolve));
     }
-    return mountViews(context, id, views, scope);
+    return mountViews(context, id, views, scope, resolve);
 }
 
 /** @internal Called by startAddon before the root module activates. */

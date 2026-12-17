@@ -5,8 +5,10 @@ import { mergePages, orderPages } from "./page-order";
 import { ref, type ReadonlyRef, type SignalRef } from "./reactivity";
 import { fail, ok, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
+import { bindModuleSetup } from "./service-context";
+import type { Inject } from "./store-host";
 
-/** A component that takes no props, such as a HUD view or a page. It reads its data from stores. */
+/** A component that takes no props, such as a HUD view or a page. It can use stores and model hooks. */
 export type ViewComponent = (this: void, props: Record<string, never>) => UIElement;
 /** A component another module renders through `<Extensions name>`. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -66,7 +68,7 @@ export interface ModuleUi {
     readonly window?: ModuleWindow;
 }
 
-type PlatformUi = (this: void, id: string, ui: ModuleUi, scope: RuntimeScope) => Result<void>;
+type PlatformUi = (this: void, id: string, ui: ModuleUi, scope: RuntimeScope, resolve?: Inject) => Result<void>;
 
 interface Extension {
     readonly id: number;
@@ -146,7 +148,7 @@ function reservePages(id: string, ui: ModuleUi, scope: RuntimeScope): Result<voi
 }
 
 /** @internal Register a module's extensions and pages, then let the platform mount its views and window. */
-export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: RuntimeScope): Result<void> {
+export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: RuntimeScope, resolve?: Inject): Result<void> {
     const views = ui.views as OwnedReadonlyArray<ViewComponent | ModuleView> | undefined;
     const replaces = ui.replaces as OwnedReadonlyArray<ModuleReplacement> | undefined;
     const hasViews = views !== undefined && views.length > 0;
@@ -168,7 +170,9 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
             const components = (typeof value === "function" ? [value] : value) as OwnedReadonlyArray<ExtensionComponent>;
             const entries = point(name);
             const added = ownedArray<Extension>();
-            for (const component of components) added.push({ id: ++lastExtension, component });
+            for (const component of components) {
+                added.push({ id: ++lastExtension, component: bindModuleSetup(scope, resolve, component) });
+            }
             entries.value = joined(entries.value, added);
             const removed = scope.onDispose(() => {
                 entries.value = without(entries.value, added);
@@ -181,7 +185,8 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
         // The same module declaration may be re-enabled within one reactive flush.
         const added = ownedArray<ModulePage>();
         for (const page of definitions) {
-            added.push({ path: page.path, title: page.title, component: page.component, order: page.order });
+            const component = bindModuleSetup(scope, resolve, page.component);
+            added.push({ path: page.path, title: page.title, component, order: page.order });
         }
         pages.value = mergePages(pages.value as OwnedReadonlyArray<ModulePage>, orderPages(added));
         const removed = scope.onDispose(() => {
@@ -190,7 +195,7 @@ export function mountModuleUi(this: void, id: string, ui: ModuleUi, scope: Runti
         if (!removed.ok) return removed;
     }
     if (!hasViews && ui.window === undefined) return ok(undefined);
-    return platform!(id, ui, scope);
+    return platform!(id, ui, scope, resolve);
 }
 
 /**

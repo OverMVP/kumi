@@ -32,6 +32,7 @@ export default createRule({
             shared: "Shared code cannot depend on the app or a feature. Give this dependency an owning module.",
             feature: "Import another feature through its public *.module.ts entry.",
             layer: "{{source}} cannot depend on {{target}}. Use the owning layer's public operation.",
+            injection: "Capture services in a model hook or store. Call the hook during component setup.",
             deep: "Import Kumi through its @kumi/* public paths.",
         },
     },
@@ -86,6 +87,15 @@ export default createRule({
             }
         }
 
-        return { ImportDeclaration: inspect, ExportNamedDeclaration: inspect, ExportAllDeclaration: inspect };
+        function checkInjection(node: TSESTree.CallExpression) {
+            if (analysis.isSdk(node.callee, "@kumi/state", "inject")) {
+                context.report({ node: node.callee, messageId: "injection" });
+            }
+        }
+
+        const imports = { ImportDeclaration: inspect, ExportNamedDeclaration: inspect, ExportAllDeclaration: inspect };
+        return source.layer === "ui" || source.layer === "widgets"
+            ? { ...imports, CallExpression: checkInjection }
+            : imports;
     },
 });

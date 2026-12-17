@@ -8,6 +8,7 @@ import { ownedMap, ownedWeakMap, type OwnedMap, type OwnedReadonlyArray, type Ow
 import { batch, deferStoreWatches, hydrateSetupStore } from "./setup-store-persistence";
 import { createSetupStoreView, type StoreAccessor } from "./setup-store-view";
 import { currentStoreHost, registerStore, type DefaultStorage, type Inject, type StoreHost, type StoreDefinition, type StoreSlot } from "../src/store-host";
+import { currentServices } from "../src/service-context";
 import type { StoreStorage } from "../src/store-storage";
 
 declare const setupStoreShape: unique symbol;
@@ -94,15 +95,16 @@ export function readonly<T>(this: void, source: Ref<T>): StoreReadonly<T> {
 }
 
 /**
- * Get a service inside a store's setup. The store must be listed in a module's `stores`,
- * and the token must be one of that module's providers or an export of a module it imports.
+ * Capture a service in a model hook during module UI setup or in a registered store's setup.
+ * The owner provides the service locally or imports it from another module.
  */
 export function inject<Value extends object>(this: void, token: abstract new (...dependencies: never[]) => Value): Value;
 export function inject<Value extends object>(this: void, token: ServiceToken<Value>): Value;
 export function inject<Value extends object>(this: void, token: ServiceToken<Value>): Value {
-    const resolve = activeInject;
+    // An unregistered store opened by a view must not inherit that view's providers.
+    const resolve = opening.length > 0 ? activeInject : currentServices();
     if (resolve === undefined) {
-        throw new Error("inject(" + token.name + ") works only inside the setup of a store listed in a module's stores");
+        throw new Error("inject(" + token.name + ") works only inside the setup of a store listed in a module's stores or a model hook called during module UI setup");
     }
     const result = resolve(token);
     if (!result.ok) throw new Error(formatFailure(result));
