@@ -1,7 +1,18 @@
 
 # Changelog
 
-## Unreleased
+## 1.0.0
+
+### Upgrading from 0.10
+
+- **Breaking changes.** Use `defineStore` in place of `createStateStore`. Start an addon with `startAddon` and register HUD components in module `views`. The SDK owns the runtime and frame driver. See the [migration guide](docs/sdk-1.md) for existing projects and saved data.
+- **Compiler and layout.** The compiler lowers supported reactive JSX expressions, shares static layout work and checks allocations in hot paths. CSS modules support grid, container queries and parent-relative positioning with `-kumi-anchor`.
+- **Settings.** Use `@kumi/search` for routes and fields, connect forms to stores and build controls from the headless parts in `kumi/ui`. A minimap launcher can open a settings page without a separate frame controller.
+- **Documentation.** Follow [one addon in nine chapters](docs/course.md), from a checkbox to a raid grid and a plugin. Generate the searchable [SDK reference](docs/reference.md) with `npm run docs:api` in the SDK checkout.
+
+The npm archive omits compiler unit tests. Run them from the SDK checkout with `npm run test:unit`.
+
+### HUD and runtime
 
 - **Reactive meter readings.** `createMeterSource` separates availability, amount, range and tint without replacing the reading on a value change.
 

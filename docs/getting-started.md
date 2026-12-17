@@ -24,13 +24,10 @@ export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
 
 ## Create the project
 
-Choose one source for the SDK and the project template.
-
-- **Local 1.0 candidate.** Follow the [quick start](../README.md#quick-start) through `npm install`. The archive contains the SDK and compiler for this documentation. Continue below from the new addon directory.
-- **Published package.** In the parent directory of the new project, run the following commands. The published package can differ from this checkout.
+Run these commands in the parent directory of the new addon. To test changes made in an SDK checkout, follow the [local build instructions](../README.md#quick-start) instead.
 
 ```sh
-npx --yes @overmvp/kumi init MyAddon
+npx --yes @overmvp/kumi@1.0.0 init MyAddon
 cd MyAddon
 npm install
 ```

@@ -1,11 +1,11 @@
-# Migrating to the Kumi 1.0 development candidate
+# Migrating to Kumi 1.0
 
-This guide describes the checkout. The version in the local package is 1.0.0. Follow the [archive installation](../README.md#quick-start) to try it alongside an existing 0.10 project.
+Follow the [quick start](../README.md#quick-start) to create a Kumi 1.0.0 project alongside your existing 0.10 addon.
 
 ## Start here
 
 1. Keep a working build and a backup of your saved settings. Create a fresh starter in a separate directory and compare [configuration](configuration.md), TypeScript aliases and ESLint rules with your project.
-2. Install the same SDK archive in the project you are upgrading. Keep the existing addon and database names. Run `npm run check` from the addon directory to find imports and bindings that need attention.
+2. Run `npm install --save-dev --save-exact @overmvp/kumi@1.0.0` in the project you are upgrading. Keep the existing addon and database names. Run `npm run check` from the addon directory to find imports and bindings that need attention.
 3. Rebuild the main addon and its plugins together. Specify `--target forever` or `--target retail` explicitly. [Check both output folders](getting-started.md#check-build-and-run) before changing any links.
 
 ## Migrating from 0.10
