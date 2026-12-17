@@ -20,7 +20,7 @@ Keep tooling imports here; these files are outside the addon's Lua input.
 | `ref-shape-test` | error | Shape/array tests on known refs. Use `isRef`; inspecting the ref's contents remains legal. |
 | `retained-job-key` | error | Fresh object/array/new keys in actual retained frame scheduler jobs. |
 | `unused-source` | error | Discarded or unread `useNow`/`useScreenSize` results. Effect and event hooks remain legal. |
-| `truthiness` | error | Proven zero/empty domains such as array length, collection size and zero/empty fallbacks. Optional GUIDs and positive IDs are allowed. |
+| `truthiness` | error | Proven zero/empty domains such as array length, collection size, zero/empty fallbacks and reads of Kumi refs initialized with `0` or `""`. Optional GUIDs and positive IDs are allowed. |
 | `boolean-conversion` | error | Unsupported global `Boolean` values and calls. `Number`, `String` and local names remain legal. |
 | `stable-list` | warning | Fresh scalar membership used by keyed JSX lists. Constant lists and changing object payloads are excluded. |
 | `hot-path-work` | warning | Repeated collection work in frequent events and frame tickers, table copies in reactive callbacks, and unused watch payloads. |

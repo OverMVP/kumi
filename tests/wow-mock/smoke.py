@@ -15,7 +15,8 @@ parser.add_argument("addons", type=Path)
 parser.add_argument("frames", type=int, nargs="?", default=30)
 parser.add_argument("--reload", action="store_true")
 parser.add_argument("--slash", help="Toggle the main window twice, waiting for each transition")
-parser.add_argument("--starter-guides", action="store_true", help="Exercise the counter and editor from the starter guides")
+parser.add_argument("--starter-guides", action="store_true", help="Exercise the assembled starter guides")
+parser.add_argument("--without-playtime", action="store_true", help="Simulate reloading the starter with Playtime disabled")
 args = parser.parse_args()
 addons, mocks = args.addons, Path(__file__).parent
 frames = args.frames
@@ -48,7 +49,11 @@ load = lua.eval("""function(code, chunk, name, owner)
     return fn(name, owner)
 end""")
 results = {}
+if args.without_playtime:
+    lua.execute('C_AddOns.GetAddOnEnableState = function(name) return name == "KumiCheck_playtime" and 0 or 2 end')
 for folder in folders:
+    if args.without_playtime and folder.name == "KumiCheck_playtime":
+        continue
     meta, files = toc(folder)
     if meta.get("LoadOnDemand") == "1":
         print("skip LoadOnDemand " + folder.name)
@@ -91,7 +96,7 @@ end""")
 pump(frames)
 print("pumped " + str(frames) + " frames")
 if args.starter_guides:
-    lua.execute(read(mocks / "starter-guides.lua"), pump)
+    lua.execute(read(mocks / "starter-guides.lua"), pump, args.without_playtime)
 if args.slash:
     key = "KUMI_" + args.slash.lstrip("/").replace("-", "_").upper()
     handler = lua.globals().SlashCmdList[key]
