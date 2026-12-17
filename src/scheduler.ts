@@ -250,6 +250,18 @@ export function createScheduler(clock: Clock, onError?: (this: void, error: Fail
         if (task[5] !== undefined) releaseCause(task[5]);
         task[5] = undefined;
         batch.pending--;
+        // Retiring a view before its first draw can leave only cancelled tasks.
+        // Trim from the tail so each vacant slot is visited once, without shifting live work.
+        if (head === 0) {
+            while (tail > head && pending[tail - 1]![4] === undefined) {
+                tail--;
+                pending[tail] = undefined;
+            }
+            if (tail === 0 && flushQueued) {
+                flushQueued = false;
+                frames.cancel(flush);
+            }
+        }
         releaseCallbacks();
     }
 

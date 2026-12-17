@@ -45,6 +45,42 @@ function checkScopeDisposal() {
     check(siblingClosed, "A child failure leaves the other cleanup handlers runnable");
 }
 
+function checkPendingDisposal() {
+    let pending: FrameStep | undefined;
+    const driver: FrameDriver = {
+        start: step => {
+            pending = step;
+            return () => { if (pending === step) pending = undefined; };
+        },
+    };
+    const runtime = createRuntime(() => () => {}, undefined, undefined, { driver });
+    const signal = ref(0);
+    let writes = 0;
+    function open() {
+        const scope = runtime.scope();
+        scope.watch(() => signal.value, value => { writes += value; });
+        return scope;
+    }
+    const first = open();
+    const second = open();
+    signal.value = 1;
+    check(pending !== undefined, "A draw is due");
+    first.dispose();
+    check(pending !== undefined, "Do not cancel another view's draw");
+    second.dispose();
+    check(pending === undefined && runtime.frameJobs.step(true) === 0, "Cancel an empty flush on disposal");
+    const third = open();
+    signal.value = 2;
+    runtime.frameJobs.step(true);
+    check(writes === 2, "A new owner can still request a draw");
+    let ticks = 0;
+    signal.value = 3;
+    runtime.nextTick(() => { ticks++; });
+    third.dispose();
+    runtime.frameJobs.step(true);
+    check(ticks === 1 && writes === 2, "Release nextTick even when the last draw is cancelled");
+}
+
 function checkNamedScopeTicks() {
     const labels: string[] = [];
     const driver: FrameDriver = { start: () => () => {}, nowMs: () => 0, onJob: label => { labels.push(label); } };
@@ -557,6 +593,7 @@ function checkFaultyFrameObservers() {
 }
 
 checkNestedTeardown();
+checkPendingDisposal();
 checkScopeDisposal();
 checkNamedScopeTicks();
 checkScopeOwnership();
