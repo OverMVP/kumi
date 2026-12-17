@@ -1,7 +1,7 @@
-/** Lua 5.1 behavior test for @kumi/animation and its native backend. Run through the host's TSTL build. */
+/** Lua 5.1 behavior test for @kumi/animation and its native backend. */
 import { createRuntime } from "../../src/runtime";
 import { finalAlpha, planAnimation, type RegionAnimation } from "../../animation/spec";
-import { cycleAnimation, scaleFactors } from "../../animation/cycle";
+import { cycleAnimation, scaleFactors, type AnimationCycle } from "../../animation/cycle";
 import { easeProgress } from "../../animation/ease";
 import { configureAnimations, createAnimation, createTicker, playWhileVisible, useAnimation, useAnimationWhile,
     type AnimationTarget } from "../../wow/animation";
@@ -16,7 +16,6 @@ import { mountNative } from "../../wow/view";
 import { cssMotion } from "../../wow/css-motion";
 import { api } from "../../wow/native";
 import type { Texture } from "../../wow/frames";
-import { sparkle } from "../../examples/animation";
 
 declare function print(this: void, ...values: unknown[]): void;
 declare function error(this: void, message: string): never;
@@ -229,6 +228,17 @@ check(!planAnimation({ steps: [{ move: [1, 1], duration: 0 }] }).ok, "zero durat
 check(!planAnimation({ steps: [{ flipbook: { rows: 2, columns: 2, frames: 5 }, duration: 1 }] }).ok, "flipbook fits");
 
 // 5. Keyframe cycle baked like animation-cycle.ts.
+const sparkle: AnimationCycle = {
+    period: 2.4,
+    phase: 0.6,
+    lean: true,
+    origin: "CENTER",
+    x: [{ t: 0, v: 0 }, { t: 0.6, v: 6, ease: "out" }, { t: 1.2, v: 10 }],
+    y: [{ t: 0, v: 0, ease: "inOut" }, { t: 1.2, v: 4 }],
+    alpha: [{ t: 0, v: 0, ease: "inOut" }, { t: 0.6, v: 1, ease: "inOut" }, { t: 1.2, v: 0 }],
+    scale: [{ t: 0, v: 0.6, ease: "out" }, { t: 0.6, v: 1 }, { t: 1.2, v: 0.6 }],
+    turn: [{ t: 0, v: 0 }, { t: 1.2, v: 90 }],
+};
 const baked = cycleAnimation(sparkle);
 check(baked.ok, "cycle bakes");
 if (baked.ok) {

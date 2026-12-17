@@ -67,10 +67,14 @@ function checkFirstRun() {
     const chapters = {
         stores: ["ts", "diff", "diff", "tsx", "diff", "diff"],
         forms: ["ts", "css", "tsx", "diff", "diff"],
+        styling: ["css", "tsx"],
+        animation: ["ts", "diff", "diff", "diff"],
         components: ["css", "tsx", "diff", "diff", "diff", "css", "tsx", "tsx", "css", "tsx"],
     };
     for (const [name, kinds] of Object.entries(chapters)) {
-        const blocks = [...guide(name).matchAll(/^\*\*`(src\/(?:\w+\/)+\w+(?:\.\w+)+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
+        // The optional target badge belongs to the README walkthrough below.
+        const chapter = name === "styling" ? guide(name).split("## Anchoring a HUD\n")[0] : guide(name);
+        const blocks = [...chapter.matchAll(/^\*\*`(src\/(?:\w+\/)+\w+(?:\.\w+)+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
         assert.deepEqual(blocks.map(block => block[2]), kinds, "Check the file labels in " + name);
         for (const [, file, kind, code] of blocks) {
             const path = join(project, file);
@@ -84,7 +88,9 @@ function checkFirstRun() {
             }
             const replaceCounter = name === "components" && file === "src/modules/greeting/ui/AttemptCounter.tsx";
             if (replaceCounter) assert.ok(source(file).includes("counter.increment()"), "Expected the original counter");
-            writeFileSync(path, code, { flag: replaceCounter ? "w" : "wx" });
+            const replaceSettings = name === "styling" && file === "src/modules/greeting/widgets/GreetingSettings.tsx";
+            if (replaceSettings) assert.ok(source(file).includes("greeting.updateSettings"), "Expected the starter settings form");
+            writeFileSync(path, code, { flag: replaceCounter || replaceSettings ? "w" : "wx" });
         }
     }
     const bindings = guide("reactivity-and-hooks").split("```xml\n")[1].split("```")[0];
