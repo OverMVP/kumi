@@ -55,6 +55,7 @@ function checkFirstRun() {
         }
     }
     const chapters = {
+        "modules-and-services": ["ts", "tsx"],
         stores: ["ts", "diff", "diff", "tsx", "diff", "diff"],
         forms: ["ts", "css", "tsx", "diff", "diff"],
         styling: ["css", "tsx"],
@@ -64,7 +65,8 @@ function checkFirstRun() {
     };
     for (const [name, kinds] of Object.entries(chapters)) {
         // The optional target badge belongs to the README walkthrough below.
-        const chapter = name === "styling" ? guide(name).split("## Anchoring a HUD\n")[0] : guide(name);
+        const end = name === "styling" ? "## Anchoring a HUD" : name === "modules-and-services" ? "## A module" : undefined;
+        const chapter = end === undefined ? guide(name) : guide(name).split(end + "\n")[0];
         const blocks = [...chapter.matchAll(/^\*\*`(src\/(?:\w+\/)+\w+(?:\.\w+)+)`\*\*\n\n```(ts|tsx|css|diff)\n([^]*?)^```/gm)];
         assert.deepEqual(blocks.map(block => block[2]), kinds, "Check the file labels in " + name);
         for (const [, file, kind, code] of blocks) {
@@ -73,7 +75,7 @@ function checkFirstRun() {
                 applyGuideDiff(path, code);
                 continue;
             }
-            if (kind === "ts" && name !== "search") {
+            if (kind === "ts" && name !== "search" && name !== "modules-and-services") {
                 const example = join(root, "examples", file.split("/").at(-1));
                 assert.equal(code, readFileSync(example, "utf8").replaceAll("\r", ""), "Keep the Lua-tested example in sync");
             }
@@ -91,7 +93,8 @@ function checkFirstRun() {
         + source(commands).replace("    const window = useWindow();", "    useSettingsShortcut();\n    const window = useWindow();"));
     const home = "src/modules/greeting/widgets/GreetingOverview.tsx";
     writeFileSync(join(project, home), 'import { WaveButton } from "../ui/WaveButton";\n'
-        + source(home).replace("            <GreetingCard ", "            <WaveButton />\n            <GreetingCard "));
+        + 'import { GreetingPreview } from "../ui/GreetingPreview";\n'
+        + source(home).replace("            <GreetingCard ", "            <WaveButton />\n            <GreetingPreview />\n            <GreetingCard "));
     const store = source("src/modules/greeting/model/greeting.store.ts");
     assert.ok(store.includes(snippet("best-practices").trim()), "Verify the computed example in its store");
 }

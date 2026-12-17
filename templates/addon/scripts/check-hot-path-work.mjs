@@ -2,6 +2,27 @@ import assert from "node:assert/strict";
 import { ESLint } from "eslint";
 
 // ESLint uses the real project for SDK symbol resolution. lintText keeps the examples in memory.
+const lint = new ESLint();
+const injection = `
+import { inject as resolve } from "@kumi/state";
+import type { GreetingStyle } from "../services/greeting.service";
+import { GreetingService } from "../services/greeting.service";
+function inject(value: number) { return value; }
+export function usePreview() { inject(1); return resolve(GreetingService); }
+`;
+for (const [file, expected] of [
+    ["widgets/GreetingHud.tsx", ["layer", "injection"]],
+    ["ui/GreetingCard.tsx", ["layer", "injection"]],
+    ["model/greeting.store.ts", []],
+]) {
+    const [report] = await lint.lintText(injection, { filePath: "src/modules/greeting/" + file });
+    assert.equal(report.fatalErrorCount, 0);
+    assert.deepEqual(
+        report.messages.filter((m) => m.ruleId === "kumi/module-boundaries").map((m) => m.messageId),
+        expected,
+    );
+}
+
 const code = `
 import { useEvent as listen, tryUseEvent as optional, createFrameTicker } from "@kumi/wow";
 import { computed, watch as observe, watchEffect, ref } from "@kumi/state";
@@ -65,7 +86,7 @@ function pack(...args: number[]) { return args[0]; }
 /** @noalloc */
 function forward(...args: number[]) { save(...args); }
 `.trim();
-const [result] = await new ESLint().lintText(code, { filePath: "src/app/main.ts" });
+const [result] = await lint.lintText(code, { filePath: "src/app/main.ts" });
 const findings = result.messages
     .filter((m) => m.ruleId === "kumi/hot-path-work")
     .map((m) => [m.line, m.messageId, m.severity]);

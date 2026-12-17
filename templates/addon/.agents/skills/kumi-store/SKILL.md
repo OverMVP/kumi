@@ -14,7 +14,7 @@ import { useEvent } from "@kumi/wow";
 import { LootService } from "../services/loot.service";
 
 export const useLootStore = defineStore("loot", () => {
-    const loot = inject(LootService);          // only in a store listed in a module's `stores`
+    const loot = inject(LootService);          // register this store in the module's stores
     const start = ref(loot.money());
     const copper = ref(loot.money());
     const best = ref(0);
@@ -33,6 +33,8 @@ export const useLootStore = defineStore("loot", () => {
     return { gained, best: readonly(best), start: readonly(start), reset };
 }, { persist: { pick: ["best", "start"] } });
 ```
+
+For an operation without shared state, capture the service in a model hook called during module UI setup. Return a callback using the captured instance. Keep service imports and direct `inject()` calls out of UI and widgets. File routes use the window module's imports, while module pages, extensions and views use their declaring module.
 
 Steps:
 

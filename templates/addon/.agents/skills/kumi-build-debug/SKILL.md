@@ -33,7 +33,7 @@ Errors name `file:line:column`. Fix the first one and rerun.
 | `Circular runtime import` | Two files import each other. Move the shared part into a third file. |
 | `Lua 5.1 function at generated line N captures more than 60 upvalues` | One function and its nested functions use more than 60 imports and module-level names. Move self-contained parts into module-level functions or their own file. |
 | `Method signatures require an explicit this type` | Often a RegExp or a library method. Use string methods instead of regular expressions. |
-| `inject(X) works only inside the setup of a store listed in a module's stores` | List the store in its module's `stores`, and call `inject` at the top of setup. |
+| `inject(X) works only inside the setup…` | Inject in a registered store's setup or in a model hook called during module UI setup. Capture the service before registering an event or click handler. |
 | `Store X persists fields but has no storage` | Set `addon.savedVariables` in `kumi.config.ts`. |
 | `X belongs to plugin Y, but Z imports it` | Core code imports a plugin file. Use `import type` or move the code into a core module. |
 
