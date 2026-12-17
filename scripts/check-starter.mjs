@@ -245,7 +245,11 @@ function checkStarter() {
     });
     if (packed.status !== 0) throw new Error("npm pack failed:\n" + packed.stderr);
     const archive = join(area, JSON.parse(packed.stdout)[0].filename);
-    run(process.execPath, [join(root, "scripts", "kumi-cli.mjs"), "init", project]);
+    // Run the packed CLI outside this checkout so SDK devDependencies cannot mask missing imports.
+    runNpm(["exec", "--yes", ...(values.offline ? ["--offline"] : []), "--package", archive, "--", "kumi", "init", "KumiCheck"], area);
+    const starter = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    const sdk = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    assert.equal(starter.devDependencies[sdk.name], sdk.version, "Starter must pin the packaged SDK");
     runNpm(["pkg", "set", "devDependencies.@overmvp/kumi=file:" + archive], project);
     runNpm(install, project);
     // Use this project's own Cargo target. Another active build may hold the checkout binary open.
@@ -296,7 +300,8 @@ function checkStarter() {
         assert.equal(host.includes("Starter registration"), mode === "dev", "Keep diagnostics in dev only");
         if (python) run(python, [
             "-I", "-X", "utf8", join(root, "tests/wow-mock/smoke.py"), join(project, "build/addons"),
-            ...(values.readme ? ["--starter-guides", "--starter-hud"] : []),
+            // installHudGuides always adds the aura container, even without the README target.
+            "--starter-hud", ...(values.readme ? ["--starter-guides"] : []),
         ]);
         else console.log("Skipped the Lua smoke run: install Python lupa or set KUMI_PYLIBS.");
     }
