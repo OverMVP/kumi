@@ -140,7 +140,12 @@ export function moduleResolution(state, context, analysis) {
         ["oneOf", ["src/cvars.ts", "literals"]],
         ["createWoWCVars", ["wow/cvars.ts", 1]],
         ["createMacroBook", ["wow/macro-book.ts", 0]],
+        ["gameButton", ["wow/native-menu-components.ts", "literals"]],
+        ["railButton", ["wow/native-menu-components.ts", "literals"]],
+        ["ok", ["src/result.ts", 1]],
         ["rawField", ["wow/lua-table.ts", 2]],
+        ["setmetatable", ["wow/readable-api.ts", 2]],
+        ["createOnUpdateDriver", ["wow/frame-timing.ts", 0]],
         ["createFrameDriver", ["src/frame-scheduler.ts", 2]],
     ]);
 

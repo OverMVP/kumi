@@ -1,3 +1,4 @@
+import { fail } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
 import { readBagContainer, readBagContainerDelta, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
 import { pickUpMerchantBagSlot } from "../../wow/bag-merchant";
@@ -96,6 +97,26 @@ refresh.value.schedule();
 demo.dispose();
 runtime.frameJobs.step(true);
 check(backpackReads() === reads + 2, "Disposing the view cancels a pending backpack read");
+// A failed paint (for example during protected layout) must be retried on the next request.
+let attempts = 0;
+let reports = 0;
+const retryRuntime = createRuntime(() => () => {}, () => { reports++; });
+const retryOwner = retryRuntime.scope();
+const retry = withReactiveScope(retryOwner, () => useBackpack(() => {
+    attempts++;
+    if (attempts === 1) return fail("Layout deferred");
+}));
+if (!retry.ok) error(retry.reason);
+retry.value.schedule();
+retry.value.cancel();
+retryRuntime.frameJobs.step(true);
+check(attempts === 0, "Cancel before the first read");
+for (let i = 0; i < 3; i++) {
+    retry.value.schedule();
+    retryRuntime.frameJobs.step(true);
+}
+check(reports === 1 && attempts === 2, "Retry unchanged data after failed paint, skip after success");
+retryOwner.dispose();
 const same = readBagContainerDelta(0, bag);
 check(same.ok && same.value === bag, "A stable snapshot shares all item, empty and inaccessible slots");
 loadstring(`

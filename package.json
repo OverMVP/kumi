@@ -16,7 +16,7 @@
   ],
   "publishConfig": { "access": "public" },
   "scripts": {
-    "check": "tsc -p tsconfig.json && node scripts/public-api.mjs",
+    "check": "tsc -p tsconfig.json && node scripts/public-api.mjs && node scripts/check-docs.mjs",
     "check:api": "node scripts/public-api.mjs",
     "check:starter": "node scripts/check-starter.mjs",
     "test:lua": "node scripts/lua-tests.mjs",
