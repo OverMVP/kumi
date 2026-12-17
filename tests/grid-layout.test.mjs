@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import postcss from "postcss";
-import { compileLocalStyleModule } from "../builder/style-modules.mjs";
+import { compileLocalStyleModule, readStyleTokens } from "../builder/style-modules.mjs";
 import { parseGridPlacement, parseGridSpan, parseGridTracks } from "../src/grid-tracks.ts";
 import { solveLayout } from "../src/flex-layout.ts";
 
@@ -147,9 +147,41 @@ const measured = (width, height, style = {}, minContentWidth) => ({
     minContentWidth,
 });
 
-test("The documented CSS module lays out a heading and two pairs of controls", () => {
+test("The documented Settings grid aligns controls and stacks them in a narrow page", () => {
     const guide = readFileSync(new URL("../docs/styling.md", import.meta.url), "utf8");
     const css = guide.split("## Grid layout")[1].split("```css")[1].split("```")[0];
+    const tokens = readFileSync(new URL("../templates/addon/src/shared/styles/tokens.css", import.meta.url), "utf8");
+    const { page, fields } = compileLocalStyleModule(postcss.parse(css), new Map(), readStyleTokens(postcss.parse(tokens)));
+    const [stack] = fields.mediaStyles;
+    assert.equal(page.containerName, "settings");
+    assert.deepEqual(stack.when, { container: "settings", maxPixels: 400 });
+    const layout = (style, width) => solveLayout(node({
+        ...style, width, gridTemplateColumns: style.gridTemplateColumnsPlan.tracks, gridAutoRows: style.gridAutoRowsPlan.tracks,
+    }, [measured(58, 14), measured(228, 28), measured(70, 14), node({ width: 46, height: 22 }),
+        measured(98, 14), node({ width: 220, height: 24 })]));
+    assert.deepEqual(childRects(layout(fields, 460)), [
+        rect(16, 21, 120, 14), rect(148, 14, 296, 28), rect(16, 63, 120, 14),
+        rect(148, 59, 46, 22), rect(16, 105, 120, 14), rect(148, 100, 220, 24),
+    ]);
+    assert.deepEqual(childRects(layout({ ...fields, ...stack.style }, 320)), [
+        rect(16, 14, 288, 14), rect(16, 36, 288, 28), rect(16, 72, 288, 14),
+        rect(16, 97, 46, 22), rect(16, 130, 288, 14), rect(16, 154, 220, 24),
+    ]);
+});
+
+test("A heading spans both columns above two pairs of controls", () => {
+    const css = `
+        .formGrid {
+            display: grid;
+            grid-template-columns: 140px minmax(0, 1fr);
+            grid-template-rows: auto repeat(2, 34px);
+            gap: 8px 12px;
+            align-items: center;
+        }
+        .formHeading {
+            grid-column: span 2;
+        }
+    `;
     const { formGrid, formHeading } = compileLocalStyleModule(postcss.parse(css), new Map(), new Map());
     const layout = solveLayout(node({
         ...formGrid, width: 360,

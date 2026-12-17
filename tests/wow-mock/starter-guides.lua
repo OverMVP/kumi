@@ -39,7 +39,7 @@ local function dot(frame)
     for _, region in ipairs({frame:GetRegions()}) do
         if type(region._tex) == "string" and region._tex:match("Dot%.tga$") then return region end
     end
-    error("Missing review indicator")
+    error("Missing dot texture")
 end
 
 SlashCmdList.KUMI_KUMICHECK("")
@@ -84,6 +84,62 @@ click("Add attempt")
 click("Add attempt")
 assert(not find(UIParent, "Review #1") and button("Review #2") == second, "Remove only the oldest attempt")
 assert(not dot(button("Review #4")):IsShown() and not dot(button("Review #3")):IsShown(), "No inherited marks")
+
+click("Settings")
+local label = assert(find(UIParent, "Greeting"), "Missing settings grid")
+local fields = label:GetParent()
+local choice, showPanel, slider = fields:GetChildren()
+assert(showPanel._kind == "Button" and slider._kind == "Slider", "Missing settings controls")
+local status = assert(find(UIParent, "HUD visible"), "Missing panel status")
+local indicator = dot(status:GetParent())
+local pulse = indicator._groups[1]
+assert(indicator:IsShown() and pulse:IsPlaying(), "Expected an active status indicator")
+
+local function position(frame)
+    local _, _, _, x, y = frame:GetPoint(1)
+    return x, y
+end
+
+local function checkColumns()
+    local x = position(choice)
+    assert(x > position(label) + 120, "Leave room for the label column")
+    assert(x == position(showPanel) and x == position(slider), "Align all controls in column two")
+end
+
+checkColumns()
+click("Pirate")
+showPanel:Click()
+pump(10)
+slider:_Fire("OnValueChanged", 65, true)
+pump(10)
+assert(status:GetText() == "HUD hidden" and status._groups[1]:IsPlaying(), "Fade the updated status")
+assert(not indicator:IsShown() and not pulse:IsPlaying(), "Stop the hidden indicator")
+
+local window = fields
+while window:GetParent() ~= UIParent do window = window:GetParent() end
+local width = window:GetWidth()
+window:SetWidth(320)
+pump(10)
+local left = position(label)
+local previous = 0
+local showLabel = assert(find(fields, "Show panel"))
+local percent = assert(find(fields, "Opacity · 65%"))
+for _, item in ipairs({label, choice, showLabel, showPanel, percent, slider}) do
+    local x, y = position(item)
+    assert(x == left and y < previous, "Stack labels and controls in order")
+    previous = y
+end
+local saved = KumiCheckDB.greeting
+assert(saved.style == "pirate" and saved.showHud == false and saved.opacity == 65, "Preserve settings on resize")
+window:SetWidth(width)
+pump(10)
+checkColumns()
+click("Reset panel")
+assert(status:GetText() == "HUD visible" and find(fields, "Opacity · 100%"), "Refresh the form on reset")
+assert(indicator._groups[1] == pulse and pulse:IsPlaying(), "Reuse the indicator on reset")
+click("Home")
+assert(not pulse:IsPlaying(), "Stop the indicator when leaving Settings")
+print("Starter settings: grid, resize, editing, reset and motion passed")
 SlashCmdList.KUMI_KUMICHECK("")
 pump(30)
 print("Starter components: draft, disclosure, keyed reorder, visibility and removal passed")
