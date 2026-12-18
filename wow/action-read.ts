@@ -26,7 +26,7 @@ export function readActionCount(this: void, slot: number, inventory: boolean): A
         const id = reveal(rawId);
         if (reveal(kind) === "item" && typeof id === "number" && id > 0) {
             const count = reveal(api.C_Item?.GetItemCount?.(id, false, true));
-            if (typeof count === "number" && Number.isFinite(count)) return count > 0 ? formatCompactAmount(count) : "";
+            if (typeof count === "number" && Number.isFinite(count)) return formatCompactAmount(count);
         }
     }
     const text = api.C_ActionBar.GetActionDisplayCount(slot);
