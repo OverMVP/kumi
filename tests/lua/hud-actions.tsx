@@ -72,7 +72,7 @@ const result = withReactiveScope(scope, () => {
         () => slot.value,
         () => hidden.value,
     );
-    buttons.useSlot(() => 3);
+    const item = buttons.useSlot(() => 3);
     const root: UIElement = (
         <ActionButton.Root slot={slot}>
             <ActionButton.Icon action={action} />
@@ -82,10 +82,10 @@ const result = withReactiveScope(scope, () => {
             <ActionButton.Key command="ACTIONBUTTON2" keyText={keys.keyText} />
         </ActionButton.Root>
     );
-    return { action, root, keys, buttons };
+    return { action, root, keys, buttons, item };
 });
 if (!result.ok) error(result.reason);
-const { action, root, keys } = result.value;
+const { action, root, keys, item } = result.value;
 const enabled = ref(false);
 let keyReads = 0;
 const shortcut = actionBindings.key(() => { keyReads++; return "ACTIONBUTTON2"; }, keys.keyText, () => enabled.value);
@@ -162,6 +162,22 @@ flush();
 verify(1, 7, 4, 3);
 if (!other.value.visual.present || !action.current.value) error("A local change must repopulate an empty slot");
 loadstring("assert(currentReads==10)")();
+if (String(action.countText) !== "2") error("A charged spell must keep its native count");
+loadstring("C_Item={GetItemCount=function(id) assert(id==3) return 1 end}")();
+fire("BAG_UPDATE_DELAYED");
+flush();
+if (String(item.countText) !== "1") error("The last item must show its count");
+loadstring("C_Item.GetItemCount=function() return 0 end")();
+fire("BAG_UPDATE_DELAYED");
+flush();
+if (String(item.countText) !== "0") error("An exhausted item must show zero");
+loadstring(`
+GetActionInfo=function(i) return "spell",i end
+C_ActionBar.GetActionDisplayCount=function(i) assert(i==3) return "" end
+`)();
+fire("ACTIONBAR_SLOT_CHANGED", 3);
+flush();
+if (item.countText !== "") error("A spell without stacks must clear the item count");
 scope.dispose();
 verify(1, 7, 4, 0);
 print("Shared action dispatch, restricted charges and range lifecycle OK");
