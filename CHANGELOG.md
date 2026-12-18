@@ -1,6 +1,10 @@
 
 # Changelog
 
+## 1.0.2
+
+- Action buttons now show 0 when an item runs out. Spells without stacks keep an empty counter, and spells with charges retain the count supplied by the client.
+
 ## 1.0.1
 
 - Model hooks can capture services with `inject()` during module UI setup. Views, module pages and extensions resolve their own providers. File routes use the window module. See [the working example](docs/modules-and-services.md#use-a-service-in-a-model-hook).
