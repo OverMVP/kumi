@@ -171,6 +171,8 @@ export function SettingsPanel(props: { readonly children: UINode; focusSearch(th
 
 Frame shortcuts run outside combat, while the bound frame is visible and no edit box owns keyboard focus. Kumi picks the foremost visible frame registered with the hook. Use `enabled: () => ...` to suspend a shortcut while another dialog is open. Chords use WoW key names such as `F1`, `ENTER`, and `NUMPADPLUS` with optional `ALT`, `CTRL`, `SHIFT`, and `META`. Held keys run once per press. Keys normally reach the game as well. Set `consume: true` to reserve a matched press and its release for the frame handler. Use the window dismissal stack for Escape.
 
+Use `MOUSEWHEELUP` and `MOUSEWHEELDOWN` in a frame shortcut for local wheel input. Attach the ref to a dedicated, unprotected frame, separate from any scroll view. WoW routes the wheel to the frame under the pointer. Each native event dispatches at most one action, including when its delta spans several steps. A reactive `enabled` predicate turns wheel capture on or off. While enabled the frame receives both directions, including unmatched modifiers. Keyboard focus in an edit box and combat suppress the actions. This does not assign a global binding.
+
 For an addon-wide shortcut with an exclusive key, let the player assign a WoW binding. Register the commands during store setup so they work while the addon window is closed.
 
 **`src/app/useSettingsShortcut.ts`**

@@ -1,0 +1,47 @@
+import { readAuctionBuyouts } from "../../wow/auction-buyouts";
+import type { WoWEventMap } from "../../wow/contract";
+
+declare function error(this: void, message: string): never;
+declare function loadstring(this: void, source: string): (this: void) => void;
+
+loadstring(`
+local secret = {}
+function issecretvalue(value) return value == secret end
+local complete, first, book = false, {itemID=765,quantity=24,unitPrice=700,numOwnerItems=4,containsOwnerItem=true,totalNumberOfOwners=4}, {}
+book={first,{itemID=765,quantity=1,unitPrice=2,containsAccountItem=true}}
+C_AuctionHouse = {
+    HasFullCommoditySearchResults = function() return complete end,
+    GetNumCommoditySearchResults = function() return #book end,
+    GetCommoditySearchResultInfo = function(id,i) return book[i] end,
+    HasFullItemSearchResults = function(item) return item.itemID==765 end,
+    GetNumItemSearchResults = function() return 3 end,
+    GetItemSearchResultInfo = function(item,i)
+        return { itemKey=item, quantity=5, auctionID=712, buyoutAmount=i==2 and 0 or 1006, containsOwnerItem=i==3, containsAccountItem=false }
+    end,
+}
+function finishBook() complete=true end
+function ownerConflict() first.numOwnerItems=0 first.containsAccountItem=false end
+function hideBook() first.unitPrice=secret end
+function emptyBook() book={} end
+`)();
+const pending = readAuctionBuyouts(765);
+if (!pending.ok || pending.value !== undefined) error("A partial result is not a quote");
+loadstring("finishBook()")();
+const ready = readAuctionBuyouts(765);
+if (!ready.ok || ready.value?.length !== 1 || ready.value[0].quantity!==20 || ready.value[0].offers!==3) error("Own supply");
+loadstring("ownerConflict()")();
+const conflict=readAuctionBuyouts(765);
+if (!conflict.ok || conflict.value?.[0]?.identified!==false) error("Contradictory ownership cannot authorize a buyout");
+loadstring("hideBook()")();
+const hidden = readAuctionBuyouts(765);
+if (!hidden.ok || hidden.value !== undefined) error("A hidden level invalidates the search");
+loadstring("emptyBook()")();
+const empty = readAuctionBuyouts(765);
+if (!empty.ok || empty.value?.length!==0) error("A complete empty response");
+const key = {itemID:765, itemLevel:0, itemSuffix:0, battlePetSpeciesID:0} as WoWEventMap["ITEM_SEARCH_RESULTS_UPDATED"][0];
+const item = readAuctionBuyouts(key);
+if (!item.ok || item.value?.length!==1 || item.value[0].price!==201) error("Stack price without own or bid-only offers");
+if (item.value[0].amount!==1006 || item.value[0].auctionID!==712 || !item.value[0].identified) error("Exact lot and variant identity");
+if (ready.value[0].identified) error("Mixed ownership must be rechecked before trading");
+loadstring("C_AuctionHouse=nil")();
+if (readAuctionBuyouts(765).ok) error("Missing API");

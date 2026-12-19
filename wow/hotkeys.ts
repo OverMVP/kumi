@@ -1,7 +1,7 @@
 import { ownedArray, ownedSet, type OwnedReadonlyArray, type OwnedRecord } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import type { RuntimeScope } from "../src/runtime";
-import { canAccessRegion } from "./frame-access";
+import { canAccessRegion, isCombatLocked, isUnprotectedRegion } from "./frame-access";
 import { frameStrata, type FrameStrata } from "./frame-layer";
 import { createFrame, type Frame, type FrameEventRegistration } from "./frames";
 import { luaString } from "./lua-string";
@@ -158,6 +158,37 @@ function refreshHeld(this: void) {
     if (held.size === 0) listener?.SetScript("OnUpdate");
 }
 
+function actionFor(actions: HotkeyLookup, key: string) {
+    const alt = reveal(api.IsAltKeyDown()), ctrl = reveal(api.IsControlKeyDown());
+    const shift = reveal(api.IsShiftKeyDown()), meta = reveal(api.IsMetaKeyDown());
+    if (typeof alt !== "boolean" || typeof ctrl !== "boolean" || typeof shift !== "boolean" || typeof meta !== "boolean") return;
+    return actions[chord(key, alt, ctrl, shift, meta)];
+}
+
+// Wheel events belong to the hovered frame. They have no KeyUp and must never enter the keyboard repeat tracker.
+function attachWheel(frame: Frame, entry: FrameHotkeys, scope: RuntimeScope) {
+    if (!isUnprotectedRegion(frame)) return;
+    const original = reveal(frame.IsMouseWheelEnabled?.());
+    if (original === undefined) return;
+    const enabled = () => entry.options.enabled?.() !== false;
+    const hooked = hookScript(frame, "OnMouseWheel", (_, input) => {
+        const delta = reveal(input);
+        if (typeof delta !== "number" || delta === 0 || !visible(frame) || isCombatLocked() || !enabled() || !inputAvailable()) return;
+        const action = actionFor(entry.actions, delta > 0 ? "MOUSEWHEELUP" : "MOUSEWHEELDOWN");
+        action?.();
+    }, scope);
+    scope.report(hooked);
+    if (!hooked.ok || original) return;
+    const watch = scope.watchEffect(() => {
+        const accept = enabled();
+        if (isUnprotectedRegion(frame) && reveal(frame.IsMouseWheelEnabled()) !== accept) frame.EnableMouseWheel(accept);
+    });
+    scope.report(watch);
+    scope.report(scope.onDispose(() => {
+        if (isUnprotectedRegion(frame) && reveal(frame.IsMouseWheelEnabled()) === true) frame.EnableMouseWheel(false);
+    }));
+}
+
 function onKeyDown(this: void, frame: Frame, input: string) {
     if (reveal(api.InCombatLockdown()) !== false) return;
     const key = reveal(input);
@@ -171,14 +202,8 @@ function onKeyDown(this: void, frame: Frame, input: string) {
         setPropagation(frame, true);
         return;
     }
-    const alt = reveal(api.IsAltKeyDown()), ctrl = reveal(api.IsControlKeyDown());
-    const shift = reveal(api.IsShiftKeyDown()), meta = reveal(api.IsMetaKeyDown());
-    if (typeof alt !== "boolean" || typeof ctrl !== "boolean" || typeof shift !== "boolean" || typeof meta !== "boolean") {
-        setPropagation(frame, true);
-        return;
-    }
     const entry = foreground();
-    const action = entry?.actions[chord(key, alt, ctrl, shift, meta)];
+    const action = entry === undefined ? undefined : actionFor(entry.actions, key);
     const consume = action !== undefined && entry?.options.consume === true;
     setPropagation(frame, !consume);
     if (action === undefined) return;
@@ -217,10 +242,13 @@ function requireSuccess(result: { ok: true } | { ok: false; reason: string }) {
 
 function scopedHotkeys(scope: RuntimeScope, actions: FrameHotkeys["actions"], options: FrameHotkeyOptions): FrameHotkeyRef {
     const reservedKeys = ownedArray<string>();
-    if (options.consume === true) {
-        for (const name of Object.keys(actions)) {
-            const key = luaString.match(name, "[A-Z0-9_]+$");
-            if (key !== undefined && !reservedKeys.includes(key)) reservedKeys.push(key);
+    let keyboard = false, wheel = false;
+    for (const name of Object.keys(actions)) {
+        const key = luaString.match(name, "[A-Z0-9_]+$");
+        if (key === "MOUSEWHEELUP" || key === "MOUSEWHEELDOWN") wheel = true;
+        else {
+            keyboard = true;
+            if (options.consume === true && key !== undefined && !reservedKeys.includes(key)) reservedKeys.push(key);
         }
     }
     const entry: FrameHotkeys = { actions, options, reservedKeys };
@@ -229,6 +257,7 @@ function scopedHotkeys(scope: RuntimeScope, actions: FrameHotkeys["actions"], op
     const { request } = update.value;
     let attachment: RuntimeScope | undefined;
     function refresh() {
+        if (!keyboard) return;
         if (listener === undefined) requireSuccess(request());
         else refreshListener();
     }
@@ -238,7 +267,7 @@ function scopedHotkeys(scope: RuntimeScope, actions: FrameHotkeys["actions"], op
         entry.target = undefined;
         refreshListener();
     }));
-    frames.push(entry);
+    if (keyboard) frames.push(entry);
     return frame => {
         if (!scope.isActive() || frame === entry.target) return;
         if (attachment !== undefined) requireSuccess(attachment.dispose());
@@ -247,13 +276,16 @@ function scopedHotkeys(scope: RuntimeScope, actions: FrameHotkeys["actions"], op
         entry.target = undefined;
         if (target !== undefined) {
             const own = scope.fork();
-            const shown = hookScript(target, "OnShow", refresh, own);
-            const hidden = shown.ok ? hookScript(target, "OnHide", refresh, own) : shown;
-            if (!hidden.ok) {
-                own.dispose();
-                refresh();
-                throw new Error(hidden.reason);
+            if (keyboard) {
+                const shown = hookScript(target, "OnShow", refresh, own);
+                const hidden = shown.ok ? hookScript(target, "OnHide", refresh, own) : shown;
+                if (!hidden.ok) {
+                    own.dispose();
+                    refresh();
+                    throw new Error(hidden.reason);
+                }
             }
+            if (wheel) attachWheel(target, entry, own);
             attachment = own;
             entry.target = target;
         }
@@ -278,7 +310,7 @@ function globalHotkeys(scope: RuntimeScope, actions: FrameHotkeys["actions"], op
     setRawField(api, name, dispatch);
 }
 
-/** Handle chords on the foremost bound frame, or dispatch player-assigned WoW bindings. */
+/** Handle keys on the foremost frame, wheel chords over the bound frame, or player-assigned WoW bindings. */
 export function useHotkeys(this: void, actions: HotkeyActions, options: FrameHotkeyOptions): FrameHotkeyRef;
 export function useHotkeys(this: void, actions: HotkeyActions, options: GlobalHotkeyOptions): void;
 export function useHotkeys(this: void, actions: HotkeyActions, options: FrameHotkeyOptions | GlobalHotkeyOptions): FrameHotkeyRef | void {

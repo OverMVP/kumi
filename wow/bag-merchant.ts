@@ -1,6 +1,6 @@
 import { ownedArray, ownedSet, type OwnedReadonlyArray, type OwnedSet } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
-import { isBagCursorEmpty, readBagContainer, readBagItemDetails, readBagSlot, readEquippedBagIds } from "./bag-containers";
+import { readBagItemLocation, isBagCursorEmpty, readBagContainer, readBagItemDetails, readBagSlot, readEquippedBagIds } from "./bag-containers";
 import { canAccessRegion, isCombatLocked, readFrameShown } from "./frame-access";
 import type { Frame } from "./frames";
 import { rawField } from "./lua-table";
@@ -17,10 +17,6 @@ export interface BagVendorOffer {
     readonly count: number;
     readonly unitPrice: number;
     readonly quality?: number;
-}
-
-interface ItemLocationFactory {
-    CreateFromBagAndSlot(this: object, bag: number, slot: number): unknown;
 }
 
 /** Whether the live merchant panel is displaying a vendor. */
@@ -46,10 +42,7 @@ export function pickUpMerchantBagSlot(this: void, bag: number, slot: number, exp
 }
 
 function itemGuid(this: void, bag: number, slot: number) {
-    const location = reveal(rawField<ItemLocationFactory>(api, "ItemLocation"));
-    if (location === undefined || api.C_Item?.GetItemGUID === undefined) return;
-    const result = protect(() => reveal(api.C_Item.GetItemGUID(location.CreateFromBagAndSlot(bag, slot))));
-    return result.ok ? result.value : undefined;
+    return readBagItemLocation(bag, slot)?.guid;
 }
 
 function canTrade(this: void) {
