@@ -1,7 +1,7 @@
 
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - Frame-scoped `useHotkeys` accepts `MOUSEWHEELUP` and `MOUSEWHEELDOWN` chords on the hovered frame without changing key bindings.
 - Added `secureCommandShortcut()` to bind a native command temporarily and release it on combat entry.
