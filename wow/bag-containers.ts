@@ -6,6 +6,25 @@ import { rawField } from "./lua-table";
 import { api, isSecret, reveal, revealTable } from "./native";
 import { protect, protectNative, protectResult } from "./protect";
 
+interface ItemLocationFactory {
+    CreateFromBagAndSlot(this: object, bag: number, slot: number): unknown;
+}
+
+/** A transient native location and the readable GUID of the stack currently occupying this slot.
+ * Resolve it immediately before use. A location by itself does not identify a stack after a bag update. */
+export function readBagItemLocation(this: void, bag: number, slot: number): { readonly location: unknown; readonly guid: string } | undefined {
+    if (!whole(bag) || !whole(slot) || slot < 1) return;
+    const factory = reveal(rawField<ItemLocationFactory>(api, "ItemLocation"));
+    if (factory === undefined || api.C_Item?.GetItemGUID === undefined) return;
+    const result = protect(() => {
+        const location = factory.CreateFromBagAndSlot(bag, slot);
+        if (isSecret(location) || location === undefined) return;
+        const guid = reveal(api.C_Item.GetItemGUID(location));
+        return guid === undefined || guid === "" ? undefined : { location, guid };
+    });
+    return result.ok ? result.value : undefined;
+}
+
 export interface BagItemSlot {
     readonly slot: number;
     readonly kind: "item";
