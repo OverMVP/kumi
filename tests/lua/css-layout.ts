@@ -110,7 +110,12 @@ class Region {
         return [(start ?? 0) - ownStart * size, size];
     }
     sizeReads = 0;
-    GetSize(): LuaMultiReturn<[number, number]> { this.sizeReads++; return $multi(this.axis(true)[1], this.axis(false)[1]); }
+    unmeasured = false;
+    GetSize(): LuaMultiReturn<[number, number]> {
+        this.sizeReads++;
+        if (this.unmeasured) error("Parent geometry not available yet");
+        return $multi(this.axis(true)[1], this.axis(false)[1]);
+    }
     bounds(): Bounds {
         const [x, width] = this.axis(true), [y, height] = this.axis(false);
         return { x, y, width, height };
@@ -449,6 +454,42 @@ function responsiveLengths() {
     const released = root.sizeReads;
     root.fire("OnShow");
     check(root.sizeReads === released, "Last subscriber releases the parent measurement");
+}
+
+function transientInsetGeometry() {
+    const test = fixture();
+    const parent = test.parent as unknown as Region;
+    const left = ref<`${number}%`>("5%");
+    parent.unmeasured = true;
+    const mounted = value(mountNative(test.parent, test.runtime, () =>
+        createElement("div", { ref: test.capture("badge"), width: 12, height: 14,
+            style: { position: "absolute", left, top: { math: "-", a: { math: "%", a: 10 }, b: 2 } } })));
+    test.drain();
+    const badge = test.get("badge");
+    check(badge.points.get("TOPLEFT") === undefined, "Unmeasured percentages wait without guessing an anchor");
+    parent.unmeasured = false;
+    parent.fire("OnShow");
+    test.drain();
+    rect(badge, parent, 10, 10, 12, 14, "The first readable measurement places the child");
+    parent.unmeasured = true;
+    parent.fire("OnSizeChanged");
+    left.value = "25%";
+    test.drain();
+    check(badge.points.get("TOPLEFT")?.x === 10, "A temporary measurement gap keeps the previous points");
+    parent.unmeasured = false;
+    parent.fire("OnSizeChanged");
+    test.drain();
+    rect(badge, parent, 50, 10, 12, 14, "A restored parent uses the latest binding");
+    test.idle();
+    value(mounted.dispose());
+    const reads = parent.sizeReads;
+    parent.fire("OnShow");
+    check(parent.sizeReads === reads, "The recovered observer is released");
+    parent.unmeasured = true;
+    const invalid = mountNative(test.parent, test.runtime, () =>
+        createElement("div", { width: 10, height: 10,
+            style: { position: "absolute", left: "5%", top: { math: "/", a: 12, b: 0 } } }));
+    check(!invalid.ok && invalid.reason === "Invalid CSS absolute inset", "Malformed insets still fail without geometry");
 }
 
 function responsiveFields() {
@@ -854,6 +895,7 @@ gridLines();
 trackerGrid();
 hudFlow();
 responsiveLengths();
+transientInsetGeometry();
 nativeSizePairs();
 directKeyedButtons();
 clippingAndManualContent();

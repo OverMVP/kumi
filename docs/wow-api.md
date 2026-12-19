@@ -4,6 +4,10 @@ Start with the [target bar](../README.md#target-health-hud) and [launcher](minim
 
 ## Read client data
 
+On Forever, `api.C_SkillInfo?.GetSkillLineInfoByID(id)` exposes the trained rank, temporary points and modifier. Read these fields with `reveal`. A missing skill line or unreadable rank leaves the requirement check undecided. See the [Forever skill API](https://wowaddons.gg/forever-api/C_SkillInfo).
+
+Forever can also expose `api.RegionalUniqueNamesEnabled?.()` and `api.Enum?.GameRule`. Check the optional `PvPRuleset`, `RPRuleset` and `HardcoreRuleset` keys before calling `api.C_GameRules?.IsGameRuleActive?.(key)`. Use `reveal` on each result. A missing key or hidden result leaves the rule unknown. A readable `false` means the rule is inactive.
+
 Keep game calls in the feature's `api/` folder. This is the file included with the starter. It chooses the available emote function and returns plain data to the service.
 
 **`src/modules/greeting/api/player.api.ts`**
@@ -219,6 +223,8 @@ Use `deferMount` on an out-of-flow cooldown under an accessible, unprotected fra
 
 Give a button a `name` when a key must click it: a Lua identifier that no other global uses. Two live buttons must not share a name: the client points the name at the newer one. Bind it with `secureOverrideBindings` and the `"Keybind"` mouse button, and add `secureKeyPress(button, { keyDown, clicks: ["AnyUp"] })` to act on key press while mouse clicks keep acting on release. An action bar can also leave the player's keys on the client's own commands such as `ACTIONBUTTON1`: they press Blizzard's hidden button for the same slot with Blizzard's paging, so a custom `macroCondition` can make the key and the shown slot differ. Use `hookSecureFunction("ActionButtonDown", handler)` to observe those handlers after they run, for example to flash the matching button. One native hook serves every listener and each listener stops with its scope.
 
+Use `secureCommandShortcut("INTERACTTARGET", { scope })` for one temporary game command. On success, call `result.value.update("G")` from outside combat. The native key press runs the command. No saved binding changes. The secure state driver releases the key on combat entry. Call `update()` on pause, then reapply the key outside combat only while the feature remains active. Disposal clears the private owner.
+
 Use `secureWindowShortcut({ scope })` for a temporary key that presses a button in a native window. Outside combat, call `shortcut.update({ key: "ALT-ENTER", window, button })` after the active window has laid out its button. Call `shortcut.update()` when the window closes. The protected click checks the button's parent chain, and the combat driver releases its key immediately on entering combat. Choose a visible target again before restoring the shortcut after combat.
 
 `useKeyCapture(onKey, options)` returns a ref for a full-screen frame that receives every key, mouse button 3–5 and wheel step as a binding chord such as `SHIFT-F`, `ALT-BUTTON4` or `MOUSEWHEELUP`. Mouse buttons need mouse input on that frame. Captured keys do not reach the game while the frame is shown and `enabled` holds. Escape arrives as `ESCAPE` and bypasses the shared dismissal stack. Write a chord with `SetBinding` and keep it with `SaveBindings(GetCurrentBindingSet())`; both are blocked in combat. Combat releases the keyboard and calls `onCombat`, and the capture resumes afterwards while the frame stays shown.
@@ -415,7 +421,17 @@ Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the c
 
 ## Inventory container reads
 
+`readBagItemLocation(bagID, slot)` reads a transient native location with a readable stack GUID. Compare the GUID again just before using a location. Moving or replacing a stack invalidates a prior selection.
+
 `readBagContainer(bagID)` returns the readable dimensions and a dense slot array. Each slot distinguishes an empty slot, a readable item and an unavailable slot. A readable item has `startsQuest: true` only when the client identifies it as offering a quest that the current character has not accepted. An opaque item remains unavailable, so it cannot be selected as a destination for an item move. Use `readBagSlot(bagID, slotID)` to revalidate the live data before handling an item. Callers track which bank session and containers are available to read.
+
+Use `readInboxSales()` with an open mailbox on `MAIL_SHOW` and `MAIL_INBOX_UPDATE`. It returns readable seller invoices with attached funds in loaded mail only. Check the result before updating your state. Each row has an item name, quantity, total bid, fee, deposit, payout and remaining days. The client exposes no stable identifier in these fields. Handle repeat observations and recording dates in the addon. This call does not request mail or take gold.
+
+Use `readAuctionBuyouts(itemID)` after a commodity search update, or pass the item key from an item search update. This reads the client's current results without requesting anything. An incomplete result yields `undefined` and an empty complete result yields an empty array. Check the result before using prices. Rows provide copper per unit, unit counts and the number of offers reported at a level. The latter is a measure of available supply and does not identify distinct sellers across levels.
+
+Read `readLootWindowItems()` synchronously on `LOOT_READY` or `LOOT_OPENED`, before auto-loot clears the window. Each item includes its slot, item ID, link, quantity and optional name. A single readable source provides `source`. The `ambiguous` flag marks multiple or hidden sources. Missing source information alone leaves `source` undefined. Capture is read-only. Confirm actual receipt separately before updating a player's totals.
+
+Use `readLootReceipt(message, lineId, senderGuid)` in `CHAT_MSG_LOOT` with the first, eleventh and twelfth event arguments. It recognizes localized self-loot and pushed item messages, returning the item ID, quantity, optional name and optional line ID. A message from another player or with no matching personal format yields `undefined`. Match the item to an open slot and consume its remaining quantity in your addon's session model.
 
 Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` for the optional keyring. `readCharacterBankBagIds()` returns personal bank indices only when the current interaction allows the bank to be read. Use `readBagItemDetails()` for cached metadata, and request uncached records with `requestBagItemDetails()` before observing `ITEM_DATA_LOAD_RESULT`. Cache these lookups at the inventory model, rather than doing them from a per-frame UI binding.
 
@@ -568,3 +584,11 @@ Call `const attach = useAttachedView(render, options)` from `@kumi/wow` during s
 For existing native hosts, `createTextureLayer` creates a region once, `tintTexture` repaints it and `setMaskPath` uses transparent black outside the mask. `readTextureMask` reads an existing native mask by index. `matchesNativeAnchor` checks a single anchor without allocating a snapshot and returns false for restricted coordinates.
 
 For secure adapters, `createSecureClickProxy(parent, name)` creates a handler and named click target. `createUnitMenuFallback(owner, name)` installs a permanent right-click fallback on an owned unit button while preserving explicit click bindings. Allocate once per owner, outside combat. Both functions require a unique frame name and return a result that must be checked before use.
+
+The optional `inboxIndex` on a seller invoice refers to its current position in this specific read. After mail is collected the indices can change. Keep the index for a pending action only and reconcile the invoice amounts after the server reply.
+
+### Namespaced post-hooks and exact buyouts
+
+`hookSecureNamespace(api.C_AuctionHouse, "SendSearchQuery", onSearch)` listens after a namespaced function call. Install it inside an active scope. The callback receives the original arguments without a receiver. It returns a cancellation handle in a Result. Disposal unsubscribes the listener without overwriting the native function. Check availability first and treat event arguments as potentially restricted values.
+
+For individual auctions, `readAuctionBuyouts` returns the exact `amount` and available `auctionID`. The normalized `price` is rounded for display. A row is `identified` only with readable ownership and matching variant data. Check a fresh result and the exact total before offering a player action. The reader sends no requests and performs no purchases.

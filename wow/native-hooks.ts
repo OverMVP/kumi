@@ -16,7 +16,7 @@ interface ScriptHost {
     HookScript(this: object, script: string, handler: Callback): void;
 }
 type Install = (this: void, dispatch: Callback) => void;
-type SecureHook = (this: void, frame: Frame, method: string, dispatch: Callback) => void;
+type SecureHook = (this: void, frame: object, method: string, dispatch: Callback) => void;
 type GlobalHook = (this: void, name: string, dispatch: Callback) => void;
 type MethodKeys<Native> = {
     [Key in keyof Native]-?: NonNullable<Native[Key]> extends (this: infer Receiver, ...args: never[]) => unknown
@@ -40,12 +40,13 @@ interface Entry {
 
 type Slots = Partial<Record<string, Entry | false>>;
 
-declare function rawget(this: void, registry: object, frame: Frame): Slots | undefined;
-declare function rawset(this: void, registry: object, frame: Frame, slots: Slots): void;
+declare function rawget(this: void, registry: object, frame: object): Slots | undefined;
+declare function rawset(this: void, registry: object, frame: object, slots: Slots): void;
 declare function setmetatable<T extends object>(this: void, table: T, metatable: { __mode: "v" }): T;
 
 const scripts = weakKeys({});
 const methods = weakKeys({});
+const namespaces = weakKeys({});
 const functions: Slots = {};
 
 function nativeFailure(problem: unknown) {
@@ -221,6 +222,27 @@ export function hookSecureMethod<Native extends Frame, Method extends MethodKeys
         if (typeof reveal(frame[method]) !== "function") return fail("Frame does not support the method");
         return ok<Install>(dispatch => hook(frame, method, dispatch));
     });
+}
+
+/** Observe a function on a WoW API namespace. The listener receives the original arguments without a receiver. */
+export function hookSecureNamespace<N extends object, K extends keyof N & string>(this: void, namespace: N, name: K,
+    callback: (this: void, ...args: MethodArgs<NonNullable<N[K]>>) => void,
+    ownerScope: RuntimeScope | undefined = currentScope()): Result<Cancel> {
+    if (ownerScope === undefined || !ownerScope.isActive()) return fail("Native hooks require an active scope");
+    const [readable, result] = protectNative(() => {
+        if (reveal(namespace) === undefined) return fail("API namespace is unavailable");
+        let slots = rawget(namespaces, namespace);
+        if (slots === undefined) {
+            slots = setmetatable<Slots>({}, { __mode: "v" });
+            rawset(namespaces, namespace, slots);
+        }
+        return attach(slots, name, ownerScope, callback as unknown as Callback, () => {
+            const hook = reveal(rawField<SecureHook>(api, "hooksecurefunc"));
+            if (typeof hook !== "function" || typeof reveal(namespace[name]) !== "function") return fail("API function is unavailable");
+            return ok<Install>(dispatch => hook(namespace, name, dispatch));
+        });
+    });
+    return readable ? result : nativeFailure(result);
 }
 
 /**

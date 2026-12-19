@@ -119,6 +119,50 @@ end
 if not inside then return false end
 return nil, true`;
 
+/** One native command on a private override owner. A combat state driver releases the key on entry. */
+export interface SecureCommandShortcut extends SecureInstallation {
+    /** Replace the temporary key or release it when omitted. Call again after combat to resume. */
+    update(this: void, key?: string): Result<void>;
+}
+
+/** Prepare an out-of-combat shortcut for a native binding command, without writing the player's binding set. */
+export function secureCommandShortcut(this: void, command: string, options: SecureOptions = {}): Result<SecureCommandShortcut> {
+    const scope = options.scope ?? currentScope();
+    if (scope === undefined || !scope.isActive()) return fail("A command shortcut needs an active scope");
+    if (!validCommandPart(command)) return fail("A readable binding command is required");
+    if (!unlocked()) return fail("A command shortcut must be prepared outside combat");
+    const bind = api.SetOverrideBinding;
+    if (bind === undefined) return fail("Temporary command bindings are unavailable");
+    const mounted = protect(() => {
+        const owner = createFrame("Frame", undefined, api.UIParent, "SecureHandlerStateTemplate") as unknown as SecureFrame;
+        return installSecure(owner, "command shortcut", { scope, cleanupScope: options.cleanupScope }, [command], (transaction, dispose, update) => {
+            const state = "kumicommandcombat";
+            const driver = transaction.setHandler(owner, "_onstate-" + state, combatHandler);
+            if (!driver.ok) return driver;
+            const combat = registerSecureStateDriver(transaction, owner, state, "[combat] 1; 0");
+            if (!combat.ok) return combat;
+            const clear = () => api.ClearOverrideBindings(owner);
+            transaction.defer(clear);
+            const setKey = (key?: string) => {
+                return update(() => {
+                    if (isSecret(key) || (key !== undefined && !validCommandPart(key))) return fail("Invalid shortcut key");
+                    clear();
+                    if (key === undefined) return ok(undefined);
+                    // Never restore a previous session's key on a partial failure or after combat.
+                    return secureUpdate(changes => {
+                        changes.defer(clear);
+                        const accepted: unknown = bind(owner, false, key, command);
+                        if (isSecret(accepted) || accepted === false) return fail("The client declined the shortcut");
+                        return ok(undefined);
+                    });
+                });
+            };
+            return ok({ dispose, update: setKey });
+        });
+    });
+    return mounted.ok ? mounted.value : mounted;
+}
+
 /** Forward a hardware key to a visible native window button. The secure combat driver clears its override immediately. */
 export function secureWindowShortcut(this: void, options: SecureOptions = {}): Result<SecureWindowShortcut> {
     const scope = options.scope ?? currentScope();
