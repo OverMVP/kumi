@@ -38,7 +38,7 @@ export type { SecureClickPassthroughOptions, SecureFlyoutAction, SecureFlyoutAtt
 export { secureActionPaging, stateDriver, type SecureActionPagingOptions, type StateDriverInstallation } from "./secure-state";
 export { bindNativeSpellFlyout, type NativeSpellFlyout, type NativeSpellFlyoutOptions, type NativeSpellFlyoutSlot } from "./native-spell-flyout";
 export { createSecureGroupHeader, type SecureGroupHeader, type SecureGroupLayout } from "./secure-group-header";
-export { secureOverrideBindings, secureWindowShortcut, type SecureOverrideBindingInstallation, type SecureOverrideClick,
+export { secureCommandShortcut, type SecureCommandShortcut, secureOverrideBindings, secureWindowShortcut, type SecureOverrideBindingInstallation, type SecureOverrideClick,
     type SecureWindowClick, type SecureWindowShortcut } from "./secure-bindings";
 export { secureChildUpdateSnippet, secureSnippet, secureStateSnippet, wrapSecureSnippet, wrapSecureSnippets } from "./secure-snippet";
 export type { SecureFrameHandle, SecureSnippet, SecureSnippetEvent, SecureSnippetOptions, SecureSnippetValue, WrapSecureSnippetOptions } from "./secure-snippet";
@@ -66,7 +66,11 @@ export type { AnimationGroup, NativeAnimationKind, NativeAnimationOf, BackdropFr
 export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtectedRegion, isUnprotectedRegion, readFontPath, readFrameHeight, readFrameLocalScale, readFrameScale, readFrameShown, readFrameVisible, readFrameWidth,
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
-export { readBagContainer, readBagContainerDelta, readBagItemDetails, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,
+export { readInboxSales, type InboxSale } from "./inbox-sales";
+export { readAuctionBuyouts, type AuctionBuyout } from "./auction-buyouts";
+export { readLootReceipt, type LootReceipt } from "./loot-receipt";
+export { readLootWindowItems, type LootWindowItem } from "./loot-window";
+export { readBagContainer, readBagContainerDelta, readBagItemDetails, readBagItemLocation, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,
     requestBagItemDetails, type BagContainer, type BagItemDetails, type BagItemSlot, type BagSlot } from "./bag-containers";
 export { createBagSlotInputPool, type BagSlotInputPool } from "./bag-slot-inputs";
 export { attachStockBagWindow, setStockBagsOpen, type BagWindowLease } from "./bag-window";
@@ -90,7 +94,7 @@ export {
     observeFrameDurations, readClientFrameCosts, readLiveAddonCpu, readLuaHeapKib, readPreciseTimeMs, readServerClockSeconds,
     type AddonFrameCost, type ClientFrameCost, type LiveAddonCpu,
 } from "./profiler";
-export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod, watchFrameExtent } from "./native-hooks";
+export { hookButtonClick, hookScript, hookSecureFunction, hookSecureMethod, hookSecureNamespace, watchFrameExtent } from "./native-hooks";
 export { createSpecialWindowProxy, type SpecialWindowProxy } from "./special-window";
 export { createElementEventCoordinator, type ElementEventCoordinator } from "./element-event-coordinator";
 export type { ElementTooltipPort, NativeElementEventHost } from "./element-events";

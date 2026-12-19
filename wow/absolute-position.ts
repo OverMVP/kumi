@@ -29,6 +29,10 @@ function finiteInset(value: number | undefined): boolean {
     return value === undefined || Number.isFinite(value);
 }
 
+function invalidInset(input: unknown, length: number | undefined, basis: number | undefined): boolean {
+    return input !== undefined && length === undefined && (basis !== undefined || resolveLayoutLength(input, 0, true) === undefined);
+}
+
 type Points = LuaMultiReturn<[Anchor["point"], Anchor["point"] | undefined, number, number, number, number]>;
 
 function absolutePoints(left: number | undefined, right: number | undefined, top: number | undefined, bottom: number | undefined,
@@ -106,14 +110,21 @@ export function bindAbsolutePosition(this: void, region: Region, parent: FramePa
             if (observed.value === undefined) return fail("Percentage insets require readable parent geometry");
             size = observed.value;
         }
-        const l = relative ? resolveLayoutLength(left.value, size?.width.value, true) : left.value as number | undefined;
-        const r = relative ? resolveLayoutLength(right.value, size?.width.value, true) : right.value as number | undefined;
-        const t = relative ? resolveLayoutLength(top.value, size?.height.value, true) : top.value as number | undefined;
-        const b = relative ? resolveLayoutLength(bottom.value, size?.height.value, true) : bottom.value as number | undefined;
-        if (!finiteInset(l) || !finiteInset(r) || !finiteInset(t) || !finiteInset(b)
-            || left.value !== undefined && l === undefined || right.value !== undefined && r === undefined
+        const parentWidth = relative ? size?.width.value : undefined;
+        const parentHeight = relative ? size?.height.value : undefined;
+        const l = relative ? resolveLayoutLength(left.value, parentWidth, true) : left.value as number | undefined;
+        const r = relative ? resolveLayoutLength(right.value, parentWidth, true) : right.value as number | undefined;
+        const t = relative ? resolveLayoutLength(top.value, parentHeight, true) : top.value as number | undefined;
+        const b = relative ? resolveLayoutLength(bottom.value, parentHeight, true) : bottom.value as number | undefined;
+        if (!finiteInset(l) || !finiteInset(r) || !finiteInset(t) || !finiteInset(b)) return fail("Invalid CSS absolute inset");
+        if (left.value !== undefined && l === undefined || right.value !== undefined && r === undefined
             || top.value !== undefined && t === undefined || bottom.value !== undefined && b === undefined) {
-            return fail("Invalid CSS absolute inset");
+            // Validate even while the parent is unmeasured. Keep existing points until its show/resize hook retries.
+            if (invalidInset(left.value, l, parentWidth) || invalidInset(right.value, r, parentWidth)
+                || invalidInset(top.value, t, parentHeight) || invalidInset(bottom.value, b, parentHeight)) {
+                return fail("Invalid CSS absolute inset");
+            }
+            return;
         }
         const [next, second, nextX, nextY, anotherX, anotherY] = absolutePoints(l, r, t, b,
             w.value, h.value, fullWidth, shift.value ?? 0, margins.value);

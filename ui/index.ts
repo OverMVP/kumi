@@ -126,4 +126,5 @@ export {
     type SizeRange,
     type ResizeOptions,
 } from "./movement";
+export { Chart, PieChart, useChart, useChartScale, usePieChart, type ChartLayerProps, type ChartPoint, type ChartScale, type PieSectorsProps, type PieSlice } from "./charts";
 export { createMeterSource, type MeterReading, type MeterSource } from "./meter-source";

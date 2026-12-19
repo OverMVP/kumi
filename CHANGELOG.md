@@ -1,6 +1,19 @@
 
 # Changelog
 
+## Unreleased
+
+- Frame-scoped `useHotkeys` accepts `MOUSEWHEELUP` and `MOUSEWHEELDOWN` chords on the hovered frame without changing key bindings.
+- Added `secureCommandShortcut()` to bind a native command temporarily and release it on combat entry.
+- Fixed percentage insets while an absolute layout is waiting for its parent size.
+- Typed the optional Forever skill line rank and bonuses on `api.C_SkillInfo`.
+- Added headless `Chart` and `PieChart` parts in `kumi/ui` with `useChart` and `usePieChart`. Stroke, fill and sectors react to size and data changes. Use `gapBefore` to skip missing intervals and `Chart.Point` to anchor custom markers.
+- Added `useChartScale` to `kumi/ui` for line, area and marker layers that share axes across different sample times and value ranges.
+- Added `readInboxSales()` for final seller invoices with attached funds. The optional mailbox index identifies a slot in the current snapshot.
+- Added scoped `hookSecureNamespace()` observation and `readBagItemLocation()` for verified container slots.
+- Added `readAuctionBuyouts()` to read complete commodity and item search results in copper per unit without sending queries. Exact totals, buyout IDs and ownership evidence are included when available.
+- Added `readLootWindowItems()` to capture loot sources, `readLootReceipt()` to recognize localized personal loot messages and `savedVariablesStorage().readEntry()` to load a single archived entry.
+
 ## 1.0.2
 
 - Action buttons now show 0 when an item runs out. Spells without stacks keep an empty counter, and spells with charges retain the count supplied by the client.

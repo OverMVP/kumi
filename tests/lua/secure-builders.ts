@@ -2,7 +2,7 @@ import type { FrameStep } from "../../src/frame-scheduler";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
 import { createFrame, type Frame } from "../../wow/frames";
-import { secureOverrideBindings } from "../../wow/secure-bindings";
+import { secureCommandShortcut, secureOverrideBindings } from "../../wow/secure-bindings";
 import { secureClickPassthrough, secureFlyout, secureKeyPress, secureToggle } from "../../wow/secure-clicks";
 import { ref } from "../../src";
 import { bindSecureActionSlot } from "../../wow/action-button";
@@ -22,6 +22,7 @@ interface TestFrame extends SecureButton {
 }
 
 interface Mock {
+    commandOwner(this: void): TestFrame;
     frame(this: void, name?: string, parent?: TestFrame, stateTemplate?: boolean, explicit?: boolean): TestFrame;
     click(this: void, frame: TestFrame, button: string, down: boolean): void;
     combat(this: void, active: boolean | "unreadable"): void;
@@ -246,6 +247,14 @@ function SecureHandlerUnwrapScript(frame, script)
     frame.scripts[script] = wrap.prior
     return wrap.header, wrap.pre, wrap.post
 end
+local commandOwner
+function SetOverrideBinding(frame, priority, key, command)
+    write()
+    assert(priority == false)
+    commandOwner = frame
+    frame.binds[key] = command
+    reject("command " .. key)
+end
 function SetOverrideBindingClick(frame, priority, key, name, button)
     write()
     assert(frames[name] and type(priority) == "boolean")
@@ -276,6 +285,7 @@ function UnregisterStateDriver(frame, key) write(); frame.drivers[key] = nil end
 
 return {
     frame = newFrame,
+    commandOwner = function() return commandOwner end,
     click = function(frame, button, down) frame.scripts.OnClick(frame, button, down) end,
     combat = function(active) if active == "unreadable" then lockdown = opaque else lockdown = active end end,
     regen = function() if event and event.listening then event.runEvent(event, "PLAYER_REGEN_ENABLED") end end,
@@ -667,6 +677,30 @@ mock.reject("driver vis");
 check(!secureTargetVisibility(visibilityController, stockBar, targetOptions).ok
     && stockBar.shown && mock.driver(visibilityController, "vis") === undefined,
     "A partial visibility setup rolls back the target and driver");
+
+const commandScope = owner.fork();
+const command = get(secureCommandShortcut("INTERACTTARGET", { scope: commandScope }));
+get(command.update("G"));
+const commandOwner = mock.commandOwner();
+check(commandOwner.binds.G === "INTERACTTARGET" && mock.driver(commandOwner, "kumicommandcombat") === "[combat] 1; 0",
+    "A native command uses an independent temporary binding with a combat driver");
+check(!command.update("bad key").ok && commandOwner.binds.G === "INTERACTTARGET", "Invalid input leaves the current shortcut alone");
+get(command.update("SHIFT-G"));
+check(commandOwner.binds.G === undefined && commandOwner.binds["SHIFT-G"] === "INTERACTTARGET", "Rebind replaces only the owned key");
+mock.combat(true);
+mock.state(commandOwner, "kumicommandcombat", "1");
+check(commandOwner.binds["SHIFT-G"] === undefined && !command.update("G").ok, "The secure handler releases the command in combat");
+regen();
+check(commandOwner.binds.G === undefined, "Leaving combat does not reactivate an ended session");
+get(command.update("G"));
+get(command.update());
+check(commandOwner.binds.G === undefined, "A session can pause without changing a saved key");
+mock.reject("command Y");
+check(!command.update("Y").ok && commandOwner.binds.Y === undefined, "A failed native update releases partial bindings");
+get(command.update("G"));
+get(commandScope.dispose());
+check(commandOwner.binds.G === undefined && mock.driver(commandOwner, "kumicommandcombat") === undefined && !command.update("G").ok,
+    "Scope teardown releases its key and combat driver");
 
 const bindingOwner = mock.frame("Bindings");
 const bindingScope = owner.fork();

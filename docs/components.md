@@ -333,6 +333,37 @@ Set `smooth` to interpolate value changes. The first value and a changed `resetK
 
 For unit health, start with the [target HUD](../README.md#target-health-hud). Keep opaque client values in the SDK's unit bindings.
 
+## Charts
+
+Use `useChart` to share points, step mode and stroke geometry between independent layers. Sort points by x. Mark the first observation after missing data with `gapBefore: true` to interrupt both the stroke and the area. For interactive marks, read `state.positions.value` for normalized coordinates inside the stroke, measured from the bottom left. Multiply each fraction by the plot size less the thickness and add half the thickness. By default, the range includes zero and `stepped` holds the previous value until the next sample. Pass a ref or a derived ref and replace its array on changes. Use `usePieChart` for clockwise sectors from twelve o'clock. Supply positive weights and hex colors. The addon owns labels, empty content, legends and layout.
+
+For comparisons, create one `const scale = useChartScale([observed, reference])` and pass it to both `useChart(observed, { scale })` and `useChart(reference, { scale })`. All visible lines, areas and points use the same time and value axes. Use matching thickness and layer dimensions. A shorter series starts at its first sample. Empty series leave the other layers visible. The scale fits the observed range with 8% padding on either side. Set `{ includeZero: true, padding: 0 }` to start a nonnegative axis at zero with no extra space. The derived scale exposes `start`, `span`, `low` and `high` for custom labels and is undefined without readable samples.
+
+```tsx
+import { ref } from "@kumi/state";
+import { Chart, PieChart, useChart, usePieChart } from "kumi/ui";
+
+export function ExamplePlots() {
+    const trend = useChart(ref([{ x: 0, y: 0 }, { x: 3, y: 7 }, { x: 10, y: 9 }]), { stepped: true });
+    const shares = usePieChart(ref([{ value: 1, color: "#98e6bf" }, { value: 3, color: "#ffcf80" }]));
+    return (
+        <div>
+            <Chart.Root width={240} height={72}>
+                <Chart.Line state={trend} width={240} height={72} color="#98e6bf" />
+                <Chart.Empty state={trend}><text value="No samples" /></Chart.Empty>
+            </Chart.Root>
+            <PieChart.Root width={80} height={80}>
+                <PieChart.Sectors state={shares} width={80} height={80} />
+            </PieChart.Root>
+        </div>
+    );
+}
+```
+
+In a sized root, give `Chart.Area` and `Chart.Line` the same CSS class with `position: absolute` and `inset: 0` to layer a fill under a stroke. Place the area first. Each layer and `PieChart.Sectors` reuses native regions up to the largest series drawn during that mount. Bound the number of samples to what the display can show. A layer hides its regions when its source becomes empty or the host unmounts.
+
+Use `gapBefore: true` on a sample to interrupt the line and fill when observations are missing. `Chart.Point` still exposes that observation. Its zero-based `index` selects a sample. The part supplies reactive `--chart-x` and `--chart-y` percentages from the top left and hides itself when the sample disappears. Give the point absolute positioning, `left: var(--chart-x, 0%)` and `top: var(--chart-y, 0%)`. Put points in an overlay with a one-pixel inset to match the stroke. Put your own image or accessible button inside each point. For custom overlays, `state.positions.value` also provides normalized coordinates from the bottom left.
+
 ## Extension points
 
 A parent can reserve a named slot with `Extensions`. A module contributes a component under that name in its `extensions` map. Kumi adds the contribution when the module starts and removes it when it stops. See [plugins](plugins.md) for how the starter packages optional features.

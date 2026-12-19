@@ -16,6 +16,9 @@ type PartitionField<State> = {
 export interface SavedVariablesStorage<State extends object> extends StoreStorage<State> {
     /** Atomically replace just the supplied top-level fields. */
     writeFields(this: void, changes: Partial<State>): Result<void>;
+    /** Read one detached entry without copying other partitions or creating the store. */
+    readEntry<K extends PartitionField<State>>(this: void, field: K, id: string):
+        Result<State[K][string & keyof State[K]] | undefined>;
     /** Replace one entry of a string-keyed dictionary. Passing undefined removes it. */
     writeEntry<K extends PartitionField<State>>(this: void, field: K, id: string,
         value: State[K][string & keyof State[K]] | undefined): Result<void>;
@@ -132,6 +135,23 @@ export function savedVariablesStorage<State extends SavedRecord<State>>(
                 if (value !== undefined && sameShape(value, defaults[field])) result[field] = value as State[typeof field];
             }
             return ok(result);
+        },
+        readEntry: (field, id) => {
+            if (typeof reveal(id) !== "string" || typeof defaults[field] !== "object") return fail("Invalid partition in " + claim);
+            const opened = root();
+            if (!opened.ok) return opened;
+            const record = rawField<object>(opened.value, key);
+            if (isSecret(record)) return fail("Invalid saved record: " + claim);
+            if (record === undefined) return ok(undefined);
+            if (revealTable(record) === undefined) return fail("Invalid saved record: " + claim);
+            const raw = rawField<object>(record, field);
+            if (isSecret(raw)) return fail("Invalid saved partition in " + claim);
+            if (raw === undefined) return ok(undefined);
+            if (revealTable(raw) === undefined) return fail("Invalid saved partition in " + claim);
+            const entry = rawField(raw, id);
+            const value = copySaved(entry, 1);
+            if (value === undefined && (isSecret(entry) || entry !== undefined)) return fail("Invalid saved entry in " + claim);
+            return ok(value as State[typeof field][string & keyof State[typeof field]] | undefined);
         },
         writeFields: changes => {
             const staged: Record<string, SavedValue> = {};
