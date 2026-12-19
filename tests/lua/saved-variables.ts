@@ -91,6 +91,12 @@ data.slots[30] = false;
 check(db.bags.records.a === original && db.bags.records.b.slots[30] && db.bags.selected === "b",
     "Unchanged partitions keep identity, changed ones are copied");
 check(!archives.writeFields({ selected: "a", rank: 0 / 0 }).ok && db.bags.selected === "b", "Validate a whole patch before publication");
+const detached = archives.readEntry("records", "b");
+check(detached.ok && detached.value?.slots[30] === true && detached.value !== db.bags.records.b, "Read one detached partition");
+if (detached.ok && detached.value !== undefined) detached.value.slots[30] = false;
+check(db.bags.records.b.slots[30] === true, "Partition edits must not mutate the saved table");
+const absent = archives.readEntry("records", "missing");
+check(absent.ok && absent.value === undefined, "Missing partition is an empty read");
 check(archives.writeEntry("records", "b", undefined).ok && db.bags.records.b === undefined, "Remove one partition");
 loadstring('TestDB.bags.records.a.slots = { [1]=true, [30]=false, mode="vendor" }')();
 const legacy = archives.read();

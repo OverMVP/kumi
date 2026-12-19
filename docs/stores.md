@@ -145,6 +145,7 @@ After a complete record has been loaded or written, Kumi can save just the chang
 
 | Operation | Effect |
 | --- | --- |
+| `bags.readEntry("records", guid)` | Read a detached copy of one entry. A missing entry returns a successful result with `undefined`. The call leaves the other entries untouched. |
 | `saveCharacter(guid, archive)` | Replace one character's entry through `writeEntry("records", guid, archive)`. Other characters keep their data. |
 | `saveCharacter(guid, undefined)` | Remove that character's entry. |
 | `bags.writeFields({ selected: guid })` | Validate and copy the supplied top-level fields together. Leave the other fields intact. |

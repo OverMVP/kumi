@@ -18,7 +18,6 @@ const globals = api as typeof api & {
         GetUnitFirstName?(this: void, unit: string): NativeName;
         GetFullNameWithoutRealm?(this: void, name: string, surname: string): string;
     };
-    RegionalUniqueNamesEnabled?(this: void): boolean;
 };
 
 function firstName(unit: string) {
@@ -35,7 +34,7 @@ export function readUnitNames(this: void, unit: string): UnitNames {
     if (
         readable === undefined ||
         readable.length === 0 ||
-        reveal(globals.RegionalUniqueNamesEnabled?.()) !== true ||
+        reveal(api.RegionalUniqueNamesEnabled?.()) !== true ||
         (unit !== "player" && reveal(api.UnitIsPlayer(unit)) !== true)
     )
         return { name };

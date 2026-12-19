@@ -8,6 +8,7 @@ declare function loadstring(this: void, source: string): (this: void) => void;
 declare function error(this: void, message: string): never;
 declare function print(this: void, message: string): void;
 declare function newPanel(this: void, strata: string): Frame;
+declare function wheel(this: void, frame: Frame, delta: number): void;
 declare function sendKey(this: void, key: string, down: boolean): void;
 declare function tickKeyState(this: void): void;
 declare function setModifiers(this: void, ctrl: boolean, meta: boolean): void;
@@ -54,6 +55,8 @@ loadstring(`
         function f:Show() self:SetShown(true) end
         function f:Hide() self:SetShown(false) end
         function f:EnableMouse() end
+        function f:EnableMouseWheel(enabled) self.wheel = enabled end
+        function f:IsMouseWheelEnabled() return self.wheel or false end
         function f:EnableKeyboard(enabled)
             assert(not combat and not self.shown)
             self.keyboard = enabled
@@ -85,6 +88,9 @@ loadstring(`
         if not listener or not listener.shown or focus then return end
         local script = listener.scripts[down and "OnKeyDown" or "OnKeyUp"]
         if script then script(listener, key) end
+    end
+    function wheel(frame, delta)
+        if frame.shown and frame.wheel and frame.scripts.OnMouseWheel then frame.scripts.OnMouseWheel(frame, delta) end
     end
     function tickKeyState()
         if listener and listener.scripts.OnUpdate then listener.scripts.OnUpdate(listener, .016) end
@@ -193,4 +199,39 @@ value(second.dispose());
 value(arrows.dispose());
 value(global.dispose());
 check(!listenerShown() && !hasBindingDispatcher(), "disposing scopes hides the listener and removes the dispatcher");
+setCombat(false);
+setModifiers(false, false);
+const panel = newPanel("HIGH");
+const scroll = runtime.scope();
+let steps = 0;
+const bindWheel = value(withReactiveScope(scroll, () => useHotkeys({
+    MOUSEWHEELDOWN: () => { steps++; },
+    "CTRL-MOUSEWHEELUP": () => { steps += 10; },
+}, { scope: "frame" })));
+bindWheel(panel);
+check(!listenerShown() && panel.IsMouseWheelEnabled(), "wheel input stays on the hovered panel");
+wheel(panel, -1);
+wheel(panel, -2);
+wheel(panel, 1);
+check(steps === 2, "one callback per native wheel event, without a key release");
+setModifiers(true, false);
+wheel(panel, 1);
+wheel(panel, -1);
+setTextFocus(true);
+wheel(panel, 1);
+setTextFocus(false);
+setCombat(true);
+wheel(panel, 1);
+check(steps === 12, "exact modifiers, text focus and combat guards apply to the wheel");
+setCombat(false);
+top.Show();
+bindWheel(top);
+wheel(panel, 1);
+wheel(top, 1);
+check(!panel.IsMouseWheelEnabled() && steps === 22, "moving the ref detaches the previous wheel target");
+bindWheel(panel);
+wheel(panel, 1);
+value(scroll.dispose());
+wheel(panel, 1);
+check(!panel.IsMouseWheelEnabled() && steps === 32, "rebinding never doubles a step and disposal releases the wheel");
 print("hotkeys: passed");

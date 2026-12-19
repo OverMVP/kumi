@@ -1,6 +1,6 @@
 import { fail } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
-import { readBagContainer, readBagContainerDelta, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
+import { readBagContainer, readBagContainerDelta, readBagItemLocation, readBagSlot, readBagSlotCooldown } from "../../wow/bag-containers";
 import { pickUpMerchantBagSlot } from "../../wow/bag-merchant";
 import { withReactiveScope } from "../../src/reactive-scope";
 import { useBackpack } from "../../examples/backpack";
@@ -15,6 +15,15 @@ declare function backpackReads(this: void): number;
 loadstring(`
     local secret, inaccessible = {}, {}
     function issecretvalue(value) return value == secret end
+    ItemLocation = {}
+    function ItemLocation:CreateFromBagAndSlot(bag, slot)
+        if slot == 4 then error("missing") end
+        return { bag=bag,slot=slot }
+    end
+    C_Item = { GetItemGUID = function(loc)
+        if loc.slot == 3 then return secret end
+        if loc.bag == 0 and loc.slot == 1 then return "Item-123-456" end
+    end }
     function canaccesstable(value) return value ~= inaccessible end
     local cursor, pickupSlot
     function InCombatLockdown() return false end
@@ -148,6 +157,10 @@ for (const index of [5, 6, 7]) {
     const item = bag.slots[index];
     check(item.kind === "item" && item.questItem === true, "A readable quest flag or ID enables the border");
 }
+check(readBagItemLocation(0, 1)?.guid === "Item-123-456", "Native bag location and identity");
+check(readBagItemLocation(0, 2) === undefined, "Empty position");
+check(readBagItemLocation(0, 3) === undefined, "Unavailable identity");
+check(readBagItemLocation(0, 4) === undefined, "Location constructor can fail");
 const timing = readBagSlotCooldown(0, 1);
 check(timing?.start === 42 && timing.duration === 18 && timing.rate === 1, "Read an active physical bag slot cooldown");
 check(readBagSlotCooldown(0, 2) === undefined, "Disabled slot cooldowns are omitted");
