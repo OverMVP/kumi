@@ -1,5 +1,5 @@
 import type { LuaMultiReturn, SecretValue, SimpleFont, WoWGlobals } from "@kumi/wow-generated";
-import type { FrameParent } from "./frames";
+import type { FrameParent, Texture } from "./frames";
 import type { SecureFrame, SecureScript } from "./secure-transaction";
 
 export type { LuaMultiReturn, SecretValue, WoWGlobals } from "@kumi/wow-generated";
@@ -28,6 +28,15 @@ interface MerchantApi {
 
 // Native globals omitted by Blizzard's generated API documentation.
 interface LegacyGlobals {
+    /** Forever regional names and realm rules are absent from the retail declarations. */
+    RegionalUniqueNamesEnabled?(this: void): boolean;
+    readonly Enum: WoWGlobals["Enum"] & {
+        readonly GameRule?: {
+            readonly PvPRuleset?: number;
+            readonly RPRuleset?: number;
+            readonly HardcoreRuleset?: number;
+        };
+    };
     GetCursorInfo(this: void): LuaMultiReturn<[kind?: string, first?: number, detail?: unknown, spellId?: number]>;
     PlayerHasToy(this: void, itemID: number): boolean;
     readonly C_ToyBox?: {
@@ -52,6 +61,14 @@ interface LegacyGlobals {
     CreateFont(this: void, name: string): SimpleFont;
     CreateColor?(this: void, red: number, green: number, blue: number, alpha: number): unknown;
     readonly CurveConstants?: { readonly ScaleTo100?: Parameters<WoWGlobals["UnitHealthPercent"]>[2] };
+    /** Forever skill lines. The retail definitions do not include this namespace. */
+    readonly C_SkillInfo?: {
+        GetSkillLineInfoByID(this: void, id: number): {
+            readonly rank: number | SecretValue<number>;
+            readonly modifier: number | SecretValue<number>;
+            readonly tempPoints: number | SecretValue<number>;
+        } | undefined;
+    };
     readonly C_MerchantFrame?: MerchantApi;
     readonly C_PetBattles?: WoWGlobals["C_PetBattles"] & { CancelPVPDuel?(this: void): void };
     readonly NUM_BAG_SLOTS?: number;
@@ -84,7 +101,32 @@ interface LegacyGlobals {
     IsQuestCompletable?(this: void): boolean;
     GetNumQuestChoices?(this: void): number;
     GetQuestReward?(this: void, choice: number): void;
+    date?(this: void, format: string, timestamp?: number): string;
+    UnitIsInInteractRange?(this: void, unit: string): boolean | SecretValue<boolean>;
+    // Forever exposes a fifth parameter for choosing the gamepad version of a cursor.
+    SetUnitCursorTexture(this: void, texture: Texture | Parameters<WoWGlobals["SetUnitCursorTexture"]>[0],
+        unit: string, style?: Parameters<WoWGlobals["SetUnitCursorTexture"]>[2], includeLowPriority?: boolean,
+        preferGamepadIcon?: boolean): boolean;
+    GetInboxNumItems?(this: void): LuaMultiReturn<[visible: number, total?: number]>;
+    GetInboxHeaderInfo?(this: void, index: number): LuaMultiReturn<[
+        icon: unknown, stationery: unknown, sender: unknown, subject: unknown, money: number | undefined,
+        cod: number | undefined, daysLeft: number | undefined, attachments?: number, read?: boolean, returned?: boolean,
+    ]>;
+    GetInboxInvoiceInfo?(this: void, index: number): LuaMultiReturn<[
+        kind: string | undefined, item: string | undefined, player: unknown, bid: number | undefined,
+        buyout: number | undefined, deposit: number | undefined, fee: number | undefined,
+        delay: unknown, hour: unknown, minute: unknown, quantity?: number, commerce?: boolean,
+    ]>;
     GetNumLootItems?(this: void): number;
+    GetLootSlotLink?(this: void, slot: number): string | SecretValue<string> | undefined;
+    GetLootSlotInfo?(this: void, slot: number): LuaMultiReturn<[
+        icon?: number, name?: string | SecretValue<string>, quantity?: number | SecretValue<number>,
+        currency?: number, quality?: number, locked?: boolean | SecretValue<boolean>,
+    ]>;
+    GetLootSourceInfo?(this: void, slot: number): LuaMultiReturn<[
+        firstGuid?: string | SecretValue<string>, firstQuantity?: number | SecretValue<number>,
+        secondGuid?: string | SecretValue<string>,
+    ]>;
     LootSlot?(this: void, slot: number): void;
     GetLFGRoleUpdate?(this: void): LuaMultiReturn<[
         active: boolean | SecretValue<boolean>, firstRole: unknown, secondRole: unknown, thirdRole: unknown,
