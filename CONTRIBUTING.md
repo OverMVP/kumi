@@ -1,12 +1,19 @@
 # Contributing to Kumi
 
+Use [Issues](https://github.com/OverMVP/kumi/issues/new/choose) for bugs and feature requests and [Discussions](https://github.com/OverMVP/kumi/discussions) for questions. Follow the [code of conduct](CODE_OF_CONDUCT.md). Report potential vulnerabilities [privately](SECURITY.md).
+
 ## Set up
 
 Use Node.js 24 or later, Rust with Cargo and a [WoW API export](docs/getting-started.md#what-you-need). Run the following in PowerShell, Bash or Zsh.
 
+[Fork Kumi](https://github.com/OverMVP/kumi/fork) and clone your fork. Replace `YOUR-USERNAME` with your GitHub login.
+
 ```sh
-git clone git@github.com:OverMVP/kumi.git
+git clone git@github.com:YOUR-USERNAME/kumi.git
 cd kumi
+git remote add upstream https://github.com/OverMVP/kumi.git
+git fetch upstream develop
+git switch --no-track -c feature/my-change upstream/develop
 npm ci
 ```
 
@@ -74,7 +81,9 @@ Use `type(scope): imperative summary`, for example `feat(wow): add useCombat`. T
 
 ## Pull requests
 
-Start with the latest `develop` and open your pull request against that branch. Describe the behavior you changed, the steps to verify it and any remaining client checks. Please keep API exports, generated builds, credentials and game files out of the diff.
+Push your branch to your fork with `git push -u origin HEAD`. Open a pull request from your fork to `OverMVP/kumi:develop`. Only [@OverMVP](https://github.com/OverMVP) can push to branches in the upstream repository or merge pull requests. New changes to a pull request require a fresh review from @OverMVP.
+
+Describe the behavior you changed, the steps to verify it and any remaining client checks. Please keep API exports, generated builds, credentials and game files out of the diff.
 
 The [CI workflow](.github/workflows/ci.yml) checks the SDK, compiles the Lua fixtures and runs the packaged starter on both targets. A mock cannot certify in-game behavior. Include the client build for observations made in WoW.
 
