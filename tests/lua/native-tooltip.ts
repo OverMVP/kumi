@@ -60,6 +60,23 @@ gear.value = {kind:"item", id:13036, itemLevel:57, itemSuffix:6, requiredLevel:5
 drain();
 loadstring("local k=GameTooltip.key assert(k[1]==13036 and k[2]==57 and k[3]==6 and k[4]==52)")();
 variant.value();
+loadstring(`
+function GameTooltip_SuppressAutomaticCompareItem(tip) tip.suppressed=true end
+function GameTooltip_ShowCompareItem(tip) assert(tip.visible) tip.shopping=true end
+function GameTooltip:Hide() self.shopping=nil self.visible=false end
+`)();
+const compare = ref(false);
+const limited = port.open(clockButton, { content: () => ({kind:"item", id:765, compare:compare.value}) }, scope);
+if (!limited.ok) error(limited.reason);
+drain();
+loadstring("assert(GameTooltip.suppressed and not GameTooltip.shopping)")();
+compare.value = true;
+drain();
+loadstring("assert(GameTooltip.shopping)")();
+compare.value = false;
+drain();
+loadstring("assert(not GameTooltip.shopping and GameTooltip.visible)")();
+limited.value();
 const item = port.open(clockButton, { content: {kind:"item", id:765} }, scope);
 if (!item.ok) error(item.reason);
 drain();

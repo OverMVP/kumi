@@ -74,10 +74,15 @@ export function createNativeTooltipPort(this: void, colors?: TextColors): Elemen
                     const content = typeof tooltip.content === "function" ? tooltip.content() : tooltip.content;
                     if (content === undefined || content === "") { hide(); return; }
                     const position = tooltip.position;
+                    const compare = typeof content !== "string" && "kind" in content && content.kind === "item"
+                        ? content.compare : undefined;
+                    // Releasing Shift must also close any existing shopping tooltips.
+                    if (compare !== undefined) hide();
                     native!.SetOwner(anchor, position === "CURSOR" ? "ANCHOR_CURSOR" : position === undefined ? "ANCHOR_RIGHT" : "ANCHOR_NONE");
                     if (content !== undefined && typeof content !== "string" && "kind" in content) {
                         if (content.kind === "spell") native!.SetSpellByID(content.id);
                         else {
+                            if (compare !== undefined) protect(() => api.GameTooltip_SuppressAutomaticCompareItem?.(native!));
                             const link = content.link;
                             const linked = link !== undefined && link !== "" && typeof native!.SetHyperlink === "function"
                                 ? protect(() => native!.SetHyperlink?.(link)) : undefined;
@@ -102,6 +107,7 @@ export function createNativeTooltipPort(this: void, colors?: TextColors): Elemen
                         anchorNativeRegion(native!, origins[position.point], anchor, position.point, position.x ?? 0, position.y ?? 0);
                     }
                     native!.Show();
+                    if (compare === true && native!.GetOwner?.() === anchor) protect(() => api.GameTooltip_ShowCompareItem?.(native!));
                 });
                 if (!rendered.ok) return rendered;
                 stop = rendered.value;

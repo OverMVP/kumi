@@ -46,6 +46,12 @@ interface LegacyGlobals {
     };
     GetFlyoutInfo?(this: void, flyoutID: number): LuaMultiReturn<[name?: string, description?: string, slots?: number, known?: boolean]>;
     GetFlyoutSlotInfo?(this: void, flyoutID: number, index: number): LuaMultiReturn<[id?: number, override?: number, known?: boolean, name?: string]>;
+    GameTooltip_SuppressAutomaticCompareItem?(this: void, tooltip: object): void;
+    GameTooltip_ShowCompareItem?(this: void, tooltip: object): void;
+    DressUpLink?(this: void, link: string): boolean | void;
+    DressUpItemLink?(this: void, link: string): boolean | void;
+    DressUpTransmogLink?(this: void, link: string): boolean | void;
+    ExtractHyperlinkString?(this: void, link: string): LuaMultiReturn<[type?: string, value?: string, hyperlink?: string]>;
     readonly GameTooltip?: {
         SetOwner(this: object, owner: FrameParent, anchor: string): void;
         GetOwner?(this: object): FrameParent | undefined;

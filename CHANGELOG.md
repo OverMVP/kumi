@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Item tooltips can opt into explicit equipment comparison. Inventory annotations support native left and right columns.
+
 ## 1.2.2
 
 - Compose pooled nameplates with `Nameplates.Root`, `Plate`, `Health`, `Name`, `Cast`, `Auras` and `Custom`. The SDK registers each visual with its driver and waits for the replacement to appear before hiding the stock plate.

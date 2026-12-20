@@ -146,3 +146,9 @@ Coalesce repeated invalidations with a [frame job](runtime-performance.md#frame-
 ## Verification
 
 Run the [SDK tests](../CONTRIBUTING.md) to check deterministic binding and cleanup. In the client, turn the camera to force a carrier out of range, retarget another unit while casting, then return to the first group. Repeat while entering combat. Verify that only one plate is visible per unit, no action fires on the wrong unit and leaving combat restores any deferred change. A Lua mock cannot establish client-side protection or input behavior.
+
+## Item tooltip comparisons and prices
+
+An item tooltip with `{ kind: "item", id: 13036, compare: false }` asks the client to suppress automatic equipment comparison. Bind `compare` to the comparison modifier to show the equipped item only while the key is held. Omit the field for normal client behavior.
+
+A provider registered with `observeBagItemTooltip` can return strings and pairs such as `{ left: "Market", right: price }`. The client aligns the second column with its other prices. Clients without `AddDoubleLine` receive a single line.

@@ -8,8 +8,12 @@ import { rawField } from "./lua-table";
 import { api, reveal, revealTable } from "./native";
 import { protect, protectNative } from "./protect";
 
-type ItemLines = (this: void, itemId: number) => readonly string[];
-type Tooltip = Frame & { AddLine(this: object, text: string): void };
+type ItemLine = string | { readonly left: string; readonly right: string };
+type ItemLines = (this: void, itemId: number) => readonly ItemLine[];
+type Tooltip = Frame & {
+    AddLine(this: object, text: string): void;
+    AddDoubleLine?(this: object, left: string, right: string, lr: number, lg: number, lb: number, rr: number, rg: number, rb: number): void;
+};
 
 const providers = ownedSet<ItemLines>();
 let installed = false;
@@ -27,7 +31,11 @@ function append(this: void, tooltip: unknown, data: unknown) {
         const [read, result] = protectNative(lines, id);
         if (!read) continue;
         protectNative(() => {
-            for (const line of result as OwnedReadonlyArray<string>) frame.AddLine(line);
+            for (const line of result as OwnedReadonlyArray<ItemLine>) {
+                if (typeof line === "string") frame.AddLine(line);
+                else if (frame.AddDoubleLine) frame.AddDoubleLine(line.left, line.right, 1, 1, 1, 1, 1, 1);
+                else frame.AddLine(line.left + " " + line.right);
+            }
         });
     }
 }
