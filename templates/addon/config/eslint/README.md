@@ -1,5 +1,7 @@
 # Project rules
 
+The SDK reports functions with 250 or more lines of code through `kumi-lua/function-size`. Blank lines and comments are excluded. For an isolated exception put `// eslint-disable-next-line kumi-lua/function-size -- reason` directly above the function.
+
 The SDK preset includes `kumi-css/supported-property` for `src/**/*.module.css`. The VS Code ESLint extension checks properties while you type. Sass and cross-declaration checks run through `kumi check`.
 
 KUMI-LUA006 reports JSX construction inside an explicitly annotated hot function. Mount the row once, then bind the changing value. Ordinary view setup stays unrestricted.

@@ -1,3 +1,4 @@
+import type { OwnedRecord } from "../src/owned-collections";
 import { currentScope } from "../src/reactive-scope";
 import { currentServices, runModuleSetup } from "../src/service-context";
 import type { UIElement } from "../src/elements";
@@ -23,7 +24,11 @@ export function attachView(this: void, owner: RuntimeScope | "addon", parent: Fr
     const host = appContext();
     const lifetime = owner === "addon" ? host?.scope : owner;
     if (!host || !host.scope.isActive() || !lifetime?.isActive()) return fail("Cannot attach a view without an active owner");
-    const mounted = mountNative(parent, host.runtime, render, options);
+    // Attached dialogs share the app's dismissal stack, even on a Blizzard-owned parent.
+    const shared = host.theme.elementEvents;
+    const mounted = mountNative(parent, host.runtime, render, shared === undefined || options?.elementEvents !== undefined
+        ? options
+        : { ...options as OwnedRecord<AttachmentOptions> | undefined, elementEvents: shared });
     if (!mounted.ok) return mounted;
     const view = mounted.value;
     const registered = lifetime.onDispose(view.dispose);

@@ -10,6 +10,8 @@ import { lintReactiveJsx } from "./builder/no-static-ref-read.mjs";
 import ts from "typescript";
 import { allocationDiagnostics } from "./builder/allocation-diagnostics.mjs";
 import { cssLint } from "./builder/css-lint.mjs";
+import { scalarRecords } from "./builder/scalar-records.mjs";
+import { functionSize } from "./builder/function-size.mjs";
 
 function diagnosticLocation(source, node) {
     const start = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -54,7 +56,7 @@ function allocationRule(strict) {
     };
 }
 
-const luaRules = { rules: { hot: allocationRule(false), noalloc: allocationRule(true) } };
+const luaRules = { rules: { hot: allocationRule(false), noalloc: allocationRule(true), "function-size": functionSize } };
 
 const sdkPackage = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).name;
 const reactiveDiagnostics = new WeakMap();
@@ -215,6 +217,7 @@ export function kumiRules({
     plugin,
     files = ["src/**/*.{ts,tsx}"],
     projectRules,
+    functionLimits,
     root = process.cwd(),
     formatting = true,
 }) {
@@ -224,6 +227,7 @@ export function kumiRules({
     });
     const base = {
         files,
+        settings: { kumiRoot: root, kumiFunctionLimits: functionLimits },
         languageOptions: { parser },
         plugins: { "@typescript-eslint": plugin, "kumi-lua": luaRules },
         rules: {
@@ -246,6 +250,7 @@ export function kumiRules({
             "no-debugger": "error",
             "kumi-lua/hot": "warn",
             "kumi-lua/noalloc": "error",
+            "kumi-lua/function-size": "error",
             "no-restricted-globals": ["error", ...GAME_GLOBALS.map((name) => ({ name, message: messages.native }))],
             "no-restricted-imports": restrict([otherFeatureDeep], false),
             "no-restricted-syntax": ["error", ...SDK_WRAPPED],
@@ -260,7 +265,10 @@ export function kumiRules({
             cssLint,
             {
                 files,
-                settings: { kumiRoot: root },
+                settings: {
+                    kumiRoot: root,
+                    kumiScalarRecord: (checker, node) => scalarRecords(ts, checker, node.getSourceFile()).objects.has(node),
+                },
                 languageOptions: { parserOptions: { project: "./tsconfig.json", tsconfigRootDir: root } },
                 plugins: { kumi: { rules: projectRules.rules } },
                 rules: projectRules.recommended,

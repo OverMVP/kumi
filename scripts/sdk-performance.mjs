@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const tests = join(root, "tests");
 const output = join(root, "build", "native-tests");
 const suite = [
-    "compiler-performance", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
+    "compiler-performance", "record-spread", "scalar-records", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
     "layout-workspace", "sdk-performance", "bag-containers", "saved-variables", "native-window-skin", "animation",
     "css-motion-bench", "style-states", "native-style-states", "color-transition", "css-surfaces", "css-text", "css-tokens", "css-layout",
 ];
@@ -20,6 +20,19 @@ const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tes
     join(tests, "lua", "preparation-queue.ts"), join(tests, "lua", "aura-profile.ts")]);
 if (status !== 0) process.exitCode = status;
 else {
+    const records = readFileSync(join(output, "record-spread.lua"), "utf8");
+    const batches = records.split("\n").filter(line => line.includes('do return {') && line.includes('"GameTooltip"'));
+    assert.equal(batches.length, 4);
+    assert.equal(batches[0], batches[3], "Spread and explicit fields must emit identical batches");
+    const normalizeBinding = line => line.replace(/\bv_\w+\b/g, "preset");
+    assert.equal(normalizeBinding(batches[1]), normalizeBinding(batches[2]), "Captured spread must match direct field reads");
+    assert.doesNotMatch(records, /copyFields\([^\n]*"GlobalTip"/);
+    assert.match(records, /copyFields\(\{\}, v_\w+\)/, "A mutable or effectful spread still copies");
+    const scalar = readFileSync(join(output, "scalar-records.lua"), "utf8");
+    const bodies = [...scalar.matchAll(/^v_\w+ = function\(v_\w+, v_\w+\)\r?\n([\s\S]*?)^end/gm)];
+    assert.ok(bodies.length >= 4);
+    assert.equal(normalizeBinding(bodies[0][1]), normalizeBinding(bodies[1][1]), "One computed field reuses the table slot");
+    assert.equal(normalizeBinding(bodies[2][1]), normalizeBinding(bodies[3][1]), "Plain records reduce to arithmetic");
     const hot = readFileSync(join(output, "compiler-hot.lua"), "utf8");
     assert.match(hot, /\(arrays\.search\)\(v_\w+, "party2", 2, "name"\)/, "Share stable record searches");
     const membership = hot.slice(hot.lastIndexOf('["jsxWideChildren"]'), hot.lastIndexOf('"membership"'));
