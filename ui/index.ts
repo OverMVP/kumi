@@ -1,3 +1,4 @@
+export { Nameplates, type NameplatePartSources } from "./nameplates";
 export { useUnit, useUnitHealth, type UnitModel, type UnitHealthSource, type UnitOptions } from "../wow/unit";
 export { useUnitOwnerChange } from "../wow/unit-owner";
 export { useUnitCastBar, type UnitCastBarOptions } from "../wow/unit-cast-bar";

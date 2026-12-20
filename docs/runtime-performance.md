@@ -165,4 +165,6 @@ From the SDK checkout, run `npm run test:performance` with Node, Cargo and Lua 5
 
 The fixtures warm the operation, collect garbage and temporarily pause the collector to inspect allocation deltas. They cover hot paths with stable inputs, native mocks and specific layout sizes. Separate tests check identity, cleanup, rollback and changing inputs. These tests track Lua allocation regressions. Real frame time also depends on native calls, rendering, event frequency and other addons.
 
+[The mounted nameplate comparison](../tests/lua/nameplate-mounted.tsx) measures manual JSX and `Nameplates.Root` with the same 20 slots, health bars and labels. It reports Lua allocations for mounting the pool, updating one slot, switching its data source, stepping an idle frame and disposing the pool. Mock regions count visual objects and check the values written after reuse.
+
 Run `node scripts/lua-tests.mjs --require-lua tests/lua/frame-budget.ts tests/lua/bag-containers.ts tests/lua/devtools-session-trace.ts` for the scheduler, backpack and session tests. The scheduler uses a synthetic clock. Its weights and deadlines exercise queue order and cancellation. See [development tools](devtools.md) for recording the same interaction in game.

@@ -14,6 +14,10 @@ export interface ListHost<View> {
 
 export type MountKeyedList = <View>(this: void, scope: RuntimeScope, host: ListHost<View>) => Failure | undefined;
 
+interface RowHost<View> extends ListHost<View> {
+    readonly replaceOnly?: true;
+}
+
 type Props = Record<string, unknown>;
 type ReadNode = (this: void) => UIElement;
 
@@ -157,10 +161,10 @@ function rollbackRows(created: OwnedReadonlyArray<RuntimeScope>, failure: Failur
     return failure;
 }
 
-function mountRow<View>(node: UIElement, scope: RuntimeScope, host: ListHost<View>): Result<Row<View>> {
+function mountRow<View>(node: UIElement, scope: RuntimeScope, host: RowHost<View>): Result<Row<View>> {
     const child = scope.fork();
     const tree = ref(node);
-    const attempt = scope.protect(() => host.mount(bindRow(() => tree.value, node, child), child));
+    const attempt = scope.protect(() => host.mount(host.replaceOnly ? node : bindRow(() => tree.value, node, child), child));
     const result = attempt.ok ? attempt.value : attempt;
     if (result.ok) return ok({ tree, scope: child, view: result.value });
     return releaseRow(child, result);
@@ -236,7 +240,7 @@ interface MapRow<Item, View> {
 
 function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapInput<Item>,
     render: (this: void, item: Item, index: number, key: Key) => UIElement,
-    parent: RuntimeScope, host: ListHost<View>, reorder: (this: void) => void,
+    parent: RuntimeScope, host: RowHost<View>, reorder: (this: void) => void,
     contexts: ReturnType<typeof captureContexts>): Result<MapRow<Item, View>> {
     const scope = parent.fork();
     const input = ref(initial);
@@ -263,7 +267,7 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
             return releaseRow(candidate, invalid);
         }
         let failure: Failure | undefined;
-        if (previous && compatible(previous.tree.value, node)) {
+        if (!host.replaceOnly && previous && compatible(previous.tree.value, node)) {
             previous.tree.value = node;
         } else {
             const replacement = mountRow(node, scope, host);
@@ -291,7 +295,7 @@ function mountMapRow<Item, Key extends ElementKey, View>(key: Key, initial: MapI
 function mountMap<Item, Key extends ElementKey, View>(read: (this: void) => readonly Item[],
     keyBy: (this: void, item: Item, index: number) => Key,
     render: (this: void, item: Item, index: number, key: Key) => UIElement,
-    usesIndex: boolean, scope: RuntimeScope, host: ListHost<View>, contexts: ReturnType<typeof captureContexts>): Failure | undefined {
+    usesIndex: boolean, scope: RuntimeScope, host: RowHost<View>, contexts: ReturnType<typeof captureContexts>): Failure | undefined {
     let rows = ownedMap<Key, MapRow<Item, View>>();
     let keys: OwnedArray<Key> | undefined;
     let orderPending = false;
@@ -399,4 +403,19 @@ export function jsxMap<Item, Key extends ElementKey>(this: void, read: (this: vo
     render: (this: void, item: Item, index: number, key: Key) => UIElement, usesIndex = false): Element<"keyedList"> {
     const contexts = captureContexts();
     return { kind: "keyedList", props: { mount: (scope, host) => mountMap(read, keyBy, render, usesIndex, scope, host, contexts) }, children: [] };
+}
+
+/** @internal For rows with owner-specific refs. Their bindings live on the original nodes.
+ * Replacing the owner must remount the row, so no property needs a forwarding computed. */
+export function mapOwnedRows<Item, Key extends ElementKey>(this: void, read: (this: void) => readonly Item[],
+    keyBy: (this: void, item: Item) => Key, render: (this: void, item: Item) => UIElement): Element<"keyedList"> {
+    const contexts = captureContexts();
+    return {
+        kind: "keyedList",
+        props: {
+            mount: (scope, host) => mountMap(read, keyBy, render, false, scope,
+                { mount: host.mount, order: host.order, replaceOnly: true }, contexts),
+        },
+        children: [],
+    };
 }
