@@ -12,12 +12,14 @@ npx --yes --package=npm@11.21.3 -- npm pack --ignore-scripts --json
 
 Record the filename and SHA-512 integrity from the last command. Check that the archive includes the CLI, builder sources, starter, its skills and README. Generated WoW data, build output, credentials and maintainer settings stay out of the package.
 
+Compare the integrity with the Linux archive in the pull request's **sdk** job summary. Windows can pack the CLI as mode `0644` even though Git tracks it as `0755`. If the hashes differ, pack a clean checkout of the same commit on Linux with the pinned npm version and verify that it matches CI. Investigate any remaining difference before proceeding.
+
 ## Release an SDK version
 
 1. Check the registry for previous versions and confirm the next number. Start from the current `develop` branch. Update the manifest, lockfile and changelog together.
 2. Merge the reviewed release into `develop`. Run the archive checks, then open a pull request from `develop` to `main`. Wait for CI and verify the merged tree matches the tested tree.
 3. Tag that commit as `v<version>` and push the tag. Wait for the push CI on `main` to pass.
-4. Run [Publish to npm](.github/workflows/publish.yml) on `main` with that version (without the `v`) and the full `sha512-` integrity string from the tested archive. Review the commit and inputs before approving the `npm` deployment. The workflow checks both refs and CI, repacks the same tree and compares integrity before publishing.
+4. Run [Publish to npm](.github/workflows/publish.yml) on `main` with that version (without the `v`) and the full `sha512-` integrity string from the verified Linux archive. Review the commit and inputs before approving the `npm` deployment. The workflow checks both refs and CI, repacks the same tree and compares integrity before publishing.
 5. Check the registry version, latest tag, integrity and provenance. Create the GitHub release from the same tag and changelog section.
 6. Merge `main` back into `develop`. If a step fails, record the commit, tag and registry state before retrying. An npm version cannot be reused.
 

@@ -16,7 +16,7 @@ const suite = [
 const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tests, "lua", name + ".ts")),
     join(tests, "lua", "native-leaves.tsx"), join(tests, "lua", "hud-parts.tsx"),
     join(tests, "lua", "jsx-rows.tsx"), join(tests, "lua", "jsx-bindings.tsx"), join(tests, "lua", "hud-health.tsx"),
-    join(tests, "lua", "jsx-mounted.tsx"), join(tests, "lua", "compiler-hot.tsx"),
+    join(tests, "lua", "jsx-mounted.tsx"), join(tests, "lua", "nameplate-mounted.tsx"), join(tests, "lua", "compiler-hot.tsx"),
     join(tests, "lua", "preparation-queue.ts"), join(tests, "lua", "aura-profile.ts")]);
 if (status !== 0) process.exitCode = status;
 else {

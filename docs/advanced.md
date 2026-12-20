@@ -57,9 +57,57 @@ Use `attachNameplate(visual, host)` to center the visual on the carrier and use 
 
 Create a driver in a store or component setup. The adapter supplies the slot state, unit data and presentation. The SDK handles discovery, carrier ownership, pooling, frame jobs, retries and restoration. Give each stock plate a single driver. Multiple drivers in the same addon need disjoint eligibility rules.
 
-Use `createNameplatesDriver` to own the slot pool. Follow discovery, attachment and restoration in the [driver implementation](../wow/nameplates-driver.ts).
+Create the pool once with `createNameplatesDriver` from `@kumi/wow`. In the module's `replaces` entry, return `driver.activate()` from `disable` and `driver.deactivate()` from `restore`.
 
-Render `driver.slots` as a keyed list. Pass the root frame to `driver.bind(slot.index, frame)` and the visible surface to `driver.bindSurface(slot.index, frame)`. Bind the surface's `shown` to `slot.shown` and forward its show callback to `driver.presentSurface(slot)`. The stock plate stays visible until the view shows that surface, so a view that applies a burst of attachments over several frames keeps its slots. If the shown surface is still not visible, for example on a hidden carrier, the driver returns the slot after the next paint check. When the frame driver supplies a clock, as the default addon driver does, a surface the view does not show within five seconds also returns its slot, and the driver retries the plate later. An unreadable shown state counts as shown. Call `activate` from the module replacement's `disable` and `deactivate` from its `restore`. The driver clears the slot's owner and visibility on release. The slot's `release` callback clears its presentation data.
+```ts
+const driver = createNameplatesDriver(adapter, {
+    poolSize: 40,
+    attachesPerFrame: 2,
+});
+```
+
+Pass that driver to the HUD. Import `Nameplates` from `@kumi/ui`. Size the plate and its parts in a CSS module.
+
+```tsx
+<Nameplates.Root driver={driver}>
+    <Nameplates.Plate className={styles.plate}>
+        <Nameplates.Health className={styles.health} />
+        <Nameplates.Name className={styles.name} />
+        <Nameplates.Cast className={styles.cast} />
+        <Nameplates.Auras className={styles.auras} />
+    </Nameplates.Plate>
+</Nameplates.Root>
+```
+
+`Root` keys rows by slot index and binds each carrier and surface to its owner. `Plate` follows `slot.shown`. The built-in parts subscribe to the sources you supply in `adapter.createSlot`. Update them on bind and on relevant unit events. Clear presentation data in `slot.release` and dispose timers and listeners with the slot lifetime.
+
+| Part | Slot fields |
+| --- | --- |
+| `Health` | `health` and `maxHealth` refs for native bar values. Change the numeric `revision` ref on reuse to reset smoothing. |
+| `Name` | An `identity` ref containing `UnitNames` or `undefined`. The native text region receives the name directly. |
+| `Cast` | A `cast` source implementing `CastSource` for the progress bar. |
+| `Auras` | An `auras` source from `useUnitAuras` or `useAuraList`. Bind the unit and owner revision to the slot. |
+
+Use `NameplatePartSources` from `@kumi/ui` to type these fields. For example, a health-only slot can extend `NameplatesDriverSlot<MyIdentity>` with `Pick<NameplatePartSources, "health" | "maxHealth" | "revision">`. JSX children cannot check the parent driver's slot type. A missing source reports a setup error and leaves that slot unbound.
+
+For an existing design, pass a `render` function to `Plate`. Return one frame with its visibility bound to the slot. The SDK preserves its `ref` and `onShow`. A custom `Cast` or `Auras` renderer supplies its own bindings. Use `Custom` for other layers.
+
+```tsx
+<Nameplates.Root driver={driver}>
+    <Nameplates.Plate render={(slot: MySlot, children) => (
+        <div className={styles.plate} shown={slot.shown}>
+            <MyHealth slot={slot} />
+            {children}
+        </div>
+    )}>
+        <Nameplates.Cast render={(slot: MySlot) => <MyCast slot={slot} />} />
+    </Nameplates.Plate>
+</Nameplates.Root>
+```
+
+For a manual [driver integration](../wow/nameplates-driver.ts), render `driver.slots` as a keyed list. Pass the carrier to `driver.bind(slot.index, frame, slot)` and the visible surface to `driver.bindSurface(slot.index, frame, slot)`. Pass the same owner when clearing either ref. Bind the surface's `shown` to `slot.shown` and forward its show callback to `driver.presentSurface(slot)`.
+
+The stock plate stays visible until the view shows that surface, so a view that applies a burst of attachments over several frames keeps its slots. If the shown surface is still not visible, for example on a hidden carrier, the driver returns the slot after the next paint check. When the frame driver supplies a clock, as the default addon driver does, a surface the view does not show within five seconds also returns its slot, and the driver retries the plate later. An unreadable shown state counts as shown. The driver clears the slot's owner and visibility on release. The slot's `release` callback clears its presentation data.
 
 The default pool has 40 slots, with up to two attachments per frame and three immediate discovery checks before backoff. Fast and slow retries wait 0.25 and 1 second respectively. The fourth rejected attachment uses the slow timer. `defaultNameplatesDriverConfig` exposes these values. The pool bounds visibility, `visibleLimit` can set a lower ceiling, and `readVisibleLimit` can lower it further from live settings. Configuration is read at creation time.
 
