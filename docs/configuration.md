@@ -46,6 +46,8 @@ See [KumiConfig](../config.ts) for the full type.
 
 ## Client and build mode
 
+The default TOC interface is `120107` for Retail (12.1.7) and `16001` for Forever. When changing the API export, run `npx kumi pack wow-api` in the addon directory to refresh the cached declarations before checking the project.
+
 **The defaults are Retail and release.** These choices are independent. For a Forever development build, run the following command from the addon directory.
 
 ```sh

@@ -10,7 +10,7 @@ const sdkPackage = JSON.parse(readFileSync(new URL("../package.json", import.met
 const ADDON_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,62}$/u;
 const PLUGIN_ID = /^[a-z][a-z0-9-]{0,30}$/u;
 const GLOBAL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
-const DEFAULT_INTERFACE = { retail: 120105, forever: 16001 };
+const DEFAULT_INTERFACE = { retail: 120107, forever: 16001 };
 const MANIFEST = "KumiAddon.lua";
 const SHARED = "KumiShared.lua";
 const LINK_STAMP = "kumi-cli-link";
@@ -403,4 +403,3 @@ export async function buildProject(workspace, project, interfaceVersion, pack, m
         rmSync(stage, { recursive: true, force: true });
     }
 }
-
