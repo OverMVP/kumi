@@ -101,6 +101,8 @@ export interface NativeSkinSurface {
 
 export interface NativeSkinText {
     readonly font?: string;
+    /** Fixed height in UI units. Takes precedence over scaling the original font. */
+    readonly height?: number;
     readonly scale?: number;
     readonly color?: Readonly<RGBA>;
     readonly inlineBlack?: Readonly<RGB>;
@@ -529,13 +531,14 @@ export function createNativeWindowSkin(this: void, scope: RuntimeScope,
             if (!Number.isFinite(scale) || scale <= 0) return false;
             if (style.singleLine === true && (reveal(label.IsObjectType("FontString")) !== true || !limitTextToOneLine(label as FontString))) return false;
             let ready = true;
-            if (style.font !== undefined || style.scale !== undefined) {
+            if (style.font !== undefined || style.scale !== undefined || style.height !== undefined) {
+                if (style.height !== undefined && (!Number.isFinite(style.height) || style.height <= 0)) return false;
                 const current = readFont(label);
                 if (current === undefined) ready = false;
                 else {
                     const prior = fonts.get(label);
                     const original = prior !== undefined && sameFont(current, prior.applied) ? prior.original : current;
-                    const height = scale === 1 ? original.height : Math.max(1, Math.round(original.height * scale));
+                    const height = style.height ?? (scale === 1 ? original.height : Math.max(1, Math.round(original.height * scale)));
                     const wanted = { file: style.font ?? original.file, height, flags: original.flags };
                     if (!sameFont(current, wanted)) {
                         if (reveal(label.SetFont(wanted.file, wanted.height, wanted.flags)) === true) {

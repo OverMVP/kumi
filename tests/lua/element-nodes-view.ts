@@ -2,6 +2,8 @@ import { createElement, derived, Fragment, jsxList, jsxMap, ok, Portal, ref, Tra
     type NativeHandle, type NodeQuery, type Result } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";
+import { installAppUi } from "../../wow/app-ui";
+import { attachView } from "../../wow/attached-view";
 import { createElementEventCoordinator } from "../../wow/element-event-coordinator";
 import { createEventDispatcher, type EventDispatcherFrame } from "../../wow/event-dispatcher";
 import type { Frame, FrameParent } from "../../wow/frames";
@@ -408,11 +410,13 @@ function portalTree() {
     check(flyout.isShown() === true && wrapper.IsShown(), "Showing the logical owner restores the portal's effective visibility");
 
     const otherPresses: string[] = [];
-    const otherRoot = value(mountNative(test.parent, test.runtime, () => createElement("div", {
+    // An attached dialog and an ordinary view must use the same outside-dismissal stack.
+    installAppUi(test.runtime, lifetime, events, { elementEvents: { coordinator } });
+    const otherRoot = value(attachView(lifetime, test.parent, () => createElement("div", {
         layerKind: "transient",
         onClickOutside: event => { otherPresses.push(event.button); },
         onDismiss: reason => { otherPresses.push(reason); },
-    }), { elementEvents: { coordinator } }));
+    }), { layoutLabel: "attached dialog" }));
     const toast = nodeNamed(root, "#toast #toast-message");
     const toastRegion = region(toast);
     const toastHit = toastRegion.parent?.children.find(child => child.anchoredTo === toastRegion);

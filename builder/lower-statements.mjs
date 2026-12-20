@@ -1,3 +1,5 @@
+import { recordSpreads } from "./record-spreads.mjs";
+
 export function createStatementEmitter(state, context, analysis, lowering) {
     const {
         capturedVariables, emit, text, nextId, subscriptionGroups, subscriptionRefs,
@@ -20,7 +22,9 @@ export function createStatementEmitter(state, context, analysis, lowering) {
 
     function statements(nodes, prelude = []) {
         const executable = nodes.filter(node => !ts.isTypeAliasDeclaration(node) && !ts.isInterfaceDeclaration(node)
-            && !(ts.isFunctionDeclaration(node) && !node.body));
+            && !(ts.isFunctionDeclaration(node) && !node.body)
+            && !(ts.isVariableStatement(node) && (state.scalars.omitted.has(node)
+                || recordSpreads(ts, checker, node.getSourceFile()).elided.has(node))));
         const functions = executable.filter(node => ts.isFunctionDeclaration(node) && node.name && node.body && !node.asteriskToken && !node.modifiers?.length);
         const variables = executable.filter(ts.isVariableStatement).flatMap(node =>
             [...node.declarationList.declarations].filter(declaration => functions.length || capturedVariables.has(declaration)));
@@ -147,6 +151,11 @@ export function createStatementEmitter(state, context, analysis, lowering) {
     }
 
     function localDeclaration(declaration, predeclared) {
+        const snapshot = state.scalars.snapshots.get(declaration);
+        if (snapshot) {
+            emit(predeclared ? "assign" : "local", identifier(declaration.name));
+            return expression(snapshot);
+        }
         const initializer = declaration.initializer;
         if (ts.isObjectBindingPattern(declaration.name)) {
             if (!initializer) unsupported(declaration, "Expected an initialized object binding");

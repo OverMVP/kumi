@@ -28,13 +28,15 @@ interface ProtectedView {
 export interface ProtectedViewOptions extends Omit<NativeViewOptions, "unprotectedOnly"> {
     /** Opt in to combat updates for an unprotected visual tree after it mounts. */
     readonly combatUpdates?: true;
+    /** Allow an owned, unprotected visual tree to mount and update in combat. */
+    readonly combatMount?: true;
 }
 
 function report(error: Failure) {
     api.geterrorhandler()(formatFailure(error));
 }
 
-/** Mount and dispose out of combat. An opted-in visual view can update while its root stays unprotected. */
+/** Defer protected work to the end of combat. Visual views can opt in to an earlier mount. */
 export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScope,
     render: (this: void, scope: RuntimeScope, refresh: ProtectedView["refresh"], pixel: ReadonlyRef<number>) => UIElement,
     options: ProtectedViewOptions = {}, label = "Protected JSX view"): Result<ProtectedView> {
@@ -112,28 +114,30 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         else runtime.frameJobs.step(urgent);
     }
 
-    const guarded = createProtectedLayoutUpdate(() => {
+    const visualUpdates = options.combatMount ?? options.combatUpdates;
+    function commit(this: void) {
         if (view !== undefined) {
             refreshMounted(view);
             return;
         }
         const mounted = mountNative(api.UIParent, runtime, scope => render(scope, refresh, pixel), {
             ...options as OwnedRecord<NativeViewOptions>, bindings: undefined, initialLayout: "sync",
-            unprotectedOnly: options.combatUpdates,
+            unprotectedOnly: visualUpdates,
         });
         if (!mounted.ok) return mounted;
         view = mounted.value;
         const frame = view.frame as Frame;
         frame.SetClampedToScreen(true);
         pixel.value = physicalPixel(frame);
-    }, { scope: owner, label: updateJob.label });
+    }
+    const guarded = createProtectedLayoutUpdate(commit, { scope: owner, label: updateJob.label });
     if (!guarded.ok) return guarded;
     const update = guarded.value;
 
     function requestUpdate(): Result<void> {
-        const mounted = view;
-        if (!owner.isActive() || mounted === undefined || options.combatUpdates !== true
-            || reveal(api.InCombatLockdown()) !== true || !isUnprotectedRegion(mounted.frame as Frame)) {
+        const allowed = view === undefined ? options.combatMount : visualUpdates;
+        if (!owner.isActive() || allowed !== true || reveal(api.InCombatLockdown()) !== true
+            || !isUnprotectedRegion((view?.frame ?? api.UIParent) as Frame)) {
             return update.request();
         }
         if (refreshingInCombat) {
@@ -141,9 +145,9 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
             return ok(undefined);
         }
         refreshingInCombat = true;
-        const refreshed = protect(() => refreshMounted(mounted));
+        const refreshed = protect(commit);
         refreshingInCombat = false;
-        return refreshed;
+        return refreshed.ok ? refreshed.value ?? ok(undefined) : refreshed;
     }
 
     const refresh = () => { flush = true; return requestUpdate(); };
