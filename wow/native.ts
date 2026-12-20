@@ -51,6 +51,7 @@ interface LegacyGlobals {
         GetOwner?(this: object): FrameParent | undefined;
         SetHyperlink?(this: object, link: string): boolean | void;
         SetItemByID(this: object, itemId: number): void;
+        SetItemKey?(this: object, itemId: number, itemLevel: number, itemSuffix: number, requiredLevel?: number): boolean | void;
         SetSpellByID(this: object, spellId: number): void;
         SetToyByItemID?(this: object, itemId: number): boolean;
         SetAction?(this: object, slot: number): boolean;

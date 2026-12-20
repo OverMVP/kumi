@@ -88,7 +88,7 @@ export type InsideTarget = HitTarget | ReadonlyRef<HitTarget | undefined>;
 
 export type TooltipLine = string | Readonly<{ text?: string; style?: string; color?: string }>;
 export type ElementTooltipContent = string | readonly TooltipLine[]
-    | Readonly<{ kind: "item"; id: number; link?: string }>
+    | Readonly<{ kind: "item"; id: number; link?: string; itemLevel?: number; itemSuffix?: number; requiredLevel?: number }>
     | Readonly<{ kind: "spell"; id: number }>;
 
 export interface ElementTooltip {
