@@ -172,6 +172,7 @@ const program = await checkedProgram();
 const { sdkPath, absolutePath, moduleMarker } = identity(program);
 const checkedAt = performance.now();
 const { directRestUse, allocationDiagnostics } = await import(pathToFileURL(resolve(sdkRoot, "builder/allocation-diagnostics.mjs")).href);
+const { recordSpreads } = await import(pathToFileURL(resolve(sdkRoot, "builder/record-spreads.mjs")).href);
 const checker = program.getTypeChecker();
 const { searchCompiler, emitSearchPlan } = await import(pathToFileURL(resolve(sdkRoot, "builder/search-index.mjs")).href);
 const staticSearch = program.getSourceFiles().some(file => file.fileName.replaceAll("\\", "/").endsWith("/search/index.ts"))
@@ -2304,6 +2305,8 @@ function jsx(node) {
 // flattening to disjoint named fields: nil in a spread cannot erase an earlier key.
 function objectFields(node) {
     if (!node.properties.some(ts.isSpreadAssignment)) return node.properties;
+    const expanded = recordSpreads(ts, checker, node.getSourceFile()).expanded.get(node);
+    if (expanded) return expanded;
     const fields = [], seen = new Set();
     for (const prop of node.properties) {
         const spread = ts.isSpreadAssignment(prop);

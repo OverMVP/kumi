@@ -1,6 +1,8 @@
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { batchPlans } from "./batch-plans.mjs";
+import { recordSpreads } from "./record-spreads.mjs";
+import { scalarRecords } from "./scalar-records.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 function sdkPath(declaration) {
@@ -82,6 +84,8 @@ export function allocationDiagnostics(ts, program, source, packed = param => pac
     const issues = [];
     if (!candidate && !source.text.includes("@noalloc") && !source.text.includes("@hot")) return issues;
     const checker = program.getTypeChecker?.();
+    const spreads = recordSpreads(ts, checker, source);
+    const scalars = scalarRecords(ts, checker, source);
     const lifted = new Set(checker ? batchPlans(ts, checker, source, sdkPath).map(plan => plan.call.arguments[0]) : []);
     function inspect(owner, strict, trigger) {
         function report(node, code, reason) {
@@ -96,7 +100,12 @@ export function allocationDiagnostics(ts, program, source, packed = param => pac
                 return;
             }
             if (ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)) {
-                const entries = ts.isArrayLiteralExpression(node) ? node.elements : node.properties;
+                if (spreads.elided.has(node)) return;
+                if (scalars.objects.has(node)) {
+                    ts.forEachChild(node, visit);
+                    return;
+                }
+                const entries = ts.isArrayLiteralExpression(node) ? node.elements : spreads.expanded.get(node) ?? node.properties;
                 const spread = entries.find(entry => ts.isSpreadElement(entry) || ts.isSpreadAssignment(entry));
                 if (spread) report(spread, "002", "A spread copies a collection into a new Lua table.");
                 else report(node, "001", "A literal creates a Lua table. Consider reusing owned storage.");

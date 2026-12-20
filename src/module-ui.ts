@@ -21,6 +21,8 @@ export interface ModuleView {
     readonly strata?: string;
     /** Allow an already mounted, unprotected visual tree to update during combat. */
     readonly combatUpdates?: true;
+    /** Allow an owned, unprotected visual tree to mount and update in combat. */
+    readonly combatMount?: true;
 }
 
 /** A synchronous WoW adapter for the native UI displaced by a module's views. */

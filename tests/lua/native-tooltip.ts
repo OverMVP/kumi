@@ -1,0 +1,53 @@
+import { ref } from "../../src/reactivity";
+import { createRuntime } from "../../src/runtime";
+import type { FrameStep } from "../../src/frame-scheduler";
+import type { Frame } from "../../wow/frames";
+import { createNativeTooltipPort } from "../../wow/native-tooltip";
+import { protect } from "../../wow/protect";
+
+declare function error(this: void, message: string): never;
+declare function loadstring(this: void, code: string): (this: void) => void;
+declare const clockButton: Frame;
+
+loadstring(`
+clockButton = {}
+GameTooltip = {}
+function GameTooltip:SetOwner(owner, anchor) self.owner=owner self.anchor=anchor end
+function GameTooltip:GetOwner() return self.owner end
+function GameTooltip:SetText(text, r, g, b) self.title=text self.r=r self.g=g self.detail=nil end
+function GameTooltip:AddLine(text, r, g, b) self.detail=text self.b=b end
+function GameTooltip:ClearAllPoints() end
+function GameTooltip:SetPoint(p, owner, edge, x, y) self.point=p self.edge=edge self.offset=y end
+function GameTooltip:Show() self.visible=true end
+function GameTooltip:Hide() self.visible=false end
+function GameTooltip:SetItemByID(id) self.item=id end
+`)();
+let pending: FrameStep | undefined;
+const runtime = createRuntime(() => () => {}, failure => error(failure.reason), protect, {
+    driver: { nowMs: () => 0, start(step) { pending = step; return () => { pending = undefined; }; } },
+});
+function drain() { while (pending) { const step = pending; if (step() === undefined && pending === step) pending = undefined; } }
+const scope = runtime.scope();
+const title = ref("#ff0000");
+const port = createNativeTooltipPort({ title, body: ref("#0000ff") });
+const opened = port.open(clockButton, {
+    content: "Local time 03:42\nOpen settings", position: { point: "BOTTOM", y: -7 },
+}, scope);
+if (!opened.ok) error(opened.reason);
+drain();
+loadstring(`
+local tip=GameTooltip
+assert(tip.visible and tip.title=="Local time 03:42" and tip.detail=="Open settings")
+assert(tip.r==1 and tip.b==1 and tip.point=="TOP" and tip.edge=="BOTTOM" and tip.offset==-7)
+`)();
+title.value = "#00ff00";
+drain();
+loadstring("assert(GameTooltip.g==1 and GameTooltip.r==0)")();
+opened.value();
+loadstring("assert(not GameTooltip.visible)")();
+const item = port.open(clockButton, { content: {kind:"item", id:765} }, scope);
+if (!item.ok) error(item.reason);
+drain();
+loadstring("assert(GameTooltip.item==765 and GameTooltip.visible) GameTooltip.owner={}")();
+scope.dispose();
+loadstring("assert(GameTooltip.visible, 'do not hide another tooltip owner')")();

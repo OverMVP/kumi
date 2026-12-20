@@ -362,6 +362,12 @@ export function ExamplePlots() {
 
 In a sized root, give `Chart.Area` and `Chart.Line` the same CSS class with `position: absolute` and `inset: 0` to layer a fill under a stroke. Place the area first. Each layer and `PieChart.Sectors` reuses native regions up to the largest series drawn during that mount. Bound the number of samples to what the display can show. A layer hides its regions when its source becomes empty or the host unmounts.
 
+Use `useChart(points, { smooth: true })` for a continuous trend. Both line and area pass through the original samples and stay within the bounds of each interval. Gaps interrupt the curve. Use `stepped: true` for discrete changes, which takes precedence over smoothing. Set `index="last"` on `Chart.Point` to follow the latest sample. Both layers accept a color ref for live theme changes.
+
+For a uniform fill at ten percent opacity, use `<Chart.Area state={trend} gradient={false} opacity={0.1} />`. This leaves the stroke and markers at their own opacity.
+
+For soft edges, pass a white texture path to `Chart.Line` through `strokeTexture`. Keep the middle 60% opaque and fade the outer 20% on each side to transparent along the vertical axis. The renderer tints the texture and allows extra width for the fade. It keeps gaps between runs.
+
 Use `gapBefore: true` on a sample to interrupt the line and fill when observations are missing. `Chart.Point` still exposes that observation. Its zero-based `index` selects a sample. The part supplies reactive `--chart-x` and `--chart-y` percentages from the top left and hides itself when the sample disappears. Give the point absolute positioning, `left: var(--chart-x, 0%)` and `top: var(--chart-y, 0%)`. Put points in an overlay with a one-pixel inset to match the stroke. Put your own image or accessible button inside each point. For custom overlays, `state.positions.value` also provides normalized coordinates from the bottom left.
 
 ## Extension points

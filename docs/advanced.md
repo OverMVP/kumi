@@ -22,7 +22,8 @@ Use the [target example](../examples/UnitHealth.tsx) for reset keys and the [com
 | --- | --- |
 | Visibility, text, texture and progress on an owned, unprotected HUD | An already mounted view with `combatUpdates: true` can update its visuals. |
 | Protected frame placement or visibility, secure attributes and override bindings | Use the protected API and wait for combat to end when required. |
-| View mount and disposal, or taking over and restoring a Blizzard frame | Kumi waits for combat to end, including on views with `combatUpdates: true`. |
+| First mount after a reload | `combatMount: true` allows an owned visual tree to mount under an unprotected UIParent and includes combat updates. Keep protected controls out of the tree. Other views wait for combat to end. |
+| View disposal, or taking over and restoring a Blizzard frame | Kumi waits for combat to end, including for visual views. |
 
 When a protected native control uses an addon frame as an anchor target, retain that frame until native placement has been restored. Pass a restore callback to `finishProtectedRestore` and return `ok(false)` when restoration has to wait for combat to end. Dispose the anchor frame after successful restoration inside that callback.
 
