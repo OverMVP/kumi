@@ -111,20 +111,28 @@ assert.deepEqual(
     code.split("\n").flatMap((line, i) => (line.includes("// ") ? [[i + 1, line.split("// ")[1], 1]] : [])),
 );
 
-const codeBlock = (name, lines) => [
-    "function " + name + "() {",
-    "  // Comments and blank lines should not consume the limit.",
-    "",
-    ...Array(lines - 2).fill("  work();"),
-    "}",
-].join("\n");
-const [sizeResult] = await new ESLint().lintText([
-    "declare function work(): void;",
-    codeBlock("withinLimit", 249),
-    codeBlock("tooLarge", 250),
-    "// eslint-disable-next-line kumi-lua/function-size -- Example of a single generated function.",
-    codeBlock("generated", 350),
-].join("\n"), { filePath: "src/app/main.ts" });
+const codeBlock = (name, lines) =>
+    [
+        "function " + name + "() {",
+        "  // Comments and blank lines should not consume the limit.",
+        "",
+        ...Array(lines - 2).fill("  work();"),
+        "}",
+    ].join("\n");
+const [sizeResult] = await new ESLint().lintText(
+    [
+        "declare function work(): void;",
+        codeBlock("withinLimit", 249),
+        codeBlock("tooLarge", 250),
+        "// eslint-disable-next-line kumi-lua/function-size -- Example of a single generated function.",
+        codeBlock("generated", 350),
+    ].join("\n"),
+    { filePath: "src/app/main.ts" },
+);
 assert.equal(sizeResult.fatalErrorCount, 0);
-assert.deepEqual(sizeResult.messages.filter(m => m.ruleId === "kumi-lua/function-size")
-    .map(m => [m.severity, m.message.split(" ")[0]]), [[2, "tooLarge"]]);
+assert.deepEqual(
+    sizeResult.messages
+        .filter((m) => m.ruleId === "kumi-lua/function-size")
+        .map((m) => [m.severity, m.message.split(" ")[0]]),
+    [[2, "tooLarge"]],
+);
