@@ -7,4 +7,4 @@ description: Release @overmvp/kumi through a develop to main pull request, test 
 
 Ask the maintainer to confirm the version before publishing: npm versions cannot be reused.
 
-Follow the [release workflow](../../../MAINTAINING.md#release-an-sdk-version) for versioning, GitHub and npm publication, and consumer updates. Run `kumi-sdk-test` and the [release archive check](../../../MAINTAINING.md#check-the-release-archive). Record the exact package version and commit when a publication needs to be resumed.
+Follow the [release workflow](../../../MAINTAINING.md#release-an-sdk-version) for versioning, GitHub and npm publication, and consumer updates. Run `kumi-sdk-test` and the [release archive check](../../../MAINTAINING.md#check-the-release-archive). Use the protected workflow after main CI succeeds. Check npm integrity and provenance after publication. Record the exact package version and commit when a publication needs to be resumed.
