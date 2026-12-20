@@ -3,14 +3,15 @@
 
 ## Unreleased
 
-- Item tooltips can show a specific equipment variant by level and suffix when an exact item link is unavailable.
+## 1.2.0
 
-- Replace eligible local records with field reads while reusing at most the original Lua local for a snapshot.
-- Report functions with 250 or more lines of code through `kumi-lua/function-size`.
-
-- Fold private, spread-only constant records into disjoint object literals and report just the remaining result allocations.
-
+- Added headless `Toolbar.Root`, `Toolbar.Group`, `Toolbar.Item` and `measureToolbar` for horizontal and vertical layouts.
+- Charts support smooth trends, textured strokes, independent area opacity and markers that track the last sample.
+- Added `combatMount` for unprotected visual views that need to appear after a reload in combat.
+- Native tooltips support reactive theme colors and equipment variants by level and suffix when an exact link is unavailable.
 - Native window skins support a fixed text height while retaining the original font flags and text color.
+- The compiler folds private constant records into disjoint spreads and replaces eligible local records with direct reads. One computed field can reuse the original Lua local. Allocation diagnostics account for both optimizations.
+- The ESLint rule `kumi-lua/function-size` reports functions with 250 or more lines of code. Blank lines and comments are excluded.
 
 ## 1.1.0
 
