@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+## 1.2.1
+
+- Retail builds default to interface 120107 for WoW 12.1.7. Forever stays on 16001. Explicit interface settings still take precedence.
+- The quick start creates the demo with the latest stable SDK and pins that version in the new addon.
+- Starter review guides work across editors and project workflows. The in-memory ESLint checks now exercise their examples under CI.
+- Public API checks produce the same namespace digest across checkout paths. GitHub Actions verifies the SDK, Lua fixtures and both starter targets.
+
 ## 1.2.0
 
 - Added headless `Toolbar.Root`, `Toolbar.Group`, `Toolbar.Item` and `measureToolbar` for horizontal and vertical layouts.

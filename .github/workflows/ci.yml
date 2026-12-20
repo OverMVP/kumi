@@ -58,6 +58,11 @@ jobs:
           npm run test:unit
           cargo fmt --manifest-path builder/Cargo.toml -- --check
           cargo clippy --locked --manifest-path builder/Cargo.toml
+      - name: Record package integrity
+        if: matrix.check == 'sdk'
+        run: |
+          npx --yes --package=npm@11.21.3 -- npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/pack.json"
+          jq -er '.[0] | "\(.id) \(.integrity)"' "$RUNNER_TEMP/pack.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test compiled Lua and performance budgets
         if: matrix.check == 'lua'
         run: |
