@@ -3,7 +3,10 @@
 
 ## Unreleased
 
-- Compose pooled nameplates with `Nameplates.Root`, `Plate`, `Health`, `Name`, `Cast` and `Auras`. The SDK registers each visual with its driver and waits for the replacement to appear before hiding the stock plate.
+## 1.2.2
+
+- Compose pooled nameplates with `Nameplates.Root`, `Plate`, `Health`, `Name`, `Cast`, `Auras` and `Custom`. The SDK registers each visual with its driver and waits for the replacement to appear before hiding the stock plate.
+- Pooled nameplates bind directly to each slot's data. Replacing an owner releases the previous bindings, even when the new slot has the same index.
 
 ## 1.2.1
 

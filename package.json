@@ -1,6 +1,6 @@
 {
   "name": "@overmvp/kumi",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "WoW addon SDK for World of Warcraft. Build reactive UI with TypeScript, TSX and CSS modules. Compile to Lua 5.1 for Retail and Forever.",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
