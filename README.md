@@ -1,82 +1,92 @@
-![Kumi — World of Warcraft Addon SDK. TypeScript to Lua 5.1](docs/assets/kumi-prompt.gif)
+![Kumi - World of Warcraft Addon SDK. TypeScript to Lua 5.1](docs/assets/kumi-prompt.gif)
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#target-health-hud">Target health HUD</a> ·
-  <a href="#sdk-reference">SDK reference</a> ·
-  <a href="docs/sdk-1.md">Migration to 1.0</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
-</p>
+[![CI](https://github.com/OverMVP/kumi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/OverMVP/kumi/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/%40overmvp%2Fkumi?color=36bca2)](https://www.npmjs.com/package/@overmvp/kumi)
+[![License](https://img.shields.io/badge/license-MIT-465c76)](LICENSE)
 
-**Kumi is a TypeScript SDK for World of Warcraft addons.** Its [compiler](docs/compiler.md) turns TypeScript, JSX and CSS modules into Lua 5.1 for Retail and Forever. A [reactive graph](docs/reactivity-and-hooks.md) inspired by Alien Signals connects state to native WoW frames. When a unit loses health, Kumi updates the bound bar and text without running the component again.
+**Build World of Warcraft addons in TypeScript, TSX and CSS.** Kumi compiles your project to Lua 5.1 for Retail and Forever. Players install the resulting addon like any other WoW addon.
 
-The SDK includes a headless UI kit, a state manager, a file-based router, forms and schema validation. [Kumi’s ESLint rules](docs/rules.md) check module boundaries and flag allocations in frequently called code. The starter ships with instructions for [Codex](templates/addon/AGENTS.md) and [Claude Code](templates/addon/CLAUDE.md) plus [project skills](templates/addon/.agents/skills/) for building, debugging and reviewing addons.
+[Quick start](#quick-start) · [Target health HUD](#target-health-hud) · [AI skills](#build-with-your-ai-assistant) · [SDK reference](#sdk-reference) · [Discussions](https://github.com/OverMVP/kumi/discussions)
+
+## Why Kumi?
+
+Switch targets while a health bar is moving. The new target has the same HP as the previous one, but the bar is still catching up. The next frame should show the new target's health immediately.
+
+In Lua, you can track the target change separately from the health update and reset the animation yourself. Kumi's [unit model](docs/wow-api.md#headless-unit-health) handles both events. You decide which parts to display.
+
+```tsx
+import { UnitHealth, UnitHealthText, useUnit } from "kumi/ui";
+import styles from "./TargetHud.module.css";
+
+export function TargetHud() {
+    const target = useUnit("target");
+
+    return (
+        <div className={styles.hud} shown={target.visible}>
+            <UnitHealth className={styles.bar} unit={target} smooth />
+            <UnitHealthText className={styles.label} unit={target} format="percent" />
+        </div>
+    );
+}
+```
+
+Component setup runs once per mount. A hit updates the bound properties on native WoW frames. Clearing the target hides both regions. When the scope that owns the unit model closes, Kumi releases its event subscriptions.
+
+Want a party monitor? [Reuse the component for each member](docs/course.md#6-party-frames). You can change the layout in CSS, save preferences in a [store](docs/stores.md) and check frequently called functions for [Lua allocations](docs/rules.md#lua-allocation-diagnostics).
 
 ## Quick start
 
-You can develop addons on **Windows** or **macOS**. Install **Node.js 24+** and **Rust with Cargo**. Kumi uses your client's [Blizzard API documentation export](docs/getting-started.md#what-you-need) to generate types for functions and events.
+You'll need **Node.js 24+ with npm**, **Rust with Cargo** and a [WoW API documentation export](docs/getting-started.md#what-you-need) for your client. Set the path in the terminal you'll use for the build.
 
-Set `KUMI_WOW_DOCS` in the terminal you use for the build. Choose the command for your shell and adjust the example path.
-
-**Windows · PowerShell**
+**Windows PowerShell**
 
 ```powershell
 $env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
 ```
 
-**macOS · zsh or Bash**
+**macOS (zsh or Bash)**
 
 ```sh
 export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
 ```
 
-Create a new addon with [Kumi 1.0.2](https://www.npmjs.com/package/@overmvp/kumi/v/1.0.2). Run the same commands in PowerShell, zsh or Bash.
+Create the demo with the latest stable SDK. The project pins the exact version that created it. The first check builds the compiler with Cargo.
 
 ```sh
-npx --yes @overmvp/kumi@1.0.2 init MyAddon
+npx --yes @overmvp/kumi@latest init MyAddon
 cd MyAddon
 npm install
-```
-
-<details>
-<summary>Build from an SDK checkout</summary>
-
-To try a local change, start in the SDK repository after [setting up the checkout](CONTRIBUTING.md#set-up). Pack the SDK for your shell.
-
-```powershell
-$archive = (Resolve-Path (npm pack --silent)).Path
-```
-
-```sh
-archive="$PWD/$(npm pack --silent)"
-```
-
-In the same terminal, create a fresh project next to the repository and install that archive.
-
-```sh
-node scripts/kumi-cli.mjs init ../MyAddon
-cd ../MyAddon
-npm pkg set "devDependencies.@overmvp/kumi=file:$archive"
-npm install
-```
-
-</details>
-
-From the addon directory, check the project and build for your client. Use `--target retail` for Retail or `--target forever` for Forever.
-
-```sh
 npm run check
-npm run build -- --target forever
 ```
 
-Link the build once to your client's existing `Interface/AddOns` directory. Adjust the installation path and use `_retail_` for Retail.
+Choose one build target. Both commands write to `build/addons/`.
 
-| Platform | Example command for Forever |
-| --- | --- |
-| Windows | `npm run link -- "D:/Games/World of Warcraft/_forever_/Interface/AddOns"` |
-| macOS | `npm run link -- "/Applications/World of Warcraft/_forever_/Interface/AddOns"` |
+| Client | Build | Link destination |
+| --- | --- | --- |
+| Retail | `npm run build -- --target retail` | `_retail_/Interface/AddOns` |
+| Forever | `npm run build -- --target forever` | `_forever_/Interface/AddOns` |
 
-Start WoW, enable **MyAddon** and enter `/myaddon` to open the starter window. After editing a file, rebuild and run `/reload` in the game.
+Link the build once, using your client's existing directory. For example, on Windows with Retail you might run the following command.
+
+```sh
+npm run link -- "D:/Games/World of Warcraft/_retail_/Interface/AddOns"
+```
+
+[More link examples and troubleshooting](docs/getting-started.md#link-the-build)
+
+Enable **MyAddon** in WoW and enter `/myaddon`. Press **Wave** while your character can emote. Watch the counter change in both the HUD and Home. Close Home, wave from the HUD and reopen Home. Both counts should agree.
+
+[Make your first edit](docs/getting-started.md#make-your-first-change) · [Build from a checkout](CONTRIBUTING.md#try-a-local-sdk-build)
+
+## Build with your AI assistant
+
+The starter includes [seven skills](templates/addon/.agents/skills/), [AGENTS.md](templates/addon/AGENTS.md) and [CLAUDE.md](templates/addon/CLAUDE.md). They cover features, UI, state, plugins, WoW API calls, debugging and code review.
+
+Try this request in the demo project.
+
+> Add a "Show wallet" checkbox to the greeting settings. Hide the money on the floating HUD only. Keep the balance visible on Home and remember my choice across reloads. Show me how to verify the change.
+
+The [UI skill](templates/addon/.agents/skills/kumi-ui/SKILL.md) explains how to compose controls. The [store skill](templates/addon/.agents/skills/kumi-store/SKILL.md) covers persistence. Use the [review checklist](templates/addon/.agents/skills/kumi-review/references/checklist.md) to check the lifetime of the new bindings.
 
 ## Target health HUD
 

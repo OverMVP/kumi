@@ -1,6 +1,6 @@
 # Open settings from the minimap
 
-Add a gear to the rim of the minimap. Left-click toggles Settings, right-click opens Plugins and dragging saves the new direction. This follows the Kumi Forever launcher pattern with the starter's own [Glyph](../templates/addon/src/shared/ui/Glyph.tsx) and [window](windows-and-pages.md).
+Add a gear to the rim of the minimap. Left-click toggles Settings, right-click opens Plugins and dragging saves the new direction. The launcher uses the starter's [Glyph](../templates/addon/src/shared/ui/Glyph.tsx) and [window](windows-and-pages.md).
 
 ## JSX button
 
