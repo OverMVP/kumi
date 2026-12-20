@@ -1,0 +1,19 @@
+name: Feature request
+description: Describe an addon behavior or development task that Kumi could support.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to build?
+      description: Describe what a player or addon author should be able to do.
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: How do you handle it today?
+      description: A small example helps us see where the existing API gets in your way.
+  - type: textarea
+    id: result
+    attributes:
+      label: How would you verify the improvement?
