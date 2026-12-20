@@ -65,11 +65,19 @@ export function createExpressionEmitter(state, compiler, types, emitters) {
             unsupported(node, "This expression requires a native receiver");
         }
         if (ts.isIdentifier(node)) {
-            const symbol = checker.getSymbolAtLocation(node);
+            const symbol = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+                ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
             if (node.text === "undefined" && !symbol?.declarations?.length) return emit("literal", "nil");
             return reference(symbol, node);
         }
         if (ts.isPropertyAccessExpression(node)) {
+            const read = state.scalars.reads.get(node);
+            if (read) {
+                if (read.slot) return reference(checker.getSymbolAtLocation(read.slot), read.slot);
+                if (read.value) return expression(read.value);
+                emit("property", text(read.key));
+                return expression(read.spreadSource);
+            }
             if (standardMember(node, "Math", "PI")) return emit("global", "math.pi");
             if (standardMember(node, "Number", "NaN")) return emit("literal", "nan");
             if (standardMember(node, "Number", "POSITIVE_INFINITY")) return emit("global", "math.huge");
@@ -290,6 +298,12 @@ export function createExpressionEmitter(state, compiler, types, emitters) {
             const properties = objectFields(node);
             emit("object", properties.length);
             for (const property of properties) {
+                if (property.spreadSource) {
+                    emit("field", text(property.key));
+                    emit("property", text(property.key));
+                    expression(property.spreadSource);
+                    continue;
+                }
                 if (ts.isShorthandPropertyAssignment(property) && !property.objectAssignmentInitializer) {
                     emit("field", text(property.name.text));
                     reference(checker.getShorthandAssignmentValueSymbol(property), property.name);

@@ -32,6 +32,26 @@ test("source lifetime and lifted batches use real SDK symbols", () => {
     assert.deepEqual(issues.map(issue => issue.message.split(" ")[0]), ["KUMI-LUA001", "KUMI-LUA007"]);
 });
 
+test("folded preset leaves just the output table, mutable source keeps the copy warning", () => {
+    const { issues } = fixture(`
+        /** @noalloc */
+        function compose() {
+            const preset = { color: "red" } as const;
+            return { id: 1, ...preset };
+        }
+        /** @hot */
+        function update() {
+            const data = { value: 1 };
+            data.value = 2;
+            return { ...data };
+        }
+    `);
+    assert.deepEqual(issues.map(issue => [issue.strict, issue.message.split(" ")[0]]), [
+        [true, "KUMI-LUA001"], [false, "KUMI-LUA001"], [false, "KUMI-LUA002"],
+    ]);
+    assert.equal(issues[0].node.getText(), "{ id: 1, ...preset }");
+});
+
 test("hot JSX warns on construction and leaves ordinary setup alone", () => {
     const source = ts.createSourceFile("row.tsx", `const setup = <div />;
         /** @hot */
@@ -98,4 +118,49 @@ test("inspect nested annotations separately and never charge a callback body to 
         }
     `);
     assert.deepEqual(issues.map(d => d.strict), [false, true]);
+});
+
+test("scalar records keep one slot and fall back when identity or writes matter", () => {
+    const { issues } = fixture(`
+        export {};
+        const style = { opacity: 1 } as const;
+        declare function read(): number;
+        declare function send(value: unknown): void;
+        /** @noalloc */
+        function paint(x: number) {
+            const record = { x, ...style, value: read() };
+            send(record.x + record.opacity + record.value);
+        }
+        /** @noalloc */
+        function escaped() {
+            const keep = { value: 1 };
+            send(keep);
+            return keep.value;
+        }
+        /** @noalloc */
+        function mutable() {
+            const point = { x: 1 };
+            point.x += 1;
+            return point.x;
+        }
+        /** @noalloc */
+        function dynamic(key: "x" | "y") {
+            const coords = { x: 1, y: 2 };
+            return coords[key];
+        }
+        /** @noalloc */
+        function pressure() {
+            const pair = { a: read(), b: read() };
+            return pair.a + pair.b;
+        }
+        /** @noalloc */
+        function nested() {
+            const wrapper = { items: [1, 2] };
+            return wrapper.items;
+        }
+    `);
+    assert.deepEqual(issues.map(issue => issue.node.getText()), [
+        "{ value: 1 }", "{ x: 1 }", "{ x: 1, y: 2 }", "{ a: read(), b: read() }", "[1, 2]",
+    ]);
+    assert.ok(issues.every(issue => issue.strict && issue.message.startsWith("KUMI-LUA001")));
 });

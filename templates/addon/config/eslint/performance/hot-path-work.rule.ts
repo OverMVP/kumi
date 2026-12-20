@@ -184,7 +184,11 @@ export default createRule({
                     const copied =
                         kind === "spread" &&
                         (effects.has(owner) || ignored.has(owner) || (clone && tracked.has(owner)));
-                    if (frequent.has(owner) || copied) context.report({ node, messageId: kind });
+                    if (!frequent.has(owner) && !copied) continue;
+                    const scalar = context.settings.kumiScalarRecord;
+                    if (kind === "spread" && node.type === "ObjectExpression" &&
+                        typeof scalar === "function" && scalar(analysis.checker, analysis.toTs(node))) continue;
+                    context.report({ node, messageId: kind });
                 }
             },
         };
