@@ -1,0 +1,29 @@
+name: Bug report
+description: Reproduce a problem with the compiler, starter or in-game UI.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Kumi version or commit
+      placeholder: "Run npx kumi --version inside the addon project"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Client, build and operating system
+      description: Include the API export version if it differs from the client. For tooling issues, include Node and Rust versions.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce this?
+      description: Include a small code sample or the exact commands. For UI issues, mention whether you were in combat or had just reloaded.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior
+      description: Include the first error if available. Remove character names, private paths and tokens.
+    validations:
+      required: true
