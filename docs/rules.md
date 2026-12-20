@@ -12,7 +12,13 @@ Use the resolved symbol, ownership of inputs and lifetime of captured data to de
 
 ## Lua allocation diagnostics
 
+The compiler can fold a private `const` record used exclusively in disjoint object spreads into its consumers. Use simple named fields with literal values or earlier local constants. Within a block the temporary preset and field-copy loop disappear. When a function captures the preset, the compiler keeps the original binding and reads its fields directly. Aliasing, mutation, duplicate keys and effectful initializers keep the ordinary copy path. Each independent output record still allocates once and triggers KUMI-LUA001 in an annotated function. Use direct reads when no output object is needed.
+
+A block-local `const` record with only direct field reads can disappear entirely. Stable literals, earlier constants and unchanged parameters are read directly. One computed field can reuse the record's Lua local to preserve evaluation time and side effects. Returning the object, capturing it in a callback, writing fields, indexing dynamically or computing multiple snapshots keeps the table. The allocation diagnostics use the same analysis and still check nested allocations.
+
 The starter warns through `kumi/hot-path-work` without annotations. It checks frequent SDK event handlers and frame tickers for collection copies. In reactive callbacks it flags copying spreads and discarded watch payloads. See [the starter rule guide](../templates/addon/config/eslint/README.md) for scope and examples. Project owners can tune this rule independently of the compiler.
+
+The ESLint rule `kumi-lua/function-size` reports functions from 250 lines of code, including nested callbacks. It skips blank lines and comments. For a rare exception put `// eslint-disable-next-line kumi-lua/function-size -- reason` immediately above the function. Function length and the Lua limit on simultaneously active locals are separate constraints.
 
 Use JSDoc on a function declaration, a method or an arrow assigned to a variable. The typed ESLint preset and compiler share the analysis.
 

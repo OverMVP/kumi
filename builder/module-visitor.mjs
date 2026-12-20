@@ -1,3 +1,6 @@
+import { recordSpreads } from "./record-spreads.mjs";
+import { scalarRecords } from "./scalar-records.mjs";
+
 export function createModuleVisitor(state, graph, analysis, lowering) {
     const { ids, stack, emit, textureIds, text, records, pathsById,
         forwardedRest, packedRest, nextId, nativeCalls, subscriptionGroups, templateInputs, templates, liftedBatches } = state;
@@ -111,6 +114,7 @@ export function createModuleVisitor(state, graph, analysis, lowering) {
             const checkpoint = report?.checkpoint();
             rememberForwardedRest(file);
             rememberCapturedVariables(file);
+            state.scalars = scalarRecords(ts, checker, file);
             validateForwardedRest(file);
             for (const diagnostic of allocationDiagnostics(ts, program, file,
                 param => !forwardedRest.has(param) || packedRest.has(param), report?.allocation)) {
@@ -194,8 +198,9 @@ export function createModuleVisitor(state, graph, analysis, lowering) {
                     returnValue(arrow.body, arrow);
                 }
             }
+            const spreads = recordSpreads(ts, checker, file);
             for (const node of file.statements) {
-                if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
+                if (spreads.elided.has(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) continue;
                 if (ts.isClassDeclaration(node) && node.name && moduleMarker(checker.getSymbolAtLocation(node.name))) continue;
                 if (ts.isModuleDeclaration(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Ambient) continue;
                 if (typeOnlyNamespace(node)) continue;

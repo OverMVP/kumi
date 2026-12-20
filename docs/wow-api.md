@@ -461,6 +461,8 @@ Use `attachPixelPanel(frame, resolveCorner?)` for a native panel with a one-devi
 
 `readNativeSkinRegion(kind, path, root?)` resolves a known native global or parent-key path and checks its native type. Use `createNativeWindowSkin(scope, resolveCorner?)` to apply a pixel panel, mute a confirmed decoration, or style a label. The `button` method is for a stock text button with a decorative normal texture. Its hitbox, input and native click scripts stay in place. Keep the same surface object across geometry refreshes to reuse its paint.
 
+Use `skin.text(label, { height: 13 })` for a fixed font height in UI units. It takes precedence over `scale`. Omit `font` to keep the original face and `color` to preserve the client's semantic colors. The skin restores its own changes on release.
+
 When scanning a borrowed frame's textures, use `isNativeSkinTexture(host, texture)` to skip Kumi's retained panel, glyph and button artwork. Pass the direct owner, including the button itself for button textures. The check works across skin leases. Keep native content icons and masks separately. Layout flags such as `ignoreInLayout` can also occur on Blizzard art.
 
 ### Window positioning and text
@@ -507,6 +509,29 @@ Use `skin.place(frame, { existingAnchor })` to replace one existing anchor by po
 
 ### Native buttons and collections
 
+Use the headless `Toolbar.Root`, `Toolbar.Group` and `Toolbar.Item` from `kumi/ui` to lay out a strip along either axis. Give each part `vertical`, `length` along the strip and `thickness` across it. Supply the matching row or column direction, gaps and skin in CSS. An item produces an unstyled button and can serve as the passive view of a native control.
+
+`measureToolbar` takes the usable length after outer padding, preferred item size, item count, nonempty group count, per-item gap, group gap, total padding per group and total optional label width. It returns the occupied length, square item size and whether labels need to collapse. Measure on changes to the contents or available space. Keep the last applied geometry during combat when a group contains native controls.
+
+```tsx
+import { Toolbar } from "kumi/ui";
+import { MicroMenu } from "@kumi/wow";
+
+function SocialShortcut() {
+    return (
+        <Toolbar.Root vertical={false} length={110} thickness={40}>
+            <Toolbar.Group vertical={false} length={110} thickness={40}>
+                <MicroMenu.Social view={({ disabled }) => (
+                    <Toolbar.Item vertical={false} length={100} thickness={32} disabled={disabled}>
+                        <span value="Friends" />
+                    </Toolbar.Item>
+                )} />
+            </Toolbar.Group>
+        </Toolbar.Root>
+    );
+}
+```
+
 `GameMenuFrame`, `MicroMenu`, and `BagsBar` expose their native buttons as JSX components. Use the components in any Kumi layout. Each group also provides a `Root` that accepts the same layout props as a `div`. Import individual buttons such as `GameMenuShop`, `MicroMenuCharacter`, or `BagsBackpack` when you only need one.
 
 Return a `<button>` from the view to supply the layout and artwork. The native button retains its click, drag, tooltip, and client-controlled availability. CSS `:hover`, `:active`, `:disabled`, and `:checked` follow the native button. A button without a `view` uses its native size and artwork. Pass `placement="native"` to fit the artwork to a button already positioned by the client. A component with no available native button stays hidden. To compose another native button, pass a `source` to `NativeButton` with methods to read and, where needed, observe the client control.
@@ -537,7 +562,7 @@ Use `readPopoverPlacement(trigger, { contentHeight, contentWidth, borderHeight, 
 
 `skin.editBox(field, { normal, focused?, text, hint, replaceRim? })` composes the skin's panel, text and fade operations. It paints the focused surface when appropriate, styles optional `Instructions` and fades `Left`, `Mid`, `Middle`, `Right` plus optional `NineSlice` art. Palette and focus-observation policy remain with the caller. It preserves edit box scripts and text insets. `ok(false)` means paint could not be completed now; retry through the owner's existing protected refresh. Partial paint is tracked by the same skin and restored by `restore()` / scope disposal.
 
-`createNativeTooltipPort()` is opt-in. Assign its result to `theme.elementEvents.tooltip`; applications can still supply another `ElementTooltipPort`. It supports text, line text, item ID/link with ID fallback, and spell ID content. Per-line presentation classes remain a custom-port concern. Content getters are reactive. `delaySeconds` defers opening and cancellation releases both the timer and the watcher. `position: "CURSOR"` follows the cursor; an `Anchor` attaches at the requested edge with `x`/`y` offsets; omitted position uses the native right anchor. Cleanup hides GameTooltip only while it is still owned by that element.
+`createNativeTooltipPort()` is opt-in. Assign its result to `theme.elementEvents.tooltip` or supply another `ElementTooltipPort`. It supports text, lines, items and spells. For items the port tries `link` first. Supplying `itemLevel` enables `SetItemKey` with optional `itemSuffix` and `requiredLevel`. The item ID is the fallback when the client cannot display the variant. Pass `{ title, body }` with reactive CSS color refs to style the first line and the remaining lines of text. Individual lines can supply their own `color`. Items and spells keep their native colors. Per-line presentation classes remain a custom-port concern. Content getters are reactive. `delaySeconds` defers opening and cancellation releases both the timer and the watcher. `position: "CURSOR"` follows the cursor. An `Anchor` attaches at the requested edge with `x`/`y` offsets. The default is the native right anchor. Cleanup hides GameTooltip only while it is still owned by that element.
 
 ### Frame pools
 

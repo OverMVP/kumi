@@ -27,6 +27,8 @@ local function part(list)
     list[#list+1] = p
     function p:SetStartPoint(_,_,x,y) self.x1, self.y1 = x,y end
     function p:SetEndPoint(_,_,x,y) self.x2, self.y2 = x,y end
+    function p:SetTexture(path) self.path = path; return true end
+    function p:SetVertexColor(r,g,b,a) self.r,self.g,self.b=r,g,b self.gradient=nil end
     function p:SetColorTexture(r,g,b,a) self.r,self.g,self.b=r,g,b end
     function p:SetVertexOffset(i,x,y) self.vertices[i] = {x,y} end
     function p:SetGradient(direction, from, to) self.gradient = {direction,from,to} end
@@ -80,6 +82,10 @@ points.value = [{ x: 1, y: -3 }, { x: 3, y: 0, gapBefore: true }, { x: 5, y: 3 }
 drain();
 loadstring("local f=plotHost() assert(f.lines[1].x1 == 104 and f.lines[2].shown and not f.lines[3].shown and not f.fills[2].shown, 'gap skips stroke and area')")();
 const marker = withReactiveScope(scope, () => Chart.Point({ state: stepState, index: 1 }));
+const latest = withReactiveScope(scope, () => Chart.Point({ state: stepState, index: "last" }));
+if (!latest.ok) error(latest.reason);
+const latestX = latest.value.props.cssVars?.["--chart-x"] as ReadonlyRef<string>;
+if (latestX.value !== "100%") error("Latest marker stays on the last observation");
 if (!marker.ok) error(marker.reason);
 const markerVisible = marker.value.props.shown as ReadonlyRef<boolean>;
 const markerX = marker.value.props.cssVars?.["--chart-x"] as ReadonlyRef<string>;
@@ -93,12 +99,14 @@ if (stepState.positions.value.length !== 0) error("Invalid samples cannot produc
 loadstring("local f=plotHost() assert(not f.lines[1].shown and not f.fills[1].shown)")();
 points.value = [{ x: 4, y: 9 }];
 drain();
+if (String(latestX.value) !== "50%") error("Latest marker follows a shorter series");
 loadstring("local f=plotHost() assert(f.lines[1].shown and not f.lines[2].shown and not f.fills[2].shown)")();
 points.value = [];
 drain();
 loadstring("local f=plotHost() assert(not f.lines[1].shown and not f.fills[1].shown)")();
 if (!stepState.empty.value) error("Empty state failed");
 if (markerVisible.value) error("An empty chart must hide its markers");
+if ((latest.value.props.shown as ReadonlyRef<boolean>).value) error("No endpoint on an empty chart");
 line.value.props.ref?.();
 area.value.props.ref?.();
 const pieState = usePieChart(slices);
@@ -163,6 +171,58 @@ limit.value = [{ x: 1, y: 0.25 }, { x: 4, y: 0.25 }];
 drain();
 if (comparison.positions.value[0].y !== 0.5) error("A flat 25% series must remain centered");
 loadstring("assert(plotHost().lines[7].y1==30, 'center constant rates')")();
+// A textured stroke overlaps internal joins but leaves gaps and the two ends of the plot intact.
+const maskedPoints = ref<readonly ChartPoint[]>([{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 2 },
+    { x: 2, y: 2, gapBefore: true }, { x: 3, y: 2 }]);
+const masked = withReactiveScope(scope, () => Chart.Line({ state: useChart(maskedPoints), strokeTexture: "ChartStroke", color: "#00ff00" }));
+if (!masked.ok) error(masked.reason);
+masked.value.props.ref?.(plotHost());
+drain();
+loadstring(`
+local lines=plotHost().lines
+local a,b,c=lines[8],lines[9],lines[10]
+assert(a.path=="ChartStroke" and a.thickness==2.5 and a.g==1 and a.r==0)
+assert(a.x1==1 and a.x2>b.x1 and b.y1<a.y2, "join must cover the corner")
+assert(b.y2==59 and c.x1>b.x2 and c.x2==207, "preserve bounds and gaps")
+`)();
+// Uneven gather times, an idle plateau and a gap in history.
+const ink = ref("#00ff00");
+const observations = ref<readonly ChartPoint[]>([{x: 0, y: 0}, {x: 3, y: 8}, {x: 4, y: 8},
+    {x: 5, y: 10, gapBefore: true}, {x: 8, y: 0}]);
+const mountedState = withReactiveScope(scope, () => useChart(observations, { smooth: true }));
+if (!mountedState.ok) error(mountedState.reason);
+const smoothed = mountedState.value;
+if (smoothed.bounds.value !== smoothed.bounds.value || smoothed.positions.value !== smoothed.positions.value)
+    error("Mounted layers must share a cached projection while the observations are unchanged");
+const spark = withReactiveScope(scope, () => Chart.Line({ state: smoothed, color: ink }));
+const shade = withReactiveScope(scope, () => Chart.Area({ state: smoothed, color: ink }));
+if (!spark.ok) error(spark.reason);
+if (!shade.ok) error(shade.reason);
+loadstring("local f=plotHost() f.startFill=#f.fills")();
+spark.value.props.ref?.(plotHost());
+shade.value.props.ref?.(plotHost());
+drain();
+loadstring(`
+local f=plotHost()
+assert(#f.lines>13 and #f.lines-10==#f.fills-f.startFill)
+for i=11,#f.lines do
+    local l=f.lines[i]
+    assert(l.x2<=104 or l.x1>=129.75, "do not interpolate over a gap")
+    if l.x2<=104 then assert(l.y1<=l.y2 and l.y2<=47.41, "no invented gain") end
+    if l.x1>=129.75 then assert(l.y1>=l.y2 and l.y2>=1) end
+end
+assert(f.lines[11].y2 < 2 and f.lines[#f.lines].y2==1)
+f.lineCount=#f.lines
+`)();
+ink.value = "#ff0000";
+drain();
+loadstring("local f=plotHost() assert(#f.lines==f.lineCount and f.lines[11].r==1 and f.lines[11].g==0 and f.fills[#f.fills].gradient[3][1]==1 and f.fills[#f.fills].gradient[3][4]==0.32, 'repaint pooled geometry on theme change')")();
+const flat = withReactiveScope(scope, () => Chart.Area({ state: smoothed, color: ink, gradient: false, opacity: 0.1 }));
+if (!flat.ok) error(flat.reason);
+if (flat.value.props.opacity !== 0.1) error("Keep opacity on the area host only");
+flat.value.props.ref?.(plotHost());
+drain();
+loadstring("local f=plotHost() local area=f.fills[#f.fills] assert(area.r==1 and area.g==0 and not area.gradient)")();
 scope.dispose();
 resizeHost();
 drain();

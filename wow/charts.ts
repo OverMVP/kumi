@@ -30,10 +30,13 @@ export interface ChartScale {
 export interface ChartOptions {
     readonly points: Binding<readonly ChartPoint[]>;
     readonly scale?: ReadonlyRef<ChartScale | undefined>;
-    readonly color?: string;
+    readonly color?: string | ReadonlyRef<string>;
     readonly thickness?: number;
     readonly stepped?: boolean;
+    readonly smooth?: boolean;
     readonly fill?: boolean;
+    readonly gradient?: boolean;
+    readonly strokeTexture?: string;
 }
 
 interface Plot<T> {
@@ -93,7 +96,7 @@ export function sharedChartBounds(series: readonly ReadonlyRef<readonly ChartPoi
     };
 }
 
-function layerBounds(data: OwnedReadonlyArray<ChartPoint>, scale?: ReadonlyRef<ChartScale | undefined>) {
+export function layerBounds(data: OwnedReadonlyArray<ChartPoint>, scale?: ReadonlyRef<ChartScale | undefined>) {
     const own = plotBounds(data, scale === undefined);
     if (!own || !scale) return own;
     const range = scale.value;
@@ -103,10 +106,9 @@ function layerBounds(data: OwnedReadonlyArray<ChartPoint>, scale?: ReadonlyRef<C
 }
 
 /** Fractions from the bottom left of the stroke's inner rectangle, for caller-owned overlays. */
-export function chartPositions(input: readonly ChartPoint[], scale?: ReadonlyRef<ChartScale | undefined>) {
+export function chartPositions(input: readonly ChartPoint[], range: ChartScale | undefined) {
     const data = input as OwnedReadonlyArray<ChartPoint>;
     const output = ownedArray<{ readonly x: number; readonly y: number }>();
-    const range = layerBounds(data, scale);
     if (!range) return output;
     const { low, high, start, span } = range;
     for (const point of data) {
@@ -115,25 +117,70 @@ export function chartPositions(input: readonly ChartPoint[], scale?: ReadonlyRef
     return output;
 }
 
-function linePlot(frame: Frame, options: ChartOptions): Plot<ChartPoint> {
+// Harmonic mean of the two secants. Flat tangents at extrema and breaks prevent overshoot.
+function tangent(data: OwnedReadonlyArray<ChartPoint>, i: number) {
+    if (i === 0 || i + 1 >= data.length) return 0;
+    const a = data[i - 1], b = data[i], c = data[i + 1];
+    if (b.gapBefore || c.gapBefore || a.x === b.x || b.x === c.x) return 0;
+    const left = (b.y - a.y) / (b.x - a.x), right = (c.y - b.y) / (c.x - b.x);
+    return left * right > 0 ? 2 * left * right / (left + right) : 0;
+}
+
+function linePlot(frame: Frame, options: ChartOptions, bounds?: ReadonlyRef<ChartScale | undefined>): Plot<ChartPoint> {
     const lines = ownedArray<Stroke>();
     const areas = ownedArray<Texture>();
     const thickness = Math.max(1, options.thickness ?? 2);
-    const [r, g, b, a] = readCssColor(options.color ?? "#ffffff") ?? [1, 1, 1, 1];
-    const bottom = options.fill ? api.CreateColor?.(r, g, b, a * 0.02) : undefined;
-    const top = options.fill ? api.CreateColor?.(r, g, b, a * 0.32) : undefined;
+    let bottom: ReturnType<NonNullable<typeof api.CreateColor>>;
+    let top: ReturnType<NonNullable<typeof api.CreateColor>>;
+    let previousColor: string | undefined;
+    let r = 1, g = 1, b = 1, a = 1;
+    // SetGradient writes vertex colors. A later SetVertexColor would erase its alpha ramp.
+    function paintArea(region: Texture) {
+        if (top !== undefined && bottom !== undefined && region.SetGradient !== undefined) {
+            region.SetColorTexture(1, 1, 1, 1);
+            region.SetGradient("VERTICAL", bottom, top);
+        } else region.SetColorTexture(r, g, b, options.gradient === false ? a : a * 0.16);
+    }
+    function tint() {
+        const color = typeof options.color === "string" ? options.color : options.color?.value ?? "#ffffff";
+        if (previousColor === color) return;
+        previousColor = color;
+        const rgba = readCssColor(color);
+        r = rgba?.[0] ?? 1; g = rgba?.[1] ?? 1; b = rgba?.[2] ?? 1; a = rgba?.[3] ?? 1;
+        for (const line of lines) line.SetVertexColor(r, g, b, a);
+        if (options.fill && options.gradient !== false) {
+            bottom = api.CreateColor?.(r, g, b, a * 0.02);
+            top = api.CreateColor?.(r, g, b, a * 0.32);
+        }
+        for (const region of areas) paintArea(region);
+    }
     let used = 0;
     let filled = 0;
 
-    function stroke(x1: number, y1: number, x2: number, y2: number) {
+    function stroke(x1: number, y1: number, x2: number, y2: number, joinStart = false, joinEnd = false) {
         if (options.fill || (x1 === x2 && y1 === y2)) return;
         let line = lines[used++];
         if (line === undefined) {
             line = frame.CreateLine(undefined, "OVERLAY");
             unpixelated(line);
-            line.SetColorTexture(r, g, b, a);
-            line.SetThickness(thickness);
+            if (options.strokeTexture !== undefined && line.SetTexture(options.strokeTexture, "CLAMP", "CLAMP", "LINEAR")) {
+                // A 20% fade on each side averages 80% coverage across the stroke.
+                line.SetThickness(thickness * 1.25);
+            } else {
+                line.SetColorTexture(1, 1, 1, 1);
+                line.SetThickness(thickness);
+            }
+            line.SetVertexColor(r, g, b, a);
             lines.push(line);
+        }
+        // Overlap adjacent butt caps at turns. Never bridge a missing observation or extend a guide dash.
+        if (options.strokeTexture !== undefined) {
+            const dx = x2 - x1, dy = y2 - y1;
+            // Only sharp corners need a half-width extension. Long overlaps darken the soft edges.
+            const extension = options.smooth && !options.stepped ? 0.25 : thickness / 2;
+            const overlap = Math.min(0.5, extension / Math.sqrt(dx * dx + dy * dy));
+            if (joinStart) { x1 -= dx * overlap; y1 -= dy * overlap; }
+            if (joinEnd) { x2 += dx * overlap; y2 += dy * overlap; }
         }
         line.SetStartPoint("BOTTOMLEFT", frame, x1, y1);
         line.SetEndPoint("BOTTOMLEFT", frame, x2, y2);
@@ -146,10 +193,7 @@ function linePlot(frame: Frame, options: ChartOptions): Plot<ChartPoint> {
         if (region === undefined) {
             region = frame.CreateTexture(undefined, "ARTWORK");
             unpixelated(region);
-            if (top !== undefined && bottom !== undefined && region.SetGradient !== undefined) {
-                region.SetColorTexture(1, 1, 1, 1);
-                region.SetGradient("VERTICAL", bottom, top);
-            } else region.SetColorTexture(r, g, b, a * 0.16);
+            paintArea(region);
             areas.push(region);
         }
         region.ClearAllPoints();
@@ -170,9 +214,10 @@ function linePlot(frame: Frame, options: ChartOptions): Plot<ChartPoint> {
     }
     function paint(this: void, data: OwnedReadonlyArray<ChartPoint>, width: number, height: number) {
         if (data.length === 0 || width <= thickness || height <= thickness) return clear();
-        const range = layerBounds(data, options.scale);
+        const range = bounds === undefined ? layerBounds(data, options.scale) : bounds.value;
         if (!range) return clear();
         const { low, high, start, span } = range;
+        tint();
         const inset = thickness / 2;
         const scale = (height - thickness) / (high === low ? 1 : high - low);
         used = 0;
@@ -193,10 +238,28 @@ function linePlot(frame: Frame, options: ChartOptions): Plot<ChartPoint> {
                     y = nextY;
                     continue;
                 }
-                const endY = options.stepped ? y : nextY;
-                if (options.fill) fill(x, nextX - x, y, endY);
-                stroke(x, y, nextX, endY);
-                if (options.stepped) stroke(nextX, y, nextX, nextY);
+                const join = i + 1 < data.length && !data[i + 1].gapBefore;
+                const fromPrevious = i > 1 && !data[i - 1].gapBefore;
+                // Bound the native region pool by available width. Flat and subpixel spans stay single.
+                if (options.smooth && !options.stepped && nextX - x > 3 && Math.abs(nextY - y) > 0.75) {
+                    const spanX = point.x - data[i - 1].x;
+                    const m0 = tangent(data, i - 1) * spanX * scale, m1 = tangent(data, i) * spanX * scale;
+                    const count = Math.min(16, Math.ceil((nextX - x) / 3), Math.ceil(Math.abs(nextY - y)) + 2);
+                    let px = x, py = y;
+                    for (let j = 1; j <= count; j++) {
+                        const t = j / count, u = 1 - t;
+                        const sx = j === count ? nextX : x + (nextX - x) * t;
+                        const sy = j === count ? nextY : y + (nextY - y) * t * t * (3 - 2 * t) + t * u * (u * m0 - t * m1);
+                        if (options.fill) fill(px, sx - px, py, sy);
+                        else stroke(px, py, sx, sy, j > 1 || fromPrevious, j < count || join);
+                        px = sx; py = sy;
+                    }
+                } else {
+                    const endY = options.stepped ? y : nextY;
+                    if (options.fill) fill(x, nextX - x, y, endY);
+                    stroke(x, y, nextX, endY, fromPrevious, options.stepped || join);
+                    if (options.stepped) stroke(nextX, y, nextX, nextY, true, join);
+                }
                 x = nextX;
                 y = nextY;
             }
@@ -301,8 +364,8 @@ function plotRef<T extends object>(input: Binding<readonly T[]>, build: (this: v
     };
 }
 
-export function lineChartRef(options: ChartOptions) {
-    return plotRef(options.points, frame => linePlot(frame, options));
+export function lineChartRef(options: ChartOptions, bounds?: ReadonlyRef<ChartScale | undefined>) {
+    return plotRef(options.points, frame => linePlot(frame, options, bounds));
 }
 export function pieChartRef(slices: Binding<readonly PieSlice[]>) {
     return plotRef(slices, piePlot);

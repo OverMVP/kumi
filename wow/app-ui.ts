@@ -294,14 +294,14 @@ export function useViewHost(this: void): ViewHost {
     return host;
 }
 
-function mountView(context: AppContext, { component, strata = "MEDIUM", combatUpdates }: ModuleView, scope: RuntimeScope,
+function mountView(context: AppContext, { component, strata = "MEDIUM", combatUpdates, combatMount }: ModuleView, scope: RuntimeScope,
     label: string, resolve?: Inject): Result<void> {
     const setup = bindModuleSetup(scope, resolve, component);
     const mounted = mountProtectedView(context.runtime, scope, (_view, refresh, pixel) => {
         const rendered = viewContext.run({ refresh, pixel }, () => createElement(setup, {}), scope.protect);
         if (!rendered.ok) throw new Error(formatFailure(rendered));
         return rendered.value;
-    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates, layoutLabel: label }, "Update " + label);
+    }, { ...context.theme as OwnedRecord<NativeViewOptions>, rootLayer: { strata: strata as FrameStrata }, combatUpdates, combatMount, layoutLabel: label }, "Update " + label);
     return mounted.ok ? ok(undefined) : mounted;
 }
 
@@ -362,4 +362,3 @@ export function installAppUi(this: void, runtime: Runtime, scope: RuntimeScope, 
         installModuleUi(undefined);
     });
 }
-

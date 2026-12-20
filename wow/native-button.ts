@@ -188,6 +188,17 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
                 return;
             }
         }
+        // A stock rail paints new faces on hover and restores texture alpha on leave.
+        // Its input frame is separate from the JSX artwork, so mask the whole stock subtree once.
+        if (customArt && rail !== undefined) {
+            const masked = skin.fade(button);
+            if (!masked.ok || !masked.value) {
+                invalidate();
+                return masked.ok ? undefined : masked;
+            }
+            // Stock counters and icon borders can be drawn independently of frame alpha.
+            // Keep their own alphas in the same reversible skin as the input frame.
+        }
         const artwork = customArt ? fadeStockArtwork(button, skin) : undefined;
         state.ready.value = artwork === undefined;
         return artwork;
