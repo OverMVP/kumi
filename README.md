@@ -4,35 +4,73 @@
 [![npm](https://img.shields.io/npm/v/%40overmvp%2Fkumi?color=36bca2)](https://www.npmjs.com/package/@overmvp/kumi)
 [![License](https://img.shields.io/badge/license-MIT-465c76)](LICENSE)
 
-**Build World of Warcraft addons in TypeScript, TSX and CSS.** Kumi compiles your project to Lua 5.1 for Retail and Forever. Players install the resulting addon like any other WoW addon.
+**Build World of Warcraft addons with TypeScript, TSX and CSS.** Kumi compiles your code to optimized Lua 5.1 for Retail and Forever. Its reactive core updates stable bindings with **zero Lua table allocations**.
 
-[Quick start](#quick-start) · [Target health HUD](#target-health-hud) · [AI skills](#build-with-your-ai-assistant) · [SDK reference](#sdk-reference) · [Discussions](https://github.com/OverMVP/kumi/discussions)
+[Build your first addon](#quick-start) · [Explore the SDK](#sdk-reference) · [AI skills](#build-with-your-ai-assistant) · [Discussions](https://github.com/OverMVP/kumi/discussions)
 
 ## Why Kumi?
 
-Switch targets while a health bar is moving. The new target has the same HP as the previous one, but the bar is still catching up. The next frame should show the new target's health immediately.
+Write your UI as components, share state between windows and ship new features as plugins. Kumi gives you typed WoW APIs, [reactive bindings](docs/reactivity-and-hooks.md) and a [frame scheduler](src/frame-scheduler.ts) from your first build.
 
-In Lua, you can track the target change separately from the health update and reset the animation yourself. Kumi's [unit model](docs/wow-api.md#headless-unit-health) handles both events. You decide which parts to display.
+### A button that remembers its clicks
 
 ```tsx
-import { UnitHealth, UnitHealthText, useUnit } from "kumi/ui";
-import styles from "./TargetHud.module.css";
+function Counter() {
+    const count = ref(0);
+    const label = computed(() => "Clicks: " + count.value);
 
-export function TargetHud() {
-    const target = useUnit("target");
+    function increment() {
+        count.value++;
+    }
 
-    return (
-        <div className={styles.hud} shown={target.visible}>
-            <UnitHealth className={styles.bar} unit={target} smooth />
-            <UnitHealthText className={styles.label} unit={target} format="percent" />
-        </div>
-    );
+    return <Button label={label} onClick={increment} />;
 }
 ```
 
-Component setup runs once per mount. A hit updates the bound properties on native WoW frames. Clearing the target hides both regions. When the scope that owns the unit model closes, Kumi releases its event subscriptions.
+Each `Counter` owns its state. Click the [starter button](templates/addon/src/shared/ui/Button.tsx) and Kumi updates its native text label. The component stays mounted.
 
-Want a party monitor? [Reuse the component for each member](docs/course.md#6-party-frames). You can change the layout in CSS, save preferences in a [store](docs/stores.md) and check frequently called functions for [Lua allocations](docs/rules.md#lua-allocation-diagnostics).
+### One wallet across your UI
+
+```tsx
+function Wallet() {
+    const { money } = storeToRefs(useGreetingStore());
+    return <span className={styles.money} value={money} />;
+}
+```
+
+Put `<Wallet />` in the HUD and on the Home page. Loot some gold while Home is closed. When you open it, both balances agree. The [starter store](templates/addon/src/modules/greeting/model/greeting.store.ts) handles `PLAYER_MONEY` once for both views.
+
+### Show casts above enemies
+
+**1. Set up the pool.** Create the [nameplate driver](docs/advanced.md#pooled-nameplate-driver) once in your store. Your adapter supplies each slot with health, identity, cast and aura data. Call `driver.activate()` when the module takes over and `driver.deactivate()` when it restores the stock plates.
+
+```ts
+const driver = createNameplatesDriver(adapter, {
+    poolSize: 40,
+    attachesPerFrame: 2,
+});
+```
+
+**2. Compose one plate.** Choose the parts you want and style them in a CSS module. Remove `Nameplates.Cast` to hide the cast bar.
+
+```tsx
+<Nameplates.Root driver={driver}>
+    <Nameplates.Plate className={styles.plate}>
+        <Nameplates.Health className={styles.health} />
+        <Nameplates.Name className={styles.name} />
+        <Nameplates.Cast className={styles.cast} />
+        <Nameplates.Auras className={styles.auras} />
+    </Nameplates.Plate>
+</Nameplates.Root>
+```
+
+When eight enemies appear together, the frame scheduler can attach two plates per frame. Each stock plate stays visible until its replacement appears. A health change updates the bar in place. When an enemy leaves, the driver returns its slot to the pool.
+
+**Kumi Forever** uses the same components with custom renderers for its health, cast and aura displays.
+
+### Extend a HUD with a plugin
+
+The [starter HUD](templates/addon/src/modules/greeting/widgets/GreetingHud.tsx) exposes `<Extensions name="hud.footer" />`. The [Playtime plugin](templates/addon/src/modules/playtime/playtime.module.ts) uses it to add a session timer. Disable the plugin and the timer disappears.
 
 ## Quick start
 
@@ -91,6 +129,9 @@ The [UI skill](templates/addon/.agents/skills/kumi-ui/SKILL.md) explains how to 
 ## Target health HUD
 
 Add a small target display to the starter in three steps. The module registers a single component from `ui/`. The component reads unit data and its CSS module controls layout.
+
+<details>
+<summary>Build the target HUD step by step</summary>
 
 ### 1. Register a view
 
@@ -234,6 +275,8 @@ export function TargetHud() {
 ```
 
 Run `npm run check`, rebuild and reload. Select a wounded unit, switch to a full-health unit and clear the target. The bar and percentage should follow the same unit, then disappear together.
+
+</details>
 
 ## SDK reference
 
