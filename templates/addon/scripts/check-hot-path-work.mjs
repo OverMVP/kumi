@@ -42,6 +42,8 @@ const safe = warning.value !== "" ? warning.value : "Ready";
 const explicit = n.value > 0;
 const ordinary = custom.value || "Other";
 const known = playerId.value || 42;
+const preset = { health: 25, max: 100 } as const;
+listen("UNIT_HEALTH", () => { const stats = { ...preset, count: n.value }; save(stats.health + stats.count); });
 const onHealth = () => { const a = { ...item, id: n.value }; }; // spread
 listen("UNIT_HEALTH", onHealth);
 listen("BAG_UPDATE", () => xs.filter(x => x > 0)); // work
@@ -108,3 +110,21 @@ assert.deepEqual(
     findings,
     code.split("\n").flatMap((line, i) => (line.includes("// ") ? [[i + 1, line.split("// ")[1], 1]] : [])),
 );
+
+const codeBlock = (name, lines) => [
+    "function " + name + "() {",
+    "  // Comments and blank lines should not consume the limit.",
+    "",
+    ...Array(lines - 2).fill("  work();"),
+    "}",
+].join("\n");
+const [sizeResult] = await new ESLint().lintText([
+    "declare function work(): void;",
+    codeBlock("withinLimit", 249),
+    codeBlock("tooLarge", 250),
+    "// eslint-disable-next-line kumi-lua/function-size -- Example of a single generated function.",
+    codeBlock("generated", 350),
+].join("\n"), { filePath: "src/app/main.ts" });
+assert.equal(sizeResult.fatalErrorCount, 0);
+assert.deepEqual(sizeResult.messages.filter(m => m.ruleId === "kumi-lua/function-size")
+    .map(m => [m.severity, m.message.split(" ")[0]]), [[2, "tooLarge"]]);

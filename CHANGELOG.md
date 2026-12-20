@@ -1,6 +1,15 @@
 
 # Changelog
 
+## Unreleased
+
+- Replace eligible local records with field reads while reusing at most the original Lua local for a snapshot.
+- Report functions with 250 or more lines of code through `kumi-lua/function-size`.
+
+- Fold private, spread-only constant records into disjoint object literals and report just the remaining result allocations.
+
+- Native window skins support a fixed text height while retaining the original font flags and text color.
+
 ## 1.1.0
 
 - Frame-scoped `useHotkeys` accepts `MOUSEWHEELUP` and `MOUSEWHEELDOWN` chords on the hovered frame without changing key bindings.

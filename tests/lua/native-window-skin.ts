@@ -518,6 +518,11 @@ const coldTextures = panelTextures();
 assert(TestDecoration.GetAlpha() === 0 && panelPaints() === 5 && panelTextures() === 5, "Chrome uses a fill and four native pixel edges");
 assert(measuredPanelTextures() === 0, "Resizable native dialogs ignore all Kumi panel art in their layout");
 assert(skin.panel(TestWindow, fill).ok && panelPaints() === 5, "Repeated paint of a stable panel is a no-op");
+assert(skin.text(TestTitle, { height: 13 }).ok, "Size a reusable line without overriding its native color");
+const [lineFace, lineSize] = TestTitle.GetFont();
+const [lineRed, lineGreen, lineBlue] = TestTitle.GetTextColor();
+assert(lineFace === "Stock.ttf" && lineSize === 13 && lineRed === .8 && lineGreen === .7 && lineBlue === .6,
+    "Fixed font height preserves the native face and semantic colors");
 assert(skin.text(TestTitle, { font: "Kumi.ttf", scale: 1.1, color: [1, 1, 1, 1] }).ok, "Style a confirmed title");
 assert(skin.text(TestTitle, { font: "Kumi.ttf", scale: 1.1 }).ok, "Repeat the font scale without compounding");
 const [reskinnedFont, reskinnedSize] = TestTitle.GetFont();
