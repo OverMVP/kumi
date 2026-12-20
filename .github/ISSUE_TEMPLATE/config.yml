@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and examples
+    url: https://github.com/OverMVP/kumi/discussions
+    about: Ask about an API or share an addon built with Kumi.
