@@ -5,7 +5,7 @@ Check game behavior here before stating it. Use local sources first. Use public 
 ## Find the target client
 
 - The build target is in the build script, for example `kumi build --target forever`.
-- `KUMI_WOW_DOCS` points at Blizzard's API documentation export, and its folder name usually carries the version, for example `retail-api-12.1.5.70783`.
+- `KUMI_WOW_DOCS` points at Blizzard's API documentation export, and its folder name usually carries the version, for example `retail-api-12.1.7.71586`.
 - The project's README or contributor guide may name the export its workspace uses.
 
 Behavior changes between clients and patches. Secret values and addon restrictions changed a lot in the 12.x clients. Do not rely on memory for them.

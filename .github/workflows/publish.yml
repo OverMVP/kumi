@@ -1,0 +1,65 @@
+name: Publish to npm
+run-name: Publish @overmvp/kumi@${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version from package.json, without v
+        required: true
+        type: string
+      integrity:
+        description: SHA-512 integrity from the tested npm pack --json archive
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'OverMVP/kumi' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+      EXPECTED_INTEGRITY: ${{ inputs.integrity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify the version, tag and main branch CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(node -p "require('./package.json').name")" = '@overmvp/kumi'
+          test "$(node -p "require('./package.json').version")" = "$VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          test "$(gh api "$runs?event=push&branch=main&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')" = success
+      - name: Compare the package with the locally tested archive
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.21.3 --ignore-scripts --no-fund --no-audit
+          npm pack --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
+          actual="$(jq -er '.[0].integrity' "$RUNNER_TEMP/pack.json")"
+          echo "Packed $actual"
+          test "$actual" = "$EXPECTED_INTEGRITY"
+      - name: Publish with npm trusted publishing
+        run: npm publish "./overmvp-kumi-$VERSION.tgz" --access public --ignore-scripts --provenance

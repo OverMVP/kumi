@@ -1,12 +1,12 @@
 {
   "name": "@overmvp/kumi",
-  "version": "1.2.0",
-  "description": "Build World of Warcraft addons with reactive TypeScript and headless JSX components compiled to Lua 5.1 for Retail and Forever",
+  "version": "1.2.1",
+  "description": "WoW addon SDK for World of Warcraft. Build reactive UI with TypeScript, TSX and CSS modules. Compile to Lua 5.1 for Retail and Forever.",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/OverMVP/kumi.git" },
   "homepage": "https://github.com/OverMVP/kumi#readme",
   "bugs": { "url": "https://github.com/OverMVP/kumi/issues" },
-  "keywords": ["world-of-warcraft", "wow", "wow-addon", "addon", "typescript", "tsx", "jsx", "lua", "lua51", "compiler", "reactivity", "signals", "ui-framework"],
+  "keywords": ["world-of-warcraft", "wow", "wow-addon", "wow-addons", "addon", "sdk", "typescript", "tsx", "jsx", "css-modules", "lua", "lua51", "typescript-to-lua", "compiler", "reactivity", "signals", "ui-framework"],
   "engines": { "node": ">=24" },
   "bin": { "kumi": "scripts/kumi-cli.mjs" },
   "files": [

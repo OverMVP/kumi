@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [sdk, lua, retail, forever]
+    env:
+      KUMI_WOW_DOCS: ${{ github.workspace }}/.local/api/Interface/AddOns/Blizzard_APIDocumentationGenerated
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch API declarations for WoW 12.1.7 (71586)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Gethe/wow-ui-source
+          ref: 1b7e7107d1f403ecbffa334516e711861f8eb15e
+          path: .local/api
+          sparse-checkout: Interface/AddOns/Blizzard_APIDocumentationGenerated
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install Lua 5.1 for compiled fixtures and the starter mock
+        if: matrix.check != 'sdk'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lua"
+          "$RUNNER_TEMP/lua/bin/python" -m pip install --only-binary=:all: lupa==2.8
+          "$RUNNER_TEMP/lua/bin/python" -I -c "from lupa.lua51 import LuaRuntime"
+          echo "$RUNNER_TEMP/lua/bin" >> "$GITHUB_PATH"
+      - name: Check types, API contract, SDK boundaries and docs
+        if: matrix.check == 'sdk' || matrix.check == 'lua'
+        run: npm run check
+      - name: Test compiler and tools
+        if: matrix.check == 'sdk'
+        run: |
+          npm run test:unit
+          cargo fmt --manifest-path builder/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path builder/Cargo.toml
+      - name: Record package integrity
+        if: matrix.check == 'sdk'
+        run: |
+          npx --yes --package=npm@11.21.3 -- npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/pack.json"
+          jq -er '.[0] | "\(.id) \(.integrity)"' "$RUNNER_TEMP/pack.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test compiled Lua and performance budgets
+        if: matrix.check == 'lua'
+        run: |
+          npm run test:lua -- --require-lua
+          npm run test:performance
+      - name: Install the packed starter, build the README and run the WoW mock
+        if: matrix.check == 'retail' || matrix.check == 'forever'
+        env:
+          CLIENT: ${{ matrix.check }}
+        run: npm run check:starter -- --readme --target "$CLIENT"

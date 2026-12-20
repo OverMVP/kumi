@@ -10,7 +10,7 @@ cd kumi
 npm ci
 ```
 
-Set `KUMI_WOW_DOCS` in the same terminal. Replace the sample path with your export.
+CI checks against the [12.1.7 API export, build 71586](https://github.com/Gethe/wow-ui-source/tree/1b7e7107d1f403ecbffa334516e711861f8eb15e/Interface/AddOns/Blizzard_APIDocumentationGenerated). Use that build to reproduce the public contract check. Set `KUMI_WOW_DOCS` in the same terminal. Replace the sample path with your export.
 
 **Windows PowerShell**
 
@@ -49,7 +49,9 @@ Run `npm run docs:api` to generate the [SDK reference](docs/reference.md). For c
 
 After editing the README walkthrough, run `npm run check:starter -- --readme --target forever` and repeat with `--target retail`. The check installs a local package in a temporary project, applies each step from the Markdown and builds it. With Python and `lupa`, it also loads each build under the WoW mock.
 
-For changes to the starter, the CLI or the compiler, you can also link a fresh project directly to the checkout.
+## Try a local SDK build
+
+From a configured SDK checkout, create an addon next to it and install the local SDK. Pick a fresh directory name.
 
 ```sh
 node scripts/kumi-cli.mjs init ../KumiStand
@@ -70,32 +72,13 @@ npm run build -- --target forever
 
 Use `type(scope): imperative summary`, for example `feat(wow): add useCombat`. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `chore`. Explain in the body why the change is needed when the subject is not enough.
 
-## Branches and releases
+## Pull requests
 
-`develop` is the integration branch. Start work branches from it and merge them back locally with `--no-ff` after checks and review. The maintainer pushes `develop` to GitHub.
+Start with the latest `develop` and open your pull request against that branch. Describe the behavior you changed, the steps to verify it and any remaining client checks. Please keep API exports, generated builds, credentials and game files out of the diff.
 
-### Release an SDK version
+The [CI workflow](.github/workflows/ci.yml) checks the SDK, compiles the Lua fixtures and runs the packaged starter on both targets. A mock cannot certify in-game behavior. Include the client build for observations made in WoW.
 
-1. Pull the current `develop` and prepare version and changelog changes on a branch from it. Update `package.json`, `package-lock.json` and `CHANGELOG.md` together. Check the version history on npm before choosing a version.
-2. Run the SDK checks, commit the release as `chore(release): <version>`, and merge the preparation branch into local `develop`. Use `npm pack --json` on the integrated release tree and keep the archive and its integrity value. [Check the archive in a fresh Forever project](#check-the-release-archive).
-3. The maintainer pushes `develop`. Open the release pull request from `develop` into `main` and merge it through GitHub. Fetch `origin` and fast-forward local `main` to `origin/main`. Confirm the resulting tree matches the tested archive's source, then create and push `v<version>` for that tree.
-4. Run `npm whoami`, then publish the tested archive with `npm publish <archive> --access public`. Use `--browser=false` if the maintainer needs the confirmation URL in the terminal. Merge the updated `main` back into local `develop` and hand it to the maintainer for push.
-5. Verify `main`, `develop` and `v<version>` on GitHub with `git ls-remote`. Check the npm version, `dist-tags` and `dist.integrity` against the tested archive. If one publication is blocked, record the exact commit and package version so the remaining publication can resume from the same source.
-6. Update SDK versions and lockfiles in the addon projects covered by the release. For a `file:` dependency, check that it resolves to the released source. Rebuild those projects from their normal entry points and refresh the affected Codebase Memory indexes.
-
-### Check the release archive
-
-From the SDK checkout, set `$archive` to the file reported by `npm pack`. Use a fresh directory for `ReleaseCheck`.
-
-```powershell
-$archive = (Resolve-Path './overmvp-kumi-<version>.tgz').Path
-npx --yes --package $archive kumi init ../ReleaseCheck
-Push-Location ../ReleaseCheck
-npm install --save-dev $archive
-npm run check
-npm run build -- --target forever
-Pop-Location
-```
+See [Maintaining Kumi](MAINTAINING.md) for packaging, releases and fork setup.
 
 ## Updating the WoW API
 

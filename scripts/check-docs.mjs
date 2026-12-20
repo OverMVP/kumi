@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const files = ["README.md", "CONTRIBUTING.md", ...readdirSync(join(root, "docs"), { recursive: true })
+const files = ["README.md", "CONTRIBUTING.md", "MAINTAINING.md", ...readdirSync(join(root, "docs"), { recursive: true })
     .filter(file => file.endsWith(".md")).map(file => join("docs", file))];
 const pages = new Map();
 function page(file) {
