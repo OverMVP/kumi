@@ -39,7 +39,8 @@ test("writes the main TOC from kumi.config.ts", () => {
         "Sessions.lua",
         "",
     ].join("\n"));
-    assert.equal(interfaceFor(project, "retail"), "120105");
+    assert.equal(interfaceFor(project, "retail"), "120107");
+    assert.equal(interfaceFor({ addon: { interface: {} } }, "forever"), "16001");
     assert.equal(interfaceFor(project, "forever", "16003"), "16003");
 });
 
