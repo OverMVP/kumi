@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Item tooltips can show a specific equipment variant by level and suffix when an exact item link is unavailable.
+
 - Replace eligible local records with field reads while reusing at most the original Lua local for a snapshot.
 - Report functions with 250 or more lines of code through `kumi-lua/function-size`.
 
