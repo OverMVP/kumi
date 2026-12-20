@@ -5,7 +5,7 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
 ## A. Gates and process
 
 - **A1 Gates.** `check`, `build` and tests ran and are green, with numbers. An addon `check` does not compile Lua; only `build` does. (Case C-04)
-- **A2 Git.** Feature branches start from `develop`, with no extra worktrees. One commit per component or layer. No `build/`, `node_modules/`, credentials or game files are committed.
+- **A2 Git.** Follow the project's contribution rules. Keep generated builds, installed dependencies, credentials and game files out of the diff.
 - **A3 Tests.** Changed behavior has a fixture: `tests/lua` in the SDK, Lua mocks in an addon. The runner actually picks the fixture up. No test is weakened or removed without saying so.
 - **A4 Docs.**
   - SDK: a new mechanic is documented in `docs/`, and `CHANGELOG.md` has an `Unreleased` entry.
@@ -149,7 +149,7 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
 
 ## H. UI, styles and text
 
-- **H1 Colors.** Themeable colors come from `design/tokens.json` through the generated palettes and CSS. No inline hex. `node design/sync-tokens.mjs --check` passes. (Case C-01)
+- **H1 Colors.** Use the project's theme tokens for themeable colors. In the starter, see `src/shared/styles/tokens.css`. Check the token generator if the project uses one. (Case C-01)
 - **H2 Shared components.** Use a shared component instead of a second copy. (Case C-10)
 - **H3 Controls.** Player-facing text is in English. Feature code uses the shared controls (`Text`, `Button`, `Image`) and `div` for layout.
 - **H4 Fallbacks.** CSS custom property fallbacks follow the project's convention.

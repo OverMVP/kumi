@@ -17,6 +17,7 @@ function canonicalMembers(node) {
 
 export function contractDigests(program) {
     const checker = program.getTypeChecker();
+    const root = program.getCurrentDirectory().replaceAll("\\", "/") + "/";
     const cache = new Map();
     const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
     const target = symbol => symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
@@ -87,8 +88,10 @@ export function contractDigests(program) {
                 }
             }
         }
-        const text = parts.join("\n").replaceAll("\\\\", "/").replaceAll(process.cwd().replaceAll("\\", "/"), ".");
-        const item = { edges, digest: symbol.name + "=" + hash(text) };
+        // TypeScript names source-file namespaces with their absolute checkout path.
+        const name = symbol.name.replaceAll(root, "./");
+        const text = parts.join("\n").replaceAll("\\\\", "/").replaceAll(root, "./");
+        const item = { edges, digest: name + "=" + hash(text) };
         cache.set(symbol, item);
         return item;
     }

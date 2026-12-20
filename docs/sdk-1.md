@@ -1,6 +1,6 @@
 # Migrating to Kumi 1.0
 
-Follow the [quick start](../README.md#quick-start) to create a Kumi 1.0.2 project alongside your existing 0.10 addon.
+This historical guide targets 1.0.2 for projects upgrading from 0.10. For new addons, follow the [current quick start](../README.md#quick-start).
 
 ## Start here
 

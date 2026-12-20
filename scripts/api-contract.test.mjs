@@ -57,3 +57,17 @@ test("merged declarations resolve string literals against the file declaring the
     assert.deepEqual(shape("Button", "// New imports and comments\n"), before);
     assert.notEqual(shape("Slider").UI, before.UI);
 });
+
+test("an exported namespace has the same digest in different checkouts", () => {
+    function digestAt(root) {
+        const name = resolve(root, "presets.ts");
+        const config = { types: [], noLib: true, module: ts.ModuleKind.ESNext };
+        const host = ts.createCompilerHost(config);
+        host.getCurrentDirectory = () => root;
+        host.readFile = file => resolve(file) === name ? "export const alpha = 1;" : undefined;
+        const program = ts.createProgram([name], config, host);
+        const symbol = program.getTypeChecker().getSymbolAtLocation(program.getSourceFile(name));
+        return contractDigests(program)(symbol);
+    }
+    assert.equal(digestAt(resolve("workspace-a")), digestAt(resolve("workspace-b")));
+});

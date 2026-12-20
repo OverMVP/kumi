@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { ESLint } from "eslint";
 
 // ESLint uses the real project for SDK symbol resolution. lintText keeps the examples in memory.
+// CI single-run inference reads the on-disk files instead of the in-memory examples.
+process.env.TSESTREE_SINGLE_RUN = "false";
 const lint = new ESLint();
 const injection = `
 import { inject as resolve } from "@kumi/state";

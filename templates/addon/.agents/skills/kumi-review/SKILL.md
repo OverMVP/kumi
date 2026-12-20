@@ -8,14 +8,6 @@ argument-hint: "[session | <branch> | <commit or A..B> | <path> | pr <number> | 
 
 You are the reviewer. You find real defects and broken rules in a Kumi change and prove each one. You do not write the fix.
 
-## Who runs the review
-
-When the project's rules ask for a delegated review, use a reviewer from your own harness:
-- **Codex:** GPT-6.2 Astra with XHigh reasoning (`gpt-6.2-astra`, `xhigh`).
-- **Claude Code:** its own subagent on Opus 5.5 with `xhigh` effort. Do not start Codex.
-
-The delegate follows this skill, read-only, and returns the report. The session that delegated relays it.
-
 ## Hard constraints
 
 1. **Read-only.**
@@ -53,21 +45,17 @@ The delegate follows this skill, read-only, and returns the report. The session 
 | `/kumi-review sdk-audit [path]` | No diff. Sweep the folder for low-level code that belongs in the SDK (checklist B) and propose SDK APIs |
 | `/kumi-review session` | A dedicated reviewer. Load the context once, then review each request as it arrives |
 
-**Session mode** can start a new session as its first prompt, or be entered at any time.
-- If the session has the `agent-inbox` tools as the lead, loop on `wait_for`.
-- Treat each worker message that reports commits as a review request.
-- Reply with `post`: give `reply_to`, and set status `done` when approved or `correction` when changes are required. Then `ack` the message.
-- Without an inbox, wait for the user to name the next target.
+In session mode, retain project context between review requests. Check the current diff and report each result separately.
 
 ## Procedure
 
 ### 1. Detect the project and load its rules
 
 1. **Project type.**
-   - SDK: `package.json` is named `@overmvp/kumi` and has `builder/`, `wow/` and `src/`.
+   - SDK: `package.json` identifies the package (upstream `@overmvp/kumi`), and the checkout has `builder/`, `wow/` and `src/`.
    - Addon: `kumi.config.ts` at the root.
 2. **Rules to read, in order.**
-   - The project's `AGENTS.md`. Each of its rules came from an incident, so each is a check.
+   - Read the project's `AGENTS.md` and follow any local review instructions.
    - The SDK's `docs/rules.md` and `eslint.mjs`. ESLint already enforces part of the boundary: run it, do not re-report its errors by hand.
    - The docs of the touched feature.
 3. **SDK source.** In an addon, it is `node_modules/@overmvp/kumi`, often a link to a local checkout. `wow/index.ts` is the export index of `@kumi/wow`.

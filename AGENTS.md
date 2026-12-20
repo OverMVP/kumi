@@ -74,7 +74,7 @@ Kumi is a TypeScript and TSX framework for World of Warcraft addons with its own
 - New addon projects use pinned Prettier through `npm run format` and `npm run format:check`. Pass `formatting: false` to `kumiRules` so its legacy layout rules do not compete with Prettier; semantic rules stay enabled. Existing projects keep the default ESLint layout rules until migrating. A local `.prettierrc.json` enables the read-only formatting gate in `kumi check`. Use `kumi check --fix` to apply Prettier before diagnostics and linting.
 - Keep secure-only FrameXML events out of the generated subscription map. Reject known secure-only registrations before native dispatch. The client can emit an addon-forbidden event even when Lua catches the error.
 - Do not commit `build/`, `node_modules/`, credentials or game files.
-- Merge work branches into local `develop` after review. The maintainer pushes `develop`. Release through a `develop` → `main` pull request, then merge `main` back into local `develop`. Follow the [release workflow](CONTRIBUTING.md#release-an-sdk-version) to verify the npm archive, GitHub refs and affected addons.
+- Follow [Contributing](CONTRIBUTING.md) for pull requests and [Maintaining Kumi](MAINTAINING.md) for releases.
 
 ## Checks
 
