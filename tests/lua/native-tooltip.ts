@@ -45,6 +45,21 @@ drain();
 loadstring("assert(GameTooltip.g==1 and GameTooltip.r==0)")();
 opened.value();
 loadstring("assert(not GameTooltip.visible)")();
+loadstring(`
+function GameTooltip:SetItemKey(id, level, suffix, required)
+    self.key = { id, level, suffix, required }
+end
+function GameTooltip:SetHyperlink(link) self.link = link end
+`)();
+const gear = ref({kind:"item" as const, id:13036, itemLevel:57, itemSuffix:6, requiredLevel:52, link:"item:13036"});
+const variant = port.open(clockButton, { content: () => gear.value }, scope);
+if (!variant.ok) error(variant.reason);
+drain();
+loadstring("assert(GameTooltip.link=='item:13036' and not GameTooltip.key)")();
+gear.value = {kind:"item", id:13036, itemLevel:57, itemSuffix:6, requiredLevel:52, link:""};
+drain();
+loadstring("local k=GameTooltip.key assert(k[1]==13036 and k[2]==57 and k[3]==6 and k[4]==52)")();
+variant.value();
 const item = port.open(clockButton, { content: {kind:"item", id:765} }, scope);
 if (!item.ok) error(item.reason);
 drain();

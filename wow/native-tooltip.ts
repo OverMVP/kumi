@@ -81,7 +81,13 @@ export function createNativeTooltipPort(this: void, colors?: TextColors): Elemen
                             const link = content.link;
                             const linked = link !== undefined && link !== "" && typeof native!.SetHyperlink === "function"
                                 ? protect(() => native!.SetHyperlink?.(link)) : undefined;
-                            if (linked?.ok !== true || linked.value === false) native!.SetItemByID(content.id);
+                            if (linked?.ok !== true || linked.value === false) {
+                                const level = content.itemLevel;
+                                const keyed = level !== undefined && typeof native!.SetItemKey === "function"
+                                    ? protect(() => native!.SetItemKey?.(content.id, level, content.itemSuffix ?? 0, content.requiredLevel))
+                                    : undefined;
+                                if (keyed?.ok !== true || keyed.value === false) native!.SetItemByID(content.id);
+                            }
                         }
                     } else if (colors) {
                         if (!setLines(native!, content, colors)) { hide(); return; }
