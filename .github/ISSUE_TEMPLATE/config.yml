@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/OverMVP/kumi/security/advisories/new
+    about: Send sensitive details to the maintainer through GitHub's private reporting channel.
   - name: Questions and examples
     url: https://github.com/OverMVP/kumi/discussions
     about: Ask about an API or share an addon built with Kumi.
