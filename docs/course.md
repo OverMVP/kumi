@@ -47,7 +47,7 @@ Follow [Target health HUD](../README.md#target-health-hud) through all three edi
 
 ## 4. A target nameplate
 
-The fixed HUD tells you how much health the target has. Add a second reading above its world plate. In Kumi Forever the nameplate store keeps the carrier, occupant and visual separate. This chapter uses the same ownership rule for a single target. It leaves the stock plate intact.
+The fixed HUD tells you how much health the target has. Add a second reading above its world plate. Keep the nameplate carrier, its current occupant and your visual separate. It leaves the stock plate intact.
 
 **`src/modules/target/ui/Plate.module.css`**
 

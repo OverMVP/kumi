@@ -72,7 +72,7 @@ Build a small player panel beneath the [target HUD](../README.md#target-health-h
 
 ### Place a protected action
 
-Kumi Forever uses an explicit anchor for the secure input in its special action bars and keeps visual parts separate. A protected button cannot participate in ordinary Flex or Grid placement. Reserve its space with a fixed anchor. The icon and cooldown cover the same region. The toggle and aura list use CSS placement.
+A protected button cannot participate in ordinary Flex or Grid placement. Reserve its space with a fixed anchor. The icon and cooldown cover the same region. The toggle and aura list use CSS placement.
 
 **`src/app/layout/CombatPanel.module.css`**
 
