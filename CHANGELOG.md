@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Compose pooled nameplates with `Nameplates.Root`, `Plate`, `Health`, `Name`, `Cast` and `Auras`. The SDK registers each visual with its driver and waits for the replacement to appear before hiding the stock plate.
+
 ## 1.2.1
 
 - Retail builds default to interface 120107 for WoW 12.1.7. Forever stays on 16001. Explicit interface settings still take precedence.
