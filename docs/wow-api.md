@@ -419,6 +419,23 @@ For an image or texture whose shape changes, bind `maskPath` to an asset path. I
 
 Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then round up to whole minutes, hours, or days with `M`, `H`, or `D`. For example, 2:59 displays as `3M` and 0:59 displays as `59`. The same format works with `setAuraCountdownFormat` on cooldowns and leaves aura timing with the client.
 
+## Performance, map art and item previews
+
+Register `usePerformanceSource` in the root module’s `stores`. Each consumer supplies a visibility predicate. Visible consumers share a sample per metric per second. Disabled or unavailable readings return `undefined`. Latency uses the world connection and falls back to home.
+
+```ts
+const fps = useFps(() => panel.visible)
+const ping = useMs(() => panel.visible)
+```
+
+`readMapArtLayer(mapID, index, maxTiles)` returns layer dimensions, tile dimensions and texture IDs in display order. It defaults to layer 1 and 64 tiles. Missing, incomplete or oversized layers return `undefined`.
+
+Use `previewItemAppearance(itemID, link, appearanceLink)` on a user click. It prefers the appearance, then the exact link, then the base item. Omit the ID to disable the base fallback. The return value indicates whether the request succeeded. Use `dressingRoomVisible()` to check the native window.
+
+## Money display
+
+Use `splitMoney(copper)` from the SDK’s `utils/index.ts` to round once and read unsigned gold, silver and copper with a separate `negative` flag. For example, `splitMoney(-10203)` returns one gold, two silver and three copper with `negative` set. Choose separators, padding and icons in the addon.
+
 ## Inventory container reads
 
 `readBagItemLocation(bagID, slot)` reads a transient native location with a readable stack GUID. Compare the GUID again just before using a location. Moving or replacing a stack invalidates a prior selection.
@@ -433,7 +450,7 @@ Read `readLootWindowItems()` synchronously on `LOOT_READY` or `LOOT_OPENED`, bef
 
 Use `readLootReceipt(message, lineId, senderGuid)` in `CHAT_MSG_LOOT` with the first, eleventh and twelfth event arguments. It recognizes localized self-loot and pushed item messages, returning the item ID, quantity, optional name and optional line ID. A message from another player or with no matching personal format yields `undefined`. Match the item to an open slot and consume its remaining quantity in your addon's session model.
 
-Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` for the optional keyring. `readCharacterBankBagIds()` returns personal bank indices only when the current interaction allows the bank to be read. Use `readBagItemDetails()` for cached metadata, and request uncached records with `requestBagItemDetails()` before observing `ITEM_DATA_LOAD_RESULT`. Cache these lookups at the inventory model, rather than doing them from a per-frame UI binding.
+Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` for the optional keyring. `readCharacterBankBagIds()` returns personal bank indices only when the current interaction allows the bank to be read. Use `readBagItemDetails()` for cached metadata including optional numeric quality, and request uncached records with `requestBagItemDetails()` before observing `ITEM_DATA_LOAD_RESULT`. Cache these lookups at the inventory model, rather than doing them from a per-frame UI binding.
 
 `createBagSlotInputPool(owner)` keeps one Blizzard item button per physical slot. Prepare capacity with `warm()` outside combat, then `place()` a native hitbox over its JSX host. A prepared button can move during combat when the client reports both the button and its host unprotected. `warm(bagID, size, budget)` can limit the number of new buttons in one frame. `capacity(bagID)` reports how many slots are ready. The template owns normal and modified clicks, drag and drop, and tooltips. Its parent keeps the native art transparent. Pass false for the `actions` argument to disable native clicks while keeping mouse motion. A successful result with false means the caller needs to retry once the slot or layout is available. Keep the visual slot geometry stable during combat, and release borrowed JSX anchors with `hide()` or `clear()`.
 

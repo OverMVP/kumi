@@ -203,3 +203,6 @@ export {readActionContents, readActionCooldown, readActionChargeCooldown, readAc
 export { secureAttributes, type SecureAttribute } from "./secure-attributes";
 export { threatPercent } from "./unit-indicators";
 export { drawUnitPrediction, hasUnitPrediction } from "./unit-prediction";
+export { useFps, useMs, usePerformanceSource } from "./performance";
+export { readMapArtLayer } from "./map-art";
+export { dressingRoomVisible, previewItemAppearance } from "./item-preview";

@@ -48,3 +48,10 @@ export function formatInteger(this: void, value: number, separator = ","): strin
     }
     return (value < 0 ? "-" : "") + String(remaining) + tail;
 }
+
+/** Round to whole copper and split the absolute amount, preserving the sign separately. */
+export function splitMoney(this: void, copper: number) {
+    const rounded = Math.round(copper);
+    const amount = Math.abs(rounded);
+    return { negative: rounded < 0, gold: Math.floor(amount / 10000), silver: Math.floor(amount / 100) % 100, copper: amount % 100 };
+}

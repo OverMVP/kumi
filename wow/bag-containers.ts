@@ -60,6 +60,7 @@ export interface BagContainer {
 }
 
 export interface BagItemDetails {
+    readonly quality?: number;
     readonly name: string;
     readonly level?: number;
     readonly equipmentSlot?: string;
@@ -237,11 +238,11 @@ export function readCharacterBankBagIds(this: void): Result<OwnedReadonlyArray<n
 export function readBagItemDetails(this: void, item: number | string): Result<BagItemDetails | undefined> {
     if (isSecret(item)) return fail("Item is unavailable");
     return protect(() => {
-        const [name, , , level, , , , , equipmentSlot, , vendorValue, itemClass, subclass, , expansion, , craftingReagent] =
+        const [name, , quality, level, , , , , equipmentSlot, , vendorValue, itemClass, subclass, , expansion, , craftingReagent] =
             api.C_Item.GetItemInfo(item);
         const title = reveal(name);
         if (title === undefined) return;
-        return { name: title, level: reveal(level), equipmentSlot: reveal(equipmentSlot), vendorValue: reveal(vendorValue),
+        return { name: title, quality: reveal(quality), level: reveal(level), equipmentSlot: reveal(equipmentSlot), vendorValue: reveal(vendorValue),
             itemClass: reveal(itemClass), subclass: reveal(subclass), expansion: reveal(expansion), craftingReagent: reveal(craftingReagent) };
     });
 }
