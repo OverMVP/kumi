@@ -2,6 +2,7 @@ import { ownedSet, type OwnedReadonlyArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Cancel } from "../src/scheduler";
+import { readBagSlot } from "./bag-containers";
 import { canWriteRegion } from "./frame-access";
 import type { Frame } from "./frames";
 import { rawField } from "./lua-table";
@@ -9,7 +10,7 @@ import { api, reveal, revealTable } from "./native";
 import { protect, protectNative } from "./protect";
 
 type ItemLine = string | { readonly left: string; readonly right: string };
-type ItemLines = (this: void, itemId: number) => readonly ItemLine[];
+type ItemLines = (this: void, itemId: number, stackCount?: number) => readonly ItemLine[];
 type Tooltip = Frame & {
     AddLine(this: object, text: string): void;
     AddDoubleLine?(this: object, left: string, right: string, lr: number, lg: number, lb: number, rr: number, rg: number, rb: number): void;
@@ -17,6 +18,19 @@ type Tooltip = Frame & {
 
 const providers = ownedSet<ItemLines>();
 let installed = false;
+
+// Resolve the hovered slot only. Item links and comparison tooltips have no bag quantity.
+function hoveredCount(this: void, frame: Tooltip, id: number): number | undefined {
+    const info = revealTable(rawField<object>(frame, "processingInfo")) ?? revealTable(rawField<object>(frame, "info"));
+    if (reveal(rawField<string>(info, "getterName")) !== "GetBagItem") return;
+    const args = revealTable(rawField<object>(info, "getterArgs"));
+    const bag = reveal(rawField<number>(args, 1)), slot = reveal(rawField<number>(args, 2));
+    if (typeof bag !== "number" || typeof slot !== "number") return;
+    const row = readBagSlot(bag, slot);
+    if (!row.ok || row.value.kind !== "item" || row.value.itemId !== id) return;
+    const count = row.value.count;
+    return count !== undefined && count > 0 ? count : undefined;
+}
 
 function append(this: void, tooltip: unknown, data: unknown) {
     if (providers.size === 0) return;
@@ -27,8 +41,9 @@ function append(this: void, tooltip: unknown, data: unknown) {
     const item = revealTable(data as object | undefined);
     const id = reveal(rawField<number>(item, "id"));
     if (typeof id !== "number" || id <= 0) return;
+    const [resolved, count] = protectNative(hoveredCount, frame, id);
     for (const lines of providers) {
-        const [read, result] = protectNative(lines, id);
+        const [read, result] = protectNative(lines, id, resolved ? count : undefined);
         if (!read) continue;
         protectNative(() => {
             for (const line of result as OwnedReadonlyArray<ItemLine>) {

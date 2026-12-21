@@ -11,6 +11,14 @@ loadstring(`
     function issecretvalue(value) return rawequal(value, secret) end
     Enum = { TooltipDataType = { Item = 0 } }
     TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) callback = fn end }
+    C_Container = {
+        GetContainerNumSlots = function() return 2 end,
+        GetContainerItemInfo = function(bag, slot)
+            if bag == 4 then return {itemID=42, stackCount=secret} end
+            if bag == 3 then return {itemID=43, stackCount=20} end
+            return {itemID=42, stackCount=slot == 1 and 5 or 20}
+        end
+    }
     GameTooltip = {}
     function GameTooltip:IsForbidden() return false end
     function GameTooltip:IsProtected() return self.protectedFrame end
@@ -32,5 +40,19 @@ if (!paired.ok) error(paired.reason);
 watch.value();
 showTooltip(false, false);
 loadstring("assert(GameTooltip.price=='42')")();
+let count: number | undefined;
+const stacked = observeBagItemTooltip(scope, (_, n) => { count = n; return []; });
+if (!stacked.ok) error(stacked.reason);
+function stack(info: string, expected?: number) {
+    loadstring("GameTooltip.info = " + info)();
+    showTooltip(false, false);
+    if (count !== expected) error("Wrong tooltip stack for " + info);
+}
+stack("{getterName='GetBagItem', getterArgs={0,1}}", 5);
+stack("{getterName='GetBagItem', getterArgs={0,2}}", 20);
+stack("{getterName='GetHyperlink', getterArgs={0,2}}");
+stack("{getterName='GetBagItem', getterArgs={3,1}}");
+stack("{getterName='GetBagItem', getterArgs={4,1}}");
+stack("nil");
 scope.dispose();
 if (showTooltip(false, false) !== 1) error("Disposed provider must not run");
