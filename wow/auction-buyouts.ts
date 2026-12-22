@@ -9,10 +9,11 @@ type SearchKey = WoWEventMap["ITEM_SEARCH_RESULTS_UPDATED"][0];
 /** One readable price level or individual buyout, normalized to copper per unit. */
 export interface AuctionBuyout {
     readonly price: number;
+    /** Available stock at this price. A bid on one item auction ID buys one item. */
     readonly quantity: number;
     /** Reported owners for a price level, or one for a single listing. No identities are read. */
     readonly offers: number;
-    /** Exact lot total and ID when present. Never derive the full amount by multiplying a rounded price. */
+    /** Exact buyout for the individual auction ID. Only commodity rows can be bought by quantity. */
     readonly amount?: number;
     readonly auctionID?: number;
     /** Set only when the game reports sufficient ownership and variant data for an unambiguous row. */
@@ -107,7 +108,9 @@ function readBuyouts(this: void, search: number | SearchKey, limit?: number): Re
                 const auctionID = reveal(row.auctionID);
                 const identified = auctionID !== undefined && auctionID > 0 && reveal(row.containsOwnerItem) === false
                     && reveal(row.containsAccountItem) === false;
-                rows.push({ price: Math.max(1, Math.round(buyout / quantity)), quantity, offers: 1, amount: buyout, auctionID, identified });
+                // Item search groups equally priced auctions. Only one auction ID is actionable.
+                // Replication has a separate contract and may return an actual stack total.
+                rows.push({ price: buyout, quantity, offers: 1, amount: buyout, auctionID, identified });
             }
         }
         return rows;
