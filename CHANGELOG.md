@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Prepare native item tooltip rows after annotations and before the first measurement with `observeItemTooltipRows`.
+
 - Subscribe a shared refresh callback to multiple WoW events with `useEvents` from `@kumi/wow`.
 
 - Offer an optional `onPreview` callback for dress-up clicks on a bag input pool's own item buttons.

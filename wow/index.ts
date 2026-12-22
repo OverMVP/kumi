@@ -80,7 +80,7 @@ export { hasNativeChatBubbles, observeNativeKeyring, observeNativeLootToasts, ob
 export { attachStockCharacterBank, canViewCharacterBank, closeCharacterBank } from "./character-bank-window";
 export { isBagCursorEmpty, readBagSlotCooldown } from "./bag-containers";
 export { canUseCharacterBank, requestPhysicalBagSort } from "./bag-operations";
-export { observeBagItemTooltip, refreshBagItemTooltip } from "./bag-tooltip";
+export { observeBagItemTooltip, observeItemTooltipRows, refreshBagItemTooltip } from "./bag-tooltip";
 export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVendorSoldCount, readJunkVendorOffers, resetBagSellCursor, sellBagVendorOffer,
     showBagSellCursor, type BagVendorOffer } from "./bag-merchant";
 export { createEvents } from "./events";
