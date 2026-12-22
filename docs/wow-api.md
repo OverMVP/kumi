@@ -4,6 +4,8 @@ Start with the [target bar](../README.md#target-health-hud) and [launcher](minim
 
 ## Read client data
 
+Some clients expose quest items and achievement criteria through legacy globals. Check `api.GetQuestLogSpecialItemInfo` before calling it with a **quest log index** obtained from `C_QuestLog.GetLogIndexForQuestID`. The first four returns are the item link, texture, count and whether to show the item after completion. For achievements use the optional `api.GetAchievementInfo`, `api.GetAchievementNumCriteria` and `api.GetAchievementCriteriaInfo` with an achievement ID and one-based criteria indices. Destructure the multiple returns before calling `reveal` on individual fields. Re-read indices when the log changes.
+
 On Forever, `api.C_SkillInfo?.GetSkillLineInfoByID(id)` exposes the trained rank, temporary points and modifier. Read these fields with `reveal`. A missing skill line or unreadable rank leaves the requirement check undecided. See the [Forever skill API](https://wowaddons.gg/forever-api/C_SkillInfo).
 
 Forever can also expose `api.RegionalUniqueNamesEnabled?.()` and `api.Enum?.GameRule`. Check the optional `PvPRuleset`, `RPRuleset` and `HardcoreRuleset` keys before calling `api.C_GameRules?.IsGameRuleActive?.(key)`. Use `reveal` on each result. A missing key or hidden result leaves the rule unknown. A readable `false` means the rule is inactive.

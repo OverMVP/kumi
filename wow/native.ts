@@ -108,6 +108,20 @@ interface LegacyGlobals {
     IsQuestCompletable?(this: void): boolean;
     GetNumQuestChoices?(this: void): number;
     GetQuestReward?(this: void, choice: number): void;
+    GetQuestLogSpecialItemInfo?(this: void, questLogIndex: number): LuaMultiReturn<[
+        link?: string, texture?: number | string, count?: number, showWhenComplete?: boolean,
+    ]>;
+    GetAchievementInfo?(this: void, achievementID: number): LuaMultiReturn<[
+        id?: number, name?: string, points?: number, completed?: boolean, month?: number, day?: number,
+        year?: number, description?: string, flags?: number, icon?: number, rewardText?: string,
+        isGuild?: boolean, earnedByMe?: boolean, earnedBy?: string,
+    ]>;
+    GetAchievementNumCriteria?(this: void, achievementID: number): number;
+    GetAchievementCriteriaInfo?(this: void, achievementID: number, criteriaIndex: number): LuaMultiReturn<[
+        text?: string, criteriaType?: number, completed?: boolean, quantity?: number, required?: number,
+        character?: string, flags?: number, assetID?: number, quantityString?: string, criteriaID?: number,
+        eligible?: boolean, duration?: number, elapsed?: number,
+    ]>;
     date?(this: void, format: string, timestamp?: number): string;
     UnitIsInInteractRange?(this: void, unit: string): boolean | SecretValue<boolean>;
     // Forever exposes a fifth parameter for choosing the gamepad version of a cursor.
