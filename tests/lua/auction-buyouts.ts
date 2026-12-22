@@ -14,8 +14,12 @@ C_AuctionHouse = {
     GetNumCommoditySearchResults = function() return #book end,
     GetCommoditySearchResultInfo = function(id,i) return book[i] end,
     HasFullItemSearchResults = function(item) return item.itemID==765 end,
-    GetNumItemSearchResults = function() return 3 end,
+    GetNumItemSearchResults = function() return 6 end,
     GetItemSearchResultInfo = function(item,i)
+        if i>=4 then
+            local variant={itemID=item.itemID,itemLevel=i==4 and 62 or 0,itemSuffix=i==5 and 17 or 0,battlePetSpeciesID=i==6 and 9 or 0}
+            return {itemKey=variant,quantity=1,auctionID=710+i,buyoutAmount=1,containsOwnerItem=false,containsAccountItem=false}
+        end
         return { itemKey=item, quantity=5, auctionID=712, buyoutAmount=i==2 and 0 or 1006, containsOwnerItem=i==3, containsAccountItem=false }
     end,
 }
@@ -47,6 +51,8 @@ const key = {itemID:765, itemLevel:0, itemSuffix:0, battlePetSpeciesID:0} as WoW
 const item = readAuctionBuyouts(key);
 if (!item.ok || item.value?.length!==1 || item.value[0].price!==201) error("Stack price without own or bid-only offers");
 if (item.value[0].amount!==1006 || item.value[0].auctionID!==712 || !item.value[0].identified) error("Exact lot and variant identity");
+const variants = readAuctionPricePreview(key, 6);
+if (!variants.ok || variants.value?.length !== 1 || variants.value[0].amount !== 1006) error("Exclude other variants from previews");
 if (ready.value[0].identified) error("Mixed ownership must be rechecked before trading");
 loadstring(`
     C_AuctionHouse.HasFullItemSearchResults=function()return false end

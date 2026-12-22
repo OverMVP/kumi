@@ -93,14 +93,20 @@ function readBuyouts(this: void, search: number | SearchKey, limit?: number): Re
                 if (item === undefined || reveal(item.itemID) !== id) return;
                 if (isSecret(row.containsOwnerItem) || isSecret(row.containsAccountItem) || isSecret(row.buyoutAmount)) return;
                 if (row.containsOwnerItem || row.containsAccountItem) continue;
+                // The same ID can cover multiple levels, suffixes or pet species.
+                // Neither the preview nor the completed price may mix variants.
+                const level = reveal(item.itemLevel);
+                const suffix = reveal(item.itemSuffix);
+                const species = reveal(item.battlePetSpeciesID);
+                if (level === undefined || suffix === undefined || species === undefined) return;
+                if (level !== key.itemLevel || suffix !== key.itemSuffix || species !== key.battlePetSpeciesID) continue;
                 const buyout = reveal(row.buyoutAmount);
                 const quantity = reveal(row.quantity);
                 if (quantity === undefined) return;
                 if (buyout === undefined || buyout <= 0 || quantity <= 0) continue;
                 const auctionID = reveal(row.auctionID);
                 const identified = auctionID !== undefined && auctionID > 0 && reveal(row.containsOwnerItem) === false
-                    && reveal(row.containsAccountItem) === false && reveal(item.itemLevel) === key.itemLevel
-                    && reveal(item.itemSuffix) === key.itemSuffix && reveal(item.battlePetSpeciesID) === key.battlePetSpeciesID;
+                    && reveal(row.containsAccountItem) === false;
                 rows.push({ price: Math.max(1, Math.round(buyout / quantity)), quantity, offers: 1, amount: buyout, auctionID, identified });
             }
         }
