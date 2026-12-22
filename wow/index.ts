@@ -164,7 +164,7 @@ export { forEachRecordEntry, rawField, setRawField, weakKeys } from "./lua-table
 export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions, type SavedVariablesStorage } from "./saved-variables";
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
-export { onCleanup, tryUseEvent, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
+export { onCleanup, tryUseEvent, useCombat, useEvent, useEvents, useNow, useScreenSize, useSlashCommand } from "./hooks";
 export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
 export { useKeyCapture, type KeyCaptureOptions } from "./key-capture";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";

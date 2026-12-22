@@ -29,6 +29,35 @@ export function useEvent<Event extends WoWEvent>(this: void, event: Event,
     if (!subscribed.ok) throw new Error(subscribed.reason);
 }
 
+/**
+ * Run one refresh without arguments on any of the listed WoW events.
+ * Each distinct name subscribes once for the current component or store.
+ *
+ * ```ts
+ * useEvents(["UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED"], refresh);
+ * ```
+ */
+export function useEvents(this: void, events: readonly WoWEvent[],
+    handler: (this: void) => void, options?: EventOptions): void {
+    const scope = owner("useEvents");
+    const context = appContext();
+    if (context === undefined) throw new Error("useEvents needs a running addon");
+    const names = events as OwnedReadonlyArray<WoWEvent>;
+    if (names.length === 0) return;
+
+    const group = scope.fork();
+    function refresh(this: void) { handler(); }
+    for (let index = 0; index < names.length; index++) {
+        const name = names[index];
+        if (names.indexOf(name) !== index) continue;
+        const result = context.events.on(group, name, refresh, options);
+        if (!result.ok) {
+            group.dispose();
+            throw new Error(result.reason);
+        }
+    }
+}
+
 /** Attempt an optional subscription that the current WoW client can reject. */
 export function tryUseEvent<Event extends WoWEvent>(this: void, event: Event,
     handler: (this: void, ...payload: WoWEventMap[Event]) => void, options?: EventOptions): ReturnType<EventApi["on"]> {
@@ -54,9 +83,7 @@ export function useScreenSize(this: void) {
     }
     const size = ref(read());
     function refresh(this: void): void { size.value = read(); }
-    useEvent("UI_SCALE_CHANGED", refresh);
-    useEvent("DISPLAY_SIZE_CHANGED", refresh);
-    useEvent("PLAYER_ENTERING_WORLD", refresh);
+    useEvents(["UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_ENTERING_WORLD"], refresh);
     return { size, refresh };
 }
 

@@ -138,6 +138,7 @@ Import the following hooks from `@kumi/wow`. Call them during component or store
 | Hook | What it does |
 | --- | --- |
 | `useEvent(event, handler)` | Runs `handler` for a WoW event. |
+| `useEvents(events, refresh, options?)` | Calls `refresh()` when any event in the list fires. Duplicate names in one list register once. |
 | `useNow(seconds, enabled?)` | A ref with the game time, updated every `seconds` while the optional predicate is true. |
 | `useCombat()` | A ref that is `true` during combat. |
 | `useScreenSize()` | Returns `{ size, refresh }` for `UIParent` width, height and local pixel size. Unreadable dimensions are `undefined`. |

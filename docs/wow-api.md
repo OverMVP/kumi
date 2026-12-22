@@ -62,6 +62,16 @@ Destructure multiple return values at the call site. The starter takes the first
 
 ## Events
 
+To refresh the same data in response to several events, pass the names and a callback to `useEvents` during setup.
+
+```ts
+import { useEvents } from "@kumi/wow";
+
+useEvents(["UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED"], refreshLayout);
+```
+
+This callback runs without arguments for each delivery. A repeated name in the list registers once. An optional third argument applies the same event options to every name. The group follows its owner's lifetime and releases earlier subscriptions if registration fails. Use `useEvent` for a typed event payload or `tryUseEvent` for an event the client may reject. For one refresh per frame, pass a shared frame job's `schedule` method.
+
 Subscribe with `useEvent` during store or component setup, or use an `@OnEvent` method on a service. See the [greeting store](../templates/addon/src/modules/greeting/model/greeting.store.ts) for player level and money updates. Declaring a subscription in a render callback can create a second listener each time the callback runs.
 
 When replacing a native visual, capture its subscriptions with `captureFrameEvents(frame, supportedFrameEvents(events))`. The snapshot retains both unit filters. Keep the snapshot through the takeover, remove its registrations with `removeCapturedFrameEvents`, and pass it to `restoreFrameEvents` when releasing the frame. Only apply the snapshot to its original owner. If `captureReadableFrameEvents` reports `complete: false`, keep unknown registrations in place.

@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Subscribe a shared refresh callback to multiple WoW events with `useEvents` from `@kumi/wow`.
+
 - Offer an optional `onPreview` callback for dress-up clicks on a bag input pool's own item buttons.
 
 - Add an on-demand player fitting scene with native rotation, zoom and outfit preview. Move one actor between unprotected hosts using `createDressingScene`.
