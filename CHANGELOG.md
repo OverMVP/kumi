@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Offer an optional `onPreview` callback for dress-up clicks on a bag input pool's own item buttons.
+
 - Add an on-demand player fitting scene with native rotation, zoom and outfit preview. Move one actor between unprotected hosts using `createDressingScene`.
 
 - Preview a bounded number of auction prices during paging with `readAuctionPricePreview`. Refresh visible bag annotations on modifier changes with `refreshBagItemTooltip`.

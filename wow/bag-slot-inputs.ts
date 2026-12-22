@@ -1,19 +1,24 @@
 import { ownedArray, ownedMap, ownedSet, type OwnedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
+import { isBagCursorEmpty } from "./bag-containers";
 import { canAccessRegion, canWriteRegion, isCombatLocked, isUnprotectedRegion } from "./frame-access";
 import { createFrame, type Frame, type FrameMap, type FrameParent } from "./frames";
 import { api, isSecret, reveal } from "./native";
 import { fillNativeRegion } from "./native-placement";
 import { protect, protectNative } from "./protect";
 
+type ModifiedClick = (this: void, frame: Frame, button: string) => void;
+
 type ContainerItemButton = FrameMap["ItemButton"] & {
     SetHasItem(this: object, hasItem: boolean): void;
+    OnModifiedClick?: ModifiedClick;
 };
 
 interface SlotInput {
     readonly button: ContainerItemButton;
     readonly bag: number;
     readonly slot: number;
+    readonly modifiedClick?: ModifiedClick;
     host?: Frame;
     hasItem?: boolean;
     actions?: boolean;
@@ -74,11 +79,32 @@ function installComparisonHook() {
  * the Blizzard template owns clicks, drag and drop, modified clicks and tooltips.
  */
 export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagSlotHover,
-    options?: { readonly suppressAutomaticComparison?: boolean }): BagSlotInputPool {
+    options?: {
+        readonly suppressAutomaticComparison?: boolean;
+        /** Accept a dress-up left click on a live slot outside combat. Return false to keep the template's action. */
+        readonly onPreview?: (this: void, bag: number, slot: number) => boolean;
+    }): BagSlotInputPool {
+    const onPreview = options?.onPreview;
     const modifierOnly = options?.suppressAutomaticComparison === true && installComparisonHook();
     const bags = ownedMap<number, BagInput>();
-    const tracked = onHover === undefined ? undefined : ownedMap<Frame, SlotInput>();
+    const tracked = onHover === undefined && onPreview === undefined ? undefined : ownedMap<Frame, SlotInput>();
     let hovered: SlotInput | undefined;
+
+    // Only the pool's own template instances dispatch here. Never replace the shared mixin
+    // or the button's OnClick, which also handles normal item use and dragging.
+    function modifiedClick(this: void, frame: Frame, button: string) {
+        const input = tracked?.get(frame);
+        if (!input) return;
+        if (onPreview && input.host && input.actions && input.hasItem && button === "LeftButton" &&
+            !isCombatLocked() && reveal(api.IsModifiedClick?.("DRESSUP")) === true &&
+            reveal(api.IsModifiedClick?.("EXPANDITEM")) !== true &&
+            reveal(api.IsModifiedClick?.("CHATLINK")) !== true && reveal(api.IsModifiedClick?.("SPLITSTACK")) !== true &&
+            isBagCursorEmpty()) {
+            const [ok, accepted] = protectNative(onPreview, input.bag, input.slot);
+            if (ok && accepted === true) return;
+        }
+        input.modifiedClick?.(frame, button);
+    }
 
     function clearHover() {
         const input = hovered;
@@ -131,9 +157,11 @@ export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagS
                 // explicit bag attribute is set. The parent never changes IDs.
                 const button = createFrame("ItemButton", undefined, input.parent,
                     "ContainerFrameItemButtonTemplate", index + 1) as ContainerItemButton;
-                const entry: SlotInput = { button, bag, slot: index + 1 };
-                if (tracked !== undefined) {
-                    tracked.set(button, entry);
+                const original = onPreview ? button.OnModifiedClick : undefined;
+                const entry: SlotInput = { button, bag, slot: index + 1, modifiedClick: original };
+                tracked?.set(button, entry);
+                if (typeof original === "function") button.OnModifiedClick = modifiedClick;
+                if (onHover !== undefined) {
                     button.HookScript("OnEnter", enter);
                     button.HookScript("OnLeave", leave);
                 }
