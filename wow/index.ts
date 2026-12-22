@@ -206,3 +206,4 @@ export { drawUnitPrediction, hasUnitPrediction } from "./unit-prediction";
 export { useFps, useMs, usePerformanceSource } from "./performance";
 export { readMapArtLayer } from "./map-art";
 export { dressingRoomVisible, previewItemAppearance } from "./item-preview";
+export { createDressingScene, type DressingOutcome, type DressingPiece, type DressingScene } from "./dressing-scene";

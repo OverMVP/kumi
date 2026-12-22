@@ -244,6 +244,14 @@ declare const issecretvalue: ((this: void, value: unknown) => boolean) | undefin
 /** Direct Lua API. Calls can still be restricted by the client. */
 export const api = _G;
 
+/** @internal FrameXML helpers available only after the model-scene scripts load. */
+export const modelSceneGlobals = _G as typeof _G & {
+    readonly CAMERA_TRANSITION_TYPE_IMMEDIATE?: number;
+    readonly CAMERA_MODIFICATION_TYPE_DISCARD?: number;
+    SetupPlayerForModelScene?(this: void, scene: object, actorName?: string, appearances?: readonly number[],
+        sheatheWeapons?: boolean, autoDress?: boolean, hideWeapons?: boolean, useNativeForm?: boolean): void;
+};
+
 export function isSecret(value: unknown): boolean {
     const check = issecretvalue;
     return check !== undefined && check(value) === true;

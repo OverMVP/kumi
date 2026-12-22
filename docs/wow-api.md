@@ -434,6 +434,13 @@ const ping = useMs(() => panel.visible)
 
 Use `previewItemAppearance(itemID, link, appearanceLink)` on a user click. It prefers the appearance, then the exact link, then the base item. Omit the ID to disable the base fallback. The return value indicates whether the request succeeded. Use `dressingRoomVisible()` to check the native window.
 
+For an embedded player preview, call `createDressingScene(parent)` when the user requests it. The parent must be an unprotected frame outside combat. Check the returned `Result<DressingScene>` before showing the preview. If the scene cannot be created, the regular `previewItemAppearance` path remains available.
+
+- Pass an immutable array of `DressingPiece` entries to `apply`. Use a link with an optional exact appearance and hand, or a `hideSlot` entry. An empty array restores the player's own look. The scene only changes its preview actor.
+- Check the returned `DressingOutcome`. On `pending`, wait for item data before retrying the latest request. A rejected or wrong-race item leaves the last accepted preview in place.
+- The model supports native drag and wheel input. `zoom(steps)` moves the wheel programmatically. `focus(height)` targets a position between the feet and the head. Call `focus()` for the default camera.
+- Use `attach(parent)` to move a live scene to another host. Call `hide()` when closing, then `attach` and `apply` when reopening. Call `dispose()` on owner cleanup. Keep the scene handle and native frames out of saved state.
+
 ## Money display
 
 Use `splitMoney(copper)` from the SDK’s `utils/index.ts` to round once and read unsigned gold, silver and copper with a separate `negative` flag. For example, `splitMoney(-10203)` returns one gold, two silver and three copper with `negative` set. Choose separators, padding and icons in the addon.
