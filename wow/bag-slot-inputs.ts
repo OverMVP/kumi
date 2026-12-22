@@ -1,10 +1,10 @@
-import { ownedArray, ownedMap, type OwnedArray } from "../src/owned-collections";
+import { ownedArray, ownedMap, ownedSet, type OwnedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
 import { canAccessRegion, canWriteRegion, isCombatLocked, isUnprotectedRegion } from "./frame-access";
-import { createFrame, type Frame, type FrameMap } from "./frames";
-import { isSecret, reveal } from "./native";
+import { createFrame, type Frame, type FrameMap, type FrameParent } from "./frames";
+import { api, isSecret, reveal } from "./native";
 import { fillNativeRegion } from "./native-placement";
-import { protect } from "./protect";
+import { protect, protectNative } from "./protect";
 
 type ContainerItemButton = FrameMap["ItemButton"] & {
     SetHasItem(this: object, hasItem: boolean): void;
@@ -46,12 +46,36 @@ function whole(this: void, value: number): boolean {
 
 export type BagSlotHover = (this: void, bag: number, slot: number, hovered: boolean) => void;
 
+// Blizzard checks automatic comparison both during SetBagItem and immediately after it.
+// A post-hook on OnEnter is too late. Keep the one permanent callback free of pool/host references.
+const modifierOnlySlots = ownedSet<FrameParent>();
+let comparisonHook = false;
+
+function suppressComparison(this: void, tooltip: unknown) {
+    if (modifierOnlySlots.size === 0) return;
+    const frame = reveal(tooltip) as (Frame & NonNullable<typeof api.GameTooltip>) | undefined;
+    if (frame === undefined || frame !== api.GameTooltip || !canWriteRegion(frame)) return;
+    const owner = reveal(frame.GetOwner?.());
+    if (owner !== undefined && modifierOnlySlots.has(owner)) api.GameTooltip_SuppressAutomaticCompareItem?.(frame);
+}
+
+function installComparisonHook() {
+    if (comparisonHook) return true;
+    const pre = reveal(api.TooltipDataProcessor?.AddTooltipPreCall);
+    const item = reveal(api.Enum?.TooltipDataType?.Item);
+    if (!pre || item === undefined || !api.GameTooltip_SuppressAutomaticCompareItem) return false;
+    comparisonHook = protect(() => pre(item, tooltip => { protectNative(suppressComparison, tooltip); })).ok;
+    return comparisonHook;
+}
+
 /**
  * Native ContainerFrameItemButtonTemplate inputs keep fixed bag and slot IDs.
  * Their parent has zero alpha so the caller can draw the visual in JSX while
  * the Blizzard template owns clicks, drag and drop, modified clicks and tooltips.
  */
-export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagSlotHover): BagSlotInputPool {
+export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagSlotHover,
+    options?: { readonly suppressAutomaticComparison?: boolean }): BagSlotInputPool {
+    const modifierOnly = options?.suppressAutomaticComparison === true && installComparisonHook();
     const bags = ownedMap<number, BagInput>();
     const tracked = onHover === undefined ? undefined : ownedMap<Frame, SlotInput>();
     let hovered: SlotInput | undefined;
@@ -78,6 +102,7 @@ export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagS
     function hideInput(input: SlotInput, canUnanchor: boolean) {
         if (hovered === input) clearHover();
         input.button.Hide();
+        if (modifierOnly) modifierOnlySlots.delete(input.button);
         input.host = undefined;
         if (canUnanchor) input.button.ClearAllPoints();
     }
@@ -151,6 +176,7 @@ export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagS
                 button.SetMouseMotionEnabled(true);
                 entry.actions = actions;
             }
+            if (modifierOnly) modifierOnlySlots.add(button);
             button.Show();
             entry.host = host;
             return true;

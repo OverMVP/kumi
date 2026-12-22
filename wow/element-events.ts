@@ -36,7 +36,8 @@ type ScopeFactory = (this: void) => RuntimeScope;
 export function hasElementInput(this: void, input: ElementInput) {
     return input.onClick !== undefined || input.onPointerEnter !== undefined || input.onPointerLeave !== undefined
         || input.onShow !== undefined || input.onHide !== undefined || input.onClickOutside !== undefined
-        || input.onDismiss !== undefined || input.ignoreOutside === true || input.tooltip !== undefined || input.propagateClicks === false;
+        || input.onDismiss !== undefined || input.ignoreOutside === true || input.tooltip !== undefined
+        || input.propagateClicks === false || input.propagateMotion === false;
 }
 
 function targetHit(this: void, raw: unknown): boolean | undefined {
@@ -278,8 +279,14 @@ export function bindElementEvents(this: void, frame: Frame, input: ElementInput,
                 changeInputFlag(() => reveal(frame.IsMouseClickEnabled?.()), state => frame.SetMouseClickEnabled(state), click, restorers);
             }
         }
-        if (motion && typeof frame.SetMouseMotionEnabled === "function") {
-            changeInputFlag(() => reveal(frame.IsMouseMotionEnabled?.()), state => frame.SetMouseMotionEnabled(state), true, restorers);
+        if (motion || input.propagateMotion === false) {
+            if (typeof frame.SetMouseMotionEnabled === "function") {
+                changeInputFlag(() => reveal(frame.IsMouseMotionEnabled?.()), state => frame.SetMouseMotionEnabled(state), true, restorers);
+            }
+            if (input.propagateMotion !== undefined && typeof frame.SetPropagateMouseMotion === "function") {
+                changeInputFlag(() => reveal(frame.CanPropagateMouseMotion?.()), state => frame.SetPropagateMouseMotion(state),
+                    input.propagateMotion, restorers);
+            }
         }
         let propagate = input.propagateClicks;
         if (!preserveNativeClicks && propagate === undefined && activeStyle && input.onClick === undefined

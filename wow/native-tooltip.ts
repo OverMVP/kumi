@@ -47,8 +47,9 @@ function setLines(native: NativeLines, content: string | readonly TooltipLine[],
     return started;
 }
 
-/** Opt-in adapter for the client GameTooltip, released only while it belongs to its anchor. */
-export function createNativeTooltipPort(this: void, colors?: TextColors): ElementTooltipPort {
+/** Opt-in adapter for the client GameTooltip, released only while it belongs to its anchor.
+ * Per-item compare flags take precedence over the optional reactive comparison policy. */
+export function createNativeTooltipPort(this: void, colors?: TextColors, compareItems?: ReadonlyRef<boolean>): ElementTooltipPort {
     return {
         open(anchor, tooltip, scope) {
             const native = api.GameTooltip as NativeLines | undefined;
@@ -70,12 +71,15 @@ export function createNativeTooltipPort(this: void, colors?: TextColors): Elemen
             }
             function begin() {
                 if (!active || !scope.isActive()) return ok(undefined);
+                let displayed = false;
                 const rendered = scope.watchEffect(() => {
+                    // A modifier change must not take ownership back from another visible tooltip.
+                    if (displayed && native!.GetOwner && native!.GetOwner() !== anchor) return;
                     const content = typeof tooltip.content === "function" ? tooltip.content() : tooltip.content;
-                    if (content === undefined || content === "") { hide(); return; }
+                    if (content === undefined || content === "") { displayed = false; hide(); return; }
                     const position = tooltip.position;
                     const compare = typeof content !== "string" && "kind" in content && content.kind === "item"
-                        ? content.compare : undefined;
+                        ? content.compare ?? compareItems?.value : undefined;
                     // Releasing Shift must also close any existing shopping tooltips.
                     if (compare !== undefined) hide();
                     native!.SetOwner(anchor, position === "CURSOR" ? "ANCHOR_CURSOR" : position === undefined ? "ANCHOR_RIGHT" : "ANCHOR_NONE");
@@ -107,6 +111,7 @@ export function createNativeTooltipPort(this: void, colors?: TextColors): Elemen
                         anchorNativeRegion(native!, origins[position.point], anchor, position.point, position.x ?? 0, position.y ?? 0);
                     }
                     native!.Show();
+                    displayed = true;
                     if (compare === true && native!.GetOwner?.() === anchor) protect(() => api.GameTooltip_ShowCompareItem?.(native!));
                 });
                 if (!rendered.ok) return rendered;

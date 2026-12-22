@@ -109,6 +109,8 @@ export interface ElementEvents {
     ignoreOutside?: boolean;
     /** Explicitly disabling propagation captures native clicks even without an onClick action. */
     propagateClicks?: boolean;
+    /** Set false to block hover on frames behind this surface, independently of clicks. */
+    propagateMotion?: boolean;
     tooltip?: ElementTooltip;
 }
 

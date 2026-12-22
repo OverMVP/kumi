@@ -42,6 +42,7 @@ class Region {
     click = false;
     motion = false;
     propagate = false;
+    motionThrough = false;
     event?: string;
     protected = false;
     scriptWrites = 0;
@@ -104,6 +105,8 @@ class Region {
     SetMouseClickEnabled(value: boolean) { this.assertWritable(); this.click = value; }
     IsMouseMotionEnabled() { return this.motion; }
     SetMouseMotionEnabled(value: boolean) { this.assertWritable(); this.motion = value; }
+    CanPropagateMouseMotion() { return this.motionThrough; }
+    SetPropagateMouseMotion(value: boolean) { this.assertWritable(); this.motionThrough = value; }
     CanPropagateMouseClicks() { return this.propagate; }
     SetPropagateMouseClicks(value: boolean) { this.assertWritable(); this.propagate = value; }
     RegisterEvent(event: string) { this.event = event; return true; }
@@ -373,6 +376,37 @@ function mountedVisibility() {
         "A declared tooltip without a host port fails and disposes its mounted root");
 }
 
+function surfaceMotion() {
+    const test = fixture();
+    const refs = new Map<string, Region>();
+    const mounted = value(mountNative(test.nativeParent, test.runtime, () => createElement("div", {
+        propagateClicks: false, propagateMotion: false,
+        ref: frame => {
+            capture(refs, "window")(frame);
+            if (frame !== undefined) (frame as unknown as Region).motionThrough = true;
+        },
+    },
+    createElement("div", { propagateMotion: false, ref: capture(refs, "cover") }),
+    createElement("div", { propagateClicks: false, ref: capture(refs, "clicks") }),
+    createElement("div", { propagateMotion: true, onPointerEnter: () => {}, ref: capture(refs, "observer") }),
+    createElement("div", { propagateClicks: true, ref: capture(refs, "decoration") }),
+    )));
+    const root = handle(refs, "window");
+    const cover = handle(refs, "cover");
+    const clicks = handle(refs, "clicks");
+    const observer = handle(refs, "observer");
+    const decoration = handle(refs, "decoration");
+    check(root.click && root.motion && !root.propagate && !root.motionThrough && !root.GetScript("OnEnter"),
+        "Empty window space blocks both mouse channels without a dummy hover callback");
+    check(cover.motion && !cover.motionThrough && !cover.click && clicks.click && !clicks.motion,
+        "Click and hover shields can be requested independently");
+    check(observer.motion && observer.motionThrough && !decoration.motion && !decoration.click,
+        "An observer can forward motion and passive decoration stays inert");
+    mounted.dispose();
+    check(!root.click && !root.motion && root.motionThrough && !observer.motionThrough && !cover.motion && !clicks.click,
+        "Release restores both channels, including prior propagation");
+}
+
 function protectedCleanup() {
     const test = fixture();
     const calls: string[] = [];
@@ -495,6 +529,7 @@ function shortClickGesture() {
 
 mountedClicks();
 matchedPress();
+surfaceMotion();
 protectedCleanup();
 mountedVisibility();
 shortClickGesture();

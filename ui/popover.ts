@@ -108,6 +108,7 @@ function Content(input: Omit<Surface, "shown" | "onDismiss"> & { state: PopupSta
     props.inside ??= [state.trigger];
     props.onDismiss = state.close;
     props.propagateClicks = false;
+    props.propagateMotion ??= false;
     return createElement("div", props);
 }
 function MenuItem(input: Omit<Button, "onClick"> & { state: PopupState; onSelect(this: void): void }) {

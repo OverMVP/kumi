@@ -66,7 +66,7 @@ export function useDialog(open: ReadonlyRef<boolean>, onClose?: (this: void) => 
 }
 type DialogState = ReturnType<typeof useDialog>;
 function Overlay(
-    input: Omit<Frame, "layerKind" | "onDismiss" | "propagateClicks" | "dismissOn"> & {
+    input: Omit<Frame, "layerKind" | "onDismiss" | "propagateClicks" | "propagateMotion" | "dismissOn"> & {
         state: DialogState;
         outside?: boolean;
     },
@@ -75,6 +75,7 @@ function Overlay(
     const props: Frame = rest;
     props.shown = input.shown ?? state.open;
     props.propagateClicks = false;
+    props.propagateMotion = false;
     props.layerKind = "transient";
     if (state.dismissible) {
         props.dismissOn = { escape: true, outside: outside === true };
