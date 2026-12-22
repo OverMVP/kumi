@@ -21,6 +21,7 @@
       "@kumi/form": [
         "./form/index.ts"
       ],
+      "@kumi/utils": ["./utils/index.ts"],
       "@kumi/translate": [
         "./translate/index.ts"
       ],

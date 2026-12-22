@@ -21,6 +21,7 @@
             "@kumi/animation": ["./node_modules/__KUMI_PACKAGE__/animation/index.ts"],
             "@kumi/devtools": ["./node_modules/__KUMI_PACKAGE__/devtools/index.ts"],
             "@kumi/form": ["./node_modules/__KUMI_PACKAGE__/form/index.ts"],
+            "@kumi/utils": ["./node_modules/__KUMI_PACKAGE__/utils/index.ts"],
             "@kumi/translate": ["./node_modules/__KUMI_PACKAGE__/translate/index.ts"],
             "@kumi/validate": ["./node_modules/__KUMI_PACKAGE__/validate/index.ts"],
             "@kumi/router": ["./node_modules/__KUMI_PACKAGE__/router/index.ts"],

@@ -49,6 +49,22 @@ export function formatInteger(this: void, value: number, separator = ","): strin
     return (value < 0 ? "-" : "") + String(remaining) + tail;
 }
 
+/** A regular English singular, a singular/plural pair, or Russian one/few/many forms. */
+export type CountForms = string | readonly [one: string, other: string] | readonly [one: string, few: string, many: string];
+
+/** Format an integer and its noun. Reuse the same forms for repeated counter updates. */
+export function formatCount(this: void, value: number, forms: CountForms, separator = ","): string {
+    const prefix = formatInteger(value, separator) + " ";
+    const count = Math.abs(value);
+    if (typeof forms === "string") return prefix + forms + (count === 1 ? "" : "s");
+    if (forms.length === 2) return prefix + forms[count === 1 ? 0 : 1];
+
+    const end = count % 100;
+    if (end >= 11 && end <= 14) return prefix + forms[2];
+    const digit = count % 10;
+    return prefix + forms[digit === 1 ? 0 : digit >= 2 && digit <= 4 ? 1 : 2];
+}
+
 /** Round to whole copper and split the absolute amount, preserving the sign separately. */
 export function splitMoney(this: void, copper: number) {
     const rounded = Math.round(copper);

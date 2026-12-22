@@ -15,6 +15,7 @@ const cases = [
     ["@kumi/router", "onDeactivated", starter, "Leaving Find must clear the query"],
     ["@kumi/animation", "presets", "tests/lua/animation.ts", "shake keeps its duration"],
     ["@kumi/devtools", "createHitchDetector", "tests/lua/devtools-session-trace.ts", "A loading screen is not a hitch"],
+    ["@kumi/utils", "formatCount CountForms", "tests/lua/format-count.ts", "Russian counts ending in 12 use the many form"],
     ["@kumi/translate", "configureTranslation useT", "tests/lua/opacity.ts", "An existing translator must use the installed locale"],
     ["@kumi/validate", "v", "tests/lua/opacity.ts", "A missing or invalid saved value must use the fallback label"],
     ["kumi/ui", "Minimap", starter, "Right-click should open Plugins"],

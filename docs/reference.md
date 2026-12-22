@@ -11,6 +11,7 @@ Use the module table to choose an import. In a [configured SDK checkout](../CONT
 | `@kumi/form` | Edit settings before saving | Supply defaults and a validator to `useForm`. Bind the registered field and submit through a save callback. | Saving a draft and applying a protected layout are separate operations. Defer the latter during lockdown. | [Counter settings](forms.md) |
 | `@kumi/validate` | Check imported or saved data | Build a schema once. Branch on `safeParse(input).success` to get data or field issues. | Comparisons require readable input. Validation cannot reveal a secret value. | [Opacity field](../examples/opacity.ts) |
 | `@kumi/translate` | Format localized text | Install a key resolver with `configureTranslation`. Call the function returned by `useT()` with a key and optional values. | Translate ordinary labels. Leave protected combat data out of string formatting. | [Opacity label](../examples/opacity.ts) |
+| `@kumi/utils` | Format a counter or duration | Pass a number and noun forms to `formatCount` or elapsed seconds to `formatClock`. Both return text. | Use readable values. Leave secret values on supported native bindings. | [Count forms](reference.md#format-a-count) |
 | `@kumi/router` | Manage a cached page | Register a callback with `onDeactivated` in page setup to reset transient state when leaving. | Navigating away does not end lockdown. Avoid changing protected frames in page cleanup. | [Clear a search](search.md#search-box-behavior) |
 | `@kumi/search` | Find a page or a field | Give `createSearchIndex` stable records and use `useSearch` to query them. Keep route and field IDs on the match. | Index readable metadata once. Keep expensive rebuilds outside combat event handlers. | [Settings search](search.md) |
 | `@kumi/animation` | Animate a panel | Pass a duration in seconds and a starting opacity to `presets.fadeIn`. Bind the resulting plan with `useAnimation` from `@kumi/wow`. | Animate a decorative region independently of secure hit targets. | [Panel motion](../examples/animation.ts) |
@@ -39,6 +40,24 @@ configureTranslation(key => {
 ```
 
 A function obtained from `useT()` before installation uses the new resolver on its next call. Installing a resolver does not refresh strings that have already been rendered. For a live language switch, read the locale from a ref inside the reactive label. Calling `configureTranslation()` restores the default behavior of returning each key unchanged.
+
+## Format a count
+
+Use `formatCount` from `@kumi/utils` for a standalone integer and noun. Pass a regular English singular to append `s` for plural counts. Supply two forms for an explicit singular and plural, or three forms for the Russian integer rule. The addon chooses the words and active language. Keep the forms outside the render callback.
+
+```ts
+import { formatCount, type CountForms } from "@kumi/utils";
+
+const entries: CountForms = ["entry", "entries"];
+const lots: CountForms = ["лот", "лота", "лотов"];
+
+formatCount(2, "item");        // "2 items"
+formatCount(21, entries);      // "21 entries"
+formatCount(112, lots);        // "112 лотов"
+formatCount(1023, lots, " ");  // "1 023 лота"
+```
+
+The sign is preserved and the absolute count selects the form. The last argument uses the same grouping separator as `formatInteger`. Translate a whole phrase when its grammar changes the case or placement of the noun.
 
 ## Read the catalog
 
