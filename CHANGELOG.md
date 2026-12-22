@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Preview a bounded number of auction prices during paging with `readAuctionPricePreview`. Refresh visible bag annotations on modifier changes with `refreshBagItemTooltip`.
+
 - Share FPS and latency readings, inspect map art layers, preview items in the dressing room, and split copper amounts. Cached bag item details now include quality when available.
 
 - Item tooltips can opt into explicit equipment comparison. Inventory annotations support native left and right columns.

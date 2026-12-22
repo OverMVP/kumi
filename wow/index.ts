@@ -67,7 +67,7 @@ export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtected
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { readInboxSales, type InboxSale } from "./inbox-sales";
-export { readAuctionBuyouts, type AuctionBuyout } from "./auction-buyouts";
+export { readAuctionBuyouts, readAuctionPricePreview, type AuctionBuyout, type AuctionPricePreview } from "./auction-buyouts";
 export { readLootReceipt, type LootReceipt } from "./loot-receipt";
 export { readLootWindowItems, type LootWindowItem } from "./loot-window";
 export { readBagContainer, readBagContainerDelta, readBagItemDetails, readBagItemLocation, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,
@@ -80,7 +80,7 @@ export { hasNativeChatBubbles, observeNativeKeyring, observeNativeLootToasts, ob
 export { attachStockCharacterBank, canViewCharacterBank, closeCharacterBank } from "./character-bank-window";
 export { isBagCursorEmpty, readBagSlotCooldown } from "./bag-containers";
 export { canUseCharacterBank, requestPhysicalBagSort } from "./bag-operations";
-export { observeBagItemTooltip } from "./bag-tooltip";
+export { observeBagItemTooltip, refreshBagItemTooltip } from "./bag-tooltip";
 export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVendorSoldCount, readJunkVendorOffers, resetBagSellCursor, sellBagVendorOffer,
     showBagSellCursor, type BagVendorOffer } from "./bag-merchant";
 export { createEvents } from "./events";

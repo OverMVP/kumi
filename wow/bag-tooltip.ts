@@ -12,12 +12,15 @@ import { protect, protectNative } from "./protect";
 type ItemLine = string | { readonly left: string; readonly right: string };
 type ItemLines = (this: void, itemId: number, stackCount?: number) => readonly ItemLine[];
 type Tooltip = Frame & {
+    GetPrimaryTooltipInfo?(this: object): object | undefined;
+    RebuildFromTooltipInfo?(this: object): void;
     AddLine(this: object, text: string): void;
     AddDoubleLine?(this: object, left: string, right: string, lr: number, lg: number, lb: number, rr: number, rg: number, rb: number): void;
 };
 
 const providers = ownedSet<ItemLines>();
 let installed = false;
+let annotating = false;
 
 // Resolve the hovered slot only. Item links and comparison tooltips have no bag quantity.
 function hoveredCount(this: void, frame: Tooltip, id: number): number | undefined {
@@ -42,6 +45,7 @@ function append(this: void, tooltip: unknown, data: unknown) {
     const id = reveal(rawField<number>(item, "id"));
     if (typeof id !== "number" || id <= 0) return;
     const [resolved, count] = protectNative(hoveredCount, frame, id);
+    annotating = true;
     for (const lines of providers) {
         const [read, result] = protectNative(lines, id, resolved ? count : undefined);
         if (!read) continue;
@@ -53,6 +57,26 @@ function append(this: void, tooltip: unknown, data: unknown) {
             }
         });
     }
+    annotating = false;
+}
+
+// Reuse Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua so the client
+// clears and rebuilds all annotations together, including other providers.
+function refreshHoveredSlot(this: void): boolean {
+    const frame = reveal(rawField<Tooltip>(api, "GameTooltip"));
+    if (!frame || !canWriteRegion(frame) || reveal(frame.IsShown()) !== true) return false;
+    if (frame.GetPrimaryTooltipInfo === undefined || frame.RebuildFromTooltipInfo === undefined) return false;
+    const info = revealTable(frame.GetPrimaryTooltipInfo());
+    if (reveal(rawField<string>(info, "getterName")) !== "GetBagItem") return false;
+    frame.RebuildFromTooltipInfo();
+    return true;
+}
+
+/** Rebuild a visible, writable bag-slot tooltip after a contextual change, such as a modifier key.
+ * Returns false when no bag annotation can be refreshed. Never opens a new tooltip. */
+export function refreshBagItemTooltip(this: void): Result<boolean> {
+    if (providers.size === 0 || annotating) return ok(false);
+    return protect(refreshHoveredSlot);
 }
 
 /** Add local inventory annotations behind the client tooltip's item details. */

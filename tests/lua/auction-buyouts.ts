@@ -1,4 +1,4 @@
-import { readAuctionBuyouts } from "../../wow/auction-buyouts";
+import { readAuctionBuyouts, readAuctionPricePreview } from "../../wow/auction-buyouts";
 import type { WoWEventMap } from "../../wow/contract";
 
 declare function error(this: void, message: string): never;
@@ -26,6 +26,9 @@ function emptyBook() book={} end
 `)();
 const pending = readAuctionBuyouts(765);
 if (!pending.ok || pending.value !== undefined) error("A partial result is not a quote");
+const partial = readAuctionPricePreview(765, 1);
+if (!partial.ok || partial.value?.length !== 1 || partial.value[0].quantity !== 20) error("Preview without own supply");
+if (readAuctionBuyouts(765).ok === false) error("Partial reads must leave the complete reader intact");
 loadstring("finishBook()")();
 const ready = readAuctionBuyouts(765);
 if (!ready.ok || ready.value?.length !== 1 || ready.value[0].quantity!==20 || ready.value[0].offers!==3) error("Own supply");
@@ -33,6 +36,8 @@ loadstring("ownerConflict()")();
 const conflict=readAuctionBuyouts(765);
 if (!conflict.ok || conflict.value?.[0]?.identified!==false) error("Contradictory ownership cannot authorize a buyout");
 loadstring("hideBook()")();
+const previewHidden = readAuctionPricePreview(765, 3);
+if (!previewHidden.ok || previewHidden.value !== undefined) error("Hidden preview");
 const hidden = readAuctionBuyouts(765);
 if (!hidden.ok || hidden.value !== undefined) error("A hidden level invalidates the search");
 loadstring("emptyBook()")();
@@ -43,5 +48,19 @@ const item = readAuctionBuyouts(key);
 if (!item.ok || item.value?.length!==1 || item.value[0].price!==201) error("Stack price without own or bid-only offers");
 if (item.value[0].amount!==1006 || item.value[0].auctionID!==712 || !item.value[0].identified) error("Exact lot and variant identity");
 if (ready.value[0].identified) error("Mixed ownership must be rechecked before trading");
+loadstring(`
+    C_AuctionHouse.HasFullItemSearchResults=function()return false end
+    local getItem = C_AuctionHouse.GetItemSearchResultInfo
+    C_AuctionHouse.GetItemSearchResultInfo=function(k,i)
+        assert(i<=1, "preview exceeded the native row limit")
+        return getItem(k,i)
+    end
+`)();
+const first = readAuctionPricePreview(key, 1);
+if (!first.ok || first.value?.length !== 1 || first.value[0].amount !== 1006) error("Bounded item preview");
+const display = first.value[0] as { auctionID?: number; identified?: boolean };
+if (display.auctionID !== undefined || display.identified !== undefined) error("A preview cannot carry trading identity");
+const stillPending = readAuctionBuyouts(key);
+if (!stillPending.ok || stillPending.value !== undefined) error("No partial item quote");
 loadstring("C_AuctionHouse=nil")();
 if (readAuctionBuyouts(765).ok) error("Missing API");

@@ -1,5 +1,5 @@
 import { createRuntime } from "../../src/runtime";
-import { observeBagItemTooltip } from "../../wow/bag-tooltip";
+import { observeBagItemTooltip, refreshBagItemTooltip } from "../../wow/bag-tooltip";
 
 declare function loadstring(this: void, source: string): (this: void) => void;
 declare function error(this: void, message: string): never;
@@ -54,5 +54,32 @@ stack("{getterName='GetHyperlink', getterArgs={0,2}}");
 stack("{getterName='GetBagItem', getterArgs={3,1}}");
 stack("{getterName='GetBagItem', getterArgs={4,1}}");
 stack("nil");
+loadstring(`
+    local rebuilds = 0
+    function GameTooltip:IsShown() return not self.hidden end
+    function GameTooltip:GetPrimaryTooltipInfo() return self.info end
+    function GameTooltip:RebuildFromTooltipInfo()
+        rebuilds = rebuilds + 1
+        self.price = nil
+        showTooltip(false, false)
+    end
+    GameTooltip.info = {getterName='GetBagItem',getterArgs={0,2}}
+    GameTooltip.processingInfo = GameTooltip.info
+`)();
+const refreshed = refreshBagItemTooltip();
+if (!refreshed.ok || !refreshed.value || count !== 20) error("Rebuild a bag slot with the current provider");
+loadstring("assert(GameTooltip.price=='42');GameTooltip.hidden=true")();
+function skipRefresh(reason: string) {
+    const result = refreshBagItemTooltip();
+    if (!result.ok || result.value) error(reason);
+}
+skipRefresh("Skip hidden");
+loadstring("GameTooltip.hidden=false;GameTooltip.protectedFrame=true")();
+skipRefresh("Skip protected");
+loadstring("GameTooltip.protectedFrame=false;GameTooltip.info={getterName='GetHyperlink'}")();
+skipRefresh("Preserve link and comparison tooltips");
+loadstring("GameTooltip.info={getterName='GetBagItem'};GameTooltip.RebuildFromTooltipInfo=nil")();
+skipRefresh("Legacy client");
 scope.dispose();
+skipRefresh("No provider");
 if (showTooltip(false, false) !== 1) error("Disposed provider must not run");
