@@ -3,6 +3,7 @@ import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
 import { frameTiming } from "./frame-timing";
 export { api, isSecret, reveal, revealTable } from "./native";
+export { chatRestrictionChange, isAddonChatRestricted, isChatMessagingLocked } from "./chat-restrictions";
 export { readableApi } from "./readable-api";
 export { followCursor, hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
 export type { ReadableSpellCooldown } from "./spell-cooldown";
@@ -67,7 +68,7 @@ export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtected
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { readInboxSales, type InboxSale } from "./inbox-sales";
-export { readAuctionBuyouts, type AuctionBuyout } from "./auction-buyouts";
+export { readAuctionBuyouts, readAuctionPricePreview, type AuctionBuyout, type AuctionPricePreview } from "./auction-buyouts";
 export { readLootReceipt, type LootReceipt } from "./loot-receipt";
 export { readLootWindowItems, type LootWindowItem } from "./loot-window";
 export { readBagContainer, readBagContainerDelta, readBagItemDetails, readBagItemLocation, readBagSlot, readCharacterBankBagIds, readEquippedBagIds, readKeyringBagId,
@@ -80,7 +81,7 @@ export { hasNativeChatBubbles, observeNativeKeyring, observeNativeLootToasts, ob
 export { attachStockCharacterBank, canViewCharacterBank, closeCharacterBank } from "./character-bank-window";
 export { isBagCursorEmpty, readBagSlotCooldown } from "./bag-containers";
 export { canUseCharacterBank, requestPhysicalBagSort } from "./bag-operations";
-export { observeBagItemTooltip } from "./bag-tooltip";
+export { observeBagItemTooltip, observeItemTooltipRows, refreshBagItemTooltip } from "./bag-tooltip";
 export { isBagMerchantOpen, pickUpMerchantBagSlot, readBagVendorOffer, readBagVendorSoldCount, readJunkVendorOffers, resetBagSellCursor, sellBagVendorOffer,
     showBagSellCursor, type BagVendorOffer } from "./bag-merchant";
 export { createEvents } from "./events";
@@ -164,7 +165,7 @@ export { forEachRecordEntry, rawField, setRawField, weakKeys } from "./lua-table
 export { savedVariablesStorage, type SavedRecord, type SavedValue, type SavedVariablesOptions, type SavedVariablesStorage } from "./saved-variables";
 export { usePlugins, type KumiPlugins, type PluginId, type PluginInfo, type PluginServices, type PluginStatus } from "./plugins";
 export { useViewHost, useWindow, type AppTheme } from "./app-ui";
-export { onCleanup, tryUseEvent, useCombat, useEvent, useNow, useScreenSize, useSlashCommand } from "./hooks";
+export { onCleanup, tryUseEvent, useCombat, useEvent, useEvents, useNow, useScreenSize, useSlashCommand } from "./hooks";
 export { useHotkeys, type FrameHotkeyOptions, type GlobalHotkeyOptions, type HotkeyActions } from "./hotkeys";
 export { useKeyCapture, type KeyCaptureOptions } from "./key-capture";
 export type { EventApi, EventOptions, EventScope, WoWEvent, WoWEventMap } from "./contract";
@@ -203,3 +204,7 @@ export {readActionContents, readActionCooldown, readActionChargeCooldown, readAc
 export { secureAttributes, type SecureAttribute } from "./secure-attributes";
 export { threatPercent } from "./unit-indicators";
 export { drawUnitPrediction, hasUnitPrediction } from "./unit-prediction";
+export { useFps, useMs, usePerformanceSource } from "./performance";
+export { readMapArtLayer } from "./map-art";
+export { dressingRoomVisible, previewItemAppearance } from "./item-preview";
+export { createDressingScene, type DressingOutcome, type DressingPiece, type DressingScene } from "./dressing-scene";

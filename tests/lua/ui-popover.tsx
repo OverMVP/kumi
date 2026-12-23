@@ -55,6 +55,8 @@ if (
     confirm.kind !== "frame"
 )
     error("Roots");
+if (list.props.propagateMotion !== false || confirm.props.propagateMotion !== false || surface.props.propagateMotion !== undefined)
+    error("Menus block hover through their surface while passive tooltips stay transparent");
 const node = {} as KumiNode<"button">;
 trigger.props.nodeRef?.(node);
 trigger.props.onClick?.({} as never);

@@ -1,19 +1,24 @@
-import { ownedArray, ownedMap, type OwnedArray } from "../src/owned-collections";
+import { ownedArray, ownedMap, ownedSet, type OwnedArray } from "../src/owned-collections";
 import { fail, ok, type Result } from "../src/result";
+import { isBagCursorEmpty } from "./bag-containers";
 import { canAccessRegion, canWriteRegion, isCombatLocked, isUnprotectedRegion } from "./frame-access";
-import { createFrame, type Frame, type FrameMap } from "./frames";
-import { isSecret, reveal } from "./native";
+import { createFrame, type Frame, type FrameMap, type FrameParent } from "./frames";
+import { api, isSecret, reveal } from "./native";
 import { fillNativeRegion } from "./native-placement";
-import { protect } from "./protect";
+import { protect, protectNative } from "./protect";
+
+type ModifiedClick = (this: void, frame: Frame, button: string) => void;
 
 type ContainerItemButton = FrameMap["ItemButton"] & {
     SetHasItem(this: object, hasItem: boolean): void;
+    OnModifiedClick?: ModifiedClick;
 };
 
 interface SlotInput {
     readonly button: ContainerItemButton;
     readonly bag: number;
     readonly slot: number;
+    readonly modifiedClick?: ModifiedClick;
     host?: Frame;
     hasItem?: boolean;
     actions?: boolean;
@@ -46,15 +51,60 @@ function whole(this: void, value: number): boolean {
 
 export type BagSlotHover = (this: void, bag: number, slot: number, hovered: boolean) => void;
 
+// Blizzard checks automatic comparison both during SetBagItem and immediately after it.
+// A post-hook on OnEnter is too late. Keep the one permanent callback free of pool/host references.
+const modifierOnlySlots = ownedSet<FrameParent>();
+let comparisonHook = false;
+
+function suppressComparison(this: void, tooltip: unknown) {
+    if (modifierOnlySlots.size === 0) return;
+    const frame = reveal(tooltip) as (Frame & NonNullable<typeof api.GameTooltip>) | undefined;
+    if (frame === undefined || frame !== api.GameTooltip || !canWriteRegion(frame)) return;
+    const owner = reveal(frame.GetOwner?.());
+    if (owner !== undefined && modifierOnlySlots.has(owner)) api.GameTooltip_SuppressAutomaticCompareItem?.(frame);
+}
+
+function installComparisonHook() {
+    if (comparisonHook) return true;
+    const pre = reveal(api.TooltipDataProcessor?.AddTooltipPreCall);
+    const item = reveal(api.Enum?.TooltipDataType?.Item);
+    if (!pre || item === undefined || !api.GameTooltip_SuppressAutomaticCompareItem) return false;
+    comparisonHook = protect(() => pre(item, tooltip => { protectNative(suppressComparison, tooltip); })).ok;
+    return comparisonHook;
+}
+
 /**
  * Native ContainerFrameItemButtonTemplate inputs keep fixed bag and slot IDs.
  * Their parent has zero alpha so the caller can draw the visual in JSX while
  * the Blizzard template owns clicks, drag and drop, modified clicks and tooltips.
  */
-export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagSlotHover): BagSlotInputPool {
+export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagSlotHover,
+    options?: {
+        readonly suppressAutomaticComparison?: boolean;
+        /** Accept a dress-up left click on a live slot outside combat. Return false to keep the template's action. */
+        readonly onPreview?: (this: void, bag: number, slot: number) => boolean;
+    }): BagSlotInputPool {
+    const onPreview = options?.onPreview;
+    const modifierOnly = options?.suppressAutomaticComparison === true && installComparisonHook();
     const bags = ownedMap<number, BagInput>();
-    const tracked = onHover === undefined ? undefined : ownedMap<Frame, SlotInput>();
+    const tracked = onHover === undefined && onPreview === undefined ? undefined : ownedMap<Frame, SlotInput>();
     let hovered: SlotInput | undefined;
+
+    // Only the pool's own template instances dispatch here. Never replace the shared mixin
+    // or the button's OnClick, which also handles normal item use and dragging.
+    function modifiedClick(this: void, frame: Frame, button: string) {
+        const input = tracked?.get(frame);
+        if (!input) return;
+        if (onPreview && input.host && input.actions && input.hasItem && button === "LeftButton" &&
+            !isCombatLocked() && reveal(api.IsModifiedClick?.("DRESSUP")) === true &&
+            reveal(api.IsModifiedClick?.("EXPANDITEM")) !== true &&
+            reveal(api.IsModifiedClick?.("CHATLINK")) !== true && reveal(api.IsModifiedClick?.("SPLITSTACK")) !== true &&
+            isBagCursorEmpty()) {
+            const [ok, accepted] = protectNative(onPreview, input.bag, input.slot);
+            if (ok && accepted === true) return;
+        }
+        input.modifiedClick?.(frame, button);
+    }
 
     function clearHover() {
         const input = hovered;
@@ -78,6 +128,7 @@ export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagS
     function hideInput(input: SlotInput, canUnanchor: boolean) {
         if (hovered === input) clearHover();
         input.button.Hide();
+        if (modifierOnly) modifierOnlySlots.delete(input.button);
         input.host = undefined;
         if (canUnanchor) input.button.ClearAllPoints();
     }
@@ -106,9 +157,11 @@ export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagS
                 // explicit bag attribute is set. The parent never changes IDs.
                 const button = createFrame("ItemButton", undefined, input.parent,
                     "ContainerFrameItemButtonTemplate", index + 1) as ContainerItemButton;
-                const entry: SlotInput = { button, bag, slot: index + 1 };
-                if (tracked !== undefined) {
-                    tracked.set(button, entry);
+                const original = onPreview ? button.OnModifiedClick : undefined;
+                const entry: SlotInput = { button, bag, slot: index + 1, modifiedClick: original };
+                tracked?.set(button, entry);
+                if (typeof original === "function") button.OnModifiedClick = modifiedClick;
+                if (onHover !== undefined) {
                     button.HookScript("OnEnter", enter);
                     button.HookScript("OnLeave", leave);
                 }
@@ -151,6 +204,7 @@ export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagS
                 button.SetMouseMotionEnabled(true);
                 entry.actions = actions;
             }
+            if (modifierOnly) modifierOnlySlots.add(button);
             button.Show();
             entry.host = host;
             return true;

@@ -88,7 +88,7 @@ export type InsideTarget = HitTarget | ReadonlyRef<HitTarget | undefined>;
 
 export type TooltipLine = string | Readonly<{ text?: string; style?: string; color?: string }>;
 export type ElementTooltipContent = string | readonly TooltipLine[]
-    | Readonly<{ kind: "item"; id: number; link?: string; itemLevel?: number; itemSuffix?: number; requiredLevel?: number }>
+    | Readonly<{ kind: "item"; id: number; link?: string; itemLevel?: number; itemSuffix?: number; requiredLevel?: number; compare?: boolean }>
     | Readonly<{ kind: "spell"; id: number }>;
 
 export interface ElementTooltip {
@@ -109,6 +109,8 @@ export interface ElementEvents {
     ignoreOutside?: boolean;
     /** Explicitly disabling propagation captures native clicks even without an onClick action. */
     propagateClicks?: boolean;
+    /** Set false to block hover on frames behind this surface, independently of clicks. */
+    propagateMotion?: boolean;
     tooltip?: ElementTooltip;
 }
 

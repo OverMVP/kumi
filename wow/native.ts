@@ -20,6 +20,21 @@ type TimerApi = Omit<WoWGlobals["C_Timer"], "NewTimer" | "NewTicker"> & {
     NewTicker(this: void, seconds: number, callback: (this: void, timer: TimerHandle) => void, iterations?: number): TimerHandle;
 };
 
+// The Vanilla group finder exposes these methods on Forever (Interface 16001).
+// They are absent from LFGListInfoDocumentation. Keep the generated calls and
+// their multiple returns intact. None of the additions is required on Retail.
+type FinderCounts = Partial<Record<"TANK" | "HEALER" | "DAMAGER", number | SecretValue<number>>>;
+type FinderLanguageFilter = NonNullable<Parameters<WoWGlobals["C_LFGList"]["Search"]>[3]>;
+interface GroupFinderCatalog {
+    GetAvailableCategories?(this: void): number[] | undefined;
+    GetAvailableActivities?(this: void, categoryID: number, activityGroupID?: number): number[] | undefined;
+    GetAvailableLanguageSearchFilter?(this: void): (keyof FinderLanguageFilter)[] | undefined;
+    GetDefaultLanguageSearchFilter?(this: void): Partial<FinderLanguageFilter> | undefined;
+    GetSearchResultMemberCounts?(this: void, searchResultID: number): FinderCounts | SecretValue<FinderCounts> | undefined;
+    GetSearchResultEncounterInfo?(this: void, searchResultID: number):
+        (string | SecretValue<string>)[] | SecretValue<string[]> | undefined;
+}
+
 interface MerchantApi {
     GetNumJunkItems?(this: void): number;
     IsSellAllJunkEnabled?(this: void): boolean;
@@ -46,10 +61,17 @@ interface LegacyGlobals {
     };
     GetFlyoutInfo?(this: void, flyoutID: number): LuaMultiReturn<[name?: string, description?: string, slots?: number, known?: boolean]>;
     GetFlyoutSlotInfo?(this: void, flyoutID: number, index: number): LuaMultiReturn<[id?: number, override?: number, known?: boolean, name?: string]>;
+    GameTooltip_SuppressAutomaticCompareItem?(this: void, tooltip: object): void;
+    GameTooltip_ShowCompareItem?(this: void, tooltip: object): void;
+    DressUpLink?(this: void, link: string): boolean | void;
+    DressUpItemLink?(this: void, link: string): boolean | void;
+    DressUpTransmogLink?(this: void, link: string): boolean | void;
+    ExtractHyperlinkString?(this: void, link: string): LuaMultiReturn<[type?: string, value?: string, hyperlink?: string]>;
     readonly GameTooltip?: {
         SetOwner(this: object, owner: FrameParent, anchor: string): void;
         GetOwner?(this: object): FrameParent | undefined;
         SetHyperlink?(this: object, link: string): boolean | void;
+        SetUnit?(this: object, unit: string): void;
         SetItemByID(this: object, itemId: number): void;
         SetItemKey?(this: object, itemId: number, itemLevel: number, itemSuffix: number, requiredLevel?: number): boolean | void;
         SetSpellByID(this: object, spellId: number): void;
@@ -95,6 +117,7 @@ interface LegacyGlobals {
     readonly SlashCmdList?: Record<string, (this: void, input: string) => void>;
     readonly TooltipDataProcessor?: {
         readonly AllTypes?: unknown;
+        AddTooltipPreCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown, data: unknown) => void): void;
         AddTooltipPostCall?(this: void, type: unknown, callback: (this: void, tooltip: unknown, data: unknown) => void): void;
     };
     AcceptQuest?(this: void): void;
@@ -102,6 +125,20 @@ interface LegacyGlobals {
     IsQuestCompletable?(this: void): boolean;
     GetNumQuestChoices?(this: void): number;
     GetQuestReward?(this: void, choice: number): void;
+    GetQuestLogSpecialItemInfo?(this: void, questLogIndex: number): LuaMultiReturn<[
+        link?: string, texture?: number | string, count?: number, showWhenComplete?: boolean,
+    ]>;
+    GetAchievementInfo?(this: void, achievementID: number): LuaMultiReturn<[
+        id?: number, name?: string, points?: number, completed?: boolean, month?: number, day?: number,
+        year?: number, description?: string, flags?: number, icon?: number, rewardText?: string,
+        isGuild?: boolean, earnedByMe?: boolean, earnedBy?: string,
+    ]>;
+    GetAchievementNumCriteria?(this: void, achievementID: number): number;
+    GetAchievementCriteriaInfo?(this: void, achievementID: number, criteriaIndex: number): LuaMultiReturn<[
+        text?: string, criteriaType?: number, completed?: boolean, quantity?: number, required?: number,
+        character?: string, flags?: number, assetID?: number, quantityString?: string, criteriaID?: number,
+        eligible?: boolean, duration?: number, elapsed?: number,
+    ]>;
     date?(this: void, format: string, timestamp?: number): string;
     UnitIsInInteractRange?(this: void, unit: string): boolean | SecretValue<boolean>;
     // Forever exposes a fifth parameter for choosing the gamepad version of a cursor.
@@ -203,7 +240,19 @@ interface LegacyGlobals {
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_SpecializationInfo" | "C_Traits" | "C_LFGList" | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
+    // Forever exposes these before the 12.1.7 Retail export. Keep generated signatures when present.
+    readonly C_SpecializationInfo: WoWGlobals["C_SpecializationInfo"] & Omit<{
+        GetCombatConfigIDForSpecGroup?(this: void, groupIndex: number): number | undefined;
+    }, keyof WoWGlobals["C_SpecializationInfo"]>;
+    readonly C_Traits: WoWGlobals["C_Traits"] & Omit<{
+        GetGroupDisplayInfoByTreeID?(this: void, treeID: number): { groupID: number; orderIndex: number }[] | undefined;
+        GetGroupCurrencyInfo?(this: void, configID: number, groupIDs: number[]): {
+            traitNodeGroupID: number;
+            currencyInfos: { spent: number }[];
+        }[] | undefined;
+    }, keyof WoWGlobals["C_Traits"]>;
+    readonly C_LFGList: WoWGlobals["C_LFGList"] & GroupFinderCatalog;
     readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
         GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
     };
@@ -222,6 +271,14 @@ declare const issecretvalue: ((this: void, value: unknown) => boolean) | undefin
 
 /** Direct Lua API. Calls can still be restricted by the client. */
 export const api = _G;
+
+/** @internal FrameXML helpers available only after the model-scene scripts load. */
+export const modelSceneGlobals = _G as typeof _G & {
+    readonly CAMERA_TRANSITION_TYPE_IMMEDIATE?: number;
+    readonly CAMERA_MODIFICATION_TYPE_DISCARD?: number;
+    SetupPlayerForModelScene?(this: void, scene: object, actorName?: string, appearances?: readonly number[],
+        sheatheWeapons?: boolean, autoDress?: boolean, hideWeapons?: boolean, useNativeForm?: boolean): void;
+};
 
 export function isSecret(value: unknown): boolean {
     const check = issecretvalue;

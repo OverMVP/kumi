@@ -1,4 +1,5 @@
 import type { Result } from "../../src/result";
+import { withReactiveScope } from "../../src/reactive-scope";
 import { createRuntime } from "../../src/runtime";
 import { bindValue } from "../../src/bindings";
 import { ref } from "../../src/reactivity";
@@ -6,6 +7,8 @@ import { observeWork } from "../../src/dev-work";
 import { createWorkTrace } from "../../devtools/work";
 import type { WoWEvent } from "../../wow/contract";
 import { createEventDispatcher, type EventDispatcherFrame } from "../../wow/event-dispatcher";
+import { installAppUi } from "../../wow/app-ui";
+import { useEvents } from "../../wow/hooks";
 import { createEvents } from "../../wow/events";
 import { isSecret, type SecretValue } from "../../wow/native";
 import { protect } from "../../wow/protect";
@@ -268,4 +271,45 @@ check(shown === 154 && totals.includes("UNIT_HEALTH|2|2|1|0|1|1|0|0")
     && totals.includes("UNIT_POWER_UPDATE|1|1|0|0|1|1|0|0"), "Deferred work stays with the right input: " + totals);
 watch.dispose();
 observeWork();
+
+declare function noPayload(this: void): void;
+declare function refreshCount(this: void): number;
+loadstring(`
+    local deliveries = 0
+    function noPayload(...)
+        assert(select("#", ...) == 0)
+        deliveries = deliveries + 1
+    end
+    function refreshCount() return deliveries end
+`)();
+
+const addon = runtime.scope();
+installAppUi(runtime, addon, events, {} as Parameters<typeof installAppUi>[3]);
+const screen = addon.fork();
+const secondScreen = addon.fork();
+let other = 0;
+get(withReactiveScope(screen, () => {
+    useEvents(["PLAYER_MONEY", "PLAYER_ENTERING_WORLD", "PLAYER_MONEY"], noPayload);
+    useEvents(["UNIT_NAME_UPDATE", "UNIT_LEVEL"], noPayload, { unit: "player" });
+    useEvents([], noPayload);
+}));
+get(withReactiveScope(secondScreen, () => useEvents(["PLAYER_MONEY"], () => { other++; })));
+emit("PLAYER_ENTERING_WORLD", true, false);
+emit("PLAYER_MONEY");
+emit("UNIT_LEVEL", "target");
+emit("UNIT_NAME_UPDATE", "player");
+check(refreshCount() === 3 && other === 1, "Groups ignore payloads, respect unit options and skip duplicates");
+screen.dispose();
+emit("PLAYER_MONEY");
+emit("UNIT_NAME_UPDATE", "player");
+check(refreshCount() === 3 && other === 2, "Unrelated owners keep their subscriptions");
+const rejected = withReactiveScope(secondScreen, () => useEvents(["PLAYER_DEAD", secureEvent], noPayload));
+check(!rejected.ok && calls("PLAYER_DEAD", "unregister") === 1, "Roll back earlier registrations on rejection");
+emit("PLAYER_DEAD");
+emit("PLAYER_MONEY");
+check(refreshCount() === 3 && other === 3, "A rejected list leaves its siblings active");
+addon.dispose();
+emit("PLAYER_MONEY");
+check(other === 3 && calls("PLAYER_MONEY", "unregister") === 1, "Disposing a parent releases the last group");
+
 print("event dispatcher OK");

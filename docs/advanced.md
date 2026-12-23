@@ -137,6 +137,8 @@ Use `reveal(cast.castGUID)` and `reveal(cast.castBarID)` before comparing identi
 
 Elements also take `tooltip`, `onClickOutside` and `onDismiss`. For these, create an event coordinator with `createElementEventCoordinator` and pass it through the theme's `elementEvents`.
 
+Opaque window backgrounds can block clicks and hover independently. Use `<div propagateClicks={false} propagateMotion={false}>` on the visible surface to prevent the game from showing tooltips behind it. Leave both props unset on decorative layers. A hover handler can opt into forwarding motion with `propagateMotion={true}`. Dialog overlays and menu surfaces capture motion by default.
+
 Native input cleanup can continue after the event coordinator closes. Kumi restores protected frame input through a live scope and waits until combat ends when needed.
 
 ## Scheduling
@@ -146,3 +148,11 @@ Coalesce repeated invalidations with a [frame job](runtime-performance.md#frame-
 ## Verification
 
 Run the [SDK tests](../CONTRIBUTING.md) to check deterministic binding and cleanup. In the client, turn the camera to force a carrier out of range, retarget another unit while casting, then return to the first group. Repeat while entering combat. Verify that only one plate is visible per unit, no action fires on the wrong unit and leaving combat restores any deferred change. A Lua mock cannot establish client-side protection or input behavior.
+
+## Item tooltip comparisons and prices
+
+An item tooltip with `{ kind: "item", id: 13036, compare: false }` asks the client to suppress automatic equipment comparison. Bind `compare` to the comparison modifier to show the equipped item only while the key is held. To share a reactive default across all item tooltips, pass a boolean ref as the second argument of `createNativeTooltipPort(colors, compareItems)`. The explicit item flag takes priority. Omit both for normal client behavior.
+
+Native bag inputs use Blizzard's own tooltip. Use `createBagSlotInputPool(parent, hover, { suppressAutomaticComparison: true })` to keep comparison on the client modifier for the placed buttons. The option uses the tooltip pre-call where available. Other owners and the global comparison setting remain untouched.
+
+A provider registered with `observeBagItemTooltip` can return strings and pairs such as `{ left: "Market", right: price }`. The client aligns the second column with its other prices. Clients without `AddDoubleLine` receive a single line.

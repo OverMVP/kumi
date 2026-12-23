@@ -60,6 +60,7 @@ Code in a feature depends in one direction: `ui/widgets → model → services �
 | --- | --- |
 | Change a text or a rule | `services/` |
 | Add saved state | the feature's store in `model/`, add the field to `persist.pick` |
+| Format a count | Import `formatCount` from `@kumi/utils` and supply the noun forms for the current locale. |
 | Add a control | `src/shared/ui`, then use it in a widget |
 | Add a window page | `src/app/routes/(window)/<name>/page.tsx`, rendering a widget |
 | Add a panel on screen | Register a component from `ui/` in the module's `views`. Use `widgets/` for panels composed of several feature components. |

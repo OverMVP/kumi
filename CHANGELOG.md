@@ -3,6 +3,16 @@
 
 ## Unreleased
 
+## 1.3.0
+
+- Reuse one refresh callback for multiple WoW events with `useEvents`. Check chat access and addon sends with `isChatMessagingLocked` and `isAddonChatRestricted`, and handle upcoming restrictions with `chatRestrictionChange`.
+- Move one player model between preview windows with `createDressingScene`. Bag input pools can handle dress-up clicks through `onPreview`.
+- Control hover independently of clicks with `propagateMotion`. Dialog overlays and popovers now block hover on underlying frames by default.
+- Prepare item tooltip rows before native measurement with `observeItemTooltipRows`. Show two-column prices, opt into equipment comparisons and refresh visible bag annotations on modifier changes with `refreshBagItemTooltip`.
+- Preview auction prices during paging with `readAuctionPricePreview`. Price lookups exclude other item variants and keep individual buyouts separate from available stock.
+- Read FPS, latency and map art layers, split copper amounts and format English and Russian counters with `formatCount`. Cached bag details include item quality when available.
+- Add optional Forever API types for group finder queries, talent groups, unit tooltips, quest items and achievements.
+
 ## 1.2.2
 
 - Compose pooled nameplates with `Nameplates.Root`, `Plate`, `Health`, `Name`, `Cast`, `Auras` and `Custom`. The SDK registers each visual with its driver and waits for the replacement to appear before hiding the stock plate.

@@ -17,6 +17,7 @@ Dependencies go one way: `ui/widgets → model → services → api → @kumi/wo
 
 ## Code
 
+- Use `formatCount` from `@kumi/utils` for integer counters. Keep translated nouns in the addon and reuse the word forms across updates.
 - Follow the [Lua performance rules](config/eslint/README.md). Mark frequent helpers with `/** @hot */` for allocation warnings. Reserve `/** @noalloc */` for functions that must pass local allocation checks. Keep necessary snapshots independent and callbacks stable.
 - Create recurring frame jobs once per scope. Use immutable bag deltas, scoped hooks and independent skin passes. Keep manual per-character archive writes on a separate storage key from store persistence.
 

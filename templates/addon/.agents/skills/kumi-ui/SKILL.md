@@ -9,6 +9,8 @@ Create a recurring `createFrameJob` once per scope, check its Result and schedul
 
 Compose focused JSX components. Use adjacent CSS modules for flow, alignment, gaps, padding, and visual dimensions. Bind settings-driven dimensions through CSS variables. Use CSS insets for overlays within an owned container. Use `-kumi-anchor: top-right -8px 6px` for a parent-relative point. CSS Y grows downwards. Bind configurable points and offsets through CSS variables. Reserve `anchor` for native frame relationships, secure input geometry, and positions driven by the client.
 
+Use `formatCount` from `@kumi/utils` for integer counters. Store translated noun forms once alongside the addon’s labels. Bind the formatted string to the text control.
+
 ## A component (`ui/`)
 
 ```tsx

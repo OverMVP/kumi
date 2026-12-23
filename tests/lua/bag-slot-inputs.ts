@@ -21,6 +21,8 @@ declare function fakeFrame(this: void, level: number, protectedFrame?: boolean):
 declare function fakeProtectButton(this: void, index: number, locked: boolean): void;
 declare function fakeButton(this: void, index: number): FakeButton;
 declare function fakeLockdown(this: void, locked: boolean): void;
+declare function fakeClick(this: void, index: number, button?: string, mode?: string, payload?: boolean): void;
+declare function stockClicks(this: void): number;
 declare function fakeButtonCount(this: void): number;
 declare function fakeHover(this: void, index: number, enter: boolean): void;
 
@@ -46,6 +48,24 @@ loadstring(`
             GetFrameLevel = function(self) return self.level end,
         }
     end
+
+    local current, cursor, clicks
+    clicks = 0
+    function IsModifiedClick(action) return action == current end
+    function GetCursorInfo() if cursor then return "item", 42 end end
+    function stockClicks() return clicks end
+    function fakeClick(index, key, mode, payload)
+        local button = fakeButton(index)
+        current, cursor = mode or "DRESSUP", payload
+        button:OnModifiedClick(key or "LeftButton")
+        current, cursor = nil, false
+    end
+    function builtinClick(self, key)
+        assert(self == fakeButton(9) or self == fakeButton(10))
+        assert(key == "LeftButton" or key == "RightButton")
+        clicks = clicks + 1
+    end
+
     function CreateFrame(kind, name, parent, template, id)
         assert(not locked, "Native ItemButtons may not be created during lockdown")
         local frame = fakeFrame(0)
@@ -65,6 +85,7 @@ loadstring(`
         frame.SetMouseMotionEnabled = function(self, value) self.mouseMotion = value end
         if kind == "ItemButton" then
             assert(template == "ContainerFrameItemButtonTemplate")
+            frame.OnModifiedClick = builtinClick
             frames[#frames + 1] = frame
         end
         return frame
@@ -77,10 +98,26 @@ function check(condition: boolean, message: string) {
     if (!condition) error(message);
 }
 
+loadstring(`
+    Enum = { TooltipDataType = { Item = 0 } }
+    TooltipDataProcessor = { AddTooltipPreCall = function(kind, callback)
+        assert(kind==0 and not beforeItem)
+        beforeItem = callback
+    end }
+    GameTooltip = fakeFrame(5)
+    function GameTooltip:GetOwner() return self.owner end
+    function GameTooltip_SuppressAutomaticCompareItem(tip) tip.suppressed = true end
+    function comparisonSuppressed(owner)
+        GameTooltip.owner = owner
+        GameTooltip.suppressed = false
+        assert(not beforeItem(GameTooltip, {}))
+        return GameTooltip.suppressed
+    end
+`)();
 const hover = ownedArray<string>();
 const pool = createBagSlotInputPool(fakeFrame(5), (bag, slot, entered) => {
     hover.push(String(bag) + ":" + String(slot) + ":" + String(entered));
-});
+}, { suppressAutomaticComparison: true });
 const first = fakeFrame(20);
 const second = fakeFrame(40);
 const warm = pool.warm(2, 2);
@@ -90,6 +127,14 @@ check(prepared.id === 1 && prepared.parent.id === 2 && prepared.parent.alpha ===
 const place = pool.place(2, 1, first, true);
 check(place.ok && place.value && prepared.host === first && prepared.level === 21 && prepared.item && prepared.mouseClick,
     "The native button covers the live slot and follows the mouse-capable frame level");
+loadstring(`
+    assert(comparisonSuppressed(fakeButton(1)))
+    assert(not comparisonSuppressed(fakeButton(2)) and not comparisonSuppressed({}))
+    local other = fakeFrame(5)
+    other.GetOwner = function() return fakeButton(1) end
+    beforeItem(other, {})
+    assert(not other.suppressed)
+`)();
 fakeHover(1, true);
 check(hover[0] === "2:1:true", "Hover reports the physical item button");
 const protect = pool.place(2, 1, first, true, false);
@@ -118,6 +163,7 @@ fakeHover(1, false);
 check(hover.length === 4 && hover[3] === "2:1:false", "Hiding the input clears hover without a duplicate leave");
 check(hidden.ok && hidden.value && !prepared.shown && prepared.host === second, "Unprotected input can be hidden during combat without reanchoring");
 fakeLockdown(false);
+loadstring("assert(not comparisonSuppressed(fakeButton(1)))")();
 const remount = pool.place(2, 1, second, false);
 check(remount.ok && remount.value && !prepared.item && prepared.mouseClick && prepared.host === second,
     "After combat the same native button can be reused as an empty drop target");
@@ -133,4 +179,41 @@ const limited = pool.warm(3, 5, 2);
 check(limited.ok && !limited.value && pool.capacity(3) === 2 && fakeButtonCount() === 5, "A warm budget limits new frames");
 const finish = pool.warm(3, 5, 3);
 check(finish.ok && finish.value && pool.capacity(3) === 5 && fakeButtonCount() === 8, "Later frames finish the same pool");
+const standard = createBagSlotInputPool(fakeFrame(5));
+standard.warm(1, 1);
+standard.place(1, 1, first, true);
+loadstring("assert(not comparisonSuppressed(fakeButton(9)))")();
+let previews = 0;
+const fitting = createBagSlotInputPool(fakeFrame(5), undefined, {
+    onPreview: (bag, slot) => {
+        check(bag === 0 && slot === 1, "Dressing uses physical coordinates");
+        previews++;
+        if (previews === 3) error("Unavailable preview");
+        return previews === 1;
+    },
+});
+fitting.warm(0, 1);
+fitting.place(0, 1, first, true);
+fakeClick(10);
+check(previews === 1 && stockClicks() === 0, "One accepted dress-up click consumes only its stock preview");
+fakeClick(10);
+fakeClick(10);
+check(previews === 3 && stockClicks() === 2, "Decline and errors return to the original button method");
+fakeClick(10, "RightButton");
+fakeClick(10, "LeftButton", "CHATLINK");
+fakeClick(10, "LeftButton", "SPLITSTACK");
+fakeClick(10, "LeftButton", "DRESSUP", true);
+fakeLockdown(true);
+fakeClick(10);
+fakeLockdown(false);
+fitting.place(0, 1, first, false);
+fakeClick(10);
+fitting.place(0, 1, first, true, false);
+fakeClick(10);
+fitting.place(0, 1, first, true);
+fitting.clear();
+fakeClick(10);
+fakeClick(9);
+check(previews === 3 && stockClicks() === 11, "Other modifiers, combat, disabled slots and other pools keep native clicks");
+loadstring("assert(fakeButton(9).OnModifiedClick==builtinClick and not fakeButton(10).OnEnter)")();
 print("bag-slot-inputs: " + checks + " checks passed");

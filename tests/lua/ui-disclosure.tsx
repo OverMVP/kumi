@@ -54,7 +54,8 @@ if (
     locked.props.onDismiss !== undefined ||
     overlay.props.shown !== visible ||
     overlay.props.dismissOn?.outside !== false ||
-    overlay.props.propagateClicks !== false
+    overlay.props.propagateClicks !== false ||
+    overlay.props.propagateMotion !== false
 )
     error("Modal policy");
 const close = overlay.children[0];

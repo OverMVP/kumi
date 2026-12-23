@@ -4,6 +4,8 @@ Start with the [target bar](../README.md#target-health-hud) and [launcher](minim
 
 ## Read client data
 
+Some clients expose quest items and achievement criteria through legacy globals. Check `api.GetQuestLogSpecialItemInfo` before calling it with a **quest log index** obtained from `C_QuestLog.GetLogIndexForQuestID`. The first four returns are the item link, texture, count and whether to show the item after completion. For achievements use the optional `api.GetAchievementInfo`, `api.GetAchievementNumCriteria` and `api.GetAchievementCriteriaInfo` with an achievement ID and one-based criteria indices. Destructure the multiple returns before calling `reveal` on individual fields. Re-read indices when the log changes.
+
 On Forever, `api.C_SkillInfo?.GetSkillLineInfoByID(id)` exposes the trained rank, temporary points and modifier. Read these fields with `reveal`. A missing skill line or unreadable rank leaves the requirement check undecided. See the [Forever skill API](https://wowaddons.gg/forever-api/C_SkillInfo).
 
 Forever can also expose `api.RegionalUniqueNamesEnabled?.()` and `api.Enum?.GameRule`. Check the optional `PvPRuleset`, `RPRuleset` and `HardcoreRuleset` keys before calling `api.C_GameRules?.IsGameRuleActive?.(key)`. Use `reveal` on each result. A missing key or hidden result leaves the rule unknown. A readable `false` means the rule is inactive.
@@ -44,6 +46,40 @@ export function performEmote(emote: string): boolean {
 }
 ```
 
+### Chat access
+
+Call `isChatMessagingLocked()` before reading chat-backed results. It checks the current lockdown and client restrictions for chat, encounters, challenges and PvP matches. Where available, it also detects restrictions while they are activating. Continue to check each native value with `reveal` or `revealTable`.
+
+Pass both arguments of `ADDON_RESTRICTION_STATE_CHANGED` to `chatRestrictionChange(type, state)`. A `block` result means the client is restricting access and cached names should be hidden right away, even if the current getters still report normal access. A `recheck` result means one restriction is ending. Check `isChatMessagingLocked()` on the next frame before reading again because other restrictions can overlap. Unrelated events return `undefined`.
+
+Call `isAddonChatRestricted()` again in an addon send handler. It also checks `addonChatRestrictionsForced`. If the result is true, leave any message in the input for the player. Neither helper sends, queues or retries a message.
+
+```ts
+import { isAddonChatRestricted, isChatMessagingLocked } from "@kumi/wow";
+
+export function canReadListing() {
+    return !isChatMessagingLocked();
+}
+export function canSendWhisper() {
+    return !isAddonChatRestricted();
+}
+```
+
+### Group finder on Forever
+
+On Interface 16001, enumerate category IDs with `api.C_LFGList.GetAvailableCategories?.()` and fetch a category's activities with `GetAvailableActivities?.(categoryID)`. The client may return no activities before `LFG_LIST_AVAILABILITY_UPDATE`. Check for both methods and keep the catalog separate from the current search. A category-wide search passes all eligible activity IDs in the seventh argument. Use a player click to start it.
+
+```ts
+import { api, revealTable, reveal } from "@kumi/wow";
+
+function tankCount(resultID: number) {
+    const counts = revealTable(api.C_LFGList.GetSearchResultMemberCounts?.(resultID));
+    return reveal(counts?.TANK);
+}
+```
+
+Read `GetFilteredSearchResults` after `LFG_LIST_SEARCH_RESULTS_RECEIVED` and handle `LFG_LIST_SEARCH_FAILED`. Another finder shares the result set. Validate the listing again before contacting its leader. Role counts and names from `GetSearchResultEncounterInfo` may be unavailable or restricted. Guard the tables and their fields separately. `GetAvailableLanguageSearchFilter` lists the supported locales and `GetDefaultLanguageSearchFilter` supplies the required ones. Pass an undefined language filter to keep the client default.
+
 ## `api` and `readableApi`
 
 - `api` is the game's global environment with full types for every function, event and enum from the API export. `api.GetMoney()`, `api.C_Container.GetContainerNumSlots(0)`.
@@ -59,6 +95,16 @@ The optional `api.UnitHasIncomingResurrection` signature covers clients that exp
 Destructure multiple return values at the call site. The starter takes the first return of `readableApi.UnitName("player")`. When the realm matters, capture both values with `const [name, realm] = readableApi.UnitName("target")` and handle missing results before formatting.
 
 ## Events
+
+To refresh the same data in response to several events, pass the names and a callback to `useEvents` during setup.
+
+```ts
+import { useEvents } from "@kumi/wow";
+
+useEvents(["UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED"], refreshLayout);
+```
+
+This callback runs without arguments for each delivery. A repeated name in the list registers once. An optional third argument applies the same event options to every name. The group follows its owner's lifetime and releases earlier subscriptions if registration fails. Use `useEvent` for a typed event payload or `tryUseEvent` for an event the client may reject. For one refresh per frame, pass a shared frame job's `schedule` method.
 
 Subscribe with `useEvent` during store or component setup, or use an `@OnEvent` method on a service. See the [greeting store](../templates/addon/src/modules/greeting/model/greeting.store.ts) for player level and money updates. Declaring a subscription in a render callback can create a second listener each time the callback runs.
 
@@ -419,6 +465,30 @@ For an image or texture whose shape changes, bind `maskPath` to an asset path. I
 
 Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the client show whole seconds up to 59, then round up to whole minutes, hours, or days with `M`, `H`, or `D`. For example, 2:59 displays as `3M` and 0:59 displays as `59`. The same format works with `setAuraCountdownFormat` on cooldowns and leaves aura timing with the client.
 
+## Performance, map art and item previews
+
+Register `usePerformanceSource` in the root module’s `stores`. Each consumer supplies a visibility predicate. Visible consumers share a sample per metric per second. Disabled or unavailable readings return `undefined`. Latency uses the world connection and falls back to home.
+
+```ts
+const fps = useFps(() => panel.visible)
+const ping = useMs(() => panel.visible)
+```
+
+`readMapArtLayer(mapID, index, maxTiles)` returns layer dimensions, tile dimensions and texture IDs in display order. It defaults to layer 1 and 64 tiles. Missing, incomplete or oversized layers return `undefined`.
+
+Use `previewItemAppearance(itemID, link, appearanceLink)` on a user click. It prefers the appearance, then the exact link, then the base item. Omit the ID to disable the base fallback. The return value indicates whether the request succeeded. Use `dressingRoomVisible()` to check the native window.
+
+For an embedded player preview, call `createDressingScene(parent)` when the user requests it. The parent must be an unprotected frame outside combat. Check the returned `Result<DressingScene>` before showing the preview. If the scene cannot be created, the regular `previewItemAppearance` path remains available.
+
+- Pass an immutable array of `DressingPiece` entries to `apply`. Use a link with an optional exact appearance and hand, or a `hideSlot` entry. An empty array restores the player's own look. The scene only changes its preview actor.
+- Check the returned `DressingOutcome`. On `pending`, wait for item data before retrying the latest request. A rejected or wrong-race item leaves the last accepted preview in place.
+- The model supports native drag and wheel input. `zoom(steps)` moves the wheel programmatically. `focus(height)` targets a position between the feet and the head. Call `focus()` for the default camera.
+- Use `attach(parent)` to move a live scene to another host. Call `hide()` when closing, then `attach` and `apply` when reopening. Call `dispose()` on owner cleanup. Keep the scene handle and native frames out of saved state.
+
+## Money display
+
+Use `splitMoney(copper)` from the SDK’s `utils/index.ts` to round once and read unsigned gold, silver and copper with a separate `negative` flag. For example, `splitMoney(-10203)` returns one gold, two silver and three copper with `negative` set. Choose separators, padding and icons in the addon.
+
 ## Inventory container reads
 
 `readBagItemLocation(bagID, slot)` reads a transient native location with a readable stack GUID. Compare the GUID again just before using a location. Moving or replacing a stack invalidates a prior selection.
@@ -427,15 +497,19 @@ Use `bindAuraDurationText(button, text, { format: "abbreviated" })` to let the c
 
 Use `readInboxSales()` with an open mailbox on `MAIL_SHOW` and `MAIL_INBOX_UPDATE`. It returns readable seller invoices with attached funds in loaded mail only. Check the result before updating your state. Each row has an item name, quantity, total bid, fee, deposit, payout and remaining days. The client exposes no stable identifier in these fields. Handle repeat observations and recording dates in the addon. This call does not request mail or take gold.
 
+Use `readAuctionPricePreview(itemIDOrKey, limit)` for the first visible prices while more search results arrive. It inspects at most `limit` native rows and excludes owned supply. Preview rows contain no auction ID or authorization flag. They may be incomplete even when empty. Keep them out of persistent price history and purchase decisions.
+
 Use `readAuctionBuyouts(itemID)` after a commodity search update, or pass the item key from an item search update. This reads the client's current results without requesting anything. An incomplete result yields `undefined` and an empty complete result yields an empty array. Check the result before using prices. Rows provide copper per unit, unit counts and the number of offers reported at a level. The latter is a measure of available supply and does not identify distinct sellers across levels.
 
 Read `readLootWindowItems()` synchronously on `LOOT_READY` or `LOOT_OPENED`, before auto-loot clears the window. Each item includes its slot, item ID, link, quantity and optional name. A single readable source provides `source`. The `ambiguous` flag marks multiple or hidden sources. Missing source information alone leaves `source` undefined. Capture is read-only. Confirm actual receipt separately before updating a player's totals.
 
 Use `readLootReceipt(message, lineId, senderGuid)` in `CHAT_MSG_LOOT` with the first, eleventh and twelfth event arguments. It recognizes localized self-loot and pushed item messages, returning the item ID, quantity, optional name and optional line ID. A message from another player or with no matching personal format yields `undefined`. Match the item to an open slot and consume its remaining quantity in your addon's session model.
 
-Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` for the optional keyring. `readCharacterBankBagIds()` returns personal bank indices only when the current interaction allows the bank to be read. Use `readBagItemDetails()` for cached metadata, and request uncached records with `requestBagItemDetails()` before observing `ITEM_DATA_LOAD_RESULT`. Cache these lookups at the inventory model, rather than doing them from a per-frame UI binding.
+Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` for the optional keyring. `readCharacterBankBagIds()` returns personal bank indices only when the current interaction allows the bank to be read. Use `readBagItemDetails()` for cached metadata including optional numeric quality, and request uncached records with `requestBagItemDetails()` before observing `ITEM_DATA_LOAD_RESULT`. Cache these lookups at the inventory model, rather than doing them from a per-frame UI binding.
 
 `createBagSlotInputPool(owner)` keeps one Blizzard item button per physical slot. Prepare capacity with `warm()` outside combat, then `place()` a native hitbox over its JSX host. A prepared button can move during combat when the client reports both the button and its host unprotected. `warm(bagID, size, budget)` can limit the number of new buttons in one frame. `capacity(bagID)` reports how many slots are ready. The template owns normal and modified clicks, drag and drop, and tooltips. Its parent keeps the native art transparent. Pass false for the `actions` argument to disable native clicks while keeping mouse motion. A successful result with false means the caller needs to retry once the slot or layout is available. Keep the visual slot geometry stable during combat, and release borrowed JSX anchors with `hide()` or `clear()`.
+
+Use `createBagSlotInputPool(parent, onHover, { onPreview })` to offer a custom fitting room. The callback receives the live bag ID and slot on the player's dress-up left click. Read the current item before accepting. Only returning `true` consumes the request. A declined or failed preview returns to the template, as do clicks in combat, empty slots, cursor payloads, and other modifiers. Only buttons created by that pool opt in.
 
 `attachStockBagWindow(scope, onOpenChanged)` parks Blizzard's combined and individual bag windows outside combat. Their local visibility continues to drive the stock commands and key bindings. Observe the settled state in the callback and use `setStockBagsOpen(open)` to run a stock command. The returned lease restores the original parents on disable. Retry restoration after combat if it returns false.
 
@@ -538,7 +612,11 @@ Return a `<button>` from the view to supply the layout and artwork. The native b
 
 `visitGameMenuButtons(frame, visit)` reads the active Blizzard button pool on the Game Menu. `observeGameMenuLayout(frame, scope, refresh)` invalidates borrowed styling after native setup, layout and gamepad focus changes. `createGameMenuButtonPaint(scope, refresh)` skins the normal, pressed and disabled three-slice faces through a reversible `NativeWindowSkin`. `readGameMenuButtonHeight(frame)` and `readGameMenuFooterClearance(frame)` give a separate shortcut the stock height and room for the visible gamepad legend. `closeGameMenu(frame)` runs Blizzard's Return to Game handler when the menu is writable and reports whether the visible menu closed. The fallback for clients without that handler uses panel dismissal outside combat only.
 
-`observeBagItemTooltip(scope, lines)` appends local inventory details to writable item tooltips, including during combat. It skips inaccessible item IDs and protected tooltips during lockdown.
+When a modifier changes the annotation, call `refreshBagItemTooltip()` from the scoped modifier listener. The client rebuilds the visible bag tooltip and reruns the providers. The call skips hidden, forbidden, processing and non-bag tooltips. Check the returned Result before using its boolean.
+
+Use `observeItemTooltipRows(scope, frame, prepare)` for a native tooltip skin. Blizzard has populated this frame's item lines, including any Kumi price rows, when `prepare` runs. Apply fonts to newly allocated labels here so the first measurement uses the right font. Let the client call `Show`. The observer checks writability, releases the frame on disposal, and returns `ok(false)` when the client has no item processor. Keep the usual resize hook for other tooltip types.
+
+`observeBagItemTooltip(scope, lines)` appends local inventory details to writable item tooltips, including during combat. The provider receives `(itemId, stackCount?)`. The count is for the hovered bag slot and is omitted for links, hidden values or a slot that now holds another item. It skips inaccessible item IDs and protected tooltips during lockdown.
 
 `readStockButtonRail("micro" | "bags")` snapshots the stock host, direction and visible controls for a custom rail. During Blizzard Edit Mode it returns no rail so the caller can release its geometry. Use `observeStockButtonRail` to refresh on Blizzard layout and state writes and when Edit Mode opens or closes. `fitStockBagRailArt` sizes the existing bag icon and faces through a geometry lease. `isStockRailButtonSelected` reads the stock pushed state for the micro menu. Call `relayoutStockButtonRail` after restoring the native geometry, with your own observer suspended.
 
@@ -616,4 +694,12 @@ The optional `inboxIndex` on a seller invoice refers to its current position in 
 
 `hookSecureNamespace(api.C_AuctionHouse, "SendSearchQuery", onSearch)` listens after a namespaced function call. Install it inside an active scope. The callback receives the original arguments without a receiver. It returns a cancellation handle in a Result. Disposal unsubscribes the listener without overwriting the native function. Check availability first and treat event arguments as potentially restricted values.
 
-For individual auctions, `readAuctionBuyouts` returns the exact `amount` and available `auctionID`. The normalized `price` is rounded for display. A row is `identified` only with readable ownership and matching variant data. Check a fresh result and the exact total before offering a player action. The reader sends no requests and performs no purchases.
+Item search groups individual auctions at the same price. In `readAuctionBuyouts` and `readAuctionPricePreview`, `quantity` is the available stock and `price` is the buyout for one item. For example, 283 items at 1,400 copper each yield `quantity: 283` and `price: 1400`. The complete row gives an `auctionID` and the exact `amount` of 1,400 copper to buy one. Only a commodity order accepts a quantity.
+
+A row is `identified` only with readable ownership and matching variant data. Check a fresh result and the exact total before offering a player action. The reader sends no requests and performs no purchases.
+
+### Forever talent groups
+
+With older Retail exports, `api.C_SpecializationInfo.GetCombatConfigIDForSpecGroup`, `api.C_Traits.GetGroupDisplayInfoByTreeID` and `api.C_Traits.GetGroupCurrencyInfo` are optional. Match currency entries by `traitNodeGroupID` and order the displayed groups by `orderIndex`.
+
+For unit tooltips, use `api.GameTooltip_SetDefaultAnchor` with the hovered frame and call `api.GameTooltip.SetUnit` with its current unit token. Check `GetOwner()` before hiding the tooltip.

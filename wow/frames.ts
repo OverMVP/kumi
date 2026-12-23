@@ -1,5 +1,5 @@
 import type {
-    Cooldown, GameTooltip, LuaMultiReturn, MinimapFrameAPI, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimFlipBookAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
+    Cooldown, FrameAPIModelSceneFrame, GameTooltip, LuaMultiReturn, MinimapFrameAPI, SecretValue, SimpleAnimAPI, SimpleAnimAlphaAPI, SimpleAnimFlipBookAPI, SimpleAnimGroupAPI, SimpleAnimRotationAPI, SimpleAnimScaleAPI,
     SimpleAnimTranslationAPI, SimpleButton, SimpleCheckbox, SimpleEditBox, SimpleFontString, SimpleFrame, SimpleHTML, SimpleMessageFrame,
     SimpleLine, SimpleMaskTexture, SimpleModel, SimpleObject, SimpleRegion, SimpleScriptRegionAPI, SimpleScriptRegionResizingAPI, SimpleScrollFrame, SimpleSlider,
     SimpleStatusBar, SimpleTexture,
@@ -202,12 +202,19 @@ export type BackdropFrame<T extends FrameType = "Frame"> = FrameMap[T] & {
 /** For adapters that restore event subscriptions on a Blizzard-owned frame. */
 export type FrameEventRegistration = Pick<SimpleFrame, "RegisterEvent" | "UnregisterEvent" | "IsEventRegistered">;
 
+declare function CreateFrame(this: void, kind: "ModelScene", name: undefined, parent: FrameParent,
+    template: "PanningModelSceneMixinTemplate"): Frame & FrameAPIModelSceneFrame;
 declare function CreateFrame<T extends FrameType>(
     this: void, kind: T, name?: string, parent?: FrameParent, template?: string, id?: number,
 ): FrameMap[T];
 
 declare function rawget(this: void, table: object, key: object): true | undefined;
 declare function rawset(this: void, table: object, key: object, value: true): void;
+
+/** @internal Keep the required script mixins separate from generic JSX frame types. */
+export function createDressingSceneFrame(this: void, parent: FrameParent) {
+    return CreateFrame("ModelScene", undefined, parent, "PanningModelSceneMixinTemplate");
+}
 
 const secureStateFrames = weakKeys({});
 
