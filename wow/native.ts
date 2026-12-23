@@ -71,6 +71,7 @@ interface LegacyGlobals {
         SetOwner(this: object, owner: FrameParent, anchor: string): void;
         GetOwner?(this: object): FrameParent | undefined;
         SetHyperlink?(this: object, link: string): boolean | void;
+        SetUnit?(this: object, unit: string): void;
         SetItemByID(this: object, itemId: number): void;
         SetItemKey?(this: object, itemId: number, itemLevel: number, itemSuffix: number, requiredLevel?: number): boolean | void;
         SetSpellByID(this: object, spellId: number): void;
@@ -239,7 +240,18 @@ interface LegacyGlobals {
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_LFGList" | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_SpecializationInfo" | "C_Traits" | "C_LFGList" | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
+    // Forever exposes these before the 12.1.7 Retail export. Keep generated signatures when present.
+    readonly C_SpecializationInfo: WoWGlobals["C_SpecializationInfo"] & Omit<{
+        GetCombatConfigIDForSpecGroup?(this: void, groupIndex: number): number | undefined;
+    }, keyof WoWGlobals["C_SpecializationInfo"]>;
+    readonly C_Traits: WoWGlobals["C_Traits"] & Omit<{
+        GetGroupDisplayInfoByTreeID?(this: void, treeID: number): { groupID: number; orderIndex: number }[] | undefined;
+        GetGroupCurrencyInfo?(this: void, configID: number, groupIDs: number[]): {
+            traitNodeGroupID: number;
+            currencyInfos: { spent: number }[];
+        }[] | undefined;
+    }, keyof WoWGlobals["C_Traits"]>;
     readonly C_LFGList: WoWGlobals["C_LFGList"] & GroupFinderCatalog;
     readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
         GetNamePlates(this: void, includeForbidden?: boolean): unknown[];

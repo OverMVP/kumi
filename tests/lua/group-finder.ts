@@ -44,3 +44,19 @@ if (finder.GetAvailableLanguageSearchFilter?.()?.[0] !== "enUS" ||
 loadstring("C_LFGList.GetAvailableActivities = nil")();
 if (finder.GetAvailableActivities?.(2) !== undefined) error("optional catalog");
 print("Group finder catalog, search signature and restricted values ok");
+
+loadstring(`
+C_SpecializationInfo = {GetCombatConfigIDForSpecGroup = function(group) assert(group == 2); return 42 end}
+C_Traits = {
+    GetGroupDisplayInfoByTreeID = function(tree) assert(tree == 4); return {{groupID=6,orderIndex=1}} end,
+    GetGroupCurrencyInfo = function(id, groups)
+        assert(id == 42 and groups[1] == 6)
+        return {{traitNodeGroupID=6,currencyInfos={{spent=31}}}}
+    end
+}
+`)();
+const config = api.C_SpecializationInfo.GetCombatConfigIDForSpecGroup?.(2);
+const tree = api.C_Traits.GetGroupDisplayInfoByTreeID?.(4)?.[0];
+if (config === undefined || !tree) error("active traits");
+const currency = api.C_Traits.GetGroupCurrencyInfo?.(config, [tree.groupID])?.[0];
+if (currency?.currencyInfos[0].spent !== 31) error("spent points");

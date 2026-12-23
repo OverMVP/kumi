@@ -697,3 +697,9 @@ The optional `inboxIndex` on a seller invoice refers to its current position in 
 Item search groups individual auctions at the same price. In `readAuctionBuyouts` and `readAuctionPricePreview`, `quantity` is the available stock and `price` is the buyout for one item. For example, 283 items at 1,400 copper each yield `quantity: 283` and `price: 1400`. The complete row gives an `auctionID` and the exact `amount` of 1,400 copper to buy one. Only a commodity order accepts a quantity.
 
 A row is `identified` only with readable ownership and matching variant data. Check a fresh result and the exact total before offering a player action. The reader sends no requests and performs no purchases.
+
+### Forever talent groups
+
+With older Retail exports, `api.C_SpecializationInfo.GetCombatConfigIDForSpecGroup`, `api.C_Traits.GetGroupDisplayInfoByTreeID` and `api.C_Traits.GetGroupCurrencyInfo` are optional. Match currency entries by `traitNodeGroupID` and order the displayed groups by `orderIndex`.
+
+For unit tooltips, use `api.GameTooltip_SetDefaultAnchor` with the hovered frame and call `api.GameTooltip.SetUnit` with its current unit token. Check `GetOwner()` before hiding the tooltip.
