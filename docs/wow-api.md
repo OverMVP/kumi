@@ -46,6 +46,21 @@ export function performEmote(emote: string): boolean {
 }
 ```
 
+### Group finder on Forever
+
+On Interface 16001, enumerate category IDs with `api.C_LFGList.GetAvailableCategories?.()` and fetch a category's activities with `GetAvailableActivities?.(categoryID)`. The client may return no activities before `LFG_LIST_AVAILABILITY_UPDATE`. Check for both methods and keep the catalog separate from the current search. A category-wide search passes all eligible activity IDs in the seventh argument. Use a player click to start it.
+
+```ts
+import { api, revealTable, reveal } from "@kumi/wow";
+
+function tankCount(resultID: number) {
+    const counts = revealTable(api.C_LFGList.GetSearchResultMemberCounts?.(resultID));
+    return reveal(counts?.TANK);
+}
+```
+
+Read `GetFilteredSearchResults` after `LFG_LIST_SEARCH_RESULTS_RECEIVED` and handle `LFG_LIST_SEARCH_FAILED`. Another finder shares the result set. Validate the listing again before contacting its leader. Role counts and names from `GetSearchResultEncounterInfo` may be unavailable or restricted. Guard the tables and their fields separately. `GetAvailableLanguageSearchFilter` lists the supported locales and `GetDefaultLanguageSearchFilter` supplies the required ones. Pass an undefined language filter to keep the client default.
+
 ## `api` and `readableApi`
 
 - `api` is the game's global environment with full types for every function, event and enum from the API export. `api.GetMoney()`, `api.C_Container.GetContainerNumSlots(0)`.

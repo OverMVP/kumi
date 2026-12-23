@@ -20,6 +20,21 @@ type TimerApi = Omit<WoWGlobals["C_Timer"], "NewTimer" | "NewTicker"> & {
     NewTicker(this: void, seconds: number, callback: (this: void, timer: TimerHandle) => void, iterations?: number): TimerHandle;
 };
 
+// The Vanilla group finder exposes these methods on Forever (Interface 16001).
+// They are absent from LFGListInfoDocumentation. Keep the generated calls and
+// their multiple returns intact. None of the additions is required on Retail.
+type FinderCounts = Partial<Record<"TANK" | "HEALER" | "DAMAGER", number | SecretValue<number>>>;
+type FinderLanguageFilter = NonNullable<Parameters<WoWGlobals["C_LFGList"]["Search"]>[3]>;
+interface GroupFinderCatalog {
+    GetAvailableCategories?(this: void): number[] | undefined;
+    GetAvailableActivities?(this: void, categoryID: number, activityGroupID?: number): number[] | undefined;
+    GetAvailableLanguageSearchFilter?(this: void): (keyof FinderLanguageFilter)[] | undefined;
+    GetDefaultLanguageSearchFilter?(this: void): Partial<FinderLanguageFilter> | undefined;
+    GetSearchResultMemberCounts?(this: void, searchResultID: number): FinderCounts | SecretValue<FinderCounts> | undefined;
+    GetSearchResultEncounterInfo?(this: void, searchResultID: number):
+        (string | SecretValue<string>)[] | SecretValue<string[]> | undefined;
+}
+
 interface MerchantApi {
     GetNumJunkItems?(this: void): number;
     IsSellAllJunkEnabled?(this: void): boolean;
@@ -224,7 +239,8 @@ interface LegacyGlobals {
     geterrorhandler(this: void): (this: void, error: unknown) => void;
 }
 
-declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
+declare const _G: Omit<WoWGlobals, keyof LegacyGlobals | "C_LFGList" | "C_NamePlate" | "C_PartyInfo" | "C_Timer" | "Constants" | "IsInGroup" | "UnitClass"> & LegacyGlobals & {
+    readonly C_LFGList: WoWGlobals["C_LFGList"] & GroupFinderCatalog;
     readonly C_NamePlate: Omit<WoWGlobals["C_NamePlate"], "GetNamePlates"> & {
         GetNamePlates(this: void, includeForbidden?: boolean): unknown[];
     };

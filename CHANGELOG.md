@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Type optional group finder catalog, language, role count and encounter queries on `api.C_LFGList` for Forever.
+
 - Prepare native item tooltip rows after annotations and before the first measurement with `observeItemTooltipRows`.
 
 - Subscribe a shared refresh callback to multiple WoW events with `useEvents` from `@kumi/wow`.
