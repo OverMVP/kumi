@@ -3,24 +3,15 @@
 
 ## Unreleased
 
-- Handle upcoming chat restrictions with `chatRestrictionChange` before reading the next frame.
-- Check access to chat-backed data with `isChatMessagingLocked` and addon sends with `isAddonChatRestricted`.
+## 1.3.0
 
-- Type optional group finder catalog, language, role count and encounter queries on `api.C_LFGList` for Forever.
-
-- Prepare native item tooltip rows after annotations and before the first measurement with `observeItemTooltipRows`.
-
-- Subscribe a shared refresh callback to multiple WoW events with `useEvents` from `@kumi/wow`.
-
-- Offer an optional `onPreview` callback for dress-up clicks on a bag input pool's own item buttons.
-
-- Add an on-demand player fitting scene with native rotation, zoom and outfit preview. Move one actor between unprotected hosts using `createDressingScene`.
-
-- Preview a bounded number of auction prices during paging with `readAuctionPricePreview`. Refresh visible bag annotations on modifier changes with `refreshBagItemTooltip`.
-
-- Share FPS and latency readings, inspect map art layers, preview items in the dressing room, and split copper amounts. Cached bag item details now include quality when available.
-
-- Item tooltips can opt into explicit equipment comparison. Inventory annotations support native left and right columns.
+- Reuse one refresh callback for multiple WoW events with `useEvents`. Check chat access and addon sends with `isChatMessagingLocked` and `isAddonChatRestricted`, and handle upcoming restrictions with `chatRestrictionChange`.
+- Move one player model between preview windows with `createDressingScene`. Bag input pools can handle dress-up clicks through `onPreview`.
+- Control hover independently of clicks with `propagateMotion`. Dialog overlays and popovers now block hover on underlying frames by default.
+- Prepare item tooltip rows before native measurement with `observeItemTooltipRows`. Show two-column prices, opt into equipment comparisons and refresh visible bag annotations on modifier changes with `refreshBagItemTooltip`.
+- Preview auction prices during paging with `readAuctionPricePreview`. Price lookups exclude other item variants and keep individual buyouts separate from available stock.
+- Read FPS, latency and map art layers, split copper amounts and format English and Russian counters with `formatCount`. Cached bag details include item quality when available.
+- Add optional Forever API types for group finder queries, talent groups, unit tooltips, quest items and achievements.
 
 ## 1.2.2
 
