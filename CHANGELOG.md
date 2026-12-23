@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Check access to chat-backed data with `isChatMessagingLocked` and addon sends with `isAddonChatRestricted`.
+
 - Type optional group finder catalog, language, role count and encounter queries on `api.C_LFGList` for Forever.
 
 - Prepare native item tooltip rows after annotations and before the first measurement with `observeItemTooltipRows`.

@@ -46,6 +46,23 @@ export function performEmote(emote: string): boolean {
 }
 ```
 
+### Chat access
+
+Call `isChatMessagingLocked()` before reading chat-backed results. It checks the current lockdown and client restrictions for chat, encounters, challenges and PvP matches. Where available, it also detects restrictions while they are activating. Continue to check each native value with `reveal` or `revealTable`.
+
+Call `isAddonChatRestricted()` again in an addon send handler. It also checks `addonChatRestrictionsForced`. If the result is true, leave any message in the input for the player. Neither helper sends, queues or retries a message.
+
+```ts
+import { isAddonChatRestricted, isChatMessagingLocked } from "@kumi/wow";
+
+export function canReadListing() {
+    return !isChatMessagingLocked();
+}
+export function canSendWhisper() {
+    return !isAddonChatRestricted();
+}
+```
+
 ### Group finder on Forever
 
 On Interface 16001, enumerate category IDs with `api.C_LFGList.GetAvailableCategories?.()` and fetch a category's activities with `GetAvailableActivities?.(categoryID)`. The client may return no activities before `LFG_LIST_AVAILABILITY_UPDATE`. Check for both methods and keep the catalog separate from the current search. A category-wide search passes all eligible activity IDs in the seventh argument. Use a player click to start it.
