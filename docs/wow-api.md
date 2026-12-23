@@ -50,6 +50,8 @@ export function performEmote(emote: string): boolean {
 
 Call `isChatMessagingLocked()` before reading chat-backed results. It checks the current lockdown and client restrictions for chat, encounters, challenges and PvP matches. Where available, it also detects restrictions while they are activating. Continue to check each native value with `reveal` or `revealTable`.
 
+Pass both arguments of `ADDON_RESTRICTION_STATE_CHANGED` to `chatRestrictionChange(type, state)`. A `block` result means the client is restricting access and cached names should be hidden right away, even if the current getters still report normal access. A `recheck` result means one restriction is ending. Check `isChatMessagingLocked()` on the next frame before reading again because other restrictions can overlap. Unrelated events return `undefined`.
+
 Call `isAddonChatRestricted()` again in an addon send handler. It also checks `addonChatRestrictionsForced`. If the result is true, leave any message in the input for the player. Neither helper sends, queues or retries a message.
 
 ```ts

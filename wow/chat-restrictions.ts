@@ -23,6 +23,18 @@ export function isChatMessagingLocked(this: void): boolean {
         || restricted(types.ChallengeMode) || restricted(types.PvPMatch));
 }
 
+/** Read ADDON_RESTRICTION_STATE_CHANGED before getters catch up. Recheck all restrictions after a release. */
+export function chatRestrictionChange(this: void, type: number, state: number): "block" | "recheck" | undefined {
+    const kind = reveal(type);
+    const types = api.Enum?.AddOnRestrictionType;
+    if (kind === undefined) return "block";
+    if (!types || (kind !== types.Chat && kind !== types.Encounter && kind !== types.ChallengeMode && kind !== types.PvPMatch)) {
+        return undefined;
+    }
+    const inactive = api.Enum?.AddOnRestrictionState?.Inactive;
+    return inactive !== undefined && reveal(state) === inactive ? "recheck" : "block";
+}
+
 /** Check lockdown and the forced addon chat restriction immediately before an addon send. */
 export function isAddonChatRestricted(this: void): boolean {
     if (isChatMessagingLocked()) return true;

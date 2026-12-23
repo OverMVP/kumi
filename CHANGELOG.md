@@ -3,6 +3,7 @@
 
 ## Unreleased
 
+- Handle upcoming chat restrictions with `chatRestrictionChange` before reading the next frame.
 - Check access to chat-backed data with `isChatMessagingLocked` and addon sends with `isAddonChatRestricted`.
 
 - Type optional group finder catalog, language, role count and encounter queries on `api.C_LFGList` for Forever.

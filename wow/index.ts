@@ -3,7 +3,7 @@ import { api, isSecret, reveal } from "./native";
 import { cvars } from "./cvars";
 import { frameTiming } from "./frame-timing";
 export { api, isSecret, reveal, revealTable } from "./native";
-export { isAddonChatRestricted, isChatMessagingLocked } from "./chat-restrictions";
+export { chatRestrictionChange, isAddonChatRestricted, isChatMessagingLocked } from "./chat-restrictions";
 export { readableApi } from "./readable-api";
 export { followCursor, hasCursorAction, readCursorAction, readCursorKind, type CursorAction } from "./cursor";
 export type { ReadableSpellCooldown } from "./spell-cooldown";
