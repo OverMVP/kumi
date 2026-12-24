@@ -15,7 +15,7 @@ declare function loadstring(this: void, code: string): (this: void) => void;
 declare const socialSlot: Button;
 declare const bagSlot: Button;
 declare function lockToolbar(this: void, state: boolean): void;
-declare function verifyDocked(this: void, docked: boolean, released?: boolean): void;
+declare function verifyDocked(this: void, docked: boolean, released?: boolean, stockArt?: boolean): void;
 
 loadstring(`
 local combat, frames, clicks = false, {}, 0
@@ -98,7 +98,7 @@ function lockToolbar(value)
         end
     end
 end
-function verifyDocked(docked, released)
+function verifyDocked(docked, released, stockArt)
     local before = clicks
     local function verify(stock,slot,host)
         assert(stock.parent == host and stock.mouse and not slot.mouse, "Native target retains input")
@@ -106,7 +106,7 @@ function verifyDocked(docked, released)
         assert(stock.points[1][2] == (docked and slot or host), "Unexpected native button anchor")
         if docked then assert(stock.level > slot.level, "Input must stay above the artwork") end
         if stock.count then
-            local alpha = docked and 0 or 1
+            local alpha = docked and not stockArt and 0 or 1
             assert(stock.count:GetAlpha() == alpha and stock.border:GetAlpha() == alpha, "Native count and border "..tostring(stock.count:GetAlpha()).."/"..tostring(stock.border:GetAlpha()).." wanted "..alpha)
         end
         if docked then
@@ -115,7 +115,7 @@ function verifyDocked(docked, released)
             stock.hooks.OnLeave(stock)
             assert(not slot.hovered, "Native pointer leave must clear hover")
         end
-        assert(stock:GetAlpha() == (docked and 0 or 1), "Stock art must stay masked through hover and restore on release")
+        assert(stock:GetAlpha() == (docked and not stockArt and 0 or 1), "Stock art must stay masked through hover and restore on release")
         stock.scripts.OnClick(stock)
     end
     verify(SocialsMicroButton,socialSlot,MicroMenu)
@@ -133,7 +133,7 @@ const session = createRuntime(() => () => {}, failure => error(String(failure.re
 });
 const addon = session.scope();
 installAppUi(session, addon, createEvents(() => () => {}), {});
-const owner = addon.fork();
+let owner = addon.fork();
 function drain() {
     for (let i = 0; i < 16 && queued !== undefined; i++) {
         const step = queued;
@@ -141,8 +141,8 @@ function drain() {
     }
     if (queued !== undefined) error("Native layout must settle");
 }
-function mount(stock: typeof MicroMenu.Social, slot: Button) {
-    const button = stock({ view: () => Toolbar.Item({ vertical: false, length: 32, thickness: 32 }) });
+function mount(stock: typeof MicroMenu.Social, slot: Button, stockArt = false) {
+    const button = stockArt ? stock({slot: {width: 32, height: 32}}) : stock({ view: () => Toolbar.Item({ vertical: false, length: 32, thickness: 32 }) });
     const binding = button.props.nativeBinding;
     if (!binding) error("Expected a native button");
     const result = bindStockButton(slot, binding, owner, {
@@ -186,4 +186,12 @@ lockToolbar(false);
 drain();
 verifyDocked(false);
 counts(0, 0);
+owner = addon.fork();
+mount(MicroMenu.Social, socialSlot, true);
+mount(BagsBar.Backpack, bagSlot, true);
+drain();
+verifyDocked(true, false, true);
+owner.dispose();
+drain();
+verifyDocked(false);
 addon.dispose();
