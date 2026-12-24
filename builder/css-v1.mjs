@@ -7,8 +7,8 @@ import { argumentsOf, parseLinearGradient } from "./css-gradients.mjs";
 import { clipShape, rasterGradient } from "./css-raster.mjs";
 import { parseStateDeclaration, parseStyleColor, parseTexturePath, supportsStateProperty } from "./style-states.mjs";
 
-// These are the radii with shipped fill and outline textures.
-export const cssRadii = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
+// Hosts can restrict this range to their own mask library.
+export const cssRadii = Object.freeze(Array.from({ length: 71 }, (_, radius) => radius));
 export const cssFontWeights = Object.freeze([400, 600, 700]);
 
 const sides = ["top", "right", "bottom", "left"];

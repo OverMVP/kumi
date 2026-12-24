@@ -412,6 +412,8 @@ depends on the client and font.
 
 ## Box decorations
 
+The default CSS registry accepts integer `border-radius` values from 0 to 70 px, including live CSS variables. Supply matching masks for the positive radii used by your addon. A custom `radii` registry can restrict or extend the range.
+
 Decorations add no layout space and no input frames. Square outlines support live thickness, offset and tint. The builder bakes rounded outlines, an outer shadow (x, y, optional blur and spread, color) and per-corner masks into stretchable slices. The shadow uses a distance falloff and a transparent interior. These shapes use build-time geometry and live color. Use fixed pixel radii in top-left, top-right, bottom-right, bottom-left order or set individual corners. Per-corner strokes require a uniform border. A border image uses one integer slice for all sides and stretches across the frame. Use a transparent center in the source.
 
 Square fills and `1px` borders use solid paint across the whole box. For wider square borders, the rectangular clip applies to the border bands alone. An authored `mask-image` still applies to the background image.

@@ -158,11 +158,13 @@ test("prepares uniform literal border paint from the final ordered declarations"
 });
 
 test("validates exact registered radii and permits an explicit host registry", () => {
-    assert.deepEqual(cssRadii, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
+    assert.equal(cssRadii.length, 71);
+    const token = single("border-radius", "var(--round, 1px)").styleTokens[0];
+    for (let radius = 0; radius <= 70; radius++) assert.equal(token.values[radius], radius);
     for (const radius of cssRadii) assert.deepEqual(single("border-radius", radius + "px"), { borderRadius: radius });
     assert.deepEqual(single("border-radius", "0"), { borderRadius: 0 });
-    for (const value of ["10px", "50%", "2.5px", "-2px", "2px 4px 2px 4px 2px", "4px / 2px", "inherit"]) {
-        assert.throws(() => single("border-radius", value), /allowed radii: 0px, 1px,.*9px, 11px, 12px/, value);
+    for (const value of ["71px", "50%", "2.5px", "-2px", "2px 4px 2px 4px 2px", "4px / 2px", "inherit"]) {
+        assert.throws(() => single("border-radius", value), /allowed radii: 0px, 1px,.*69px, 70px/, value);
     }
     assert.deepEqual(single("border-radius", "18px", { radii: new Set([0, 18]) }), { borderRadius: 18 });
     assert.throws(() => single("border-radius", "2px", { radii: [0, 18] }), /allowed radii: 0px, 18px/);
@@ -378,7 +380,7 @@ test("checks typed token defaults and restricted calc operands and results", () 
         ["width", "calc(var(--space) * 2px)"], ["width", "calc(var(--space)+2px)"],
         ["width", "calc(5px / 0)"], ["width", "clamp(1px, 30%)"],
         ["width", "var(--missing, #123456)"], ["width", "var(--space)px"], ["color", "calc(var(--ink) + 2)"],
-        ["border-radius", "calc(var(--round) + 0px)"], ["opacity", "calc(var(--number) + .75)"],
+        ["border-radius", "calc(var(--round) + 61px)"], ["opacity", "calc(var(--number) + .75)"],
     ]) assert.throws(() => single(prop, value, options), /Invalid value for/, prop + " " + value);
     for (const [prop, value] of [
         ["width", "var(--missing)"], ["margin", "0 var(--missing)"], ["inset", "calc(var(--missing) + 2px)"],
