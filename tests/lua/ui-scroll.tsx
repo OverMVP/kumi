@@ -1,7 +1,7 @@
 import { createRuntime } from "../../src/runtime";
 import { withReactiveScope } from "../../src/reactive-scope";
 import { createElement, ref, type UIElement } from "@kumi/core";
-import { useCarousel, useVirtualList, useScrollArea, ScrollArea, Carousel } from "kumi/ui";
+import { useCarousel, useRollingRows, useVirtualList, useScrollArea, ScrollArea, Carousel } from "kumi/ui";
 import type { Frame } from "../../wow/frames";
 declare function error(this: void, msg: string): never;
 declare function loadstring(this: void, s: string): (this: void) => void;
@@ -37,6 +37,12 @@ const setup = withReactiveScope(scope, () => {
     const virtual = useVirtualList({
         items: () => { reads++; return data.value; }, enabled: () => visible.value, rowHeight: 20, visibleRows: 3,
     });
+    const rolling = useRollingRows({ items: () => data.value, rowHeight: 20, visibleRows: 3 });
+    rolling.onScroll(40);
+    if (rolling.at(1) !== "b" || rolling.top(1) !== 20 || rolling.at(0) !== "f" || rolling.top(0) !== 100)
+        error("Rolling rows rebound a retained slot");
+    rolling.onScroll(0);
+    if (rolling.at(0) !== "a" || rolling.top(0) !== 0) error("Rolling rows failed on reverse scroll");
     const carousel = useCarousel({
         items: () => data.value,
         selected: () => key.value,

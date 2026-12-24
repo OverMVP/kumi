@@ -606,6 +606,8 @@ function SocialShortcut() {
 }
 ```
 
+Use `<MicroMenu.Social slot={{ width: 28, height: 28 }} />` to fit the stock artwork and hit target into a fixed layout cell. Without a slot or custom view the widget measures the original button. A custom view owns its layout.
+
 `GameMenuFrame`, `MicroMenu`, and `BagsBar` expose their native buttons as JSX components. Use the components in any Kumi layout. Each group also provides a `Root` that accepts the same layout props as a `div`. Import individual buttons such as `GameMenuShop`, `MicroMenuCharacter`, or `BagsBackpack` when you only need one.
 
 Return a `<button>` from the view to supply the layout and artwork. The native button retains its click, drag, tooltip, and client-controlled availability. CSS `:hover`, `:active`, `:disabled`, and `:checked` follow the native button. A button without a `view` uses its native size and artwork. Pass `placement="native"` to fit the artwork to a button already positioned by the client. A component with no available native button stays hidden. To compose another native button, pass a `source` to `NativeButton` with methods to read and, where needed, observe the client control.
@@ -665,6 +667,10 @@ In a nested HUD view, `watch(read, paint, { label: "Portrait" })` and `watchEffe
 `usePopover` provides a stable anchor ref, optional opening guard, automatic dismissal on disable and explicit show, toggle and close operations. Connect `Popover.Trigger` and `Popover.Content` with the same state or pass `bind`, `toggle` and `open` to custom buttons. Use `useSelect` with `Select.Item`, `useDropdownMenu` with `DropdownMenu.Item`, and `Tooltip.Trigger` with a click-through `Tooltip.Content`. The trigger is inside the dismissal boundary by default.
 
 ### Scrolling and carousels
+
+`useKeyedRows(rows, key)` keeps the list stable while key order is unchanged. Read updated values with `read(id)` from the row binding.
+
+`useRollingRows` accepts the same options as `useVirtualList` and recycles physical slots as rows leave the overscan window. Position each row with `top(slot)` and bind its data with `at(slot)`.
 
 `useVirtualList` exposes a bounded set of stable row slots for fixed-height content. Bind `height`, `spacer`, `onScroll` and `at(slot)` to `VirtualList.Viewport`, `Content`, `Spacer` and your own rows. `useScrollArea` measures an existing slot and content. `useCarousel` separates browsing from selection and supports either axis through your layout. Attach `bind` to `Carousel.Root` for the wheel or call `move` directly.
 

@@ -1,3 +1,4 @@
+export { useKeyedRows } from "./keyed-rows";
 export { Nameplates, type NameplatePartSources } from "./nameplates";
 export { useUnit, useUnitHealth, type UnitModel, type UnitHealthSource, type UnitOptions } from "../wow/unit";
 export { useUnitOwnerChange } from "../wow/unit-owner";
@@ -109,6 +110,7 @@ export {
     Carousel,
     useCarousel,
     useVirtualList,
+    useRollingRows,
     type CarouselOptions,
     type VirtualListOptions,
 } from "./scroll";

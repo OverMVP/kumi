@@ -38,6 +38,8 @@ export interface NativeButtonViewProps {
 export interface NativeButtonProps {
     /** The visual button. The original client button continues to receive input. */
     readonly view?: FC<NativeButtonViewProps>;
+    /** Reserve a fixed layout slot for the original artwork when no view is supplied. */
+    readonly slot?: { readonly width: number; readonly height: number };
     /** Fit the view to the stock location when another layout already owns the native button. */
     readonly placement?: "native";
 }
@@ -56,6 +58,7 @@ interface StockButtonBinding {
     readonly source: NativeButtonSource;
     readonly state: ButtonState;
     readonly customArt: boolean;
+    readonly measureStock: boolean;
     readonly placement?: NativeButtonProps["placement"];
 }
 
@@ -85,12 +88,12 @@ declare module "../src/elements" {
 }
 
 /** Place a live WoW button using the layout and CSS of a JSX button. */
-export function NativeButton(this: void, { source, view, placement }: NativeButtonProps & { readonly source: NativeButtonSource }): Element<"button"> {
+export function NativeButton(this: void, { source, view, placement, slot }: NativeButtonProps & { readonly source: NativeButtonSource }): Element<"button"> {
     const state: ButtonState = {
         label: ref(""), disabled: ref(false), selected: ref(false), visible: ref(false), ready: ref(false), width: ref(1), height: ref(1),
     };
     const visual = view === undefined
-        ? createElement("button", { unstyled: true, opacity: 0, width: state.width, height: state.height })
+        ? createElement("button", { unstyled: true, opacity: 0, width: slot?.width ?? state.width, height: slot?.height ?? state.height })
         : view({ label: state.label, disabled: state.disabled, selected: state.selected });
     if (visual.kind !== "button") throw new Error("A native button view must render a <button>");
     const authoredShown = visual.props.shown;
@@ -102,7 +105,7 @@ export function NativeButton(this: void, { source, view, placement }: NativeButt
     });
     return {
         ...visual as OwnedRecord<typeof visual>,
-        props: { ...visual.props as OwnedRecord<typeof visual.props>, shown, nativeBinding: { source, state, customArt: view !== undefined, placement } },
+        props: { ...visual.props as OwnedRecord<typeof visual.props>, shown, nativeBinding: { source, state, customArt: view !== undefined, measureStock: view === undefined && slot === undefined, placement } },
     };
 }
 
@@ -134,7 +137,7 @@ interface ActiveButton {
 /** @internal The visual widget never owns the hit target or writes the stock input scripts. */
 export function bindStockButton(this: void, visual: Button, binding: StockButtonBinding, scope: RuntimeScope,
     paint: ElementStyleInput | undefined, stageInitialLayout?: StageInitialLayout): Failure | undefined {
-    const { source, state, customArt, placement } = binding;
+    const { source, state, customArt, measureStock, placement } = binding;
     const rail = placement === "native" ? undefined : source.layout;
     let active: ActiveButton | undefined;
     let waiting: ButtonClaim | undefined;
@@ -171,7 +174,7 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
             return;
         }
         rectRetries = 0;
-        if (!customArt && !measured) return;
+        if (measureStock && !measured) return;
         const placed = rail === undefined ? skin.place(moved, buttonFill(target)) : rail.place(button, visual, invalidate);
         if (!placed.ok || !placed.value) {
             invalidate();
@@ -267,7 +270,7 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
 
     function refreshVisibility(this: void) {
         const button = active?.button;
-        if (!customArt && canAccessRegion(button)) measure(button);
+        if (measureStock && canAccessRegion(button)) measure(button);
         refreshState();
         placeSoon();
     }
@@ -277,7 +280,7 @@ export function bindStockButton(this: void, visual: Button, binding: StockButton
             const hooked = hookScript(button, script, refreshVisibility, owner);
             if (!hooked.ok) return hooked;
         }
-        if (!customArt) {
+        if (measureStock) {
             const sized = hookScript(button, "OnSizeChanged", refreshVisibility, owner);
             if (!sized.ok) return sized;
         }

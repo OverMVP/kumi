@@ -68,6 +68,8 @@ export { asTexture, canAccessRegion, canWriteRegion, isCombatLocked, isProtected
     setFrameEventListening } from "./frame-access";
 export { readItemId, visitBagItems, visitCollectedToys, visitPlayerSpells } from "./action-catalog";
 export { readInboxSales, type InboxSale } from "./inbox-sales";
+/** Throttle, key availability, dispatch and paging for manual auction searches. */
+export { auctionSearchReady, auctionSearchComplete, auctionKeyReady, sendAuctionSearch, requestAuctionPage } from "./auction-search";
 export { readAuctionBuyouts, readAuctionPricePreview, type AuctionBuyout, type AuctionPricePreview } from "./auction-buyouts";
 export { readLootReceipt, type LootReceipt } from "./loot-receipt";
 export { readLootWindowItems, type LootWindowItem } from "./loot-window";

@@ -1,7 +1,13 @@
-
 # Changelog
 
 ## Unreleased
+
+## 1.4.0
+
+- Keep rows mounted when values change with `useKeyedRows`. Recycle only the slots leaving the visible range with `useRollingRows`.
+- Give a native button a fixed-size `slot` while keeping Blizzard artwork, counters and input handlers.
+- Check auction throttling and item readiness, send manual searches and request more results with five new `@kumi/wow` helpers.
+- Use integer CSS border radii from 0 to 70 px, including live CSS variables. Supply masks for the positive radii your addon uses.
 
 ## 1.3.0
 

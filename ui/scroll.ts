@@ -52,6 +52,22 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
     return { slots, first, height, spacer, onScroll, at };
 }
 
+/** Recycle only the rows leaving the viewport. Anchor each slot at top(slot). */
+export function useRollingRows<T>(options: VirtualListOptions<T>) {
+    const list = useVirtualList(options);
+    function relative(slot: number) {
+        const capacity = list.slots.value.length;
+        return capacity === 0 ? 0 : (slot + capacity - (list.first.value % capacity)) % capacity;
+    }
+    function top(this: void, slot: number) {
+        return list.spacer.value + relative(slot) * Math.max(1, options.rowHeight);
+    }
+    function at(this: void, slot: number) {
+        return list.at(relative(slot));
+    }
+    return { slots: list.slots, height: list.height, onScroll: list.onScroll, top, at };
+}
+
 export interface CarouselOptions<T> {
     items(this: void): readonly T[];
     selected(this: void): string;
