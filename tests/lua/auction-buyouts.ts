@@ -1,3 +1,4 @@
+import { auctionSearchReady, auctionKeyReady, sendAuctionSearch, requestAuctionPage } from "../../wow/auction-search";
 import { readAuctionBuyouts, readAuctionPricePreview } from "../../wow/auction-buyouts";
 import type { WoWEventMap } from "../../wow/contract";
 
@@ -90,3 +91,14 @@ const stillPending = readAuctionBuyouts(oil);
 if (!stillPending.ok || stillPending.value !== undefined) error("No partial item quote");
 loadstring("C_AuctionHouse=nil")();
 if (readAuctionBuyouts(765).ok) error("Missing API");
+
+loadstring(`
+C_AuctionHouse = {}
+C_AuctionHouse.IsThrottledMessageSystemReady = function() return true end
+C_AuctionHouse.MakeItemKey = function(id) return {itemID=id} end
+C_AuctionHouse.SendSearchQuery = function(key) assert(key.itemID==765) end
+C_AuctionHouse.RequestMoreCommoditySearchResults = function(id) return id==765 end
+`)();
+const herb = { id: 765, level: 0, suffix: 0, pet: 0 };
+if (!auctionSearchReady() || !auctionKeyReady(herb) || !sendAuctionSearch(herb)) error("material dispatch");
+if (requestAuctionPage(765) !== "ready" || requestAuctionPage(1) !== "sent") error("material paging");
