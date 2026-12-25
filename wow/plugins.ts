@@ -188,7 +188,7 @@ function needsPluginReload(current: PluginHost): boolean {
     return false;
 }
 
-function setPluginEnabled(id: string, enabled: boolean, reload: SignalRef<boolean>): Result<void> {
+function setPluginEnabled(id: string, enabled: boolean, reload: SignalRef<boolean>, scope?: "account" | "character"): Result<void> {
     const current = host;
     const state = current?.states.get(id);
     if (current === undefined || state === undefined) return fail("Unknown plugin " + id + ". Declare it in kumi.config.ts.");
@@ -196,7 +196,9 @@ function setPluginEnabled(id: string, enabled: boolean, reload: SignalRef<boolea
     const addons = api.C_AddOns;
     const write = enabled ? addons?.EnableAddOn : addons?.DisableAddOn;
     if (typeof write !== "function") return fail("This client cannot change the addon list");
-    const character = current.manifest.pluginState === "character" ? playerName() : undefined;
+    const personal = (scope ?? current.manifest.pluginState) === "character";
+    const character = personal ? playerName() : undefined;
+    if (personal && (character === undefined || character === "")) return fail("Character name is unavailable");
     const written = protect(() => {
         if (character === undefined) write(state.manifest.addon);
         else write(state.manifest.addon, character);
@@ -237,8 +239,8 @@ export const usePlugins = defineStore("kumi/plugins", () => {
     }
 
     /** Turn a plugin on or off in the addon list. Check `reloadRequired` to offer a reload. */
-    function setEnabled(this: void, id: PluginId, enabled: boolean): Result<void> {
-        return setPluginEnabled(id, enabled, reloadRequired);
+    function setEnabled(this: void, id: PluginId, enabled: boolean, scope?: "account" | "character"): Result<void> {
+        return setPluginEnabled(id, enabled, reloadRequired, scope);
     }
 
     function status(this: void, id: PluginId): PluginStatus | undefined {
