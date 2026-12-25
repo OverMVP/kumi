@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.2
+
+- The addon starter review checklist now covers hook placement, type-only files, reusable formatting helpers, boolean names and service ownership across modules. No SDK runtime changes.
+
 ## 1.4.1
 
 - Choose `character` or `account` when calling `usePlugins().setEnabled()`. Omitting the scope keeps the manifest default. Character-only changes now fail safely if the player name is unavailable.
