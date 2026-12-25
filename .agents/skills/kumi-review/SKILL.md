@@ -49,6 +49,8 @@ In session mode, retain project context between review requests. Check the curre
 
 ## Procedure
 
+For addon work, scan the full affected module for misplaced declarations and repeated UI calculations (C6–C8), including files outside the diff.
+
 ### 1. Detect the project and load its rules
 
 1. **Project type.**

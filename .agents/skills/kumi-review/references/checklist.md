@@ -56,6 +56,12 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
 - **C4 One source.** Each constant, default size and SavedVariables name lives in one place. (Case C-13)
 - **C5 Shared code.** `shared/` does not import features or `app/`.
 
+- **C6 Placement.** Scan each affected module for useX functions and arrow declarations outside hooks/ (including stores and JSX). Keep defineStore factories in stores. Check type files and types/ for runtime code. Put shared paths, limits, presets and palettes in <module>.constants.ts or an independent domain constants file. Keep private implementation details local.
+- **C7 Names.** Check boolean variables and reactive hook results for predicate names such as isEmpty, hasTarget and canEdit. Preserve serialized keys and external contracts.
+- **C8 Reuse.** Look for repeated calculations and formatting in JSX and bindings. Check SDK utilities first, then shared/lib and feature lib/. Compare rounding, bounds, zero totals and units before merging helpers.
+
+- **C9 Manifests and dependencies.** Check nested domain folders using the same layer rules. Keep module declarations and public re-exports in manifests. Move store bodies to model/ and feature startup and restore code to lifecycle/. Check that shared services have a single owning provider and importing consumers use DI. Distinguish service exports from TypeScript re-exports of stores.
+
 ## D. WoW API correctness
 
 - **D1 Secret values.**
