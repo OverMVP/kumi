@@ -41,7 +41,7 @@ export type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord } from 
 export { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedReadonlyMap, type OwnedSet } from "./owned-collections";
 export {
     derived, isRef, ref, runUntracked, setupRefKind, shallowRef, type BindingState,
-    type ComputedEquality, type ComputedOptions, type ComputedRef, type Equality, type ReactiveScope,
+    type ComputedEquality, type ComputedOptions, type ComputedRef, type ResultRef, type Equality, type ReactiveScope,
     type ReadonlyRef, type Ref, type RefOptions, type SignalRef, type WatchOptions,
 } from "./reactivity";
 export { computed, computedResult, currentScope, followRef, watch, watchEffect } from "./reactive-scope";

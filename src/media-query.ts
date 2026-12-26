@@ -54,7 +54,7 @@ function captureRead<Value>(initial: Value, select: (this: void, observer: Media
     reads.push((observer, owner) => {
         const source = select(observer);
         value.value = source.value;
-        owner.watch(() => source.value, next => { value.value = next; });
+        owner.watch(source, next => { value.value = next; });
     });
     return value;
 }

@@ -46,7 +46,7 @@ export function useActionBarLayout(this: void, options: ActionBarLayoutOptions) 
 
     function select<Value>(read: (this: void, value: ReturnType<typeof measure>) => Value) {
         return computedResult(() => {
-            const size = geometry.value;
+            const size = geometry.result;
             return size.ok ? ok(read(size.value)) : size;
         });
     }

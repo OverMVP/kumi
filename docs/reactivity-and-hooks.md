@@ -31,16 +31,30 @@ Rebuild, reload and open Home. Press the new button three times. The label shoul
 | Need | Use | Read it as |
 | --- | --- | --- |
 | A writable local value | `ref(initial)` | `count.value` |
-| A cached calculation with several readers | `computed(read)` | Pass the computed directly to JSX. In TypeScript check the result's `ok` field before accessing its value. |
+| A cached calculation with several readers | `computed(read)` | Read `total.value` in code or pass `total` directly to JSX. Use `total.result` for a checked read. |
 | A plain read-only ref that follows a getter | `followRef(read)` | `current.value` contains the plain value. Useful for lists or APIs that require a ref. |
 | An effect tied to a specific change | `watch(source, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
 | An effect that tracks everything it reads | `watchEffect(effect)` | The initial run collects dependencies. A later run can read a different set. |
 
 Import these helpers from `@kumi/state`. Set up computations and subscriptions inside a component, store or a hook called by one. Kumi releases subscriptions with their owner. Keep writes in actions and event handlers. A computed getter should only derive a value.
 
-Pass a ref directly to `watch(count, change)` to observe its `.value` without a getter closure. For a projection or a changing source, pass a getter such as `watch(() => count.value > 0, change)`. Watching a computed ref delivers its full `Result`, including failures.
+Pass a ref directly to `watch(count, change)` to observe its `.value` without a getter closure. For a projection or a changing source, pass a getter such as `watch(() => count.value > 0, change)`. Watching a computed ref now delivers the plain value. Use `watch(() => total.result, change)` when the callback also needs failures.
 
-Use `followRef` when a consumer expects a plain ref and the source is a calculation. The owned effect reads once at setup and follows changes on the reactive queue. Its dependencies stay isolated from the parent. During store hydration it takes an untracked snapshot first and subscribes after hydration. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
+### Reading a computed value
+
+```ts
+const health = ref(75);
+const maximum = ref(100);
+const percent = computed(() => (health.value / maximum.value) * 100);
+const critical = computed(() => percent.value < 30);
+watch(critical, showWarning);
+```
+
+A computed value refreshes on demand. Reading `.value` propagates a failed computation to the surrounding error boundary. Read `.result` instead to handle an error locally. Both paths share the cache. Only a checked read needs a success snapshot. If the getter already returns a `Result<T>`, use `computedResult` to keep that result as the value.
+
+**Migrating from 1.5.0.** Replace checked reads of `computed(...).value` with `.result`. Ordinary formulas and watchers can use the plain value directly. A `computedResult` returns a `ResultRef<T>` and preserves its previous `.value` behavior.
+
+Use `followRef` only when the consumer needs an eager snapshot that changes on the reactive queue. The owned effect reads once at setup and follows changes on the reactive queue. Its dependencies stay isolated from the parent. During store hydration it takes an untracked snapshot first and subscribes after hydration. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
 
 See [the message fade](best-practices.md#share-descriptions-keep-playback-local) for a watcher tied to one signal. A change to the balance should never replay that animation.
 
@@ -76,7 +90,7 @@ Replacing the slots with another `["party1", "party2"]` preserves the old value.
 
 A native prop takes a ref, a computed value or a getter. In a Kumi addon build, a simple scalar expression on a typed binding can read a ref directly.
 
-In the WaveButton example, `disabled={count.value >= LIMIT}` becomes a live binding. Moving the comparison to a plain local variable in setup would take a snapshot. For a simple ref, pass it directly, as in `shown={active}`.
+In the WaveButton example, `disabled={count.value >= LIMIT}` becomes a live binding. Moving the comparison to a plain local variable in setup would take a snapshot. For a simple ref, pass it directly, as in `shown={active}`. Scalar fields on a stable setup store also stay live in these bindings, for example `width={settings.width + 8}`. Ordinary object fields keep their normal evaluation order.
 
 The compiler accepts scalar `opacity`, `shown`, `width`, `height`, `nativeScale`, `fontSize`, `value`, `color`, `src`, `nativeDesaturated`, `disabled`, `checked`, `min` and `max` when the expected type accepts a matching Kumi ref. This includes styled components with a matching `Binding<T>` prop. Use local constant refs or stable parameters, literals, arithmetic, comparisons, boolean operators and conditionals. Plain data objects keep ordinary JavaScript semantics.
 

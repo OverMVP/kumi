@@ -9,4 +9,4 @@ export {
     defineStore, inject, readonly, storeToRefs,
     type SetupStore, type SetupStoreOptions, type SetupStoreRefs, type StoreApi, type StoreFactory, type StoreReadonly,
 } from "./setup-store";
-export type { ComputedRef, SignalRef } from "../src/reactivity";
+export type { ComputedRef, ResultRef, SignalRef } from "../src/reactivity";

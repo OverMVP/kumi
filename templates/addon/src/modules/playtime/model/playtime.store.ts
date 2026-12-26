@@ -9,14 +9,12 @@ export const usePlaytimeStore = defineStore(
         const start = clock.now();
         const now = useNow(1);
         const longest = ref(0);
-        // Inside a setup, computed values hold a Result. Share plain functions between them instead.
-        const elapsed = () => clock.elapsed(start, now.value);
-        const session = computed(elapsed);
-        const best = computed(() => clock.record(longest.value, elapsed()));
+        const session = computed(() => clock.elapsed(start, now.value));
+        const best = computed(() => clock.record(longest.value, session.value));
 
         // Save the record when the player logs out or reloads, not every second.
         useEvent("PLAYER_LOGOUT", () => {
-            longest.value = clock.record(longest.value, elapsed());
+            longest.value = best.value;
         });
 
         return { session, best, longest: readonly(longest) };

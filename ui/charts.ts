@@ -16,7 +16,7 @@ function cached<T>(read: (this: void) => T, fallback: T): ReadonlyRef<T> {
     const source = currentScope()?.computed(read);
     if (!source) return derived(read);
     return derived(() => {
-        const result = source.value;
+        const result = source.result;
         return result.ok ? result.value : fallback;
     });
 }

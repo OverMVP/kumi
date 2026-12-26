@@ -2,7 +2,7 @@ import { automaticBinding } from "./jsx-bindings.mjs";
 
 // Inline `computed(() => value)` in a JSX attribute becomes `derived(() => value)` when the attribute also takes the
 // plain value, which marks it as a binding. A binding reads its value once per update, so the computed's node,
-// versions and Result only cost memory. Shared or externally visible computed values stay intact.
+// versions only cost memory. Shared or externally visible computed values stay intact.
 
 function unwrap(ts, expression) {
     while (expression && ts.isParenthesizedExpression(expression)) expression = expression.expression;
