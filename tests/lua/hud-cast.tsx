@@ -1,5 +1,5 @@
 import { createRuntime } from "../../src/runtime";
-import { withReactiveScope } from "../../src/reactive-scope";
+import { computed, withReactiveScope } from "../../src/reactive-scope";
 import { createElement, ref, type UIElement } from "@kumi/core";
 import { CastBar, useCastBar } from "kumi/ui";
 import { installAppUi } from "../../wow/app-ui";
@@ -283,4 +283,41 @@ pool.dispose();
 loadstring("assert(not feedback)")();
 const closed = protect(() => createUnitCastController(pool, () => "nameplate1"));
 if (closed.ok || !closed.reason.includes("requires an active scope")) error("Cannot reuse a disposed owner");
+// Welcome tears down its preview source before the native child refs detach.
+const preview = runtime.scope();
+let previewReads = 0;
+const binding = withReactiveScope(preview, () => {
+    const display = computed(() => undefined);
+    const visible = computed(() => showTime.value);
+    return useCastBar(
+        { display },
+        {
+            showTime: () => {
+                previewReads++;
+                return visible.value;
+            },
+        },
+    );
+});
+if (!binding.ok) error(binding.reason);
+const gauge = binding.value;
+gauge.time(time);
+const readsWhileMounted = previewReads;
+gauge.time(undefined);
+if (previewReads !== readsWhileMounted) error("Detaching a timer must not read its owner");
+gauge.time(time);
+if (previewReads === readsWhileMounted) error("Rebound timer must read the latest visibility");
+gauge.icon(icon);
+gauge.name(label);
+gauge.latency(latency);
+gauge.result(resultBar);
+const beforeDispose = previewReads;
+const disposed = preview.dispose();
+if (!disposed.ok) error(disposed.reason);
+gauge.time(undefined);
+gauge.name(undefined);
+gauge.icon(undefined);
+gauge.latency(undefined);
+gauge.result(undefined);
+if (previewReads !== beforeDispose) error("Disposed preview read its visibility");
 print("HUD cast parts ok");
