@@ -143,6 +143,8 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
     }
 
     function activeText() {
+        // Ref cleanup may run after the component that owns showTime has been disposed.
+        if (time === undefined) return undefined;
         return options?.showTime?.() === false ? undefined : time;
     }
 
@@ -180,7 +182,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         if (result === value) return;
         if (resultFilled) syncResult();
         result = value;
-        const next = display.value;
+        const next = value === undefined ? painted : display.value;
         if (value === undefined) {
             if (bar !== undefined && next?.kind === "result") paintResult(bar, next);
         } else {
@@ -208,11 +210,11 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         result: bindResult,
         latency: (value?: StatusBar) => {
             latency = value;
-            paintLatency(display.value);
+            if (value !== undefined) paintLatency(display.value);
         },
         name: (value?: FontString) => {
             name = value;
-            paintName(display.value);
+            if (value !== undefined) paintName(display.value);
         },
         time: (value?: FontString) => {
             time = value;
@@ -220,7 +222,7 @@ export function useCastBar(this: void, input: string | UnitModel | CastSource, o
         },
         icon: (value?: Texture) => {
             icon = value;
-            paintIcon(display.value);
+            if (value !== undefined) paintIcon(display.value);
         },
     };
 }
