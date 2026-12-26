@@ -597,6 +597,8 @@ export function isRef(value: unknown): value is ReadonlyRef<unknown> {
     return isReactiveRef(value);
 }
 
+type WatchSource<T> = ReadonlyRef<T> | ((this: void) => T);
+
 /** The reactive part of a scope: what it owns and how it creates values and effects. */
 export interface ReactiveScope {
     /** A cached derived value. Pass a name for diagnostics, or options with a name and an `equals` that decides when a recomputed value is unchanged. */
@@ -606,7 +608,7 @@ export interface ReactiveScope {
     /** @internal An effect owned by the scope alone: no cancel function and no Result on success. A binding passes
      * its state instead of a function, which keeps the binding free of closures. */
     bindEffect(this: void, effect: Job | BindingState): Failure | undefined;
-    watch<T>(this: void, read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
+    watch<T>(this: void, source: WatchSource<T>, change: (this: void, value: T, previous: T | undefined) => void | Failure,
         options?: boolean | WatchOptions<T>): Result<Cancel>;
     onDispose(this: void, stop: Cleanup): Result<(this: void) => boolean>;
     dispose(this: void): Result<void>;
@@ -777,14 +779,14 @@ function disposeScope(scope: Scope): Result<void> {
     return failure;
 }
 
-function scopeWatch<T>(scope: Scope, read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
+function scopeWatch<T>(scope: Scope, source: WatchSource<T>, change: (this: void, value: T, previous: T | undefined) => void | Failure,
     options: boolean | WatchOptions<T> = false): Result<Cancel> {
     const immediate = typeof options === "boolean" ? options : options.immediate;
     const equals = typeof options === "boolean" ? undefined : options.equals;
     let initialized = false;
     let previous: T | undefined;
     const run: Job = () => {
-        const value = read();
+        const value = typeof source === "function" ? source() : source.value;
         if (initialized) {
             if (equals === undefined) {
                 if (value === previous) return;
@@ -881,8 +883,8 @@ export class Scope {
         const bound = boundMethods(this);
         let method = bound.watch;
         if (method === undefined) {
-            method = <T>(read: (this: void) => T, change: (this: void, value: T, previous: T | undefined) => void | Failure,
-                options?: boolean | WatchOptions<T>) => scopeWatch(this, read, change, options);
+            method = <T>(source: WatchSource<T>, change: (this: void, value: T, previous: T | undefined) => void | Failure,
+                options?: boolean | WatchOptions<T>) => scopeWatch(this, source, change, options);
             bound.watch = method;
         }
         return method;

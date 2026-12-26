@@ -1,5 +1,5 @@
 import { createContext } from "./context";
-import { ref, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type RefOptions } from "./reactivity";
+import { ref, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type Ref, type RefOptions } from "./reactivity";
 import { fail, type Result } from "./result";
 import type { RuntimeScope } from "./runtime";
 
@@ -31,7 +31,7 @@ export function computedResult<Value>(read: (this: void) => Result<Value>, optio
 
 /**
  * A ref that holds the current value of a getter and follows it. Unlike `computed`, its value is the plain value and not a
- * `Result`, so a control can bind it directly. The first value is read without tracking, so a component that creates it
+ * `Result`, so a control can bind it directly. The first read belongs to the follower, so a component that creates it
  * while it is set up inside a reactive keyed `.map` does not subscribe that map to what the getter reads.
  *
  * The ref compares by identity. A getter that builds a new array or record on every change notifies its readers each
@@ -40,17 +40,27 @@ export function computedResult<Value>(read: (this: void) => Result<Value>, optio
  */
 export function followRef<Value>(read: (this: void) => Value, options?: RefOptions<Value>): ReadonlyRef<Value> {
     const scope = context.use();
-    const initial = scope === undefined ? undefined : runUntracked(read, scope.protect);
-    const first = initial?.ok === true ? initial.value : read();
-    const value = options === undefined ? ref(first) : ref(first, options);
-    scope?.watchEffect(() => {
-        value.value = read();
-    });
+    if (scope === undefined) return ref(read(), options);
+
+    let value: Ref<Value> | undefined;
+    function update(this: void) {
+        const next = read();
+        if (value === undefined) value = ref(next, options);
+        else value.value = next;
+    }
+    const subscription = scope.watchEffect(update);
+    if (value === undefined) {
+        // Store hydration can defer effects. Supply a snapshot without tracking the parent.
+        const initial = subscription.ok ? runUntracked(read, scope.protect) : subscription;
+        value = ref(initial.ok ? initial.value : read(), options);
+        // A failed first run is detached. Retry if the getter recovered.
+        if (!subscription.ok) scope.watchEffect(update);
+    }
     return value;
 }
 
-export const watch: RuntimeScope["watch"] = (read, change, options) =>
-    context.use()?.watch(read, change, options) ?? missingScope;
+export const watch: RuntimeScope["watch"] = (source, change, options) =>
+    context.use()?.watch(source, change, options) ?? missingScope;
 
 export const watchEffect: RuntimeScope["watchEffect"] = (effect, label) =>
     context.use()?.watchEffect(effect, label) ?? missingScope;

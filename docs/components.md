@@ -161,12 +161,7 @@ const dot = artwork("Dot");
 
 export function CheckButton(props: CheckButtonProps) {
     return (
-        <Checkbox.Root
-            className={styles.root}
-            checked={props.checked}
-            onChange={props.onChange}
-            nodeRef={props.ref}
-        >
+        <Checkbox.Root className={styles.root} checked={props.checked} onChange={props.onChange} nodeRef={props.ref}>
             <Checkbox.Indicator className={styles.dot} checked={props.checked} src={dot} nativePixelSnap={false} />
             <span className={styles.label} value={props.label} />
         </Checkbox.Root>
