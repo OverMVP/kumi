@@ -1,10 +1,19 @@
-/** @internal The native compiler lowers this accessor view to a Lua metatable. */
-export interface StoreAccessor {
-    readonly get: (this: void) => unknown;
-    readonly set?: (this: void, value: unknown) => void;
-    readonly enumerable: true;
-}
+import type { ReadonlyRef, Ref } from "../src/reactivity";
 
-export function createSetupStoreView(fields: Record<string, unknown>, accessors: Record<string, StoreAccessor>): object {
-    return Object.defineProperties(fields, accessors);
+/** @internal The Lua implementation reads the same tables directly via a metatable. */
+export function createSetupStoreView(
+    fields: Record<string, unknown>,
+    refs: Record<string, ReadonlyRef<unknown>>,
+    cells: Record<string, Ref<unknown>>,
+): object {
+    for (const key of Object.keys(refs)) {
+        const source = refs[key];
+        const cell = cells[key];
+        Object.defineProperty(fields, key, {
+            enumerable: true,
+            get: () => source.value,
+            set: cell === undefined ? undefined : next => { cell.value = next; },
+        });
+    }
+    return fields;
 }

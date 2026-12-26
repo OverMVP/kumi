@@ -1,6 +1,6 @@
 import { createModuleContainer } from "../../src/module";
 import { createRuntime } from "../../src/runtime";
-import { Injectable, Module, ModuleType, fail, ok, serviceToken, type Result } from "@kumi/core";
+import { Injectable, Module, ModuleType, derived, fail, ok, serviceToken, type Result } from "@kumi/core";
 import { batch, batchResult, computed, defineStore, inject, readonly, ref, storeToRefs, type StoreStorage } from "@kumi/state";
 import { protect } from "@kumi/wow";
 
@@ -71,9 +71,11 @@ class Clock {
     tick() { this.now += 1; return this.now; }
 }
 
+let originalTotal: ReturnType<typeof ref<number>> | undefined;
 const useCounter = defineStore("counter", () => {
     const clock = inject(Clock);
     const total = ref(0);
+    originalTotal = total;
     const label = ref("new");
     const history = ref<number[]>([]);
     const double = computed(() => total.value * 2);
@@ -81,7 +83,8 @@ const useCounter = defineStore("counter", () => {
         total.value += amount;
         history.value = [...history.value, clock.tick()];
     }
-    return { total: readonly(total), label, history: readonly(history), double, add };
+    const caption = derived(() => label.value + " " + total.value);
+    return { total: readonly(total), label, history: readonly(history), caption: readonly(caption), double, add };
 }, { persist: { pick: ["total", "label", "history"], storage: memoryStorage() } });
 
 const useBadge = defineStore("badge", () => {
@@ -123,11 +126,12 @@ check(counter.total === 4 && counter.label === "restored" && counter.history.len
 check(writes === 0, "Hydration does not write back");
 check(counter.$id === "counter" && badge.read() === "restored:4", "Stores read each other through their use functions");
 
-// 3. Readonly fields reject outside writes but persist through actions.
-throws(() => { (counter as unknown as { total: number }).total = 99; }, "readonly store field", "A readonly field rejects assignment");
+// 3. Readonly is a public type. An action and its readers share the same cell.
 const refs = storeToRefs(counter);
-throws(() => { (refs.total as unknown as { value: number }).value = 1; }, "", "storeToRefs exposes the readonly view, not the source ref");
+check(refs.total === originalTotal, "readonly keeps the original ref");
+check(counter.caption === "restored 4", "A derived getter can be exposed for reading");
 counter.add(3);
+check(refs.total.value === 7 && refs.double.value === 14 && refs.caption.value === "restored 7", "Extracted refs observe action writes");
 check(counter.total === 7 && counter.history[2] === 101 && writes === 2, "Each persisted write from an action saves once per field");
 check(saved.record?.total === 7 && saved.record.history.length === 3, "The storage receives the action's values");
 
@@ -135,7 +139,7 @@ check(saved.record?.total === 7 && saved.record.history.length === 3, "The stora
 const before = writes;
 value(counter.$patch({ label: "patched" }));
 check(writes === before + 1 && counter.label === "patched", "$patch saves its fields in one write");
-check(!counter.$patch({ total: 1 } as never).ok, "$patch rejects readonly fields");
+check(!counter.$patch({ double: 1 } as never).ok, "$patch cannot assign computed fields");
 reject = true;
 const failed = batch(() => { counter.label = "lost"; counter.add(10); });
 reject = false;

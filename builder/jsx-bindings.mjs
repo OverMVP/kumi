@@ -25,10 +25,22 @@ function isMarker(ts, declaration, name, file) {
         && ts.isIdentifier(declaration.name.expression) && declaration.name.expression.text === name && sameFile(ts, declaration, file);
 }
 
+export function isStoreSignal(ts, type) {
+    return type.getProperties().some(property => property.declarations?.some(declaration =>
+        isMarker(ts, declaration, "signalSource", reactivity)));
+}
+
 function isStoreRef(ts, type) {
     return type.getProperties().some(property => property.declarations?.some(declaration =>
         isMarker(ts, declaration, "signalSource", reactivity) || isMarker(ts, declaration, "computedSource", reactivity)
         || isMarker(ts, declaration, "readonlySource", setupStore)));
+}
+
+// The setup shape is also the source of truth for static write checks.
+export function storeSource(ts, checker, type, node) {
+    const shape = type.getProperties().find(property => property.declarations?.some(declaration =>
+        isMarker(ts, declaration, "setupStoreShape", setupStore)));
+    return shape && checker.getTypeOfSymbolAtLocation(shape, node);
 }
 
 const storeFields = new WeakMap();
@@ -40,9 +52,8 @@ export function isStoreField(ts, checker, type, name, node) {
         storeFields.set(type, fields);
     }
     if (fields.has(name)) return fields.get(name);
-    const shape = type.getProperties().find(property => property.declarations?.some(declaration =>
-        isMarker(ts, declaration, "setupStoreShape", setupStore)));
-    const field = shape && checker.getPropertyOfType(checker.getTypeOfSymbolAtLocation(shape, node), name);
+    const source = storeSource(ts, checker, type, node);
+    const field = source && checker.getPropertyOfType(source, name);
     const reactive = !!field && isStoreRef(ts, checker.getTypeOfSymbolAtLocation(field, node));
     fields.set(name, reactive);
     return reactive;

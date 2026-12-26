@@ -54,6 +54,17 @@ A computed value refreshes on demand. Reading `.value` propagates a failed compu
 
 **Migrating from 1.5.0.** Replace checked reads of `computed(...).value` with `.result`. Ordinary formulas and watchers can use the plain value directly. A `computedResult` returns a `ResultRef<T>` and preserves its previous `.value` behavior.
 
+Prefer `computed` for a value derived from other state. When an editable draft needs to reset on a selection change, use a ref and watch the selection.
+
+```ts
+const draft = ref("");
+watch(selected, item => {
+    draft.value = item?.name ?? "";
+}, { immediate: true });
+```
+
+An immediate watch in a setup store can run after hydration. It cannot supply an eager snapshot to code that runs earlier in setup.
+
 Use `followRef` only when the consumer needs an eager snapshot that changes on the reactive queue. The owned effect reads once at setup and follows changes on the reactive queue. Its dependencies stay isolated from the parent. During store hydration it takes an untracked snapshot first and subscribes after hydration. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
 
 See [the message fade](best-practices.md#share-descriptions-keep-playback-local) for a watcher tied to one signal. A change to the balance should never replay that animation.

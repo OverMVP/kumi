@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const tests = join(root, "tests");
 const output = join(root, "build", "native-tests");
 const suite = [
-    "compiler-performance", "compiler-emission", "record-spread", "scalar-records", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
+    "compiler-performance", "compiler-emission", "record-spread", "scalar-records", "result-pairs", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
     "layout-workspace", "sdk-performance", "bag-containers", "saved-variables", "native-window-skin", "animation",
     "css-motion-bench", "style-states", "native-style-states", "color-transition", "css-surfaces", "css-text", "css-tokens", "css-layout",
 ];

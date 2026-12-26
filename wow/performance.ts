@@ -1,5 +1,6 @@
 import { createSharedSource } from "../src/shared-source";
-import { followRef } from "../src/reactive-scope";
+import { watch } from "../src/reactive-scope";
+import { ref } from "../src/reactivity";
 import { defineStore } from "../state/setup-store";
 import { useNow } from "./hooks";
 import { api, reveal } from "./native";
@@ -43,10 +44,14 @@ export const usePerformanceSource = defineStore("kumi/performance", () => ({
 
 type Enabled = (this: void) => boolean;
 
-function useReading(metric: Metric, enabled: Enabled) {
+function useReading(metric: Metric, enabled: Enabled): import("../src/reactivity").ReadonlyRef<number | undefined> {
     const sample = usePerformanceSource().sample(metric);
     const tick = useNow(1, enabled);
-    return followRef(() => (enabled() ? sample(tick.value) : undefined));
+    const reading = ref<number | undefined>(undefined);
+    watch(() => enabled() ? sample(tick.value) : undefined, value => {
+        reading.value = value;
+    }, { immediate: true });
+    return reading;
 }
 
 /** Rounded frames per second while enabled, sampled once per second. */

@@ -41,7 +41,7 @@ The store exposes three kinds of data.
 
 | Declaration | What the caller gets | How it changes |
 | --- | --- | --- |
-| `readonly(count)` | `counter.count`, a number | Only the store holds the writable ref. Call `counter.increment()`. |
+| `readonly(count)` | `counter.count`, a number | The public type allows reads. Call `counter.increment()` to change it. |
 | `alias`, `showTotal` | A string and a boolean | Write a field or use `counter.$patch({ alias: "Pulls", showTotal: true })`. |
 | `label` | A derived string | Kumi recomputes it when a dependency changes. Saving the source fields is enough. |
 
@@ -130,6 +130,12 @@ The starter already configures `addon.savedVariables` in [kumi.config.ts](config
 Setup supplies defaults. Kumi then restores the selected refs before starting the store's deferred watchers and returning the instance. A missing field or a field of an incompatible type keeps its default. For example, an older record with only `count` and `alias` opens with `showTotal` enabled. Validate domain rules such as a nonempty name separately.
 
 ## Handle a failed write
+
+### Read-only fields
+
+Use `readonly(count)` to expose a ref through a read-only public type. An action can always write the original ref. The compiler erases direct calls to the SDK helper. Both `storeToRefs(counter).count` and the action share the same cell, including during hydration. Reading a field does not allocate a wrapper.
+
+This is a static contract. TypeScript rejects direct assignment, replacement of a ref in the bindings table and patches containing visible keys outside the writable set. Lua has no read-only marker for these cells. Keep patches typed and avoid casts or untyped tables that hide keys. Computed fields still have no writable cell.
 
 `$patch` groups writable fields into one batch and returns a `Result`. Check `result.ok` before reporting success. On failure, read `result.reason`. The [counter form](forms.md) passes that result back to the control that initiated the edit.
 
