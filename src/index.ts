@@ -41,13 +41,13 @@ export type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord } from 
 export { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedReadonlyMap, type OwnedSet } from "./owned-collections";
 export {
     isRef, ref, runUntracked, setupRefKind, shallowRef, type BindingState,
-    type ComputedEquality, type ComputedOptions, type ComputedRef, type ResultRef, type Equality, type ReactiveScope,
+    type ComputedEquality, type ComputedOptions, type ComputedRef, type Equality, type ReactiveScope,
     type ReadonlyRef, type Ref, type RefOptions, type SignalRef, type WatchOptions,
 } from "./reactivity";
-export { computed, computedResult, currentScope, watch, watchEffect } from "./reactive-scope";
+export { computed, onErrorCaptured, currentScope, watch, watchEffect } from "./reactive-scope";
 export { installSubscriptions, useActivity, startActivity, type Activity } from "./activity";
 export {
-    chain, direct, fail, fold, formatFailure, map, ok, pipe, type Failure, type Protect, type Result,
+    chain, direct, fail, fold, left, type Either, formatFailure, map, ok, pipe, type Failure, type Protect, type Result,
     type Success,
 } from "./result";
 export { wait } from "./scheduler";

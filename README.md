@@ -38,6 +38,8 @@ Import `Counter` from `../ui/Counter` and place `<Counter />` next to `<Greeting
 - Use `computed` for a value that depends on other state. Pass the ref directly to a binding such as `label={label}`.
 - Use `watch` when a change should run an action. The [greeting card](templates/addon/src/modules/greeting/ui/GreetingCard.tsx) watches the wave count to replay its fade. The [counter example](examples/Counter.tsx) reacts when a limit is reached.
 
+Handle expected refusals with a typed `Either` or `Result`. Use [onErrorCaptured](docs/reactivity-and-hooks.md#expected-failures-and-unexpected-errors) to observe unexpected failures in a view or store.
+
 Create bindings during component or store setup. A [hook](docs/reactivity-and-hooks.md) called from setup shares its lifetime.
 
 ### One wallet across your UI

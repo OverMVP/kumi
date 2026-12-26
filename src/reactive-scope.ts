@@ -1,7 +1,8 @@
 import { createContext } from "./context";
-import { failedComputed, ref, type ResultRef, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type Ref, type RefOptions } from "./reactivity";
+import { registerBoundary, type ErrorCapture } from "./error-capture";
+import { Scope, failedComputed, ref, runUntracked, type ComputedOptions, type ComputedRef, type ReadonlyRef, type Ref, type RefOptions } from "./reactivity";
 import { fail, type Result } from "./result";
-import type { RuntimeScope } from "./runtime";
+import type { HostScope, RuntimeScope } from "./runtime";
 
 const context = createContext<RuntimeScope>();
 const missingScope = fail("Reactive subscriptions require an active scope");
@@ -15,18 +16,20 @@ export function currentScope(): RuntimeScope | undefined {
     return context.use();
 }
 
-function missingComputationScope(operation: "computed" | "computedResult", options?: string | ComputedOptions<never>) {
+/** Handle failures of reactive updates and scheduled work owned by this scope. Return false to stop propagation. */
+export function onErrorCaptured(handler: ErrorCapture): Result<void> {
+    const scope = context.use();
+    return registerBoundary(scope instanceof Scope ? scope : (scope as HostScope | undefined)?.errorOwner, handler);
+}
+
+function missingComputationScope(options?: string | ComputedOptions<never>) {
     const name = typeof options === "string" ? options : options?.name;
-    return name === undefined || name === "" ? missingScope : fail(`${operation} ${name}: ${missingScope.reason}`);
+    return name === undefined || name === "" ? missingScope : fail(`computed ${name}: ${missingScope.reason}`);
 }
 
 /** A cached derived value. Pass a name, or `{ name, equals }` to decide when a recomputed value is unchanged. */
 export function computed<Value>(read: (this: void) => Value, options?: string | ComputedOptions<Value>) {
-    return context.use()?.computed(read, options) ?? failedComputed(missingComputationScope("computed", options as string | ComputedOptions<never> | undefined), true) as ComputedRef<Value>;
-}
-
-export function computedResult<Value>(read: (this: void) => Result<Value>, options?: string | ComputedOptions<Value>) {
-    return context.use()?.computedResult(read, options) ?? failedComputed(missingComputationScope("computedResult", options as string | ComputedOptions<never> | undefined), false) as ResultRef<Value>;
+    return context.use()?.computed(read, options) ?? failedComputed(missingComputationScope(options as string | ComputedOptions<never> | undefined), true) as ComputedRef<Value>;
 }
 
 /**

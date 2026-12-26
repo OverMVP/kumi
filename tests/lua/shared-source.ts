@@ -1,3 +1,4 @@
+import { computedSnapshot } from "../../src/reactivity";
 import { createRuntime } from "../../src/runtime";
 import { withReactiveScope } from "../../src/reactive-scope";
 import { createFrameSource, createSharedComputed, createSharedSource, currentScope, ref, type Lifetime } from "@kumi/core";
@@ -56,7 +57,7 @@ const scaled = setup(owner, () => createSharedComputed((id: number) => { runs++;
 const left = setup(c, () => scaled(7));
 const right = setup(c, () => scaled(7));
 function readBoth(expected: number, count: number) {
-    const one = left.result, two = right.result;
+    const one = computedSnapshot(left), two = computedSnapshot(right);
     assert(one.ok && two.ok && one.value === expected && two.value === expected && runs === count, "One computation per revision");
 }
 readBoth(14, 1);

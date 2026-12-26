@@ -9,6 +9,13 @@ export interface Success<Value> {
     readonly value: Value;
 }
 
+/** Domain failures carry a typed reason. Only runtime failures need diagnostic traces. */
+export type Either<Reason, Value> = Success<Value> | { readonly ok: false; readonly reason: Reason };
+
+export function left<const Reason>(reason: Reason): { readonly ok: false; readonly reason: Reason } {
+    return { ok: false, reason };
+}
+
 export type Result<Value> = Success<Value> | Failure;
 
 const success = { ok: true, value: undefined } as const;

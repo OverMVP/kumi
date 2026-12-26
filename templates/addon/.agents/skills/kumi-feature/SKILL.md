@@ -8,7 +8,7 @@ description: Add a new feature module to a Kumi addon with its api, services, mo
 For repeated events and reactive work, read the [performance rules](../../../config/eslint/README.md). Decide who owns each job, snapshot and subscription. Check that release cancels pending work and a remount gets fresh state. Exercise an unchanged update and a changed update.
 
 1. Pick a short lowercase name, for example `loot`. Create `src/modules/loot/` with the folders you need: `api/`, `services/`, `model/`, `ui/`, `widgets/`.
-2. **api/**: one function per WoW call, returning plain values.
+2. **api/**: adapt native data or client operations when needed. Skip this layer for ready-to-use SDK functions.
 
    ```ts
    // src/modules/loot/api/money.api.ts
@@ -16,7 +16,7 @@ For repeated events and reactive work, read the [performance rules](../../../con
    export function readMoney(): number { return api.GetMoney(); }
    ```
 
-3. **services/**: the logic, as an `@Injectable` class that calls `api/`.
+3. **services/**: the logic, as an `@Injectable` class that owns policy and calls an adapter or public SDK helper. Return typed errors for presentation hooks to translate.
 
    ```ts
    @Injectable()

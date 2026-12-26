@@ -1,3 +1,4 @@
+import { bindingComputed } from "../src/reactivity";
 import type { Element, NativeStyle } from "../src/elements";
 import type { OwnedRecord } from "../src/owned-collections";
 import { ok, type Result } from "../src/result";
@@ -90,7 +91,7 @@ export function includeCssBorderPadding<Props extends Pick<FrameProps, "style">>
     live?: ReadCssStyle, decorativeBorder = false): Props {
     const style = props.style;
     if (decorativeBorder || style?.border === undefined) return props;
-    const adjusted = scope.computedResult(() => padding(style, live), "CSS border padding");
+    const adjusted = bindingComputed(scope, () => padding(style, live), "CSS border padding");
     return { ...props as OwnedRecord<Props>, style: { ...style as OwnedRecord<NativeStyle>, padding: adjusted } };
 }
 

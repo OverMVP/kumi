@@ -1,3 +1,4 @@
+import { runScopedJob } from "./error-capture";
 import type { FrameLimits } from "./frame-scheduler";
 import type { SchedulingPolicy } from "./scheduling";
 import { Scope, adoptChild, boundMethods, ref, type ReactiveScope, type ReadonlyRef } from "./reactivity";
@@ -23,6 +24,7 @@ export interface RuntimeScope extends ReactiveScope {
 }
 
 export interface HostScope extends RuntimeScope {
+    readonly errorOwner?: Scope;
     readonly scheduler: ReturnType<typeof createScheduler>;
 }
 
@@ -35,7 +37,6 @@ type Routine = ReturnType<RuntimeScope["createRoutine"]>;
 export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<RuntimeScope>): RuntimeScope {
     const adapted: HostScope = {
         computed: overrides.computed ?? scope.computed,
-        computedResult: overrides.computedResult ?? scope.computedResult,
         watchEffect: overrides.watchEffect ?? scope.watchEffect,
         bindEffect: overrides.bindEffect ?? scope.bindEffect,
         watch: overrides.watch ?? scope.watch,
@@ -44,6 +45,7 @@ export function scopeWith(this: void, scope: RuntimeScope, overrides: Partial<Ru
         protect: overrides.protect ?? scope.protect,
         isActive: overrides.isActive ?? scope.isActive,
         scheduler: (scope as HostScope).scheduler,
+        errorOwner: scope instanceof Scope ? scope : (scope as HostScope).errorOwner,
         scheduling: overrides.scheduling ?? scope.scheduling,
         fork: overrides.fork ?? scope.fork,
         nextTick: overrides.nextTick ?? scope.nextTick,
@@ -76,7 +78,7 @@ class RuntimeScopeValue extends Scope {
         const bound = boundMethods(this);
         let method = bound.nextTick as RuntimeScope["nextTick"] | undefined;
         if (method === undefined) {
-            method = (job: Job, label?: string) => this.scheduler.nextTick(() => { if (this.stale >= 0) return job(); }, label);
+            method = (job: Job, label?: string) => this.scheduler.nextTick(() => runScopedJob(this, job), label);
             bound.nextTick = method;
         }
         return method;

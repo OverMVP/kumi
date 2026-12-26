@@ -1,3 +1,4 @@
+import { dispatchFailure } from "./error-capture";
 import { devWork } from "./dev-work";
 import type { Cancel, Job, ReactiveTask, Scheduler } from "./scheduler";
 import { devBuild } from "./dev-build";
@@ -22,9 +23,8 @@ export interface SignalRef<T> extends Ref<T> {
     readonly [signalSource]: true;
 }
 
-/** A cached value. Read result when a failure needs an explicit fallback. */
+/** A cached value. Model expected failures explicitly in the getter return type. */
 export interface ComputedRef<T> extends ReadonlyRef<T> {
-    readonly result: Result<T>;
     readonly [computedSource]: "plain";
 }
 
@@ -107,16 +107,16 @@ type ComputedSubscriber = [kind: number, deps: Link | undefined, depsTail: Link 
 
 // First the subscriber links, then the scheduler's fields, then the owning scheduler and the work.
 type EffectNode = [kind: number, deps: Link | undefined, depsTail: Link | undefined, execute: ReactiveTask[3],
-    batch: ReactiveTask[4], cause: ReactiveTask[5], scheduler: Scheduler, effect: Job];
+    batch: ReactiveTask[4], cause: ReactiveTask[5], owner: Scope, effect: Job];
 
 /**
  * A binding: an effect node whose work is a source, an apply function, an equality, an optional validation, the
  * last applied value and an optional target passed to apply. A shared apply function with a target, such as the
- * region it writes, needs no closure per binding. The scheduler slot is filled when a scope owns it; a host may
+ * region it writes, needs no closure per binding. The owner slot is filled when a scope owns it; a host may
  * instead run it as a job.
  */
 export type BindingState = [kind: number, deps: Link | undefined, depsTail: Link | undefined, execute: ReactiveTask[3],
-    batch: ReactiveTask[4], cause: ReactiveTask[5], scheduler: Scheduler | undefined,
+    batch: ReactiveTask[4], cause: ReactiveTask[5], owner: Scope | undefined,
     source: ReadonlyRef<unknown> | ((this: void) => unknown), apply: (this: void, value: never, target: never) => void,
     equals: (this: void, previous: never, current: never) => boolean,
     validate: ((this: void, value: never) => Failure | undefined) | undefined, previous: unknown, target?: unknown];
@@ -477,7 +477,7 @@ function invalidateEffect(node: ReactiveNode, run: boolean) {
     const kind = node[0];
     if (kind === stoppedKind) return;
     if (run && kind < runKind) node[0] = kind + runKind;
-    (node[6] as Scheduler).enqueue(node);
+    (node[6] as Scope).scheduler.enqueue(node);
 }
 
 let currentBinding: BindingState | undefined;
@@ -554,7 +554,8 @@ export function snapshotBinding(this: void, state: BindingState, protect: Protec
 function runEffect(node: ReactiveNode): Failure | undefined {
     const kind = node[0];
     if (kind === stoppedKind) return undefined;
-    const protect = (node[6] as Scheduler).protect;
+    const host = (node[6] as Scope).protect;
+    const protect = host === direct ? protectLocalSetup : host;
     let result: Result<void | Failure>;
     if (kind === bindingKind || kind === getterBindingKind || kind === computedBindingKind) {
         const outer = currentBinding;
@@ -581,13 +582,16 @@ function executeEffect(this: void, task: ReactiveTask): Failure | undefined {
         kind = kind - runKind;
         node[0] = kind;
     }
-    if (run || kind === everyKind || hasChanges(node)) return runEffect(node);
+    if (run || kind === everyKind || hasChanges(node)) {
+        const failure = runEffect(node);
+        if (failure !== undefined) return dispatchFailure(node[6], failure);
+    }
     return undefined;
 }
 
 function stopEffect(node: ReactiveNode) {
     node[0] = stoppedKind;
-    (node[6] as Scheduler).dequeue(node);
+    (node[6] as Scope).scheduler.dequeue(node);
     unlinkAll(node);
 }
 
@@ -644,7 +648,6 @@ type WatchSource<T> = ReadonlyRef<T> | ((this: void) => T);
 export interface ReactiveScope {
     /** A cached derived value. Pass a name for diagnostics, or options with a name and an `equals` that decides when a recomputed value is unchanged. */
     computed<T>(this: void, read: (this: void) => T, options?: string | ComputedOptions<T>): ComputedRef<T>;
-    computedResult<T>(this: void, read: (this: void) => Result<T>, options?: string | ComputedOptions<T>): ResultRef<T>;
     watchEffect(this: void, effect: Job, label?: string): Result<Cancel>;
     /** @internal An effect owned by the scope alone: no cancel function and no Result on success. A binding passes
      * its state instead of a function, which keeps the binding free of closures. */
@@ -671,6 +674,18 @@ export function failedComputed(failure: Failure, plain: boolean): ComputedRef<ne
     return registerRefView(new FailedComputation(failure, plain)) as unknown as ComputedRef<never> | ResultRef<never>;
 }
 
+/** @internal Explicit snapshots for binding adapters and lifecycle tests only. */
+export function computedSnapshot<T>(source: ComputedRef<T>): Result<T> {
+    return (source as unknown as Computed<T>).result;
+}
+
+/** @internal A binding forwards a failure to its owner instead of painting a Result as a value. */
+export function bindingComputed<T>(scope: ReactiveScope, read: (this: void) => Result<T>, options?: string | ComputedOptions<T>): ResultRef<T> {
+    const owner = scope instanceof Scope ? scope : (scope as { errorOwner?: Scope }).errorOwner;
+    if (owner === undefined) return failedComputed(fail("Binding requires a Kumi scope"), false) as ResultRef<T>;
+    return scopeComputed(owner, read, false, options as string | ComputedOptions<unknown> | undefined) as unknown as ResultRef<T>;
+}
+
 const neverEqual: ComputedEquality = () => false;
 
 function scopeComputed(scope: Scope, read: (this: void) => unknown, plain: boolean,
@@ -691,7 +706,7 @@ function scopeComputed(scope: Scope, read: (this: void) => unknown, plain: boole
 }
 
 function scopeWatchEffect(scope: Scope, effect: Job, label?: string): Result<Cancel> {
-    return observe(scope, [effectKind, undefined, undefined, executeEffect, undefined, undefined, scope.scheduler, effect], label);
+    return observe(scope, [effectKind, undefined, undefined, executeEffect, undefined, undefined, scope, effect], label);
 }
 
 function observe(scope: Scope, node: EffectNode | WatchNode, label?: string): Result<Cancel> {
@@ -711,7 +726,8 @@ function observe(scope: Scope, node: EffectNode | WatchNode, label?: string): Re
         stopEffect(node);
         releaseNode(scope, node);
     }
-    const failure = runEffect(node);
+    const initial = runEffect(node);
+    const failure = initial === undefined ? undefined : dispatchFailure(scope, initial);
     if (failure !== undefined) {
         stop();
         return failure;
@@ -725,10 +741,10 @@ function bindScopeEffect(scope: Scope, effect: Job | BindingState): Failure | un
     if (scope.stale < 0) return closed;
     let node: ReactiveNode;
     if (typeof effect === "function") {
-        node = [effectKind, undefined, undefined, executeEffect, undefined, undefined, scope.scheduler, effect];
+        node = [effectKind, undefined, undefined, executeEffect, undefined, undefined, scope, effect];
     } else {
         node = effect;
-        node[6] = scope.scheduler;
+        node[6] = scope;
     }
     own(scope, node);
     const failure = runEffect(node);
@@ -801,6 +817,7 @@ function removeCleanup(scope: Scope, stop: Cleanup): boolean {
 function disposeScope(scope: Scope): Result<void> {
     if (scope.stale < 0) return ok(undefined);
     scope.stale = -1;
+    if (scope.bound !== undefined) scope.bound.boundary = undefined;
     const parent = scope.parent;
     if (parent !== undefined) {
         scope.parent = undefined;
@@ -868,7 +885,7 @@ function scopeWatch<T>(scope: Scope, source: WatchSource<T>, change: (this: void
     const immediate = typeof options === "boolean" ? options : options.immediate === true;
     const equals = typeof options === "boolean" ? undefined : options.equals;
     const kind = equals === false ? everyKind : effectKind;
-    const node: WatchNode = [kind, undefined, undefined, executeEffect, undefined, undefined, scope.scheduler, runWatch,
+    const node: WatchNode = [kind, undefined, undefined, executeEffect, undefined, undefined, scope, runWatch,
         source, change, equals, undefined, immediate];
     return observe(scope, node, typeof options === "boolean" ? undefined : options.label);
 }
@@ -901,17 +918,6 @@ export class Scope {
             method = <T>(read: (this: void) => T, options?: string | ComputedOptions<T>) =>
                 scopeComputed(this, read, true, options as string | ComputedOptions<unknown> | undefined) as unknown as ComputedRef<T>;
             bound.computed = method;
-        }
-        return method;
-    }
-
-    get computedResult(): ReactiveScope["computedResult"] {
-        const bound = boundMethods(this);
-        let method = bound.computedResult;
-        if (method === undefined) {
-            method = <T>(read: (this: void) => Result<T>, options?: string | ComputedOptions<T>) =>
-                scopeComputed(this, read, false, options as string | ComputedOptions<unknown> | undefined) as unknown as ResultRef<T>;
-            bound.computedResult = method;
         }
         return method;
     }

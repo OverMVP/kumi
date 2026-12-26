@@ -153,4 +153,4 @@ A direct call to the SDK's `readonly(ref)` emits only its argument. A renamed im
 
 A private module function with an explicit Kumi `Result<T>` return type can return two Lua values. The first is the success value. The second is nil on success and the original Failure on error. Tests of `.ok` check the second value, so nil and false can both represent success.
 
-The compiler checks all uses in the module together. Direct const bindings may read result fields and forward a narrowed failure. Exported functions, captured results, callbacks, unknown producers and values passed as objects retain the table representation. Keep writing ordinary TypeScript and use `.result` only when you need an explicit failure.
+The compiler checks all uses in the module together. Direct const bindings may read result fields and forward a narrowed failure. Exported functions, captured results, callbacks, unknown producers and values passed as objects retain the table representation. Return an explicit Result from fallible operations.

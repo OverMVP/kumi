@@ -1,3 +1,4 @@
+import { bindingComputed, computedSnapshot } from "../../src/reactivity";
 import { createFrameScheduler, type FrameDriver, type FrameStep } from "../../src/frame-scheduler";
 import { ref } from "../../src/reactivity";
 import { createRuntime } from "../../src/runtime";
@@ -30,7 +31,7 @@ function checkScopeDisposal() {
     const parent = createRuntime(() => () => {}).scope();
     const child = parent.fork();
     const source = child.computed(() => 42);
-    const consumer = parent.computedResult(() => source.result);
+    const consumer = bindingComputed(parent, () => computedSnapshot(source));
     const initial = consumer.result;
     check(initial.ok && initial.value === 42, "A live consumer reads an active child computation");
     check(child.dispose().ok && !consumer.result.ok, "Disposing a child invalidates the parent's cached value");

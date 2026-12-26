@@ -1,3 +1,4 @@
+import { computedSnapshot, bindingComputed } from "../../src/reactivity";
 import { bindValue } from "../../src/bindings";
 import { createElement } from "../../src/elements";
 import { derived, ref, runUntracked, type ComputedRef, type ResultRef } from "../../src/reactivity";
@@ -29,28 +30,28 @@ function testPlainValues() {
     const percent = scope.computed(() => { reads++; return health.value * 2; });
     const low = scope.computed(() => percent.value < 25);
     check(!low.value && percent.value === 80 && reads === 1, "Nested computations share a plain cached value");
-    const previous = percent.result;
-    check(previous === percent.result && value(previous) === 80 && reads === 1, "Checked reads reuse the cache");
+    const previous = computedSnapshot(percent);
+    check(previous === computedSnapshot(percent) && value(previous) === 80 && reads === 1, "Checked reads reuse the cache");
     health.value = 4;
     check(low.value && percent.value === 8 && value(previous) === 80 && reads === 2, "Previous results are snapshots");
     const empty = scope.computed(() => undefined);
-    check(empty.value === undefined && empty.result.ok, "Undefined is a successful value");
+    check(empty.value === undefined && computedSnapshot(empty).ok, "Undefined is a successful value");
     const toggle = scope.computed(() => false);
-    check(toggle.value === false && value(toggle.result) === false, "False is a successful value");
+    check(toggle.value === false && value(computedSnapshot(toggle)) === false, "False is a successful value");
     const broken = ref(true);
     const dependent = scope.computed(() => {
         if (broken.value) error("bad reading");
         return 3;
     });
     const outer = scope.computed(() => dependent.value + 1);
-    check(!outer.result.ok && !protect(() => outer.value).ok, "Propagate a nested failure without stale data");
+    check(!computedSnapshot(outer).ok && !protect(() => outer.value).ok, "Propagate a nested failure without stale data");
     broken.value = false;
-    check(outer.value === 4 && value(outer.result) === 4, "A failed computed reconnects after invalidation");
-    const raw = scope.computedResult(() => broken.value ? fail("bad reading") : ok(8));
+    check(outer.value === 4 && value(computedSnapshot(outer)) === 4, "A failed computed reconnects after invalidation");
+    const raw = bindingComputed(scope, () => broken.value ? fail("bad reading") : ok(8));
     check(value(raw.value) === 8, "computedResult still exposes Result as its value");
     scope.dispose();
-    check(!percent.result.ok && !protect(() => percent.value).ok, "Disposed reads cannot return stale data");
-    check(!scope.computed(() => 1).result.ok, "A closed scope rejects new computations");
+    check(!computedSnapshot(percent).ok && !protect(() => percent.value).ok, "Disposed reads cannot return stale data");
+    check(!computedSnapshot(scope.computed(() => 1)).ok, "A closed scope rejects new computations");
 }
 
 testPlainValues();
@@ -60,7 +61,7 @@ function testDirectWatch() {
     const scope = runtime.scope();
     const bad = scope.computed<number>(() => error("missing data"));
     // A failed initial watch unsubscribes, so the next independent read may recompute.
-    const expected = bad.result;
+    const expected = computedSnapshot(bad);
     const failed = scope.watch(bad, () => error("A failure is not a value"), true);
     check(!failed.ok && failed === expected, "A direct watch preserves the original failure");
     const flag = ref(false);
@@ -114,17 +115,17 @@ function testVersions() {
     const right = ref(10);
     const branch = ref(true);
     const selected = scope.computed(() => branch.value ? left.value : right.value);
-    const hot = scope.computed(() => value(selected.result) > 0);
-    const other = scope.computed(() => value(selected.result) >= 0);
-    const diamond = scope.computed(() => value(hot.result) && value(other.result));
+    const hot = scope.computed(() => value(computedSnapshot(selected)) > 0);
+    const other = scope.computed(() => value(computedSnapshot(selected)) >= 0);
+    const diamond = scope.computed(() => value(computedSnapshot(hot)) && value(computedSnapshot(other)));
     let runs = 0;
     for (let index = 0; index < 100; index++) {
-        value(scope.watchEffect(() => { value(diamond.result); runs++; }));
+        value(scope.watchEffect(() => { value(computedSnapshot(diamond)); runs++; }));
     }
-    const first = diamond.result;
+    const first = computedSnapshot(diamond);
     left.value = 2;
     runtime.frameJobs.step(true);
-    check(runs === 100 && diamond.result === first, "unchanged derived values should keep identity and skip effects");
+    check(runs === 100 && computedSnapshot(diamond) === first, "unchanged derived values should keep identity and skip effects");
     branch.value = false;
     runtime.frameJobs.step(true);
     left.value = -3;
@@ -137,13 +138,13 @@ function testVersions() {
     const pulse = ref(0, { equals: false });
     const forced = scope.computed(() => pulse.value >= 0);
     let deliveries = 0;
-    value(scope.watchEffect(() => { value(forced.result); deliveries++; }));
+    value(scope.watchEffect(() => { value(computedSnapshot(forced)); deliveries++; }));
     pulse.value = 0;
     runtime.frameJobs.step(true);
     check(deliveries === 2, "equals false must force a read through a derived value");
 
     const available = ref(true);
-    const field = scope.computedResult(() => available.value ? ok(5) : fail("absent"));
+    const field = bindingComputed(scope, () => available.value ? ok(5) : fail("absent"));
     let seen: number | undefined;
     value(scope.watchEffect(() => { const read = field.result; seen = read.ok ? read.value : undefined; }));
     available.value = false;
@@ -162,17 +163,17 @@ function testDetachedComputed() {
     const unrelated = ref(0);
     let runs = 0;
     const inner = scope.computed(() => pulse.value >= 0);
-    const outer = scope.computed(() => { runs++; return value(inner.result); });
-    const initial = outer.result;
+    const outer = scope.computed(() => { runs++; return value(computedSnapshot(inner)); });
+    const initial = computedSnapshot(outer);
     unrelated.value++;
-    check(outer.result === initial && runs === 1, "A detached cache skips an unrelated write");
+    check(computedSnapshot(outer) === initial && runs === 1, "A detached cache skips an unrelated write");
     pulse.value = 0;
-    check(outer.result !== initial && value(outer.result) === true && runs === 2,
+    check(computedSnapshot(outer) !== initial && value(computedSnapshot(outer)) === true && runs === 2,
         "A forced version survives two detached computed reads");
 
     pulse.value = -1;
     const observed: boolean[] = [];
-    value(scope.watchEffect(() => { observed.push(value(outer.result)); }));
+    value(scope.watchEffect(() => { observed.push(value(computedSnapshot(outer))); }));
     pulse.value = -1;
     runtime.frameJobs.step(true);
     check(observed.length === 2 && observed[0] === false && observed[1] === false,
@@ -180,13 +181,13 @@ function testDetachedComputed() {
 
     const changed = ref(3);
     const cached = scope.computed(() => changed.value);
-    const cachedBeforeWrites = cached.result;
+    const cachedBeforeWrites = computedSnapshot(cached);
     for (let index = 0; index < 3; index++) {
         unrelated.value++;
-        check(cached.result === cachedBeforeWrites, "Repeated validation preserves the cached result");
+        check(computedSnapshot(cached) === cachedBeforeWrites, "Repeated validation preserves the cached result");
     }
     changed.value = 4;
-    check(value(cached.result) === 4, "An imperative computed still receives dependency changes after repeated validation");
+    check(value(computedSnapshot(cached)) === 4, "An imperative computed still receives dependency changes after repeated validation");
 
     const source = ref(0);
     const duringRead = scope.computed(() => {
@@ -194,13 +195,13 @@ function testDetachedComputed() {
         if (current === 0) source.value = 1;
         return current;
     });
-    check(value(duringRead.result) === 0 && value(duringRead.result) === 1,
+    check(value(computedSnapshot(duringRead)) === 0 && value(computedSnapshot(duringRead)) === 1,
         "A write during detached evaluation invalidates the sampled epoch");
 
     const recurse = ref(true);
     let right: ResultRef<number> | undefined;
-    const left = scope.computedResult(() => recurse.value && right !== undefined ? right.result : ok(8));
-    right = scope.computedResult(() => left.result);
+    const left = bindingComputed(scope, () => recurse.value && right !== undefined ? right.result : ok(8));
+    right = bindingComputed(scope, () => left.result);
     const cycle = left.result;
     check(!cycle.ok && cycle.reason.includes("Circular computed dependency"), "Read-on-demand computeds detect a cycle");
     recurse.value = false;
@@ -208,11 +209,11 @@ function testDetachedComputed() {
 
     let fallbackRight: ResultRef<number> | undefined;
     let firstFallback = true;
-    const fallbackLeft = scope.computedResult(() => {
+    const fallbackLeft = bindingComputed(scope, () => {
         const other = fallbackRight?.result;
         return ok(other?.ok ? other.value + 1 : 0);
     });
-    fallbackRight = scope.computedResult(() => {
+    fallbackRight = bindingComputed(scope, () => {
         if (firstFallback) {
             firstFallback = false;
             unrelated.value = 11;
@@ -225,7 +226,7 @@ function testDetachedComputed() {
     unrelated.value++;
     check(value(fallbackRight.result) === 0, "An unrelated epoch does not resample a cycle fallback");
 
-    const failing = scope.computedResult(() => {
+    const failing = bindingComputed(scope, () => {
         unrelated.value = 13;
         return fail("expected failure");
     });
@@ -233,11 +234,11 @@ function testDetachedComputed() {
     check(!firstFailure.ok && failing.result === firstFailure, "An unrelated write in a failed read leaves the cached failure intact");
 
     let untrackedRight: ResultRef<number> | undefined;
-    const untrackedLeft = scope.computedResult(() => {
+    const untrackedLeft = bindingComputed(scope, () => {
         const other = runUntracked(() => untrackedRight?.result, scope.protect);
         return ok(other.ok && other.value?.ok ? other.value.value + 1 : 0);
     });
-    untrackedRight = scope.computedResult(() => {
+    untrackedRight = bindingComputed(scope, () => {
         const other = untrackedLeft.result;
         return ok(other.ok ? other.value + 1 : 0);
     });
@@ -247,11 +248,11 @@ function testDetachedComputed() {
 
     const joinCycle = ref(false);
     let derivedRight: ResultRef<number> | undefined;
-    const derivedLeft = scope.computedResult(() => {
+    const derivedLeft = bindingComputed(scope, () => {
         if (!joinCycle.value || derivedRight === undefined) return ok(0);
         return ok(value(derivedRight.result) + 1);
     });
-    derivedRight = scope.computedResult(() => ok(value(derivedLeft.result) + 1));
+    derivedRight = bindingComputed(scope, () => ok(value(derivedLeft.result) + 1));
     check(value(derivedRight.result) === 1, "A branch can leave a cached dependency before forming a cycle");
     joinCycle.value = true;
     check(value(derivedLeft.result) === 2, "A closing version check can reuse the previous cached value");
@@ -260,7 +261,7 @@ function testDetachedComputed() {
 
     const otherScope = runtime.scope();
     const disposable = otherScope.computed(() => true);
-    const consumer = scope.computedResult(() => disposable.result);
+    const consumer = bindingComputed(scope, () => computedSnapshot(disposable));
     check(value(consumer.result), "A detached dependency can cross scope boundaries");
     value(otherScope.dispose());
     check(!consumer.result.ok, "Disposal invalidates a detached consumer");
@@ -268,7 +269,7 @@ function testDetachedComputed() {
     const branch = ref(true);
     let childReads = 0;
     const child = scope.computed(() => { childReads++; return source.value; });
-    const select = scope.computedResult(() => branch.value ? child.result : ok(-1));
+    const select = bindingComputed(scope, () => branch.value ? computedSnapshot(child) : ok(-1));
     check(value(select.result) === 1 && childReads === 1, "A detached branch caches its first read");
     pulse.value = -1;
     branch.value = false;
@@ -284,13 +285,13 @@ function testDetachedComputed() {
             first = false;
             unrelated.value = 9;
             value(scope.watchEffect(() => {
-                const current = memo?.result;
+                const current = memo === undefined ? undefined : computedSnapshot(memo);
                 if (current?.ok) delivered = current.value;
             }));
         }
         return sampled;
     });
-    check(value(memo.result) === 2, "A computed can become observed during its first read");
+    check(value(computedSnapshot(memo)) === 2, "A computed can become observed during its first read");
     source.value = 3;
     runtime.frameJobs.step(true);
     check(delivered === 3, "A stale promotion does not swallow the first observed invalidation");
@@ -304,15 +305,15 @@ function testUnobservedAfterLastSubscriber() {
     let reads = 0;
     const doubled = scope.computed(() => { reads++; return source.value * 2; });
     const seen: number[] = [];
-    const stop = value(scope.watchEffect(() => { seen.push(value(doubled.result)); }));
+    const stop = value(scope.watchEffect(() => { seen.push(value(computedSnapshot(doubled))); }));
     source.value = 2;
     runtime.frameJobs.step(true);
     check(seen.length === 2 && seen[1] === 4 && reads === 2, "An observed computed updates its effect");
     stop();
     source.value = 3;
-    check(value(doubled.result) === 6 && reads === 3, "A computed left by its last subscriber refreshes on read");
-    check(value(doubled.result) === 6 && reads === 3, "A detached computed caches between writes");
-    value(scope.watchEffect(() => { seen.push(value(doubled.result)); }));
+    check(value(computedSnapshot(doubled)) === 6 && reads === 3, "A computed left by its last subscriber refreshes on read");
+    check(value(computedSnapshot(doubled)) === 6 && reads === 3, "A detached computed caches between writes");
+    value(scope.watchEffect(() => { seen.push(value(computedSnapshot(doubled))); }));
     source.value = 4;
     runtime.frameJobs.step(true);
     check(seen[seen.length - 1] === 8, "A computed observed again receives invalidations");
@@ -321,7 +322,7 @@ function testUnobservedAfterLastSubscriber() {
     const attach = () => {
         const owner = runtime.scope();
         const cell = owner.computed(() => source.value);
-        value(owner.watchEffect(() => { cell.result; }))();
+        value(owner.watchEffect(() => { computedSnapshot(cell); }))();
         retained.computed = cell;
     };
     attach();
@@ -384,12 +385,12 @@ function testFailedComparison() {
     const scope = runtime.scope();
     const source = ref(1);
     const memo = scope.computed(() => source.value);
-    check(value(memo.result) === 1, "initial read does not compare");
+    check(value(computedSnapshot(memo)) === 1, "initial read does not compare");
     source.value = 2;
-    const failed = memo.result;
+    const failed = computedSnapshot(memo);
     check(!failed.ok && failed.reason.includes("comparison failed"), "comparison fails inside the result boundary");
     source.value = 3;
-    check(value(memo.result) === 3, "the memo recovers after a failed comparison");
+    check(value(computedSnapshot(memo)) === 3, "the memo recovers after a failed comparison");
     value(scope.dispose());
 }
 

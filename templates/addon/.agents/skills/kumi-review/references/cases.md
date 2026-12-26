@@ -6,7 +6,7 @@ These examples come from SDK and addon reviews. Check that the same conditions e
 | --- | --- | --- | --- | --- |
 | C-01 | Styles | The chat HUD and its CSS held about twenty inline hex colors. | Themeable colors come from the project's theme tokens. | H1 |
 | C-02 | Reactivity | Every settings change, including each key typed in the chat filter, laid Blizzard's chat frames out again. | Watch only the slice of settings the native layout uses, with an `equals` comparator. | G3 |
-| C-03 | Stores | A projection still checked `.value.ok` after the switch to plain computed reads. | Read `.value` for a formula, `.result` for a checked read. Use `computedResult` for a getter returning a `Result`. | G2 |
+| C-03 | Stores | A projection still checked `.value.ok` after the switch to plain computed reads. | Read `.value` for a formula. Narrow only an explicit Result or Either returned by the operation. | G2 |
 | C-04 | Compiler | One factory with many nested helpers captured 62 upvalues. `kumi check` was green and the build failed with "captures more than 60 upvalues". | Run the build in every review. Split factories into module-level functions or files. | F4, A1, I2 |
 | C-05 | Hooks | Edit box focus hooks were installed without a scope. | `hookScript(frame, script, handler, scope)`, once per frame, with a watched set. | D6 |
 | C-06 | Lua arrays | A tab caption list could hold `undefined`, which is a hole in a Lua array. | Use `false` for an empty slot. | F2 |

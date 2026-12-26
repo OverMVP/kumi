@@ -1,3 +1,4 @@
+import { bindingComputed } from "../src/reactivity";
 import { isBindingRef } from "../src/bindings";
 import type { Binding, NativeStyle } from "../src/elements";
 import { relativeLength, resolveLayoutLength, type LayoutLength } from "../src/layout-length";
@@ -25,7 +26,7 @@ export function mayUsePercentage(this: void, value: Size | Limit): boolean {
 function bindSize(scope: RuntimeScope, size: Size, minimum: Limit, maximum: Limit,
     basis?: Basis, image = false, insets?: Insets): Size {
     if (size === undefined && insets === undefined || !image && minimum === undefined && maximum === undefined && basis === undefined) return size;
-    return scope.computedResult(() => {
+    return bindingComputed(scope, () => {
         const requested = readLayoutValue(size);
         if (!requested.ok) return requested;
         if (image && typeof requested.value === "number" && (!Number.isFinite(requested.value) || requested.value <= 0)) {
@@ -66,7 +67,7 @@ function readImageLimits(style: Style, width?: number, height?: number): Result<
 function fromRatio(scope: RuntimeScope, source: Size, ratio: NonNullable<Style["aspectRatio"]>, horizontal: boolean): Size {
     if (typeof source === "number" && typeof ratio === "number" && !isSecret(source) && !isSecret(ratio)
         && Number.isFinite(ratio) && ratio > 0) return horizontal ? source * ratio : source / ratio;
-    return scope.computedResult<number | "auto">(() => {
+    return bindingComputed<number | "auto">(scope, () => {
         const extent = readLayoutValue(source);
         if (!extent.ok) return extent;
         const factor = readLayoutValue(ratio);

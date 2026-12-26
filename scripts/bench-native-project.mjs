@@ -1335,9 +1335,7 @@ function(core)
         return right.value
     end, "Selected")
     local watching = scope.watch(function()
-        local result = selected.value
-        assert(result.ok)
-        return result.value
+        return selected.value
     end, function(value, previous)
         changes[#changes + 1] = tostring(previous) .. ":" .. tostring(value)
     end, true)
@@ -1370,18 +1368,17 @@ function(core)
 
     local allow = core.ref(false)
     local a, b
-    a = scope.computedResult(function() return b.value end, "A")
-    b = scope.computedResult(function()
-        if allow.value then return { ok = true, value = false } end
+    a = scope.computed(function() return b.value end, "A")
+    b = scope.computed(function()
+        if allow.value then return false end
         return a.value
     end, "B")
-    local cycle = a.value
-    assert(not cycle.ok and cycle.reason == "Circular computed dependency: A -> B -> A")
+    local passed, reason = pcall(function() return a.value end)
+    assert(not passed and tostring(reason):find("Circular computed dependency: A -> B -> A", 1, true))
     allow.value = true
-    local recovered = a.value
-    assert(recovered.ok and recovered.value == false)
+    assert(a.value == false)
     assert(scope.dispose().ok and not scope.isActive())
-    assert(not selected.value.ok and not a.value.ok and next(queued) == nil)
+    assert(not pcall(function() return selected.value end) and not pcall(function() return a.value end) and next(queued) == nil)
 
     local cleanup = core.createScope(scheduler)
     local unregister

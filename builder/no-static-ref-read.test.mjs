@@ -125,7 +125,7 @@ const snapshot = count.value;
 test("keeps eager IIFEs and nested JSX separate from deferred and tracked callbacks", () => {
     const fixture = `
 import * as UI from "@kumi/core";
-import { computed as derive, computedResult, ref, watch } from "@kumi/state";
+import { computed as derive, ref, watch } from "@kumi/state";
 
 const count = ref(1);
 const change = ref(2);
@@ -140,9 +140,9 @@ const unknown = { computed<T>(read: () => T) { return read(); } };
 <div width={(function () { return count.value; })()} />; // error count.value
 <span>{derive(() => count.value)}</span>;
 derive(() => <span>{count.value}</span>);
-computedResult(() => UI.ok(<span>{count.value}</span>));
+derive(() => UI.ok(<span>{count.value}</span>));
 scope.computed(() => <span>{count.value}</span>);
-scope.computedResult(() => UI.ok(<span>{count.value}</span>));
+scope.computed(() => UI.ok(<span>{count.value}</span>));
 scope.watchEffect(() => { <span>{count.value}</span>; });
 watch(() => <span>{count.value}</span>, () => { <span>{change.value}</span>; }, true); // error change.value
 derive(() => scope.watch(() => <span>{count.value}</span>, () => { <span>{change.value}</span>; })); // error change.value

@@ -1,3 +1,4 @@
+import { computedSnapshot, bindingComputed } from "../../src/reactivity";
 import { ref, type ReadonlyRef, type Ref } from "../../src/reactivity";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
@@ -90,7 +91,7 @@ export function semanticControls(this: void) {
     const branch = owner.computed(() => switcher.value ? right.value : left.value, "branch");
     const recorded: number[] = [];
     assert(owner.watchEffect(() => {
-        const result = branch.result;
+        const result = computedSnapshot(branch);
         if (result.ok) recorded.push(result.value);
     }).ok);
     right.value = 3;
@@ -104,8 +105,8 @@ export function semanticControls(this: void) {
     assert(recorded.length === 2);
 
     const trigger = ref(true);
-    const a: ReadonlyRef<Result<number>> = owner.computedResult(() => trigger.value ? b.value : { ok: true, value: 9 }, "A");
-    const b: ReadonlyRef<Result<number>> = owner.computedResult(() => a.value, "B");
+    const a: ReadonlyRef<Result<number>> = bindingComputed(owner, () => trigger.value ? b.value : { ok: true, value: 9 }, "A");
+    const b: ReadonlyRef<Result<number>> = bindingComputed(owner, () => a.value, "B");
     const failure = a.value;
     assert(!failure.ok && failure.reason.includes("A -> B -> A"));
     trigger.value = false;
@@ -155,7 +156,7 @@ export function computedRead(count: number) {
     const computed = scope.computed(() => signal.value);
     let total = 0;
     for (let i = 0; i < count; i++) {
-        const value = computed.result;
+        const value = computedSnapshot(computed);
         if (value.ok) total += value.value;
     }
     scope.dispose();
