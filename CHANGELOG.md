@@ -1,10 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
-- Read computed values through `.value`. Migrate `computedResult` to `computed` with an explicit result and replace checked `.result` reads. See [migration and error handling](docs/reactivity-and-hooks.md).
-- Handle expected failures with `Either` and `left`. Use `protectResult` for operations that already return a result.
-- Capture unexpected reactive failures with `onErrorCaptured` in setup or `onError` on a module. Returning `false` stops propagation.
+### Breaking changes and migration from 1.6.0
+
+- Computed refs no longer expose `.result`. Read ordinary values through `.value` and pass refs directly to bindings.
+- Replace `computedResult(read)` with `computed(read)` when the getter returns a `Result<T>`. Check `.value.ok` before using the payload. For unexpected failures, see [error handling and migration](docs/reactivity-and-hooks.md).
+
+### Error handling
+
+- Represent expected failures with `Either<Reason, Value>`, `left(reason)` and `ok(value)`. Use `protectResult` from `@kumi/wow` to protect an operation that already returns a result without nesting it.
+- Register `onErrorCaptured` during setup to handle failures in reactive updates and scoped jobs. Unhandled failures propagate to the owning module's `onError` and then the addon. Return `false` to stop propagation.
+- A failed watcher can recover on the next change without blocking updates in sibling scopes, including in standalone runtimes.
 
 ## 1.6.0
 
