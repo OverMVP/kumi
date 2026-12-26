@@ -46,4 +46,27 @@ store.missing;
 store.enabled = 1;
 // @ts-expect-error The mode is a string union.
 store.$patch({ mode: "unknown" });
+const useEditor = defineStore("test/editor", () => {
+    const deleting = ref(false);
+    return { deleting: readonly(deleting), begin: () => { deleting.value = true; } };
+});
+const editor = useEditor(owner);
+editor.begin();
+// @ts-expect-error The exposed field only supports reads.
+editor.deleting = true;
+// @ts-expect-error Extracting the ref must preserve its public type.
+storeToRefs(editor).deleting.value = true;
+// @ts-expect-error Stores without any writable keys cannot accept a patch.
+editor.$patch({ deleting: true });
+const useMixed = defineStore("test/mixed", () => ({ deleting: readonly(ref(false)), label: ref("") }));
+const mixed = useMixed(owner);
+const update = { label: "new", deleting: true };
+// @ts-expect-error A variable with extra keys must also be rejected.
+mixed.$patch(update);
+// @ts-expect-error A spread cannot overwrite a read-only field.
+mixed.$patch({ ...update });
+// @ts-expect-error The binding table itself is read-only.
+storeToRefs(mixed).deleting = ref(false);
+storeToRefs(mixed).label.value = "ok";
+mixed.$patch({ label: "ok" });
 owner.dispose();

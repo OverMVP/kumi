@@ -1,4 +1,5 @@
 import { recordSpreads } from "./record-spreads.mjs";
+import { resultPairs } from "./result-pairs.mjs";
 import { scalarRecords } from "./scalar-records.mjs";
 
 export function createModuleVisitor(state, graph, analysis, lowering) {
@@ -115,6 +116,7 @@ export function createModuleVisitor(state, graph, analysis, lowering) {
             rememberForwardedRest(file);
             rememberCapturedVariables(file);
             state.scalars = scalarRecords(ts, checker, file);
+            state.resultPairs = resultPairs(ts, checker, file, sdkPath);
             validateForwardedRest(file);
             for (const diagnostic of allocationDiagnostics(ts, program, file,
                 param => !forwardedRest.has(param) || packedRest.has(param), report?.allocation)) {
@@ -273,6 +275,11 @@ export function createModuleVisitor(state, graph, analysis, lowering) {
                 const usesSelf = functionHasSelf(node);
                 const key = defaultExport ? "default" : exported ? node.name.text : undefined;
                 const name = node.name ? identifier(node.name) : `b${nextId()}`;
+                if (key === "createSetupStoreView" && sdkPath(node) === "state/setup-store-view.ts") {
+                    emit("binding", text(key), name);
+                    emit("global", "setupStoreView");
+                    continue;
+                }
                 const params = parameters(node.parameters, usesSelf);
                 emit(usesSelf ? "function-self" : "function", key === undefined ? "-" : text(key),
                     name, ...params);

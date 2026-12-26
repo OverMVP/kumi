@@ -144,3 +144,13 @@ When you change code generation, add or extend a fixture in `tests/lua` and chec
 ## Historical context
 
 The reactivity audit of 2 December 2026 (`git show 82988a6e:docs/reactivity-compiler-audit.md`) records the original implementation decisions and measurements. Its backlog and timing samples describe that revision. Use the current fixtures above to evaluate the present compiler.
+
+## Store refs
+
+A direct call to the SDK's `readonly(ref)` emits only its argument. A renamed import works the same way. A user function with the same spelling still runs. Keep the public write restrictions in the TypeScript store types. Lua uses the same signal for actions, persistence and readers. A store's metatable reads from its ref table and writes to its signal cells. Computed fields have no cell.
+
+## Local Result values
+
+A private module function with an explicit Kumi `Result<T>` return type can return two Lua values. The first is the success value. The second is nil on success and the original Failure on error. Tests of `.ok` check the second value, so nil and false can both represent success.
+
+The compiler checks all uses in the module together. Direct const bindings may read result fields and forward a narrowed failure. Exported functions, captured results, callbacks, unknown producers and values passed as objects retain the table representation. Keep writing ordinary TypeScript and use `.result` only when you need an explicit failure.

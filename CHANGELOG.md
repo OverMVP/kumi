@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Breaking change. `readonly(ref)` now preserves the original ref. Its public write restriction is enforced at build time. Store patches reject extra keys on variables and spreads, and Lua shares the store’s ref tables instead of allocating accessors per field.
+
+- The Lua compiler returns local results as value and failure pairs when all calls and reads are known. Exported results and values passed to other code keep their object shape.
+
 - Breaking change. `computed(getter).value` and direct watchers now receive the plain value. Read `.result` to handle failures locally, or use `computedResult` for getters returning a Result.
 - Ordinary computed reads, setup store fields and bindings share the cached value without allocating a success table on every change.
 - Watch subscriptions share a runner and keep their own previous value on the scheduler node. A direct watch of a plain computed propagates its original failure.

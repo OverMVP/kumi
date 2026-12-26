@@ -11,6 +11,7 @@ import ts from "typescript";
 import { allocationDiagnostics } from "./builder/allocation-diagnostics.mjs";
 import { cssLint } from "./builder/css-lint.mjs";
 import { scalarRecords } from "./builder/scalar-records.mjs";
+import { storeWriteIssue } from "./builder/store-writes.mjs";
 import { functionSize } from "./builder/function-size.mjs";
 
 function diagnosticLocation(source, node) {
@@ -56,7 +57,21 @@ function allocationRule(strict) {
     };
 }
 
-const luaRules = { rules: { hot: allocationRule(false), noalloc: allocationRule(true), "function-size": functionSize } };
+const storeWrites = {
+    meta: { type: "problem", schema: [] },
+    create(context) {
+        const { program, esTreeNodeToTSNodeMap } = context.sourceCode.parserServices;
+        if (!program) return {};
+        return {
+            "CallExpression[callee.property.name='assign']"(node) {
+                const message = storeWriteIssue(ts, program, esTreeNodeToTSNodeMap.get(node));
+                if (message) context.report({ node, message });
+            },
+        };
+    },
+};
+
+const luaRules = { rules: { "readonly-store": storeWrites, hot: allocationRule(false), noalloc: allocationRule(true), "function-size": functionSize } };
 
 const sdkPackage = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).name;
 const reactiveDiagnostics = new WeakMap();
@@ -248,6 +263,7 @@ export function kumiRules({
                   }
                 : {}),
             "no-debugger": "error",
+            "kumi-lua/readonly-store": "error",
             "kumi-lua/hot": "warn",
             "kumi-lua/noalloc": "error",
             "kumi-lua/function-size": "error",

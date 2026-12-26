@@ -172,6 +172,7 @@ const program = await checkedProgram();
 const { sdkPath, absolutePath, moduleMarker } = identity(program);
 const checkedAt = performance.now();
 const { directRestUse, allocationDiagnostics } = await import(pathToFileURL(resolve(sdkRoot, "builder/allocation-diagnostics.mjs")).href);
+const { storeWriteIssue } = await import(pathToFileURL(resolve(sdkRoot, "builder/store-writes.mjs")).href);
 const { recordSpreads } = await import(pathToFileURL(resolve(sdkRoot, "builder/record-spreads.mjs")).href);
 const checker = program.getTypeChecker();
 const { searchCompiler, emitSearchPlan } = await import(pathToFileURL(resolve(sdkRoot, "builder/search-index.mjs")).href);
@@ -1547,6 +1548,14 @@ function hasNativeMultiReturn(node, type) {
 }
 
 function returnValue(node, owner) {
+    if (node && state.resultPairs.returns.has(node)) {
+        const value = state.resultPairs.returns.get(node);
+        emit("return-multi", 2);
+        if (value) expression(value);
+        else emit("literal", "nil");
+        if (value) return emit("literal", "nil");
+        return expression(node);
+    }
     if (node && owner) {
         const signature = checker.getSignatureFromDeclaration(owner);
         if (signature && hasNativeMultiReturn(node, checker.getReturnTypeOfSignature(signature))) {
@@ -1597,11 +1606,20 @@ function call(node, mode = "scalar") {
     }
     const signature = checker.getResolvedSignature(node);
     if (!signature) unsupported(node, "Call has no resolved signature");
-    const brand = hasNativeMultiReturn(node, checker.getReturnTypeOfSignature(signature));
+    const brand = state.resultPairs.declarations.has(node.parent) && node.parent.initializer === node
+        || hasNativeMultiReturn(node, checker.getReturnTypeOfSignature(signature));
     if (mode === "multi" && !brand) unsupported(node, "Array assignment requires a declared Lua multiple return");
     if (mode === "scalar" && brand) unsupported(node, "Destructure a Lua multiple return in a single declaration");
     const receiver = signature.thisParameter;
     const declaration = signature.getDeclaration();
+    // Only inline a direct reference to the SDK function. A callback with its
+    // signature or a user-defined function named readonly may have side effects.
+    if (ts.isIdentifier(node.expression) && !node.questionDotToken && node.arguments.length === 1
+        && !ts.isSpreadElement(node.arguments[0]) && declaration?.name?.text === "readonly"
+        && ts.isFunctionDeclaration(declaration) && sdkPath(declaration) === "state/setup-store.ts"
+        && valueSymbol(node.expression)?.valueDeclaration === declaration) {
+        return expression(node.arguments[0]);
+    }
     if (rawTableOperation(node, declaration, false)) return;
     if (nativeReceiverCall(node, declaration)) return;
     if (standardMember(node.expression, "Array", "from")) {
@@ -1650,12 +1668,6 @@ function call(node, mode = "scalar") {
         return optionalCall(node, signature);
     }
     if (mode === "scalar" && emitReadableHostCall(node)) return;
-    if (standardMember(node.expression, "Object", "defineProperties") && node.arguments.length === 2
-        && sdkPath(node) === "state/setup-store-view.ts") {
-        emit("call", 2);
-        emit("global", "setupStoreView");
-        return callArguments(node.arguments);
-    }
     if (nativeStringCall(node, declaration)) return;
     if (nativeFixedNumber(node, declaration)) return;
     if (standardMember(node.expression, "Array", "isArray") && node.arguments.length === 1) {
@@ -1693,6 +1705,8 @@ function call(node, mode = "scalar") {
         return expression(key);
     }
     if (standardMember(node.expression, "Object", "assign") && node.arguments.length >= 2) {
+        const issue = storeWriteIssue(ts, program, node);
+        if (issue) unsupported(node, issue);
         const [target, ...sources] = node.arguments;
         const proven = sources.every(nativeRecord);
         if ((!tableType(checker.getTypeAtLocation(target)) && !addonAny(target))
