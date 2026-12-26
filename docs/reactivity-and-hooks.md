@@ -32,13 +32,13 @@ Rebuild, reload and open Home. Press the new button three times. The label shoul
 | Need | Use | Read it as |
 | --- | --- | --- |
 | A writable local value | `ref(initial)` | `count.value` |
-| A value calculated from reactive inputs | `computed(read)` | Read `total.value` in code or pass `total` directly to JSX. Use `total.result` for a checked read. |
+| A value calculated from reactive inputs | `computed(read)` | Read `total.value` in code or pass `total` directly to JSX. |
 | An effect tied to a specific change | `watch(source, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
 | An effect that tracks everything it reads | `watchEffect(effect)` | The initial run collects dependencies. A later run can read a different set. |
 
 Import these helpers from `@kumi/state`. Set up computations and subscriptions inside a component, store or a hook called by one. Kumi releases subscriptions with their owner. Keep writes in actions and event handlers. A computed getter should only derive a value.
 
-Pass a ref directly to `watch(count, change)` to observe its `.value` without a getter closure. For a projection or a changing source, pass a getter such as `watch(() => count.value > 0, change)`. Watching a computed ref now delivers the plain value. Use `watch(() => total.result, change)` when the callback also needs failures.
+Pass a ref directly to `watch(count, change)` to observe its `.value` without a getter closure. For a projection or a changing source, pass a getter such as `watch(() => count.value > 0, change)`. Watching a computed ref now delivers the plain value.
 
 ### Reading a computed value
 
@@ -50,9 +50,52 @@ const critical = computed(() => percent.value < 30);
 watch(critical, showWarning);
 ```
 
-A computed value refreshes on demand. Reading `.value` propagates a failed computation to the surrounding error boundary. Read `.result` instead to handle an error locally. Both paths share the cache. Only a checked read needs a success snapshot. If the getter already returns a `Result<T>`, use `computedResult` to keep that result as the value.
+A computed value refreshes on demand. Use `.value` for formulas and pass the ref directly to `watch`. Handle a missing value explicitly when absence is expected, for example when no target is selected.
 
-**Migrating from 1.5.0.** Replace checked reads of `computed(...).value` with `.result`. Ordinary formulas and watchers can use the plain value directly. A `computedResult` returns a `ResultRef<T>` and preserves its previous `.value` behavior.
+### Expected failures and unexpected errors
+
+Operations that can be declined return data. Use `Result<T>` for string diagnostics or `Either<Reason, T>` for typed decisions. A service chooses the code. A presentation hook translates it. A native adapter owns client access and restoration.
+
+```ts
+import { left, ok, type Either } from "@kumi/core";
+import { computed, onErrorCaptured, ref } from "@kumi/state";
+
+type GearError = "combat" | "no-pole";
+
+function selectPole(inCombat: boolean, id?: number): Either<GearError, number> {
+    if (inCombat) return left("combat");
+    if (id === undefined) return left("no-pole");
+    return ok(id);
+}
+
+export function useGearNotice() {
+    const reason = ref<GearError | undefined>(undefined);
+    const failed = ref(false);
+    onErrorCaptured(() => {
+        failed.value = true;
+        // Forward the diagnostic to the module and addon.
+    });
+    const text = computed(() => {
+        if (failed.value) return "Gear information is unavailable.";
+        if (reason.value === "combat") return "Try again after combat.";
+        return reason.value === "no-pole" ? "No fishing pole found." : "";
+    });
+    function choose(inCombat: boolean, id?: number) {
+        const selected = selectPole(inCombat, id);
+        reason.value = selected.ok ? undefined : selected.reason;
+        return selected;
+    }
+    return { text, choose };
+}
+```
+
+For a native function returning a plain value, `protect(read)` from `@kumi/wow` converts a thrown error into a failure. For a function already returning `Result<T>`, use `protectResult(operation, ...args)` to preserve the original result without nesting. The latter uses Lua pcall, so a thrown error can have less stack detail. Neither helper grants access to secret values or protected actions.
+
+Register `onErrorCaptured(handler)` during setup. Reactive updates, watches, scoped next-tick jobs and `scope.report` propagate failures through the owning scopes. A handler receives a Failure with a reason and optional trace. Returning false consumes it. Otherwise it reaches the next handler, then the owning module's named `onError` handler and finally the addon's `onError`. Handlers in one scope run newest first. A failed handler forwards its own error. Disposing the scope discards its handlers.
+
+Capture follows runtime ownership. Inline JSX helpers that share a view scope also share its handlers. Use a child scope for isolated work. Synchronous reads outside scheduled work and explicit setup or mount results remain the caller's responsibility. Return a failure from the operation or call `scope.report` once. A captured error does not roll back previous writes.
+
+**Migrating from 1.6.0.** Replace ordinary `.result` reads with `.value`. For an expected error, let the operation return an explicit result. A getter returning a result can use `computed` and callers can narrow `.value.ok`. Map it to a display value before binding it to a native prop. The old `computedResult` export and checked property are no longer public.
 
 Prefer `computed` for a value derived from other state. When an editable draft needs to reset on a selection change, use a ref and watch the selection.
 

@@ -1,7 +1,9 @@
 import { direct, fail, ok, type Protect, type Result } from "./result";
 import { createServiceProvider, resolveProviders, serviceToken, type CheckedProviders, type ProviderDeclaration,
     type PublicServices, type ServiceExports, type ServiceProvider, type ServiceToken } from "./providers";
-import type { RuntimeScope } from "./runtime";
+import { registerBoundary, type ErrorCapture } from "./error-capture";
+import { Scope } from "./reactivity";
+import type { HostScope, RuntimeScope } from "./runtime";
 import type { ScheduledStore, SchedulingPolicy } from "./scheduling";
 import { createFeatureLifecycle, type FeatureLifecycle } from "./feature-scope";
 import type { OwnedReadonlyArray } from "./owned-collections";
@@ -18,6 +20,7 @@ export interface ModuleInput<Value extends object> extends ServiceToken<Value> {
 }
 
 export interface ModuleDeclaration<Exports extends object> {
+    readonly onError?: ErrorCapture;
     readonly scheduling?: SchedulingPolicy;
     readonly kind: "module";
     readonly id: string;
@@ -79,6 +82,7 @@ export interface Module<Exports extends object> {
 
 /** Public metadata for a module declared with @Module. */
 export interface ModuleMetadata extends ModuleUi {
+    readonly onError?: ErrorCapture;
     /** One policy for this module, or opt in just the selected stores. */
     readonly scheduling?: SchedulingPolicy | { readonly stores: readonly ScheduledStore[] };
     /** Stable, unique identifier within the addon's module graph. */
@@ -178,6 +182,7 @@ function createServiceModule<Exports extends ServiceExports>(id: string, imports
     const selected = scheduling !== undefined && "stores" in scheduling ? scheduling.stores : undefined;
     return {
         kind: "module",
+        onError: ui?.onError,
         scheduling: scheduling !== undefined && "work" in scheduling ? scheduling : undefined,
         id,
         serviceExports: exports,
@@ -291,11 +296,16 @@ export function createModuleContainer(protect: Protect = direct, options?: Modul
         }
 
         const policy = reference.scheduling;
+        const onError = reference.onError;
         let scope: RuntimeScope | undefined;
         function getScope(): Result<RuntimeScope> {
             if (scope === undefined) {
                 scope = options?.forkScope();
                 if (scope !== undefined && policy !== undefined) scope.scheduling = policy;
+                if (scope !== undefined && onError !== undefined) {
+                    const registered = registerBoundary(scope instanceof Scope ? scope : (scope as HostScope).errorOwner, onError);
+                    if (!registered.ok) return registered;
+                }
             }
             return scope?.isActive() === true ? ok(scope) : fail(`Module ${id}: no active module scope is available`);
         }

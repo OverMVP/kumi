@@ -1,3 +1,4 @@
+import { bindingComputed } from "../src/reactivity";
 import { createStyleTransitions, type ColorTransitions } from "../animation/color-transition";
 import type { Ease } from "../animation/spec";
 import { resolveCssTokens } from "../src/css-tokens";
@@ -207,7 +208,7 @@ export function bindStatePaint(this: void, scope: RuntimeScope, state: NativePai
     const base = surface.base ?? state?.style;
     const border = surface.css?.borderPaint;
     if (state?.usesBorderColor === true && border !== undefined && base?.border !== undefined) {
-        const appearance = scope.computedResult(state.evaluate, "CSS border state");
+        const appearance = bindingComputed(scope, state.evaluate, "CSS border state");
         const sides = (border.sides ?? borderSides) as OwnedReadonlyArray<(typeof borderSides)[number]>;
         for (const side of sides) {
             if (base.border[side] === undefined) continue;

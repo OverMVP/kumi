@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Read computed values through `.value`. Migrate `computedResult` to `computed` with an explicit result and replace checked `.result` reads. See [migration and error handling](docs/reactivity-and-hooks.md).
+- Handle expected failures with `Either` and `left`. Use `protectResult` for operations that already return a result.
+- Capture unexpected reactive failures with `onErrorCaptured` in setup or `onError` on a module. Returning `false` stops propagation.
+
 ## 1.6.0
 
 ### Breaking changes and migration from 1.5.0

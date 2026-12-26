@@ -1,3 +1,4 @@
+import type { Boundary } from "./error-capture";
 import type { Failure } from "./result";
 import { ownedArray } from "./owned-collections";
 import type { Scope, Owned, ReactiveScope } from "./reactivity";
@@ -33,8 +34,8 @@ export function adoptChild<Child extends Scope>(this: void, parent: Scope, child
 
 /** @internal The methods a scope has created so far. */
 export interface BoundMethods {
+    boundary?: Boundary;
     computed?: ReactiveScope["computed"];
-    computedResult?: ReactiveScope["computedResult"];
     watchEffect?: ReactiveScope["watchEffect"];
     bindEffect?: ReactiveScope["bindEffect"];
     watch?: ReactiveScope["watch"];

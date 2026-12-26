@@ -43,7 +43,7 @@ function argumentContext(ts, checker, call, index) {
         if (name === "jsxMap" && index === 2) return "row";
         if (index < (name === "jsxMap" ? 2 : 1)) return "binding";
     }
-    if (index === 0 && ["computed", "computedResult", "watch", "watchEffect", "bindEffect", "derived"].includes(name)
+    if (index === 0 && ["computed", "watch", "watchEffect", "bindEffect", "derived"].includes(name)
         && (sameFile(ts, declaration, reactivity) || sameFile(ts, declaration, reactiveScope))) return "binding";
 }
 

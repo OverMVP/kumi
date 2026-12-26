@@ -1,3 +1,4 @@
+import { computedSnapshot } from "../src/reactivity";
 import { createElement, type Element, type NativeIntrinsicElements } from "../src/elements";
 import { ownedArray, type OwnedRecord, type OwnedReadonlyArray } from "../src/owned-collections";
 import { derived, type ReadonlyRef } from "../src/reactivity";
@@ -16,7 +17,7 @@ function cached<T>(read: (this: void) => T, fallback: T): ReadonlyRef<T> {
     const source = currentScope()?.computed(read);
     if (!source) return derived(read);
     return derived(() => {
-        const result = source.result;
+        const result = computedSnapshot(source);
         return result.ok ? result.value : fallback;
     });
 }
