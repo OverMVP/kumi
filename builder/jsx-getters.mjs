@@ -9,7 +9,7 @@ function unwrap(ts, expression) {
     return expression;
 }
 
-export function transformJsxGetters(ts, path, source, { program, isComputedSymbol }) {
+export function transformJsxGetters(ts, path, source, { program, isComputedSymbol, bindingModule }) {
     if (!path.endsWith(".tsx")) return undefined;
     const file = program.getSourceFile(path);
     if (file === undefined || file.text !== source) return undefined;
@@ -40,9 +40,16 @@ export function transformJsxGetters(ts, path, source, { program, isComputedSymbo
         const call = unwrap(ts, decl.initializer);
         if (!call || !ts.isCallExpression(call) || !computedCallee(call)) return;
         const read = unwrap(ts, call.arguments[0].body);
-        if (!ts.isPropertyAccessExpression(read) || automaticBinding(ts, checker, attr, program.getCompilerOptions(), read) !== "ref") return;
-        const source = checker.getSymbolAtLocation(read.expression)?.valueDeclaration;
-        if (!source || source.end > decl.pos) return;
+        const binding = automaticBinding(ts, checker, attr, program.getCompilerOptions(), read);
+        if (!binding || decl.type) return;
+        if (binding === "ref") {
+            const source = checker.getSymbolAtLocation(read.expression)?.valueDeclaration;
+            if (!source || source.end > decl.pos) return;
+        } else {
+            // A captured selection may be read by many rows. Keep its shared cache.
+            const owner = node => ts.findAncestor(node, ts.isFunctionLike);
+            if (owner(decl) !== owner(attr)) return;
+        }
         if (!references) {
             references = new Map();
             function count(child) {
@@ -55,7 +62,11 @@ export function transformJsxGetters(ts, path, source, { program, isComputedSymbo
             }
             count(file);
         }
-        if (references.get(symbol) === 2 && !decl.type) {
+        if (references.get(symbol) !== 2) return;
+        if (binding === "derived") {
+            importDerived = true;
+            edits.push([call.expression.getStart(file), call.expression.end, name]);
+        } else {
             edits.push([call.getStart(file), call.end, read.expression.getText(file)]);
         }
     }
@@ -105,5 +116,5 @@ export function transformJsxGetters(ts, path, source, { program, isComputedSymbo
     let output = source;
     for (const [start, end, replacement] of edits.sort(([left], [right]) => right - left)) output = output.slice(0, start) + replacement + output.slice(end);
     if (!importDerived) return output;
-    return output + `\nimport { derived as ${name} } from "@kumi/core";\n`;
+    return output + `\nimport { derived as ${name} } from ${JSON.stringify(bindingModule)};\n`;
 }

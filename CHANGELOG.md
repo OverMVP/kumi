@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Breaking change. Use `ref` for state, `computed` for projections and `watch` for synchronization. `derived` and `followRef` are now internal. Pass an existing ref directly to a JSX binding. The compiler can inline a single-use scalar projection in native JSX.
+
 - Breaking change. `readonly(ref)` now preserves the original ref. Its public write restriction is enforced at build time. Store patches reject extra keys on variables and spreads, and Lua shares the store’s ref tables instead of allocating accessors per field.
 
 - The Lua compiler returns local results as value and failure pairs when all calls and reads are known. Exported results and values passed to other code keep their object shape.

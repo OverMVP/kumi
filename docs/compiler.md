@@ -17,7 +17,7 @@ Lua strings use byte offsets. The string methods `trim()` and `trimEnd()` recogn
 
 The Lua backend delegates general array sorting to `table.sort`. Equal entries may change order. Window pages use a separate stable ordering rule.
 
-Before the records, the frontend rewrites an inline `computed(() => ...)` in a JSX attribute to the `derived` getter ref when the attribute also takes the plain value (`builder/jsx-getters.mjs`).
+Before the records, the frontend rewrites an inline `computed(() => ...)` in a JSX attribute to an internal getter ref when the attribute also takes the plain value (`builder/jsx-getters.mjs`). A named scalar projection with one native consumer can use the same path. Shared, captured and explicitly typed selections retain their cache.
 
 ## Standalone compiler fixtures
 
@@ -49,7 +49,7 @@ The helper receives the actual component and a fresh props table. It checks iden
 
 Self-closing `text`, `span`, `image`, `texture`, `cooldown`, `statusbar`, `frame` and `div` with explicit properties can use `jsxNativeLeaf`. The compiler passes up to three possible getter keys for runtime checks. Literal values, refs and callbacks such as `ref`, `nodeRef` and `onClick` need no scan. Ambiguous values keep the type check. More than three possible getters use ordinary construction. The renderer still owns CSS, media, native regions, subscriptions and cleanup.
 
-Before list and JSX lowering, `builder/jsx-bindings.mjs` checks the original ref declaration, expression and contextual binding type. A direct ref read forwards the ref when assignable. A permitted scalar expression becomes a lazy `derived` getter. This transformation is independent of the leaf optimization. See [binding examples](reactivity-and-hooks.md#bindings-in-jsx).
+Before list and JSX lowering, `builder/jsx-bindings.mjs` checks the original ref declaration, expression and contextual binding type. A direct ref read forwards the ref when assignable. A permitted scalar expression becomes a lightweight internal getter. This transformation is independent of the leaf optimization. See [binding examples](reactivity-and-hooks.md#bindings-in-jsx).
 
 Lua 5.1 doubles the initial hash capacity when a table constructor crosses a power of two. For a wide native leaf with 17, 33 or more fields at this boundary, the compiler can append the last optional expression with `setField`. The table stays private and expressions run once in source order. This avoids reserving 32 fields for a sparse 17-property texture.
 

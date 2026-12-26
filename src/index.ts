@@ -40,11 +40,11 @@ export { createMediaHooks, type BreakpointTable, type MediaQuery } from "./media
 export type { OwnedArray, OwnedLuaArray, OwnedReadonlyArray, OwnedRecord } from "./owned-collections";
 export { ownedArray, ownedMap, ownedSet, type OwnedMap, type OwnedReadonlyMap, type OwnedSet } from "./owned-collections";
 export {
-    derived, isRef, ref, runUntracked, setupRefKind, shallowRef, type BindingState,
+    isRef, ref, runUntracked, setupRefKind, shallowRef, type BindingState,
     type ComputedEquality, type ComputedOptions, type ComputedRef, type ResultRef, type Equality, type ReactiveScope,
     type ReadonlyRef, type Ref, type RefOptions, type SignalRef, type WatchOptions,
 } from "./reactivity";
-export { computed, computedResult, currentScope, followRef, watch, watchEffect } from "./reactive-scope";
+export { computed, computedResult, currentScope, watch, watchEffect } from "./reactive-scope";
 export { installSubscriptions, useActivity, startActivity, type Activity } from "./activity";
 export {
     chain, direct, fail, fold, formatFailure, map, ok, pipe, type Failure, type Protect, type Result,

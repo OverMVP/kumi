@@ -1,4 +1,4 @@
-export { computed, computedResult, followRef, watch, watchEffect } from "../src/reactive-scope";
+export { computed, computedResult, watch, watchEffect } from "../src/reactive-scope";
 export { isRef, ref, shallowRef, type ComputedOptions, type Equality, type ReadonlyRef, type Ref, type RefOptions, type WatchOptions } from "../src/reactivity";
 export { createStore } from "./store-bindings";
 export type { AnyStoreFactory } from "../src/store-host";
