@@ -1,4 +1,5 @@
-import { createElement, derived, Fragment, jsxList, jsxMap, ok, Portal, ref, Transition, type FocusTarget, type KumiNode,
+import { derived } from "../../src/reactivity";
+import { createElement, Fragment, jsxList, jsxMap, ok, Portal, ref, Transition, type FocusTarget, type KumiNode,
     type NativeHandle, type NodeQuery, type Result } from "../../src";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { createRuntime } from "../../src/runtime";

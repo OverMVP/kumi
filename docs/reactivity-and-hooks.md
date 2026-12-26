@@ -32,7 +32,6 @@ Rebuild, reload and open Home. Press the new button three times. The label shoul
 | --- | --- | --- |
 | A writable local value | `ref(initial)` | `count.value` |
 | A cached calculation with several readers | `computed(read)` | Read `total.value` in code or pass `total` directly to JSX. Use `total.result` for a checked read. |
-| A plain read-only ref that follows a getter | `followRef(read)` | `current.value` contains the plain value. Useful for lists or APIs that require a ref. |
 | An effect tied to a specific change | `watch(source, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
 | An effect that tracks everything it reads | `watchEffect(effect)` | The initial run collects dependencies. A later run can read a different set. |
 
@@ -65,7 +64,7 @@ watch(selected, item => {
 
 An immediate watch in a setup store can run after hydration. It cannot supply an eager snapshot to code that runs earlier in setup.
 
-Use `followRef` only when the consumer needs an eager snapshot that changes on the reactive queue. The owned effect reads once at setup and follows changes on the reactive queue. Its dependencies stay isolated from the parent. During store hydration it takes an untracked snapshot first and subscribes after hydration. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
+Pass a ref directly when a control displays its current value. Use `storeToRefs` to keep store fields reactive when destructuring.
 
 See [the message fade](best-practices.md#share-descriptions-keep-playback-local) for a watcher tied to one signal. A change to the balance should never replay that animation.
 
@@ -75,7 +74,7 @@ Ordinary refs use identity. Assigning a fresh array can notify a list even when 
 
 - Use `shallowRef` from `@kumi/state` to make identity comparison explicit for native frames, maps and other handles.
 - Use `deepRef` from `@kumi/wow` for small snapshots of plain data when the producer routinely rebuilds equivalent arrays or records. It compares assignments. It does not observe edits made inside an existing object.
-- For a derived list, pass `{ equals: structuralEquals }` to `computed` or `followRef`. The comparison can avoid a downstream update. The producer still pays to construct its next snapshot.
+- For a derived list, pass `{ equals: structuralEquals }` to `computed`. The comparison can avoid a downstream update. The producer still pays to construct its next snapshot.
 
 **`src/modules/party/model/visibleSlots.ts`**
 
@@ -105,9 +104,9 @@ In the WaveButton example, `disabled={count.value >= LIMIT}` becomes a live bind
 
 The compiler accepts scalar `opacity`, `shown`, `width`, `height`, `nativeScale`, `fontSize`, `value`, `color`, `src`, `nativeDesaturated`, `disabled`, `checked`, `min` and `max` when the expected type accepts a matching Kumi ref. This includes styled components with a matching `Binding<T>` prop. Use local constant refs or stable parameters, literals, arithmetic, comparisons, boolean operators and conditionals. Plain data objects keep ordinary JavaScript semantics.
 
-Use an explicit getter for calls, nested property paths, mutable sources or spread attributes. For example, write `value={() => formatMoney(gold.value)}` on a native label. For a component expecting a binding, import `derived` from `@kumi/core` and pass `derived(() => formatMoney(gold.value))`. Event handlers, keys and plain scalar props retain their own contracts.
+Name a projection before JSX, for example `const amount = computed(() => formatMoney(gold.value))`. Bind it with `value={amount}`. Event handlers, keys and plain scalar props retain their own contracts.
 
-The compiler turns an inline `computed(() => ...)` in a JSX attribute into a getter ref (`derived`) when the attribute also takes the plain value, so existing code gets the saving without changes. A computed kept in a variable stays a computed: its cache is shared by every reader. Use `derived(() => ...)` to pass a getter where a component expects a ref.
+A native binding that consumes a simple scalar expression once can use a lightweight getter. Shared computed values keep their cache.
 
 ### What an update costs
 

@@ -22,8 +22,8 @@ export default createRule({
                 if (node.id.type !== "Identifier" || node.init?.type !== "CallExpression") return;
                 const call = node.init;
                 const producer =
-                    ["computed", "followRef"].some((name) => analysis.isSdk(call.callee, "@kumi/state", name)) ||
-                    analysis.isSdk(call.callee, "@kumi/core", "derived");
+                    analysis.isSdk(call.callee, "@kumi/state", "computed") ||
+                    analysis.isSdk(call.callee, "@kumi/core", "computed");
                 if (!producer || call.arguments.length !== 1) return;
                 const callback = call.arguments[0];
                 if (callback.type !== "ArrowFunctionExpression" || callback.body.type === "BlockStatement") return;

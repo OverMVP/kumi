@@ -54,7 +54,7 @@ export function LootPanel() {
 ## Bindings
 
 - Pass changing data as bindings: a ref, a store field from `storeToRefs`, or a getter such as `value={() => formatMoney(gained.value)}`. Never read `.value` once in setup: the value would not update.
-- A getter or an inline `computed(() => …)` in a JSX attribute becomes a light `derived` getter ref. Keep `computed` in a variable only when several readers share it.
+- Pass refs to binding props directly. Name a `computed` for a projection before JSX. Keep synchronization and side effects in `watch`.
 - Mount a rarely shown part only while it is needed, with a keyed list of zero or one item: a hidden element still costs memory.
 
 ## Styles
@@ -65,7 +65,7 @@ export function LootPanel() {
 
 `{rows.value.map(row => <LootRow key={row.id} ... />)}` over a ref. For a store field: `const { rows } = storeToRefs(store)`.
 
-The map runs again whenever its source notifies, and a row whose root holds a `ref` or `nodeRef` is mounted from scratch each time. A source that builds a new array on every change, such as `computed(() => ids.map(...))`, would rebuild every row. Give it a content comparison: `deepRef([...])`, `followRef(read, { equals: structuralEquals })` for a plain value, or `computed(read, { equals: structuralEquals })` with `structuralEquals` from `@kumi/wow`. Read no ref while a component in a row is set up, and tell a ref from other values with `isRef(x)`, not `"value" in x`.
+The map runs again whenever its source notifies, and a row whose root holds a `ref` or `nodeRef` is mounted from scratch each time. A source that builds a new array on every change, such as `computed(() => ids.map(...))`, would rebuild every row. Give it a content comparison: `deepRef([...])`, or `computed(read, { equals: structuralEquals })` with `structuralEquals` from `@kumi/wow`. Read no ref while a component in a row is set up, and tell a ref from other values with `isRef(x)`, not `"value" in x`.
 
 ## Forms
 

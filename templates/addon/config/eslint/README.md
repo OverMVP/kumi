@@ -34,7 +34,7 @@ Prefer direct iteration, reuse a scoped job for repeated work and preserve indep
 Use CSS variables, with pixel strings, for presentation sizes read from settings:
 
 ```tsx
-<div className={styles.panel} cssVars={{ "--panel-width": followRef(() => String(settings.width) + "px") }} />
+<div className={styles.panel} cssVars={{ "--panel-width": computed(() => String(settings.width) + "px") }} />
 ```
 
 ```css

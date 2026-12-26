@@ -12,7 +12,7 @@ description: Change Kumi's TypeScript-to-Lua compiler - the frontend in builder/
 - `builder/css-v1.mjs`: CSS declarations to native style objects; `builder/style-modules.mjs` compiles CSS and Sass modules.
 - `builder/link-addon-package.mjs`: links per-part fragments, shares modules through `KumiShared.lua`. Compare a plugin emitted alone and in a linked build. Keep plugin-only initialization lazy.
 - Compile static interface structure once. Verify independent props, bindings and cleanup on two simultaneous instances. Check `builder/batch-plans.mjs` against the allocation diagnostics before changing capture rules.
-- Source transforms before the frontend: `builder/jsx-lists.mjs` (keyed lists), `builder/jsx-getters.mjs` (inline `computed` in JSX attributes to `derived`), `builder/jsx-form.mjs`.
+- Source transforms before the frontend: `builder/jsx-lists.mjs` (keyed lists), `builder/jsx-getters.mjs` (inline `computed` in JSX attributes to an internal getter), `builder/jsx-form.mjs`.
 - Lua runtime embedded with `include_str!`: `collections.lua`, `classes.lua`, `records.lua`, `arrays.lua`; the signal cell is emitted by `native_signal.rs`. A change to any of them needs a rebuild of `kumi-pack`.
 
 ## Workflow

@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(resolve("package.json"));
@@ -134,7 +134,12 @@ async function checkedProgram() {
     for (const path of candidates) {
         const file = firstSecured.getSourceFile(path);
         if (file === undefined) continue;
-        const source = transformJsxGetters(ts, path, file.text, { program: firstSecured, isComputedSymbol: identity(firstSecured).computedMarker });
+        // Resolve the binding helper from the selected SDK without exposing it through the public barrel.
+        const helper = relative(dirname(path), resolve(sdkRoot, "src/reactivity")).replaceAll("\\", "/");
+        const bindingModule = isAbsolute(helper) || helper.startsWith(".") ? helper : "./" + helper;
+        const source = transformJsxGetters(ts, path, file.text, {
+            program: firstSecured, isComputedSymbol: identity(firstSecured).computedMarker, bindingModule,
+        });
         if (source === undefined) continue;
         derivedBindings = true;
         changes.set(canonical(path), source);
