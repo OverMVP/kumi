@@ -9,6 +9,8 @@ Use this page when contributing to the compiler or diagnosing the generated Lua.
 
 `kumi build` prepares `kumi-pack` with Cargo. The project configuration supplies aliases for each SDK entry. See the [starter tsconfig](../templates/addon/tsconfig.json) and [public contract](public-api.json).
 
+Linked addon builds define the Lua runtime helpers once in `KumiShared.lua`. Each entry binds the same functions to locals when it loads. The compiler derives the shared slots from the top-level Lua bindings in a stable order. Standalone files still include the helpers they need.
+
 The API check follows referenced declarations from each public entry in the SDK tsconfig. The `#compiler` section tracks generated imports separately. Review changes before explicitly updating the snapshot.
 
 Lua strings use byte offsets. The string methods `trim()` and `trimEnd()` recognize whole UTF-8 whitespace sequences. The validator `v.string().min(n)` counts Unicode code points, so a Cyrillic letter or a single emoji such as 🐱 counts as one. A base letter and a combining accent count as two.
@@ -102,8 +104,13 @@ The generated Lua avoids closures and temporary tables on the paths that run oft
 | `cond ? a : b` when `b` is never `nil` or `false` | `(not cond and b or a)` |
 | `{ ...a, b: 1 }` | `setField(copyFields({}, a), "b", 1)`, arguments in source order |
 | an optional chain as a whole `local`, assignment or `return` value | statements that save intermediate values and exit early |
+| `session?.drivers[key++]?.update(++calls)` as a statement | a scoped block that checks each receiver before evaluating the next key or argument |
+| `target.push(source[index++])` | save the receiver and source, advance the index once and append the element at the old index |
+| a loop with `continue` | a single-iteration inner loop, with a separate exit flag only when a `break` also targets the outer loop |
 
-Secret values, `{}` and `Object` keep the nil check, since they can hold `false`. The remaining closures come from ternaries whose branches can both be empty, array spreads, multi-step chains on a call result and `++` inside an expression.
+Secret values, `{}` and `Object` keep the nil check, since they can hold `false`. Array spreads and expressions that cannot safely move into statements can still require closures. The checked push path still rejects `nil`.
+
+When lifted locals exceed the Lua 5.1 budget, the compiler retries individual top-level functions so a large declaration can keep its expression form while smaller siblings retain the optimization. It checks the complete module again and can still use the module-wide fallback. See the [emission fixture](../tests/lua/compiler-emission.ts) for evaluation order and nested loop exits.
 
 A property or tuple write keeps JavaScript's order by evaluating the target before the value, which takes a temporary local. When the target is a bare name, the tuple index a literal, and the value a name or literal that runs no code, the backend writes directly, as in `node[3] = link`.
 

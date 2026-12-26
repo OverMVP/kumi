@@ -105,6 +105,11 @@ fn parameters(names: &[&str], receiver: bool, indent: usize) -> Compile<(String,
     Ok((formal.join(", "), prologue))
 }
 
+struct LoopWrapper {
+    wrapped: bool,
+    has_break: bool,
+}
+
 struct Emitter<'a> {
     records: std::str::Lines<'a>,
     collections: bool,
@@ -121,7 +126,7 @@ struct Emitter<'a> {
     addon_locale: bool,
     fragments: bool,
     addon_globals: BTreeSet<&'a str>,
-    loop_wrappers: Vec<bool>,
+    loop_wrappers: Vec<LoopWrapper>,
     temporary: usize,
     lift_operands: bool,
     snapshot_inline_operands: bool,
@@ -197,6 +202,30 @@ impl ScalarPlan {
 }
 
 impl<'a> Emitter<'a> {
+    fn new(frontend: &'a str, fragments: bool) -> Self {
+        Self {
+            records: frontend.lines(),
+            collections: false,
+            arrays: false,
+            classes: false,
+            types: false,
+            numbers: false,
+            wow_reads: false,
+            store_views: false,
+            strings: false,
+            tables: false,
+            errors: false,
+            addon_args: false,
+            addon_locale: false,
+            fragments,
+            addon_globals: BTreeSet::new(),
+            loop_wrappers: Vec::new(),
+            temporary: 0,
+            lift_operands: true,
+            snapshot_inline_operands: true,
+        }
+    }
+
     /// A point in the record stream to come back to after a lookahead. Flags an expression sets on the way only add
     /// runtime helpers, so rewinding keeps the output correct.
     fn position(&self) -> std::str::Lines<'a> {
@@ -420,10 +449,12 @@ impl<'a> Emitter<'a> {
             writeln!(bundle, "local nativeBuild = {}", quote(stamp))?;
             bundle.push_str(include_str!("addon-link.lua"));
         }
-        self.write_helpers(&mut bundle, link.is_some(), false)?;
+        if !self.fragments {
+            self.write_helpers(&mut bundle, link.is_some(), false)?;
+        }
         bundle.push_str("local modules = {}\n");
         if self.fragments {
-            bundle.push_str("local nativeDefinitions = nativeRegistry.definitions\nif nativeDefinitions == nil then error('Missing native Kumi package definitions for ' .. tostring(addonName), 0) end\nlocal nativeContext = { addonName = addonName, addonTable = addonTable, addonApp = addonApp");
+            bundle.push_str("local nativeDefinitions = nativeRegistry.definitions\nif nativeDefinitions == nil or nativeRegistry.helpers == nil then error('Missing native Kumi package definitions for ' .. tostring(addonName), 0) end\nlocal nativeContext = { addonName = addonName, addonTable = addonTable, addonApp = addonApp");
             for (enabled, name) in [
                 (self.addon_args, "addonArgs"),
                 (self.addon_locale, "addonLocale"),
@@ -440,7 +471,20 @@ impl<'a> Emitter<'a> {
             writeln!(prelude, "local nativeBuild = {}", quote(stamp))?;
             prelude.push_str(include_str!("addon-link.lua"));
             prelude.push_str("if nativeRegistry.definitions ~= nil then error('Duplicate native Kumi package definitions', 0) end\n");
+            // Shared factories close over the prelude directly. Private factories
+            // bind the same helpers once at load time, keeping hot calls local.
+            let helpers = prelude.len();
             self.write_helpers(&mut prelude, true, true)?;
+            let bindings = crate::lua_upvalues::helper_bindings(&prelude[helpers..])?;
+            bundle.push_str("local nativeHelpers = nativeRegistry.helpers\n");
+            for (slot, name) in bindings.iter().enumerate() {
+                writeln!(bundle, "local {name} = nativeHelpers[{}]", slot + 1)?;
+            }
+            writeln!(
+                prelude,
+                "nativeRegistry.helpers = {{{}}}",
+                bindings.join(", ")
+            )?;
             prelude.push_str("local definitions = {}\n");
             validate_fragment_lua(&bundle, &prelude, &out, &fragments)?;
             let mut packet = b"kumi-addon-fragments-1\n".to_vec();
@@ -666,28 +710,8 @@ pub fn compile(project: &Path, request: ProjectCompile<'_>) -> Compile<()> {
         let lua = if let Some(packet) = cached {
             packet
         } else {
-            let packet = Emitter {
-                records: frontend.lines(),
-                collections: false,
-                arrays: false,
-                classes: false,
-                types: false,
-                numbers: false,
-                wow_reads: false,
-                store_views: false,
-                strings: false,
-                tables: false,
-                errors: false,
-                addon_args: false,
-                addon_locale: false,
-                fragments,
-                addon_globals: BTreeSet::new(),
-                loop_wrappers: Vec::new(),
-                temporary: 0,
-                lift_operands: true,
-                snapshot_inline_operands: true,
-            }
-            .project(workspace, addon, link, plugin)?;
+            let packet =
+                Emitter::new(frontend, fragments).project(workspace, addon, link, plugin)?;
             if let Some(entry) = entry {
                 if let Err(error) = entry.store(&packet) {
                     eprintln!("Kumi emission cache write skipped: {error}");
@@ -825,6 +849,26 @@ fn simple_literal(expression: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn operand_fallback_preserves_small_siblings() {
+        // The large function has one free local slot, but the update needs two.
+        let mut ir = String::from("function\t-\tlarge");
+        for index in 0..199 {
+            write!(ir, "\targ{index}").unwrap();
+        }
+        let update = "\nblock\t1\nreturn\nupdate-local\t+\told\targ0\n";
+        ir.push_str(update);
+        ir.push_str("function\t-\tsmall\targ0");
+        ir.push_str(update);
+        ir.push_str("end-module\n");
+        let lua = Emitter::new(&ir, false).module(1, &mut Vec::new()).unwrap();
+        let (large, small) = lua.split_once("v__small = function").unwrap();
+        assert!(large.contains("(function() local old"));
+        assert!(small.contains("local __op"));
+        assert!(!small.contains("(function() local old"));
+        assert!(crate::lua_upvalues::fits_operand_budget(&lua, 0));
+    }
 
     #[test]
     fn compact_bindings_remain_unique_across_large_graphs() {
