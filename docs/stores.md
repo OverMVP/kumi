@@ -99,7 +99,7 @@ export function AttemptCounter() {
 
 Reading `counter.label` in a click handler gives you the current string. Destructuring `const { label } = counter` during setup would keep that one string. `storeToRefs(counter)` gives the view a live binding. Actions stay on the store.
 
-Inside setup, `computed(...).value` is a `Result`. The store unwraps the result for consumers, so `counter.label` and `storeToRefs(counter).label.value` both give you the string on success. See [reactivity and hooks](reactivity-and-hooks.md) for using computed values directly.
+Inside setup, read `label.value` directly or check `label.result` for a failure. Both `counter.label` and `storeToRefs(counter).label.value` expose the string. See [reactivity and hooks](reactivity-and-hooks.md).
 
 Add the import and insert the counter above the greeting card.
 

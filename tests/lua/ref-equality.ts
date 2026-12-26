@@ -95,11 +95,11 @@ function checkProtectedResult() {
     const { scope } = harness();
     const readCount = ref(0);
     const computed = scope.computed(() => readCount.value === 0 ? false : readCount.value === 1);
-    const first = computed.value;
+    const first = computed.result;
     readCount.value = 1;
-    const second = computed.value;
+    const second = computed.result;
     readCount.value = 2;
-    const third = computed.value;
+    const third = computed.result;
     _G.issecretvalue = previousIsSecret;
     check(ordinary.ok && opaque.ok && rawequal(opaque.value, false), "protect preserves native returns");
     check(!rawequal(opaque, ordinary), "a marked native scalar never enters the portable result cache");

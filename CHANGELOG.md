@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Breaking change. `computed(getter).value` and direct watchers now receive the plain value. Read `.result` to handle failures locally, or use `computedResult` for getters returning a Result.
+- Ordinary computed reads, setup store fields and bindings share the cached value without allocating a success table on every change.
+- Watch subscriptions share a runner and keep their own previous value on the scheduler node. A direct watch of a plain computed propagates its original failure.
+- Native JSX scalar bindings track eligible setup store fields. `useNow` accepts a boolean ref as its gate.
+- Reduce temporary objects during image sizing, scrolling and native texture updates.
+
 ## 1.5.0
 
 - Pass a ref directly to `watch(source, callback)`. Getters still work for projections and dynamic dependencies. Watching a computed ref delivers its full `Result`.

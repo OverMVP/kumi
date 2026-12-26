@@ -62,7 +62,7 @@ export function useRangeAlpha(
     if (typeof source === "string") {
         watchGroup(source, refresh);
         useEvent("UNIT_IN_RANGE_UPDATE", refresh, { unit: source });
-    } else watch(() => source.value, refresh);
+    } else watch(source, refresh);
     onCleanup(() => {
         frame?.SetAlpha(1);
         frame = undefined;

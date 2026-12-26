@@ -30,10 +30,10 @@ function checkScopeDisposal() {
     const parent = createRuntime(() => () => {}).scope();
     const child = parent.fork();
     const source = child.computed(() => 42);
-    const consumer = parent.computedResult(() => source.value);
-    const initial = consumer.value;
+    const consumer = parent.computedResult(() => source.result);
+    const initial = consumer.result;
     check(initial.ok && initial.value === 42, "A live consumer reads an active child computation");
-    check(child.dispose().ok && !consumer.value.ok, "Disposing a child invalidates the parent's cached value");
+    check(child.dispose().ok && !consumer.result.ok, "Disposing a child invalidates the parent's cached value");
 
     const failing = parent.fork();
     const sibling = parent.fork();

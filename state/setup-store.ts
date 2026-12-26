@@ -1,6 +1,6 @@
 import { direct, formatFailure, protectLocalSetup, type Result } from "../src/result";
 import { withReactiveScope } from "../src/reactive-scope";
-import { registerRefView, setupRefKind, type ComputedRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
+import { readStoreComputed, registerRefView, setupRefKind, type ComputedRef, type ResultRef, type ReadonlyRef, type Ref, type SignalRef } from "../src/reactivity";
 import type { RuntimeScope } from "../src/runtime";
 import type { SchedulingPolicy } from "../src/scheduling";
 import type { ServiceToken } from "../src/providers";
@@ -20,7 +20,7 @@ export interface StoreReadonly<T> extends ReadonlyRef<T> {
 }
 
 type StoreField<Value> = Value extends SignalRef<infer State> ? State
-    : Value extends ComputedRef<infer State> ? State
+    : Value extends ComputedRef<infer State> | ResultRef<infer State> ? State
     : Value extends StoreReadonly<infer State> ? State : Value;
 type WritableStoreKeys<Source> = {
     [Key in keyof Source]-?: Source[Key] extends SignalRef<unknown> ? Key : never
@@ -45,8 +45,8 @@ export type SetupStore<Source extends object> = {
 } & StoreApi<Source> & { readonly [setupStoreShape]: Source };
 
 export type SetupStoreRefs<Source extends object> = {
-    [Key in keyof Source as Source[Key] extends SignalRef<unknown> | ComputedRef<unknown> | StoreReadonly<unknown> ? Key : never]:
-    Source[Key] extends ComputedRef<infer State> ? ReadonlyRef<State>
+    [Key in keyof Source as Source[Key] extends SignalRef<unknown> | ComputedRef<unknown> | ResultRef<unknown> | StoreReadonly<unknown> ? Key : never]:
+    Source[Key] extends ComputedRef<infer State> | ResultRef<infer State> ? ReadonlyRef<State>
         : Source[Key] extends StoreReadonly<infer State> ? ReadonlyRef<State> : Source[Key]
 };
 
@@ -75,12 +75,10 @@ class ReadonlyView<T> implements ReadonlyRef<T> {
 }
 
 class StoreComputed<T> implements ReadonlyRef<T> {
-    constructor(private readonly source: ComputedRef<T>, private readonly name: string) {}
+    constructor(private readonly source: ComputedRef<T> | ResultRef<T>, private readonly name: string) {}
 
     get value(): T {
-        const value = this.source.value;
-        if (!value.ok) throw new Error(this.name + ": " + formatFailure(value));
-        return value.value;
+        return readStoreComputed(this.source, this.name);
     }
 }
 
