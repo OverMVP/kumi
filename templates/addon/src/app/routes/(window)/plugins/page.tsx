@@ -19,33 +19,33 @@ const STATUS: Record<PluginInfo["status"], string> = {
 export default function PluginsPage() {
     const plugins = usePlugins();
     const { list, reloadRequired } = storeToRefs(plugins);
+    const isEmpty = computed(() => list.value.length === 0);
     return (
         <div className={styles.list}>
-            {list.value.map((plugin) => (
-                <div key={plugin.id} className={styles.listRow}>
-                    <div className={styles.listText}>
-                        <span className={styles.listTitle} value={plugin.title} />
-                        <span
-                            className={styles.listNote}
-                            value={
-                                plugin.error ??
-                                STATUS[plugin.status] + (plugin.notes === "" ? "" : " · " + plugin.notes)
-                            }
+            {list.value.map((plugin) => {
+                const isEnabled = ref(plugin.enabled);
+                return (
+                    <div key={plugin.id} className={styles.listRow}>
+                        <div className={styles.listText}>
+                            <span className={styles.listTitle} value={plugin.title} />
+                            <span
+                                className={styles.listNote}
+                                value={
+                                    plugin.error ??
+                                    STATUS[plugin.status] + (plugin.notes === "" ? "" : " · " + plugin.notes)
+                                }
+                            />
+                        </div>
+                        <Toggle
+                            value={isEnabled}
+                            onChange={(enabled) => {
+                                plugins.setEnabled(plugin.id, enabled);
+                            }}
                         />
                     </div>
-                    <Toggle
-                        value={ref(plugin.enabled)}
-                        onChange={(enabled) => {
-                            plugins.setEnabled(plugin.id, enabled);
-                        }}
-                    />
-                </div>
-            ))}
-            <span
-                className={styles.listNote}
-                shown={computed(() => list.value.length === 0)}
-                value="This addon has no plugins."
-            />
+                );
+            })}
+            <span className={styles.listNote} shown={isEmpty} value="This addon has no plugins." />
             <Button primary label="Reload UI" shown={reloadRequired} onClick={plugins.reload} />
         </div>
     );

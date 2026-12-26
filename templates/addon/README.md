@@ -6,6 +6,19 @@ A World of Warcraft addon built with [Kumi](https://github.com/OverMVP/kumi): Ty
 
 The HUD and Home share the greeting store. In `src/modules/greeting/ui/GreetingCard.tsx`, both cards reuse the same fade description while each owns its playback.
 
+## Reactive UI
+
+Start in `src/modules/greeting/widgets/GreetingHud.tsx`. The HUD gets live fields from `storeToRefs(greeting)`. Pass an existing ref directly to a binding, as in `shown={showHud}`. For a calculation, declare a named `computed` before the JSX.
+
+```tsx
+const { opacity, showHud } = storeToRefs(greeting);
+const hudOpacity = computed(() => opacity.value / 100);
+```
+
+Inside setup, `hudOpacity.value` is a number. The component passes `opacity={hudOpacity}` so the binding stays live. The greeting card uses `watch(props.waves, ...)` to replay its animation only when the count changes.
+
+Create `computed` and `watch` during setup. In a timer or event handler, update an existing ref instead.
+
 ## Commands
 
 Set `KUMI_WOW_DOCS` to the folder containing your WoW API documentation export. Choose the command for your shell and adjust the path.

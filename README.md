@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/%40overmvp%2Fkumi?color=36bca2)](https://www.npmjs.com/package/@overmvp/kumi)
 [![License](https://img.shields.io/badge/license-MIT-465c76)](LICENSE)
 
-**Build World of Warcraft addons with TypeScript, TSX and CSS.** Kumi compiles your code to optimized Lua 5.1 for Retail and Forever. Its reactive core updates stable bindings with **zero Lua table allocations**.
+**Build World of Warcraft addons with TypeScript, TSX and CSS.** Kumi compiles your code to optimized Lua 5.1 for Retail and Forever. Reactive bindings update native UI properties in place.
 
 [Build your first addon](#quick-start) · [Explore the SDK](#sdk-reference) · [AI skills](#build-with-your-ai-assistant) · [Discussions](https://github.com/OverMVP/kumi/discussions)
 
@@ -12,10 +12,15 @@
 
 Write your UI as components, share state between windows and ship new features as plugins. Kumi gives you typed WoW APIs, [reactive bindings](docs/reactivity-and-hooks.md) and a [frame scheduler](src/frame-scheduler.ts) from your first build.
 
-### A button that remembers its clicks
+### A button that counts clicks
+
+Create `src/modules/greeting/ui/Counter.tsx` in the starter.
 
 ```tsx
-function Counter() {
+import { computed, ref } from "@kumi/state";
+import { Button } from "../../../shared/ui/Button";
+
+export function Counter() {
     const count = ref(0);
     const label = computed(() => "Clicks: " + count.value);
 
@@ -27,18 +32,30 @@ function Counter() {
 }
 ```
 
-Each `Counter` owns its state. Click the [starter button](templates/addon/src/shared/ui/Button.tsx) and Kumi updates its native text label. The component stays mounted.
+Import `Counter` from `../ui/Counter` and place `<Counter />` next to `<GreetingCard />` on [Home](templates/addon/src/modules/greeting/widgets/GreetingOverview.tsx). Each button starts at zero when mounted. Click it and only its label changes.
+
+- Use `ref` for state and read or write it through `.value`.
+- Use `computed` for a value that depends on other state. Pass the ref directly to a binding such as `label={label}`.
+- Use `watch` when a change should run an action. The [greeting card](templates/addon/src/modules/greeting/ui/GreetingCard.tsx) watches the wave count to replay its fade. The [counter example](examples/Counter.tsx) reacts when a limit is reached.
+
+Create bindings during component or store setup. A [hook](docs/reactivity-and-hooks.md) called from setup shares its lifetime.
 
 ### One wallet across your UI
 
+The starter already formats the balance. To display it elsewhere, reuse its binding and the existing greeting styles.
+
 ```tsx
-function Wallet() {
+import { storeToRefs } from "@kumi/state";
+import styles from "@kumi/styles/modules/greeting/ui/Greeting";
+import { useGreetingStore } from "../model/greeting.store";
+
+export function Wallet() {
     const { money } = storeToRefs(useGreetingStore());
     return <span className={styles.money} value={money} />;
 }
 ```
 
-Put `<Wallet />` in the HUD and on the Home page. Loot some gold while Home is closed. When you open it, both balances agree. The [starter store](templates/addon/src/modules/greeting/model/greeting.store.ts) handles `PLAYER_MONEY` once for both views.
+Save this component as `src/modules/greeting/ui/Wallet.tsx` and use it in another greeting view. Loot some gold while Home is closed. When you open it, both balances agree. The [starter store](templates/addon/src/modules/greeting/model/greeting.store.ts) handles `PLAYER_MONEY` once for both views.
 
 ### Show casts above enemies
 
@@ -88,7 +105,7 @@ $env:KUMI_WOW_DOCS = "D:/WoW/BlizzardInterfaceCode"
 export KUMI_WOW_DOCS="$HOME/WoW/BlizzardInterfaceCode"
 ```
 
-Create the demo with the latest stable SDK. The project pins the exact version that created it. The first check builds the compiler with Cargo.
+The commands below install the latest published SDK. For unreleased changes in `develop`, [build from a local checkout](CONTRIBUTING.md#try-a-local-sdk-build). The project pins the exact version that created it. The first check builds the compiler with Cargo.
 
 ```sh
 npx --yes @overmvp/kumi@latest init MyAddon
@@ -205,7 +222,7 @@ Replace the static label with a percentage that follows the current target.
 **`src/modules/target/ui/TargetHud.tsx`**
 
 ```tsx
-import { UnitHealthText, useUnit } from "kumi/ui";
+import { UnitHealthText, useUnit } from "@kumi/ui";
 import styles from "./TargetHud.module.css";
 
 export function TargetHud() {
@@ -259,7 +276,7 @@ Update the component to render the bar and label together. Both use the same uni
 **`src/modules/target/ui/TargetHud.tsx`**
 
 ```tsx
-import { UnitHealth, UnitHealthText, useUnit } from "kumi/ui";
+import { UnitHealth, UnitHealthText, useUnit } from "@kumi/ui";
 import styles from "./TargetHud.module.css";
 
 export function TargetHud() {

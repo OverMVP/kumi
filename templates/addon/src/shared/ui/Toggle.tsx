@@ -12,18 +12,14 @@ interface ToggleProps {
 
 /** An on/off switch. Spread a form field into it: `<Toggle {...register("enabled")} />`. */
 export function Toggle(props: ToggleProps) {
+    const isOff = computed(() => !props.value.value);
     function toggle() {
         props.onChange(!props.value.value);
         props.onBlur?.();
     }
     return (
         <button unstyled checked={props.value} disabled={props.disabled} className={styles.switch} onClick={toggle}>
-            <image
-                src={artwork("Dot")}
-                className={styles.knobOff}
-                nativePixelSnap={false}
-                shown={computed(() => !props.value.value)}
-            />
+            <image src={artwork("Dot")} className={styles.knobOff} nativePixelSnap={false} shown={isOff} />
             <image src={artwork("Dot")} className={styles.knobOn} nativePixelSnap={false} shown={props.value} />
         </button>
     );

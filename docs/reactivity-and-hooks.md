@@ -17,12 +17,13 @@ const LIMIT = 3;
 export function WaveButton() {
     const count = ref(0);
     const label = computed(() => "Waves: " + count.value);
+    const isAtLimit = computed(() => count.value >= LIMIT);
 
     function increment() {
         count.value++;
     }
 
-    return <Button label={label} disabled={count.value >= LIMIT} onClick={increment} />;
+    return <Button label={label} disabled={isAtLimit} onClick={increment} />;
 }
 ```
 
@@ -31,7 +32,7 @@ Rebuild, reload and open Home. Press the new button three times. The label shoul
 | Need | Use | Read it as |
 | --- | --- | --- |
 | A writable local value | `ref(initial)` | `count.value` |
-| A cached calculation with several readers | `computed(read)` | Read `total.value` in code or pass `total` directly to JSX. Use `total.result` for a checked read. |
+| A value calculated from reactive inputs | `computed(read)` | Read `total.value` in code or pass `total` directly to JSX. Use `total.result` for a checked read. |
 | An effect tied to a specific change | `watch(source, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
 | An effect that tracks everything it reads | `watchEffect(effect)` | The initial run collects dependencies. A later run can read a different set. |
 
@@ -96,11 +97,28 @@ Replacing the slots with another `["party1", "party2"]` preserves the old value.
 
 `structuralEquals` walks accessible plain tables up to a depth of eight and a total of 2,048 tables. At either limit it conservatively reports change. Native objects with metatables retain identity semantics. Restricted values always count as changed. A custom comparator replaces the default comparison, so use one only for data you can safely compare. The option `equals: false` forces notification on each write or recomputation.
 
-### Bindings in JSX
+### Deferred work and scope
+
+Kumi installs the active scope while a component, store or owned view runs its setup. A frame job, timer or event handler can fire later when there is no active setup. Creating a `computed` there can produce `Reactive subscriptions require an active scope` on its first read.
+
+For example, prepare the font size once in the parent component. A job that mounts equipment labels later can pass that same ref to every label.
+
+```tsx
+function useLevelLabel(scale: ReadonlyRef<number>) {
+    const fontSize = computed(() => Math.round(14 * scale.value));
+    return function renderLabel(level: ReadonlyRef<string>) {
+        return <span value={level} fontSize={fontSize} />;
+    };
+}
+```
+
+If a calculation belongs to one label, declare it inside the render callback passed to `attachView`. That callback runs with the new view's scope. Keep writes in handlers and let Kumi dispose of the bindings with their owner.
+
+## Bindings in JSX
 
 A native prop takes a ref, a computed value or a getter. In a Kumi addon build, a simple scalar expression on a typed binding can read a ref directly.
 
-In the WaveButton example, `disabled={count.value >= LIMIT}` becomes a live binding. Moving the comparison to a plain local variable in setup would take a snapshot. For a simple ref, pass it directly, as in `shown={active}`. Scalar fields on a stable setup store also stay live in these bindings, for example `width={settings.width + 8}`. Ordinary object fields keep their normal evaluation order.
+WaveButton passes `disabled={isAtLimit}` directly. The compiler also recognizes `disabled={count.value >= LIMIT}` as a live binding. Moving the comparison to a plain local variable in setup would take a snapshot. For a simple ref, pass it directly, as in `shown={active}`. Scalar fields on a stable setup store also stay live in these bindings, for example `width={settings.width + 8}`. Ordinary object fields keep their normal evaluation order.
 
 The compiler accepts scalar `opacity`, `shown`, `width`, `height`, `nativeScale`, `fontSize`, `value`, `color`, `src`, `nativeDesaturated`, `disabled`, `checked`, `min` and `max` when the expected type accepts a matching Kumi ref. This includes styled components with a matching `Binding<T>` prop. Use local constant refs or stable parameters, literals, arithmetic, comparisons, boolean operators and conditionals. Plain data objects keep ordinary JavaScript semantics.
 

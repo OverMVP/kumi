@@ -78,7 +78,7 @@ const form = useForm<Settings>({ defaultValues: DEFAULTS, values: store, commit:
 
 ```tsx
 const refresh = useAnimation(presets.fadeIn({ from: 0.25 }));
-watch(() => count.value, () => { refresh.play(); });
+watch(count, () => { refresh.play(); });
 <span ref={refresh.ref} value={label} />
 ```
 

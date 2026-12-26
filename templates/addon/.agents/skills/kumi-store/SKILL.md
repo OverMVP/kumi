@@ -46,7 +46,7 @@ Steps:
 
 Notes:
 
-- Inside setup, `computed(...).value` is a `Result`. Share a plain function between computed values instead of reading one from another.
-- A ref compares by identity. A list or a record that a computed value rebuilds on every change notifies its readers each time, so give it a content comparison: `computed(read, { equals: structuralEquals })` (from `@kumi/wow`), `deepRef`. Keep native frames and regions in `shallowRef`.
+- In setup, `computed(read).value` is the plain value. Read it directly from another computed. Use `.result` for checked reads, or `computedResult` if the getter already returns a `Result`. Observe a ref with `watch(source, callback)`.
+- A ref compares by identity. A list or a record that a computed value rebuilds on every change notifies its readers each time, so give it a content comparison: `computed(read, { equals: structuralEquals })` with `structuralEquals` from `@kumi/wow`, or `deepRef`. Keep native frames and regions in `shallowRef`.
 - A store used by several features stays in the feature that owns the data; others import that feature's module.
 - `store.$patch({ ... })` writes several writable fields from outside.

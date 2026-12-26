@@ -151,6 +151,14 @@ function installHudGuides() {
 function checkReadme() {
     checkFirstRun();
     const markdown = readFileSync(join(root, "README.md"), "utf8").replaceAll("\r", "");
+    // Typecheck the opening examples against the same freshly generated project as the HUD guide.
+    for (const component of ["Counter", "Wallet"]) {
+        const sample = markdown.split("\x60\x60\x60tsx\n").slice(1)
+            .map(block => block.split("\x60\x60\x60")[0])
+            .find(code => code.includes("export function " + component + "()"));
+        assert.ok(sample, "Missing README component " + component);
+        writeFileSync(join(project, "src/modules/greeting/ui", component + ".tsx"), sample, { flag: "wx" });
+    }
     const section = markdown.split("## Target health HUD\n")[1]?.split("\n## ")[0];
     assert.ok(section, "README target HUD walkthrough is missing");
     const steps = section.split(/^### \d+\. /m).slice(1);
