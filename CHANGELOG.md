@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1
+
+- Fixed a reactive scope error when closing or switching views with a cast bar. Detaching the timer and other cast bar elements no longer reads disposed values. Reattaching the timer still respects its current visibility setting.
+
 ## 1.7.0
 
 ### Breaking changes and migration from 1.6.0
