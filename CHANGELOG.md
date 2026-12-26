@@ -1,18 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
-- Breaking change. Use `ref` for state, `computed` for projections and `watch` for synchronization. `derived` and `followRef` are now internal. Pass an existing ref directly to a JSX binding. The compiler can inline a single-use scalar projection in native JSX.
+### Breaking changes and migration from 1.5.0
 
-- Breaking change. `readonly(ref)` now preserves the original ref. Its public write restriction is enforced at build time. Store patches reject extra keys on variables and spreads, and Lua shares the store’s ref tables instead of allocating accessors per field.
+- `computed(read).value` now returns the plain value. `watch(computedRef, callback)` passes that value to the callback. Use `.result` for checked reads and `watch(() => total.result, callback)` to observe failures. Use `computedResult` when the getter itself returns a `Result`.
+- `derived` and `followRef` are internal. Pass existing refs directly to JSX. Use `computed` for projections and `watch` for synchronization. Create them in setup or an owned render callback.
+- `readonly(ref)` preserves ref identity. The public write restriction is enforced at build time. Store patches reject extra keys on variables and spreads.
 
-- The Lua compiler returns local results as value and failure pairs when all calls and reads are known. Exported results and values passed to other code keep their object shape.
+### Runtime and compiler
 
-- Breaking change. `computed(getter).value` and direct watchers now receive the plain value. Read `.result` to handle failures locally, or use `computedResult` for getters returning a Result.
-- Ordinary computed reads, setup store fields and bindings share the cached value without allocating a success table on every change.
-- Watch subscriptions share a runner and keep their own previous value on the scheduler node. A direct watch of a plain computed propagates its original failure.
-- Native JSX scalar bindings track eligible setup store fields. `useNow` accepts a boolean ref as its gate.
-- Reduce temporary objects during image sizing, scrolling and native texture updates.
+- Ordinary computed reads, store fields and bindings share cached values without allocating a success table on every change. Watchers share a runner and keep the previous value on the scheduler node.
+- The Lua compiler emits local result and error pairs when all calls and reads are known. Exported results and values passed to other code keep their object shape.
+- Native JSX bindings track eligible scalar store fields. Single-use scalar projections can use a lightweight getter. Store refs keep their original Lua tables.
+- `useNow` accepts a boolean ref as its gate. Image sizing, scrolling and native texture updates create fewer temporary objects.
+
+### Starter and documentation
+
+- Updated the starter, README examples, guides and review checklist for the new reactivity API. The starter check now covers the opening README examples as well as the target HUD.
 
 ## 1.5.0
 
