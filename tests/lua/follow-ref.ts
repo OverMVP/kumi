@@ -1,5 +1,6 @@
 import type { FrameStep } from "../../src/frame-scheduler";
-import { followRef, withReactiveScope } from "../../src/reactive-scope";
+import { deferStoreWatches } from "../../state/setup-store-persistence";
+import { followRef, watch, withReactiveScope } from "../../src/reactive-scope";
 import { ref } from "../../src/reactivity";
 import type { Result } from "../../src/result";
 import { createRuntime } from "../../src/runtime";
@@ -32,7 +33,12 @@ function take<Value>(result: Result<Value>): Value {
 
 const scope = runtime.scope();
 const size = ref(10);
-const follower = take(withReactiveScope(scope, () => followRef(() => size.value * 2)));
+let initialReads = 0;
+const follower = take(withReactiveScope(scope, () => followRef(() => {
+    initialReads++;
+    return size.value * 2;
+})));
+check(initialReads === 1, "The owned effect reads the initial value once");
 check(follower.value === 20, "The ref holds the value of the getter at creation");
 size.value = 11;
 tick();
@@ -102,5 +108,43 @@ const loose = followRef(() => source.value);
 source.value = 4;
 tick();
 check(loose.value === 3, "Outside a scope the ref holds the value read at creation");
+
+const delayed = scope.fork();
+const hydrate = deferStoreWatches(delayed);
+const level = ref(3);
+let calls = 0;
+let last = 0;
+let before: number | undefined;
+const snapshot = take(withReactiveScope(delayed, () => {
+    take(watch(level, (next, previous) => {
+        calls++;
+        last = next;
+        before = previous;
+    }, { immediate: true, equals: (a, b) => Math.floor(a) === Math.floor(b) }));
+    return followRef(() => level.value * 2);
+}));
+check(snapshot.value === 6 && calls === 0, "A deferred follower supplies a snapshot before hydration");
+level.value = 5;
+hydrate();
+check(snapshot.value === 10 && calls === 1 && last === 5 && before === undefined, "Watch starts with hydrated data");
+level.value = 5.5;
+tick();
+check(calls === 1 && snapshot.value === 11, "Direct watch respects equality");
+level.value = 7;
+check(snapshot.value === 11, "Changes stay queued");
+tick();
+check(calls === 2 && last === 7 && before === 5, "Previous is the last delivered value");
+delayed.dispose();
+level.value = 8;
+tick();
+check(calls === 2 && snapshot.value === 14, "Both subscriptions stop at disposal");
+const doubled = scope.computed(() => level.value * 2);
+let seen = 0;
+const stop = take(scope.watch(doubled, result => { seen = take(result); }, true));
+stop();
+level.value = 9;
+tick();
+check(seen === 16, "Watch preserves computed results and supports cancellation");
+check(!scope.watch(level, () => ({ ok: false, reason: "rejected" }), true).ok, "Immediate failure is reported");
 
 print("follow-ref checks passed");

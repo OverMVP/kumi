@@ -1,7 +1,6 @@
-import type { Binding, FocusRef } from "@kumi/core";
+import type { Binding } from "@kumi/core";
 import type { ReadonlyRef } from "@kumi/state";
 import styles from "@kumi/styles/shared/ui/Controls";
-import { focusNodeRef } from "./focus-ref";
 
 interface SliderProps {
     readonly label: string;
@@ -10,7 +9,6 @@ interface SliderProps {
     readonly max: number;
     readonly step?: number;
     readonly disabled?: Binding<boolean>;
-    readonly ref?: FocusRef;
     onChange(this: void, value: number): void;
     onBlur?(this: void): void;
 }
@@ -28,7 +26,6 @@ export function Slider(props: SliderProps) {
             step={props.step}
             value={props.value}
             disabled={props.disabled}
-            nodeRef={focusNodeRef<"range">(props.ref)}
             onChange={props.onChange}
             onCommit={props.onBlur}
         />

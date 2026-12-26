@@ -34,7 +34,6 @@ export default function PluginsPage() {
                         />
                     </div>
                     <Toggle
-                        label={plugin.title}
                         value={ref(plugin.enabled)}
                         onChange={(enabled) => {
                             plugins.setEnabled(plugin.id, enabled);

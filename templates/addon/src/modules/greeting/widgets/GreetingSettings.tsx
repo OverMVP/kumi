@@ -50,7 +50,7 @@ export function GreetingSettings() {
                     </div>
                     <div className={styles.row}>
                         <span className={styles.rowLabel} value="Show panel" />
-                        <Toggle {...form.register("showHud")} label="Show panel" />
+                        <Toggle {...form.register("showHud")} />
                     </div>
                     <div className={styles.row}>
                         <span className={styles.rowLabel} value="Opacity" />

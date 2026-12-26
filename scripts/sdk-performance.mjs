@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const tests = join(root, "tests");
 const output = join(root, "build", "native-tests");
 const suite = [
-    "compiler-performance", "record-spread", "scalar-records", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
+    "compiler-performance", "compiler-emission", "record-spread", "scalar-records", "event-dispatcher", "native-hooks", "status-bar-motion", "keyed-map-runtime",
     "layout-workspace", "sdk-performance", "bag-containers", "saved-variables", "native-window-skin", "animation",
     "css-motion-bench", "style-states", "native-style-states", "color-transition", "css-surfaces", "css-text", "css-tokens", "css-layout",
 ];
@@ -20,6 +20,11 @@ const status = await runLuaTests(["--require-lua", ...suite.map(name => join(tes
     join(tests, "lua", "preparation-queue.ts"), join(tests, "lua", "aura-profile.ts")]);
 if (status !== 0) process.exitCode = status;
 else {
+    const emission = readFileSync(join(output, "compiler-emission.lua"), "utf8");
+    assert.equal(emission.match(/local loop_broken = false/g)?.length, 1, "Only mixed exits require a break flag");
+    assert.match(emission, /repeat local __op\d+ = .*?\["drivers"\]/);
+    assert.doesNotMatch(emission, /\(function\(\) local (?:old|target) = /, "Lift guarded updates and indexed pushes");
+    assert.equal(emission.match(/arrays\.push\(__op\d+,/g)?.length, 2, "Both pushes retain the nil check");
     const records = readFileSync(join(output, "record-spread.lua"), "utf8");
     const batches = records.split("\n").filter(line => line.includes('do return {') && line.includes('"GameTooltip"'));
     assert.equal(batches.length, 4);

@@ -107,7 +107,7 @@ export function FindSetting() {
     function SearchResult({ row }: { row: Destination }) {
         if (row.field === "") {
             return (
-                <Link to={row.path} className={controls.button} ariaLabel={row.title}>
+                <Link to={row.path} className={controls.button}>
                     <span className={controls.label} value={row.title} />
                 </Link>
             );

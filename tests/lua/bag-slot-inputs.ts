@@ -189,7 +189,7 @@ const fitting = createBagSlotInputPool(fakeFrame(5), undefined, {
         check(bag === 0 && slot === 1, "Dressing uses physical coordinates");
         previews++;
         if (previews === 3) error("Unavailable preview");
-        return previews === 1;
+        return previews === 1 || previews === 4;
     },
 });
 fitting.warm(0, 1);
@@ -205,6 +205,9 @@ fakeClick(10, "LeftButton", "SPLITSTACK");
 fakeClick(10, "LeftButton", "DRESSUP", true);
 fakeLockdown(true);
 fakeClick(10);
+check(previews === 4 && stockClicks() === 6, "The owner can accept a combat preview");
+fakeClick(10);
+check(previews === 5 && stockClicks() === 7, "A declined combat preview returns to the template once");
 fakeLockdown(false);
 fitting.place(0, 1, first, false);
 fakeClick(10);
@@ -214,6 +217,6 @@ fitting.place(0, 1, first, true);
 fitting.clear();
 fakeClick(10);
 fakeClick(9);
-check(previews === 3 && stockClicks() === 11, "Other modifiers, combat, disabled slots and other pools keep native clicks");
+check(previews === 5 && stockClicks() === 11, "Other modifiers, disabled slots and other pools keep native clicks");
 loadstring("assert(fakeButton(9).OnModifiedClick==builtinClick and not fakeButton(10).OnEnter)")();
 print("bag-slot-inputs: " + checks + " checks passed");

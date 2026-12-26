@@ -14,7 +14,7 @@ export function AppWindow() {
         <div fullWidth className={styles.window}>
             <div className={styles.header}>
                 <span className={styles.title} value="__ADDON_NAME__" />
-                <button unstyled className={styles.close} ariaLabel="Close" onClick={window.close}>
+                <button unstyled className={styles.close} onClick={window.close}>
                     <Glyph name="Close" />
                 </button>
             </div>

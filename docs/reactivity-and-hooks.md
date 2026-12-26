@@ -33,12 +33,14 @@ Rebuild, reload and open Home. Press the new button three times. The label shoul
 | A writable local value | `ref(initial)` | `count.value` |
 | A cached calculation with several readers | `computed(read)` | Pass the computed directly to JSX. In TypeScript check the result's `ok` field before accessing its value. |
 | A plain read-only ref that follows a getter | `followRef(read)` | `current.value` contains the plain value. Useful for lists or APIs that require a ref. |
-| An effect tied to a specific change | `watch(read, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
+| An effect tied to a specific change | `watch(source, change)` | The callback runs on change. Set `immediate: true` in the options to run it initially as well. |
 | An effect that tracks everything it reads | `watchEffect(effect)` | The initial run collects dependencies. A later run can read a different set. |
 
 Import these helpers from `@kumi/state`. Set up computations and subscriptions inside a component, store or a hook called by one. Kumi releases subscriptions with their owner. Keep writes in actions and event handlers. A computed getter should only derive a value.
 
-Use `followRef` when a consumer expects a plain ref and the source is a calculation. Its initial read runs outside dependency tracking, then an owned effect follows the inputs. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
+Pass a ref directly to `watch(count, change)` to observe its `.value` without a getter closure. For a projection or a changing source, pass a getter such as `watch(() => count.value > 0, change)`. Watching a computed ref delivers its full `Result`, including failures.
+
+Use `followRef` when a consumer expects a plain ref and the source is a calculation. The owned effect reads once at setup and follows changes on the reactive queue. Its dependencies stay isolated from the parent. During store hydration it takes an untracked snapshot first and subscribes after hydration. Keep the getter free of side effects. Passing an existing ref directly avoids this extra effect.
 
 See [the message fade](best-practices.md#share-descriptions-keep-playback-local) for a watcher tied to one signal. A change to the balance should never replay that animation.
 

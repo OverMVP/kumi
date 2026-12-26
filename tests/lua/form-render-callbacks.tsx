@@ -16,7 +16,8 @@ class FixtureFrame {
     Hide() {}
 }
 
-const native = api as unknown as { CreateFrame(this: void, kind?: string): FixtureFrame };
+const native = api as unknown as { CreateFrame(this: void, kind?: string): FixtureFrame; InCombatLockdown(this: void): boolean };
+native.InCombatLockdown = () => false;
 native.CreateFrame = () => new FixtureFrame();
 const parent = new FixtureFrame() as FrameParent;
 const runtime = createRuntime(() => () => {}, undefined, protect);

@@ -22,6 +22,18 @@ impl<'a> Emitter<'a> {
         Ok(name)
     }
 
+    pub(super) fn plan_checked_push(&mut self, indent: usize) -> Compile<ScalarPlan> {
+        self.arrays = true;
+        let array = self.plan_scalar(indent)?;
+        let item = self.plan_scalar(indent)?;
+        let mut setup = String::new();
+        let values = self.ordered_operands(&mut setup, vec![array, item], indent)?;
+        Ok(ScalarPlan {
+            setup,
+            value: format!("arrays.push({}, {})", values[0], values[1]),
+        })
+    }
+
     pub(super) fn plan_dense_push(
         &mut self,
         indent: usize,
@@ -88,7 +100,11 @@ impl<'a> Emitter<'a> {
         Ok(values)
     }
 
-    fn plan_arguments(&mut self, count: usize, indent: usize) -> Compile<Vec<ScalarPlan>> {
+    pub(super) fn plan_arguments(
+        &mut self,
+        count: usize,
+        indent: usize,
+    ) -> Compile<Vec<ScalarPlan>> {
         let start = self.position();
         let mut arguments = Vec::new();
         for index in 0..count {
@@ -507,12 +523,16 @@ impl<'a> Emitter<'a> {
                 plan.value = format!("({})", plan.value);
                 Ok(plan)
             }
-            Some("array-push-present") => {
-                let (_, fields) = self.record()?;
+            Some("array-push" | "array-push-present") => {
+                let (tag, fields) = self.record()?;
                 if !fields.is_empty() {
                     return Err("Invalid array push".into());
                 }
-                self.plan_dense_push(indent, true)
+                if tag == "array-push" {
+                    self.plan_checked_push(indent)
+                } else {
+                    self.plan_dense_push(indent, true)
+                }
             }
             Some("assignment" | "nullish-assignment" | "logical-assignment" | "compound") => {
                 let (tag, fields) = self.record()?;
@@ -570,6 +590,7 @@ impl<'a> Emitter<'a> {
                     "call"
                         | "method"
                         | "method-index"
+                        | "array-push"
                         | "array-push-present"
                         | "object"
                         | "array"
