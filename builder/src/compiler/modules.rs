@@ -4,10 +4,11 @@ impl<'a> Emitter<'a> {
     pub(super) fn module(&mut self, id: usize, dependencies: &mut Vec<usize>) -> Compile<String> {
         let start = self.position();
         let first_dependency = dependencies.len();
+        let mut isolate_functions = false;
         let output = loop {
             // The linker compares factory bytes across independently compiled chunks.
             self.temporary = 0;
-            let output = self.module_body(id, dependencies)?;
+            let output = self.module_body(id, dependencies, isolate_functions)?;
             let factory_locals = if self.fragments {
                 2 + self.addon_globals.len()
             } else {
@@ -24,6 +25,13 @@ impl<'a> Emitter<'a> {
 
             self.rewind(start.clone());
             dependencies.truncate(first_dependency);
+            // On a budget miss, retry individual declarations first. A large
+            // function should not disable lifting for its siblings.
+            if self.lift_operands && self.temporary != 0 && !isolate_functions {
+                isolate_functions = true;
+                continue;
+            }
+            isolate_functions = false;
             // First try expression-only snapshots without lifted locals. If those also
             // exceed the budget, keep the legacy expression shape.
             self.snapshot_inline_operands = self.lift_operands && self.temporary != 0;
@@ -48,7 +56,12 @@ impl<'a> Emitter<'a> {
         Ok(compact)
     }
 
-    fn module_body(&mut self, id: usize, dependencies: &mut Vec<usize>) -> Compile<String> {
+    fn module_body(
+        &mut self,
+        id: usize,
+        dependencies: &mut Vec<usize>,
+        isolate_functions: bool,
+    ) -> Compile<String> {
         let mut locals = Vec::new();
         let mut exports = String::new();
         let mut declarations = String::new();
@@ -125,10 +138,26 @@ impl<'a> Emitter<'a> {
                     }
                     locals.push(local.clone());
                     let (params, prologue) = parameters(params, tag == "function-self", 1)?;
+                    let declaration = functions.len();
                     writeln!(functions, "{local} = function({params})")?;
                     functions.push_str(&prologue);
+                    let body = functions.len();
+                    let start = self.position();
+                    let temporary = self.temporary;
                     functions.push_str(&self.block(1)?);
                     functions.push_str("end\n");
+                    if isolate_functions
+                        && self.temporary != temporary
+                        && !crate::lua_upvalues::fits_operand_budget(&functions[declaration..], 0)
+                    {
+                        self.rewind(start);
+                        self.temporary = temporary;
+                        self.lift_operands = false;
+                        functions.truncate(body);
+                        functions.push_str(&self.block(1)?);
+                        functions.push_str("end\n");
+                        self.lift_operands = true;
+                    }
                     if *export != "-" {
                         writeln!(exports, "module[{}] = {local}", quote(&decode(export)?))?;
                     }

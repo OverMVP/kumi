@@ -37,7 +37,6 @@ export function GreetingHud() {
                 <button
                     unstyled
                     className={styles.grip}
-                    ariaLabel="Move"
                     onMove={move}
                     onMoveEnd={drop}
                     onMoveCancel={() => {
@@ -49,7 +48,6 @@ export function GreetingHud() {
                 <span className={styles.hudTitle} value="__ADDON_NAME__" />
                 <Button
                     className={styles.iconButton}
-                    accessibleLabel="Settings"
                     onClick={() => {
                         window.toggle();
                     }}

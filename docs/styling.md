@@ -201,7 +201,7 @@ export function GreetingSettings() {
                             <span className={styles.label} value="Greeting" />
                             <Choice {...form.register("style")} options={STYLES} />
                             <span className={styles.label} value="Show panel" />
-                            <Toggle {...form.register("showHud")} label="Show panel" />
+                            <Toggle {...form.register("showHud")} />
                             <span className={styles.label} value={percent} />
                             <Slider
                                 {...opacity}

@@ -44,7 +44,6 @@ export function Launcher() {
             className={styles.launcher}
             draggable
             persistKey="launcher"
-            ariaLabel="Addon settings"
             tooltip={{ content: "Left-click for Settings\nRight-click for Plugins" }}
             onClick={() => {
                 window.toggle("/settings");

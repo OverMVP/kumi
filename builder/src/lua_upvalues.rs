@@ -35,6 +35,16 @@ pub fn validate(source: &str) -> Result<(), String> {
     parser.expect("")
 }
 
+/// Names visible at the end of the runtime prelude, in stable slot order.
+pub fn helper_bindings(source: &str) -> Result<Vec<&str>, String> {
+    let mut parser = Parser::new(source, None);
+    parser.block()?;
+    parser.expect("")?;
+    let mut names: Vec<_> = parser.scopes[0].bindings.keys().copied().collect();
+    names.sort_unstable();
+    Ok(names)
+}
+
 pub fn fits_operand_budget(source: &str, factory_locals: usize) -> bool {
     let mut parser = Parser::new(source, Some(factory_locals));
     parser.block().is_ok() && parser.expect("").is_ok() && !parser.operand_budget_exceeded

@@ -81,7 +81,7 @@ export function CounterSettings() {
             </div>
             <div className={styles.row}>
                 <span className={styles.rowLabel} value="Show total" />
-                <Toggle {...form.register("showTotal")} label="Show total" />
+                <Toggle {...form.register("showTotal")} />
             </div>
             <span className={styles.hint} value={status} />
             <Button label="Discard draft" onClick={form.revert} />

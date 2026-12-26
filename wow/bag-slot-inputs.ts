@@ -96,7 +96,7 @@ export function createBagSlotInputPool(this: void, parent: Frame, onHover?: BagS
         const input = tracked?.get(frame);
         if (!input) return;
         if (onPreview && input.host && input.actions && input.hasItem && button === "LeftButton" &&
-            !isCombatLocked() && reveal(api.IsModifiedClick?.("DRESSUP")) === true &&
+            reveal(api.IsModifiedClick?.("DRESSUP")) === true &&
             reveal(api.IsModifiedClick?.("EXPANDITEM")) !== true &&
             reveal(api.IsModifiedClick?.("CHATLINK")) !== true && reveal(api.IsModifiedClick?.("SPLITSTACK")) !== true &&
             isBagCursorEmpty()) {

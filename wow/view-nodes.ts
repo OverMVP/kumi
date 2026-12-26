@@ -5,7 +5,8 @@ import { ownedArray, type OwnedArray, type OwnedReadonlyArray } from "../src/own
 import { ok, type Failure } from "../src/result";
 import type { RuntimeScope } from "../src/runtime";
 import type { Frame, FrameParent } from "./frames";
-import { api, reveal } from "./native";
+import { reveal } from "./native";
+import { isCombatLocked } from "./frame-access";
 import { protect } from "./protect";
 
 type NodeVisitor = (this: void, node: LogicalNode) => boolean;
@@ -90,6 +91,17 @@ function walk(group: LogicalGroup, visit: NodeVisitor, deep: boolean): boolean {
 
 function readable(region: NodeRegion) {
     return typeof region.IsForbidden !== "function" || reveal(region.IsForbidden()) === false;
+}
+
+/** EditBox refs and logical nodes must agree on refusal, including a silent native refusal. */
+export function focusRegion(region: NodeRegion): boolean {
+    const focused = protect(() => {
+        if (typeof region.SetFocus !== "function" || isCombatLocked() || !readable(region)) return false;
+        if (region.IsEnabled !== undefined && reveal(region.IsEnabled()) !== true) return false;
+        region.SetFocus();
+        return region.HasFocus === undefined || reveal(region.HasFocus()) === true;
+    });
+    return focused.ok && focused.value;
 }
 
 class NativeViewNode<Kind extends MountedElementKind = MountedElementKind> implements KumiNode<Kind> {
@@ -242,13 +254,7 @@ class NativeViewNode<Kind extends MountedElementKind = MountedElementKind> imple
     focus() {
         const region = this.current()?.region;
         if (region === undefined) return;
-        if (region.SetFocus === undefined || reveal(api.InCombatLockdown()) !== false || this.isShown() !== true) return false;
-        const focused = protect(() => {
-            if (!readable(region) || (region.IsEnabled !== undefined && reveal(region.IsEnabled()) !== true)) return false;
-            region.SetFocus!();
-            return region.HasFocus === undefined || reveal(region.HasFocus()) === true;
-        });
-        return focused.ok && focused.value;
+        return this.isShown() === true && focusRegion(region);
     }
 
     mouseHit(): boolean | undefined {

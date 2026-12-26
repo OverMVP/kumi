@@ -347,6 +347,11 @@ impl<'a> Emitter<'a> {
                         let (setup, call) =
                             self.optional_call(operation, &operands, indent + 1, "break")?;
                         writeln!(out, "{pad}repeat {setup}{call} until true")?;
+                    } else if let ("optional-chain", [steps], true) =
+                        (operation, operands.as_slice(), self.lift_operands)
+                    {
+                        let body = self.optional_chain_effect(steps.parse()?, indent + 1)?;
+                        writeln!(out, "{pad}repeat {body}until true")?;
                     } else if operation == "optional-chain" {
                         // A closure-free chain is an `and` expression, which Lua does not accept as a statement.
                         let value = self.call(operation, &operands, indent + 1)?;
@@ -358,9 +363,14 @@ impl<'a> Emitter<'a> {
                         let plan = self.plan_dense_push(indent + 1, false)?;
                         writeln!(out, "{pad}do\n{}{pad}end", plan.setup)?;
                     } else if self.lift_operands
-                        && matches!(operation, "call" | "method" | "method-index")
+                        && (matches!(operation, "call" | "method" | "method-index")
+                            || operation == "array-push" && operands.is_empty())
                     {
-                        let plan = self.plan_call(operation, &operands, indent + 1)?;
+                        let plan = if operation == "array-push" {
+                            self.plan_checked_push(indent + 1)?
+                        } else {
+                            self.plan_call(operation, &operands, indent + 1)?
+                        };
                         if plan.setup.is_empty() {
                             writeln!(out, "{pad}do {} end", plan.value)?;
                         } else {
@@ -532,12 +542,17 @@ impl<'a> Emitter<'a> {
                     out.push_str(&self.block(indent + 3)?);
                     writeln!(out, "{pad}            carried = {name}\n{pad}        end\n{pad}    end\n{pad}end")?;
                 }
-                ("break", []) => match self.loop_wrappers.last() {
-                    Some(true) => writeln!(out, "{pad}do loop_broken = true; break end")?,
-                    Some(false) => writeln!(out, "{pad}do break end")?,
+                ("break", []) => match self.loop_wrappers.last_mut() {
+                    Some(current) if current.wrapped => {
+                        current.has_break = true;
+                        writeln!(out, "{pad}do loop_broken = true; break end")?;
+                    }
+                    Some(_) => writeln!(out, "{pad}do break end")?,
                     None => return Err("Break without a native loop".into()),
                 },
-                ("continue", []) if self.loop_wrappers.last() == Some(&true) => {
+                ("continue", [])
+                    if self.loop_wrappers.last().is_some_and(|entry| entry.wrapped) =>
+                {
                     writeln!(out, "{pad}do break end")?;
                 }
                 ("if", ["0" | "1"]) => {
@@ -629,13 +644,19 @@ impl<'a> Emitter<'a> {
     }
 
     fn loop_body(&mut self, indent: usize, wrapped: bool) -> Compile<String> {
-        self.loop_wrappers.push(wrapped);
+        self.loop_wrappers.push(LoopWrapper {
+            wrapped,
+            has_break: false,
+        });
         let body = self.block(indent + usize::from(wrapped));
-        self.loop_wrappers.pop();
+        let current = self.loop_wrappers.pop().expect("active loop");
         if !wrapped {
             return body;
         }
         let pad = "    ".repeat(indent);
+        if !current.has_break {
+            return Ok(format!("{pad}repeat\n{}{pad}until true\n", body?));
+        }
         Ok(format!("{pad}local loop_broken = false\n{pad}repeat\n{}{pad}until true\n{pad}if loop_broken then break end\n", body?))
     }
 

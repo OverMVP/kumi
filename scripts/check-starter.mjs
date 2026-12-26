@@ -227,6 +227,12 @@ function devBuild(cache) {
 
 function checkIncrementalBuild() {
     const cold = devBuild(true);
+    assert.match(cold.lua[0], /nativeRegistry\.helpers = \{/);
+    assert.match(cold.lua[0], /local function arraySlice\(/);
+    for (const entry of cold.lua.slice(1)) {
+        assert.match(entry, /local nativeHelpers = nativeRegistry\.helpers/);
+        assert.doesNotMatch(entry, /local function arraySlice\(/);
+    }
     assert.match(cold.lua.join("\n"), /"density compact"/, "Combine two generated classes");
     const path = join(project, "src/modules/playtime/playtime.module.ts");
     const source = readFileSync(path, "utf8");

@@ -340,12 +340,13 @@ function nativeFocus() {
     visible.value = true;
     test.drain();
     test.combat(true);
-    check(editor.focus() === false && nativeEdit.focusWrites === 1, "Combat blocks native focus writes");
+    check(!legacy.focus() && editor.focus() === false && nativeEdit.focusWrites === 1, "Both refs block focus in combat");
     test.combat(test.opaque);
-    check(editor.focus() === false && nativeEdit.focusWrites === 1, "Unreadable lockdown also blocks focus writes");
+    check(!legacy.focus() && editor.focus() === false && nativeEdit.focusWrites === 1, "Unreadable lockdown blocks both refs");
     test.combat(false);
     nativeEdit.acceptsFocus = false;
     check(editor.focus() === false && Number(nativeEdit.focusWrites) === 2, "Readable native focus refusal is a false result");
+    check(!legacy.focus() && Number(nativeEdit.focusWrites) === 3, "Input ref also reports a refused focus write");
     nativeEdit.acceptsFocus = true;
     check(legacy.focus() && editor.focus() && nativeEdit.HasFocus(), "The original focus ref remains available next to the node ref");
     mounted.dispose();
