@@ -1,3 +1,4 @@
+import { bindingComputed } from "./reactivity";
 import { captureContexts, withContexts } from "./context";
 import type { Element, ElementKey, UIElement } from "./elements";
 import { ownedArray, ownedMap, type OwnedArray, type OwnedMap, type OwnedReadonlyArray, type OwnedRecord, type OwnedSet } from "./owned-collections";
@@ -121,11 +122,11 @@ function bindRow(read: ReadNode, initial: UIElement, scope: RuntimeScope): UIEle
     const props = { ...properties(initial) as OwnedRecord<Props> };
     for (const name of propertyNames(props)) {
         if (canBind(initial.kind, name)) {
-            props[name] = scope.computedResult(() => boundProperty(properties(read())[name]));
+            props[name] = bindingComputed(scope, () => boundProperty(properties(read())[name]));
         } else if (name === "cssVars") {
             const variables: Props = {};
             for (const variable of propertyNames(props[name] as Props)) {
-                variables[variable] = scope.computedResult(() => boundProperty((properties(read())[name] as Props)[variable]));
+                variables[variable] = bindingComputed(scope, () => boundProperty((properties(read())[name] as Props)[variable]));
             }
             props[name] = variables;
         } else if (callbackProps.has(name) && typeof props[name] === "function") {

@@ -1,3 +1,4 @@
+import { computedSnapshot } from "../../src/reactivity";
 import type { FrameStep } from "../../src/frame-scheduler";
 import { ref } from "../../src/reactivity";
 import { watch, withReactiveScope } from "../../src/reactive-scope";
@@ -95,11 +96,11 @@ function checkProtectedResult() {
     const { scope } = harness();
     const readCount = ref(0);
     const computed = scope.computed(() => readCount.value === 0 ? false : readCount.value === 1);
-    const first = computed.result;
+    const first = computedSnapshot(computed);
     readCount.value = 1;
-    const second = computed.result;
+    const second = computedSnapshot(computed);
     readCount.value = 2;
-    const third = computed.result;
+    const third = computedSnapshot(computed);
     _G.issecretvalue = previousIsSecret;
     check(ordinary.ok && opaque.ok && rawequal(opaque.value, false), "protect preserves native returns");
     check(!rawequal(opaque, ordinary), "a marked native scalar never enters the portable result cache");

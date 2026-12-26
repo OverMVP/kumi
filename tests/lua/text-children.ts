@@ -1,3 +1,4 @@
+import { bindingComputed } from "../../src/reactivity";
 import { bindValue } from "../../src/bindings";
 import { createElement, type Element, type PropsWithChildren, type UINode } from "../../src/elements";
 import { Fragment, jsx, jsxs } from "../../src/jsx-runtime";
@@ -59,7 +60,7 @@ class InheritedCountRef extends CountRef {}
 const inherited = new InheritedCountRef();
 
 let computedReads = 0;
-const status = scope.computedResult(() => {
+const status = bindingComputed(scope, () => {
     computedReads++;
     return online.value ? ok(" online") : unreadable;
 });

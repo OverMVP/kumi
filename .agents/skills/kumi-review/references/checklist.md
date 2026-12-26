@@ -50,7 +50,7 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
 
 - **C1 Layers.**
   - `api` → `services` → `model` → `ui`. ESLint checks the imports.
-  - `api/` takes and returns plain values. Decisions such as presentation and alert state belong to services and stores. (Case C-11)
+  - `api/` takes and returns plain values. Skip adapters that only forward a public SDK operation. Keep native access, secret handling and restoration in adapters. Services decide eligibility (including combat policy) and return typed failures. Presentation hooks localize messages. Check that failed reads cannot silently substitute a default before a write. (Case C-11)
 - **C2 Module APIs.** Other features are used through `<feature>.module.ts` only.
 - **C3 State placement.** UI-local state stays in the component: hover, focus, an open menu. (Case C-12)
 - **C4 One source.** Each constant, default size and SavedVariables name lives in one place. (Case C-13)
@@ -134,7 +134,7 @@ Each check has an ID for the report. "Case" points to [cases.md](cases.md). A ch
   - Pass existing refs to bindings. Name projections before JSX. Create `computed` and `watch` in setup or an owned render callback. Check deferred mounts for missing scopes.
   - Key rows by a stable ID.
   - `kumi check` reports `KUMI001`.
-- **G2 Computed values in a store.** A `computed` exposes the plain value via `.value`. Use `.result` for checked reads. A `computedResult` exposes a `Result` via `.value`. Store fields are unwrapped. (Case C-03)
+- **G2 Computed values in a store.** A `computed` exposes the plain value via `.value`. Keep expected failures in the return type of the operation. Read computed fields directly. Check that handlers preserve diagnostic errors and that recovery keeps observing dependencies. Store fields are unwrapped. (Case C-03)
 - **G3 Comparisons.** Use `watch(..., { equals })` for structural values, so that unrelated changes do no heavy work. (Case C-02)
 - **G4 Scopes.**
   - Every hook, timer, event and watcher belongs to a scope.

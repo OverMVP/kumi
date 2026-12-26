@@ -6,7 +6,7 @@ import { startupFrames } from "../src/startup";
 import { ownedMap, type OwnedRecord } from "../src/owned-collections";
 import { devViewTiming } from "./dev-mark";
 import { ref, type ReadonlyRef } from "../src/reactivity";
-import { formatFailure, ok, type Failure, type Result } from "../src/result";
+import { ok, type Result } from "../src/result";
 import { createRuntime, type Runtime, type RuntimeScope } from "../src/runtime";
 import { unlockedActionSlot } from "./action-button";
 import { clock } from "./clock";
@@ -30,10 +30,6 @@ export interface ProtectedViewOptions extends Omit<NativeViewOptions, "unprotect
     readonly combatUpdates?: true;
     /** Allow an owned, unprotected visual tree to mount and update in combat. */
     readonly combatMount?: true;
-}
-
-function report(error: Failure) {
-    api.geterrorhandler()(formatFailure(error));
 }
 
 /** Defer protected work to the end of combat. Visual views can opt in to an earlier mount. */
@@ -78,7 +74,8 @@ export function mountProtectedView(this: void, host: Runtime, owner: RuntimeScop
         },
     };
     // The view's own scheduler runs inside one host job, with the host's per-frame limits.
-    const runtime = createRuntime(clock, report, protect, {
+    // Cross the scheduler boundary through the owning module before reaching the addon.
+    const runtime = createRuntime(clock, owner.report, protect, {
         ...host.frameLimits as OwnedRecord<typeof host.frameLimits>, driver, computedEquals: secretSafeEquals,
         scheduling: owner.scheduling,
     });

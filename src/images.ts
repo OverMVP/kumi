@@ -1,3 +1,4 @@
+import { bindingComputed } from "./reactivity";
 import type { Binding } from "./elements";
 import { derived } from "./reactivity";
 import { clamp } from "../utils/number";
@@ -81,7 +82,7 @@ export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: S
     if (limits === undefined && typeof width !== "object" && typeof height !== "object") {
         return imageSize(source, width === "auto" ? undefined : width, height === "auto" ? undefined : height);
     }
-    const measured = scope.computedResult(() => {
+    const measured = bindingComputed(scope, () => {
         const w = readSize(width);
         if (typeof w === "object") return w;
         const h = readSize(height);
@@ -90,7 +91,7 @@ export function bindImageSize(scope: RuntimeScope, source: ImageAsset, width?: S
         const bounded = limits();
         return bounded.ok ? ok(limitedImageSize(source, w, h, bounded.value)) : bounded;
     });
-    const dimension = (key: "width" | "height") => scope.computedResult(() => {
+    const dimension = (key: "width" | "height") => bindingComputed(scope, () => {
         const current = measured.result;
         if (!current.ok) return current;
         const value = current.value[key];
@@ -110,5 +111,5 @@ export function positiveImageDimension(scope: RuntimeScope | undefined, dimensio
         if (typeof current !== "object") return validate(current);
         return current.ok ? validate(current.value) : current;
     };
-    return ok(scope === undefined ? derived(read) : scope.computedResult(read));
+    return ok(scope === undefined ? derived(read) : bindingComputed(scope, read));
 }

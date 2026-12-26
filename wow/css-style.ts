@@ -1,3 +1,4 @@
+import { bindingComputed } from "../src/reactivity";
 import { mergeCssTokens, resolveCssTokens } from "../src/css-tokens";
 import type { CssTokenRecipe } from "../src/css-v1";
 import type { Element, NativeStyle } from "../src/elements";
@@ -146,27 +147,27 @@ export function prepareCssStyle<Props extends Layout>(this: void, scope: Runtime
     for (const field of roots) {
         const key = field as keyof NativeStyle;
         if (!layoutValues.has(key)) continue;
-        rebound[field] = scope.computedResult(() => readLayoutValue(live.value[key]), "CSS " + field);
+        rebound[field] = bindingComputed(scope, () => readLayoutValue(live.value[key]), "CSS " + field);
     }
     const nextProps = { ...props as OwnedRecord<Props>, style };
     if (props.anchor === undefined && first.anchor !== undefined) {
         const fallback = first.anchor;
         nextProps.anchor = roots.has("anchor")
-            ? scope.computedResult(() => ok(live.value.anchor ?? fallback), "CSS anchor")
+            ? bindingComputed(scope, () => ok(live.value.anchor ?? fallback), "CSS anchor")
             : fallback;
     }
     if (roots.has("opacity") && props.opacity === undefined) {
-        nextProps.opacity = scope.computedResult(() => ok(live.value.opacity ?? 1), "CSS opacity");
+        nextProps.opacity = bindingComputed(scope, () => ok(live.value.opacity ?? 1), "CSS opacity");
     }
     if (roots.has("display")) {
         if (dynamicDisplay) {
             const fallback = display === "grid" ? "grid" : "flex";
-            style.layoutDisplay = scope.computedResult(() => {
+            style.layoutDisplay = bindingComputed(scope, () => {
                 const mode = live.value.display;
                 return ok(mode === undefined || mode === "none" ? fallback : mode);
             }, "CSS layout mode");
         }
-        nextProps.shown = scope.computedResult(() => {
+        nextProps.shown = bindingComputed(scope, () => {
             if (live.value.display === "none") return ok(false);
             const value = readLayoutValue(props.shown);
             return value.ok ? ok(value.value !== false) : value;

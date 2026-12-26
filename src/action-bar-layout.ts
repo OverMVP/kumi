@@ -1,7 +1,6 @@
 import type { Anchor } from "./elements";
 import type { ReadonlyRef } from "./reactivity";
-import { computed, computedResult } from "./reactive-scope";
-import { ok } from "./result";
+import { computed } from "./reactive-scope";
 import { snapPixel } from "./pixel";
 
 export interface ActionBarPosition {
@@ -45,10 +44,7 @@ export function useActionBarLayout(this: void, options: ActionBarLayoutOptions) 
     const geometry = computed(() => measure(slotSize.value, pixel.value, options));
 
     function select<Value>(read: (this: void, value: ReturnType<typeof measure>) => Value) {
-        return computedResult(() => {
-            const size = geometry.result;
-            return size.ok ? ok(read(size.value)) : size;
-        });
+        return computed(() => read(geometry.value));
     }
 
     function length(value: ReturnType<typeof measure>) {

@@ -131,7 +131,7 @@ export type { FrameStrata } from "./frame-layer";
 export { setScrollOffset, watchScrollRange, type CreateScrollArea, type ScrollArea } from "./scroll-view";
 export { readPopoverPlacement, readScrollViewportSpace, type PopoverPlacementOptions, type PopoverTrigger } from "./scroll-geometry";
 export { createScrollMotion, type ScrollMotionOptions } from "../animation/scroll-motion";
-export { protect } from "./protect";
+export { protect, protectResult } from "./protect";
 export { luaString } from "./lua-string";
 export { physicalPixel, physicalPixelScale, snapPixel, useFramePixel, watchDisplayMetrics } from "./pixel";
 export { attachPixelPanel, prepareNativePanel, type PixelPanelCorner, type PixelPanelStyle } from "./pixel-panel";

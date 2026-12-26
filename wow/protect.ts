@@ -24,7 +24,7 @@ declare function xpcall<Value>(
 /** Preserve native multiple returns and leave error objects opaque. */
 export const protectNative = pcall;
 
-/** @internal Avoid wrapping an existing Result in another success table. */
+/** Avoid wrapping an existing Result in another success table. */
 export function protectResult<Args extends unknown[], Value>(this: void, run: (this: void, ...args: Args) => Result<Value>,
     ...args: Args): Result<Value> {
     const [success, result] = protectNative(run, ...args);
