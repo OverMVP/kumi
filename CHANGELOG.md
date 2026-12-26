@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.5.0
+
+- Pass a ref directly to `watch(source, callback)`. Getters still work for projections and dynamic dependencies. Watching a computed ref delivers its full `Result`.
+- `followRef` now reads its getter once during ordinary setup. Deferred stores still take a snapshot before hydration and subscribe afterward.
+- The Lua emitter shares more helpers and reduces repeated work in guarded calls and indexed array pushes.
+- Dressing scenes support full-length scale, vertical placement and synchronized zoom. Unprotected addon-owned previews can open in combat.
+- Migration note for JSX authors. Remove unused `ariaLabel` props on buttons and checkboxes. Use visible labels for these native controls.
+- Fixed formatting in the component guide so the starter can check the README examples on both clients.
+
 ## 1.4.2
 
 - The addon starter review checklist now covers hook placement, type-only files, reusable formatting helpers, boolean names and service ownership across modules. No SDK runtime changes.
