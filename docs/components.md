@@ -163,7 +163,6 @@ export function CheckButton(props: CheckButtonProps) {
     return (
         <Checkbox.Root
             className={styles.root}
-            ariaLabel={props.label}
             checked={props.checked}
             onChange={props.onChange}
             nodeRef={props.ref}

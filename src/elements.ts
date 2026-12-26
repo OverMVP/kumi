@@ -284,7 +284,6 @@ interface NativeProps {
     };
     button: ElementLayout<"button"> & ElementEvents & {
         value: Binding<string>;
-        ariaLabel?: string;
         unstyled?: boolean;
         /** Use the host's two native nine-slice textures for a rounded fill and decorative 1px border. */
         nativeRoundedArt?: true;
@@ -352,7 +351,6 @@ interface NativeProps {
         checked: Binding<boolean>;
         disabled?: Binding<boolean>;
         label?: string;
-        ariaLabel?: string;
         onChange?(this: void, checked: boolean): void;
     };
     range: ElementLayout<"range"> & {

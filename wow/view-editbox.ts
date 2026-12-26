@@ -10,7 +10,7 @@ import { bindElementEvents } from "./element-events";
 import { isSecret, reveal } from "./native";
 import { hookSecureMethod } from "./native-hooks";
 import { readLayoutValue, type NativeLayoutGroup } from "./layout-view";
-import { attachViewRef, finishViewNode, mountViewNode, type LogicalGroup } from "./view-nodes";
+import { attachViewRef, finishViewNode, focusRegion, mountViewNode, type LogicalGroup } from "./view-nodes";
 import { bindStatePaint, createNativePaintState } from "./state-paint";
 import { bind, bindFramePaint, mediaPaint, placeFrame, interactiveControlPaint, bindSkinCaption } from "./view-bindings";
 import { type Frame, type MountOptions, type NativeViewOptions, type ManualControlBindings } from "./view";
@@ -143,8 +143,7 @@ export function mountEditBox(edit: FrameMap["EditBox"], parent: Frame, node: Ele
         const attached = attachViewRef(scope, ref, () => ({
             focus: () => {
                 if (!scope.isActive() || !enabled || reveal(edit.IsVisible()) !== true) return false;
-                edit.SetFocus();
-                return true;
+                return focusRegion(edit);
             },
             blur: () => {
                 if (scope.isActive()) edit.ClearFocus();

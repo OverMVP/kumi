@@ -20,12 +20,7 @@ export function CombatParts({ styles }: CombatProps) {
     });
     return (
         <div className={styles.panel}>
-            <ActionButton.Root
-                slot={1}
-                anchor={{ point: "LEFT", x: 6 }}
-                className={styles.slot}
-                ariaLabel="Action slot 1"
-            >
+            <ActionButton.Root slot={1} anchor={{ point: "LEFT", x: 6 }} className={styles.slot}>
                 <ActionButton.Icon action={action} className={styles.cover} />
                 <ActionButton.Cooldown action={action} className={styles.cover} />
             </ActionButton.Root>

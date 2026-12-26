@@ -93,14 +93,14 @@ assert(visible.key === "group" && visible.children.length === 7 && visible.child
 assert(hidden.children.length === 5 && hidden.children[4].key === "last", "nil hole before list");
 const sparse = <div>{sparseLabels(first, second)}</div>;
 assert(sparse.children.length === 2 && sparse.children[0] === first && sparse.children[1] === second, "Keep sparse Lua lists in order");
-const wide = <button unstyled key="secure" ariaLabel="Action">
+const wide = <button unstyled key="secure">
     {first}{undefined}{second}{false}{first}{second}{undefined}{first}{false}{second}{first}{second}
 </button>;
 assert(wide.kind === "button" && wide.props.value === "" && wide.key === "secure" && wide.children.length === 8 &&
     wide.children[7] === second, "Wide unstyled button preserves holes and child order");
 const edit = <input type="text" value="unit" />;
 assert(edit.kind === "editbox" && edit.props.value === "unit", "Plain input is an editbox");
-const caption = <button ariaLabel="Normal">Save</button>;
+const caption = <button>Save</button>;
 assert(caption.kind === "button" && caption.props.value === "Save" && caption.children.length === 0, "Ordinary button keeps its caption");
 const rows = <div>
     <Row width={10}><Pair value="a" /><Pair value="b" /></Row>

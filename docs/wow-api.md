@@ -186,12 +186,7 @@ export function CombatParts({ styles }: CombatProps) {
     });
     return (
         <div className={styles.panel}>
-            <ActionButton.Root
-                slot={1}
-                anchor={{ point: "LEFT", x: 6 }}
-                className={styles.slot}
-                ariaLabel="Action slot 1"
-            >
+            <ActionButton.Root slot={1} anchor={{ point: "LEFT", x: 6 }} className={styles.slot}>
                 <ActionButton.Icon action={action} className={styles.cover} />
                 <ActionButton.Cooldown action={action} className={styles.cover} />
             </ActionButton.Root>
@@ -478,10 +473,12 @@ const ping = useMs(() => panel.visible)
 
 Use `previewItemAppearance(itemID, link, appearanceLink)` on a user click. It prefers the appearance, then the exact link, then the base item. Omit the ID to disable the base fallback. The return value indicates whether the request succeeded. Use `dressingRoomVisible()` to check the native window.
 
-For an embedded player preview, call `createDressingScene(parent)` when the user requests it. The parent must be an unprotected frame outside combat. Check the returned `Result<DressingScene>` before showing the preview. If the scene cannot be created, the regular `previewItemAppearance` path remains available.
+For an embedded player preview, call `createDressingScene(parent)` when the user requests it. Use an unprotected addon-owned parent. Creation and attachment check the host and scene, including during combat. Check the returned `Result<DressingScene>` before showing the preview. If the scene cannot be created, the regular `previewItemAppearance` path remains available.
 
 - Pass an immutable array of `DressingPiece` entries to `apply`. Use a link with an optional exact appearance and hand, or a `hideSlot` entry. An empty array restores the player's own look. The scene only changes its preview actor.
 - Check the returned `DressingOutcome`. On `pending`, wait for item data before retrying the latest request. A rejected or wrong-race item leaves the last accepted preview in place.
+- On clients that support overlapping models, the preview can share the screen with the character sheet.
+- Pass an optional `DressingFraming` to `createDressingScene(parent, framing)`. Use `fullLengthScale` to leave space around the actor while keeping the whole viewport available, and `lift` to align the feet. Use `onZoom` for the target of wheel, button and focus changes. It receives 0 at full length and 1 at maximum zoom. During the transition, `scene.readZoomProgress()` reports the fraction of camera travel rendered so far. It returns `undefined` when the camera snaps, is hidden or lacks interpolation data.
 - The model supports native drag and wheel input. `zoom(steps)` moves the wheel programmatically. `focus(height)` targets a position between the feet and the head. Call `focus()` for the default camera.
 - Use `attach(parent)` to move a live scene to another host. Call `hide()` when closing, then `attach` and `apply` when reopening. Call `dispose()` on owner cleanup. Keep the scene handle and native frames out of saved state.
 
@@ -509,7 +506,7 @@ Use `readEquippedBagIds()` for the equipped containers and `readKeyringBagId()` 
 
 `createBagSlotInputPool(owner)` keeps one Blizzard item button per physical slot. Prepare capacity with `warm()` outside combat, then `place()` a native hitbox over its JSX host. A prepared button can move during combat when the client reports both the button and its host unprotected. `warm(bagID, size, budget)` can limit the number of new buttons in one frame. `capacity(bagID)` reports how many slots are ready. The template owns normal and modified clicks, drag and drop, and tooltips. Its parent keeps the native art transparent. Pass false for the `actions` argument to disable native clicks while keeping mouse motion. A successful result with false means the caller needs to retry once the slot or layout is available. Keep the visual slot geometry stable during combat, and release borrowed JSX anchors with `hide()` or `clear()`.
 
-Use `createBagSlotInputPool(parent, onHover, { onPreview })` to offer a custom fitting room. The callback receives the live bag ID and slot on the player's dress-up left click. Read the current item before accepting. Only returning `true` consumes the request. A declined or failed preview returns to the template, as do clicks in combat, empty slots, cursor payloads, and other modifiers. Only buttons created by that pool opt in.
+Use `createBagSlotInputPool(parent, onHover, { onPreview })` to offer a custom fitting room. The callback receives the live bag ID and slot on the player's dress-up left click. Read the current item before accepting. Only returning `true` consumes the request. The callback can run in combat. Decline if the fitting room is unavailable. A declined or failed callback returns to the template, as do empty slots, cursor payloads, and other modifiers. Only buttons created by that pool opt in.
 
 `attachStockBagWindow(scope, onOpenChanged)` parks Blizzard's combined and individual bag windows outside combat. Their local visibility continues to drive the stock commands and key bindings. Observe the settled state in the callback and use `setStockBagsOpen(open)` to run a stock command. The returned lease restores the original parents on disable. Retry restoration after combat if it returns false.
 
